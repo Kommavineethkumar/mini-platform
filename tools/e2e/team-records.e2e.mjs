@@ -58,6 +58,7 @@ function draw() {
     li.append(text, win, note); return li;
   }));
 }
+window.people = () => mini.people().map((p) => p.name + (p.me ? "*" : "")).join(" ");
 deals.onChange(draw); draw();
 document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); const i = document.getElementById("name"); deals.add({ name: i.value }); i.value = ""; });
 </script></body></html>`;
@@ -112,7 +113,7 @@ async function person(name, invite, org, ws, file, role) {
   };
   await open();
   const self = {
-    name, view, errors, call, url, open, account,
+    name, view, errors, call, url, people: () => frame().evaluate(() => window.people()), open, account,
     list: () => frame().locator("#list .item").evaluateAll((xs) => xs.map((x) => x.querySelector("span").textContent)),
     bar: () => frame().locator("[data-mini-team-bar]").textContent().catch(() => ""),
     press: (label) => frame().locator("[data-mini-team-bar]").getByRole("button", { name: label, exact: true }).click({ timeout: 8000 }),
@@ -151,6 +152,7 @@ try {
     await sam.press("Share with my 1 record"); await sam.says("Shared with Sales");
     await kim.says("Sam shares this app's records with Sales."); await kim.picture("3-asked");
     await kim.press("Open the shared records"); await kim.sees(["Acme · New"]);
+    await until("each to know who uses it", async () => (await sam.people()) === "Kim Sam*" && (await kim.people()) === "Kim* Sam", 8000);
   });
   await check("a change by one shows for the other", async () => {
     await kim.on("Acme", "Won"); await sam.sees(["Acme · Won"], 8000);
@@ -203,6 +205,7 @@ try {
       const said = await action(lee, verb, input).then((r) => JSON.stringify(r), (e) => e.message);
       must(/look at these records but not change them/.test(said), `${verb} answered ${said}`);
     }
+    must((await lee.people()) === "Kim Sam", `Lee is told ${await lee.people()}`);
     await sam.sees(["Acme · Won", "Beta · New"]);
   });
   await check("both change the same record at once: two different fields are both kept", async () => {
@@ -230,7 +233,8 @@ try {
   await check("Sam stops sharing and keeps a copy; the Portal answers that it is off", async () => {
     await sam.press("Manage"); await sam.picture("7-manage"); await sam.press("Stop sharing for everyone"); await sam.says("Stop sharing for everyone?"); await sam.picture("8-stop");
     await sam.press("Stop and keep a copy for me"); await sam.says("Only you can see these records");
-    await sam.sees(["Acme · New", "Beta · Won · call back", "Written offline · New"]);
+    // Acme was Sam's own and is there twice: the copy is what the team made of it, not what Sam started with.
+    await sam.sees(["Acme · Won", "Beta · Won · call back", "Written offline · New"]);
   });
   await check("no page reported an error", async () => { must(!sam.errors.length && !kim.errors.length && !lee.errors.length, [...sam.errors, ...kim.errors, ...lee.errors].join(" | ")); });
 } catch (e) { failed++; console.log(`FAIL setup: ${e.stack}`); }

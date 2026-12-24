@@ -532,12 +532,17 @@
       },
       "placements": [
         "sidebar",
+        "menubar",
         "dashboard"
       ],
       "preview": {
         "kind": "markdown",
         "title": "Focus",
-        "markdown": "Focus · Idle"
+        "glance": {
+          "text": "12 min left",
+          "icon": "clock"
+        },
+        "markdown": "Focus · 12m left"
       },
       "privacy": "private"
     }

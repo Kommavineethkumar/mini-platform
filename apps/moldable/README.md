@@ -47,9 +47,11 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
 
 - **Moldable by talking (Labs, `labsMoldTalk`, off by default).** In Tools, say how a saved table, list, bar chart or tree view
   should change (move, hide, rename, sort or group columns and rows; sort, filter, cut or mark items and bars; open a tree to a
-  depth, hide or mark nodes); each part is proposed on its own with a before and after, and kept only when accepted. Kept
-  changes are data on the tool (`Tool.changes`, `src/core/molds.ts`), each with its own Undo. Fixed local rules, no model and
-  no network. A mark is always a word as well as a colour.
+  depth, hide or mark nodes; write a number column in a currency, with decimals or with commas); each part is proposed on its
+  own with a before and after, and kept only when accepted. Kept changes are data on the tool (`Tool.changes`,
+  `src/core/molds.ts`), each with its own Undo. A name that fits several columns is asked about, and a change that contradicts
+  an accepted one takes its place (`src/core/moldReplace.ts`). Fixed local rules, no model and no network. A mark is always a
+  word as well as a colour.
 
 ## Numbers
 

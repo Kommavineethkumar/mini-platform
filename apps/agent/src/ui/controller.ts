@@ -67,8 +67,9 @@ import type { ImportSummary, MemoryContext, MemoryType, SaveResult, ScopeKind } 
 import { importWords } from "../core/memory/importText";
 import { readSettings, type FollowUpChoice } from "../core/settings";
 import { liveBoardOptions, requestBoard } from "../core/liveboard";
+import { boardForgetter } from "../core/liveboard/forget";
 import { boardStatus } from "../core/liveboard/view";
-import { boardPane, CANVAS_APP, CONTINUE_TEXT, hasChoice, runLive, type BoardChoice } from "./boardModel";
+import { boardPane, CANVAS_APP, choiceOf, CONTINUE_TEXT, hasChoice, runLive, stripRun, type BoardChoice } from "./boardModel";
 import { nightCrewOn } from "../core/nightcrew";
 import { asSkills, parseSlash, skillAttachment, skillContext, usable as usableSkills } from "../core/skills";
 import { fillSkillInputs, skillInputs } from "../core/skillSteps";
@@ -638,6 +639,10 @@ export class Controller {
     this.stainSentStore = new KeptStainList({ key: STAIN_SENT_KEY, clean: cleanStainSent, kv: stainKv, local, changed: () => { if (!this.disposed) this.set({ stainSent: this.stainSentStore.list }); } });
     this.store = new AgentStore(platform.store, {
       candidateKeys: (words) => indexedSearchKeys(mini, "conversations", words, workspace),
+      onDeleted: boardForgetter(platform.store, async (action, input) => {
+        const r = await mini.invoke(action, input, { waitMs: 0 });
+        if (r.status !== "ok") throw Object.assign(new Error("Canvas did not forget the board."), { code: r.status === "denied" ? r.error?.code : r.status });
+      }),
     });
     const cfg = readSettings(init.settings);
     // Read on use: a setting changed while the app is open (who may tidy, what follows the person) applies to the sheet at once.
@@ -4257,7 +4262,8 @@ export class Controller {
     // An `@bot` chip hands this message to that bot (with its instructions and limits).
     const target = attachments.find((a) => a.kind === "bot" && a.refId && a.refId !== convId)?.refId;
     // Labs (Live board): what the person chose for this run (draw it, which board, the task it continues from).
-    const board = this.boardOptions(opts.board ?? this.state.boardChoice);
+    const choice = this.state.boardChoice?.chat === convId ? this.state.boardChoice : undefined;
+    const board = this.boardOptions(opts.board ?? choice);
     // `fromDraft` is set only by the composer for its own box, and every other way of sending (templates, retries, recipes,
     // hand-offs from other views) sends `literal` or without it, so a message that is `fromDraft` and not `literal` is what the
     // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`). Not in a bot's chat: its runs
@@ -4265,7 +4271,7 @@ export class Controller {
     this.sentPermission.set(sess, sendPermission);
     const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(opts.setup ? { setup: opts.setup } : {}), ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
     // The composer's board choice was for this message; the next one starts from the setting again.
-    if (board && !opts.board && this.state.boardChoice) this.set({ boardChoice: undefined });
+    if (board && !opts.board && choice) this.set({ boardChoice: undefined });
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
     // chips and draft version there), so it is that chat's now and is not a waiting new chat again.
     const to = convId ?? this.chatOf(sess);
@@ -6704,24 +6710,38 @@ export class Controller {
     if (!hasChoice(choice)) return undefined;
     return liveBoardOptions(readSettings(this.mini.settings), {
       ...(choice.draw ? { draw: true } : {}),
+      ...(choice.draw !== undefined && !choice.chat ? { canvas: choice.draw } : {}),
       ...(choice.board ? { board: choice.board } : {}),
       ...(choice.continueFrom ? { continueFrom: choice.continueFrom } : {}),
     });
   }
 
-  /** The composer's "Draw this on a board" and the board picker: kept for the next message, then cleared. */
-  setBoardChoice(patch: BoardChoice) {
-    const next: BoardChoice = { ...this.state.boardChoice, ...patch };
-    if (!next.draw) delete next.draw;
-    if (!next.board?.ws) delete next.board;
-    this.set({ boardChoice: hasChoice(next) ? next : undefined });
+  /**
+   * The Chat | Canvas switch. The chat keeps the side, for every run it starts from now on; a new chat gets it with its first
+   * message. A running task is told at its next step, and otherwise the next message starts the drawing.
+   */
+  async setCanvas(on: boolean): Promise<void> {
+    const run = stripRun(this.state), chat = this.state.conv?.id, live = !!run && runLive(run);
+    this.setBoardChoice({ draw: live || (chat && !on) ? undefined : on });
+    if (chat) await this.patchConv(chat, { canvas: on });
+    if (run && live) await this.askBoard(run.id, on ? "draw" : "close");
+    else if (on && run) this.openBoard(run.id);
   }
 
-  /** "Draw this on a board" (`draw`) or "Close board" (`close`) for a task that is going: taken at its next step. */
+  /** The switch and the board picker: kept for the next message in this chat, then cleared. */
+  setBoardChoice(patch: BoardChoice) {
+    const next: BoardChoice = { ...choiceOf(this.state), ...patch };
+    if (next.draw === undefined) delete next.draw;
+    if (!next.board?.ws) delete next.board;
+    const chat = this.state.conv?.id;
+    this.set({ boardChoice: hasChoice(next) ? { ...next, ...(chat ? { chat } : {}) } : undefined });
+  }
+
+  /** Draw a task that is going (`draw`), or stop drawing it (`close`): taken at its next step. */
   async askBoard(runId: string, cmd: "draw" | "close"): Promise<boolean> {
     const run = this.state.runs[runId] ?? (await this.loadRun(runId));
     if (!run || !runLive(run)) { this.note(cmd === "draw" ? "That task has ended, so it cannot start a board." : "That task has ended; its board is no longer drawn."); return false; }
-    const board = cmd === "draw" ? this.state.boardChoice?.board : undefined;
+    const board = cmd === "draw" ? choiceOf(this.state)?.board : undefined;
     try {
       await requestBoard(this.platform.store, runId, { cmd, at: Date.now(), ...(board ? { board } : {}) });
     } catch (e) {
@@ -6741,6 +6761,7 @@ export class Controller {
     const why = this.turnBlocked(run.conversationId);
     if (why) { this.set({ error: why }); return false; }
     const board = boardStatus(run)?.board;
+    if (this.state.conv && this.state.conv.canvas !== true) await this.patchConv(run.conversationId, { canvas: true });
     return (await this.send(text.trim() || CONTINUE_TEXT, { literal: true, attachments: [], how: "queue", board: { continueFrom: runId, draw: true, ...(board ? { board } : {}) } })) === true;
   }
 
@@ -10155,6 +10176,7 @@ export class Controller {
       out.projectId = cur.projectId;
       out.projectWorkspace = cur.projectWorkspace;
       out.memoryOff = cur.memoryOff;
+      if (cur.canvas !== undefined) out.canvas = cur.canvas;
       if (cur.titleSet) {
         out.title = cur.title;
         out.titleSet = true;

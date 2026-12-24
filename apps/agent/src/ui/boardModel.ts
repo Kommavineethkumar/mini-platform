@@ -3,10 +3,10 @@
 // which controls it shows, the boards the picker offers, and how a board's link becomes a pane to open. No UI here; the
 // strip and the picker are in BoardStrip.tsx. Spec: docs/superpowers/specs/2026-12-11-live-board-design.md (sections 2, 3, 8, 10.5).
 import { boardStatus, type BoardStatus } from "../core/liveboard/view";
-import type { BoardMode, BoardTarget } from "../core/liveboard/types";
+import { AUTO_MIN_STEPS, type BoardMode, type BoardTarget } from "../core/liveboard/types";
 import { readSettings } from "../core/settings";
 import type { Run } from "../core/types";
-import type { ProjectChoice } from "./uiState";
+import type { ProjectChoice, UiState } from "./uiState";
 
 /** The Canvas app and the view a board opens in (the same pair the board's own links name, apps/canvas/src/links.ts). */
 export const CANVAS_APP = "dev.mini.canvas";
@@ -19,7 +19,9 @@ export const boardMode = (settings: Record<string, unknown> | null | undefined):
 
 /** What the person chose for the next message's run. All absent: the setting decides. */
 export interface BoardChoice {
-  /** "Draw this on a board": start the board with the run, whatever the setting says. */
+  /** The chat it was made in; absent: the new chat. */
+  chat?: string;
+  /** true: start drawing with the next message. false (a new chat, which cannot keep its side yet): start on Chat. */
   draw?: boolean;
   /** The workspace's or project's board to use (the picker). */
   board?: BoardTarget;
@@ -27,10 +29,31 @@ export interface BoardChoice {
   continueFrom?: string;
 }
 
-export const hasChoice = (c: BoardChoice | undefined): c is BoardChoice => !!c && (c.draw === true || !!c.board || !!c.continueFrom);
+export const hasChoice = (c: BoardChoice | undefined): c is BoardChoice => !!c && (c.draw !== undefined || !!c.board || !!c.continueFrom);
 
-/** A run that is still going (so "Draw this on a board" and "Close board" can still be taken at its next step). */
+/** A run that is still going (so the switch can still be taken at its next step). */
 export const runLive = (run: Pick<Run, "status"> | undefined): boolean => run?.status === "running" || run?.status === "waiting";
+
+/** The task the strip is about: the open chat's running one, else its last one (so a finished board can be continued). */
+export function stripRun(s: UiState): Run | undefined {
+  const live = s.session.running && s.session.runId ? s.runs[s.session.runId] : undefined;
+  if (live) return live.parentRunId ? undefined : live;
+  const last = s.conv?.lastRunId ? s.runs[s.conv.lastRunId] : undefined;
+  return last && !last.parentRunId ? last : undefined;
+}
+
+/** What the person chose for the next message of the chat that is open. A choice made in another chat is not this one's. */
+export const choiceOf = (s: Pick<UiState, "boardChoice" | "conv">): BoardChoice | undefined => (s.boardChoice && s.boardChoice.chat === s.conv?.id ? s.boardChoice : undefined);
+
+/** Is the open chat on Canvas? The side it was left on; one that was never switched is a plain chat, unless the setting draws it. */
+export const canvasOn = (s: Pick<UiState, "boardChoice" | "conv">, run: Pick<Run, "liveBoard"> | undefined, mode: BoardMode): boolean =>
+  choiceOf(s)?.draw ?? s.conv?.canvas ?? (run?.liveBoard?.on === true || mode === "always");
+
+/** The steps of a running task that is not on a board, once there are enough of them for a picture to help. */
+export const boardOffer = (run: Pick<Run, "liveBoard" | "status" | "todo"> | undefined): string => {
+  const n = run?.todo?.length ?? 0;
+  return runLive(run) && !run?.liveBoard?.on && n >= AUTO_MIN_STEPS ? `This task has ${n} steps. Canvas can show them.` : "";
+};
 
 export type BoardPhase = "none" | "drawing" | "paused" | "waiting" | "refused" | "missing" | "failed" | "closed" | "done";
 
@@ -54,8 +77,9 @@ const STARTED: Record<NonNullable<BoardStatus["startedBy"]>, string> = {
   person: "you asked for it",
 };
 
-/** Which board the task is on, in words: the project's, the workspace's, or the one this window is in. */
+/** Which board the task is on, in words: the chat's own, the project's, the workspace's, or the one this window is in. */
 export function boardName(target: BoardTarget | undefined, contexts: ProjectChoice[] | null | undefined): string {
+  if (target?.session) return "this chat's own board";
   if (!target?.ws) return "this workspace's board";
   const ws = contexts?.find((c) => c.workspace === target.ws);
   if (target.prj) {
@@ -94,6 +118,7 @@ export function boardLine(run: Pick<Run, "liveBoard" | "status"> | undefined, co
 export function boardWhy(run: Pick<Run, "liveBoard" | "status"> | undefined): string {
   const b = boardStatus(run);
   if (!b?.on || !b.startedBy) return "";
+  if (b.board?.session) return `Started because ${STARTED[b.startedBy]}. This chat's board is on this device, and only you see it.`;
   const picked = b.board?.prj ? "It is this task's project board" : "It is the board of the workspace this task runs in";
   return `Started because ${STARTED[b.startedBy]}. ${picked}.`;
 }
@@ -113,10 +138,6 @@ export function boardNotes(run: Pick<Run, "liveBoard" | "status"> | undefined): 
 export interface BoardControls {
   /** "Open board": reopen a linked frame, or open the pane when a running task has not drawn its first frame. */
   open: boolean;
-  /** "Draw this on a board": the run is going and has no board (or its board was closed). */
-  draw: boolean;
-  /** "Close board": the run is going and is drawing. */
-  close: boolean;
   /** "Continue from this board": the run ended and left a frame. */
   continueFrom: boolean;
 }
@@ -126,28 +147,25 @@ export function boardControls(run: Pick<Run, "liveBoard" | "status"> | undefined
   const live = runLive(run);
   const drawing = !!b?.on && !b.closed;
   const canRecover = live && drawing && b?.lastApply?.applied === false && b.lastApply.reason === "unavailable";
-  return { open: !!b?.link || canRecover, draw: live && !drawing, close: live && drawing, continueFrom: !live && !!run && !!b?.frame };
+  return { open: !!b?.link || canRecover, continueFrom: !live && !!run && !!b?.frame };
 }
-
-/** The strip shows for a run with a board, or for a running one that could still get one. */
-export const stripShows = (run: Pick<Run, "liveBoard" | "status"> | undefined): boolean => boardPhase(run) !== "none" || runLive(run);
 
 export interface BoardPick {
   key: string;
   label: string;
-  /** Absent: the Agent picks (the board of the workspace or project the task runs in). */
+  /** Absent: the board of the chat the task runs in. */
   board?: BoardTarget;
 }
 
-/** A new board beside the existing one: Canvas keeps one board per workspace or project, so this is said, not offered. */
-export const NEW_BOARD_NOTE = "A new board is not possible yet: Canvas keeps one board for each workspace and one for each project.";
+/** What the choice means, under the picker: who sees which board. */
+export const BOARD_NOTE = "This chat's board is only on this device. Everyone in a workspace or project sees its shared board.";
 
-/** What the picker offers: let the Agent pick, then each workspace's board and each of its projects' boards. */
+/** What the picker offers: this chat's own board, then each workspace's board and each of its projects' boards. */
 export function boardPicks(contexts: ProjectChoice[] | null | undefined): BoardPick[] {
-  const out: BoardPick[] = [{ key: "auto", label: "Let the Agent pick" }];
+  const out: BoardPick[] = [{ key: "auto", label: "This chat's board" }];
   for (const c of contexts ?? []) {
-    out.push({ key: `ws:${c.workspace}`, label: `${c.workspaceName}: workspace board`, board: { ws: c.workspace } });
-    for (const p of c.projects) out.push({ key: `prj:${c.workspace}:${p.id}`, label: `${c.workspaceName} › ${p.name}: project board`, board: { ws: c.workspace, prj: p.id } });
+    out.push({ key: `ws:${c.workspace}`, label: `${c.workspaceName}: shared board`, board: { ws: c.workspace } });
+    for (const p of c.projects) out.push({ key: `prj:${c.workspace}:${p.id}`, label: `${c.workspaceName} › ${p.name}: shared board`, board: { ws: c.workspace, prj: p.id } });
   }
   return out;
 }
@@ -174,6 +192,9 @@ export function boardPane(link: string | undefined, board?: BoardTarget): { app:
       if (rule.test(v)) params[k] = v;
     }
   }
+  // A chat's own board goes by its room's name (apps/canvas/src/chatBoard.ts), which Canvas's link gives; it can be told without one for most chats.
+  const own = board?.session ? /^(conv|bot)_([a-z0-9-]{6,40})$/.exec(board.session) : null;
+  if (!params.board && own) params.board = `canvas.session.${own[1] === "bot" ? "bot." : ""}${own[2]}`;
   if (!params.ws && board?.ws) params.ws = board.ws;
   if (!params.prj && board?.prj) params.prj = board.prj;
   return { app: CANVAS_APP, view: CANVAS_VIEW, slot: "pane", params };

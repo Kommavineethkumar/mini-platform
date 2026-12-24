@@ -128,7 +128,7 @@ export function fakeKv() {
   };
 }
 
-/** A `mini.collab` for one device: team rooms go through `net`, personal ones live in its own `mini.kv`. */
+/** A `mini.collab` for one device: team rooms go through `net`, personal ones (and rooms forced personal) live in its own `mini.kv`. */
 export function fakeCollab(scope: CollabScope, net: ReturnType<typeof relay>) {
   let cur = scope;
   const subs = new Set<(s: CollabScope) => void>();
@@ -136,7 +136,7 @@ export function fakeCollab(scope: CollabScope, net: ReturnType<typeof relay>) {
   const host: CollabHost = { kv: kv as unknown as CollabHost["kv"], scope: () => cur, onScope(cb) { subs.add(cb); return () => { subs.delete(cb); }; }, workspace: () => cur.workspaceId, appId: () => "dev.mini.canvas" };
   const collab: MiniCollab = {
     scope: () => cur, onScope: host.onScope,
-    room: ((name: string, opts: CollabRoomOptions<unknown> = {}) => createCollabRoom(host, name, cur.kind === "personal" ? opts : { ...opts, driver: net.driver })) as MiniCollab["room"],
+    room: ((name: string, opts: CollabRoomOptions<unknown> = {}) => createCollabRoom(host, name, cur.kind === "personal" || opts.scope === "personal" ? opts : { ...opts, driver: net.driver })) as MiniCollab["room"],
     setMode: vi.fn(),
   };
   return { collab, kv, setScope(s: CollabScope) { cur = s; for (const cb of [...subs]) cb(s); } };

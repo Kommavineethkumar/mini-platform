@@ -13,7 +13,8 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
 - Everyone else who opens the app is asked: **Open the shared records** or **Keep using mine**. Nobody's private records are
   sent, moved or deleted by someone else's choice.
 - **Manage**: use only my own records again, or, for the person who shared and for admins, stop sharing for everyone.
-  Stopping can keep a copy for oneself. An owner or admin can also delete the shared records.
+  Stopping can keep a copy for oneself: where a
+  record is there twice, the newer one stays. An owner or admin can also delete the shared records, then or later from Share.
 
 The line is not shown in a personal workspace, or to someone who may neither share nor see anything shared.
 
@@ -35,8 +36,16 @@ ones Team board uses, always in the scope of the workspace, also when the app is
   `id` (the entry's own) and `updatedAt` (the time of the entry).
 - A shared record also says who added it: the app reads `addedBy` (a name) and `mine`. The name is the one the workspace knows
   the person by when they add it. It is there to show, not as proof: someone with their own program could write another name.
+- `mini.people()` gives the app the names of those who joined and may change records, to suggest when work is given to someone.
+  Each person's own app writes their entry (`p-<id>` beside `sharing`) when they join and takes it off when they go back to their
+  own records; stopping clears them all. It is not the workspace's member list, which an app does not get. Someone taken out of
+  the workspace stays named until sharing stops.
+- Sharing turns the switch on first, straight to the Portal, and only then sends the person's own records. If the connection goes
+  before the switch is on, nothing left the device and nothing waits to be sent. After it, they wait like any change.
+- An app open twice on one computer follows one choice: joining or leaving in one counts for both.
 - Two people changing different fields of one record both keep their change. When both change the same field, the first one
-  stands, and the second person is told.
+  stands, and the second person is told. An app whose edit form saves every field, not only the changed ones, can put an
+  older value back; the model is told to save only what changed.
 - Offline, the shared records are still there, and changes go out when the Portal is back. Sharing, and stopping, need the Portal.
 - A change the Portal did not keep (it was restored from a backup, or an admin deleted the records meanwhile) stays on the
   device. The line says so and offers **Send again** and **Let them go**. Send again leaves a record alone when someone else
@@ -55,7 +64,7 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
   agent in Full mode may do without asking: Mini asks the person every time, in every mode, unless the person made a rule.
 - The app's page answers them, or a copy of it that Mini opens out of sight, with the person's own access to the workspace. So
   an agent working for a viewer or a guest can only look, and what it adds carries that person's name.
-- When the workspace cannot be reached they change nothing and say so.
+- They settle only once the Portal has the change. When it cannot be reached, nothing is changed, then or later, and they say so.
 - Scheduled work reads the shared copy. If it would change records, nothing is saved and the run says why. Every person's Mini
   runs the same job, so each would add its own copy. **Run now** in the open app works: that is one person's change.
 
@@ -66,7 +75,9 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
 - **Mini's script in the page** keeps to the switch: off until someone shares, and off again when they stop. The Portal does
   not know about the switch. A member who writes their own program against the Portal can read what is left there after sharing
   stopped, until an admin deletes it. The line says it is kept.
-- **The app's code** gets neither the token nor a way to the rooms, and a press on the line counts only when a person made it.
+- **The app's code** is given neither the token nor a way to the rooms, and the line only answers a press a person made. That stops
+  a slip or a simple trick. It is no wall: the app and Mini's script are in one page, and code that sets out to get round it can,
+  as any installed app can use team rooms by itself. Only add an app from someone you trust.
 - Someone taken out of the workspace gets nothing more from the Portal. Mini moves them to Personal within about a minute, where
   the app shows nothing of that workspace. What was already on their computer is not erased from the disk.
 

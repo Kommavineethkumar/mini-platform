@@ -151,8 +151,10 @@
 :root[data-frame="ruler"][data-pointer="coarse"] .ruler-ib { --hit: 44px; }
 :root[data-frame="ruler"] .ruler-ib:is(:hover, :focus-visible):not(:disabled) { color: var(--ink); }
 :root[data-frame="ruler"] .ruler-ib[aria-pressed="true"] { color: var(--ink); }
+/* ...and a mark of the ruler's own under it: a tool that is on differed from one that is off by a shade of grey alone. */
+:root[data-frame="ruler"] .ruler-ib[aria-pressed="true"]::after { background: linear-gradient(var(--ink), var(--ink)) center calc(100% - 4px) / calc(100% - 20px) 2px no-repeat; }
 /* A tool that is on has the hovered tool's ink already, so the pointer over it lays a wash under the icon. */
-:root[data-frame="ruler"] .ruler-ib[aria-pressed="true"]:hover::after { background: var(--hover); }
+:root[data-frame="ruler"] .ruler-ib[aria-pressed="true"]:hover::after { background-color: var(--hover); }
 /* Pressed: the mock's one press state (its send button's scale(.9)), on every rail and header key so a press reads before release. */
 :root[data-frame="ruler"] :is(.ruler-ib, .ruler-key, .ruler-add, .ruler-x):active:not(:disabled) svg,
 :root[data-frame="ruler"] .ruler-me:active .ruler-av { transform: scale(.9); }
@@ -192,6 +194,7 @@
   :root[data-frame="ruler"] .ruler-hit[aria-current="true"] .ruler-mark::before { width: calc(var(--w) + 12px); background: Highlight; }
   :root[data-frame="ruler"] .ruler-row[data-st="working"] .ruler-mark::before, :root[data-frame="ruler"] .ruler-caret { background: Highlight; forced-color-adjust: none; }
   :root[data-frame="ruler"] .ruler-field:has(.bb-text:focus-visible, .bb-pill.open) { border-color: Highlight; }
+  :root[data-frame="ruler"] .ruler-ib[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   :root[data-frame="ruler"] .ruler[data-open] { border-right: 1px solid CanvasText; }
 }
 

@@ -223,6 +223,8 @@
 :root[data-frame="leaf"][data-pointer="coarse"] .leaf-ib { --hit: 44px; }
 :root[data-frame="leaf"] .leaf-ib:is(:hover, :focus-visible) { color: var(--ink); }
 :root[data-frame="leaf"] .leaf-ib[aria-pressed="true"] { color: var(--leaf-mark); }
+/* a tool that is on is underlined too, as the current row is: not by colour alone */
+:root[data-frame="leaf"] .leaf-ib[aria-pressed="true"]::after { background: linear-gradient(var(--leaf-mark), var(--leaf-mark)) center calc(100% - 4px) / calc(100% - 20px) 2px no-repeat; }
 /* The mock's hover and focus mark on every small control: a hand-drawn blob, 1.5px in the accent, drawn on the control's own shape
    (::after of .frame-hit) so the ring follows the button rather than the browser's square outline. */
 :root[data-frame="leaf"] :is(.leaf-ib, .leaf-add, .leaf-x):is(:hover, :focus-visible):not(:disabled)::after {
@@ -283,6 +285,7 @@
   }
   :root[data-frame="leaf"] .leaf::after { background: CanvasText; forced-color-adjust: none; }
   :root[data-frame="leaf"] .leaf-mk { color: CanvasText; }
+  :root[data-frame="leaf"] .leaf-ib[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   :root[data-frame="leaf"] :is(.leaf-hit:is(:hover, :focus-visible, [aria-current="true"]) .leaf-mk, .leaf-mk-tick) { color: Highlight; stroke: Highlight; }
 }
 

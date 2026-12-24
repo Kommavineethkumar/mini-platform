@@ -75,6 +75,8 @@ export interface PageStore {
   flush(): Promise<void>;
   /** One change to a shared record, for a caller that waits to hear whether it held: the app's own actions. Null removes. */
   changeShared?(table: string, id: string, record: PageRecord | null): Promise<void>;
+  /** Who uses the shared records and may change them; nobody while they are private. */
+  people?(): { name: string; me: boolean }[];
   watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
 }
 
@@ -84,12 +86,6 @@ const valueOf = ({ id: _id, updatedAt: _time, ...value }: PageRecord): RecordVal
 
 /** Who added a record goes with it from the moment others can see it. An app that has a field of that name keeps its own. */
 const signed = (value: RecordValue, me: { id: string; name: string }): RecordValue => ("addedBy" in value ? value : { ...value, addedBy: me.name, addedById: me.id });
-/** What only this page works out, taken off again before a record is kept. */
-const plainOf = (record: PageRecord): RecordValue => {
-  const { mine, ...value } = valueOf(record);
-  return mine === undefined || typeof value.addedById !== "string" ? valueOf(record) : value;
-};
-
 /** The app's own store as the private side of the shared one. */
 function privateSide(own: PageStore, table: string, me: () => { id: string; name: string }): RecordStore {
   let saving: Promise<void> | null = null;
@@ -111,6 +107,15 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
   const given = new Map<string, Map<string, RecordValue>>(tables.map((t) => [t, new Map()]));
   const seen = (t: string) => { const m = given.get(t) ?? new Map<string, RecordValue>(); given.set(t, m); return m; };
   const shared = () => team.state().using === "team";
+  /** Tables with a field of the app's own called `mine`: there it is the app's, everywhere else this page works it out. */
+  const ownMine = new Set<string>();
+  /** A record as it is sent: signed when it is new, and without what only this page works out. */
+  const outgoing = (t: string, record: PageRecord): RecordValue => {
+    if ("mine" in record && typeof record.addedById !== "string") ownMine.add(t);
+    const { mine, ...rest } = valueOf(record);
+    const value = mine !== undefined && ownMine.has(t) ? { ...rest, mine } : rest;
+    return seen(t).has(record.id) ? value : signed(value, team.me());
+  };
   let tell: Parameters<PageStore["watch"]>[0] = () => {};
   /** The page already shows the change: say why it did not hold, and have the page read what is there. */
   const undo = (e: unknown) => { team.say(e instanceof Error ? e.message : String(e)); tell(); };
@@ -118,12 +123,13 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
     async load(t) {
       if (!shared()) return own.load(t);
       const rows = await team.store(t).load();
+      if (rows.some((r) => "mine" in r.value)) ownMine.add(t);
       given.set(t, new Map(rows.map((r) => [r.id, r.value])));
-      return rows.map((r) => ({ ...r.value, ...(typeof r.value.addedById === "string" ? { mine: r.value.addedById === team.me().id } : {}), id: r.id, updatedAt: r.at ?? 0 }));
+      return rows.map((r) => ({ ...r.value, ...(typeof r.value.addedById === "string" && !("mine" in r.value) ? { mine: r.value.addedById === team.me().id } : {}), id: r.id, updatedAt: r.at ?? 0 }));
     },
     put(t, record) {
       if (!shared()) { own.put(t, record); return; }
-      const base = seen(t).get(record.id), value = base ? plainOf(record) : signed(plainOf(record), team.me());
+      const base = seen(t).get(record.id), value = outgoing(t, record);
       seen(t).set(record.id, value);
       team.store(t).set(record.id, value, base).catch(undo);
     },
@@ -133,15 +139,13 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       team.store(t).remove(id).catch(undo);
     },
     flush: () => own.flush(),
+    people: () => team.people().map((p) => ({ name: p.name, me: p.id === team.me().id })),
     async changeShared(t, id, record) {
       // A page opened just for this has to know first whether sharing is still on and what this person may do.
       await team.checked;
       if (!shared()) throw new Error("These records are not shared.");
-      if (team.state().offline) throw new Error("The workspace cannot be reached right now, so nothing was changed. Try again later.");
-      if (!record) { await team.store(t).remove(id); seen(t).delete(id); return; }
-      const base = seen(t).get(id), value = base ? plainOf(record) : signed(plainOf(record), team.me());
-      await team.store(t).set(id, value, base);
-      seen(t).set(id, value);
+      // The page hears of it like of anyone's change, once the Portal has it.
+      await team.now(t, id, record ? outgoing(t, record) : null);
     },
     watch(fn) {
       tell = fn;

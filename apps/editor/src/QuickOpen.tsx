@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { EmptyPanel, Icon, Kbd, formatShortcut } from "@mini/kit";
 import { fileIcon } from "./fileIcon";
+import { FileName } from "./fileName";
 import { rankFiles } from "./fuzzy";
 import { basename, dirname } from "./paths";
 
@@ -75,16 +76,17 @@ export function QuickOpen({ files, open, truncated, loading, error, onRetry, hel
             const name = basename(r.path), dir = dirname(r.path), off = r.path.length - name.length;
             const pos = new Set(r.positions);
             return (
-              <div key={r.path} class="res" role="option" id={`${listId}-${n}`} aria-selected={n === selected} onMouseMove={() => setI(n)} onClick={() => pick(r.path)}>
+              <div key={r.path} class="res" role="option" title={r.path} id={`${listId}-${n}`} aria-selected={n === selected} onMouseMove={() => setI(n)} onClick={() => pick(r.path)}>
                 <Icon name={fileIcon(name)} size={14} />
-                <span class="n"><Hl text={name} pos={pos} offset={off} /></span>
-                <span class="d">{dir}</span>
+                <span class="n"><FileName name={name} part={(text, at) => <Hl text={text} pos={pos} offset={off + at} />} /></span>
+                {dir && <span class="d"><bdi><Hl text={dir} pos={pos} offset={0} /></bdi></span>}
               </div>
             );
           })}
           {!held && error && <EmptyPanel size="compact" kind="error" title="Could not index workspace files" body={error}
             action={onRetry ? { label:"Retry file index", icon:"refresh", onClick:() => { input.current?.focus(); onRetry(); } } : undefined} />}
-          {!held && !error && !results.length && <EmptyPanel size="inline" icon={null} title={loading ? "Indexing files…" : `No file matches “${q}”.`} />}
+          {/* Said under the open tabs too: until the list is built they looked like the only files there are. */}
+          {!held && !error && (loading || !results.length) && <EmptyPanel size="inline" icon={null} title={loading ? "Indexing files…" : `No file matches “${q}”.`} />}
           {held && !results.length && q.trim() && <EmptyPanel size="inline" icon={null} title={`No open file matches “${q}”.`} />}
           {!held && truncated && <EmptyPanel size="inline" icon={null} title={`Only the first ${files.length.toLocaleString()} files are indexed.`} />}
         </div>
