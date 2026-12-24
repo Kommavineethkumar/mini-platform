@@ -192,9 +192,11 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .dock .row:hover .act-more:disabled, .dock .row:focus-within .act-more:disabled { opacity: var(--op-disabled); }
 .row-rest { flex-shrink: 0; display: block; width: 100%; border: 0; background: transparent; padding: 6px 10px 6px 34px; text-align: left; font: inherit; font-size: var(--fs-sm); color: var(--muted); border-radius: var(--c-row-r, var(--r-md)); cursor: pointer; } /* style-ok: the left padding lines the text up with the row titles past their icon */
 .row-rest:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
-.row-body { flex-basis: 100%; padding: 0 8px 4px 34px; font-size: var(--fs-sm); color: var(--muted); }
+.row-body { flex-basis: 100%; padding: 0 8px 4px 34px; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 .row-kv { flex-basis: 100%; display: flex; justify-content: space-between; gap: 12px; padding: 0 8px 2px 34px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.row-kv span { min-width: 0; overflow-wrap: anywhere; }
 .row-kv span:first-child { color: var(--muted); }
+.row-kv span:last-child { text-align: end; }
 
 :root[data-motion="reduced"] :is(.card, .d-rec, .d-line.ind i) { animation: none; }
 :root[data-motion="reduced"] :is(.d-line i, .row-bar i, .dock .row, .dock .row :is(.act-more, .x, .row-more)) { transition: none; }
