@@ -298,6 +298,16 @@ The answer is `{ ok: true }` or `{ ok: false, say }` with the reason in plain wo
 the run that is known stay, and the list does not offer it.
 `ui/shell/src/state/lastRunMixed.test.ts` runs the real broker with both sides of the shapes.
 
+## `editor.saved`: a frame link for "a file was saved"
+
+Status: v1.0, 2026-12, part of "Run again when you save" (Labs). The Editor provides it (`apps/editor/src/saved.ts`), Terminal consumes
+it, `optional`, only while a command repeats (`apps/terminal/src/repeatSaves.ts`); the Editor refuses any other consumer. The state is
+`{ count, at, path? }`: how many files this view of the Editor has written, when the last one was (Unix ms), and its place in the
+workspace folder, left out when its name says it may hold passwords or keys (`.env`, `*.pem`, `.ssh/`). Never what is in a file. No
+calls. A consumer takes the first state after the link comes up as where the count stands; a save is a higher count with an `at` after
+the consumer began to listen. With several views of the Editor open, the link holds one of them. No provider or `down`: Terminal still
+has the host's watch on the command's own folder.
+
 ## `work.cards`: a frame link for the cards a session has now
 
 Status: v1.0, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "New cards from the
