@@ -6,6 +6,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-25); padding: var(--sp-15) var(--sp-25); border-bottom: 1px solid var(--hair); background: var(--side); }
 .canvas-app .bar .group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05); max-width: 100%; }
 .canvas-app .bar .grow { flex: 1; }
+/* Undo and Redo go to the bar's next row together, never one without the other. */
+.canvas-app .bar .hist-group { flex-wrap: nowrap; }
 /* The selection cluster (Delete, Arrange) sets itself apart from the tools with a quiet hairline. */
 /* The selection's actions are a fieldset (one named group): none of its own box, so the rules below draw it. */
 :where(.canvas-app fieldset.sel-group) { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
@@ -27,6 +29,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .mi:has(> .t > .shape-pick) > .mi-ic:empty { display: none; }
 .shape-pick :is(.tool-ico, .open-lock), .canvas-app .layers .tool-ico { color: var(--muted); }
 .canvas-app .bar[data-narrow] .tool-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.canvas-app .bar[data-narrow] .presence-more { margin-left: 0; padding: 0; border-color: transparent; background: transparent; }
 .canvas-app .cap-note { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--warn-wash); color: var(--ink2); font-size: var(--fs-sm); }
 /* The notes under the toolbar share one slot; the rest wait behind a quiet "Show N more notes". */
 /* Offline is a calm line, not a warning: the board keeps working and sends the changes later. */
@@ -346,11 +349,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .wk-section > .btn:not(.flush), .canvas-app .wk-section > section > .btn, .canvas-app .wk-section > div:not([class]) > div:not([class]) > .btn { margin: var(--sp-1) 0 var(--sp-1) var(--sp-3); }
 .canvas-app .wk-section > .btn + .btn, .canvas-app .wk-section > section > .btn + .btn { margin-inline-start: var(--sp-1); }
 /* A narrow pane: the action groups give their buttons to the bar, so they wrap one by one and the status pills share the last row. */
-@media (max-width: 560px) { .canvas-app .bar .group:not(:first-child) { display: contents; } .canvas-app .workshop { width: auto; } }
+@media (max-width: 560px) { .canvas-app .bar .group:not(:first-child, .hist-group) { display: contents; } .canvas-app .workshop { width: auto; } }
 /* A narrow bar: closer columns so the everyday row (Undo, zoom, Export, Comments, the workspace) keeps More beside it, and
    More always ends its row on the right instead of starting a row of its own on the left. */
 @media (max-width: 560px) {
-  .canvas-app .bar { column-gap: var(--sp-15); }
   .canvas-app .bar > .grow { display: none; }
   .canvas-app .bar > .ib[aria-label="More"] { margin-inline-start: auto; }
 }
@@ -564,6 +566,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    little smaller. A mouse keeps the sizes above. The colour bar's finger size is BAR_TOUCH_SIZE in recolour.ts: keep the two in step. */
 @media (pointer: coarse) {
   :root:not([data-pointer="fine"]) .canvas-app .bar :is(.btn, .ib, .mini-seg > button), :root:not([data-pointer="fine"]) .canvas-app :is(.layers-head, .chat-head, .annot-head) .ib { min-width: var(--hit); min-height: var(--hit); }
+  /* The glyph stands in the middle of its wider button, and the room between the controls gives way to the buttons themselves. */
+  :root:not([data-pointer="fine"]) .canvas-app .bar { column-gap: var(--sp-05); }
+  :root:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button { justify-content: center; }
+  /* The count after the faces is as tall as a finger: without its ring it reads as one more face, not as a big empty circle. */
+  :root:not([data-pointer="fine"]) .canvas-app .bar .presence-more { margin-left: 0; border-color: transparent; background: transparent; }
   /* The presenting bar and the notice at the bottom (Undo, Dismiss) are pressed with a finger too. */
   :root:not([data-pointer="fine"]) .canvas-app :is(.canvas-present-bar, .toast-wrap) :is(.btn, .ib) { min-width: var(--hit); min-height: var(--hit); }
   /* So is Chat's "New messages" button. */

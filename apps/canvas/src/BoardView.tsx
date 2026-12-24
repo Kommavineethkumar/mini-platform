@@ -375,8 +375,9 @@ export interface BoardViewProps {
   setLayoutPicker: (on: boolean) => void;
 }
 
-/** How narrow the pane is before the toolbar folds its extra controls into More (and the tools show only their glyphs). */
-export const NARROW_BAR = "(max-width: 560px)";
+/** How narrow the pane is before the toolbar folds its extra controls into More (and the tools show only their glyphs). With a finger the
+ *  buttons are twice as wide, so the bar runs out of room sooner. */
+export const NARROW_BAR = "(max-width: 560px), (pointer: coarse) and (max-width: 760px)";
 
 /** Whether the pane is narrow (NARROW_BAR), following it as the pane is resized. False where it cannot be told. */
 function useNarrow(ref: RefObject<HTMLElement>): boolean {
@@ -542,6 +543,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const keysHelp = useKeyboardHelp(!nav.presenting);
   const barRef = useRef<HTMLElement>(null);
   const narrow = useNarrow(barRef);
+  /** Who is here, opened by its own button and by the count after the faces. */
+  const [hereOpen, setHereOpen] = useState(false);
   const inUse = SHAPE_TOOLS.find((t) => t.value === tool);
   if (inUse) lastShape.current = inUse;
   const tabs = TOOLS.filter((t) => TAB_TOOLS.includes(t.value) || t === lastShape.current);
@@ -1024,9 +1027,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         {p.boardName}
         <span class="grow" />
         {room && team && (rs.status === "loading" || rs.status === "closed") && <Pill kind={status.kind} dot>{status.text}</Pill>}
-        {team && doorwayOn && door.items.length > 0 && <DoorwayStack door={door} anchors={chipAnchors.current} />}
-        {team && !doorwayOn && rs.peers.length > 0 && (roll ? <RollCall {...roll} /> : <PresenceStack peers={rs.peers} />)}
-        {room && <CollabStatusPill compact scope={room.scope} peers={rs.peers} status={rs.status} />}
+        {team && doorwayOn && door.items.length > 0 && <DoorwayStack door={door} max={narrow ? 1 : undefined} onOverflow={() => setHereOpen(true)} anchors={chipAnchors.current} />}
+        {team && !doorwayOn && rs.peers.length > 0 && (roll ? <RollCall {...roll} faces={narrow ? 1 : undefined} /> : <PresenceStack peers={rs.peers} max={narrow ? 1 : undefined} onOverflow={() => setHereOpen(true)} />)}
+        {room && <CollabStatusPill compact scope={room.scope} peers={rs.peers} status={rs.status} open={hereOpen} onOpenChange={setHereOpen} />}
         <BoardMoreMenu daily={moreDaily} menu={{ label: "Command menu", icon: "search", shortcut: hintText(MENU_SHORTCUT), run: nav.openMenu }} rest={moreRest} />
       </header>
       {notes.length > 0 && (
