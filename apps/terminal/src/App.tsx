@@ -32,6 +32,7 @@ import { syncKeepShells } from "./keepShells";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { resolvePath, type FileLink } from "./shellint";
 import { useSetups, type PaneStart, type Setups } from "./setupsLab";
+import { terminalAsks } from "./openTerminal";
 import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
 import { SEAM_UNDO, SEAM_UPDATE, createTermLandings, placeSeams, reportPaste, seamSession, termSeamUndo, termSeamUpdate, type ShellNow, type TermSeamDeps } from "./seams";
 
@@ -618,7 +619,7 @@ export function App() {
   const plus = useRef({ ready: false, asked: false });
 
   /** `into`: an ended pane the new session takes the place of (same tab, same spot in its splits). */
-  const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; into?: string; setup?: PaneStart } = {}): Promise<string | null> => {
+  const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; into?: string; setup?: PaneStart; /** Said in the caller's own words when it returns true. */ failed?: (e: unknown) => boolean } = {}): Promise<string | null> => {
     if (!screen.current) return null;
     if (ptyTaken()) { setHeld("start"); return null; }
     const splitFrom = opts.split ? tabsRef.current.find(t => t.key === activeTabRef.current) : undefined;
@@ -684,7 +685,7 @@ export function App() {
     } catch (e) {
       if (opening.current.has(s)) {
         s.dispose();
-        setError(explain(e));
+        if (!opts.failed?.(e)) setError(explain(e));
       }
       return null;
     } finally {
@@ -749,7 +750,9 @@ export function App() {
   const openFileLink = (l: FileLink, cwd: string) => {
     const path = resolvePath(l.path, cwd);
     const page = l.line ? { line: l.line, ...(l.col ? { column: l.col } : {}) } : undefined;
-    void mini.intents.send({ intent: "open.file", data: { path, ...(page ? { page } : {}) } })
+    // Nothing in the name of a Makefile says that it is text, and an app that opens text has to know.
+    const mime = /(?:^|[\\/])[^\\/.]+$/.test(path) ? { mime: "text/plain" } : {};
+    void mini.intents.send({ intent: "open.file", data: { path, ...mime, ...(page ? { page } : {}) } })
       .then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); })
       .catch((e) => mini.ui.toastError(explain(e)));
   };
@@ -1172,6 +1175,8 @@ export function App() {
       params && typeof params === "object" && "sessionId" in params && typeof params.sessionId === "string"
         ? params.sessionId : undefined;
     let requestedSession = sessionParam(mini.view.params);
+    // "Open in Terminal" from another app (openTerminal.ts).
+    const asks = terminalAsks({ start: (o) => newSession(o), live: (id) => live.current.get(id) });
     const update = async (prefetched?: Parameters<typeof refresh>[0]) => {
       if (!ready || dead) return;
       if (initialized) {
@@ -1193,6 +1198,7 @@ export function App() {
         arrange();
         const extra = plus.current.asked;
         plus.current = { ready: true, asked: false };
+        if (await asks.settled()) return;
         if (extra && (list.length || endedRef.current.size) && !opening.current.size && !ptyTaken()) { await newSession(); return; }
         if (requestedSession && list.some((session) => session.id === requestedSession)) {
           select(requestedSession);
@@ -1382,7 +1388,7 @@ export function App() {
     };
     window.addEventListener("keydown", key);
     return () => {
-      dead = true; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offView(); offOut(); offType();
+      dead = true; asks.close(); offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offView(); offOut(); offType();
       clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key);
       for (const session of new Set([...live.current.values(), ...opening.current])) session.dispose();
       live.current.clear();
