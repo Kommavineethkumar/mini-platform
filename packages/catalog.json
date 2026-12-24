@@ -39832,14 +39832,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.14.0",
+    "version": "0.15.0",
     "sha256": "3b2a836ec158df94afcb1539eb9b7e9353b1079aeef78b19a5afa8bac03889a5",
     "size": 324546,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.14.0",
+      "version": "0.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
