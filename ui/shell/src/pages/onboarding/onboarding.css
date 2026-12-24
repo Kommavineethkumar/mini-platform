@@ -106,7 +106,7 @@
 .onb-app { min-height: var(--onb-hit); }
 /* An app that is already here says so in words, not on the blue disc meant for a check mark; only its picture and words are quiet. */
 .onb-app[aria-disabled="true"] .ck, .onb-app.on[aria-disabled="true"] .ck { width: auto; height: auto; background: none; box-shadow: none; }
-.onb-app.on[aria-disabled="true"] { background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); opacity: 1; }
+.onb-app.on[aria-disabled="true"] { background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
 .onb-app[aria-disabled="true"] .nm { color: var(--muted); }
 
 /* ---------------------------------------------------------------- models found on this computer */

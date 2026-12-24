@@ -162,7 +162,7 @@ export function Shortcuts(props: PageProps) {
       const n = shown.length;
       say(`Copied ${n} ${n === 1 ? "action" : "actions"} and their keys.`);
       props.toast(`Copied ${n} ${n === 1 ? "action" : "actions"} and their keys.`);
-    } catch { say("Mini could not copy to the clipboard."); props.toast("Mini could not copy to the clipboard."); }
+    } catch { say("Mini could not copy to the clipboard."); props.toast("Mini could not copy to the clipboard.", undefined, "error"); }
   };
 
   const recorder = (r: Recording) => (
@@ -284,8 +284,8 @@ export function Shortcuts(props: PageProps) {
         <details class="set-disc sc-where">
           <summary>Where a key works</summary>
           <ul>
-            <li>The standard keys for jumping to a workspace, making a stack and full screen work inside an app or a web page too.</li>
-            <li>A workspace or stack key you change works inside an app too, but not on a web page.</li>
+            <li>The standard keys for jumping to a workspace, making a group and full screen work inside an app or a page too.</li>
+            <li>A workspace or group key you change works inside an app too, but not on a web page.</li>
             <li>Other keys you change work while the sidebar or Mini's own window has the keyboard.</li>
           </ul>
         </details>
