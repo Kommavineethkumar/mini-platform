@@ -11,6 +11,8 @@ export const FIND_TOOLS_MAX = 12;
 
 /** Actions that feed a widget, the launcher or another app's list. An app's own action does the same for a model, and says more. */
 const PLUMBING = /\.(?:widget|launcher|kept)\./;
+/** An action that says it answers one app or the person, and refuses an agent: offered, it would take the place of the one that answers. */
+const NOT_FOR_AGENTS = /\brefused to every other app\b|(?<!\boutside )\b(?:agents|assistants)(?: and (?:other apps|outside assistants))? are refused\b|\bevery assistant is refused\b|\banswer(?:s|ed) only (?:to )?(?:the|that|those|you|board|schedule|notes)\b|\bonly [\w ]+ itself can run it\b/i;
 /** How much a match in each part of an action counts, with the description at 1. */
 const WEIGHT = { name: 3, title: 3, app: 2.5, text: 1, input: 0.6 } as const;
 type Part = keyof typeof WEIGHT;
@@ -124,7 +126,7 @@ export function findTools(offered: readonly ActionInfo[], query: string, limit =
     const name = [...d.counts.name.keys()];
     score *= 0.5 + (0.5 * hit) / asked.length;
     score *= 0.5 + (0.5 * name.filter((w) => wanted.has(w)).length) / Math.max(1, name.length);
-    return { a: d.a, score: PLUMBING.test(d.a.id) && !wantsPlumbing ? score * PLUMBING_SHARE : score };
+    return { a: d.a, score: (PLUMBING.test(d.a.id) ? !wantsPlumbing : NOT_FOR_AGENTS.test(d.a.description ?? "")) ? score * PLUMBING_SHARE : score };
   }).filter((r) => r.score > 0).sort((x, y) => y.score - x.score || x.a.id.localeCompare(y.a.id));
   const best = ranked[0]?.score ?? 0;
   const most = Math.max(1, Math.min(FIND_TOOLS_MAX, Math.floor(limit)));

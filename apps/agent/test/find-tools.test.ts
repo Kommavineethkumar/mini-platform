@@ -42,7 +42,7 @@ const ASKED: [string, string[]][] = [
   ["upcoming bills", ["bills.upcoming.v1"]],
   ["cancel a subscription", ["bills.cancel.v1"]],
   ["who owes whom in a shared group", ["sharedcosts.owed.v1", "sharedcosts.balances.v1"]],
-  ["plan meals for the week", ["cookbook.week.plan.v1"]],
+  ["plan meals for the week", ["cookbook.week.fill.v1", "cookbook.week.plan.v1"]],
   ["add milk to the shopping list", ["cookbook.shopping.add.v1"]],
   ["mark a habit as done today", ["habits.tick.v1"]],
   ["start a focus timer", ["focus.session.start.v1"]],
@@ -124,6 +124,15 @@ describe("find_tools", () => {
     expect(findTools(offered, "list the terminal sessions").map((a) => a.id)).toContain("terminal.sessions.v1");
     expect(findTools(offered, "list the terminal sessions")[0]?.id).not.toMatch(/widget|launcher/);
     expect(findTools(offered, "terminal sessions widget").map((a) => a.id)).toContain("terminal.widget.sessions.v1");
+  });
+
+  it("offers what answers an agent ahead of what refuses one, also with only a few apps installed", () => {
+    const few = offered.filter((a) => /^(?:cookbook|schedule)\./.test(a.id)), ids = (query: string) => findTools(few, query).map((a) => a.id);
+    expect(ids("what is on my calendar")).toContain("schedule.events.list.v1");
+    expect(ids("what is on my calendar").filter((id) => /with\.person|\.day\.v1|from\.list/.test(id))).toEqual([]);
+    expect(ids("read my events for the coming days")).toContain("schedule.events.list.v1");
+    expect(ids("plan dinners for the week")).toContain("cookbook.week.fill.v1");
+    expect(ids("I am allergic to peanuts, leave them out")).toContain("cookbook.avoid.change.v1");
   });
 
   it("loads only what it found, and says what the model has already", () => {

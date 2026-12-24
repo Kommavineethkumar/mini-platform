@@ -380,6 +380,42 @@ describe("handed over by another app", () => {
   });
 });
 
+describe("a week that plans itself", () => {
+  const planned = (): string[] => [...document.querySelectorAll(".day")].flatMap((d) => [...d.querySelectorAll(".meal-main")].map((m) => `${d.getAttribute("aria-label")}: ${(m.textContent ?? "").replace(/\s+/g, " ").trim()}`));
+  it("fills the empty days with dishes that are not left out, and takes them back at once", async () => {
+    await add("Dal"); await add("Satay", ["2 tbsp peanut butter"]); await add("Soup");
+    await run("cookbook.week.plan.v1", { text: "Eating out", date: "2026-12-25" });
+    await open({ tab: "week" });
+    await press("More"); await press("Foods to leave out");
+    expect(text()).toContain("Mini can miss some");
+    await press("Nuts"); await press("Save");
+    expect(text()).toContain("Mini leaves out dishes that name nuts.");
+    await press("More"); await press("Fill the empty days");
+    expect(planned()).toEqual(["Thursday 24 December: Dalfor 4", "Friday 25 December: Eating out", "Saturday 26 December: Soupfor 4"]);
+    expect(text()).toContain("Planned 2 dinners. There was no other dish for 4 days.");
+    await press("Undo");
+    expect(planned()).toEqual(["Friday 25 December: Eating out"]);
+  });
+  it("shows what a planned dinner names, says it before a dish is planned, and forgets it when it is taken off", async () => {
+    await add("Satay", ["2 tbsp peanut butter"]); await run("cookbook.week.plan.v1", { dish: "Satay" }); await run("cookbook.avoid.change.v1", { add: ["peanuts"] });
+    await open({ tab: "week" });
+    expect(planned()).toEqual(["Thursday 24 December: Satayfor 4Names peanuts"]);
+    await press("Plan something for tomorrow");
+    expect(find(/^Satay/).textContent).toContain("Names peanuts");
+    await press("Cancel");
+    await press("More"); await press("Foods to leave out"); await write("Leave out", ""); await press("Save");
+    expect(planned()).toEqual(["Thursday 24 December: Satayfor 4"]);
+    expect(text()).toContain("No food is left out now.");
+  });
+  it("asks for foods in place of a way of eating, and keeps what was typed", async () => {
+    await open({ tab: "week" });
+    await press("More"); expect(has("Fill the empty days")).toBe(false); await press("Foods to leave out");
+    await write("Leave out", "vegan"); await press("Save");
+    expect(text()).toContain("write what you do not eat, like meat, fish");
+    expect((find("Leave out") as HTMLInputElement).value).toBe("vegan");
+  });
+});
+
 describe("into a note", () => {
   const WITH_NOTES = [{ id: "dev.mini.notes", enabled: true }];
   it("is offered only while Notes is there and on", async () => {

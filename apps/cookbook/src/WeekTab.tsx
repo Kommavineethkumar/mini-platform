@@ -70,7 +70,7 @@ export function WeekTab({ week, shared, side, onSide, dishes, rows, away, onWeek
   const fill = fillable ? [{ label: "Fill the empty days", icon: "cal" as const, onSelect: () => setFilling(true) }] : [];
   /** One's own empty days are filled at once, with a way back: nobody else is asked. */
   async function fillOwn(): Promise<void> {
-    try { const r = await call("cookbook.week.fill.v1", { from: week.from }); await desk.refresh(); desk.tell(r.message, r.undo); } catch (e) { desk.fail(e); }
+    try { const r = await call("cookbook.week.fill.v1", { from: week.from }); await desk.refresh(); desk.tell(!r.planned.length ? r.message : `Planned ${counted(r.planned.length, "dinner")}.${r.empty.length ? ` There was no other dish for ${counted(r.empty.length, "day")}.` : ""}`, r.undo); } catch (e) { desk.fail(e); }
   }
   const own = [
     ...(dishes.length && emptyDays(week, desk.today).length ? [{ label: "Fill the empty days", icon: "cal" as const, onSelect: () => void fillOwn() }] : []),
