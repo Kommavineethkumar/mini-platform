@@ -535,6 +535,15 @@ export function grabbable(target: EventTarget | null, card: Element, pointerType
   return control === null || !card.contains(control);
 }
 
+/**
+ * Whether a right click here opens the card's own menu. Where a person writes, on a link and over words they have marked, the
+ * browser's menu is the useful one (paste, copy the address, copy).
+ */
+export function ownMenu(target: EventTarget | null, card: Element, marked: Pick<Selection, "isCollapsed" | "anchorNode"> | null): boolean {
+  if (!(target instanceof Element) || !card.contains(target) || target.closest("a, input, textarea, [contenteditable], [role=menu]")) return false;
+  return !marked || marked.isCollapsed || !card.contains(marked.anchorNode);
+}
+
 interface CardProps {
   view: CardView; laneOptions: LaneOption[]; /** Every lane in order, for the 1 2 3 keys, when `laneOptions` leaves out the lanes a card cannot move to (Keep the room calm). */ laneKeys?: LaneOption[]; lane: Lane; readonly: boolean; onScreen: boolean; canShow: boolean; act: CardActions;
   /** Keep the room calm (Labs, calm.ts): the card's lane is locked, so it can still be voted on and reacted to, but not
@@ -622,7 +631,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
   // Cards you can pick up (Labs, tactile.ts): the card leans at rest and is carried by a picture that swings in the hand.
   const tactile = useTactileOn();
   // Set on each press: whether a drag that follows may pick the card up (see grabbable).
-  const grab = useRef(true);
+  const grab = useRef(true), touched = useRef(false);
   // Editing puts the pointer in the field, and Save, Cancel or Escape hands the keyboard back to the card.
   const keyEdit = useRef(false);
   const editing = draft !== null;
@@ -746,6 +755,14 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
   /** The view the label or stack choices were opened from: Back goes there. */
   const menuParent = useRef<"main" | "more">("main");
   const openMenu = (at: MenuAt | null) => { switched.current = null; setMenuView("main"); setMenu(at); };
+  // The same menu by a right click or the context-menu key, where it was asked for. A resting finger selects the card (holdPick.ts).
+  const onRightClick = (e: MouseEvent) => {
+    const card = e.currentTarget as HTMLElement;
+    if ((touched.current && (e.clientX || e.clientY)) || e.defaultPrevented || !ownMenu(e.target, card, window.getSelection())) return;
+    e.preventDefault();
+    const r = card.getBoundingClientRect();
+    openMenu(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : { x: r.right - MENU_WIDTH, y: r.top + 28 });
+  };
   useLayoutEffect(() => {
     const from = switched.current;
     if (!from || !menu) return;
@@ -964,7 +981,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
       draggable={canDrag} onDragStart={onDragStart} onDragEnd={() => { if (tactile) letGo(); onDrag?.(null); }}
       onDragEnter={stackable ? onStackOver : undefined} onDragOver={stackable ? onStackOver : undefined} onDragLeave={stackable ? onStackLeave : undefined} onDrop={stackable ? onStackDropHere : undefined}
       onMouseDown={(e) => { if ((e.shiftKey || modPressed(e)) && picks(e)) e.preventDefault(); /* no words selected on the way */ }} onClick={onPress}
-      onPointerDown={(e) => { grab.current = grabbable(e.target, e.currentTarget, e.pointerType); act.look(view.id); }} onFocusIn={() => act.look(view.id)} onKeyDown={onKeyDown}
+      onPointerDown={(e) => { touched.current = e.pointerType === "touch"; grab.current = grabbable(e.target, e.currentTarget, e.pointerType); act.look(view.id); }} onContextMenu={!readonly && draft === null ? onRightClick : undefined} onFocusIn={() => act.look(view.id)} onKeyDown={onKeyDown}
     >
       {lift > 1 && <span class="drag-count" aria-hidden="true">{cardsText(lift)}</span>}
       {/* What the card is, on one line at its top: its label, and Answered beside it once somebody has answered. */}
