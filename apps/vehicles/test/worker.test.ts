@@ -49,6 +49,13 @@ describe("vehicles", () => {
     await expect(add("X", { currency: "QQQ" })).rejects.toThrow("three letters");
     await expect(run("vehicles.vehicle.v1", { id: "car:gone", name: "x" })).rejects.toThrow("That is not here any more.");
   });
+  it("takes a new one back only while nothing is written down about it", async () => {
+    const added = await add();
+    await run("vehicles.fill.v1", { odometer: 1000, amount: 30 });
+    await expect(undo(added)).rejects.toThrow("Something is written down about this vehicle now.");
+    await undo(await add("Activa"));
+    expect((await run("vehicles.list.v1", {})).vehicles.map((v) => v.name)).toEqual(["Swift"]);
+  });
   it("comes back whole after a delete, and lets go of all of it after 30 days", async () => {
     const { id } = await add();
     await run("vehicles.fill.v1", { odometer: 1000, amount: 30 });

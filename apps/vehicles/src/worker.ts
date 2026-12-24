@@ -149,6 +149,8 @@ export default defineWorker<Actions>({
   async "vehicles.restore.v1"(i, ctx) {
     const id = typeof i?.id === "string" && i.id.startsWith(BIN) ? i.id : "", kept = id ? ((await get(ctx, id)) as Kept | null) : null;
     if (!kept) throw problem("That can no longer be brought back.", "not_found");
+    // Taking back a vehicle just added must not take along what was written down about it since.
+    if (kept.was === null && kept.key.startsWith(CAR) && (await Promise.all(["fill:", "work:", PAPERS].map((type) => prefix(ctx, `${type}${part(kept.key)}:`)))).some((e) => e.length)) throw problem("Something is written down about this vehicle now. Delete the vehicle instead.", "conflict");
     const { swapped } = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", {
       checks: { [kept.key]: kept.now === null ? { present: false } : { present: true, value: kept.now } }, entries: kept.was === null ? {} : { [kept.key]: kept.was }, deleteKeys: kept.was === null ? [kept.key, id] : [id],
     });
