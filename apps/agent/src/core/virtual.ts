@@ -123,10 +123,10 @@ const TODO_CHANGE_PROPS = Object.fromEntries(Object.entries(TODO_ITEM_PROPS).map
  * by itself. In a run that loads its tools on the way they come with that one's result (`comesWith`), not with every request.
  */
 const HELPER_TOOL_TEXT: Readonly<Record<string, string>> = {
-  agent_status: "How this run's async helpers are doing: all of them, or those in id or ids.",
-  agent_cancel: "Stop an async helper.",
-  agent_send: "Tell an async helper something while it works.",
-  agent_wait: "Wait for async helpers, all of them or those in id or ids, for at most timeoutMs, and see how they are doing.",
+  agent_status: "How this run's async sub-agents are doing: all of them, or those in id or ids.",
+  agent_cancel: "Stop an async sub-agent.",
+  agent_send: "Tell an async sub-agent something while it works.",
+  agent_wait: "Wait for async sub-agents, all of them or those in id or ids, for at most timeoutMs, and see how they are doing.",
 };
 const HELPER_TOOLS = Object.keys(HELPER_TOOL_TEXT);
 const COMPANIONS: Readonly<Record<string, readonly string[]>> = { [TODO_TOOL]: [TODO_UPDATE_TOOL], bash_background: ["task_output", "task_wait", "task_kill"], [DELEGATE_TOOL]: HELPER_TOOLS };
