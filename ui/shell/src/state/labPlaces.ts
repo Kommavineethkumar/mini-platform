@@ -26,7 +26,7 @@ export type LabGuestApp = keyof typeof LAB_GUEST_APPS;
 const APPS_WITH_LABS = {
   agent: "Agent", articles: "Articles", teamboard: "Board", browser: "Browser", builder: "Builder", canvas: "Canvas", capital: "Capital", checkin: "Check-ins", creative: "Creative",
   dashboard: "Dashboard", editor: "Editor", files: "Files", focus: "Focus", moldable: "Moldable", notes: "Notes", portal: "Portal", reader: "Reader",
-  recipes: "Recipes", remote: "Remote", schedule: "Schedule", sysmon: "System Monitor", terminal: "Terminal", voice: "Voice",
+  recipes: "Recipes", remote: "Remote", schedule: "Schedule", sysmon: "System Monitor", terminal: "Terminal", testing: "Tests", voice: "Voice",
 } as const;
 
 /** What Settings search finds each group of labs by ("Canvas experiments"), and the row it opens. A test keeps it whole. */

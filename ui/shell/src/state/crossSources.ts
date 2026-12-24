@@ -58,6 +58,19 @@ function dayWords(at: number, now: number): string {
 /** "Tomorrow at 09:30". */
 export const whenWords = (at: number, now: number): string => `${dayWords(at, now)} at ${clock(at)}`;
 
+const monthDay = dateWords({ day: "numeric", month: "short" });
+const monthDayYear = dateWords({ day: "numeric", month: "short", year: "numeric" });
+/** Further away than this, a day is said with its year. */
+const SAME_YEAR_DAYS = 300;
+/** "Due today", "Due Friday", "Due 9 Jan" for a day as the board writes it ("2026-12-24"); what is no such day is said as it came. */
+export function dueWords(day: string, now: number): string {
+  const m = /^(\d{4})-(\d\d)-(\d\d)(?:T|$)/.exec(day);
+  if (!m) return `Due ${day}`;
+  const at = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime(), days = dayNumber(at) - dayNumber(now);
+  if (days >= -1 && days < 2) return `Due ${dayWords(at, now).toLowerCase()}`;
+  return `Due ${days > 0 && days < 7 ? weekday(at) : (Math.abs(days) < SAME_YEAR_DAYS ? monthDay : monthDayYear)(at)}`;
+}
+
 // ---------------------------------------------------------------- calendar events
 
 const pad = (n: number): string => String(n).padStart(2, "0");
