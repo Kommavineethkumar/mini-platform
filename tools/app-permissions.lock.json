@@ -45,6 +45,19 @@
       "storage.person": {}
     }
   },
+  "dev.mini.articles": {
+    "version": "0.1.0",
+    "permissions": {
+      "net.fetch": {
+        "hosts": [
+          "*"
+        ],
+        "publicOnly": true
+      },
+      "schedule": {},
+      "storage.kv": {}
+    }
+  },
   "dev.mini.browser": {
     "version": "1.22.0",
     "permissions": {

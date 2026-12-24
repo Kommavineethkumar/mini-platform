@@ -2,6 +2,7 @@
   "doc": "Shared by crates/mini-contract (kinds.rs) and sdk/js/test/kinds.test.ts. A case has either `manifest` (inline) or `file` (a manifest in this repository, relative to the repository root), and either `kind` (the derived kind, and the manifest installs) or `error` (the exact first install error about kinds, extends or packs). Inline manifests are otherwise valid, so the Rust side also runs the full validate().",
   "cases": [
     {"name": "apps/agent", "file": "apps/agent/manifest.json", "kind": "app"},
+    {"name": "apps/articles", "file": "apps/articles/manifest.json", "kind": "app"},
     {"name": "apps/browser-chromium", "file": "apps/browser-chromium/manifest.json", "kind": "pack"},
     {"name": "apps/browser", "file": "apps/browser/manifest.json", "kind": "app"},
     {"name": "apps/builder", "file": "apps/builder/manifest.json", "kind": "app"},
