@@ -23,6 +23,7 @@ const loadDialogs = () => import("./Dialogs");
 const loadCalm = () => import("./CalmToggle");
 const loadLook = () => import("./LookDialog");
 const loadWrapUp = () => import("./WrapUpCard");
+const loadParts = () => import("./DayPartsLine");
 
 /** The catalog panel in edit mode (open by default; "Add widget" shows or hides it). */
 export const catalogOpen = signal(true);
@@ -124,6 +125,9 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   // Wrap up the day (Labs): never on a dashboard the organization fixed. While its card is open the shelves wait the same way.
   const wrapOn = Boolean(doc && !store.editing.value && !store.fixed.value && labOn(store.mine.value, "labsWrapup"));
   const wrapMod = useLazy(loadWrapUp, wrapOn);
+  // A dashboard for each part of the day (Labs): the line under the tiles, and the clock behind it (so it stays while editing).
+  const partsOn = Boolean(doc && store.dayParts.on);
+  const partsMod = useLazy(loadParts, partsOn);
   const afterWrap = wrapOn && wrapOpen.value && !showShelves;
   const writtenWaits = afterWrap && nSug === 0 && !!writer?.on.value && writer.proposals().length > 0;
   const holdShelves = (setupOn || afterWrap) && !showShelves && nSug > 0;
@@ -157,6 +161,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
                 action={store.fixed.value ? undefined : { label: "Add widget", icon: "plus", onClick: () => { store.editing.value = true; catalogOpen.value = true; } }}
                 secondary={store.fixed.value ? undefined : { label: "Use the default dashboard", onClick: () => store.resetToDefault() }} />
             ) : <Grid />}
+          {partsOn && partsMod && <partsMod.DayPartsLine store={store} />}
           {doc && !store.editing.value && <SendChecks />}
         </div>
         </div>

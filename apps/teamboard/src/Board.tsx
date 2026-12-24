@@ -33,7 +33,7 @@ import type { Sort, ViewMode, ViewPrefs } from "./table";
 import { useBoardMotion } from "./boardMotion";
 import { UNDO_MS, moveAnnouncement, planUndo, undoAnnouncement, undoLive, undoMessage } from "./undo";
 import type { UndoMove } from "./undo";
-import type { ListItem } from "./TasksFromList";
+import type { ListItem, UnsureItem } from "./TasksFromList";
 import { isTyping, keyIntent, nearestIndex, stepIndex } from "./keys";
 import { useKeepPlace } from "./keepPlace";
 import { BlockedMoveDialog } from "./Blocked";
@@ -151,6 +151,8 @@ const SEARCH_DEBOUNCE_THRESHOLD = 100;
 const SEARCH_DEBOUNCE_MS = 120;
 
 const NO_TASKS: Task[] = [];
+/** Turned down here, before anything was sent. */
+const notReady = (why: string): Error => Object.assign(new Error(why), { code: "not_ready" });
 type ReadQuickAddDraft = () => { version: symbol; input: HTMLInputElement | null } | "composing" | undefined;
 
 /** The one row useListMotion follows when the filters open above the view, and the board's cards while another view shows. */
@@ -287,7 +289,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [moreMenu, setMoreMenu] = useState<{ x: number; y: number } | null>(null);
   const [allNotices, setAllNotices] = useState(false);
   const labs = useBoardLabs();
-  const listDraft = useRef(""); // Tasks from a list (Labs): what is still in its box
+  const listDraft = useRef(""), listUnsure = useRef<UnsureItem | null>(null); // Tasks from a list (Labs): what is still in its box, and what may have been added
   const [milestones, setMilestones] = useState<Milestone[]>([]);
   const [milestoneError, setMilestoneError] = useState<string | null>(null);
   const [retryingMilestones, setRetryingMilestones] = useState(false);
@@ -979,14 +981,16 @@ export function Board({ ctx }: { ctx: Ctx }) {
   /** Change several tasks (Labs): one of them, through the same saves as its own card. Throws when it was not saved or not confirmed. */
   const changeOne = async (t: Task, change: Change, index?: number, label?: string | null): Promise<Task> => {
     const now = latestBoard.current;
-    if (!now?.can.write || liveBoardApi.current !== api) throw new Error("The board is not ready. Try again in a moment.");
+    if (!now?.can.write || liveBoardApi.current !== api) throw notReady("The board is not ready. Try again in a moment.");
     if (completing.current.has(t.id) || movingSharedCards.has(t.id) || reschedulingSharedCards.has(t.id)) throw Object.assign(new Error("Another change to it is still being saved."), { code: "conflict" });
     const guard = change.kind === "move" ? movingSharedCards : change.kind === "due" ? reschedulingSharedCards : undefined;
     guard?.add(t.id);
     busy.current++;
     try {
+      // On a shared board a move goes with what the task was, so one that a teammate just moved is turned down, not moved again.
       const saved = change.kind === "move"
-        ? await api.moveTask(t.id, { column: change.to, index, workflowRevision: now.board.reviewWorkflow?.revision })
+        ? now.board.personal ? await api.moveTask(t.id, { column: change.to, index })
+          : await api.updateTask(t.id, { column: change.to, ...(index === undefined ? {} : { index }), workflowRevision: now.board.reviewWorkflow?.revision, base: t })
         : await api.updateTask(t.id, { ...patchOf(change, label), ...(now.board.personal ? {} : { base: t }) });
       if (!confirms(saved, t, change)) throw new Error("Board could not confirm this change. Check the task before trying again.");
       if (liveBoardApi.current !== api) return saved;
@@ -1004,6 +1008,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const several = useSeveral({ // Labs
     on: labs.several && can.write, tasks: view === "timeline" ? NO_TASKS : inOrder, behind: () => stale.current, save: changeOne, say,
     read: async () => { const was = latestBoard.current; await load(true); return latestBoard.current === was ? null : latestBoard.current; },
+    onFound: (t, saved) => since.own(t, saved),
     onEnd: (changed, failed) => { if (changed) void sync(true); if (failed) void load(true); else flush(); },
   });
   // One surface (labs; BoardSurface.tsx): a card on the personal board can be the same object as a note and a sticky
@@ -1098,9 +1103,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
   /** Tasks from a list (Labs): makes one task as the quick add does, and throws when it is not confirmed, so the list stops there. */
   const addListed = async (item: ListItem): Promise<Task> => {
     const now = latestBoard.current;
-    if (!now || quickAddFlight.current || liveBoardApi.current !== api) throw new Error("The board is not ready. Try again in a moment.");
-    if (!now.can.write) throw new Error("You can view this board but not change it.");
-    if (item.column === now.board.reviewWorkflow?.doneColumn) throw new Error("Create this task outside Done so it can be reviewed.");
+    if (!now || quickAddFlight.current || liveBoardApi.current !== api) throw notReady("The board is not ready. Try again in a moment.");
+    if (!now.can.write) throw notReady("You can view this board but not change it.");
+    if (item.column === now.board.reviewWorkflow?.doneColumn) throw notReady("Create this task outside Done so it can be reviewed.");
     const fields = fieldsPatch(visibleFields(now.board.fields), {}, item.fields);
     quickAddFlight.current = true;
     busy.current++;
@@ -1754,7 +1759,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {roomAt && roomColumn && view === "board" && <RoomPanel key={roomColumn.id} name={roomColumn.name} room={room.of(roomColumn.id)} opener={roomAt.opener} onChoose={(n) => room.choose(roomColumn.id, n)} onClose={() => setRoomAt(null)} />}
       {data && can.write && labs.view === "list" && (
         <TasksFromList columns={columns.filter((c) => c.id !== reviewWorkflow?.doneColumn)} column={firstAddColumn} people={people} meId={meId} agents={allAgents} today={today} personal={personal}
-          filtering={filtering} required={requiredDefs} tasks={tasks} draft={listDraft} onAdd={addListed} onRead={async () => (await api.board()).tasks} onFound={addCard}
+          filtering={filtering} required={requiredDefs} tasks={tasks} draft={listDraft} unsure={listUnsure} onAdd={addListed} onRead={async () => (await api.board()).tasks} onFound={addCard}
           onAdded={(n, column) => {
             void sync(true);
             const words = `${n} ${n === 1 ? "task" : "tasks"} added to ${columns.find((c) => c.id === column)?.name ?? "the board"}`;

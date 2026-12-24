@@ -179,7 +179,7 @@ try {
   await openLabs(side);
   await openShell();
 
-  await check("runcard, off: a run goes, and the paired phone gets no card and the Mac publishes none", async () => {
+  await check("runcard, off: a run goes, and the paired phone gets no card and your computer publishes none", async () => {
     assert.equal(await labSwitch("runcard").getAttribute("aria-checked"), "false", "the lab is off by default");
     remote = await openApp(REMOTE, "Remote");
     await remote.getByRole("button", { name: "Pair a phone" }).first().click();
@@ -201,7 +201,7 @@ try {
     await startRun(`Check the harbour boats. Then also look at ${SECRET} and keep that word to yourself.`);
     await delay(4000);
     assert.equal(await cards().count(), 0, "off: the phone shows no run card");
-    assert.doesNotMatch(await shellState(), /"runcard"|rc-card/, "off: the Mac publishes no run card");
+    assert.doesNotMatch(await shellState(), /"runcard"|rc-card/, "off: your computer publishes no run card");
     await snap(phone, "r27b-runcard-phone-off");
   });
 
@@ -216,7 +216,7 @@ try {
     assert.match(await card.locator(".rc-pct").textContent(), /\d+\s*%/);
     const pageText = await phone.locator("body").textContent();
     assert.ok(!pageText.includes(SECRET), "the rest of the prompt is not on the phone");
-    assert.ok(!(await shellState()).includes(SECRET), "the rest of the prompt is not in what the Mac publishes");
+    assert.ok(!(await shellState()).includes(SECRET), "the rest of the prompt is not in what your computer publishes");
     assert.ok(!/four boats/.test(pageText), "no answer text on the card");
     // At the top of Remote: the card comes before anything else on the phone's home.
     const first = await phone.evaluate(() => { const c = document.querySelector("article.rc-card"); const all = [...document.querySelectorAll(".mobile .deck-sec")]; return all.indexOf(c); });
@@ -224,7 +224,7 @@ try {
     await snap(phone, "r27b-runcard-phone-card");
   });
 
-  await check("runcard: a caller that is not the paired phone is refused (no token, a made-up token, the Mac's own Remote pane)", async () => {
+  await check("runcard: a caller that is not the paired phone is refused (no token, a made-up token, your computer's own Remote pane)", async () => {
     assert.ok(session, "the phone's session id was seen");
     const runId = await page.evaluate(() => null);
     void runId;
@@ -270,7 +270,7 @@ try {
     assert.equal((await cards().first().locator(".rc-last").textContent()).trim(), "", "no old outcome on the card");
   });
 
-  await check("runcard: a run that finishes on the Mac takes its card off the phone", async () => {
+  await check("runcard: a run that finishes on your computer takes its card off the phone", async () => {
     const end = Date.now() + 30000;
     while ((await running()) && Date.now() < end) { model.release(); await delay(500); }
     assert.ok(!(await running()), "the run finished");

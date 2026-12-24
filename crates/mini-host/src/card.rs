@@ -583,7 +583,7 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                     preview = Some(CardPreview { kind: "text".into(), text: safe_text(&head), more: (more > 0).then_some(more) });
                 }
             }
-            kind_undo = undo(UndoState::No, "Can't be undone", Some("It leaves your Mac"));
+            kind_undo = undo(UndoState::No, "Can't be undone", Some("It leaves your computer"));
         }
         ActionKind::Pay => {
             match &money {
@@ -670,13 +670,13 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                 flags.push(CardFlag::Sudo);
             }
             where_ = match &s.cwd {
-                Some(c) => cell(&format!("Terminal · {c}"), Some("On this Mac"), false, 40),
-                None => cell("Terminal · folder not shown", Some("On this Mac"), true, 40),
+                Some(c) => cell(&format!("Terminal · {c}"), Some("On this computer"), false, 40),
+                None => cell("Terminal · folder not shown", Some("On this computer"), true, 40),
             };
             if let Some(ms) = def.and_then(|d| d.timeout_ms) {
                 cost = Some(known(&format!("Free · up to {}", duration_words(ms))));
             }
-            kind_undo = undo(UndoState::No, "Can't be undone", Some("Commands can change anything on this Mac"));
+            kind_undo = undo(UndoState::No, "Can't be undone", Some("Commands can change anything on this computer"));
         }
         ActionKind::Site => {
             let submits = verbs.iter().any(|w| matches!(w.as_str(), "submit" | "click" | "type" | "fill"));
@@ -792,14 +792,14 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
     let cost = match (cost, declared_cost) {
         (Some(c), _) => c,
         (None, Some(c)) if c.data_out == Some(true) => {
-            cell(&s.bytes.map(size_words).unwrap_or_else(|| "Sends data".into()), Some("Sends data off this Mac"), false, 40)
+            cell(&s.bytes.map(size_words).unwrap_or_else(|| "Sends data".into()), Some("Sends data off this computer"), false, 40)
         }
         (None, Some(c)) if c.free == Some(true) => known("Free"),
         (None, _) if kind == ActionKind::Share => match s.bytes {
-            Some(b) => cell(&size_words(b), Some("Sends data off this Mac"), false, 40),
+            Some(b) => cell(&size_words(b), Some("Sends data off this computer"), false, 40),
             None => {
                 narrow = true;
-                cell("Size not stated", Some("Sends data off this Mac"), true, 40)
+                cell("Size not stated", Some("Sends data off this computer"), true, 40)
             }
         },
         (None, _) if kind == ActionKind::Send && s.files > 0 => {
@@ -991,11 +991,11 @@ pub fn harness(r: &ApprovalRequest, call: &HarnessCall<'_>) -> ApprovalCard {
                 let where_ = match &cwd {
                     Some(c) => {
                         place = Some(c.clone());
-                        cell(&format!("Terminal · {c}"), Some("On this Mac"), false, 60)
+                        cell(&format!("Terminal · {c}"), Some("On this computer"), false, 60)
                     }
-                    None => cell("Terminal", Some("On this Mac"), false, 40),
+                    None => cell("Terminal", Some("On this computer"), false, 40),
                 };
-                let undo_cell = if risk == Risk::Low { read_only() } else { undo(UndoState::No, "Can't be undone", Some("Commands can change anything on this Mac")) };
+                let undo_cell = if risk == Risk::Low { read_only() } else { undo(UndoState::No, "Can't be undone", Some("Commands can change anything on this computer")) };
                 (cell(&format!("Run: {first}"), None, false, 46), where_, undo_cell, risk)
             }
             // The harness showed no command: Mini cannot say what it runs (spec 5.6, O and D only).
@@ -1254,7 +1254,7 @@ mod tests {
         assert_eq!(c.title, "Send an email to accounts@northwind.example");
         assert_eq!((c.what.text.as_str(), c.r#where.text.as_str()), ("Send 1 email, 5 words", "Mail · accounts@northwind.example"));
         assert_eq!(c.r#where.sub.as_deref(), Some("Outside your organization"));
-        assert_eq!(c.undo.sub.as_deref(), Some("It leaves your Mac"));
+        assert_eq!(c.undo.sub.as_deref(), Some("It leaves your computer"));
         assert!(c.flags.contains(&CardFlag::OutsideOrg));
         assert_eq!(ids(&c), OD);
         // to the person's own organization: medium, and the task yes is bound to that one recipient

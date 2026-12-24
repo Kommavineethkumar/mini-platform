@@ -140,7 +140,7 @@ export function ScheduleMoreControls({
         checked={catchUp ?? defaultCatchUp(form)}
         onChange={setCatchUp}
         label="Run missed check-in when Mini wakes"
-        sub="Catches up once if Mini or your Mac was asleep at the scheduled time"
+        sub="Catches up once if Mini or your computer was asleep at the scheduled time"
       />
       <Checkbox
         checked={respectFocus}

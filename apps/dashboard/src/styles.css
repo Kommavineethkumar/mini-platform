@@ -515,3 +515,14 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 }
 .calm-word { flex: none; margin-inline-start: var(--sp-05); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--wg-ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .bar .calm-line { height: auto; min-height: var(--sp-6); }
+
+/* A dashboard for each part of the day (Labs, ui/DayPartsLine.tsx): one quiet line under the tiles; while editing, each tile's part in words. */
+.dp-line { max-width: 1400px; margin: var(--sp-3) auto 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
+.dp-line[data-empty] { flex-direction: column; justify-content: center; margin-top: var(--sp-8); text-align: center; }
+.dp-none { display: block; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.dp-word { position: absolute; left: 10px; bottom: 10px; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--pop); box-shadow: 0 0 0 1px var(--hair2); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); pointer-events: none; }
+.dp-word[data-part="always"] { color: var(--muted); font-weight: var(--fw-medium); }
+.dp-pick { overflow-x: auto; }
+.dp-pick .mini-seg { display: flex; }
+.dp-pick .mini-seg > [role="tab"] { flex: 1 1 auto; justify-content: center; padding-inline: var(--sp-15); }
+.dp-hours { font-size: var(--fs-meta); color: var(--muted); }
