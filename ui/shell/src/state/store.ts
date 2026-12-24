@@ -23,6 +23,7 @@ import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forward
 import { createEventClient, eventsUrl } from "./events";
 import { renewFrameTokens } from "./frameTokens";
 import { mini } from "./mini";
+import { REGION_KEY, settleRegion } from "./region";
 import { recordOpen } from "./usage";
 import { noteAppIcons } from "./iconFresh";
 import { applyIsland, pickIsland, pruneIsland, requestEntry, sortEntries, sweepIsland, type IslandEntry, type IslandMap } from "./island";
@@ -2647,6 +2648,7 @@ export async function init() {
     trackOwnInstalls(api as never);
     await loadContext(false, readSetting<boolean>(settings, "general.reopenWindowsAndTabs", true), tree, prefetched);
     boot.value = { state: "ready" };
+    settleRegion(readSetting<unknown>(settings, REGION_KEY, null), firstRun.peek(), (r) => void api.saveCoreSettings({ [REGION_KEY]: r }).catch(() => {}));
     wireRuntimes();
     // Start page (Settings › General): "restore" keeps the saved layout, otherwise open the chosen page once.
     const start = readSetting<string>(settings, "general.startPage", "restore");

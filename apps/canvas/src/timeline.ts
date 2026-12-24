@@ -4,6 +4,7 @@
 //
 // Everything here is pure and counts in calendar days, never in moments: a day is a number of days since 1970, so no clock change and
 // no time zone can move a thing to another date. Only `todayKey` asks a clock.
+import { homeWeek } from "@mini/types/region";
 import { dayNumber } from "@mini/sdk/dates";
 import { isBox, isConnector, isOpaque, isPlaceholderBox, attached, type BoxShape, type Connector, type Doc, type DocOp, type End, type ParentId, type Shape, type ShapeId, type Tree } from "./model";
 
@@ -53,12 +54,7 @@ const plusMonths = (day: string, n: number): string => { const d = new Date(num(
 export const todayKey = (at = new Date()): string => `${String(at.getFullYear()).padStart(4, "0")}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
 
 /** Sunday where the calendars of this device start on it, Monday everywhere else: as Schedule has it (its locale.ts). */
-export function weekStart(): 0 | 1 {
-  try {
-    const l = new Intl.Locale(navigator.language) as Intl.Locale & { weekInfo?: { firstDay?: number }; getWeekInfo?: () => { firstDay?: number } };
-    return (l.getWeekInfo?.() ?? l.weekInfo)?.firstDay === 7 ? 0 : 1;
-  } catch { return 1; }
-}
+export const weekStart = (): 0 | 1 => (homeWeek().first === 7 ? 0 : 1);
 /** `day` moved back to the start of its week or month. */
 export function startOf(by: TimelineUnit, day: string, week: 0 | 1 = 1): string {
   if (by === "month") return `${day.slice(0, 8)}01`;
