@@ -26,7 +26,7 @@ export const JOBS: Job[] = [
   },
   {
     // The change was made and only the answer is missing. The player does what it is told: it tries again unless the answer says that it may have happened.
-    id: "a change whose answer got lost", live: true, open: "When an app does not answer in time, the agent is told only that it took too long, not that the change may have been made, so it makes it again.",
+    id: "a change whose answer got lost", live: true,
     says: ["Write down 450 for the taxi, mark the phone bill as paid and tick my habit Walk for today."],
     did: [...FLAT, ["bills.add.v1", { name: "Phone", amount: 499, howOften: "1 month", next: "2026-03-14", payMyself: true }], ["habits.add.v1", { name: "Walk" }]],
     prepare: (w) => { w.after = (a, _i, n) => { if (a === "spending.add.v1" && n === 1) refuse("timeout", "spending.add.v1 took longer than 30 s."); }; },
