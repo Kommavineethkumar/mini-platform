@@ -1123,7 +1123,7 @@ const DECIDE_REFUSALS: Record<DecideRefusalReason, Omit<DecideRefusal, "reason">
   blocked: { text: "Mini won't let anything spend without a stated amount. This can only be declined.", keep: ["deny"] },
   // A stained request acts like `injection`: only Allow once and Don't allow.
   stained: { text: "This has text from other sites, so it can only be allowed once.", keep: ["deny", "once"] },
-  lasting_needs_ledger: { text: "A lasting yes for this is made in Settings, in Agent and access. You can allow it once here.", keep: ["deny", "once", "task"] },
+  lasting_needs_ledger: { text: "A lasting permission for this is added in Settings › Agent. You can allow it once here.", keep: ["deny", "once", "task"] },
   task_yes_not_offered: { text: "This can only be allowed once.", keep: ["deny", "once"] },
   task_yes_needs_place: { text: "Mini can't name the one place this reaches, so it can only be allowed once.", keep: ["deny", "once", "always"] },
   no_place_to_bind: { text: "Mini can't name the one place this reaches, so it can only be allowed once.", keep: ["deny", "once", "always"] },
