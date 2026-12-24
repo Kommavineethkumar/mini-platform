@@ -6,7 +6,7 @@ import { area, byPerson, eraseAll, inPage, layOutBoxes, openTypedPage, typeIn } 
 
 type T = { id: string; url: string; title: string; private?: boolean; agent?: boolean; profile?: string };
 const store = new Map<string, unknown>(), heard = new Map<string, ((e: unknown) => void)[]>(), wvHeard: ((e: unknown) => void)[] = [];
-const toast = vi.fn(), toastError = vi.fn(), quietToast = vi.fn(), evalIn = vi.fn(async (_id: string, script: string): Promise<unknown> => inPage(script));
+const toast = vi.fn(), toastError = vi.fn(), evalIn = vi.fn(async (_id: string, script: string): Promise<unknown> => inPage(script));
 const pages = signal<Record<string, Record<string, unknown>>>({}), visible = signal(true), cover = signal(false);
 const tabs = signal<{ tabs: T[]; activeId: string }>({ tabs: [], activeId: "t" }), settings = signal<Record<string, unknown>>({});
 const context = { workspace: "local:a" };
@@ -21,7 +21,6 @@ vi.mock("./mini", () => ({ mini: {
   },
 } }));
 vi.mock("./pages", () => ({ pages, visible, cover, evalIn, answersScripts: () => true }));
-vi.mock("./live", () => ({ quietToast }));
 vi.mock("./webview", () => ({ wv: { onEvent: (f: (e: unknown) => void) => { wvHeard.push(f); return () => { wvHeard.splice(wvHeard.indexOf(f), 1); }; } } }));
 let uids = 0;
 vi.mock("./state", () => ({ uid: (p: string) => `${p}_${++uids}`, tabs, settings, dispatch: async () => {}, activeTab: { get value() { return tabs.value.tabs.find((t) => t.id === tabs.value.activeId) ?? null; }, peek: () => tabs.peek().tabs.find((t) => t.id === tabs.peek().activeId) ?? null } }));
@@ -36,7 +35,7 @@ const looks = async (n = 1) => { for (let i = 0; i < n; i++) { await D.tick("t")
 const keep = async (box = "comment", text = LONG) => { await looks(); typeIn(area(box), text); await looks(); await D.flush(); };
 let undo = () => {};
 beforeEach(async () => {
-  undo = layOutBoxes(); store.clear(); heard.clear(); for (const f of [toast, toastError, quietToast, evalIn]) f.mockClear(); evalIn.mockImplementation(async (_id, script) => inPage(script));
+  undo = layOutBoxes(); store.clear(); heard.clear(); for (const f of [toast, toastError, evalIn]) f.mockClear(); evalIn.mockImplementation(async (_id, script) => inPage(script));
   settings.value = { labsTyped: true }; context.workspace = "local:a"; visible.value = true; cover.value = false; D.typedTuning.settleMs = 1; at(); await D.loadTypedForTests();
 });
 afterEach(() => { reload("thanks"); undo(); D.resetTyped(); document.body.replaceChildren(); });
@@ -73,6 +72,13 @@ describe("coming back", () => {
     expect(JSON.stringify(offer)).not.toContain("hut to hut"); expect(area("comment").value).toBe("");
     expect(await D.putBack("t", offer?.offers.map((o) => o.kept.id) ?? [])).toBe(true);
     expect(area("comment").value).toBe(LONG); await looks(2); expect(G.typedOffer.value).toBeNull();
+    typeIn(area("comment"), " Yes."); await looks(); await D.flush(); expect(rows().map((r) => r.text)).toEqual([`${LONG} Yes.`]);
+  });
+  it("goes on where it was when the person goes back and the page is there as they left it", async () => {
+    openTypedPage("comment"); await keep(); const name = Object.getOwnPropertyNames(window).find((k) => k.startsWith("_mt")) ?? "", first = (window as unknown as Record<string, unknown>)[name], was = [...document.body.childNodes];
+    const swap = (api: unknown) => Object.defineProperty(window, name, { value: api, configurable: true, enumerable: false });
+    byPerson(area("comment").form as Element, "submit"); await looks(); delete (window as unknown as Record<string, unknown>)[name]; openTypedPage("thanks"); await looks(2); await vi.waitFor(() => expect(rows()[0]?.end?.how).toBe("sent"));
+    document.body.replaceChildren(...was); swap(first); await looks(3); expect(G.typedOffer.value).toBeNull();
     typeIn(area("comment"), " Yes."); await looks(); await D.flush(); expect(rows().map((r) => r.text)).toEqual([`${LONG} Yes.`]);
   });
   it("offers them again when the page empties its box, for every box of a form", async () => {
@@ -124,6 +130,12 @@ describe("when it goes", () => {
     await G.forgetTyped({ pages: ["https://shop.example/a"] }); expect(left()).toEqual(["b"]); await G.forgetTyped({ origins: ["https://shop.example"] }); expect(left()).toEqual([]);
     row("d"); store.set("browser.typedOff", { "a.example": true }); D.startTyped(); settings.value = { labsTyped: false }; await D.stopTyped();
     expect([...store.keys()]).toEqual(["browser.typedOff"]);
+  });
+  it("one deleted by hand comes back with the toast's button", async () => {
+    D.startTyped(); openTypedPage("comment"); await keep(); const [k] = (await D.readTyped()) ?? []; if (!k) throw new Error("nothing kept");
+    await D.removeOne(k); expect(rows()).toEqual([]); expect(toast).toHaveBeenCalledWith("Deleted what you typed.", D.BACK_LABEL);
+    for (const f of heard.get("command") ?? []) f({ name: "toast.action", args: { action: "Undo filling" } }); await D.flush(); expect(rows()).toEqual([]);
+    for (const f of heard.get("command") ?? []) f({ name: "toast.action", args: { action: D.BACK_LABEL } }); await D.flush(); expect(rows().map((r) => r.text)).toEqual([LONG]);
   });
   it("this site off: what it has is deleted, and nothing typed there is read again until it is on", async () => {
     openTypedPage("comment"); await keep(); expect(await D.setTypedHere(HERE, false)).toBe(true); expect(rows()).toEqual([]); expect(D.typedHere(HERE)).toBe(false);

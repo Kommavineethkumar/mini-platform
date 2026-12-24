@@ -51,9 +51,9 @@ When a form turns into one of these while it is being filled, what was kept of i
 2. The script first says how a box is marked, without its words. `core/typed.ts` decides. Only for a yes do the words leave the page.
 3. They go into one key for each box in the Browser's own storage (`browser.typed.…`), in the workspace, at most one write in 1.5 seconds. Mini seals every value there on this device ([data-protection.md](data-protection.md)). In memory stays only which page and box each belongs to; the words are read when the person opens the offer or the list.
 4. On a page with kept words the Browser asks which boxes there are and how full. A box is known by its name, id, label and hint, then by its place. Names made up anew by the page are not used.
-5. Put it back sets a text area with the browser's own setter and sends `input` and `change`. An editor gets a paste of plain words first, which editors that hold their own copy understand, then typed lines. A moment later the Browser looks whether the page kept them, and says so if not. Words that are in the box already stay: the kept ones go after them.
+5. Put it back sets a text area with the browser's own setter and sends `input` and `change`. An editor gets a paste of plain words first, which editors that hold their own copy understand, then typed lines. A moment later the Browser looks whether the page kept them, and says so if not. Words that are in the box already stay: the kept ones go after them, or only the part that is missing where the box holds their beginning.
 
-The tab, its page and this very document are compared after every answer.
+The tab, its page and this very document are compared after every answer. Going back to a page the engine kept as it was goes on with the same boxes.
 
 ## What it can never do
 
@@ -63,9 +63,10 @@ The tab, its page and this very document are compared after every answer.
 
 ## Not covered
 
+- After Put it back in the built-in engine the person clicks into the box before typing on: Mini has no way to hand the keyboard to a page.
 - The last second of typing before a crash can be missing.
 - Bold, links and pictures: words only.
 - Editors that live in a frame of their own (some older ones do), and pages that draw their text themselves, as large office sites do.
 - A form sent so fast that the page is gone before the Browser hears of it counts as not sent: it stays 14 days, and is offered on that page.
 - A site that names a password field nothing like one is caught only by its type.
-- Tried in a running Mini on Linux (WebKitGTK) with the pages in `apps/browser/test-pages/typed`. Not yet on a Mac or Windows, in the Chromium engine, or on real sites.
+- Tried in a running Mini on Linux (WebKitGTK) with the pages in `apps/browser/test-pages/typed`: reload, restart, a time-out, a sent form, an editor that redraws itself and a plain one. Not yet on a Mac or Windows, in the Chromium engine, or on real sites.

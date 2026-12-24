@@ -17,7 +17,7 @@
 
   /** The larger text box something is in: a text area, a one-line text field, or the whole of a rich text editor. */
   const boxOf = (t) => {
-    if (!t || t.nodeType !== 1) return null;
+    if (t?.nodeType !== 1) return null;
     if (t.tagName === "TEXTAREA") return t;
     if (t.tagName === "INPUT") return typeOf(t) === "text" ? t : null;
     let host = null;
@@ -243,7 +243,7 @@
     return [...hit];
   };
 
-  const caretToEnd = (el) => { const s = el.ownerDocument.getSelection(), r = document.createRange(); r.selectNodeContents(el); return (all_) => { if (!all_) r.collapse(false); s.removeAllRanges(); s.addRange(r); }; };
+  const caretToEnd = (el) => { const s = el.ownerDocument.getSelection(), r = document.createRange(); r.selectNodeContents(el); return (whole) => { if (!whole) r.collapse(false); s.removeAllRanges(); s.addRange(r); }; };
   const holds = (el, text) => bare(wordsIn(el)).includes(bare(text));
 
   let api = {
@@ -273,7 +273,7 @@
     /** Put the words back where they were. The person pressed for it. `way`: how to tell a rich text editor. */
     put(i, text, way) {
       const el = found[i];
-      if (!el || !el.isConnected || el.readOnly || el.disabled) return { went: "gone" };
+      if (!el?.isConnected || el.readOnly || el.disabled) return { went: "gone" };
       const kind = kindOf(el), there = wordsIn(el), over = !there.trim() || bare(text).includes(bare(there));
       if (kind === "input" && !over) return { went: "busy" };
       if (holds(el, text) && bare(there).length >= bare(text).length) return { went: "ok" };
@@ -288,18 +288,19 @@
           el.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
           el.setSelectionRange?.(value.length, value.length);
         } else {
-          const select = caretToEnd(el);
-          select(over);
+          // Where the box holds the beginning already, only the rest goes in, so what is there keeps its look.
+          const rest = there.trim() && text.startsWith(there) ? text.slice(there.length) : "", select = caretToEnd(el), whole = over && !rest, more = rest || text;
+          select(whole);
           let took = false;
           if (way === "paste" && typeof DataTransfer === "function" && typeof ClipboardEvent === "function") {
             // As a paste of plain words: editors that keep their own copy of what they hold take it that way.
             const data = new DataTransfer();
-            data.setData("text/plain", text);
+            data.setData("text/plain", more);
             took = !el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true, composed: true }));
           }
           if (!took) {
-            select(over);
-            const lines = text.split("\n").slice(0, MAX_LINES);
+            select(whole);
+            const lines = more.split("\n").slice(0, MAX_LINES);
             if (!over) document.execCommand("insertParagraph");
             lines.forEach((s, n) => { if (n) document.execCommand("insertParagraph"); if (s) document.execCommand("insertText", false, s); });
           }

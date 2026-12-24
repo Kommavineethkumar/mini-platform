@@ -110,6 +110,12 @@ describe("bringing it back", () => {
     area("comment").value = "We walked from hut"; boxes(); put(0, LONG); expect(area("comment").value).toBe(LONG);
     open("job"); area("headline").value = "Sam"; boxes(); expect(put(boxes().boxes.find((b) => b.name === "headline")?.i ?? -1, LONG).went).toBe("busy"); expect(area("headline").value).toBe("Sam");
   });
+  it("tells an editor only what is missing after what it holds, line by line", () => {
+    document.body.innerHTML = '<div contenteditable="true" aria-label="Note"><b>Packing</b><div>Rope</div></div>'; inPage(installScript(KEY, "d1")); boxes();
+    const did: unknown[] = [], doc = document as unknown as { execCommand?: unknown }; doc.execCommand = (c: string, _u: unknown, v?: string) => { did.push(v ?? c); return true; };
+    try { put(0, "Packing\nRope\nTwo hats\nTea"); expect(did).toEqual(["insertParagraph", "Two hats", "insertParagraph", "Tea"]); did.length = 0; put(0, "All other words\nhere"); expect(did).toEqual(["insertParagraph", "All other words", "insertParagraph", "here"]); } finally { delete doc.execCommand; }
+    expect(document.querySelector("b")?.textContent).toBe("Packing");
+  });
   it("says so when the page didn't keep them, or the box is gone", () => {
     open("comment"); boxes(); put(0, LONG); area("comment").value = ""; expect(readPut(inPage(callScript(KEY, "kept", 0, LONG)))).toMatchObject({ went: "lost" });
     area("comment").remove(); expect(put(0, LONG).went).toBe("gone"); expect(put(9, LONG).went).toBe("gone");

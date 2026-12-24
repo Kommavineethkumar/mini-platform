@@ -6,10 +6,10 @@ import { boxName, endWords, findKept, pieceOf, type KeptText } from "../core/typ
 import { displayUrl, hostOf } from "../core/url";
 import { activeTab } from "../state";
 import { openTab, useOcclusion } from "../tabActions";
-import { readTyped, removeAll, typedKept } from "../typed";
+import { readTyped, removeAll, removeOne, typedKept } from "../typed";
 import { typedList } from "../typedGate";
 import { ListFilterField } from "./ListFilterField";
-import { clock, copyTyped, deleteTyped } from "./TypedPanel";
+import { clock, copyTyped } from "./TypedPanel";
 import { focusFell } from "./focusFell";
 import "./Typed.css";
 
@@ -66,7 +66,7 @@ function Inside() {
                           <Button size="sm" kind="ghost" label={`Open the page of ${about}`} onClick={() => toPage(k)}>Open the page</Button>
                           {cut && <Button size="sm" kind="ghost" expanded={whole} label={`${whole ? "Show less" : "Show all"} of ${about}`} onClick={() => { const next = new Set(open); if (whole) next.delete(k.id); else next.add(k.id); setOpen(next); }}>{whole ? "Show less" : "Show all"}</Button>}
                           <span class="ty-gap" />
-                          <Button size="sm" kind="ghost" label={`Delete ${about}`} onClick={() => void deleteTyped(k)}>Delete</Button>
+                          <Button size="sm" kind="ghost" label={`Delete ${about}`} onClick={() => void removeOne(k)}>Delete</Button>
                         </div>
                       </li>
                     );

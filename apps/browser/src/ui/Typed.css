@@ -9,7 +9,7 @@
 .ty-when { flex: none; color: var(--muted); font-size: var(--fs-meta); }
 .ty-tools { display: flex; align-items: center; gap: var(--sp-05); }
 .ty-head .ty-tools { flex: none; margin-left: auto; }
-.ty-words { color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ty-words { color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh); white-space: pre-wrap; text-wrap: wrap; overflow-wrap: anywhere; }
 .ty-rows .ty-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--muted); }
 /* Alone, the words are the thing to look at: all of them, on their own ground. */
 .ty-one .ty-words { display: block; max-height: 180px; overflow-y: auto; margin-top: var(--sp-1); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-sm); background: var(--fill2); color: var(--ink); }

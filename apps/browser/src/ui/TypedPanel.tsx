@@ -6,20 +6,13 @@ import { Button, Chip, IconButton, ago } from "@mini/kit";
 import { boxName, endWords, type KeptText, type Offer } from "../core/typed";
 import { activeTab } from "../state";
 import { copyAndToast } from "../tabActions";
-import { holdTyped, notNow, putBack, putBackInList, readOne, remove } from "../typed";
-import { quietToast } from "../live";
+import { holdTyped, notNow, putBack, readOne, removeOne } from "../typed";
 import { TYPED_LABEL, openTypedList, typedOffer, typedPanel } from "../typedGate";
 import { Popup } from "./common";
 import "./Typed.css";
 
 export const clock = (ms: number): string => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 export const copyTyped = (k: KeptText): Promise<boolean> => copyAndToast(k.text, "Copied", "Couldn't copy the words");
-/** Delete one, with a way back for a moment. */
-export async function deleteTyped(k: KeptText): Promise<boolean> {
-  const ok = await remove([k.id]);
-  if (ok) quietToast("Deleted what you typed", { label: "Undo", run: () => putBackInList(k) }); else quietToast("Couldn't delete that. Try again in a moment.");
-  return ok;
-}
 
 export function TypedChip({ onOpen }: { onOpen(el: Element): void }) {
   const offer = typedOffer.value;
@@ -60,7 +53,7 @@ function Panel({ tabId, x, y }: { tabId: string; x: number; y: number }) {
         <div class="sec-title">{TYPED_LABEL}</div>
         <ul class={`ty-rows${one ? " ty-one" : ""}`} aria-label="What you typed here">
           {offers.slice(0, SHOWN).map((o) => {
-            const k = texts?.[o.kept.id], name = boxName(o.kept.box);
+            const k = texts?.[o.kept.id], name = boxName(o.kept.box), words = k?.text ?? (texts ? "Couldn't read these words." : "");
             return (
               <li key={o.kept.id}>
                 <div class="ty-head">
@@ -68,11 +61,14 @@ function Panel({ tabId, x, y }: { tabId: string; x: number; y: number }) {
                   {!one && k && <span class="ty-tools">
                     {o.box && <Button size="sm" kind="ghost" label={`Put back ${name}`} onClick={() => put([o])}>Put back</Button>}
                     <IconButton icon="copy" size={14} label={`Copy ${name}`} onClick={() => void copyTyped(k)} />
-                    <IconButton icon="trash" size={14} label={`Delete ${name}`} onClick={() => void deleteTyped(k)} />
+                    <IconButton icon="trash" size={14} label={`Delete ${name}`} onClick={() => void removeOne(k)} />
                   </span>}
                 </div>
-                {/* biome-ignore lint/a11y/noNoninteractiveTabindex: Words longer than the box are scrolled with the keyboard. */}
-                <div class="ty-words" dir="auto" tabIndex={one ? 0 : undefined} role={one ? "group" : undefined} aria-label={one ? "The words" : undefined}>{k?.text ?? (texts ? "Couldn't read these words." : "")}</div>
+                {one
+                  // Words longer than their place are scrolled with the keyboard.
+                  // biome-ignore lint/a11y/noNoninteractiveTabindex: as said
+                  ? <section class="ty-words" dir="auto" tabIndex={0} aria-label="The words">{words}</section>
+                  : <div class="ty-words" dir="auto">{words}</div>}
                 {!o.box && <p class="ty-note">Its box isn't on the page right now. Open it and look here again, or copy the words.</p>}
                 {o.kept.end && <p class="ty-note">{endWords(o.kept, clock)}</p>}
               </li>
@@ -84,7 +80,7 @@ function Panel({ tabId, x, y }: { tabId: string; x: number; y: number }) {
           {one ? <>
             {one.box && text && <Button size="sm" kind="primary" onClick={() => put([one])}>Put it back</Button>}
             {text && <Button size="sm" kind={one.box ? undefined : "primary"} onClick={() => { close(); void copyTyped(text); }}>Copy</Button>}
-            {text && <Button size="sm" kind="ghost" onClick={() => void deleteTyped(text)}>Delete</Button>}
+            {text && <Button size="sm" kind="ghost" onClick={() => void removeOne(text)}>Delete</Button>}
           </> : back.length > 1 && <Button size="sm" kind="primary" onClick={() => put(back)}>{back.length === offers.length ? "Put all back" : `Put ${back.length} back`}</Button>}
           <span class="ty-gap" />
           <Button size="sm" kind="ghost" onClick={() => { close(); notNow(offers); }}>Not now</Button>

@@ -9,7 +9,6 @@ import { MAX_TEXT, boxName, goesAt, isSecret, matchBoxes, mayKeepBox, metaOf, of
 import { boxesScript, callScript, installScript, newKey, readBoxes, readPut, readTick, type Told } from "./core/typedPage";
 import { KV, type Tab } from "./core/types";
 import { hostOf } from "./core/url";
-import { quietToast } from "./live";
 import { mini } from "./mini";
 import { answersScripts, cover, evalIn, pages, visible } from "./pages";
 import { siteKey } from "./siteLayout";
@@ -98,7 +97,14 @@ export async function remove(ids: readonly string[]): Promise<boolean> {
   writes = run;
   return run;
 }
-export const putBackInList = (k: KeptText): void => save(k, true);
+/** Delete one, with a way back while the word about it shows. */
+let lastGone: KeptText | null = null;
+export const BACK_LABEL = "Undo deleting";
+export async function removeOne(k: KeptText): Promise<boolean> {
+  const ok = await remove([k.id]);
+  if (ok) { lastGone = k; mini.ui.toast("Deleted what you typed.", BACK_LABEL); } else mini.ui.toastError("Couldn't delete that. Try again in a moment.");
+  return ok;
+}
 /** Everything, also what this view doesn't know of. The sites it was turned off for stay so. */
 export async function removeAll(): Promise<boolean> {
   try { return await remove((await mini.kv.list(KV.typedPrefix)).map((k) => k.slice(KV.typedPrefix.length)).concat([...pending.keys()])); } catch { return false; }
@@ -134,6 +140,7 @@ export async function setTypedHere(url: string, on: boolean): Promise<boolean> {
   if (!done || on) return done;
   const site = siteKey(url);
   for (const [tabId, v] of views) if (siteKey(tabOf(tabId)?.url) === site) { void evalIn(tabId, callScript(key, "stop")).catch(() => {}); v.ids.clear(); views.delete(tabId); }
+  past.clear();
   setOffer(null);
   return remove([...typedKept.peek().values()].filter((k) => siteKey(k.url) === site).map((k) => k.id));
 }
@@ -144,6 +151,8 @@ const key = newKey();
 /** One document in a tab: what was said of its boxes, and which kept words each of them holds now. */
 interface View { doc: string; wvId: string; told: Map<number, Told>; marks: Map<number, { box: BoxMarks; url: string }>; ids: Map<number, string>; sent: Set<string>; looks: number; shown: number[] }
 const views = new Map<string, View>();
+/** Documents that were left: going back can bring one back as it was, words and script and all. */
+const past = new Map<string, View>();
 let docs = 0;
 const tabOf = (id: string): Tab | undefined => tabs.peek().tabs.find((t) => t.id === id);
 
@@ -164,7 +173,9 @@ async function ask(r: PageRef, script: string): Promise<unknown> {
 function leave(tabId: string): void {
   const v = views.get(tabId);
   views.delete(tabId);
+  if (v) { past.set(v.doc, v); if (past.size > 30) past.delete(past.keys().next().value as string); }
   for (const id of v?.sent ?? []) end(id, { how: "sent", at: Date.now() });
+  v?.sent.clear();
 }
 function end(id: string, how: KeptMeta["end"], quiet = false): void {
   const k = typedKept.peek().get(id);
@@ -172,48 +183,57 @@ function end(id: string, how: KeptMeta["end"], quiet = false): void {
   void readOne(id).then((t) => { if (t && typedKept.peek().has(id)) save({ ...t, ...(how ? { end: how } : {}), ...(quiet ? { quiet: true } : {}) }, true); });
 }
 
-const busy = new Set<string>();
-/** What is new on this page since the last look. Installs the script on a page that has none. */
-export async function tick(tabId: string): Promise<void> {
-  if (busy.has(tabId)) return;
-  busy.add(tabId);
-  try {
-    for (let round = 0; round < 2; round++) {
-      const r = pageRef(tabId);
-      if (!r) { if (!mayKeepTyped(tabOf(tabId))) views.delete(tabId); return; }
-      let v = views.get(tabId);
-      const t = v ? readTick(await ask(r, callScript(key, "tick", [...v.told.values()]))) : null;
-      if (!v || !t || t.doc !== v.doc) {
-        if (pageRef(tabId)?.wvId !== r.wvId) return;
-        const doc = `d${++docs}`;
-        // A page that says nothing may be leaving, or just another one: only one without the script takes it.
-        if (!(await ask(r, installScript(key, doc)))) return;
-        const now = readTick(await ask(r, callScript(key, "tick", [])));
-        if (!now || now.doc === v?.doc) return;
-        // Left there from before this view knew the page: it starts over at the next look.
-        if (now.doc !== doc) { await ask(r, callScript(key, "stop")); return; }
-        leave(tabId);
-        v = { doc, wvId: r.wvId, told: new Map(), marks: new Map(), ids: new Map(), sent: new Set(), looks: 0, shown: [] };
-        views.set(tabId, v);
-        return;
-      }
-      const tab = tabOf(tabId);
-      if (!tab || views.get(tabId) !== v) return;
-      let again = false;
-      for (const b of t.boxes) {
-        if (b.marks) {
-          // The page's own word for where it is counts only within the site Mini opened.
-          const { peers, masked, href, ...box } = b.marks, first = v.marks.get(b.n)?.url ?? href;
-          const yes = sameOrigin(href, tab.url) && mayKeepBox({ ...box, peers, masked }, href);
-          v.told.set(b.n, [b.n, b.sig, yes]); v.marks.set(b.n, { box, url: first });
-          if (yes) again = true;
-          // It turned out to be part of a sign-in or a payment: what was kept of it goes.
-          else { const id = v.ids.get(b.n); if (id) void remove([id]); }
-        } else if (b.text !== undefined) took(tab, v, b.n, b.text, b.long === true, b.end, b.sent);
-      }
-      if (!again) return;
+const busy = new Map<string, Promise<void>>();
+/** What is new on this page since the last look. One look at a time: a second one waits for the first, and the rest are that one. */
+export function tick(tabId: string): Promise<void> {
+  const now = busy.get(tabId);
+  if (!now) { const run = tickNow(tabId).finally(() => { if (busy.get(tabId) === run) busy.delete(tabId); }); busy.set(tabId, run); return run; }
+  const waiting = next.get(tabId);
+  if (waiting) return waiting;
+  const then = now.then(() => { next.delete(tabId); return tick(tabId); });
+  next.set(tabId, then);
+  return then;
+}
+const next = new Map<string, Promise<void>>();
+/** Installs the script on a page that has none. */
+async function tickNow(tabId: string): Promise<void> {
+  for (let round = 0; round < 2; round++) {
+    const r = pageRef(tabId);
+    if (!r) { if (!mayKeepTyped(tabOf(tabId))) views.delete(tabId); return; }
+    let v = views.get(tabId);
+    const t = v ? readTick(await ask(r, callScript(key, "tick", [...v.told.values()]))) : null;
+    if (!v || !t || t.doc !== v.doc) {
+      if (pageRef(tabId)?.wvId !== r.wvId) return;
+      const doc = `d${++docs}`;
+      // A page that says nothing may be leaving, or just another one: only one without the script takes it.
+      if (!(await ask(r, installScript(key, doc)))) return;
+      const now = readTick(await ask(r, callScript(key, "tick", [])));
+      if (!now || now.doc === v?.doc) return;
+      const back = past.get(now.doc);
+      if (back?.wvId === r.wvId) { leave(tabId); past.delete(back.doc); views.set(tabId, back); return; }
+      // Left there from before this view knew the page: it starts over at the next look.
+      if (now.doc !== doc) { await ask(r, callScript(key, "stop")); return; }
+      leave(tabId);
+      v = { doc, wvId: r.wvId, told: new Map(), marks: new Map(), ids: new Map(), sent: new Set(), looks: 0, shown: [] };
+      views.set(tabId, v);
+      return;
     }
-  } finally { busy.delete(tabId); }
+    const tab = tabOf(tabId);
+    if (!tab || views.get(tabId) !== v) return;
+    let again = false;
+    for (const b of t.boxes) {
+      if (b.marks) {
+        // The page's own word for where it is counts only within the site Mini opened.
+        const { peers, masked, href, ...box } = b.marks, first = v.marks.get(b.n)?.url ?? href;
+        const yes = sameOrigin(href, tab.url) && mayKeepBox({ ...box, peers, masked }, href);
+        v.told.set(b.n, [b.n, b.sig, yes]); v.marks.set(b.n, { box, url: first });
+        if (yes) again = true;
+        // It turned out to be part of a sign-in or a payment: what was kept of it goes.
+        else { const id = v.ids.get(b.n); if (id) void remove([id]); }
+      } else if (b.text !== undefined) took(tab, v, b.n, b.text, b.long === true, b.end, b.sent);
+    }
+    if (!again) return;
+  }
 }
 
 function took(tab: Tab, v: View, n: number, text: string, long: boolean, how: string, sent: boolean): void {
@@ -292,7 +312,11 @@ export async function putBack(tabId: string, ids: readonly string[]): Promise<bo
     const { end: _e, quiet: _q, ...rest } = k;
     save(rest, true);
   }
-  if (done.length) { dropOffers(ids.filter((id) => !failed.includes(id))); quietToast(done.length === 1 ? "Your words are back in the box" : `Your words are back in ${done.length} boxes`); }
+  if (done.length) {
+    dropOffers(ids.filter((id) => !failed.includes(id)));
+    // One box is in sight, with the words in it; of several, some are further down.
+    if (done.length > 1) mini.ui.toast(`Your words are back in ${done.length} boxes.`);
+  }
   if (failed.length) mini.ui.toastError(`This page didn't take ${done.length ? "all of the words" : "the words"}. Copy them from “Things you typed” in the Browser's menu.`);
   return !failed.length;
 }
@@ -320,13 +344,18 @@ export function startTyped(): void {
     queueMicrotask(() => { for (const tabId of [...views.keys()]) if (!open.has(tabId)) leave(tabId); });
   });
   const offs = [
-    mini.on?.("context", () => { ready = false; reads++; pending.clear(); views.clear(); typedKept.value = new Map(); typedPanel.value = null; typedList.value = false; setOffer(null); void load(); }),
+    mini.on?.("context", () => { ready = false; reads++; lastGone = null; pending.clear(); views.clear(); past.clear(); typedKept.value = new Map(); typedPanel.value = null; typedList.value = false; setOffer(null); void load(); }),
     // Another Browser view, or Settings clearing the history: the event names a key, never a value.
     mini.on?.("storage.changed", (e: { appId?: string; workspace?: string; key?: string; prefix?: string } | undefined) => {
       if (e?.prefix === KV.typedPrefix || (e?.workspace === mini.context?.workspace && e?.key === KV.typedSites)) void load();
       else if (e?.workspace === mini.context?.workspace && e?.key?.startsWith(KV.typedPrefix)) changedElsewhere(e.key.slice(KV.typedPrefix.length));
     }),
   ];
+  // The toast's button. A text comes back only into the workspace it was deleted in: another one lets go of it.
+  offs.push(mini.on?.("command", (cmd: { name: string; args?: unknown }) => {
+    if (cmd?.name !== "toast.action" || (cmd.args as { action?: unknown } | undefined)?.action !== BACK_LABEL || !lastGone) return;
+    save(lastGone, true); lastGone = null;
+  }));
   const bye = () => { void flush(); };
   addEventListener("pagehide", bye);
   stop = () => { clearInterval(poll); clearInterval(clean); unhear(); unfollow(); for (const off of offs) off?.(); removeEventListener("pagehide", bye); };
@@ -342,7 +371,7 @@ export async function stopTyped(): Promise<void> {
   stop(); stop = null;
   for (const tabId of views.keys()) void evalIn(tabId, callScript(key, "stop")).catch(() => {});
   const any = typedKept.peek().size > 0;
-  views.clear(); setOffer(null); clearTimeout(timer); timer = undefined; pending.clear();
+  views.clear(); past.clear(); setOffer(null); clearTimeout(timer); timer = undefined; pending.clear(); lastGone = null;
   const ok = await removeAll();
   ready = false; typedKept.value = new Map(); holding = 0;
   if (!ok) mini.ui.toastError("Mini couldn't delete what you typed. It tries again the next time the Browser opens.");
@@ -351,7 +380,7 @@ export async function stopTyped(): Promise<void> {
 
 /** Tests: start from nothing. */
 export function resetTyped(): void {
-  stop?.(); stop = null; clearTimeout(timer); timer = undefined; pending.clear(); wrote.clear(); views.clear(); busy.clear(); ready = false; ws = undefined; wroteAt = 0; holding = 0; writes = Promise.resolve();
+  stop?.(); stop = null; clearTimeout(timer); timer = undefined; pending.clear(); wrote.clear(); views.clear(); past.clear(); busy.clear(); next.clear(); ready = false; ws = undefined; wroteAt = 0; holding = 0; lastGone = null; writes = Promise.resolve();
   typedKept.value = new Map(); typedSites.value = {}; typedOffer.value = null; typedPanel.value = null; typedList.value = false;
 }
 export const loadTypedForTests = load;

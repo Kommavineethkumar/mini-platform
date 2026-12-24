@@ -8,14 +8,13 @@ import type { KeptMeta, KeptText, PageBox } from "../core/typed";
 const typedKept = signal<ReadonlyMap<string, KeptMeta>>(new Map()), here = signal(true);
 let texts: KeptText[] = [], readable = true;
 const publish = () => { typedKept.value = new Map(texts.map((k) => [k.id, k])); };
-const putBack = vi.fn(async (_t: string, _ids: readonly string[]) => true), notNow = vi.fn(), putBackInList = vi.fn(), copyAndToast = vi.fn(async (_t: string, _a: string, _b: string) => true), openTab = vi.fn(), quietToast = vi.fn();
-const remove = vi.fn(async (ids: readonly string[]) => { texts = texts.filter((k) => !ids.includes(k.id)); const o = G.typedOffer.value, left = o?.offers.filter((x) => !ids.includes(x.kept.id)) ?? []; G.typedOffer.value = o && left.length ? { ...o, offers: left } : null; publish(); return true; });
+const putBack = vi.fn(async (_t: string, _ids: readonly string[]) => true), notNow = vi.fn(), copyAndToast = vi.fn(async (_t: string, _a: string, _b: string) => true), openTab = vi.fn();
+const removeOne = vi.fn(async (k: KeptText) => { const ids = [k.id]; texts = texts.filter((k) => !ids.includes(k.id)); const o = G.typedOffer.value, left = o?.offers.filter((x) => !ids.includes(x.kept.id)) ?? []; G.typedOffer.value = o && left.length ? { ...o, offers: left } : null; publish(); return true; });
 const removeAll = vi.fn(async () => { texts = []; publish(); return true; }), setTypedHere = vi.fn(async (_u: string, on: boolean) => { here.value = on; if (!on) { texts = []; publish(); } return true; });
-vi.mock("../typed", () => ({ typedKept, putBack, notNow, putBackInList, remove, removeAll, setTypedHere, typedHere: () => here.value, holdTyped: () => () => {}, readOne: async (id: string) => texts.find((k) => k.id === id) ?? null, readTyped: async () => (readable ? texts : null) }));
+vi.mock("../typed", () => ({ typedKept, putBack, notNow, removeOne, removeAll, setTypedHere, typedHere: () => here.value, holdTyped: () => () => {}, readOne: async (id: string) => texts.find((k) => k.id === id) ?? null, readTyped: async () => (readable ? texts : null) }));
 const tab = { id: "t1", url: "https://garden.example/apply" };
 vi.mock("../state", () => ({ activeTab: { value: tab, peek: () => tab }, tabs: signal({ tabs: [tab] }), settings: signal({ labsTyped: true }) }));
 vi.mock("../tabActions", () => ({ useOcclusion: () => {}, copyAndToast, openTab }));
-vi.mock("../live", () => ({ quietToast }));
 vi.mock("../shell", () => ({ occlude: () => () => {} }));
 vi.mock("../icons", () => ({ siteIcons: signal({}) }));
 vi.mock("../siteLayout", () => ({ siteKey: (u: string) => new URL(u).host }));
@@ -32,7 +31,7 @@ const list = async (all: KeptText[]) => { texts = all; publish(); G.typedList.va
 const names = () => [...document.body.querySelectorAll<HTMLButtonElement>("button")].map((x) => (x.getAttribute("aria-label") ?? x.textContent)?.trim());
 const tap = async (name: string) => { const b = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((x) => (x.getAttribute("aria-label") ?? x.textContent)?.trim() === name); if (!b) throw new Error(`no button ${name}: ${names().join(", ")}`); await act(async () => { b.click(); }); await settle(); };
 const said = () => document.body.textContent ?? "";
-beforeEach(() => { root = document.createElement("div"); document.body.append(root); readable = true; here.value = true; for (const f of [putBack, notNow, putBackInList, copyAndToast, openTab, quietToast, remove, removeAll, setTypedHere]) f.mockClear(); });
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); readable = true; here.value = true; for (const f of [putBack, notNow, copyAndToast, openTab, removeOne, removeAll, setTypedHere]) f.mockClear(); });
 afterEach(() => { G.typedOffer.value = null; G.typedPanel.value = null; G.typedList.value = false; render(null, root); root.remove(); });
 
 describe("the offer", () => {
@@ -56,8 +55,7 @@ describe("the offer", () => {
   });
   it("says until when words that were sent are kept, closes with the last one deleted, and takes Not now for an answer", async () => {
     const sent = { ...cover, end: { how: "sent" as const, at: Date.now() } }; await panel([sent]); expect(said()).toMatch(/Sent\. Kept until .+ in case you need it\./);
-    await tap("Delete"); expect(remove).toHaveBeenCalledWith(["cover"]); expect(G.typedPanel.value).toBeNull();
-    const undo = quietToast.mock.calls[0]?.[1] as { label: string; run(): void }; expect(undo.label).toBe("Undo"); undo.run(); expect(putBackInList).toHaveBeenCalledWith(sent);
+    await tap("Delete"); expect(removeOne).toHaveBeenCalledWith(sent); expect(G.typedPanel.value).toBeNull();
     await panel([cover]); await tap("Not now"); expect(notNow).toHaveBeenCalledOnce();
   });
 });
