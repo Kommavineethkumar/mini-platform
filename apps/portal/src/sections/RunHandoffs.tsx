@@ -10,6 +10,7 @@ import { boardContext } from "../projects";
 import { SnapshotBody } from "./Shared";
 import { viewOfSnapshot } from "../collab";
 import { handoffStatus, type RunHandoff, type RunHandoffAction } from "../runHandoffs";
+import { Rows } from "../moves";
 
 export function RunHandoffs({ account, org }: { account: string; org: string }) {
   const s = useSession();
@@ -143,7 +144,7 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
       {res.loading && view.data && !rows.length && <p role="status">Checking {direction} handoffs…</p>}
       <Async res={view} isEmpty={() => !res.loading && !rows.length} empty={<EmptyState icon="agent" title="No run handoffs" sub={direction === "received" ? "Offers sent to you appear here." : "Offers you send to a teammate appear here."} />}>
         {() => !res.error && rows.length ? (
-          <ul class="portal-list" aria-label={direction === "received" ? "Received handoffs" : "Sent handoffs"}>
+          <Rows keys={rows.map((offer) => offer.id)} view={direction} class="portal-list" aria-label={direction === "received" ? "Received handoffs" : "Sent handoffs"}>
             {rows.map((offer) => {
               const person = direction === "received" ? offer.from : offer.to;
               const status = offer.status === "offered" && offer.expiresAt <= now ? "expired" : offer.status;
@@ -159,7 +160,7 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
                 </li>
               );
             })}
-          </ul>
+          </Rows>
         ) : null}
       </Async>
       {current && open && <Review key={`${open.selection}:${current.id}:${current.version}`} account={account} offer={current} place={placeOf(current)} now={now} titleRef={reviewTitle}
