@@ -56,7 +56,7 @@ it("shows the chip for the tab in front, and a press opens and closes the panel 
 it("has only a menu row for a video in another site's frame, and refuses an agent and an agent's tab", async () => {
   await turn(true); const id = await open("https://school.example/lesson"); await found(id, 0, { framed: true });
   expect(chip()).toBeNull(); await pressBand("menu:videoNotes"); expect(panel()).not.toBeNull();
-  const run = handlers.get("browser.video.notes.v1"); expect(await run?.({}, { actor: { kind: "user" } })).toEqual({ ok: true });
+  const run = handlers.get("browser.video.notes.v1"); expect(await run?.({}, { actor: { kind: "user" } })).toEqual({ ok: true, message: "" });
   await expect(run?.({}, { actor: { kind: "agent" } })).rejects.toThrow("Only you can run this");
   const theirs = await open("https://school.example/lesson", { agent: true }); await found(theirs, 0); await pressBand("menu:videoNotes"); expect(panel()).toBeNull();
 });
