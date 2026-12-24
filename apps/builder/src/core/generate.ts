@@ -119,7 +119,11 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
   // a listed name can never reach this computer or the local network, whatever it resolves to.
   if (d.app) for (const c of out.capabilities as Record<string, unknown>[]) if (c.id === "net.fetch") c.publicOnly = true;
   // Cross-app data: the exact actions of other apps the page reads from, as the code names them (core/app/crossApp.ts).
-  if (d.app) (out.capabilities as unknown[]).push(...invokeCapability(d.app.html));
+  const invoke = d.app ? invokeCapability(d.app.html) : [];
+  const caps = out.capabilities as Record<string, unknown>[];
+  // What the person lets it read is kept in its own storage (core/app/sources.ts), also for an app that saves nothing itself.
+  if (invoke.length > 0 && !caps.some((c) => c.id === "storage.kv")) caps.unshift({ id: "storage.kv", reason: "Keep your choice of what it reads from your other apps." });
+  caps.push(...invoke);
   out.roles = ["desktop", "server"];
   out.minHost = "0.1.0";
   // First look (Labs): only once the author has written a note with a title and a body.

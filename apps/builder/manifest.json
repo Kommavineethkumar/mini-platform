@@ -421,6 +421,13 @@
       "default": false
     },
     {
+      "key": "labsSources",
+      "type": "boolean",
+      "title": "Labs: Choose what an app reads",
+      "description": "An app you made that reads your other apps gets a panel at its foot, From your other apps. There you choose what it gets: only pinned notes, one folder, one column of the board, or nothing at all. Publish the app again to give it the panel. Your choices stay when you turn this off. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsAllSizes",
       "type": "boolean",
       "title": "Labs: Every size at once",

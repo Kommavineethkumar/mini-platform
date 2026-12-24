@@ -56,6 +56,9 @@ Nothing in Rust was changed.
   the host enforces and the install review shows.
 - **Installed:** the page's runtime sends only the ids the manifest names to `/api/v1/actions/invoke`; any other id
   fails in the page and never reaches Mini.
+- **How much of an app** (Labs, `labsSources`): in the installed app the person narrows each app it reads, or switches it off
+  ([builder-app-sources.md](builder-app-sources.md)). Builder's runtime keeps to it, in the page and the worker; the host's grant stays
+  for the whole action.
 - **Preview and smoke run:** no other app is reached. `mini.use` rejects at once with "Other apps' data shows once
   this app is installed in Mini.", which the app is told to catch and show as its empty state.
 
@@ -98,6 +101,7 @@ Nothing in Rust was changed.
 
 ## Code
 
+- `apps/builder/src/core/app/sources.ts` (what the person chose) and `sourcesPanel.ts`, with `apps/builder/test/app-sources.test.ts`.
 - `apps/builder/src/core/app/crossApp.ts` and `apps/builder/test/app-crossapp.test.ts`; the order in
   `core/app/crossRank.ts`, held against the shipped manifests by `apps/builder/test/app-crossapp-catalog.test.ts`.
 - Small additions in `core/app/runtime.ts`, `core/installedRuntime.ts`, `core/preview.ts`, `core/package.ts`,
