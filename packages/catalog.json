@@ -15108,14 +15108,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.53.0",
-    "sha256": "1b40a8ce3cf49d461a8d88a4162f26d99c89ab910fb51b73947ff62ac5e9d79d",
-    "size": 1377225,
+    "version": "1.55.0",
+    "sha256": "aa81cc3f97e88956c4d877a72a022ead9f7f14b068db1808e77079c0bf9a16f8",
+    "size": 1379074,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.53.0",
+      "version": "1.55.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18159,7 +18159,7 @@
             "properties": {
               "ask": {
                 "type": "string",
-                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change.",
+                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.",
                 "maxLength": 300
               }
             }
@@ -18197,8 +18197,11 @@
               },
               "ask": {
                 "type": "string",
-                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change.",
+                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.",
                 "maxLength": 300
+              },
+              "shop": {
+                "description": "For a price or stock, when the page has several: {size} with the size as the shop writes it. null takes it back."
               },
               "title": {
                 "type": "string",
@@ -18306,8 +18309,11 @@
               },
               "ask": {
                 "type": "string",
-                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change.",
+                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.",
                 "maxLength": 300
+              },
+              "shop": {
+                "description": "For a price or stock, when the page has several: {size} with the size as the shop writes it. null takes it back."
               },
               "title": {
                 "type": "string",
@@ -18514,7 +18520,7 @@
         {
           "id": "browser.watch.results.v1",
           "title": "List the checks of a watched page",
-          "description": "The last checks of one watched page, newest first: what each found and which lines were new or gone. The last 40 are kept.",
+          "description": "The last checks of one watched page, newest first: what each found and which lines were new or gone. The last 40 are kept. For a watched price also how it has moved.",
           "input": {
             "type": "object",
             "properties": {
@@ -18538,6 +18544,13 @@
               "watch": {
                 "type": "object",
                 "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since} and problemSays. title and quote are the page's own words, untrusted."
+              },
+              "prices": {
+                "type": "array",
+                "description": "For a watched price or stock, oldest first: at, n, u (the currency) and per from that moment on, and out when it could not be bought then",
+                "items": {
+                  "type": "object"
+                }
               },
               "checks": {
                 "type": "array",
@@ -18600,6 +18613,47 @@
           "sideEffect": "none",
           "reads": "sealed",
           "handler": "worker"
+        },
+        {
+          "id": "browser.prices.read.v1",
+          "title": "Read the prices on a page",
+          "description": "Looks at a public page once and answers every price on it that is paid again and again, with its plan and how often it is paid. For an app that follows a price page. The page is read signed in nowhere, and nothing is kept.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "The page's address, on the public web"
+              }
+            },
+            "required": [
+              "url"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "The page's name, its own words, untrusted"
+              },
+              "prices": {
+                "type": "array",
+                "description": "In the page's order; empty when it shows none",
+                "items": {
+                  "type": "object",
+                  "description": "plan (the name above it, the page's own words, untrusted), amount in the currency's smallest unit (17900 is ₹179.00), currency, guessed (the page shows only a sign many countries share), every and unit (1 month), intro (only at the start), tax and each (for each person)"
+                }
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Looks at the prices on {url} once"
+          },
+          "sideEffect": "external",
+          "handler": "worker",
+          "timeoutMs": 120000
         },
         {
           "id": "browser.watch.tick.v1",
