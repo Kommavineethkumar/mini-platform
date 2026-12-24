@@ -1992,7 +1992,7 @@ export function App() {
     view, front: activeRef, tabs: tabsRef, states, saved, shows: textShows, save: (path) => save(false, path, true), open: openFile, ask: (s) => { void askAbout("fix", s); },
     refusal: () => (noWorkspace ? "There is no workspace folder yet, so there is nothing to run." : folderTaken() ? "The Editor can't save or read this folder until access comes back, so nothing was run." : null),
   }, active, quick || find !== null || parts !== null);
-  /** Errors from your last run, in the code (Labs, ./runerrors): what the last command in Terminal named, marked in the files. One that Run and fix started is its own to show. */
+  /** Errors from your last run, in the code (Labs, ./runerrors): what the last command in Terminal named, marked in the files. With Run and fix on too, the run that finished last is the one shown. */
   const runErrors = useRunErrors({ view, active: activeRef, front: active, files: tabs, desk: run.desk, saved: (p) => saved.current.get(p), docOf: (p) => stateOf(p)?.doc, open: (p, at) => openFile(p, at) });
   runSaved.current = run.saved;
   runCommand.current = run.pick;
@@ -2637,7 +2637,7 @@ export function App() {
   /** A test's row goes with the rarer ones, where the menu has that part. */
   const testHere = !!scriptHere && scriptHere.what !== "script";
   const rare = moreMenu ? {
-    run: scriptHere && <MenuItem icon={scripts.runs(scriptHere) ? "play" : "term"} sub={scripts.runs(scriptHere) ? scriptHere.command : `${scriptHere.command}, to run with Enter`} onClick={() => { setMoreMenu(null); scripts.start(scriptHere); }}>{scripts.words(scriptHere)}</MenuItem>,
+    run: scriptHere && <MenuItem icon={scripts.runs(scriptHere) ? "play" : "term"} sub={scripts.sub(scriptHere)} onClick={() => { setMoreMenu(null); scripts.start(scriptHere); }}>{scripts.words(scriptHere)}</MenuItem>,
     steps: showEditor && changes.on && changes.count.now() > 0 && <>
       <MenuItem shortcut={formatShortcut("Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(1); }}>Next change</MenuItem>
       <MenuItem shortcut={formatShortcut("Shift+Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(-1); }}>Previous change</MenuItem>
@@ -2826,11 +2826,11 @@ export function App() {
         <div class="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
           {commits.on && !folderGone && <BranchCount view={commits} />}
           {showEditor ? <><CursorPos tracker={cursor} />{KindItems && <KindItems key={tab.path} tab={tab} now={indents.now()?.now(tab.path) ?? null} view={() => view.current} crlf={crlf.current.has(tab.path)} onIndent={(to) => indents.now()?.choose(tab.path, to)} onLang={(lang) => { speak(tab.path, lang); }} />}<ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><NamesBack names={names} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : shown === "log" ? <span class="sb">Log · read-only</span> : isText ? <span class="sb">{shown === "diff" ? "Diff" : shown === "outline" ? "Outline" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
-          <LastRunStatus runs={runErrors} />
+          <LastRunStatus runs={runErrors} onPick={run.on ? run.openPicker : undefined} />
           {comments && <LazyCommentCount desk={comments} />}
           <span class="grow" />
           {git.look.paused !== null && !git.look.on && !git.shown && <button type="button" class="sb ed-changes-count" onClick={git.look.resume}>Back to review</button>}
-          <RunStatus run={run} />
+          <RunStatus run={run} held={runErrors.shown} />
           {tab && isText && shown !== "log" && (dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
         </div>
         {git.look.on && <LazyReviewPane git={git} unsaved={dirtyPaths} onCommit={goCommit} onEdit={(f, line) => { git.look.pause(); void openChanged(f, line); }} />}

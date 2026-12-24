@@ -50,8 +50,9 @@ export interface EditorScripts {
   atCaret(): RunLine | undefined;
   /** Whether a press runs it here (Run and fix), or only puts it at Terminal's prompt. */
   runs(what: RunLine): boolean;
-  /** The words for it in a menu. */
+  /** The words for it in a menu, and the line under them. */
   words(what: RunLine): string;
+  sub(what: RunLine): string;
   start(what: RunLine): void;
 }
 
@@ -88,5 +89,7 @@ export function useScripts(view: RefObject<EditorView>, active: RefObject<string
     const what = { script: "this script", test: "this test", group: "this group of tests", file: "the tests in this file" }[r.what];
     return runs(r) ? `Run ${what}` : `Put ${what} in Terminal`;
   };
-  return { atCaret, runs, words, start };
+  // A script's command is short and its own words; a test's is long, and its name says which one it is.
+  const sub = (r: RunLine) => { const is = r.what === "script" ? r.command : r.name.length > 60 ? `${r.name.slice(0, 59)}…` : r.name; return runs(r) ? is : `${is}, to run with Enter`; };
+  return { atCaret, runs, words, sub, start };
 }
