@@ -64,6 +64,7 @@ html.isl-root, html.isl-root body, html.isl-root #root { background: transparent
 /* Agent IDs (Labs): who the MCP call signs in as, at the end of line 2; it ellipsizes with the line. */
 .isl-req-agent[data-outside] { color: var(--warn); }
 .isl-more { align-self: flex-start; padding: 0; border: 0; background: transparent; color: rgba(255, 255, 255, 0.62); font: inherit; cursor: default; text-decoration: underline; }
+.isl-more:hover { color: inherit; }
 .isl-err { color: var(--warn); }
 @media (prefers-reduced-motion: no-preference) {
   .isl-card { animation: isl-in 140ms ease-out; }

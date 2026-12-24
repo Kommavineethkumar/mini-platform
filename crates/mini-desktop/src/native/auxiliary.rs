@@ -23,6 +23,8 @@ pub(super) struct Menubar {
     pub kept: bool,
     /// When it last lost the keyboard.
     pub left: Option<Instant>,
+    /// Kept, and the person is working elsewhere: what it shows is read afresh when they come back to it.
+    pub away: bool,
     /// It is coming out of its icon: from where, and the latest moment it may still be on its way.
     pub unfold: Option<((f64, bool), Instant)>,
     /// It is on screen but not to be seen until then: what its page last drew is the finished window of the time before.
@@ -833,6 +835,12 @@ impl Native {
         if self.menubar_state.drag == Drag::Held {
             self.menubar_state.drag = Drag::Let(Instant::now());
         }
+        // The main shell reads the rows (the next event, my tasks) afresh each time the window opens. A kept one stays open for hours, so
+        // coming back to it counts as opening it.
+        if std::mem::take(&mut self.menubar_state.away) && self.menubar.as_ref().is_some_and(|m| m.shown) {
+            self.run_in_shell(&scripts::glance_watch_script(false, false));
+            self.run_in_shell(&scripts::glance_watch_script(true, false));
+        }
     }
 
     /// Keep the window open where it is until the person closes it.
@@ -846,6 +854,7 @@ impl Native {
     pub(super) fn menubar_blurred(&mut self) {
         if self.menubar.as_ref().is_some_and(|m| m.shown) {
             self.menubar_state.left = Some(Instant::now());
+            self.menubar_state.away = self.menubar_state.kept && self.menubar_state.drag != Drag::Held;
         }
         // macOS and Windows leave the keyboard where it is during a drag, so there a blur is always the person going elsewhere.
         if !(Os::current().is_linux() && self.menubar_state.drag == Drag::Held) {
@@ -868,6 +877,7 @@ impl Native {
 
     fn close_menubar(&mut self) {
         self.menubar_state.drag = Drag::No;
+        self.menubar_state.away = false;
         self.menubar_state.height = None;
         let hidden = self.menubar_shown(false);
         if let Some(m) = self.menubar.as_mut() {

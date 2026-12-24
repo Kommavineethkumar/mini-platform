@@ -16,6 +16,14 @@ export function untitled(pages: readonly Page[]): string {
   return n === 1 ? "Untitled" : `Untitled ${n}`;
 }
 
+/** The name a copy of `title` takes: "Orders copy", then "Orders copy 2" and so on while that one is taken. */
+export function copyTitle(pages: readonly Page[], title: string): string {
+  const base = `${title.trim() || "Untitled"} copy`;
+  let name = base;
+  for (let n = 2; pages.some((p) => same(p.title, name)); n++) name = `${base} ${n}`;
+  return name;
+}
+
 // --- links -----------------------------------------------------------------------------------------------------------------
 const WIKI = /\[\[([^\[\]\n]+)\]\]/g;
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();

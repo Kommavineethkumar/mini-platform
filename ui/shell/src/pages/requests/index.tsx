@@ -96,7 +96,9 @@ export function RequestsPage(props: PageProps) {
   const box = useRef<HTMLDivElement>(null);
   const narrow = useNarrow(box);
   const showList = !narrow || sel === undefined;
-  const showDetail = !narrow || sel !== undefined;
+  // Nothing in this list and no filter hiding any: the list takes the whole page, rather than stand beside an empty half.
+  const bare = !narrow && !!list.data && !current && (tab === "waiting" ? pending.length === 0 : allGroups.length === 0);
+  const showDetail = narrow ? sel !== undefined : !bare;
 
   // Round two hundred and ninety-two: as a list is first shown (a tab picked, the list back after a narrow pane's detail) it draws
   // its first rows at once and the rest after the first paint, and a chip pressed fills it the same way from the rows already drawn;
@@ -164,7 +166,7 @@ export function RequestsPage(props: PageProps) {
   return (
     <Page>
       <div ref={box} data-narrow={narrow ? "" : undefined} style={{ flex: 1, minHeight: 0, display: "flex" }}>
-        {showList && <div style={{ width: narrow ? "100%" : 360, flex: narrow ? 1 : "none", minWidth: 0, borderRight: narrow ? 0 : "1px solid var(--hair)", display: "flex", flexDirection: "column", minHeight: 0 }}>
+        {showList && <div style={{ width: narrow || bare ? "100%" : 360, flex: narrow || bare ? 1 : "none", minWidth: 0, borderRight: narrow || bare ? 0 : "1px solid var(--hair)", display: "flex", flexDirection: "column", minHeight: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "var(--sp-4) var(--sp-4) var(--sp-25)" }}>
             <h1 class="t-head" style={{ margin: 0 }}>Requests</h1>
             {pending.length > 0 && <span ref={count} style={{ display: "inline-flex" }}><Badge>{pendingCountLabel(pending.length)}<span class="sr-only"> waiting</span></Badge></span>}
@@ -179,6 +181,7 @@ export function RequestsPage(props: PageProps) {
             </ChipGroup>
           </div>}
           <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "var(--sp-1) var(--sp-2) var(--sp-3)" }} {...fill.listProps}>
+            {bare && <RequestsLeash />}
             {/* biome-ignore lint/a11y/noStaticElementInteractions: arrow keys between the rows' own buttons */}
             <div ref={listBox} onKeyDown={(e) => stepRows(e)}>
             {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot load requests" safe="No request was answered or changed." />

@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
-import { Button, Chip, ChipGroup, Icon, IconButton, Pill, TextArea, ago, useListMotion } from "@mini/kit";
+import { Button, Chip, ChipGroup, Icon, IconButton, Pill, TextArea, ago, useListMotion, shortcutTitle } from "@mini/kit";
 import { pinLabel, splitPointed, tweaksFor, type Pointed } from "../core/point";
 import { capabilityInfo } from "@mini/types";
 import { askWords, isReachAsk } from "../core/app/reach";
@@ -15,6 +15,8 @@ import { type BuildStep, plainFailure } from "./BuildProgress";
 import { pressLine, pressRows, type StepsRead } from "../core/planSteps";
 import { useActedSettle, useFolds } from "./motion";
 import { useEnterSend } from "./useEnterSend";
+import { useNewestLine } from "./useNewestLine";
+import { useReplace } from "./useReplace";
 
 /** The running turn's line: the step in progress while a planned reply is written (Labs), else the engine's own line. */
 function runLine(run: ThreadRun): string | undefined {
@@ -381,9 +383,9 @@ function AskedView({ asked, busy, onUse }: { asked: Asked; busy: boolean; onUse:
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-/** The newest thing the person asked for, to bring back into the box; undefined before the first ask. */
+/** The newest thing the person asked for, in their words (not where they pointed), to bring back into the box; undefined before the first ask. */
 export function lastAsk(turns: readonly Pick<Turn, "ask">[]): string | undefined {
-  for (let i = turns.length - 1; i >= 0; i--) { const a = turns[i]!.ask.trim(); if (a) return a; }
+  for (let i = turns.length - 1; i >= 0; i--) { const a = splitPointed(turns[i]?.ask ?? "").said.trim(); if (a) return a; }
   return undefined;
 }
 
@@ -437,6 +439,8 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     setText(text.trim() ? `${said}\n${text}` : said);
   };
   const boxRef = useEnterSend(send);
+  // An earlier ask or a suggested change takes the place of what is in the box; the person's own words can be put back.
+  const { replace, undo: putBack } = useReplace(text, setText, boxRef);
   // A button that goes once it is pressed (Allow, Undo, Go back, a pin or a line taken out) hands the keyboard to the box.
   const chat = useRef<HTMLElement>(null);
   useKeepFocus(chat, () => chat.current?.querySelector<HTMLElement>(".bd-thread-composer textarea"), { only: ".bd-turn-foot, .bd-turn-acts, .bd-turn-problem, .bd-pins, .bd-notes-offer, .bd-line, .bd-thread-send" });
@@ -462,12 +466,11 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     lastPins.current = pinCount;
   }, [pinCount, boxRef]);
 
-  // Keep the newest line in view as turns and progress arrive.
-  const logRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const log = logRef.current;
-    if (log) log.scrollTop = log.scrollHeight;
-  }, [turns.length, running?.progress, running?.approval, running?.uses, problem, lineUp?.waiting.length, lineUp?.hold, planQuestion?.question, unsent?.message]);
+  const { logRef, below, toNewest } = useNewestLine(
+    // What the person did, or has to answer: always brought into view. A change that starts from the line by itself is neither.
+    [lineUp?.lifted ? undefined : running?.ask, running?.approval, running?.uses, lineUp?.waiting[lineUp.waiting.length - 1]?.id, planQuestion?.question],
+    [turns.length, running?.progress, problem, lineUp?.hold, unsent?.message, ask?.answering?.soFar, ask?.asked.length],
+  );
   // The changes in line come, go and change places as the person asks. The chat ends with them, so what stands above them in it
   // is followed too: taking one out brings the whole chat down, not only the rows.
   useListMotion(logRef, (lineUp?.waiting ?? []).map((l) => l.id));
@@ -494,9 +497,8 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   const [filled, setFilled] = useState<Idea | null>(null);
   const why = filled?.why && text === filled.ask ? filled.why : "";
   const fill = (idea: Idea) => {
-    setText(idea.ask);
+    replace(idea.ask);
     setFilled(idea);
-    boxRef.current?.querySelector("textarea")?.focus();
   };
   // Words handed in from outside the chat (a note that came back, a part to change from About this app): they wait for Send.
   // What the person typed is never lost: `handIn` says what the box holds after it.
@@ -619,6 +621,11 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         )}
         {lineUp && <LineView line={lineUp} running={running !== undefined} />}
       </div>
+      {below && (
+        <button type="button" class="bd-notes-line bd-newest" onClick={() => { toNewest(); boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true }); }}>
+          <Icon name="down" size={12} /><span class="ell">Go to the newest message</span>
+        </button>
+      )}
       {why && <p class="bd-idea-why"><Icon name="wand" size={12} />{why}</p>}
       {notes?.offer && (
         <div class="bd-notes-offer" role="status">
@@ -660,10 +667,8 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         <TextArea ariaLabel={planQuestion && !running ? "Your answer" : "Ask for a change"} placeholder={running ? (lineUp ? (lineFull ? "Five changes are lined up; wait for one to start" : "Type the next change to line up") : "Type your next change while this one finishes") : planQuestion ? "Type your answer" : pinned.length > 0 ? (pinned.length === 1 ? "What should change about it?" : "What should change about them?") : unsent && turns.length === 0 ? "Say it another way" : "Ask for a change"}
           rows={2} value={text} onInput={setText} />
         <div class="bd-thread-send" data-running={running ? "" : undefined}>
-          {text.trim() && (
-            <Button kind="ghost" size="sm" class="bd-ask-btn" title="Clear what you typed"
-              onClick={() => { setText(""); boxRef.current?.querySelector("textarea")?.focus(); }}>Clear</Button>
-          )}
+          {putBack ? <Button kind="ghost" size="sm" class="bd-ask-btn" title={shortcutTitle("Put back what you typed", "Mod+Z")} onClick={putBack}>Put back</Button>
+            : text.trim() && <Button kind="ghost" size="sm" class="bd-ask-btn" title="Clear what you typed" onClick={() => replace("")}>Clear</Button>}
           <span class="grow" />
           {ask && !ask.answering && !running && text.trim() && (
             <Button kind="ghost" size="sm" class="bd-ask-btn" onClick={question}

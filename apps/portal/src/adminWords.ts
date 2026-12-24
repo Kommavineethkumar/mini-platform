@@ -61,6 +61,29 @@ export function auditAbout(r: AuditRow, appName: (id: string) => string = (id) =
 }
 
 /** "12 min ago" on the day it happened, the date and time after that. */
+const DAY = 86_400_000;
+const dayStart = (at: number): number => new Date(at).setHours(0, 0, 0, 0);
+/** "Today", "Yesterday", "Monday, December 21", and the year too once it is another one: the heading over a day of events. */
+export function dayWords(at: number, now = Date.now(), locale?: string): string {
+  // Rounded, since the night the clocks change is not 24 hours long.
+  const back = Math.round((dayStart(now) - dayStart(at)) / DAY);
+  if (back === 0) return "Today";
+  if (back === 1) return "Yesterday";
+  const sameYear = new Date(at).getFullYear() === new Date(now).getFullYear();
+  return new Date(at).toLocaleDateString(locale, { weekday: "long", month: "long", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
+}
+/** Rows by the day they happened on this person's clock, in the order given. */
+export function byDay<T extends { at: number }>(rows: readonly T[]): { day: number; rows: T[] }[] {
+  const days = new Map<number, T[]>();
+  for (const r of rows) {
+    const day = dayStart(r.at), had = days.get(day);
+    if (had) had.push(r); else days.set(day, [r]);
+  }
+  return [...days].map(([day, list]) => ({ day, rows: list }));
+}
+/** When, for a row under its day's heading: "5 min ago" today, else the time of day. */
+export const timeWords = (at: number, now = Date.now()): string => (dayStart(at) === dayStart(now) ? ago(at, now) : new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
+
 export const whenWords = (at: number, now = Date.now()): string => (now - at < 86_400_000 ? ago(at, now) : fmtTime(at));
 
 const OS: Record<string, string> = { linux: "Linux", macos: "macOS", darwin: "macOS", windows: "Windows", ios: "iOS", ipados: "iPadOS", android: "Android" };

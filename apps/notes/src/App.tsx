@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Banner, useCollabRoom, useListMotion, inShell } from "@mini/kit";
+import { Banner, inProjectFirst, inProjectLabel, useCollabRoom, useListMotion, useProjectHere, inShell } from "@mini/kit";
 import { api, explain } from "./api";
 import { NOTES_ROOM, arrangeNotes, deniedSentence, roomStore, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
 import { useBesideNote } from "./besideNote";
@@ -122,6 +122,8 @@ export function App() {
   /** The answer to a search, with the exact query and kind filter it answers: it is shown only while the box and the filter still hold them. */
   const [hits, setHits] = useState<{ query: string; kind: NoteKind | null; list: SearchHit[]; error?: string } | null>(null);
   const [searchAttempt, setSearchAttempt] = useState(0);
+  /** The search the open note was opened from, while the box still holds it. */
+  const [openedFrom, setOpenedFrom] = useState<{ id: string; query: string; times: number } | null>(null);
   const retryableSearch = useRef<NonNullable<typeof hits>>();
   const [save, setSave] = useState<SaveState>("idle");
   const [saveErr, setSaveErr] = useState<string | null>(null);
@@ -796,12 +798,15 @@ export function App() {
     return true;
   }, [flush, upsert]);
 
+  const foundOver = useCallback(() => setOpenedFrom(null), []);
   const renderedWorkspace = workspace.current;
   const select = async (n: NoteView) => {
     if (renderedWorkspace !== workspace.current || renderedWorkspace !== mini.context?.workspace) return;
     if (deletingRef.current?.id === n.id && deletingRef.current.ws === renderedWorkspace) return;
-    if (sel.kind === "note" && sel.id === n.id) return;
-    await openNote(n.id);
+    // From a search, a note opens where its words are (find/FoundMarks.tsx); a second press on the row goes back there.
+    const looked = query.trim();
+    if (!(sel.kind === "note" && sel.id === n.id) && !await openNote(n.id)) return;
+    if (looked) setOpenedFrom((f) => ({ id: n.id, query: looked, times: (f?.times ?? 0) + 1 }));
   };
   /** `takeFocus: false` for a note something else starts (a patch cable): the keyboard stays where the person is working. */
   const beginNew = async (takeFocus: boolean) => {
@@ -1172,13 +1177,17 @@ export function App() {
   const dryRun = useBarDryRun(notes, undefined, { trash, revisions: sel.kind === "note" && revisions ? { id: sel.id, list: revisions } : null });
   // The bar knows the pane: the bar's form takes the open note for "Update a note" and its History actions.
   useBarFill(current);
+  const project = useProjectHere();
   const sections = useMemo(() => {
     const list = shown ?? [];
     if (query.trim() || inTrash) return [{ label: "", items: list }];
-    const pinned = list.filter((n) => n.pinned);
-    const rest = list.filter((n) => !n.pinned);
-    return [{ label: pinned.length && rest.length ? "Pinned" : "", items: pinned }, { label: pinned.length ? "Notes" : "", items: rest }].filter((s) => s.items.length);
-  }, [shown, query, inTrash]);
+    // In a project (labs): its notes first, under its name, and not again below.
+    const { inside, rest: others } = inProjectFirst(list, project, (n) => n.id);
+    const pinned = others.filter((n) => n.pinned);
+    const rest = others.filter((n) => !n.pinned);
+    const first = inside.length > 0 && project ? [{ label: inProjectLabel(project), items: inside, color: project.color }] : [];
+    return [...first, { label: pinned.length && (rest.length || inside.length) ? "Pinned" : "", items: pinned }, { label: pinned.length || inside.length ? (inside.length && !pinned.length ? "Other notes" : "Notes") : "", items: rest }].filter((s) => s.items.length);
+  }, [shown, query, inTrash, project]);
 
   const trashed = sel.kind === "trash" ? trash?.find((n) => n.id === sel.id) : undefined;
   const draftTitle = titleOf(draft);
@@ -1377,6 +1386,7 @@ export function App() {
           onInput={onInput} setDraft={setDraft} setFocused={setFocused} flush={flush}
           toggleTask={toggleTask} followLink={followLink} pickTag={pickTag} hasNote={hasNote} openWebLink={openWebLink} openLinkInWrite={openLinkInWrite}
           backlinks={backlinks} openNote={openNote} failCard={failCard} announce={announce} save={save} saveErr={saveErr} checkSavedNote={save === "error" && store.current === api && uncheckedSave.current ? checkSavedNote : undefined} wordsCount={wordsCount}
+          found={openedFrom && sel.kind === "note" && sel.id === openedFrom.id && query.trim() === openedFrom.query ? openedFrom : undefined} onFoundOver={foundOver}
           rewindLook={rewindLook} onHideRewind={() => setRewindLook(undefined)} stainHere={stainHere} stainMarks={stainMarks} />
       )}
 

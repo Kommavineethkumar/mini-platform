@@ -296,7 +296,7 @@ export function lastDay(e: ScheduleEvent): number | null {
 const MAX_OCCURRENCES = 800;
 
 /** The first time (from 0) of a series that falls on or after `day`. `nthDay` only grows, by at least a day each time. */
-function firstIndexFrom(e: ScheduleEvent, day: number): number {
+export function firstIndexFrom(e: ScheduleEvent, day: number): number {
   let [lo, hi] = [0, Math.max(0, daysBetween(e.start, day))];
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
@@ -340,6 +340,25 @@ export function expandEvents(events: Stored[], range: Span): Occurrence[] {
     }
   }
   return out;
+}
+
+/** The start of the time an event happens on a local day (`YYYY-MM-DD`), or null when it does not happen then. A single event has only its own. */
+export function startOnDay(e: ScheduleEvent, day: string): number | null {
+  if ((e.repeat ?? "none") === "none") return e.start;
+  const at = dayFromKey(day);
+  if (at === null || e.skipped?.includes(day) || at > (lastDay(e) ?? Infinity) || indexOfDay(e, at) === null) return null;
+  return atMinute(at, minuteOfDay(e.start));
+}
+
+/** The local day of the time this event happens nearest to an instant, when that is at most `within` milliseconds away; null when none is, or it was deleted. */
+export function dayNear(e: ScheduleEvent, at: number, within: number): string | null {
+  if ((e.repeat ?? "none") === "none") return Math.abs(e.start - at) <= within ? dayKey(e.start) : null;
+  const k = firstIndexFrom(e, startOfDay(at));
+  const off = (day: number) => Math.abs(atMinute(day, minuteOfDay(e.start)) - at);
+  const near = [k - 1, k, k + 1].filter((i) => i >= 0).map((i) => nthDay(e, i)).sort((a, b) => off(a) - off(b))[0];
+  if (near === undefined || off(near) > within) return null;
+  const day = dayKey(near);
+  return startOnDay(e, day) === null ? null : day;
 }
 
 /**

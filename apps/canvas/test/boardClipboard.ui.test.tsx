@@ -139,6 +139,24 @@ describe("copy, cut and paste on the board", () => {
     expect((await shapes()).size).toBe(2);
   });
 
+  it("offers the copied shapes on the card of an empty board, beside its one main button", async () => {
+    const card = () => [...el.querySelectorAll<HTMLButtonElement>(".first-run-go button")];
+    await mount();
+    stage().focus();
+    await key("a", { metaKey: true });
+    await clipboard("cut", new Map());
+    expect(card().map((b) => b.textContent)).toEqual(["Add a sticky note", "Paste 2 shapes"]);
+    expect(card().filter((b) => b.classList.contains("primary"))).toHaveLength(1);
+    // The shapes it names, not whatever else is on the clipboard by now.
+    await act(async () => { card()[1]?.click(); });
+    await tick(60);
+    expect(await shapes()).toHaveProperty("size", 2);
+    expect(label()).toContain("2 selected");
+    expect(document.activeElement).toBe(stage());
+    await key("z", { metaKey: true });
+    expect((await shapes()).size).toBe(0);
+  });
+
   it("leaves the clipboard alone with nothing selected, and in a field", async () => {
     await mount();
     stage().focus();
