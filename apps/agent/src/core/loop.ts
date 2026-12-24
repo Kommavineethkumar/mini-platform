@@ -507,6 +507,10 @@ function takes(action: Pick<ActionInfo, "input">, field: string): boolean {
   return isPlain(input?.properties) && field in (input!.properties as object);
 }
 
+/** How many more replies an answer that hits the length limit of one may take. */
+const MAX_CONTINUATIONS = 3;
+const CONTINUE_REPLY = "Your reply reached the length limit of one message. Continue exactly where it stopped, with the very next word. Do not repeat anything or comment on the cut.";
+
 /**
  * Why a reply that called no tools is not a finished answer, or undefined when it is one. Providers name the same two
  * endings differently (`length` and `content_filter` are the OpenAI-style names), so both spellings are read.
@@ -2018,7 +2022,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const web = webHostsSeen(run.sources.flatMap((s) => (s.url ? [hostOf(s.url)] : [])));
         // Labs (Stain): the episode keeps the agent's last words; a page's value in them goes into memory with its mark.
         if (carry && !parent) carry.noteEpisode(text);
-        await memory.recordTask({ prompt: input.text, outcome: text, runId, chatId: conv!.id, flagged: !!run.guard?.flagged, web, private: runWasPrivate(run) }, memCtx).catch(() => undefined);
+        await memory.recordTask({ prompt: input.text, outcome: text, runId, chatId: conv!.id, flagged: !!run.guard?.flagged, web, earlierWeb: webHostsSeen(pagesIn(conv!.history)), private: runWasPrivate(run) }, memCtx).catch(() => undefined);
       }
       // What the model was shown and the run finished with is reinforced; what nobody used fades (MEM4).
       if (status === "done") await memory.noteUsed(memoryShown.usedIds, memCtx).catch(() => undefined);
@@ -3187,6 +3191,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let unverified: string[] = [];
   let verifyNudged = false;
   let todoNudged = false;
+  let continuations = 0;
+  let writesOn = false;
   let promiseNudged = false;
   let botNudge = "";
   const noteMutation = (what: string) => {
@@ -4451,7 +4457,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       mStep.cause = nextCause;
       nextCause = undefined;
       run.steps.push(mStep);
-      textSeg = undefined;
+      // An answer that is written on after its length limit goes on in the same text, mid-sentence.
+      if (!writesOn) textSeg = undefined;
+      writesOn = false;
       thinkSeg = undefined;
       let asm = new TurnAssembler();
       let words: BoardBlocks | undefined;
@@ -4760,7 +4768,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // A reply that ends while the run's own checklist still says work is under way is usually a promise ("I'll keep
         // checking") rather than an answer. One nudge: carry on, or record why not. Asked once, so a model that really
         // is waiting on the person can say so and finish.
-        const underWay = (run.todo ?? []).filter((item) => item.status === "in_progress");
+        // Items not begun count when some are done and three or more are left: the job stopped part of the way. One or two
+        // are more often a list the model did not bring up to date. Not when the reply asks something.
+        const inState = (status: TodoStatus) => (run.todo ?? []).filter((item) => item.status === status).length;
+        const begun = inState("done") > 0 && inState("pending") >= 3 && !/[?？؟]\s*$/u.test(turn.text.trim());
+        const underWay = (run.todo ?? []).filter((item) => item.status === "in_progress" || (begun && item.status === "pending"));
         if (underWay.length && !todoNudged && (turn.stopReason ?? "end_turn") === "end_turn") {
           todoNudged = true;
           appendUser(conv.history, openWorkNote(underWay.map((item) => item.text)));
@@ -4789,6 +4801,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
             : "Asked the agent to do what its reply said it was about to do." });
           textSeg = undefined;
           thinkSeg = undefined;
+          await saveConv();
+          if (execution) await execution.boundary();
+          else await saveRun();
+          continue;
+        }
+        // An answer longer than one reply may be is written on in the next one, in the same place, a few times at most.
+        if ((turn.stopReason === "max_tokens" || turn.stopReason === "length") && turn.text.trim() && continuations < MAX_CONTINUATIONS) {
+          continuations++;
+          writesOn = true;
+          appendUser(conv.history, CONTINUE_REPLY);
           await saveConv();
           if (execution) await execution.boundary();
           else await saveRun();
@@ -5159,6 +5181,12 @@ function askedIn(history: readonly ModelMessage[], prompt: string): ModelMessage
     if (m.role === "user" && (typeof m.content === "string" ? says(m.content) : m.content.some((b) => b.type === "text" && says(b.text)))) return m;
   }
   return undefined;
+}
+
+/** The sites whose pages stand in a history: what an answer says may be theirs, also when an earlier turn read them. */
+function pagesIn(history: readonly ModelMessage[]): string[] {
+  const text = (b: ContentBlock) => (b.type !== "tool_result" ? "" : typeof b.content === "string" ? b.content : b.content.map((x) => (x.type === "text" ? x.text : "")).join("\n"));
+  return history.flatMap((m) => (typeof m.content === "string" ? [] : m.content.flatMap((b) => [...text(b).matchAll(/<untrusted source="([^"]+)"/g)].map((x) => x[1]!))));
 }
 
 /** `out:` refs a history showed the model (in shortened tool results), so `read_output` can read them back. */
