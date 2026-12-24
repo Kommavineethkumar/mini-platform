@@ -1,4 +1,5 @@
 // Settings › General › Changed from default: every setting that is not how Mini came, where it is, and Put back for one or for all.
+import * as MINI from "@mini/types/appIds";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, useMakesRoom } from "@mini/kit";
 import { eventTaps } from "../../state/store";
@@ -87,7 +88,7 @@ export function ChangedSettings({ navigate, onChanged }: Pick<PageProps, "naviga
       if (ev.type === "settings.changed") { read(); return; }
       if (ev.type === "app.settings") {
         const appId = typeof ev.appId === "string" ? ev.appId : "";
-        if (appId && appId !== "dev.mini.browser" && appId !== "dev.mini.voice") return;
+        if (appId && appId !== MINI.browser && appId !== MINI.voice) return;
         read();
       }
     };

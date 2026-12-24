@@ -342,7 +342,7 @@ export function Messages() {
         setConvs((list) => {
           const at = list.findIndex((c) => c.id === id);
           if (at < 0) return list;
-          const c = list[at];
+          const c = list[at]!;
           const head = Math.max(c.head, seq);
           const mine = m
             ? c.mine.map((x) => {
@@ -582,6 +582,12 @@ export function Messages() {
     putAside(c, "done");
     return true;
   } });
+  /** The conversation just started, until its message box has taken the keyboard. */
+  const writeIn = useRef<string | null>(null);
+  // The keyboard waits on the messages while that is read: left on nothing, it would be given to what stands nearest.
+  useLayoutEffect(() => {
+    if (writeIn.current && writeIn.current === openId) pane.current?.querySelector<HTMLElement>(".msg-log")?.focus({ preventScroll: true });
+  }, [openId]);
   const opened = (c: Conversation) => {
     learn(c.names);
     setConvs((list) => (list.some((x) => x.id === c.id) ? list : [c as MailItem, ...list]));
@@ -725,7 +731,7 @@ export function Messages() {
 
   const thread = openId ? (
     <ItemLinks.Provider value={drawLink}><Thread key={openId} brief={brief} keep={keep} {...(desk ? { botLines: bots.lines(openId) } : {})} turn={triage.turnOf(openId)} land={landing.current?.id === openId ? landing.current : undefined}
-      aside={brief && open ? { is: triage.away.get(openId), put: (how, until) => putAside(open, how, until), back: () => triage.back(open) } : undefined} box={pane} id={openId} summary={stored.find((c) => c.id === openId)} describe={describe} msgs={msgs} me={me} receiptTarget={whose} contextOwner={confirmedReads}
+      aside={brief && open ? { is: triage.away.get(openId), put: (how, until) => putAside(open, how, until), back: () => triage.back(open) } : undefined} box={pane} id={openId} summary={stored.find((c) => c.id === openId)} describe={describe} writeIn={writeIn} msgs={msgs} me={me} receiptTarget={whose} contextOwner={confirmedReads}
       names={names} learn={learn} directory={directory} focus={focus}
       onFind={setFocus} onFocused={() => setFocus(null)} onRead={markedRead} onBack={narrow ? backToList : undefined} {...(starts ? { onDm: dm } : {})}
       onLeft={() => { setOpenId(null); void load(); }} onChanged={load} /></ItemLinks.Provider>
@@ -741,7 +747,7 @@ export function Messages() {
     <div ref={setRoot} class="msg-root" data-brief={brief ? "" : undefined} data-narrow={narrow ? "" : undefined}>
       {narrow ? (openId ? thread : list) : <>{list}{thread}</>}
       {creating && <NewConversation initial={creating} initialTo={startTo} initialProject={startIn} msgs={msgs} me={me} directory={directory} outside={outside} onClose={() => { setCreating(null); setStartTo(""); setStartIn(""); }}
-        onOpened={(c) => { setCreating(null); setStartTo(""); setStartIn(""); opened(c); }}
+        onOpened={(c, write) => { if (write) writeIn.current = c.id; setCreating(null); setStartTo(""); setStartIn(""); opened(c); }}
         onSentWithoutThread={() => { setCreating(null); setStartTo(""); setStartIn(""); toast("Mail was sent, but its conversation could not open. Look for it in Messages."); void load(); }} onQueued={() => { setCreating(null); setStartTo(""); setStartIn(""); toast("Your mail waits to be sent: it goes out once the portal can be reached."); }} />}
     </div>
   );
@@ -759,8 +765,9 @@ function noticeOriginal(notice: ChatMessage, items: readonly ChatMessage[], conv
 
 interface ThreadAside { is?: Aside; put: (how: Aside["how"], until?: number) => void; back: () => void }
 
-function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, describe, msgs, me, receiptTarget, contextOwner, names, learn, directory, focus, onFind, onFocused, onRead, onBack, onDm, onLeft, onChanged }: {
+function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, describe, writeIn, msgs, me, receiptTarget, contextOwner, names, learn, directory, focus, onFind, onFocused, onRead, onBack, onDm, onLeft, onChanged }: {
   brief: boolean; keep: Keeper; botLines?: BotLines; turn: Turn | null; land?: { message: string; line?: { start: number } }; aside?: ThreadAside;
+  writeIn: { current: string | null };
   /** The pane's own element: it settles when another conversation is opened. */
   box: RefObject<HTMLElement>;
   receiptTarget: string;
@@ -1299,7 +1306,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
       {status === "ready" && conv && (writes
         ? <Composer key={`${receiptTarget}/${id}`} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} canAdd={!outsideHosts(conv.members).length} brief={brief}
           replying={replying} answering={replying && <Answering m={replying} names={names} me={me} onStop={() => setReplying(null)} />} onStopReply={() => setReplying(null)}
-          onSend={async (body, subject, written) => { const to = replying, r = await send(body, subject, written, to); if (r !== "failed") setReplying(now => (now === to ? null : now)); return r; }} book={book} conversation={id} takenUp={takenUp.current} onTakeUp={takeUp} onCorrectLast={correctLast}
+          onSend={async (body, subject, written) => { const to = replying, r = await send(body, subject, written, to); if (r !== "failed") setReplying(now => (now === to ? null : now)); return r; }} book={book} conversation={id} writeIn={writeIn} takenUp={takenUp.current} onTakeUp={takeUp} onCorrectLast={correctLast}
           receiptScope={JSON.stringify([receiptTarget, conv.org, conv.id, conv.scope.kind, conv.scope.id, conv.scope.kind === "project" ? conv.scope.workspaceId : undefined])} />
         : <p class="msg-note msg-readonly" role="note" id={historyScope ? `${historyId}-read-only` : undefined}>{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}{member ? "You can read this conversation, but not write in it." : "You are not a member, so you cannot write here."}</p>)}
       {renaming && conv && <RenameChannel title={conv.title ?? ""} onClose={() => setRenaming(false)} onSave={async (words) => {
@@ -1408,10 +1415,10 @@ function ShareRef({ text }: { text: string }) {
 
 type ComposeSendOutcome = "accepted" | "confirmed" | "failed";
 
-function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope, brief, book, conversation, takenUp, onTakeUp, replying, answering, onStopReply, onCorrectLast }: {
+function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope, brief, book, conversation, writeIn, takenUp, onTakeUp, replying, answering, onStopReply, onCorrectLast }: {
   brief: boolean;
   /** Where unsent words are kept, and the message they answered, which the thread finds again. */
-  book: UnsentBook; conversation: string; takenUp: Message | null; onTakeUp: (to: { id: string }) => void;
+  book: UnsentBook; conversation: string; /** Names this conversation when the person just started it, so the keyboard is in its box. */ writeIn: { current: string | null }; takenUp: Message | null; onTakeUp: (to: { id: string }) => void;
   /** The message the next one answers, its line over the box, and Escape taking it off. */
   replying: Message | null; answering: ComponentChildren; onStopReply: () => void;
   /** The Up arrow in an empty box: the person's last message, to correct. Answers whether there was one. */ onCorrectLast: (from: HTMLElement) => boolean;
@@ -1468,6 +1475,13 @@ function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope,
   const [active, setActive] = useState(0);
   const [busyFor, setBusyFor] = useState<typeof owner | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (writeIn.current !== conversation) return;
+    writeIn.current = null;
+    const box = input.current, at = box?.ownerDocument.activeElement;
+    // Not when the person has gone elsewhere since.
+    if (box && (!at || at.contains(box) || at === box.closest(".msg-thread")?.querySelector(".msg-log"))) box.focus();
+  }, []);
   const pendingCaret = useRef<{ field: HTMLTextAreaElement; owner: typeof owner; draft: typeof draftState; at: number }>();
   useLayoutEffect(() => {
     const next = pendingCaret.current;
@@ -1543,7 +1557,7 @@ function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope,
           }
         }
         e.preventDefault();
-        pick(choices[current === query ? active : 0] ?? choices[0], current);
+        pick(choices[current === query ? active : 0] ?? choices[0]!, current);
         return;
       }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setQuery(null); return; }
@@ -1644,7 +1658,8 @@ function useRecipients(people: Person[], o: { outside: boolean; remote: boolean;
 }
 type Recipients = ReturnType<typeof useRecipients>;
 
-function RecipientPicker({ r, label, id, hint, onEdit }: { r: Recipients; label: string; id: string; hint?: ComponentChildren; onEdit?(): void }) {
+/** `onDone`: Enter in the empty box, once somebody is chosen. */
+function RecipientPicker({ r, label, id, hint, onEdit, onDone }: { r: Recipients; label: string; id: string; hint?: ComponentChildren; onEdit?(): void; onDone?(): void }) {
   const input = useRef<HTMLInputElement>(null);
   const current = () => input.current?.value === r.text;
   const edit = (action: () => void) => { onEdit?.(); action(); };
@@ -1682,7 +1697,10 @@ function RecipientPicker({ r, label, id, hint, onEdit }: { r: Recipients; label:
       return;
     }
     if (e.key === "Enter" || e.key === "," || e.key === ";") {
-      if (!r.text.trim() && current()) return;
+      if (!r.text.trim() && current()) {
+        if (e.key === "Enter" && !e.repeat && onDone && r.chips.length) { e.preventDefault(); onDone(); }
+        return;
+      }
       e.preventDefault();
       if (!current() || e.repeat || picked.current) return;
       const p = options[indexOf(selection.current)];
@@ -1778,7 +1796,7 @@ function scopeOptions(s: Session): { value: string; label: string }[] {
 
 function NewConversation({ initial, initialTo = "", initialProject = "", msgs, me, directory, outside, onClose, onOpened, onQueued, onSentWithoutThread }: {
   initial: ConversationKind; initialTo?: string; initialProject?: string; msgs: MiniMessages; me: Address; directory: Person[]; outside: boolean;
-  onClose: () => void; onOpened: (c: Conversation) => void; onQueued: () => void; onSentWithoutThread: () => void;
+  onClose: () => void; /** `write`: it is new, and its first message comes next. */ onOpened: (c: Conversation, write?: boolean) => void; onQueued: () => void; onSentWithoutThread: () => void;
 }) {
   const s = useSession();
   const [kind, setKind] = useState<ConversationKind>(initial);
@@ -1864,8 +1882,8 @@ function NewConversation({ initial, initialTo = "", initialProject = "", msgs, m
         const to = dmTo.commit();
         if (!to) return;
         if (!to.length) { setError("Pick the person to message."); return; }
-        const conversation = await msgs.create({ kind: "dm", members: [to[0].address] });
-        if (live.current) onOpened(conversation);
+        const conversation = await msgs.create({ kind: "dm", members: [to[0]!.address] });
+        if (live.current) { going.current = true; onOpened(conversation, true); }
       } else if (kind === "channel") {
         const members = channelMembers.commit();
         if (!members) return;
@@ -1875,7 +1893,7 @@ function NewConversation({ initial, initialTo = "", initialProject = "", msgs, m
         const [k, id] = scope.split(":");
         if (!id || !scopes.some(option => option.value === scope)) { setError("Pick the workspace or project the channel belongs to."); return; }
         const conversation = await msgs.create({ kind: "channel", title: title.trim(), scope: k === "project" ? { kind: "project", id } : { kind: "workspace", id }, members: members.map((c) => c.address) });
-        if (live.current) onOpened(conversation);
+        if (live.current) { going.current = true; onOpened(conversation, true); }
       } else {
         const { subject, body } = currentMailText.current;
         const to = mailTo.commit();
@@ -1903,9 +1921,15 @@ function NewConversation({ initial, initialTo = "", initialProject = "", msgs, m
   const [scopeKind = "", scopeId = ""] = scope.split(":"), group = groupOf(s, { kind: scopeKind, id: scopeId });
   /** The people of the place are on their way into the field: a channel made now would be without them. */
   const [gathering, setGathering] = useState(false);
+  // One name for a direct message is soon picked again; a title, a list of people or a mail is not.
+  const written = [title, mailText, ...[mailTo, channelMembers].map((r) => [r.text, r.chips.map((c) => c.address)])];
+  const blank = useRef(written).current;
+  /** The conversation is opening: the keyboard goes on to its message box, not back to "New", which a typed space would press again. */
+  const going = useRef(false);
   const verb = kind === "dm" ? "Message" : kind === "channel" ? "Create channel" : "Send mail";
   return (
-    <Dialog title="New conversation" width={520} canEscape={canEscape} onClose={close}
+    <Dialog title="New conversation" width={520} canEscape={canEscape} onClose={close} typed={target ? blank : written}
+      first={initial === "channel" ? undefined : ".msg-chips input"} mayRestore={() => !going.current}
       footer={<><Button onClick={close} disabled={busy || !!target}>Cancel</Button><Button kind="primary" disabled={busy || !!target || unfinishedMail || gathering} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button></>}>
       {target && <div role="status">
         <p>A link to message {target} arrived. Your draft still has its original recipients.</p>
@@ -1914,7 +1938,7 @@ function NewConversation({ initial, initialTo = "", initialProject = "", msgs, m
       </div>}
       <fieldset ref={recipientFields} disabled={busy || !!target} style={{ display: "contents" }}>
       <Segmented<ConversationKind> kind="choice" label="Kind" value={kind} onChange={(k) => changeDestination(setKind, k)} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
-      {kind === "dm" && <RecipientPicker r={dmTo} id="msg-new-dm" onEdit={() => { editedDmRecipient.current = true; destinationRevision.current++; }} label="To" hint={outsideHint} />}
+      {kind === "dm" && <RecipientPicker r={dmTo} id="msg-new-dm" onEdit={() => { editedDmRecipient.current = true; destinationRevision.current++; }} label="To" hint={outsideHint} onDone={() => void submit()} />}
       {kind === "dm" && <OutsideRoute hosts={outsideHosts(dmTo.chips.map((c) => c.address))} />}
       {kind === "channel" && (
         <>

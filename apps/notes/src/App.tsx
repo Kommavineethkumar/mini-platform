@@ -41,7 +41,7 @@ import { useSurface } from "./labs/useSurface";
 import { useBaton, useBatonState } from "./labs/useBaton";
 import { BriefSlot, useBrief, useBriefPanel } from "./ui/Brief";
 import { collabApi } from "./ui/collabApi";
-import { useNoteHistory } from "./ui/NoteHistory";
+import { useNoteHistory, UNDO_RESTORE } from "./ui/NoteHistory";
 import { ROOM_OPTS } from "./ui/collabApi";
 import { useCopyActions, usePeersByNote, useRoomSync, type CollabRefs } from "./ui/useCollabSession";
 import { useTrashActions } from "./ui/useTrashActions";
@@ -376,6 +376,7 @@ export function App() {
   const order = <T extends Note>(list: T[]): T[] => arrangeNotes(list, roomRef.current?.view().arrangement.pinned, sortBy());
   /** The version an edit of `id` is made on: the room refuses it if a newer one has landed meanwhile. */
   const ifSeqFor = (id: string): number | undefined => { const e = roomRef.current?.get(id); return !e ? undefined : e.pending ? sync.baseFor(id)?.seq : e.seq; };
+  const undoRestore = useRef(async () => {});
   const keepsPast = useRef<ReturnType<typeof useNotePast>>();
   const use = (r: NotesRoom | null) => { roomRef.current = r; sync.attach(r); store.current = r ? keepsPast.current?.keeping(roomStore(r, ifSeqFor), r) ?? roomStore(r, ifSeqFor) : api; setRoom(r); };
   const unsynced = (id: string) => pending.current !== null || saving.current || !!roomRef.current?.get(id)?.pending;
@@ -746,6 +747,7 @@ export function App() {
     const offParams = mini.on("command", ({ name, args }) => {
       if (name === "view.params") { applyParams(args); void onceOnly(args, false); }
       else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO && !putAnswerRef.current.undo() && !cardsRef.current.undo() && !pageDropRef.current.undo() && !listAgainRef.current.undo() && !keepsPast.current?.undo(roomRef.current)) void acts.current.undoDelete();
+      else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO_RESTORE) void undoRestore.current();
     });
     // Notes' rows in Mini's sidebar: clicking one opens it here (ui/useSideRows.ts); its menu pins, unpins or renames it.
     // Kin (kinOpen.ts): `kin` is a closed note on a pulled thread, which may have no row now. It opens only from a personal
@@ -1384,6 +1386,7 @@ export function App() {
     shared: notePast.past && notePast.versions && room ? { past: notePast.past, versions: notePast.versions, place: scopeName(room.scope), fixed: readOnly || !!conflict, write: onInput } : undefined,
     sel, selId, current, draft, save, heldNamed: baton.heldNamed, flush, upsert, batonSaved, setDraft, setSave, setSaveErr, setError });
   const { revisions } = history;
+  undoRestore.current = history.undoRestore;
 
   const keyActs = useRef({ startNew, flush, setMode });
   useEffect(() => {

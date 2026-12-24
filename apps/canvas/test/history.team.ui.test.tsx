@@ -714,7 +714,7 @@ describe("restoring with two editors on the board", () => {
         expect(document.body.textContent).not.toContain("Board restored. Undo takes it back.");
       } else {
         await vi.waitFor(() => expect(mine.ids()).toHaveLength(1));
-        expect(document.body.textContent).toContain("Board restored. Undo takes it back.");
+        await vi.waitFor(() => expect(document.body.textContent).toContain("Board restored. Undo takes it back."));
       }
     } finally { release(); peer.close(); }
   });

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.97.0",
+  "version": "1.101.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2893,6 +2893,17 @@
       "timeoutMs": 120000
     },
     {
+      "id": "browser.table.keep.v1",
+      "title": "Keep a page's table up to date",
+      "description": "Makes a CSV table in Tables out of a table on a public web page and keeps it up to date from then on, for the person who pressed Keep it up to date. The page is read signed in nowhere. Agents and other apps cannot use it.",
+      "input": { "type": "object", "properties": { "url": { "type": "string", "description": "The page's address, on the public web" }, "title": { "type": "string", "maxLength": 120 }, "tabId": { "type": "string", "description": "The tab the page is open in" }, "private": { "type": "boolean", "description": "The page is in a private tab: it is refused" }, "table": { "type": "object", "description": "Which table of the page: its name, columns and first rows as the person saw them" }, "take": { "type": "array", "items": { "type": "integer" }, "description": "Which of its columns, by place. All when left out" }, "every": { "type": "string", "description": "How often to look, as for browser.watch.create.v1. Default day." }, "at": { "type": "string", "description": "Time of day of the checks, such as 08:00, when every is a day or more." } }, "required": ["url", "table"] },
+      "output": { "type": "object", "properties": { "path": { "type": "string", "description": "Where the file is, or nothing when it could not be made" }, "key": { "type": "array", "items": { "type": "string" }, "description": "The columns that tell its rows apart" }, "had": { "type": "boolean", "description": "This table was kept already" }, "differs": { "type": "boolean", "description": "The page shows the person other figures than it shows Mini" }, "why": { "type": "string" }, "words": { "type": "string", "description": "Why it could not be made, for the person" }, "watch": { "type": "object" } }, "required": ["path"] },
+      "preview": { "kind": "text", "template": "Keeps a table of {url} up to date in Tables" },
+      "sideEffect": "external",
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
       "id": "browser.watch.edit.v1",
       "title": "Change a page watch",
       "description": "Changes what a watch looks for, how often, or its page. Other words or another page start from a first look again; one that was done goes on. An agent does this only when the person asks: list the watches, and if more than one fits what they said, ask which, naming each. It cannot change the page or the title. The person is asked each time.",
@@ -3016,6 +3027,15 @@
       "handler": "worker"
     },
     {
+      "id": "browser.watch.phone.v1",
+      "title": "List page updates for the paired phone",
+      "description": "What the person's paired phone shows of the pages they watch. Only Mini itself gets an answer; everybody else uses browser.watch.updates.v1.",
+      "input": {"type": "object", "properties": {}},
+      "output": {"type": "object", "properties": {"on": {"type": "boolean", "description": "Whether the person lets page updates go to their phone"}, "updates": {"type": "array", "items": {"type": "object", "description": "id, title, what (one line), site, at, rightAway and link. title and what are the page's own words, untrusted. No link for an address that could sign somebody in."}}, "more": {"type": "number", "description": "How many more there are"}, "quietUntil": {"description": "When the person's quiet hours end (unix ms), or null outside them"}}},
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "browser.watch.seen.v1",
       "title": "Mark page updates as seen",
       "description": "Says that the person looked at the news of some watched pages, or of all of them. seen: false puts it back. Only for the person: refused for agents and other apps, except the Dashboard's button on this app's own widget.",
@@ -3034,6 +3054,43 @@
       "preview": {"kind": "text", "template": "Sends the page updates that are due"},
       "sideEffect": "local",
       "handler": "worker"
+    },
+    {
+      "id": "browser.readLater.ready.v1",
+      "title": "Get a few saved pages ready to read",
+      "description": "Chooses a few pages of the person's Read later list at the time they set, keeps their words on this device, and tells the person once. Mini runs it by itself while that is on, and the Browser's own page runs it on the person's press. Refused for agents and other apps; it hands back only how many pages are ready.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "do": {
+            "type": "string",
+            "enum": [
+              "now",
+              "swap"
+            ],
+            "description": "now: choose some at once. swap: another page in the place of id. What is due when left out."
+          },
+          "id": {
+            "type": "string",
+            "description": "swap: the row on Read later"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ready": {
+            "type": "number"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Gets a few saved pages ready to read"
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 300000
     },
     {
       "id": "browser.prices.read.v1",
@@ -3404,6 +3461,26 @@
       "handler": "ui"
     },
     {
+      "id": "browser.page.pointOut.v1",
+      "title": "Point out selected words to the team",
+      "description": "Shows the words selected on the page in the front tab, to point them out to the team in front with a word of your own. Nothing is shared until you press Point out. Private tabs are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Shows the selected words, for you to point out to the team" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.page.readAloud.v1",
       "title": "Read this page aloud",
       "description": "Has Voice read the article on the page in the front tab aloud, beside the page and without its menus. It gives nothing back. Private tabs and pages with no article are refused. Only a person can run this, from the command bar.",
@@ -3714,6 +3791,29 @@
       "preview": {
         "kind": "text",
         "template": "Asks when these pages should open by themselves"
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.readLater.ask.v1",
+      "title": "Have a few saved pages ready",
+      "description": "Opens the dialog that asks when a few pages of Read later should be ready to read, such as every day at 8:00, and how many. It changes nothing before you press Set time, and hands back nothing about any page. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Asks when a few saved pages should be ready"
       },
       "sideEffect": "local",
       "handler": "ui"
@@ -4615,7 +4715,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, fill in a request in Tests when you press Open in Tests, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, put your notes on a video in Notes, and their pictures in Files, when you press Put in Notes (Labs), add words you select to the note you take beside a page when you press Add, say on a task in Board that a page check passes again when you press Say so on the task, add a task to the Board when a page your team watches changes, if someone turned that on, add what a page you watch says to a table in Tables or a note in Notes when you start a log for it, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), hand the Agent a job you type in the address bar and follow or stop it, and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
+      "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, fill in a request in Tests when you press Open in Tests, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, put your notes on a video in Notes, and their pictures in Files, when you press Put in Notes (Labs), add words you select to the note you take beside a page when you press Add, say on a task in Board that a page check passes again when you press Say so on the task, add a task to the Board when a page your team watches changes, if someone turned that on, add what a page you watch says to a table in Tables or a note in Notes when you start a log for it, keep a table of a page up to date in Tables when you press Make the table, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), hand the Agent a job you type in the address bar and follow or stop it, and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
     },
     {
       "id": "host.webview",
@@ -4657,7 +4757,7 @@
       "id": "net.fetch",
       "hosts": ["*"],
       "publicOnly": true,
-      "reason": "Check the pages you asked Mini to watch or to get something from, and those your team watches that you asked to be told of. Only those pages are asked for, when you asked or on the schedule you chose, and no cookies are sent"
+      "reason": "Check the pages you asked Mini to watch or to get something from, those your team watches that you asked to be told of, and pages of Read later you want ready to read. Only those pages are asked for, when you asked or on the schedule you chose, and no cookies are sent"
     },
     {
       "id": "model",

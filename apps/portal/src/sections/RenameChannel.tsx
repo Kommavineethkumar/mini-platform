@@ -24,7 +24,7 @@ export function RenameChannel({ title, onSave, onClose }: { title: string; onSav
     try { await onSave(next); onClose(); } catch (e) { const p = toPortalError(e); setError(p.status === 405 ? "This Portal cannot rename channels yet." : p.message); } finally { running.current = false; setBusy(false); }
   };
   return (
-    <Dialog title="Rename channel" width={420} onClose={() => { if (!running.current) onClose(); }}
+    <Dialog title="Rename channel" width={420} typed={[name]} onClose={() => { if (!running.current) onClose(); }}
       footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void save()}>{busy ? "Working…" : "Rename"}</Button></>}>
       <Field label="Title" value={name} onInput={(v) => { setName(v); setError(""); }} onEnter={() => void save()} disabled={busy} autoFocus hint="Everyone in it sees the new name." error={error || undefined} />
     </Dialog>

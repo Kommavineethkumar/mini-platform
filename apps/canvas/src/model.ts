@@ -107,8 +107,8 @@ export interface BoxShape {
    */
   source?: unknown;
   /**
-   * Set on a frame that is a timeline (Time on the board, Labs, timeline.ts), and only on a frame: `{ v: 1, from, by, count }`, the days its
-   * columns cover. A thing in it is dated by where it stands, and no date is written anywhere else. It is the board's: everyone sees
+   * Set on a frame that is a timeline (Time on the board, Labs, timeline.ts), and only on a frame: `{ v: 1, from, by, count, w? }`, the days its
+   * columns cover, and how wide the frame was when they were laid out. A thing in it is dated by where it stands, and no date is written anywhere else. It is the board's: everyone sees
    * its ruler, and a copy of the frame carries it. Read strictly (`timelineOf`): one that does not read is no timeline and the rest of
    * the frame stands. A build that does not know the field keeps it and draws a plain frame.
    */
@@ -116,14 +116,15 @@ export interface BoxShape {
   /**
    * Set on a rectangle that is a picture (pictures.ts): a small copy of it as a `data:` address, its size and its own colour; the
    * shape's `text` is its caption. Read strictly (`pictureOf`): one that does not read is no picture and the rest of the shape stands.
-   * A build that does not know the field keeps it and draws a rectangle with the caption.
+   * A build that does not know the field keeps it and draws a rectangle with the caption, or changes its shape: it is a picture then too.
    */
   picture?: unknown;
   /**
    * Set on a rectangle that is a card of something in another app (things.ts, docs/design/canvas-things.md): which task, note, event
    * or file it is, and its title as it was then, which `text` holds too. How the thing is now is never written here. On a board other
    * people can open only a task of its own Board is. A copy of the shape carries it. Read strictly (`thingOf`): one that does not read
-   * is no thing and the rest of the shape stands. A build that does not know the field keeps it and draws a plain box with the title.
+   * is no thing and the rest of the shape stands. A build that does not know the field keeps it and draws a plain box with the title,
+   * or changes its shape: it is a card then too.
    */
   thing?: unknown;
   /**
@@ -247,6 +248,8 @@ const BOX_KIND_SET: ReadonlySet<string> = new Set(BOX_KINDS);
 export const isKnown = (s: Kinded): s is KnownShape => !!s && isKnownKind(s.kind);
 /** One of this build's box kinds: not a connector, and not a kind it does not know, whatever fields that carries. */
 export const isBox = (s: Kinded): s is BoxShape => !!s && BOX_KIND_SET.has(s.kind);
+/** A box with an outline that "Change shape" can make another one: neither text nor a frame. */
+export const isOutlined = (s: Kinded): s is BoxShape => isBox(s) && s.kind !== "text" && s.kind !== "frame";
 export const isOpaque = (s: Kinded): s is OpaqueShape => !!s && !isKnownKind(s.kind);
 /** An opaque shape with a usable box: x, y, w, h finite, no negative size, and a finite `rot` if it has one. */
 export const isPlaceholderBox = (s: Kinded): s is OpaqueShape => {

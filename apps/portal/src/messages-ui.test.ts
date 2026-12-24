@@ -6,6 +6,7 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { installFocusKeeper } from "./focusKeeper";
 import { forgetUnsent } from "./unsent";
 import type { Address, ChatMessage, Conversation, MailItem, Message } from "@mini/types";
 import type { Session } from "./session";
@@ -1163,6 +1164,67 @@ describe("new conversations", () => {
     expect(root.querySelector(".msg-thread h2")?.textContent).toBe("Cal");
   });
 
+  it("is written from the keyboard alone: a name, Enter to go there, and the message", async () => {
+    await mount();
+    button(/^New$/).focus();
+    await newOne();
+    const to = dialog().querySelector("#msg-new-dm") as HTMLInputElement;
+    expect(document.activeElement).toBe(to);
+    await key(to, "Enter"); // nobody chosen yet
+    expect(world.calls.filter(([op]) => op === "create")).toEqual([]);
+    await type(to, "ca");
+    await key(to, "Enter");
+    await key(to, "Enter");
+    await settle();
+    expect(world.calls).toContainEqual(["create", { kind: "dm", members: ["user:cal"] }]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    // Not on New, which a typed space would press again.
+    await vi.waitFor(() => expect(document.activeElement).toBe(root.querySelector('textarea[aria-label="Message"]')));
+  });
+
+  it("keeps the keyboard in the new conversation while it is read, not in the page search", async () => {
+    const stop = installFocusKeeper(document.body);
+    const outside = document.createElement("input");
+    document.body.prepend(outside);
+    try {
+      await mount();
+      button(/^New$/).focus();
+      await newOne();
+      const to = dialog().querySelector("#msg-new-dm") as HTMLInputElement;
+      await type(to, "ca");
+      await key(to, "Enter");
+      const went: Element[] = [];
+      const note = (e: FocusEvent) => { went.push(e.target as Element); };
+      document.addEventListener("focusin", note);
+      await key(to, "Enter");
+      await settle();
+      await vi.waitFor(() => expect(document.activeElement).toBe(root.querySelector('textarea[aria-label="Message"]')));
+      document.removeEventListener("focusin", note);
+      const inside = root.querySelector(".msg-thread");
+      expect(went.length).toBeGreaterThan(1);
+      expect(went.every((el) => inside?.contains(el))).toBe(true);
+      expect(inside?.hasAttribute("tabindex")).toBe(false); // the conversation as a whole takes no focus ring
+    } finally { stop(); outside.remove(); }
+  });
+
+  it("asks before Escape drops a channel's title, and not for a name alone", async () => {
+    await mount();
+    await newOne();
+    const to = dialog().querySelector("#msg-new-dm") as HTMLInputElement;
+    await type(to, "ca");
+    await key(to, "Enter");
+    await key(to, "Escape");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await newOne();
+    await kind("Channel");
+    const title = dialog().querySelector('input[placeholder="design-reviews"]') as HTMLInputElement;
+    await type(title, "launch");
+    await key(title, "Escape");
+    expect(document.body.textContent).toContain("Leave without saving?");
+    await act(async () => button(/^Keep editing$/).click());
+    expect(title.value).toBe("launch");
+  });
+
   it("does not open a DM for a superseded recipient before repaint", async () => {
     await mount();
     await newOne();
@@ -1934,8 +1996,12 @@ it("shows Mail recipient suggestions again on a focused edit after Escape", asyn
   expect(list()).not.toBeNull();
   await key(to, "Escape");
   expect(dialog.isConnected).toBe(true);
+  // The words of a mail are not dropped without asking.
   await key(to, "Escape");
-  expect(dialog.isConnected).toBe(false);
+  expect(dialog.isConnected).toBe(true);
+  expect(document.body.textContent).toContain("Leave without saving?");
+  await act(() => button(/^Discard$/).click());
+  await vi.waitFor(() => expect(dialog.isConnected).toBe(false));
   expect(world.calls.some(([k]) => k === "send" || k === "mail.send" || k === "create")).toBe(false);
 });
 

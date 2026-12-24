@@ -1,7 +1,7 @@
 // The rules of a poll: whose it is, which answers count, when it ends, and what goes when somebody asks the next one.
 import { describe, expect, it } from "vitest";
 import type { CoreEntry } from "@mini/types/coreRoom";
-import { KEEP_MS, countPoll, lateWith, parsePoll, pollKey, pollPickId, pollPickValue, pollValue, pollsOf, tidyPolls, type Poll } from "@mini/types/teamPolls";
+import { KEEP_MS, countPoll, lateWith, madeKey, madeValue, parsePoll, pollKey, pollPickId, pollPickValue, pollValue, pollsOf, tidyPolls, type Poll } from "@mini/types/teamPolls";
 import { parsePickSlot, winnerOf } from "@mini/types/itemQuestion";
 
 const T = 1_800_000_000_000, HOUR = 3_600_000;
@@ -56,6 +56,16 @@ describe("when it ends", () => {
     expect(c.tally.picked).toEqual([["u_leo"], []]);
   });
   it("never says it was asked later than the Portal took it", () => { expect(of(asked("a", "u_priya", { asked: T + 9 * HOUR })).asked).toBe(T); });
+});
+
+describe("tasks made of it", () => {
+  const made = (poll: string, by: string, id: string, title: string, at = T) => entry(madeKey(poll, by, id), by, madeValue({ task: `t-${id}`, title }), at);
+  it("stand with their poll, the first one first, and count only in the name of whoever wrote them", () => {
+    const all = [asked("a"), asked("b", "u_leo"), made("a", "u_leo", "2", "Second", T + 2), made("a", "u_ana", "1", "First", T + 1), { ...made("a", "u_ana", "3", "Forged"), by: "u_leo" }, made("gone", "u_ana", "4", "Left"), made("a", "u_ana", "5", " ")];
+    const { open } = pollsOf(all, T + HOUR);
+    expect(Object.fromEntries(open.map((c) => [c.poll.id, c.made?.map((m) => [m.task, m.title])]))).toEqual({ a: [["t-1", "First"], ["t-2", "Second"]], b: undefined });
+    expect(tidyPolls(all, T + HOUR).map((o) => o.id)).toEqual(["made:gone:u_ana:4"]);
+  });
 });
 
 describe("what goes", () => {

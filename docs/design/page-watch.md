@@ -227,6 +227,7 @@ other words beside them.
 | `gone` | 404, 410, a short page whose title says so, a page sent on to the site's front page | yes |
 | `moved` | A redirect to another address with less than half of the page as it was. The same page at a new address is no trouble, and an address that always led on ("latest post") cannot move | yes |
 | `part_gone` | For watches of one part of a page: the rest is there, the part is not | yes |
+| `table_gone` | For watches of a table: the page is there, the table is not, or two fit equally well | yes |
 | `refused` | 403, 451 and the other 4xx | yes |
 | `unsafe` | The host could not trust the site's certificate | yes |
 | `too_large`, `not_a_page`, `not_public` | The host's limit, the content type, the address | yes |
@@ -288,6 +289,7 @@ Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.seen`, `.t
 | What is said about failures | `trouble`, `checkedSays` and `note` on every watch; the `trouble` and `recovered` events; `core/trouble.ts` for the words. A feature that finds a new way to fail adds a code there and in `core/types.ts` |
 | A daily summary | Built: [page-updates.md](page-updates.md) |
 | A log in Tables or Notes | [A log](#a-log): `log/`, and `<WatchLog watch={watch} />` (`ui/WatchLog.tsx`) as a row of a screen that shows one watch |
+| A table kept up to date in Tables | `table/`, [page-tables.md](page-tables.md). `table` on a watch says which table; only `browser.table.keep.v1` from the Browser's own window makes one. Its pace can be changed with `edit`, its page and words cannot |
 | A recipe | Done: `startRecipes` in `recipes.ts` ([recipes-page-change.md](recipes-page-change.md)). A watch's own screen can open Recipes with the page chosen |
 | A snoozed tab that comes back when its page changes | [snooze-until-change.md](snooze-until-change.md): a watch with `tell: "off"`, which only the Browser itself can make. It tells nobody, keeps no events and is in no list unless it is asked for by `id` or `ref` |
 | Trips | `apps/trips/src/browserWatch.ts`: a quiet `details` watch for the page of a booking, closer together as its day comes near |
@@ -342,6 +344,7 @@ that it can tell the person only inside its own window, with the way to turn the
 | What is said about a page that can't be checked | `trouble` from `core/trouble.ts`: its words in the row (`lineOf`), its one `fix` on the row's button (`fixOf` in `ui/WatchedPages.tsx`) |
 | One summary a day, or at once | "When Mini tells you" in More options, in the line under that heading before it is opened, and "Tell me right away" in the row's menu. Certain words, a price or stock are one moment the person waits for, so the form starts with right away; "anything new" starts with the summary |
 | A log in Tables or Notes | The row's own menu, after Edit: Keep a log, which opens `ui/WatchLog.tsx` in a dialog. Undo of a removal brings the log back too |
+| A table kept up to date | Its row opens `ui/WatchTable.tsx` where another opens the form |
 | A page behind a sign-in | "Use my sign-in…", where the form says that the page needs one, and in More options for a page in a tab. It opens a form of its own, and its rows stand last in the list, under "With your sign-in" ([watch-signed-in.md](watch-signed-in.md)) |
 | Offers to watch, on or off | The menu for all pages, beside "Watch a page": Offer to watch pages ([watch-offers.md](watch-offers.md)) |
 | Another way into the form | `askWatch({url, title, tabId, ask})`, filled in as far as is known. Nothing is watched until the person presses the button |
@@ -395,8 +398,9 @@ From a review of every way Mini opens or passes on a page by itself:
 * **What keeps the hidden page from a blocked site and the person's own network** is the engine: `host.webview create {stayOut}` (CONTRACT
   § 3.1), which only this page asks for. The address is refused before it is asked for, in the page and in a frame of it, and `list` says why
   (`stayedOut`). It was tried on Linux in the built-in engine and in the Chromium pack; macOS and Windows share that code and were not tried. CEF never opens this
-  page, which is private, and refuses a `create` with `stayOut`. Still open: a public name that resolves to a private address, a page's own
-  pictures and requests (as in any browser), and an agent's list of allowed sites, which is asked only of the address it ends up at.
+  page, which is private, and refuses a `create` with `stayOut`. A page of a watch
+  that an agent set up is also held to the sites where the organisation lets an agent act, frames in it included. Still open: a public name
+  that resolves to a private address, and what a page loads into itself.
 * The same review found nothing to change in these: a recipe that a page started may not put the page's words into a command, and a Bot gets
   them marked as somebody else's; a notice's words are kept nowhere; `web.pdf` asks the organisation's rules again at each redirect; saving
   a page's files and page checks ask them of every address they open.

@@ -3,6 +3,7 @@
 // One card for every request: four cells (What, Where, Cost, Undo) that Mini states, and the buttons the matrix in
 // section 5.4 allows for the action's kind and risk. The host will build `detail.card` (spec step 2); until it does, the
 // shell builds the same card from what the request already carries, and is pessimistic wherever it cannot see.
+import * as MINI from "@mini/types/appIds";
 import type { ActionKind, ApprovalRequest, ContextsTree, Decision, RequestBind, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
 import { cardMasked, numberKind, numberMasked, numbersMasked } from "./stainNumber";
 import { mcpChange, mcpStart, reachText, type McpChange, type McpStart } from "./mcpConsentWords";
@@ -666,7 +667,7 @@ export interface CardStainSwap { from: string; to: string }
 /** The most own addresses Mini's card offers in place of a marked one. */
 export const OWN_SWAP_MAX = 3;
 /** The app id of Mini's own Agent, whose card holds its own swaps (the host's `stain_origins::AGENT_APP`). */
-const MINI_AGENT_APP = "dev.mini.agent";
+const MINI_AGENT_APP = MINI.agent;
 const ADDRESS_MAX = 320;
 const isAddress = (v: unknown): v is string => typeof v === "string" && v.length <= ADDRESS_MAX && /^[^\s@",;<>]+@[^\s@",;<>]+$/.test(v);
 

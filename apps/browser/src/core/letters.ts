@@ -22,6 +22,8 @@ const ACCENTS = /[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u0610-\u061a\u064b-\u0
 const FINALS: Record<string, string> = { "ൺ": "ണ്", "ൻ": "ന്", "ർ": "ര്", "ൽ": "ല്", "ൾ": "ള്", "ൿ": "ക്" };
 /** One spelling for the ways a letter of an Indian script, or of Urdu, is typed. The dot of ज़ and ड़ is left out as often as not. */
 const oneSpelling = (s: string): string => s.replace(/[\u093c\u09bc\u0a3c\u0abc\u0b3c\u0cbc\u200b-\u200f\u2060\ufeff]/g, "").replace(/ँ/g, "ं").replace(/ঁ/g, "ং").replace(/[ൺൻർൽൾൿ]/g, (c) => FINALS[c] ?? c).replace(/ي/g, "ی").replace(/ك/g, "ک").replace(/ۓ/g, "ئے");
+/** A page's line with its digits as 0 to 9 and one spelling for its letters, and nothing else changed. */
+export const nativeSpelling = (s: string): string => { const d = plainDigits(s); return /[\u0600-\u06ff\u0900-\u0d7f]/.test(d) ? oneSpelling(d.normalize("NFC")) : d; };
 /** Letters as they are compared: no case, no accents, one kind of digit, one spelling. NFKD, so its length is its own. */
 export const foldLetters = (s: string): string => oneSpelling(plainDigits(s.normalize("NFKD").replace(ACCENTS, "")).toLowerCase());
 

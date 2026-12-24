@@ -40,6 +40,9 @@ app's own import.
   `ImportWindow`), and is added to `HANDS` in `frame/bringIn/things.ts` and `APP` in `places.ts`. It says "not yet" while its data is read, and why
   not when something half written is open. CONTRACT § 5, `file.bring`.
 * A Google Takeout holds several things: each is a row of its own, and each app gets only its part, unpacked.
+* An export of chats (ChatGPT, Claude, Mini) goes to the Agent whole, up to 1 GB. Such a ZIP is mostly pictures, so only its list of names and
+  the beginning of the chats are read here (`bigZip.ts`), and the 300 MB limit for other ZIPs does not hold for it. A larger one is named, with
+  the place to choose it.
 * Of a password file the sheet says how many entries it has and that anyone who opens it can read them. It goes to Vault or nowhere.
 * An app that is not here is named, and is added only on the person's press, through its usual review.
 

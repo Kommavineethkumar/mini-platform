@@ -12,6 +12,7 @@
 // (`projectFolder`): Files for its tray, the Browser to say where a copy of a download would go. Files hears it with nothing in the project.
 // Schedule hears of its events the same way, the ones on the schedule it shows (`onSchedule`), while events have a place in projects at all.
 // The Agent is not told: it looks names up when it needs them (frame/projectNamesFrames.ts, D158).
+import * as MINI from "@mini/types/appIds";
 import { effect } from "@preact/signals";
 import { labProjects } from "../state/labSignals";
 import { liveFrames } from "../state/liveFrames";
@@ -25,8 +26,8 @@ import { wireProjectMoves } from "./projectMoves";
 
 /** The command the apps listen for (ui/kit/src/projectHere.ts `PROJECT_COMMAND`). */
 export const PROJECT_COMMAND = "labs.project";
-const DASHBOARD_APP = "dev.mini.dashboard";
-const TOLD: ReadonlySet<string> = new Set([BROWSER_APP, "dev.mini.notes", "dev.mini.builder", "dev.mini.creative", "dev.mini.editor", "dev.mini.reader", "dev.mini.teamboard", FILES_APP, SCHEDULE_APP, DASHBOARD_APP]);
+const DASHBOARD_APP = MINI.dashboard;
+const TOLD: ReadonlySet<string> = new Set([BROWSER_APP, MINI.notes, MINI.builder, MINI.creative, MINI.editor, MINI.reader, MINI.teamboard, FILES_APP, SCHEDULE_APP, DASHBOARD_APP]);
 
 /** The project's lasting id: a team's project keeps the team's own, before and after the person puts the first thing in it. */
 export const projectKey = (p: Pick<Project, "id" | "team">): string => (p.team ? teamId(p.team) : p.id);

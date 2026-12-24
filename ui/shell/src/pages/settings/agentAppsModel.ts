@@ -1,5 +1,6 @@
 // Which apps agents may use: the rows of Settings › Agent › Access, out of the actions Mini lists (each says its app's limit).
 // Pure, unit tested. The limit itself is kept and enforced by the host (crates/mini-host/src/app_limits.rs).
+import * as MINI from "@mini/types/appIds";
 import type { ActionInfo } from "@mini/types";
 import { AGENT_APP } from "../../state/labs";
 
@@ -28,7 +29,7 @@ export function agentApps(actions: readonly Row[]): AgentApp[] {
 }
 
 /** These reach the same files, so closing one of them alone does not keep an agent from the files. */
-const FILE_APPS = ["dev.mini.files", "dev.mini.editor", "dev.mini.terminal", "dev.mini.platform"];
+const FILE_APPS = [MINI.files, MINI.editor, MINI.terminal, MINI.platform];
 const STRICT: Record<AgentUse, number> = { all: 0, read: 1, off: 2 };
 
 /** What the row of a limited file app has to add: the apps through which an agent still gets to the files. */

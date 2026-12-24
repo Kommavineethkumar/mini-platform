@@ -7,7 +7,7 @@ import type { BoardData, Ctx, Task } from "./core";
 import { cannotAdd, foundCopy, readTarget, shutWords, targetContext, type Target } from "./copyTo";
 import { placeKey } from "./everywhere";
 import { FOLLOW_ROOM, followKey, followOf } from "./follows";
-import { FORMS_ROOM, REQUESTS_ROOM, readForms, requestKey, requestOf, requestsByTask, type Named, type RequestForm, type StoredRequest } from "./forms";
+import { FORMS_ROOM, REQUESTS_ROOM, entriesOf, readForms, requestKey, requestOf, requestsByTask, type Named, type RequestForm, type StoredRequest } from "./forms";
 import { rec } from "./linkedWork";
 import type { NewTask } from "./portal";
 import { openOnItsBoard } from "./privateWork";
@@ -33,10 +33,6 @@ const enc = encodeURIComponent;
 const roomPath = ({ place, project }: Target, room: string): string =>
   `/orgs/${enc(bare(place.org.id))}/collab/${project ? `project/${enc(bare(project.id))}` : `workspace/${enc(bare(place.id))}`}/dev.mini.teamboard/${room}`;
 
-/** A room's entries as the portal gives them, without those that were removed. */
-export function entriesOf(raw: unknown): { id: string; value: unknown; by: string }[] {
-  return Object.entries(rec(rec(raw)?.entries) ?? {}).flatMap(([id, v]) => { const e = rec(v); return e && e.tomb !== true && typeof e.by === "string" ? [{ id, value: e.value, by: e.by }] : []; });
-}
 const readRoom = async (t: Target, room: string) => entriesOf(await inTime(viewClient(t.place.account).request<unknown>("GET", roomPath(t, room))));
 async function put(t: Target, room: string, id: string, value: unknown): Promise<boolean> {
   if (!value) return false;
