@@ -6,7 +6,7 @@ import type { GlanceBot } from "../../state/glanceChat";
 import { MiniFace, type MiniMood } from "./MiniFace";
 
 export function Face({ who, mood, size }: { who: GlanceBot | null; mood: MiniMood; size?: number }) {
-  return who ? <BotAvatar seed={who.look.seed} hue={who.look.hue} glyph={who.look.glyph} state={mood} size={size ?? 32} /> : <MiniFace mood={mood} size={size} />;
+  return who ? <BotAvatar seed={who.look.seed} hue={who.look.hue} glyph={who.look.glyph} state={mood === "listening" || mood === "speaking" ? "idle" : mood} size={size ?? 32} /> : <MiniFace mood={mood} size={size} />;
 }
 
 export function WhoName({ who, bots, onPick }: { who: GlanceBot | null; bots: readonly GlanceBot[]; onPick: (b: GlanceBot | null) => void }) {
