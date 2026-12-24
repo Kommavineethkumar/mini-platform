@@ -61,6 +61,11 @@ export function leaveOnboardingInPlace() {
   const welcome = store.layout.value.items.find((i) => i.appId === "core" && i.viewId === "onboarding");
   if (welcome) store.closeView(welcome.id);
 }
+/** Finish onboarding on the team's own page: its Home, which welcomes whoever is new there (frame/NewHereCard.tsx), with nothing opened over it. */
+export function leaveToTeam() {
+  leaveOnboardingInPlace();
+  store.finishFirstRunChoice();
+}
 /** Finish onboarding: remember it, open the Dashboard (else the first app) and close the welcome view. */
 export function leaveOnboarding() {
   store.finishOnboarding();

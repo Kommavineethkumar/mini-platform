@@ -15,16 +15,20 @@ import { firstPos, shelfValue } from "../state/teamShelfLogic";
 import { storySheet } from "../state/starters";
 import { canDoSheet, closeCanDo } from "../state/canDoStore";
 import { closeWhoSees, seeSheet } from "../state/whoCanSeeStore";
+import { resetActivityForTests } from "../state/teamActivity";
+import { activityId } from "../state/teamActivityLogic";
 import { NewHereCard } from "./NewHereCard";
 
 const BOARD = "dev.mini.teamboard", NOTES = "dev.mini.notes", DAY = 864e5;
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
-const portal = vi.hoisted(() => ({ calls: [] as string[], answers: {} as Record<string, unknown>, shelf: {} as Record<string, unknown>, started: null as unknown, down: false }));
+const portal = vi.hoisted(() => ({ calls: [] as string[], answers: {} as Record<string, unknown>, shelf: {} as Record<string, unknown>, activity: {} as Record<string, unknown>, events: {} as Record<string, unknown>, started: null as unknown, down: false }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const req = async (_method: string, path: string) => {
     await Promise.resolve();
     if (path.includes("/shelf?")) return { head: 1, entries: portal.shelf };
+    if (path.includes("/activity?")) return { head: 9, entries: portal.activity };
+    if (path.includes("/schedule?")) return { head: 9, entries: portal.events };
     if (path.includes("/starters?")) return { head: 1, entries: portal.started ? { place: portal.started } : {} };
     return {};
   };
@@ -56,7 +60,8 @@ const kept = { [discussionEntryId(NOTES, "n1")]: { value: shelfValue({ id: "", a
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   localStorage.clear(); resetNewHereForTests(); resetShelfForTests();
-  Object.assign(portal, { calls: [], shelf: {}, started: null, down: false });
+  resetActivityForTests();
+  Object.assign(portal, { calls: [], shelf: {}, activity: {}, events: {}, started: null, down: false });
   portal.answers = {
     "workspaces/ws": { workspace: { id: "ws", createdBy: "u_asha", description: "", leadUserId: "u_asha" } },
     "workspaces/ws/members": { members: [{ userId: "u_me", name: "Sara", role: "member" }, { userId: "u_ben", name: "Ben", role: "admin" }, { userId: "u_asha", name: "Asha", role: "admin" }] },
@@ -158,12 +163,27 @@ describe("how it goes", () => {
     portal.shelf = kept;
     await show();
     await press("Open the first task");
-    expect(layout.value.items.map((p) => p.appId)).toContain(BOARD);
+    // The Board app knows a task by this key and by no other (taskOfKey).
+    expect(layout.value.items.find((p) => p.appId === BOARD)?.params).toEqual({ sharedItem: "task:t1" });
     expect(texts(".new-here-acts button")).toEqual(["Read what the team keeps", "Introduce yourself", "Got it"]);
     await press("Atlas brief");
     expect(card()).toBeNull();
     await again();
     expect(card()).toBeNull();
+  });
+  it("has today's meeting and what the team worked on last, and brings the app that is missing", async () => {
+    const at = Date.now(), did = (app: string, key: string, title: string, what: string) => ({ [activityId(app, key, "u_asha")]: { value: { v: 1, app, key, title, by: "u_asha", byName: "Asha", did: [what] }, seq: 3, by: "u_asha", at } });
+    joined(1);
+    portal.activity = { ...did(NOTES, "n7", "How we water the garden", "started the note"), ...did(BOARD, "task:t9", "A finished task", "moved it"), ...did("dev.other.app", "x", "From an app nobody can have", "changed it") };
+    portal.events = { ev: { value: { title: "Garden catch-up", start: at - 600_000, end: at + 600_000, kind: "meeting", color: "blue", host: { id: "u_asha", name: "Asha" }, attendees: [], notes: "" }, seq: 1, by: "u_asha", at } };
+    bundledApps.value = new Map([["dev.mini.schedule", { packageId: "dev.mini.schedule", name: "Schedule" }]]) as never;
+    await show(); await flush(30);
+    expect(texts(".new-here-things .home-row-title")).toEqual(["Garden catch-up", "How we water the garden"]);
+    expect(texts(".new-here-things .home-row-sub")).toEqual(["The team meets now", "Asha started the note"]);
+    expect(texts(".new-here-first")).toEqual(["Start here"]);
+    expect(must(card()).textContent).toContain("Your own workspace stays on this computer.");
+    await press("Open what the team made last");
+    expect(layout.value.items.find((p) => p.appId === NOTES)?.params).toEqual({ sharedItem: "n7" });
   });
   it("goes with Got it, and by itself after three days", async () => {
     joined(1);
