@@ -23,7 +23,8 @@ import { coveragePending } from "./coveragePending";
 import { onTaskChanges } from "./taskRefresh";
 import { TaskProposals } from "./TaskProposals";
 import { proposalPending } from "./proposalPending";
-import { RISKS, agentGate, approvalError, approverName, blockedGate, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
+import { addLabel, labelChoices } from "./labelPick";
+import { RISKS, addDays, agentGate, approvalError, approverName, blockedGate, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
 
 import type { PersonalHeld } from "./personal";
 
@@ -713,6 +714,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   // a required field or a cleared required field opens it, so nothing that needs the person is ever folded away.
   const moreDetailsOpen = !!task.milestoneId || !!milestoneId || !!task.risk || !!risk || task.labels.length > 0 || !!labels.trim()
     || cleared.length > 0 || shownFields.some((d) => d.required || !isEmptyValue(task.fields?.[d.id]) || !isEmptyValue(values[d.id]));
+  const labelPicks = useMemo(() => labelChoices(data.tasks, labels), [data.tasks, labels]);
   const msProgress = (m: Milestone) => milestoneProgress(m, data.tasks, boardDoneColumn(data.board));
   // a high risk task needs an approver's yes before an agent or bot runs it (organisation boards only)
   const run = gate === "open"
@@ -877,6 +879,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             <div class="due-row">
               <DateField ariaLabel="Due" value={displayedDue} disabled={!canEdit || saving} min="1970-01-01" max="2200-12-31" onInput={(value) => editDraft(() => setDue(value))} />
               {due && canEdit && <button type="button" class="btn ghost sm" disabled={saving} onClick={() => editDraft(() => setDue(""))}>Clear</button>}
+              {!due && canEdit && ["Today", "Tomorrow"].map((word, n) =>
+                <button key={word} type="button" class="btn ghost sm" aria-label={`Due ${word.toLowerCase()}`} disabled={saving} onClick={() => editDraft(() => setDue(addDays(today, n)))}>{word}</button>)}
             </div>
             <span class="k">Created by</span>
             <span class="v">{task.createdBy.name}{task.via ? <> <Pill kind="agent" icon="agent">via {task.via}</Pill></> : null} <span class="muted">· {ago(task.createdAt)}</span></span>
@@ -901,9 +905,15 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               </select>
               {risk === "high" && !personal && task.risk !== "high" && <span class="hint">Save first. A high risk task needs an approval before an agent runs it.</span>}
             </div>
-            <label for="ts-labels">Labels</label>
+            <label class="fld" for="ts-labels">Labels</label>
+            <div class="fld-c">
             <input id="ts-labels" class="inp" value={labels} disabled={!canEdit || saving} placeholder="Docs, Bug" onInput={(e) => editDraft(() => setLabels(e.currentTarget.value))}
               onCompositionStart={() => startTaskComposition("labels")} onCompositionEnd={e => finishTaskComposition("labels", e.currentTarget.value)} />
+            {canEdit && labelPicks.length > 0 && <div class="lbl-pick" role="group" aria-label="Labels used on this board">
+              {labelPicks.map((l) => <button key={l} type="button" class="lbl-add" aria-label={`Add label ${l}`} disabled={saving || composingTaskText.current.has("labels")}
+                onClick={() => editDraft(() => setLabels(addLabel(currentLabels.current, l)))}><Icon name="plus" size={10} /><span class="ell">{l}</span></button>)}
+            </div>}
+            </div>
             {shownFields.map((d) => {
               const id = `ts-f-${d.id}`;
               const bad = cleared.some((x) => x.id === d.id);
