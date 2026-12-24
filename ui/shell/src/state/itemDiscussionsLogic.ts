@@ -134,6 +134,19 @@ export function patchEntries<T extends { id: string; seq: number }>(cur: Readonl
 }
 export const patchIndex = (cur: ReadonlyMap<string, DiscussionEntry>, doc: CoreDoc): ReadonlyMap<string, DiscussionEntry> => patchEntries(cur, doc, parseEntry);
 
+/** What this window holds of a core room: its entries, and the room's seq they stand at. */
+export interface Held<T> { head: number; entries: ReadonlyMap<string, T> }
+/**
+ * What is held after a read that asked for the changes after `since` (0: everything). Events that came while it was under way may
+ * have got further than the answer. They had all of it, so it is left aside: it could bring back what was deleted after it was
+ * made. Everything, when only changes were asked for, means the room was started over: nothing known from before counts.
+ */
+export function afterRead<T extends { id: string; seq: number }>(cur: Held<T>, since: number, doc: CoreDoc, parse: (e: CoreEntry) => T | null): Held<T> {
+  if (!doc.whole && doc.head <= cur.head) return cur;
+  const from: Held<T> = doc.whole && since > 0 ? { head: 0, entries: new Map() } : cur;
+  return { head: Math.max(from.head, doc.head), entries: patchEntries(from.entries, doc, parse) };
+}
+
 /** An event's changes start past the next one we wait for, so something was missed and has to be read. */
 export const missedOps = (head: number, doc: CoreDoc, count: number): boolean => doc.head > head && doc.head - count > head;
 

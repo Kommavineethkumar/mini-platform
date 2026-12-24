@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Address, ChatMessage } from "@mini/types";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import {
-  MARKS_MAX, applyChange, countLabel, entryValue, infoFor, keepInfos, listRows, markSeq, missedOps, parseEntry, parseMarks, patchIndex, unreadIn, withWords, type DiscussionEntry,
+  MARKS_MAX, afterRead, applyChange, countLabel, entryValue, infoFor, keepInfos, listRows, markSeq, missedOps, parseEntry, parseMarks, patchIndex, unreadIn, withWords, type DiscussionEntry,
 } from "./itemDiscussionsLogic";
 import { continuesRun, handoverBody, linkParts, wireBody } from "./itemThreadLogic";
 
@@ -101,6 +101,20 @@ describe("the index as it is read", () => {
   it("a whole read replaces what is known, but not what came after it was made", () => {
     const now = patchIndex(new Map(), doc(9, [raw("old", 2), raw("live", 9)]));
     expect(keys(patchIndex(now, doc(5, [raw("a", 5), raw("live", 4)], { whole: true })))).toEqual(["a@5", "live@9"]);
+  });
+
+  it("leaves an answer aside that events have already passed: it would bring back what was deleted since", () => {
+    // Asked for what came after 4; the events for "b" being written (5) and deleted (6) came first.
+    const held = { head: 6, entries: patchIndex(new Map(), doc(6, [raw("a", 4)])) };
+    expect(afterRead(held, 4, doc(5, [raw("b", 5)]), parseEntry)).toBe(held);
+    const next = afterRead(held, 6, doc(7, [raw("b", 7)]), parseEntry);
+    expect([next.head, keys(next.entries)]).toEqual([7, ["a@4", "b@7"]]);
+  });
+
+  it("starts over when a room that was asked for changes answers with everything", () => {
+    const held = { head: 9, entries: patchIndex(new Map(), doc(9, [raw("a", 9), raw("b", 2)])) };
+    const next = afterRead(held, 9, doc(3, [raw("a", 3)], { whole: true }), parseEntry);
+    expect([next.head, keys(next.entries)]).toEqual([3, ["a@3"]]);
   });
 
   it("knows when an event's changes start too far on", () => {
