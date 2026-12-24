@@ -6,7 +6,7 @@ import { api } from "../api/client";
 import { hintMemory, hintsBlocked, tipsOff } from "./firstHints";
 import {
   EMPTY_WEEK, FIRST_WEEK_KEY, markWeekDone, nextWeekStep, parseWeek, serializeWeek, skipWeekStep as skipped, stampWeek, weekOpen,
-  type WeekMemory, type WeekStepId,
+  type WeekContext, type WeekMemory, type WeekStepId,
 } from "./firstWeekModel";
 import { readMemory as readRehearsal } from "./rehearse";
 import { openOnStage } from "./stageMode";
@@ -24,6 +24,11 @@ export const theWeekStep = signal<WeekStepId | null>(null);
 const MODEL_CHECK_MS = 60_000;
 let modelCheck: { at: number; connected: boolean | null } | null = null;
 let importReady: () => boolean = () => false;
+/** The steps that do something at once (frame/firstWeekSteps.ts): whether each would now, and what it does. */
+export interface UsefulSteps { can: () => NonNullable<WeekContext["can"]>; run: (id: UsefulStep) => void }
+export type UsefulStep = keyof NonNullable<WeekContext["can"]>;
+const NONE: UsefulSteps = { can: () => ({}), run: () => {} };
+let useful: UsefulSteps = NONE;
 let wired = false;
 
 function remember(next: WeekMemory): void {
@@ -55,7 +60,7 @@ export async function refreshWeek(): Promise<void> {
   const connected = asks ? await modelConnected(now) : null;
   // A model that is connected counts as done for good, so removing its key later does not bring the step back.
   if (connected === true) remember(markWeekDone(weekMemory.peek(), "model"));
-  theWeekStep.value = nextWeekStep(weekMemory.peek(), now, { tipsOff: blocked, importReady: ready, modelConnected: connected });
+  theWeekStep.value = nextWeekStep(weekMemory.peek(), now, { tipsOff: blocked, importReady: ready, modelConnected: connected, can: useful.can() });
 }
 
 /** The bookmarks moved in through Moving day: the import step is done. */
@@ -64,9 +69,15 @@ export function noteBookmarksMoved(): void {
   if (theWeekStep.peek() === "import") theWeekStep.value = null;
 }
 
-/** Open the page of the step, and close the bar. */
+/** Do the step, or open its page, and close the bar. */
 export function doWeekStep(id: WeekStepId): void {
   paletteOpen.value = false;
+  if (id === "beside" || id === "arrangement" || id === "pin") {
+    remember(markWeekDone(weekMemory.peek(), id));
+    theWeekStep.value = null;
+    useful.run(id);
+    return;
+  }
   // The person is off to connect a model: the next look at the host must be a fresh one, not the minute-old "none".
   if (id === "model") modelCheck = null;
   openOnStage(() => { if (id === "import") openCore("moving"); else openCore("settings", "models"); });
@@ -80,10 +91,12 @@ export function skipWeekStep(id: WeekStepId): void {
 
 /**
  * Start the week on first run (or retire it for someone already using Mini) and follow other windows' changes.
- * `ready` says whether the import page would lead somewhere (Moving day is on and the Browser app can import).
+ * `ready` says whether the import page would lead somewhere (Moving day is on and the Browser app can import). `steps`: the
+ * steps that do something at once.
  */
-export function wireFirstWeek(ready: () => boolean): void {
+export function wireFirstWeek(ready: () => boolean, steps: UsefulSteps = NONE): void {
   importReady = ready;
+  useful = steps;
   if (wired || typeof window === "undefined") return;
   wired = true;
   const alreadyUsingMini = hintMemory.peek().seen.length > 0 || readRehearsal(storage()).done.length > 0;
@@ -99,5 +112,6 @@ export function resetFirstWeekForTest(): void {
   theWeekStep.value = null;
   modelCheck = null;
   importReady = () => false;
+  useful = NONE;
   wired = false;
 }
