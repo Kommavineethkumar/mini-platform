@@ -197,6 +197,9 @@ export function NotesForMe({ notes, show, place, whenOf, onNext, onKeep, onLost 
   const [say, setSay] = useState("");
   const n = got.length;
   useEffect(() => { setSay(n ? `${n} ${n === 1 ? "note" : "notes"} came while you were in focus.` : ""); }, [n > 0]);
+  // "Show 3 more" goes with what it did: the keyboard goes on to the first note it showed, not to Done, which clears them all.
+  const showedMore = useRef(false);
+  useLayoutEffect(() => { if (!all || !showedMore.current) return; showedMore.current = false; list.current?.querySelectorAll<HTMLElement>("li")[FEW]?.focus(); }, [all]);
 
   /** `act`: the button of one note that was pressed; without it, the one for all of them. */
   const clear = async (read: Note[], act?: string): Promise<boolean> => {
@@ -227,7 +230,7 @@ export function NotesForMe({ notes, show, place, whenOf, onNext, onKeep, onLost 
       <h2 id={id}>While you were in focus</h2>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
       <ul ref={list} class="notes-got" role="list" aria-labelledby={id}>
-        {shown.map((x, i) => { const act = (key: string, words: string, label: string, title: string, onClick: () => void) => <span data-act={key}><LinkButton tone="muted" label={label} describedBy={`${id}-${i}`} title={title} onClick={onClick}>{words}</LinkButton></span>; return <li key={x.id} data-flip-key={x.id}>
+        {shown.map((x, i) => { const act = (key: string, words: string, label: string, title: string, onClick: () => void) => <span data-act={key}><LinkButton tone="muted" label={label} describedBy={`${id}-${i}`} title={title} onClick={onClick}>{words}</LinkButton></span>; return <li key={x.id} data-flip-key={x.id} tabIndex={i === FEW ? -1 : undefined}>
           <p class="note-line"><bdi class="note-from">{x.who}</bdi> <time class="note-when" dateTime={new Date(x.at).toISOString()}>{whenOf(new Date(x.at).toISOString())}</time></p>
           <p id={`${id}-${i}`} class="note-text" dir="auto">{x.text}</p>
           <div class="note-line note-acts">
@@ -238,7 +241,7 @@ export function NotesForMe({ notes, show, place, whenOf, onNext, onKeep, onLost 
         </li>; })}
       </ul>
       {notes.mayWrite
-        ? <><p class="note-line note-acts"><Button size="sm" label={shown.length === 1 ? "Done with this note" : `Done with these ${shown.length} notes`} title="Clears what is shown here for good" onClick={() => { start(); void clear(shown); }}>Done</Button>{more > 0 && <LinkButton tone="muted" onClick={() => setAll(true)}>Show {more} more</LinkButton>}</p>
+        ? <><p class="note-line note-acts"><Button size="sm" label={shown.length === 1 ? "Done with this note" : `Done with these ${shown.length} notes`} title="Clears what is shown here for good" onClick={() => { start(); void clear(shown); }}>Done</Button>{more > 0 && <LinkButton tone="muted" onClick={() => { showedMore.current = true; setAll(true); }}>Show {more} more</LinkButton>}</p>
           <p class="note-line">Whoever wrote a note can see that you have read it once it leaves this list.</p></>
         : <p class="note-line">You can only look in <bdi>{place}</bdi>, so these cannot be cleared from here. They go by themselves after a week.</p>}
       {problem && <p role="alert" class="note-line">{problem}</p>}

@@ -119,7 +119,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("leave a note for someone in focus", asy
     const field = await until("the words", () => ben.root.querySelector<HTMLInputElement>(".notes-left .note-field input"));
     field.value = "Tea at five?"; field.dispatchEvent(new Event("input", { bubbles: true }));
     (await until("Save", () => [...ben.root.querySelectorAll<HTMLButtonElement>(".notes-left button")].find((b) => b.textContent === "Save"))).click();
-    await until("the new words", () => (room.entries()[0]?.value as { text: string }).text === "Tea at five?");
+    await until("the new words", () => (room.entries()[0]?.value as { text: string } | undefined)?.text === "Tea at five?");
     expect(room.entries().map((e) => e.by)).toEqual([id("Ben")]);
     expect(asha.root.textContent).not.toMatch(/Tea at|note/i);
 
