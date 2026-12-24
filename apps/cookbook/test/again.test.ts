@@ -3,7 +3,7 @@ import { againOn, weeksFor } from "../src/again";
 import { type Dinner, dinnersOut } from "../src/dinners";
 
 const TODAY = "2026-12-24";
-const dinner = (id: string, date: string, name = id): Dinner => ({ id, date, at: 1, name, cooks: [], eats: { yes: [], no: [] }, brings: [] });
+const dinner = (id: string, date: string, name = id): Dinner => ({ id, date, at: 1, name, cooks: [], eats: { yes: [], no: [] }, brings: [], thanks: [] });
 
 describe("which weeks they can go to", () => {
   it("offers this one and the three after it", () => {
