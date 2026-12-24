@@ -48,6 +48,15 @@ describe("mini.shared over the bridge", () => {
     warn.mockRestore();
   });
 
+  it("opens another app's item by its key alone", async () => {
+    const { mini, shell } = await readyMini();
+    const context = { account: "acc", org: "org", workspace: "acc/ws" };
+    expect(mini.shared.openItem({ app: "dev.mini.canvas", key: "launch", context })).toBe(true);
+    expect(mini.shared.openItem({ app: "dev.mini.canvas", key: "a\nb" })).toBe(false);
+    await tick(5);
+    expect(shell.fromApp.filter((m) => m.type === "shared.open")).toEqual([expect.objectContaining({ app: "dev.mini.canvas", key: "launch", context })]);
+  });
+
   it("asks only once Mini said there is a team, and forgets that with the item", async () => {
     const { mini, shell } = await readyMini();
     const heard: number[] = [];

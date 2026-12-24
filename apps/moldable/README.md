@@ -32,6 +32,8 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
 - **Tools cannot reach anything.** Every saved view runs in an interpreter of its own with only the standard globals and the
   view builders: no `fs` or `actions()`, and no variables of other tools. A view defined in Play is saved and loaded the
   same way, so it behaves the same now and after a restart. `fs` exists in Play and for the Agent; `actions()` in Play only.
+- **A result shows itself.** Under a script the last value is its own view, small (`src/core/peek.ts`): a view the person wrote, a
+  drawing the script returned (`bars(...)` as the last line), the table of a list of records or the chart of named numbers.
 - **A data file is a value, not a permission.** A CSV, JSON or JSON lines file the person picks or drops on Play is read in the
   view (`src/core/dataFile.ts`), opens in the inspector and becomes a variable named after the file until Moldable closes. A CSV
   cell is a number only when nothing is lost by it: "00501" and "+44 20" stay text.
@@ -44,9 +46,24 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   same `Session`.
 - **Light.** No dependency beyond Preact and the Mini kit. See "Numbers".
 
-- **One view per notebook page.** Each page the person opened, made or edited has a row in Mini's sidebar and a Moldable view of its
-  own (`src/openPages.ts`). Views share the pages: each follows the others' changes and writes a page only when it was edited there
+- **One view per page, file and script.** Each notebook page the person opened, made or edited, each file opened in Code and the
+  script in Play (once it is edited or run) has a row in Mini's sidebar and a Moldable view of its own (`src/openPages.ts`).
+  Closing a file's row closes the file; closing the script's row keeps the script, saved as it is. A file whose path is over
+  about 190 bytes has no row. Views share the pages: each follows the others' changes and writes a page only when it was edited there
   (`src/pageBook.ts`). When two views edit the same page at the same moment, the last one typed wins.
+
+- **Pages a team edits together.** In a team workspace the page list has a second group for shared pages. They are kept in one room
+  of the app's own (`src/teamBook.ts`, `src/core/teamPages.ts`): an entry for each page's title and one for each snippet, so two
+  people in different snippets never meet, and changes to different lines of one snippet are joined. When two people change the
+  same words, both stay: the other person's in the snippet, one's own in a new snippet below it, with a note. Words that no longer
+  have a place (the page was removed while they waited) go into a page of the person's own. Duplicate and Undo add a snippet under
+  an id of its own, so neither writes over anyone; a delete is refused when a teammate changed the snippet just before it. While a
+  word is being composed (an input method) a teammate's change waits, then joins. A person's own pages never leave the device;
+  "Share a copy" puts a copy there after saying what goes. The page view is the same one, over a small `PageEdits`.
+- **A teammate's script runs only on a press.** Shared pages run in a `Session` apart from the person's own: no variables from
+  Play, no examples in the Examples tab, and a view one defines is saved as a tool only by "Add to my Tools". Results stay in this
+  view and are never sent. A result says when its script has changed since. What comes from the room is checked, bounded and
+  cleaned of characters that hide or reorder text.
 
 - **Moldable by talking (Labs, `labsMoldTalk`, off by default).** In Tools, say how a saved table, list, bar chart or tree view
   should change (move, hide, rename, sort or group columns and rows; sort, filter, cut or mark items and bars; open a tree to a
@@ -66,10 +83,13 @@ native array methods). UI bundle: see the build output (JS about 215 kB, 73 kB g
 - `await` is not allowed inside callbacks run by built-ins (`map`, `forEach`, `sort`); use a `for` loop.
 - Work done inside built-in functions is not counted or stoppable: `"x".repeat(1e9)` or a catastrophic regular expression can
   freeze the UI tab (the Agent worker has a memory limit and timeout). Shortcut: acceptable for a person's own scripts; upgrade
-  by running the playground in a Worker if scripts from others are run routinely.
+  by running the playground in a Worker, all the more now that a shared page can hold a script someone else wrote: nothing of it
+  runs before the press on Run, and what was typed is saved within half a second, but the tab has to be opened again.
 - Frames are exact for synchronous code and best effort after an `await`.
 - A tool is the text of its `defineView` functions, so it cannot use variables of the script that made it; if it does, the
   Tools surface shows "View turned off after an error: x is not defined" and you inline it.
+- Spotter, the Agent's page actions, the widget and Mini's sidebar rows cover the person's own pages, not the shared ones.
+- All shared pages of a team are in one room: about 2,000 snippets and 4 MB together, 64 KB for one snippet, 300 snippets a page.
 - Examples and view builders called after a run use a fresh 5 M-step budget but no Stop button.
 - Tools are loaded when the app opens; one the Agent saved while it is open shows up after a reload.
 

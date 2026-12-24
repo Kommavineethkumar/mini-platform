@@ -1,0 +1,3882 @@
+{
+ "schema": "mini.app/v1",
+ "id": "dev.mini.sharedcosts",
+ "name": "Shared costs",
+ "version": "0.3.0",
+ "publisher": {
+  "id": "mini",
+  "name": "Mini"
+ },
+ "description": "Write down who paid what in a group, and see who owes whom with the fewest payments. Keep a group to yourself, or share it with your workspace.",
+ "icon": "icon.svg",
+ "category": "productivity",
+ "kind": "app",
+ "entry": {
+  "ui": "ui/index.html",
+  "worker": "worker.js"
+ },
+ "views": [
+  {
+   "id": "main",
+   "title": "Shared costs",
+   "slots": [
+    "pane",
+    "full-page",
+    "sidebar-panel",
+    "dock"
+   ],
+   "default": "pane"
+  }
+ ],
+ "capabilities": [
+  {
+   "id": "storage.kv",
+   "reason": "Keep your groups and their costs on this computer. Only a group you share goes to your workspace"
+  },
+  {
+   "id": "actions.invoke",
+   "reason": "Write your share of a cost into Spending when you ask for it",
+   "actions": [
+    "spending.add.v1",
+    "spending.linked.v1",
+    "spending.linked.update.v1"
+   ]
+  }
+ ],
+ "launcher": {
+  "commands": [
+   {
+    "id": "add",
+    "title": "Add a shared cost",
+    "subtitle": "You paid, split equally between everyone in the group",
+    "icon": "plus",
+    "keywords": [
+     "split",
+     "bill",
+     "expense",
+     "paid",
+     "owe",
+     "share"
+    ],
+    "mode": "run",
+    "action": "sharedcosts.cost.add.v1",
+    "arguments": [
+     {
+      "name": "what",
+      "title": "What for",
+      "required": true
+     },
+     {
+      "name": "amount",
+      "title": "Amount",
+      "required": true
+     },
+     {
+      "name": "group",
+      "title": "Group"
+     }
+    ]
+   },
+   {
+    "id": "balances",
+    "title": "Who owes whom",
+    "subtitle": "Each group, and the payments that settle it",
+    "icon": "users",
+    "keywords": [
+     "split",
+     "settle",
+     "debt",
+     "owe",
+     "shared costs",
+     "balance"
+    ],
+    "mode": "screen",
+    "action": "sharedcosts.launcher.balances.v1"
+   }
+  ]
+ },
+ "widgets": [
+  {
+   "id": "balances",
+   "title": "Shared costs",
+   "description": "What you owe or get back in each group",
+   "action": "sharedcosts.widget.balances.v1",
+   "sizes": [
+    "s",
+    "m"
+   ],
+   "defaultSize": "s",
+   "refreshSec": 300,
+   "placements": [
+    "sidebar",
+    "dashboard"
+   ],
+   "privacy": "private",
+   "detail": {
+    "view": "main"
+   },
+   "preview": {
+    "kind": "list",
+    "title": "Shared costs",
+    "glance": {
+     "text": "2 to settle",
+     "icon": "users"
+    },
+    "items": [
+     {
+      "title": "Weekend at the lake",
+      "subtitle": "You get back $48",
+      "icon": "users"
+     },
+     {
+      "title": "Flat 12",
+      "subtitle": "You owe $15.50",
+      "icon": "users"
+     },
+     {
+      "title": "Gift for Sam",
+      "subtitle": "You are even",
+      "icon": "users"
+     }
+    ]
+   }
+  }
+ ],
+ "actions": [
+  {
+   "id": "sharedcosts.groups.list.v1",
+   "title": "List groups",
+   "description": "The groups that share costs, each with its people, whether anything is left to settle, and the person's own balance. Use this first when it is not clear which group is meant.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "archived": {
+      "type": "boolean",
+      "description": "Also the archived ones."
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "groups": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "currency": {
+         "type": "string",
+         "description": "ISO 4217 code"
+        },
+        "people": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "archived": {
+         "type": "boolean"
+        },
+        "state": {
+         "type": "string",
+         "description": "Like “3 payments to settle” or “Everyone is even”"
+        },
+        "payments": {
+         "type": "integer",
+         "description": "Payments left to settle"
+        },
+        "costs": {
+         "type": "integer"
+        },
+        "total": {
+         "type": "number",
+         "description": "All costs together"
+        },
+        "myBalance": {
+         "type": "number",
+         "description": "The person's own balance: above 0 they get money back, below 0 they owe"
+        },
+        "mine": {
+         "type": "string",
+         "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+        },
+        "intoSpending": {
+         "type": "string",
+         "description": "The person's shares are written into the Spending app, for costs from this day on"
+        },
+        "shared": {
+         "type": "object",
+         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+         "properties": {
+          "with": {
+           "type": "string"
+          },
+          "by": {
+           "type": "string"
+          },
+          "mine": {
+           "type": "boolean",
+           "description": "The person shared it themselves"
+          },
+          "notRead": {
+           "type": "boolean",
+           "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+          }
+         },
+         "required": [
+          "with",
+          "by",
+          "mine"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "name",
+        "currency",
+        "people",
+        "archived",
+        "state",
+        "payments",
+        "costs",
+        "total",
+        "myBalance",
+        "mine"
+       ]
+      }
+     },
+     "archived": {
+      "type": "integer",
+      "description": "How many are archived"
+     },
+     "currency": {
+      "type": "string",
+      "description": "What a new group starts with"
+     },
+     "myName": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "The name the person goes by in texts for others"
+     }
+    },
+    "required": [
+     "groups",
+     "archived",
+     "currency",
+     "myName"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "sharedcosts.balances.v1",
+   "title": "See who owes whom",
+   "description": "Each person's balance in a group, and the fewest payments that make everyone even. Use this when the person asks who owes whom, or what they owe.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The group's name or id. Without it: the only group in use."
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "currency": {
+      "type": "string"
+     },
+     "archived": {
+      "type": "boolean"
+     },
+     "state": {
+      "type": "string"
+     },
+     "total": {
+      "type": "number",
+      "description": "All costs together"
+     },
+     "costs": {
+      "type": "integer"
+     },
+     "people": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "me": {
+         "type": "boolean",
+         "description": "The person using Mini here"
+        },
+        "balance": {
+         "type": "number",
+         "description": "Above 0 gets money back, below 0 owes"
+        },
+        "state": {
+         "type": "string",
+         "description": "The same in words"
+        },
+        "entries": {
+         "type": "integer",
+         "description": "Costs and payments they are in"
+        },
+        "linked": {
+         "type": "boolean",
+         "description": "In a shared group: a teammate said that this is them"
+        }
+       },
+       "required": [
+        "id",
+        "name",
+        "me",
+        "balance",
+        "state",
+        "entries"
+       ]
+      }
+     },
+     "payments": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "from": {
+         "type": "string"
+        },
+        "to": {
+         "type": "string"
+        },
+        "amount": {
+         "type": "number"
+        },
+        "text": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "from",
+        "to",
+        "amount",
+        "text"
+       ]
+      },
+      "description": "The fewest payments that make everyone even"
+     },
+     "intoSpending": {
+      "type": "string",
+      "description": "The person's shares are written into the Spending app, for costs from this day on"
+     },
+     "shared": {
+      "type": "object",
+      "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+      "properties": {
+       "with": {
+        "type": "string"
+       },
+       "by": {
+        "type": "string"
+       },
+       "mine": {
+        "type": "boolean",
+        "description": "The person shared it themselves"
+       },
+       "notRead": {
+        "type": "boolean",
+        "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+       }
+      },
+      "required": [
+       "with",
+       "by",
+       "mine"
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "currency",
+     "archived",
+     "state",
+     "total",
+     "costs",
+     "people",
+     "payments"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "sharedcosts.costs.list.v1",
+   "title": "List a group's costs",
+   "description": "A group's costs and payments, newest first, with who paid and each person's part, and its balances. Use this to find an entry before changing it.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The group's name or id. Without it: the only group in use."
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5000,
+      "description": "Most entries to return (50 without it)."
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "currency": {
+      "type": "string"
+     },
+     "archived": {
+      "type": "boolean"
+     },
+     "state": {
+      "type": "string"
+     },
+     "total": {
+      "type": "number",
+      "description": "All costs together"
+     },
+     "costs": {
+      "type": "integer"
+     },
+     "people": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "me": {
+         "type": "boolean",
+         "description": "The person using Mini here"
+        },
+        "balance": {
+         "type": "number",
+         "description": "Above 0 gets money back, below 0 owes"
+        },
+        "state": {
+         "type": "string",
+         "description": "The same in words"
+        },
+        "entries": {
+         "type": "integer",
+         "description": "Costs and payments they are in"
+        },
+        "linked": {
+         "type": "boolean",
+         "description": "In a shared group: a teammate said that this is them"
+        }
+       },
+       "required": [
+        "id",
+        "name",
+        "me",
+        "balance",
+        "state",
+        "entries"
+       ]
+      }
+     },
+     "payments": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "from": {
+         "type": "string"
+        },
+        "to": {
+         "type": "string"
+        },
+        "amount": {
+         "type": "number"
+        },
+        "text": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "from",
+        "to",
+        "amount",
+        "text"
+       ]
+      },
+      "description": "The fewest payments that make everyone even"
+     },
+     "entries": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string",
+         "description": "cost or payment"
+        },
+        "date": {
+         "type": "string",
+         "description": "The day, like 2026-12-03"
+        },
+        "what": {
+         "type": "string"
+        },
+        "about": {
+         "type": "string",
+         "description": "Who paid and for whom, in words"
+        },
+        "amount": {
+         "type": "number",
+         "description": "As it was paid, in the currency beside it"
+        },
+        "currency": {
+         "type": "string"
+        },
+        "value": {
+         "type": "number",
+         "description": "In the group's currency"
+        },
+        "paid": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "person": {
+            "type": "string"
+           },
+           "amount": {
+            "type": "number"
+           }
+          },
+          "required": [
+           "person",
+           "amount"
+          ]
+         }
+        },
+        "split": {
+         "type": "string",
+         "description": "equally, parts, amounts or percent"
+        },
+        "shares": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "person": {
+            "type": "string"
+           },
+           "value": {
+            "type": "number",
+            "description": "What was given: parts, an exact amount or percent"
+           },
+           "part": {
+            "type": "number",
+            "description": "The person's part in the group's currency"
+           }
+          },
+          "required": [
+           "person",
+           "value",
+           "part"
+          ]
+         }
+        },
+        "rate": {
+         "type": "string"
+        },
+        "rateOtherWay": {
+         "type": "boolean"
+        },
+        "from": {
+         "type": "string",
+         "description": "Who paid, for a payment"
+        },
+        "to": {
+         "type": "string",
+         "description": "Who got it, for a payment"
+        },
+        "note": {
+         "type": "string"
+        },
+        "inSpending": {
+         "type": "boolean",
+         "description": "True when the person's share was written into the Spending app"
+        },
+        "addedBy": {
+         "type": "string",
+         "description": "The teammate who wrote it down, when that was not the person"
+        }
+       },
+       "required": [
+        "id",
+        "kind",
+        "date",
+        "what",
+        "about",
+        "amount",
+        "currency",
+        "value"
+       ]
+      }
+     },
+     "more": {
+      "type": "integer",
+      "description": "Entries left out by limit"
+     },
+     "lastPayer": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "intoSpending": {
+      "type": "string",
+      "description": "The person's shares are written into the Spending app, for costs from this day on"
+     },
+     "shared": {
+      "type": "object",
+      "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+      "properties": {
+       "with": {
+        "type": "string"
+       },
+       "by": {
+        "type": "string"
+       },
+       "mine": {
+        "type": "boolean",
+        "description": "The person shared it themselves"
+       },
+       "notRead": {
+        "type": "boolean",
+        "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+       }
+      },
+      "required": [
+       "with",
+       "by",
+       "mine"
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "currency",
+     "archived",
+     "state",
+     "total",
+     "costs",
+     "people",
+     "payments",
+     "entries",
+     "more",
+     "lastPayer"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "sharedcosts.explain.v1",
+   "title": "Explain a balance",
+   "description": "How one person's balance came about: every cost and payment that changed it, oldest first. The changes add up to the balance. Use this when someone doubts a balance.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The group's name or id. Without it: the only group in use."
+     },
+     "person": {
+      "type": "string",
+      "description": "Whose balance, by name. Without it, Me."
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "person": {
+      "type": "string"
+     },
+     "group": {
+      "type": "string"
+     },
+     "currency": {
+      "type": "string"
+     },
+     "balance": {
+      "type": "number"
+     },
+     "state": {
+      "type": "string"
+     },
+     "lines": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string"
+        },
+        "date": {
+         "type": "string"
+        },
+        "what": {
+         "type": "string"
+        },
+        "paid": {
+         "type": "number",
+         "description": "What they paid"
+        },
+        "part": {
+         "type": "number",
+         "description": "Their part of it"
+        },
+        "change": {
+         "type": "number",
+         "description": "paid less part"
+        }
+       },
+       "required": [
+        "id",
+        "kind",
+        "date",
+        "what",
+        "paid",
+        "part",
+        "change"
+       ]
+      }
+     }
+    },
+    "required": [
+     "person",
+     "group",
+     "currency",
+     "balance",
+     "state",
+     "lines"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "sharedcosts.summary.v1",
+   "title": "Write a summary to share",
+   "description": "Plain text that says who pays whom, for the person to paste into a chat. Nothing is sent.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The group's name or id. Without it: the only group in use."
+     },
+     "costs": {
+      "type": "boolean",
+      "description": "Also list every cost."
+     },
+     "myName": {
+      "type": "string",
+      "maxLength": 40,
+      "description": "The name the person goes by in the text."
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "text": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "text"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "sharedcosts.export.v1",
+   "title": "Export a group",
+   "description": "A group's costs and payments as the text of a CSV file, with a column for each person.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The group's name or id. Without it: the only group in use."
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "A file name"
+     },
+     "csv": {
+      "type": "string"
+     },
+     "rows": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "name",
+     "csv",
+     "rows"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "sharedcosts.cost.add.v1",
+   "title": "Add a cost",
+   "description": "Writes down something that was paid for a group. Use this when the person says who paid what. Split equally between everyone unless told otherwise. It moves no money and tells nobody. A group shared with a workspace is changed in the open app only.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The group's name or id. Without it: the only group in use."
+     },
+     "what": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "What it was for, like dinner."
+     },
+     "amount": {
+      "type": [
+       "string",
+       "number"
+      ],
+      "description": "How much, above 0, like 12.5. In the group's currency unless currency says another."
+     },
+     "date": {
+      "type": "string",
+      "description": "The day, like 2026-12-03. Without it, today."
+     },
+     "paidBy": {
+      "type": "string",
+      "description": "Who paid it all, by name. “Me” is the person using Mini here. Without it, Me."
+     },
+     "paid": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "person": {
+         "type": "string"
+        },
+        "amount": {
+         "type": [
+          "string",
+          "number"
+         ],
+         "description": "What this person paid."
+        }
+       },
+       "required": [
+        "person",
+        "amount"
+       ]
+      },
+      "description": "Instead of paidBy, when several people paid. The amounts add up to the cost."
+     },
+     "for": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "The people it is split between equally, by name. Without it, everyone in the group."
+     },
+     "split": {
+      "type": "string",
+      "enum": [
+       "equally",
+       "parts",
+       "amounts",
+       "percent"
+      ],
+      "description": "How it is split. equally is the usual one; for the others give shares."
+     },
+     "shares": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "person": {
+         "type": "string"
+        },
+        "value": {
+         "type": [
+          "string",
+          "number"
+         ],
+         "description": "Their number of parts (2 for a couple), exact amount, or percent."
+        }
+       },
+       "required": [
+        "person",
+        "value"
+       ]
+      },
+      "description": "Each person's share, when split is parts, amounts or percent."
+     },
+     "currency": {
+      "type": "string",
+      "description": "For a cost paid in another currency than the group's: its code, like EUR. Give rate as well; it is never looked up."
+     },
+     "rate": {
+      "type": [
+       "string",
+       "number"
+      ],
+      "description": "How much one unit of that currency is in the group's currency, like 90.5."
+     },
+     "rateOtherWay": {
+      "type": "boolean",
+      "description": "True when rate says how much of that currency one unit of the group's currency buys."
+     },
+     "note": {
+      "type": "string",
+      "maxLength": 500
+     }
+    },
+    "required": [
+     "what",
+     "amount"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "entry": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string",
+        "description": "cost or payment"
+       },
+       "date": {
+        "type": "string",
+        "description": "The day, like 2026-12-03"
+       },
+       "what": {
+        "type": "string"
+       },
+       "about": {
+        "type": "string",
+        "description": "Who paid and for whom, in words"
+       },
+       "amount": {
+        "type": "number",
+        "description": "As it was paid, in the currency beside it"
+       },
+       "currency": {
+        "type": "string"
+       },
+       "value": {
+        "type": "number",
+        "description": "In the group's currency"
+       },
+       "paid": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "person": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "person",
+          "amount"
+         ]
+        }
+       },
+       "split": {
+        "type": "string",
+        "description": "equally, parts, amounts or percent"
+       },
+       "shares": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "person": {
+           "type": "string"
+          },
+          "value": {
+           "type": "number",
+           "description": "What was given: parts, an exact amount or percent"
+          },
+          "part": {
+           "type": "number",
+           "description": "The person's part in the group's currency"
+          }
+         },
+         "required": [
+          "person",
+          "value",
+          "part"
+         ]
+        }
+       },
+       "rate": {
+        "type": "string"
+       },
+       "rateOtherWay": {
+        "type": "boolean"
+       },
+       "from": {
+        "type": "string",
+        "description": "Who paid, for a payment"
+       },
+       "to": {
+        "type": "string",
+        "description": "Who got it, for a payment"
+       },
+       "note": {
+        "type": "string"
+       },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
+       }
+      },
+      "required": [
+       "id",
+       "kind",
+       "date",
+       "what",
+       "about",
+       "amount",
+       "currency",
+       "value"
+      ]
+     },
+     "group": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code"
+       },
+       "people": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "archived": {
+        "type": "boolean"
+       },
+       "state": {
+        "type": "string",
+        "description": "Like “3 payments to settle” or “Everyone is even”"
+       },
+       "payments": {
+        "type": "integer",
+        "description": "Payments left to settle"
+       },
+       "costs": {
+        "type": "integer"
+       },
+       "total": {
+        "type": "number",
+        "description": "All costs together"
+       },
+       "myBalance": {
+        "type": "number",
+        "description": "The person's own balance: above 0 they get money back, below 0 they owe"
+       },
+       "mine": {
+        "type": "string",
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "currency",
+       "people",
+       "archived",
+       "state",
+       "payments",
+       "costs",
+       "total",
+       "myBalance",
+       "mine"
+      ]
+     },
+     "message": {
+      "type": "string",
+      "description": "What was done, as a sentence"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
+     }
+    },
+    "required": [
+     "entry",
+     "group",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Writes down {what}, {amount}"
+   }
+  },
+  {
+   "id": "sharedcosts.cost.update.v1",
+   "title": "Change a cost",
+   "description": "Changes the given fields of a cost; the rest stays. Who paid is replaced as a whole, and so is whom it was for.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The entry's id, from sharedcosts.costs.list.v1."
+     },
+     "what": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "What it was for, like dinner."
+     },
+     "amount": {
+      "type": [
+       "string",
+       "number"
+      ],
+      "description": "How much, above 0, like 12.5. In the group's currency unless currency says another."
+     },
+     "date": {
+      "type": "string",
+      "description": "The day, like 2026-12-03. Without it, today."
+     },
+     "paidBy": {
+      "type": "string",
+      "description": "Who paid it all, by name. “Me” is the person using Mini here. Without it, Me."
+     },
+     "paid": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "person": {
+         "type": "string"
+        },
+        "amount": {
+         "type": [
+          "string",
+          "number"
+         ],
+         "description": "What this person paid."
+        }
+       },
+       "required": [
+        "person",
+        "amount"
+       ]
+      },
+      "description": "Instead of paidBy, when several people paid. The amounts add up to the cost."
+     },
+     "for": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "The people it is split between equally, by name. Without it, everyone in the group."
+     },
+     "split": {
+      "type": "string",
+      "enum": [
+       "equally",
+       "parts",
+       "amounts",
+       "percent"
+      ],
+      "description": "How it is split. equally is the usual one; for the others give shares."
+     },
+     "shares": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "person": {
+         "type": "string"
+        },
+        "value": {
+         "type": [
+          "string",
+          "number"
+         ],
+         "description": "Their number of parts (2 for a couple), exact amount, or percent."
+        }
+       },
+       "required": [
+        "person",
+        "value"
+       ]
+      },
+      "description": "Each person's share, when split is parts, amounts or percent."
+     },
+     "currency": {
+      "type": "string",
+      "description": "For a cost paid in another currency than the group's: its code, like EUR. Give rate as well; it is never looked up."
+     },
+     "rate": {
+      "type": [
+       "string",
+       "number"
+      ],
+      "description": "How much one unit of that currency is in the group's currency, like 90.5."
+     },
+     "rateOtherWay": {
+      "type": "boolean",
+      "description": "True when rate says how much of that currency one unit of the group's currency buys."
+     },
+     "note": {
+      "type": "string",
+      "maxLength": 500
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "entry": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string",
+        "description": "cost or payment"
+       },
+       "date": {
+        "type": "string",
+        "description": "The day, like 2026-12-03"
+       },
+       "what": {
+        "type": "string"
+       },
+       "about": {
+        "type": "string",
+        "description": "Who paid and for whom, in words"
+       },
+       "amount": {
+        "type": "number",
+        "description": "As it was paid, in the currency beside it"
+       },
+       "currency": {
+        "type": "string"
+       },
+       "value": {
+        "type": "number",
+        "description": "In the group's currency"
+       },
+       "paid": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "person": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "person",
+          "amount"
+         ]
+        }
+       },
+       "split": {
+        "type": "string",
+        "description": "equally, parts, amounts or percent"
+       },
+       "shares": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "person": {
+           "type": "string"
+          },
+          "value": {
+           "type": "number",
+           "description": "What was given: parts, an exact amount or percent"
+          },
+          "part": {
+           "type": "number",
+           "description": "The person's part in the group's currency"
+          }
+         },
+         "required": [
+          "person",
+          "value",
+          "part"
+         ]
+        }
+       },
+       "rate": {
+        "type": "string"
+       },
+       "rateOtherWay": {
+        "type": "boolean"
+       },
+       "from": {
+        "type": "string",
+        "description": "Who paid, for a payment"
+       },
+       "to": {
+        "type": "string",
+        "description": "Who got it, for a payment"
+       },
+       "note": {
+        "type": "string"
+       },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
+       }
+      },
+      "required": [
+       "id",
+       "kind",
+       "date",
+       "what",
+       "about",
+       "amount",
+       "currency",
+       "value"
+      ]
+     },
+     "group": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code"
+       },
+       "people": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "archived": {
+        "type": "boolean"
+       },
+       "state": {
+        "type": "string",
+        "description": "Like “3 payments to settle” or “Everyone is even”"
+       },
+       "payments": {
+        "type": "integer",
+        "description": "Payments left to settle"
+       },
+       "costs": {
+        "type": "integer"
+       },
+       "total": {
+        "type": "number",
+        "description": "All costs together"
+       },
+       "myBalance": {
+        "type": "number",
+        "description": "The person's own balance: above 0 they get money back, below 0 they owe"
+       },
+       "mine": {
+        "type": "string",
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "currency",
+       "people",
+       "archived",
+       "state",
+       "payments",
+       "costs",
+       "total",
+       "myBalance",
+       "mine"
+      ]
+     },
+     "message": {
+      "type": "string",
+      "description": "What was done, as a sentence"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
+     }
+    },
+    "required": [
+     "entry",
+     "group",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Changes a cost"
+   }
+  },
+  {
+   "id": "sharedcosts.payment.add.v1",
+   "title": "Record a payment",
+   "description": "Writes down that one person gave another money to settle. Use this when the person says someone paid someone back. It moves no money. A group shared with a workspace is changed in the open app only.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The group's name or id. Without it: the only group in use."
+     },
+     "from": {
+      "type": "string",
+      "description": "Who paid, by name. “Me” is the person using Mini here. Without it, Me."
+     },
+     "to": {
+      "type": "string",
+      "description": "Who got the money, by name."
+     },
+     "amount": {
+      "type": [
+       "string",
+       "number"
+      ],
+      "description": "How much, in the group's currency."
+     },
+     "date": {
+      "type": "string",
+      "description": "The day, like 2026-12-03. Without it, today."
+     },
+     "note": {
+      "type": "string",
+      "maxLength": 500
+     }
+    },
+    "required": [
+     "to",
+     "amount"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "entry": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string",
+        "description": "cost or payment"
+       },
+       "date": {
+        "type": "string",
+        "description": "The day, like 2026-12-03"
+       },
+       "what": {
+        "type": "string"
+       },
+       "about": {
+        "type": "string",
+        "description": "Who paid and for whom, in words"
+       },
+       "amount": {
+        "type": "number",
+        "description": "As it was paid, in the currency beside it"
+       },
+       "currency": {
+        "type": "string"
+       },
+       "value": {
+        "type": "number",
+        "description": "In the group's currency"
+       },
+       "paid": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "person": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "person",
+          "amount"
+         ]
+        }
+       },
+       "split": {
+        "type": "string",
+        "description": "equally, parts, amounts or percent"
+       },
+       "shares": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "person": {
+           "type": "string"
+          },
+          "value": {
+           "type": "number",
+           "description": "What was given: parts, an exact amount or percent"
+          },
+          "part": {
+           "type": "number",
+           "description": "The person's part in the group's currency"
+          }
+         },
+         "required": [
+          "person",
+          "value",
+          "part"
+         ]
+        }
+       },
+       "rate": {
+        "type": "string"
+       },
+       "rateOtherWay": {
+        "type": "boolean"
+       },
+       "from": {
+        "type": "string",
+        "description": "Who paid, for a payment"
+       },
+       "to": {
+        "type": "string",
+        "description": "Who got it, for a payment"
+       },
+       "note": {
+        "type": "string"
+       },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
+       }
+      },
+      "required": [
+       "id",
+       "kind",
+       "date",
+       "what",
+       "about",
+       "amount",
+       "currency",
+       "value"
+      ]
+     },
+     "group": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code"
+       },
+       "people": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "archived": {
+        "type": "boolean"
+       },
+       "state": {
+        "type": "string",
+        "description": "Like “3 payments to settle” or “Everyone is even”"
+       },
+       "payments": {
+        "type": "integer",
+        "description": "Payments left to settle"
+       },
+       "costs": {
+        "type": "integer"
+       },
+       "total": {
+        "type": "number",
+        "description": "All costs together"
+       },
+       "myBalance": {
+        "type": "number",
+        "description": "The person's own balance: above 0 they get money back, below 0 they owe"
+       },
+       "mine": {
+        "type": "string",
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "currency",
+       "people",
+       "archived",
+       "state",
+       "payments",
+       "costs",
+       "total",
+       "myBalance",
+       "mine"
+      ]
+     },
+     "message": {
+      "type": "string",
+      "description": "What was done, as a sentence"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
+     }
+    },
+    "required": [
+     "entry",
+     "group",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Writes down that {from} paid {to} {amount}"
+   }
+  },
+  {
+   "id": "sharedcosts.payment.update.v1",
+   "title": "Change a payment",
+   "description": "Changes the given fields of a payment that was written down.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The entry's id, from sharedcosts.costs.list.v1."
+     },
+     "from": {
+      "type": "string",
+      "description": "Who paid, by name. “Me” is the person using Mini here. Without it, Me."
+     },
+     "to": {
+      "type": "string",
+      "description": "Who got the money, by name."
+     },
+     "amount": {
+      "type": [
+       "string",
+       "number"
+      ],
+      "description": "How much, in the group's currency."
+     },
+     "date": {
+      "type": "string",
+      "description": "The day, like 2026-12-03. Without it, today."
+     },
+     "note": {
+      "type": "string",
+      "maxLength": 500
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "entry": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string",
+        "description": "cost or payment"
+       },
+       "date": {
+        "type": "string",
+        "description": "The day, like 2026-12-03"
+       },
+       "what": {
+        "type": "string"
+       },
+       "about": {
+        "type": "string",
+        "description": "Who paid and for whom, in words"
+       },
+       "amount": {
+        "type": "number",
+        "description": "As it was paid, in the currency beside it"
+       },
+       "currency": {
+        "type": "string"
+       },
+       "value": {
+        "type": "number",
+        "description": "In the group's currency"
+       },
+       "paid": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "person": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "person",
+          "amount"
+         ]
+        }
+       },
+       "split": {
+        "type": "string",
+        "description": "equally, parts, amounts or percent"
+       },
+       "shares": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "person": {
+           "type": "string"
+          },
+          "value": {
+           "type": "number",
+           "description": "What was given: parts, an exact amount or percent"
+          },
+          "part": {
+           "type": "number",
+           "description": "The person's part in the group's currency"
+          }
+         },
+         "required": [
+          "person",
+          "value",
+          "part"
+         ]
+        }
+       },
+       "rate": {
+        "type": "string"
+       },
+       "rateOtherWay": {
+        "type": "boolean"
+       },
+       "from": {
+        "type": "string",
+        "description": "Who paid, for a payment"
+       },
+       "to": {
+        "type": "string",
+        "description": "Who got it, for a payment"
+       },
+       "note": {
+        "type": "string"
+       },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
+       }
+      },
+      "required": [
+       "id",
+       "kind",
+       "date",
+       "what",
+       "about",
+       "amount",
+       "currency",
+       "value"
+      ]
+     },
+     "group": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code"
+       },
+       "people": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "archived": {
+        "type": "boolean"
+       },
+       "state": {
+        "type": "string",
+        "description": "Like “3 payments to settle” or “Everyone is even”"
+       },
+       "payments": {
+        "type": "integer",
+        "description": "Payments left to settle"
+       },
+       "costs": {
+        "type": "integer"
+       },
+       "total": {
+        "type": "number",
+        "description": "All costs together"
+       },
+       "myBalance": {
+        "type": "number",
+        "description": "The person's own balance: above 0 they get money back, below 0 they owe"
+       },
+       "mine": {
+        "type": "string",
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "currency",
+       "people",
+       "archived",
+       "state",
+       "payments",
+       "costs",
+       "total",
+       "myBalance",
+       "mine"
+      ]
+     },
+     "message": {
+      "type": "string",
+      "description": "What was done, as a sentence"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
+     }
+    },
+    "required": [
+     "entry",
+     "group",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Changes a payment"
+   }
+  },
+  {
+   "id": "sharedcosts.entry.delete.v1",
+   "title": "Delete a cost or payment",
+   "description": "Deletes one cost or payment. It can be brought back for 7 days.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The entry's id, from sharedcosts.costs.list.v1."
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "entry": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string",
+        "description": "cost or payment"
+       },
+       "date": {
+        "type": "string",
+        "description": "The day, like 2026-12-03"
+       },
+       "what": {
+        "type": "string"
+       },
+       "about": {
+        "type": "string",
+        "description": "Who paid and for whom, in words"
+       },
+       "amount": {
+        "type": "number",
+        "description": "As it was paid, in the currency beside it"
+       },
+       "currency": {
+        "type": "string"
+       },
+       "value": {
+        "type": "number",
+        "description": "In the group's currency"
+       },
+       "paid": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "person": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "person",
+          "amount"
+         ]
+        }
+       },
+       "split": {
+        "type": "string",
+        "description": "equally, parts, amounts or percent"
+       },
+       "shares": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "person": {
+           "type": "string"
+          },
+          "value": {
+           "type": "number",
+           "description": "What was given: parts, an exact amount or percent"
+          },
+          "part": {
+           "type": "number",
+           "description": "The person's part in the group's currency"
+          }
+         },
+         "required": [
+          "person",
+          "value",
+          "part"
+         ]
+        }
+       },
+       "rate": {
+        "type": "string"
+       },
+       "rateOtherWay": {
+        "type": "boolean"
+       },
+       "from": {
+        "type": "string",
+        "description": "Who paid, for a payment"
+       },
+       "to": {
+        "type": "string",
+        "description": "Who got it, for a payment"
+       },
+       "note": {
+        "type": "string"
+       },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
+       }
+      },
+      "required": [
+       "id",
+       "kind",
+       "date",
+       "what",
+       "about",
+       "amount",
+       "currency",
+       "value"
+      ]
+     },
+     "group": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code"
+       },
+       "people": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "archived": {
+        "type": "boolean"
+       },
+       "state": {
+        "type": "string",
+        "description": "Like “3 payments to settle” or “Everyone is even”"
+       },
+       "payments": {
+        "type": "integer",
+        "description": "Payments left to settle"
+       },
+       "costs": {
+        "type": "integer"
+       },
+       "total": {
+        "type": "number",
+        "description": "All costs together"
+       },
+       "myBalance": {
+        "type": "number",
+        "description": "The person's own balance: above 0 they get money back, below 0 they owe"
+       },
+       "mine": {
+        "type": "string",
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "currency",
+       "people",
+       "archived",
+       "state",
+       "payments",
+       "costs",
+       "total",
+       "myBalance",
+       "mine"
+      ]
+     },
+     "message": {
+      "type": "string",
+      "description": "What was done, as a sentence"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
+     }
+    },
+    "required": [
+     "entry",
+     "group",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Deletes a cost or payment"
+   }
+  },
+  {
+   "id": "sharedcosts.entry.restore.v1",
+   "title": "Bring back a cost or payment",
+   "description": "Brings back a cost or payment deleted in the last 7 days.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The id it had."
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "entry": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string",
+        "description": "cost or payment"
+       },
+       "date": {
+        "type": "string",
+        "description": "The day, like 2026-12-03"
+       },
+       "what": {
+        "type": "string"
+       },
+       "about": {
+        "type": "string",
+        "description": "Who paid and for whom, in words"
+       },
+       "amount": {
+        "type": "number",
+        "description": "As it was paid, in the currency beside it"
+       },
+       "currency": {
+        "type": "string"
+       },
+       "value": {
+        "type": "number",
+        "description": "In the group's currency"
+       },
+       "paid": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "person": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "person",
+          "amount"
+         ]
+        }
+       },
+       "split": {
+        "type": "string",
+        "description": "equally, parts, amounts or percent"
+       },
+       "shares": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "person": {
+           "type": "string"
+          },
+          "value": {
+           "type": "number",
+           "description": "What was given: parts, an exact amount or percent"
+          },
+          "part": {
+           "type": "number",
+           "description": "The person's part in the group's currency"
+          }
+         },
+         "required": [
+          "person",
+          "value",
+          "part"
+         ]
+        }
+       },
+       "rate": {
+        "type": "string"
+       },
+       "rateOtherWay": {
+        "type": "boolean"
+       },
+       "from": {
+        "type": "string",
+        "description": "Who paid, for a payment"
+       },
+       "to": {
+        "type": "string",
+        "description": "Who got it, for a payment"
+       },
+       "note": {
+        "type": "string"
+       },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
+       }
+      },
+      "required": [
+       "id",
+       "kind",
+       "date",
+       "what",
+       "about",
+       "amount",
+       "currency",
+       "value"
+      ]
+     },
+     "group": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code"
+       },
+       "people": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "archived": {
+        "type": "boolean"
+       },
+       "state": {
+        "type": "string",
+        "description": "Like “3 payments to settle” or “Everyone is even”"
+       },
+       "payments": {
+        "type": "integer",
+        "description": "Payments left to settle"
+       },
+       "costs": {
+        "type": "integer"
+       },
+       "total": {
+        "type": "number",
+        "description": "All costs together"
+       },
+       "myBalance": {
+        "type": "number",
+        "description": "The person's own balance: above 0 they get money back, below 0 they owe"
+       },
+       "mine": {
+        "type": "string",
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "currency",
+       "people",
+       "archived",
+       "state",
+       "payments",
+       "costs",
+       "total",
+       "myBalance",
+       "mine"
+      ]
+     },
+     "message": {
+      "type": "string",
+      "description": "What was done, as a sentence"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
+     }
+    },
+    "required": [
+     "entry",
+     "group",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Brings back a cost or payment"
+   }
+  },
+  {
+   "id": "sharedcosts.group.add.v1",
+   "title": "Make a group",
+   "description": "Makes a group of people who share costs, like a trip or a flat. The person is always in it as “Me”.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 60,
+      "description": "Like Weekend in Goa."
+     },
+     "people": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "The others, by name."
+     },
+     "currency": {
+      "type": "string",
+      "description": "ISO 4217 code, like INR. Without it, the one used last."
+     }
+    },
+    "required": [
+     "name",
+     "people"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code"
+       },
+       "people": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "archived": {
+        "type": "boolean"
+       },
+       "state": {
+        "type": "string",
+        "description": "Like “3 payments to settle” or “Everyone is even”"
+       },
+       "payments": {
+        "type": "integer",
+        "description": "Payments left to settle"
+       },
+       "costs": {
+        "type": "integer"
+       },
+       "total": {
+        "type": "number",
+        "description": "All costs together"
+       },
+       "myBalance": {
+        "type": "number",
+        "description": "The person's own balance: above 0 they get money back, below 0 they owe"
+       },
+       "mine": {
+        "type": "string",
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "currency",
+       "people",
+       "archived",
+       "state",
+       "payments",
+       "costs",
+       "total",
+       "myBalance",
+       "mine"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
+     }
+    },
+    "required": [
+     "group",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Makes a group called {name}"
+   }
+  },
+  {
+   "id": "sharedcosts.group.update.v1",
+   "title": "Change a group",
+   "description": "Renames a group, archives it or takes it out of the archive, or changes its currency while it has no costs.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The group's name or id."
+     },
+     "name": {
+      "type": "string",
+      "maxLength": 60
+     },
+     "currency": {
+      "type": "string"
+     },
+     "archived": {
+      "type": "boolean"
+     },
+     "intoSpending": {
+      "type": "boolean",
+      "description": "True: write the person's own share of each cost into the Spending app, for costs from today on. False stops it."
+     }
+    },
+    "required": [
+     "group"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code"
+       },
+       "people": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "archived": {
+        "type": "boolean"
+       },
+       "state": {
+        "type": "string",
+        "description": "Like “3 payments to settle” or “Everyone is even”"
+       },
+       "payments": {
+        "type": "integer",
+        "description": "Payments left to settle"
+       },
+       "costs": {
+        "type": "integer"
+       },
+       "total": {
+        "type": "number",
+        "description": "All costs together"
+       },
+       "myBalance": {
+        "type": "number",
+        "description": "The person's own balance: above 0 they get money back, below 0 they owe"
+       },
+       "mine": {
+        "type": "string",
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "currency",
+       "people",
+       "archived",
+       "state",
+       "payments",
+       "costs",
+       "total",
+       "myBalance",
+       "mine"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
+     }
+    },
+    "required": [
+     "group",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Changes the group {group}"
+   }
+  },
+  {
+   "id": "sharedcosts.group.delete.v1",
+   "title": "Delete a group",
+   "description": "Deletes a group with all its costs. It can be brought back for 7 days.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The group's name or id."
+     }
+    },
+    "required": [
+     "group"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code"
+       },
+       "people": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "archived": {
+        "type": "boolean"
+       },
+       "state": {
+        "type": "string",
+        "description": "Like “3 payments to settle” or “Everyone is even”"
+       },
+       "payments": {
+        "type": "integer",
+        "description": "Payments left to settle"
+       },
+       "costs": {
+        "type": "integer"
+       },
+       "total": {
+        "type": "number",
+        "description": "All costs together"
+       },
+       "myBalance": {
+        "type": "number",
+        "description": "The person's own balance: above 0 they get money back, below 0 they owe"
+       },
+       "mine": {
+        "type": "string",
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "currency",
+       "people",
+       "archived",
+       "state",
+       "payments",
+       "costs",
+       "total",
+       "myBalance",
+       "mine"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
+     }
+    },
+    "required": [
+     "group",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "destructive",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Deletes the group {group} and its costs"
+   }
+  },
+  {
+   "id": "sharedcosts.group.restore.v1",
+   "title": "Bring back a group",
+   "description": "Brings back a group deleted in the last 7 days.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The id it had."
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code"
+       },
+       "people": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "archived": {
+        "type": "boolean"
+       },
+       "state": {
+        "type": "string",
+        "description": "Like “3 payments to settle” or “Everyone is even”"
+       },
+       "payments": {
+        "type": "integer",
+        "description": "Payments left to settle"
+       },
+       "costs": {
+        "type": "integer"
+       },
+       "total": {
+        "type": "number",
+        "description": "All costs together"
+       },
+       "myBalance": {
+        "type": "number",
+        "description": "The person's own balance: above 0 they get money back, below 0 they owe"
+       },
+       "mine": {
+        "type": "string",
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "currency",
+       "people",
+       "archived",
+       "state",
+       "payments",
+       "costs",
+       "total",
+       "myBalance",
+       "mine"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
+     }
+    },
+    "required": [
+     "group",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Brings back a deleted group"
+   }
+  },
+  {
+   "id": "sharedcosts.person.save.v1",
+   "title": "Add or rename a person",
+   "description": "Adds a person to a group, or renames one when person is given. Someone new joins new costs only.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The group's name or id."
+     },
+     "person": {
+      "type": "string",
+      "description": "Who to rename, by name. Leave it out to add someone."
+     },
+     "name": {
+      "type": "string",
+      "maxLength": 40,
+      "description": "The name."
+     }
+    },
+    "required": [
+     "group",
+     "name"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code"
+       },
+       "people": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "archived": {
+        "type": "boolean"
+       },
+       "state": {
+        "type": "string",
+        "description": "Like “3 payments to settle” or “Everyone is even”"
+       },
+       "payments": {
+        "type": "integer",
+        "description": "Payments left to settle"
+       },
+       "costs": {
+        "type": "integer"
+       },
+       "total": {
+        "type": "number",
+        "description": "All costs together"
+       },
+       "myBalance": {
+        "type": "number",
+        "description": "The person's own balance: above 0 they get money back, below 0 they owe"
+       },
+       "mine": {
+        "type": "string",
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "currency",
+       "people",
+       "archived",
+       "state",
+       "payments",
+       "costs",
+       "total",
+       "myBalance",
+       "mine"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
+     }
+    },
+    "required": [
+     "group",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Adds or renames {name} in {group}"
+   }
+  },
+  {
+   "id": "sharedcosts.person.remove.v1",
+   "title": "Remove a person",
+   "description": "Removes a person who is in no cost or payment of the group.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The group's name or id."
+     },
+     "person": {
+      "type": "string",
+      "description": "By name."
+     }
+    },
+    "required": [
+     "group",
+     "person"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code"
+       },
+       "people": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "archived": {
+        "type": "boolean"
+       },
+       "state": {
+        "type": "string",
+        "description": "Like “3 payments to settle” or “Everyone is even”"
+       },
+       "payments": {
+        "type": "integer",
+        "description": "Payments left to settle"
+       },
+       "costs": {
+        "type": "integer"
+       },
+       "total": {
+        "type": "number",
+        "description": "All costs together"
+       },
+       "myBalance": {
+        "type": "number",
+        "description": "The person's own balance: above 0 they get money back, below 0 they owe"
+       },
+       "mine": {
+        "type": "string",
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "currency",
+       "people",
+       "archived",
+       "state",
+       "payments",
+       "costs",
+       "total",
+       "myBalance",
+       "mine"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
+     }
+    },
+    "required": [
+     "group",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Removes {person} from {group}"
+   }
+  },
+  {
+   "id": "sharedcosts.myname.set.v1",
+   "title": "Set my name for summaries",
+   "description": "The name the person goes by in texts they share, in place of “Me”.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 40
+     }
+    },
+    "required": [
+     "name"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Uses the name {name} in summaries"
+   }
+  },
+  {
+   "id": "sharedcosts.spending.state.v1",
+   "title": "See which shares are in Spending",
+   "description": "Whether the person's shares of a group can be written into the Spending app, why not, and which costs' shares are there.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The group's name or id. Without it: the only group in use."
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "ready": {
+      "type": "boolean"
+     },
+     "why": {
+      "type": "string",
+      "description": "Why not"
+     },
+     "differs": {
+      "type": "boolean",
+      "description": "True when Spending keeps another currency"
+     },
+     "ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "The ids of the costs"
+     }
+    },
+    "required": [
+     "ready",
+     "ids"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "sharedcosts.spending.set.v1",
+   "title": "Put my share into Spending",
+   "description": "Writes the person's own share of a cost into the Spending app, once, or takes it out again. Use this when they want their part counted as spending. One they changed there stays.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The cost's id, from sharedcosts.costs.list.v1"
+     },
+     "there": {
+      "type": "boolean",
+      "description": "False takes it out of Spending"
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: one of this app's own actions and its input."
+     }
+    },
+    "required": [
+     "id",
+     "message"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Writes your share of a cost into Spending, or takes it out"
+   }
+  },
+  {
+   "id": "sharedcosts.spending.write.v1",
+   "title": "Write waiting shares into Spending",
+   "description": "For a group that is set to it, writes the person's shares that are not in the Spending app yet, each once. Shared costs does this by itself when the group is opened.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The group's name or id. Without it: the only group in use."
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "written": {
+      "type": "integer"
+     },
+     "message": {
+      "type": "string",
+      "description": "Empty when there was nothing to write"
+     },
+     "more": {
+      "type": "boolean",
+      "description": "There is more to write: call it again"
+     }
+    },
+    "required": [
+     "written",
+     "message",
+     "more"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Writes your shares into Spending for a group set to it"
+   }
+  },
+  {
+   "id": "sharedcosts.launcher.balances.v1",
+   "title": "Who owes whom, for the launcher",
+   "description": "The groups in use as a launcher screen.",
+   "input": {
+    "type": "object",
+    "properties": {}
+   },
+   "output": {
+    "type": "object",
+    "additionalProperties": true
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "sharedcosts.widget.balances.v1",
+   "title": "Balances widget",
+   "description": "The person's own balance in each group, for the widget.",
+   "input": {
+    "type": "object",
+    "properties": {}
+   },
+   "output": {
+    "type": "object",
+    "additionalProperties": true
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  }
+ ],
+ "roles": [
+  "desktop",
+  "server"
+ ],
+ "minHost": "0.1.0"
+}

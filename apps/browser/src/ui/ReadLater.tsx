@@ -1,18 +1,21 @@
 // mini://readlater: the pages put aside to read. What is waiting first, about how long each takes when that is known, and three
 // things to do with a row: open it, mark it as read, remove it, the last two with an Undo that stands until the next change. The
 // list and its rules are in core/readLater.ts, the store in ../readLater.ts. Opening a page does not mark it as read: a glance is
-// not reading, and the page itself offers "Mark as read" in More.
+// not reading, and the page itself offers "Mark as read" in More. In a team's workspace the same page also has the team's list
+// (TeamPages.tsx), which is another list with rules of its own: nothing moves from one to the other by itself.
+import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Empty, IconButton, MenuItem, PageHead, Segmented, Select, formatShortcut, useDelayed } from "@mini/kit";
-import { isWaiting, laterOrderOf, minutesWords, orderLater, removeLater, restoreLater, savedWords, setLaterRead, type LaterItem, type LaterList, type LaterOrder } from "../core/readLater";
+import { Button, Checkbox, Empty, IconButton, MenuItem, PageHead, Segmented, Select, formatShortcut, useDelayed, useListMotion } from "@mini/kit";
+import { isWaiting, laterOrderOf, midSentence, minutesWords, orderLater, removeLater, restoreLater, savedWords, setLaterRead, type LaterItem, type LaterList, type LaterOrder } from "../core/readLater";
 import { SAVE_LATER_KEY } from "../core/tabMenuKeys";
 import { mini } from "../mini";
 import { changeReadLater, laterPrefs, loadReadLater, readLater, readLaterStatus, setLaterPrefs, shownName } from "../readLater";
+import { askTeamPage, laterSide, newTeamPages, teamPagesStatus, teamPlace } from "../teamPages";
+import { TeamPages } from "./TeamPages";
 import { Found, Popup, SiteTile, anchorBelow, placeOf } from "./common";
 import { focusFell } from "./focusFell";
 import { ListFilterField } from "./ListFilterField";
 import { ROW_MENU_WIDTH, bookmarkSearchText, copyAddress, middleOpens, openPage, pageRowTitle, type OpenWays } from "./Pages";
-import { useRowMotion } from "./rowMotion";
 import "./ReadLater.css";
 
 /** With more rows than this the list has a search. */
@@ -23,10 +26,27 @@ const ORDERS: { value: LaterOrder; label: string }[] = [{ value: "newest", label
 /** The last change, and the way back. It belongs to the workspace it was made in. */
 interface Said { text: string; undo(s: LaterList): LaterList; workspace: string | undefined; undone(s: LaterList): boolean }
 
-export function ReadLaterPage({ viewerId, onOpen, onOpenBackground, onOpenBeside }: {
-  viewerId?: string; onOpen(x: LaterItem): void; onOpenBackground?(x: LaterItem): void; onOpenBeside?(url: string): void;
-}) {
-  const all = readLater.value.items, status = readLaterStatus.value, { closeTab, order } = laterPrefs.value;
+interface Opens { viewerId?: string; onOpen(x: LaterItem): void; onOpenBackground?(x: LaterItem): void; onOpenBeside?(url: string): void }
+
+/** The page: the person's own list, and beside it the team's where Mini is in a team's workspace or project. */
+export function ReadLaterPage(props: Opens & { onOpenTeam(url: string, behind?: boolean): void }) {
+  const hasTeam = teamPagesStatus.value !== "none", side = hasTeam ? laterSide.value : "mine";
+  const heading = useRef<HTMLSpanElement>(null);
+  const waiting = side === "team" ? newTeamPages.value : readLaterStatus.value === "ready" ? readLater.value.items.filter(isWaiting).length : 0;
+  return (
+    <div class="int"><div class="int-in rl-page" data-testid="read-later">
+      <PageHead icon="book" title={<span ref={heading} tabIndex={-1}>Read later</span>} count={waiting || undefined}
+        right={side === "mine" ? <Checkbox checked={laterPrefs.value.closeTab} onChange={(v) => setLaterPrefs({ closeTab: v })} label="Close the tab when I save a page" /> : undefined} />
+      {hasTeam && <div><Segmented label="Whose list" value={side} onChange={(v) => { laterSide.value = v; }} items={[{ value: "mine", label: "Mine" }, { value: "team", label: "Team" }]} /></div>}
+      {side === "team"
+        ? <TeamPages heading={heading} viewerId={props.viewerId} onOpen={(url) => props.onOpenTeam(url)} onOpenBackground={(url) => props.onOpenTeam(url, true)} onOpenBeside={props.onOpenBeside} />
+        : <MyPages {...props} heading={heading} />}
+    </div></div>
+  );
+}
+
+function MyPages({ viewerId, onOpen, onOpenBackground, onOpenBeside, heading }: Opens & { heading: RefObject<HTMLSpanElement> }) {
+  const all = readLater.value.items, status = readLaterStatus.value, { order } = laterPrefs.value;
   const waiting = all.filter(isWaiting).length;
   // The choice is there only while it is one: something still waits and something has been read.
   const both = waiting > 0 && waiting < all.length;
@@ -53,9 +73,8 @@ export function ReadLaterPage({ viewerId, onOpen, onOpenBackground, onOpenBeside
   // Shown in another tab, the list starts afresh.
   useEffect(() => { setSaid(null); setProblem(""); setMenu(null); }, [viewerId]);
 
-  const heading = useRef<HTMLSpanElement>(null);
   const list = useRef<HTMLUListElement>(null);
-  useRowMotion(list, rows.map((x) => x.id), { ready: status === "ready", view: [view, search, order].join("\u0001") });
+  useListMotion(list, rows.map((x) => x.id), { ready: status === "ready", view: [view, search, order].join("\u0001") });
 
   // A row that goes takes its own button with it: focus goes to the row now in its place, and to the heading after the last one.
   const gone = useRef<{ at: number; button: "done" | "trash" }>();
@@ -125,9 +144,7 @@ export function ReadLaterPage({ viewerId, onOpen, onOpenBackground, onOpenBeside
   const slow = useDelayed(status === "loading");
   const isSearching = words.length > 0;
   return (
-    <div class="int"><div class="int-in rl-page" data-testid="read-later">
-      <PageHead icon="book" title={<span ref={heading} tabIndex={-1}>Read later</span>} count={status === "ready" && waiting ? waiting : undefined}
-        right={<Checkbox checked={closeTab} onChange={(v) => setLaterPrefs({ closeTab: v })} label="Close the tab when I save a page" />} />
+    <>
       {slow && <p role="status">Loading your list…</p>}
       {status === "unavailable" && <div><p role="alert">Couldn’t load your Read later list.</p><Button size="sm" onClick={() => { heading.current?.focus({ preventScroll: true }); void loadReadLater(); }}>Try again</Button></div>}
       {(both || all.length > 1) && (
@@ -149,6 +166,7 @@ export function ReadLaterPage({ viewerId, onOpen, onOpenBackground, onOpenBeside
           {onOpenBackground && <MenuItem icon="plus" onClick={() => { closeMenu(); onOpenBackground(menuRow); }}>Open in new tab</MenuItem>}
           {onOpenBeside && <MenuItem icon="split" onClick={() => { closeMenu(); onOpenBeside(menuRow.url); }}>Open beside this tab</MenuItem>}
           <MenuItem icon="copy" onClick={() => { closeMenu(); void copyAddress(menuRow.url); }}>Copy address</MenuItem>
+          {teamPagesStatus.value === "ready" && !teamPlace.value.readOnly && <MenuItem icon="users" onClick={() => { closeMenu(); askTeamPage({ url: menuRow.url, title: shownName(menuRow) }); }}>Add to team reading list…</MenuItem>}
           <MenuItem icon="trash" onClick={() => { closeMenu(); remove(menuRow); }}>Remove</MenuItem>
         </Popup>
       )}
@@ -156,7 +174,7 @@ export function ReadLaterPage({ viewerId, onOpen, onOpenBackground, onOpenBeside
         <ul ref={list} class="hist-rows" aria-label={view === "unread" ? "Pages to read" : "Read later"}>
           {shown.map((x) => {
             const name = shownName(x), ways = waysFor(x), read = !isWaiting(x);
-            const about = [placeOf(x.url, name), minutesWords(x.minutes), read ? `Read ${lower(savedWords(x.readAt ?? now, now))}` : `Saved ${lower(savedWords(x.addedAt, now))}`].filter(Boolean).join(" · ");
+            const about = [placeOf(x.url, name), minutesWords(x.minutes), read ? `Read ${midSentence(savedWords(x.readAt ?? now, now))}` : `Saved ${midSentence(savedWords(x.addedAt, now))}`].filter(Boolean).join(" · ");
             return (
               <li class={`hist-row rl-row${read ? " read" : ""}`} key={x.id} data-flip-key={x.id}>
                 <SiteTile url={x.url} title={name} />
@@ -178,9 +196,6 @@ export function ReadLaterPage({ viewerId, onOpen, onOpenBackground, onOpenBeside
         </ul>
       )}
       {rows.length > shown.length && <div class="rl-more"><Button size="sm" kind="ghost" onClick={() => setLimit((n) => n + ROWS_STEP)}>{`Show more (${rows.length - shown.length} remaining)`}</Button></div>}
-    </div></div>
+    </>
   );
 }
-
-/** "Yesterday" inside a sentence. A date ("Nov 20") keeps its capital. */
-const lower = (s: string) => (/^(Today|Yesterday)$/.test(s) ? s.toLowerCase() : s);

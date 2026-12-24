@@ -216,7 +216,7 @@ export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, 
       <p class="gate-p" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{state.output}</p>
       {decision === "missing" && !editing && <Button onClick={() => void actOnPlan("sign")}>Sign off on text plan</Button>}
       {decision === "missing" && state.supportsChangeRequests && (editing ? <>
-        <label>Feedback for the plan author <textarea value={feedback} aria-label="Plan change feedback"
+        <label>Feedback for the plan author <textarea class="inp notes" rows={3} value={feedback} aria-label="Plan change feedback"
           onCompositionStart={() => { if (editing === exactEdit.current) setComposing(true); }}
           onCompositionEnd={event => {
             if (!lock.current && editing === exactEdit.current) { setFeedback(event.currentTarget.value); setComposing(false); }

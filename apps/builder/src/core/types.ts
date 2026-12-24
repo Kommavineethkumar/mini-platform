@@ -70,6 +70,8 @@ export interface Draft {
   intro?: IntroDraft;
   /** Try another way (Labs): the project this draft was copied from, so Start can keep the copies together (core/ways.ts). */
   copyOf?: string;
+  /** The teammate's app, and its version, that this one is a copy of, so that it can be suggested back (core/teamSuggest.ts). */
+  fromTeam?: import("./teamBase").TeamBase;
   /** App notes (Labs): short lines the person keeps with this app, sent with every ask (core/appnotes.ts). */
   notes?: string[];
   /** The icon the person chose (core/appIcon.ts). What it leaves out follows the app. */
@@ -81,9 +83,28 @@ export interface Draft {
   /** What was sent to this Mini or shared lately, newest first: the package's version, what it held (`key`, core/sending.ts), and the change (`Turn.id`) it was made from, so
    *  Publish can say which version of the chat is installed. A sent package counts as installed only once Mini lists that version.
    *  `look`: what it was called and drawn as (core/naming.ts `lookOf`), so Publish can tell when either has changed since. */
-  sent?: { version: string; turn: string; key?: string; look?: string }[];
+  sent?: SentVersion[];
   /** BLD-05: per widget id, the data action and sizes the author chose in the Widget tab (core/widgetDesign.ts). */
   widgetDesign?: Record<string, import("./widgetDesign").WidgetDesign>;
+}
+
+/** Where a version went: this person's own Mini, people it was shared with, or a file. */
+export type SentTo = "mini" | "shared" | "file";
+/** One version that left Builder (core/published.ts). What it was made of is kept, so it can be put back whatever the chat did since. */
+export interface SentVersion {
+  version: string;
+  turn: string;
+  key?: string;
+  look?: string;
+  /** When it was sent (ms since epoch). */
+  at?: number;
+  /** Its page, a key of `AppDraft.snapshots` that is kept while this entry is (`AppDraft.kept`). */
+  sha?: string;
+  header?: AppHeader;
+  /** The name and the icon choice it had. */
+  naming?: import("./naming").Naming;
+  /** Where it is known to have gone. Absent: it was made ready, and nobody is known to have it. */
+  out?: SentTo[];
 }
 
 export type TurnStatus = "done" | "failed" | "stopped";
@@ -127,6 +148,8 @@ export interface AppDraft {
   head: number;
   /** Content-addressed sources: sha-256 hex → html. */
   snapshots: Record<string, string>;
+  /** Sources of published versions (`Draft.sent`), newest first: they stay when the history is cut, so one can always be put back. */
+  kept?: string[];
   /** The model's last raw reply, kept for a repair turn. The first thing dropped when space runs short. */
   lastReply?: string;
 }

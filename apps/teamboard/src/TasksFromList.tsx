@@ -101,11 +101,11 @@ export function TasksFromList(p: TasksFromListProps) {
   };
   const edit = (key: number, change: (r: ListRow) => ListRow) => { if (running.current) return; p.sent?.onTouch(); setRows((list) => list?.map((r) => (r.key === key ? change(r) : r)) ?? null); };
 
-  /** Whether the task that failed is on the board after all. Null: the board could not be read. */
+  /** Whether the task that failed is on the board after all, in any column: someone may have moved it on. Null: the board could not be read. */
   const arrived = async (u: UnsureItem): Promise<Task | null | undefined> => {
     let now: Task[];
     try { now = await p.onRead(); } catch { return null; }
-    return now.find((t) => !u.before.has(t.id) && t.title === u.item.title && t.column === u.item.column && (!p.meId || t.createdBy?.id === p.meId));
+    return now.find((t) => !u.before.has(t.id) && t.title === u.item.title && (!p.meId || t.createdBy?.id === p.meId));
   };
 
   const add = async () => {

@@ -9,6 +9,7 @@ import { copyToClipboard } from "./live";
 import { composeInput, parseTranscript, type ChatItem } from "./chat-view";
 import { parseClaudeJsonl } from "./chatTranscript";
 import { choiceQuestion, parseChoices, type Choice } from "./chatChoices";
+import type { FileRef } from "@mini/kit/src/fileRefs";
 import { Markdown } from "./chatMarkdown";
 
 /** What starts Claude Code, as a person would type it. */
@@ -30,7 +31,7 @@ export interface ChatSource {
 
 const sameItems = (a: ChatItem[], b: ChatItem[]) => a.length === b.length && a.every((x, i) => x.kind === b[i].kind && x.text === b[i].text && x.detail === b[i].detail);
 
-export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended: boolean; busy?: boolean; style: Record<string, string | number>; onTerminal: () => void }) {
+export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended: boolean; busy?: boolean; style: Record<string, string | number>; onTerminal: () => void; /** Open a file a reply names. */ onFile?: (file: FileRef) => void }) {
   const [screen, setScreen] = useState<ChatItem[]>(() => parseTranscript(p.source.read()));
   // The agent's own record is exact and complete; the screen is the fallback (an older host, another agent, no file yet).
   const [record, setRecord] = useState<ChatItem[] | null>(null);
@@ -81,6 +82,8 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
   // Follow new messages unless the person scrolled up to read.
   useLayoutEffect(() => { const el = list.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [items]);
   useEffect(() => { box.current?.focus(); }, []);
+  // The field is as tall as what is in it, however that got there: typed, brought back with Up, or gone after Send.
+  useLayoutEffect(() => { const el = box.current; if (!el) return; el.style.height = "auto"; if (draft) el.style.height = `${Math.min(el.scrollHeight, 180)}px`; }, [draft]);
 
   // An answer, Latest, Send and Stop go away (or turn off) once pressed: from the keyboard, the message field is next.
   const thenWrite = (e: MouseEvent) => { if (e.detail === 0) box.current?.focus(); };
@@ -139,7 +142,7 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
               : it.kind === "assistant"
                 ? (
                   <div key={i} class="chat-msg assistant">
-                    <div class="chat-text"><Markdown text={it.text} /></div>
+                    <div class="chat-text"><Markdown text={it.text} onFile={p.onFile} /></div>
                     <span class="chat-copy"><IconSwapButton icon="copy" activeIcon="check" label="Copy this reply" activeLabel="Copied" size={14} onClick={() => copyToClipboard(it.text)} /></span>
                   </div>
                 )
@@ -169,9 +172,9 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
         <div class="chat-field">
           <textarea ref={box} rows={1} value={draft} disabled={p.ended} aria-label={`Message ${name}`}
             placeholder={p.ended ? "This session has ended" : p.agent ? `Reply to ${name}…` : "Type a command or a message…"}
-            onInput={(e) => { const el = e.currentTarget; setDraft(el.value); el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, 180)}px`; }}
+            onInput={(e) => setDraft(e.currentTarget.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); e.currentTarget.style.height = "auto"; }
+              if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
               else if (e.key === "Escape" && !draft && working) { e.preventDefault(); p.source.type("\x1b"); }
               // Up in an empty box brings back your last message, to send again or change.
               else if (e.key === "ArrowUp" && !draft && lastMine()) { e.preventDefault(); setDraft(lastMine()); }

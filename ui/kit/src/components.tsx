@@ -881,8 +881,7 @@ function topEscapeScope() {
 const trapScopes: { el: HTMLElement | null }[] = [];
 
 /** What had focus when an overlay opened. From a menu's row (gone by the time the overlay closes) it is what opened the menu. */
-function openedFrom() {
-  const a = document.activeElement;
+function openedFrom(a: Element | null) {
   const el = a?.closest(".mini-menu") ? popups()?.triggerOf(a) : null;
   return focusPlace(el instanceof Element ? el : a);
 }
@@ -892,10 +891,12 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
   // checkbox); a list's rows are its `option`s. A row turned off with `aria-disabled` is still read out but is no stop.
   const row = `${o.items === "option" ? '[role="option"]' : '[role^="menuitem"]'}:not(:disabled)`;
   const stop = `${row}:not([aria-disabled="true"])`;
+  // A field with `autofocus` takes focus as soon as it is on the page, before the effect below looks: what had it then is this.
+  const [before] = useState(() => document.activeElement);
   // Focus moves in and, at the end, back to where it was, after paint (a passive effect), as it always has.
   useEffect(() => {
     const el = ref.current;
-    const from = o.restore !== false ? openedFrom() : null;
+    const from = o.restore !== false ? openedFrom(el?.contains(document.activeElement) ? before : document.activeElement) : null;
     const moveIn = () => {
       if (!el || o.autofocus === false || el.contains(document.activeElement)) return;
       const wanted = typeof o.first === "string" ? [o.first] : o.first ?? [];

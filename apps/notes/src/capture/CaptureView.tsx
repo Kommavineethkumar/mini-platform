@@ -11,6 +11,8 @@ import { ROOM_OPTS, collabApi } from "../ui/collabApi";
 import { CAPTURE_SOURCE_APP, MAX_LINE, appLabel, captureModes, defaultMode, docWhere, hostOf, parseCapture, previewOf, sourceLine, type Capture, type CaptureMode } from "./capture";
 import { headingsToAddUnder } from "./add";
 import { teamStore, workerStore, type CaptureStore, type Saved, type Target } from "./store";
+import { useLabSwitch } from "../labSwitch";
+import { CapturedPicture } from "../pictures/PictureViews";
 import "./capture.css";
 
 type Place = "mine" | "team";
@@ -22,7 +24,8 @@ const count = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "characte
 // Every sender shares these words (the Browser's page, selection, highlights and lassoed region, an Agent answer, Voice, the
 // Reader, the shell's Lasso), so they name only what is in the capture: a page or a file, a part of a longer text, a transcript.
 export function modeWords(c: Capture, m: CaptureMode): { label: string; sub: string } {
-  if (m === "bookmark") return { label: "Bookmark", sub: c.url ? "The title and address only" : "The title, file and page only" };
+  if (c.picture && !c.selection && !c.pageText) return { label: "Picture", sub: c.url ? "With the page's title and address" : "As a note of its own" };
+  if (m === "bookmark") return { label: "Bookmark", sub: c.picture && c.url ? "The picture, title and address" : c.url ? "The title and address only" : "The title, file and page only" };
   // "The part you chose" only beside the whole of it (an Agent answer); alone, the text may be a selection, a region or a page.
   if (m === "clip") return { label: "Clip", sub: c.quoted ? "The passages, as quotes" : c.pageText ? "The part you chose, as a quote" : "The text, as a quote" };
   if (c.url) return { label: "Whole page", sub: c.pageCut ? `The first ${count(c.pageText.length)} of the page` : "The text of the page" };
@@ -208,9 +211,13 @@ function Sheet({ capture, busy, handoff, setHeading }: {
   const preview = previewOf(capture, mode);
   const from = sourceLine(capture), { back } = capture;
   const needsMore = line !== "" || place !== "mine" || existing;
-  const previewBox = preview.text
+  const showPicture = useLabSwitch("labsPictures");
+  const pictureBox = capture.picture && <CapturedPicture picture={capture.picture} show={showPicture} />;
+  const textBox = preview.text
     ? <blockquote class="capture-preview">{preview.text}{preview.cut && <span class="muted capture-count">{count(preview.length)}</span>}</blockquote>
     : <div class="capture-preview capture-bookmark"><span>{capture.title || hostOf(capture.url)}</span><span class="muted capture-url">{capture.url ?? (capture.doc ? docWhere(capture.doc) : "")}</span></div>;
+  // Under a picture the title and address would only say again what is over it.
+  const previewBox = <>{pictureBox}{(!pictureBox || preview.text) && textBox}</>;
   const canSave = phase === "form" && (!existing || !!target);
 
   const save = async () => {

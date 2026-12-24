@@ -8,8 +8,9 @@ import type { CollabScope } from "@mini/types";
 import type { CollabRoomState } from "@mini/kit";
 import { explain } from "../api";
 import { COPY_ROOM, NOTES_ROOM, modeSentence, type NotesArrangement, type NotesRoom } from "../collab";
-import { conflictSentence, detect, type Base, type Remote } from "../conflict";
+import { conflictSentence } from "../conflict";
 import type { Note, NoteView } from "../core";
+import type { NoteSync } from "../noteSync";
 import { ROOM_OPTS, collabApi } from "./collabApi";
 import type { Announce, NoteConflict, NotesRefs, Ref, SaveState, Sel } from "./types";
 
@@ -25,13 +26,13 @@ export interface CollabRefs {
 
 /** Follow the scope, the room and the people in it. */
 export function useRoomSync(
-  { selRef, draftRef, taRef, workspace, conflictRef, pending, saving, timer, listVersion }: NotesRefs,
+  { selRef, draftRef, taRef, workspace, pending, saving, timer, listVersion }: NotesRefs,
   { roomRef, teamRoom, scopeRef, copyRef, connectGen, lastBy }: CollabRefs,
-  { room, selId, focused, readOnly, connect, load, flush, resetView, announce, unsynced, showConflict, baseFor, rebase, order, setScope, setNoteHidden, setNotes, setSel, setDraft, setSave, setSaveErr }: {
+  { room, selId, focused, readOnly, connect, load, flush, resetView, announce, unsynced, showConflict, sync, order, setScope, setNoteHidden, setNotes, setSel, setDraft, setSave, setSaveErr }: {
     room: NotesRoom | null; selId: string | null; focused: boolean; readOnly: boolean;
     connect: () => Promise<void>; load: () => Promise<void>; flush: () => Promise<boolean>; resetView: () => void; announce: Announce;
     unsynced: (id: string) => boolean; showConflict: (c: NoteConflict) => void;
-    baseFor: (id: string) => Base | undefined; rebase: (id: string, text: string, saved?: string) => void;
+    sync: NoteSync;
     order: <T extends Note>(list: T[]) => T[];
     setScope: (s: CollabScope | null) => void; setNoteHidden: (hidden: boolean) => void; setNotes: Dispatch<StateUpdater<NoteView[] | null>>;
     setSel: (sel: Sel) => void; setDraft: (text: string) => void; setSave: (s: SaveState) => void; setSaveErr: (e: string | null) => void;
@@ -88,31 +89,9 @@ export function useRoomSync(
           announce(e.by ? `${e.by.name} deleted the note you had open.` : "The note you had open was deleted.");
           return;
         }
-        const mine = open ? e.entries.find((x) => x.id === open) : undefined;
-        // What a teammate typed replaces the text only while nothing of mine is waiting to be saved.
-        if (mine) {
-          const remote: Remote = { seq: mine.seq, text: mine.value.text, ...(mine.pending ? { pending: true } : {}), ...(e.by?.name ? { by: e.by.name } : {}) };
-          if (conflictRef.current?.id === mine.id && !remote.pending) {
-            showConflict({ id: mine.id, mine: pending.current ?? draftRef.current, theirs: remote.text, deleted: false,
-              sentence: conflictSentence(remote.by, false, wasOffline), theirsSeq: remote.seq });
-            return;
-          }
-          const v = detect({ base: baseFor(mine.id), remote, mine: draftRef.current, unsynced: unsynced(mine.id) });
-          if (v.kind === "adopt") { setDraft(v.text); rebase(mine.id, v.text); }
-          else if (v.kind === "conflict") showConflict({ id: mine.id, mine: v.mine, theirs: v.theirs, deleted: false, sentence: conflictSentence(v.by, false, wasOffline), theirsSeq: mine.seq });
-          else if (!unsynced(mine.id) && !conflictRef.current) rebase(mine.id, mine.value.text);
-          return;
-        }
+        if (open && e.entries.some((x) => x.id === open)) { sync.follow(open, { by: e.by?.name, offline: wasOffline }); return; }
         const n = e.entries.length + e.removed.length;
         if (e.by && n) announce(`${e.by.name} changed ${n} ${n === 1 ? "note" : "notes"}.`);
-      }),
-      // The room refused a write made on an older version (a queued offline edit that reconnect found outdated).
-      room.subscribe("conflict", (c) => {
-        const theirs = c.theirs.value?.text;
-        if (selRef.current.kind !== "note" || selRef.current.id !== c.id || conflictRef.current) return;
-        if (theirs === undefined) { if (unsynced(c.id) || draftRef.current === c.mine.text) showConflict({ id: c.id, mine: draftRef.current, theirs: "", deleted: true, sentence: conflictSentence(lastBy.current, true, false) }); return; }
-        const v = detect({ base: baseFor(c.id), remote: { seq: c.theirs.seq, text: theirs }, mine: draftRef.current, unsynced: true });
-        if (v.kind === "conflict") showConflict({ id: c.id, mine: v.mine, theirs: v.theirs, deleted: false, sentence: conflictSentence(lastBy.current, false, true), theirsSeq: c.theirs.seq });
       }),
       room.subscribe("arrange", () => { listVersion.current++; setNotes((c) => (c ? order(c) : c)); }),
       room.subscribe("access", (e) => {

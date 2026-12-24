@@ -4,30 +4,37 @@ import { profiles } from "../profileState";
 import { computed, signal, useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { ACTED_MS, Button, Chip, Dialog, Empty, Field, Icon, IconButton, MenuItem, MenuSep, PageHead, Pill, RollingTally, SETTLE_SM, Segmented, Select, inShell, textPx, isApplePlatform, keyClick, useDelayed, useSettle } from "@mini/kit";
+import { ACTED_MS, Button, Chip, Dialog, Empty, Field, Icon, IconButton, MenuItem, MenuSep, PageHead, Pill, RollingTally, SETTLE_SM, Segmented, Select, inShell, textPx, isApplePlatform, keyClick, useDelayed, useListMotion, useSettle } from "@mini/kit";
 import { occlude } from "../shell";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkFile, undoBookmarkImport, type BookmarkImport, type ImportBatch } from "../core/bookmarkImport";
+import { bookmarksFile, bookmarksFileName } from "../core/bookmarkExport";
+import { saveBlob } from "../saveText";
 import { ImportPreviewDialog, ImportTabsDialog } from "./ImportPreview";
 import { TAB_IMPORT_MAX, parseTabFile, selectTabs, type TabImport } from "../core/tabImport";
 import { quietToast } from "../live";
 import { RenameField, type RenameResult } from "./RenameField";
 import { createPortal } from "preact/compat";
-import { HISTORY_RANGES, countSince, groupByDay, rangeConfirm, rangeDone, rangeStart, searchHistory, type HistoryRange } from "../core/history";
+import { HISTORY_RANGES, countSince, groupByDay, historyDays, historySite, rangeConfirm, rangeDone, rangeStart, searchHistory, type HistoryRange } from "../core/history";
 import type { Bookmark, BookmarkFolder, HistoryEntry, SearchChoice } from "../core/types";
 import { hostHistoryReadScope } from "../core/hostHistory";
-import { OPEN_ALL_CAP, bookmarkUrlKey, findBookmark, folderUrls, readBookmarkOrder, sortBookmarks, type BookmarkOrder, type FolderReceipt } from "../core/bookmarks";
+import { OPEN_ALL_CAP, bookmarkUrlKey, fileBookmarks, fileBookmarksBack, findBookmark, folderUrls, putBookmarksBack, takeBookmarks, type FiledBookmark, type TakenBookmark, readBookmarkOrder, sortBookmarks, type BookmarkOrder, type FolderReceipt } from "../core/bookmarks";
+import { siteSearchUrl, type SiteSearch } from "../core/siteSearch";
 import { hostOf, parseInput } from "../core/url";
+import { START_KEPT_MAX, START_ROW, keepSite, keptOnStart, letGoSite, putSiteBack, startTiles, takeSiteOff } from "../core/startSites";
+import { changeStartSites, loadStartSites, startSites } from "../startSites";
 import { bookmarkPage } from "../bookmarkActions";
 import { mini } from "../mini";
 import { peekLink } from "../peekLink";
 import { activeTab, allHistory, bm, bookmarks, bookmarksRead, clearHistory, clearHistorySince, history, hostHistory, hostHistoryStatus, loadBookmarks, loadHostHistory, mutateBookmarks, reconcileBookmarks, restoreHistory, searchChoice, tabs, uid } from "../state";
 import { Found, Popup, SiteBadge, SiteTile, anchorBelow, placeOf } from "./common";
 import { copyText } from "../clipboard";
+import { allSitesFor, siteSearchPanel, siteSearches } from "../siteSearches";
 import { focusFell } from "./focusFell";
 import { usePageSearchKeys } from "./pageSearch";
 import { StartWidgets } from "./StartWidgets";
+import { StartTeam } from "./StartTeam";
 import { StartLater } from "./StartLater";
-import { useOpens, useRowMotion, useStepSettle } from "./rowMotion";
+import { useOpens, useStepSettle } from "./rowMotion";
 import { ClearDataPanel } from "./ClearData";
 import { LookAgainForget } from "./LookAgainForget";
 import { ClosedGroupsList } from "./ClosedGroupsList";
@@ -40,29 +47,28 @@ import { lookUpTileChanges, resetTileChanges, tileChangeFor, type TileViewer } f
 
 // ---------------------------------------------------------------- start page
 
-export type SearchScope = "web" | "github" | "mdn" | "wikipedia";
+/** "web", or the id of a site on the list the address field uses too (siteSearches.ts). */
+export type SearchScope = string;
 export type StartSearchDraft = { text: string; scope: SearchScope };
-export const SEARCH_SCOPES: { value: SearchScope; label: string; url?: string }[] = [
-  { value: "web", label: "Web" },
-  { value: "github", label: "GitHub", url: "https://github.com/search?type=repositories&q=" },
-  { value: "mdn", label: "MDN", url: "https://developer.mozilla.org/en-US/search?q=" },
-  { value: "wikipedia", label: "Wikipedia", url: "https://en.wikipedia.org/w/index.php?search=" },
-];
+/** Sites the scope list shows before "More…". */
+const SCOPES_SHOWN = 7;
 
 /**
  * What to open for what was typed on the start page: an address opens as is (the omnibox's rules); anything else is a
  * search, with the person's engine for Web or on the chosen site. Null when there is nothing to open.
  */
-export function resolveStartInput(text: string, scope: SearchScope = "web", engine: SearchChoice = searchChoice.value): string | null {
+export function resolveStartInput(text: string, scope: SearchScope = "web", engine: SearchChoice = searchChoice.value, sites: readonly SiteSearch[] = siteSearches.value.items): string | null {
   const p = parseInput(text, engine);
   if (p.kind === "empty") return null;
   if (p.kind !== "search") return p.url;
-  const site = SEARCH_SCOPES.find((x) => x.value === scope)?.url;
-  return site ? site + encodeURIComponent(p.query) : p.url;
+  const site = sites.find((x) => x.id === scope && !x.off);
+  return site ? siteSearchUrl(site, p.query) : p.url;
 }
 
 /** How many tiles the start page's row holds. */
-const START_TILES = 4;
+const START_TILES = START_ROW;
+/** How long New Tab's "Don't show" can be undone from its toast. */
+const START_UNDO_MS = 10_000;
 
 /** A few well-known places so a fresh install opens onto somewhere to go, not an empty page. */
 export const STARTERS: { url: string; title: string; sub: string }[] = [
@@ -175,8 +181,8 @@ function StartMark({ privateTab }: { privateTab: boolean }) {
   );
 }
 
-function StartSearch({ onOpen, privateTab, draft, onDraftChange }: {
-  onOpen(url: string): void; privateTab: boolean; draft?: StartSearchDraft; onDraftChange?(patch: Partial<StartSearchDraft>): void;
+function StartSearch({ onOpen, privateTab, viewer, draft, onDraftChange }: {
+  onOpen(url: string): void; privateTab: boolean; viewer?: ListViewer; draft?: StartSearchDraft; onDraftChange?(patch: Partial<StartSearchDraft>): void;
 }) {
   const [text, setText] = useState(draft?.text ?? "");
   const [scope, setScope] = useState<SearchScope>(draft?.scope ?? "web");
@@ -204,7 +210,16 @@ function StartSearch({ onOpen, privateTab, draft, onDraftChange }: {
   const composition = (next: boolean) => { composing.current = next; setUnfinished(next); };
   const chooseScope = (next: SearchScope) => { currentScope.current = next; setScope(next); onDraftChange?.({ scope: next }); };
   const finishText = (next: string) => { setText(next); onDraftChange?.({ text: next }); };
-  const label = SEARCH_SCOPES.find((x) => x.value === scope)!.label;
+  // The same sites as the address field, for the tab this page is in. One that was turned off or taken away gives way to the web.
+  // History is only looked through once the list is open (or a site learned from it is chosen), so a new tab waits for nothing.
+  const kept = siteSearches.value.items, whole = !!menu || (scope !== "web" && !kept.some((s) => s.id === scope));
+  const sites = (whole ? allSitesFor({ private: privateTab, profile: viewer?.profile }) : kept).filter((s) => !s.off);
+  const scopes = [{ value: "web", label: "Web" }, ...sites.map((s) => ({ value: s.id, label: s.name }))];
+  const [allScopes, setAllScopes] = useState(false);
+  useEffect(() => { if (!menu) setAllScopes(false); }, [menu]);
+  const shownScope = scopes.some((x) => x.value === scope) ? scope : "web";
+  const cutScopes = allScopes || scopes.length <= SCOPES_SHOWN + 2 ? scopes : scopes.filter((x, i) => i <= SCOPES_SHOWN || x.value === shownScope);
+  const label = scopes.find((x) => x.value === shownScope)?.label ?? "Web";
   // A restored background pane must not take the keyboard from the shell or another pane.
   useEffect(() => {
     if (!draft && (!inShell() || document.hasFocus())) input.current?.focus({ preventScroll: true });
@@ -220,19 +235,24 @@ function StartSearch({ onOpen, privateTab, draft, onDraftChange }: {
   const submit = (e: Event) => {
     e.preventDefault();
     if (composing.current) return;
-    const url = resolveStartInput(input.current?.value ?? "", currentScope.current);
+    const url = resolveStartInput(input.current?.value ?? "", currentScope.current, undefined, sites);
     if (url) onOpen(url);
   };
   const stepScope = (e: KeyboardEvent) => {
     if (!menu || activeMenu.current !== menu || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") { e.preventDefault(); dismiss(menu); chip.current?.focus(); return; }
-    if (e.key === "Tab") { dismiss(menu); return; }
-    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    const i = SEARCH_SCOPES.findIndex((x) => x.value === currentScope.current);
-    const n = e.key === "ArrowRight" || e.key === "ArrowDown" ? (i + 1) % SEARCH_SCOPES.length : e.key === "ArrowLeft" || e.key === "ArrowUp" ? (i - 1 + SEARCH_SCOPES.length) % SEARCH_SCOPES.length : -1;
+    if (e.key === "Tab") {
+      // Out of the list closes it. Its own buttons ("Edit sites…") come after the chosen row.
+      const stops = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[aria-checked="true"], .start-scope-more')];
+      if (!stops[stops.indexOf(e.target as HTMLElement) + (e.shiftKey ? -1 : 1)]) dismiss(menu);
+      return;
+    }
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.target as HTMLElement).closest(".start-scope-more")) return;
+    const i = Math.max(0, cutScopes.findIndex((x) => x.value === currentScope.current));
+    const n = e.key === "ArrowRight" || e.key === "ArrowDown" ? (i + 1) % cutScopes.length : e.key === "ArrowLeft" || e.key === "ArrowUp" ? (i - 1 + cutScopes.length) % cutScopes.length : -1;
     if (n < 0) return;
     e.preventDefault();
-    const choice = SEARCH_SCOPES[n];
+    const choice = cutScopes[n];
     if (!choice) return;
     chooseScope(choice.value);
     (e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="radio"]')[n]?.focus();
@@ -246,24 +266,34 @@ function StartSearch({ onOpen, privateTab, draft, onDraftChange }: {
       <form role="search" aria-label="Search or enter address" class={`start-search${privateTab ? " private" : ""}`} onSubmit={submit} onKeyDown={holdEnter}>
         <span class="start-search-ic" aria-hidden="true"><Icon name="search" size={18} /></span>
         <input ref={input} type="text" name="q" value={text} aria-label="Search or enter address" autoComplete="off" spellcheck={false}
-          placeholder={scope === "web" ? "Search or type an address" : `Search ${label} or type an address`}
+          placeholder={shownScope === "web" ? "Search or type an address" : `Search ${label} or type an address`}
           onCompositionStart={() => composition(true)}
           onCompositionEnd={e => { composition(false); finishText(e.currentTarget.value); }}
           onInput={e => {
             if (e.isComposing) composition(true);
             if (composing.current) setText(e.currentTarget.value); else finishText(e.currentTarget.value);
           }} />
-        <button type="submit" class="start-go" aria-label={scope === "web" ? "Go" : `Search ${label} or open address`} disabled={unfinished || !text.trim()}><Icon name="right" size={14} /></button>
+        <button type="submit" class="start-go" aria-label={shownScope === "web" ? "Go" : `Search ${label} or open address`} disabled={unfinished || !text.trim()}><Icon name="right" size={14} /></button>
         <button type="button" ref={chip} class="start-scope-chip" aria-expanded={!!menu} aria-controls={menu ? scopeListId : undefined} aria-label={`Search with: ${label}`} onClick={toggleMenu}>
           {label}<Icon name="down" size={12} />
         </button>
       </form>
       {menu && (
-        <div id={scopeListId} role="radiogroup" aria-label="Search with" class="start-scopes" onKeyDown={(e) => { stepScope(e); holdEnter(e); }}>
-          {SEARCH_SCOPES.map((x) => (
-            <button type="button" role="radio" aria-checked={x.value === scope} tabIndex={x.value === scope ? 0 : -1} class="start-scope"
-              onClick={() => { if (dismiss(menu)) { chooseScope(x.value); input.current?.focus(); } }}>{x.label}</button>
-          ))}
+        // biome-ignore lint/a11y/noStaticElementInteractions: the keys belong to the list and its buttons, which are the controls
+        <div class="start-scopes" onKeyDown={(e) => { stepScope(e); holdEnter(e); }}>
+          <div id={scopeListId} role="radiogroup" aria-label="Search with" class="start-scope-list">
+            {cutScopes.map((x) => (
+              <button type="button" key={x.value} role="radio" aria-checked={x.value === shownScope} tabIndex={x.value === shownScope ? 0 : -1} class="start-scope"
+                onClick={() => { if (dismiss(menu)) { chooseScope(x.value); input.current?.focus(); } }}>{x.label}</button>
+            ))}
+          </div>
+          {cutScopes.length < scopes.length && <button type="button" class="start-scope start-scope-more" onClick={(e) => {
+            setAllScopes(true);
+            const chosen = e.currentTarget.parentElement?.querySelector<HTMLElement>('[aria-checked="true"]');
+            chosen?.focus({ preventScroll: true });
+          }}>More…</button>}
+          {/* A private tab uses the list and changes nothing on it. */}
+          {!privateTab && <button type="button" class="start-scope start-scope-more" onClick={() => { if (dismiss(menu)) siteSearchPanel.value = { view: "list" }; }}>Edit sites…</button>}
         </div>
       )}
     </div>
@@ -457,6 +487,13 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
       }} />, document.body)}
     </span>
   );
+}
+
+/** "Export bookmarks": every bookmark and folder in one file that any browser can import, saved to the person's downloads. */
+function exportBookmarks() {
+  const kept = bookmarks.peek(), name = bookmarksFileName(new Date()), n = kept.items.length;
+  if (saveBlob(name, bookmarksFile(kept), "text/html;charset=utf-8")) quietToast(`Saving ${n.toLocaleString()} ${n === 1 ? "bookmark" : "bookmarks"} as ${name} to your downloads.`);
+  else mini.ui.toastError("Mini couldn’t save the file. Try again.");
 }
 
 export function tabImportSummary(opened: number, already: number, overCap: number): string {
@@ -660,13 +697,14 @@ export function pageRowTitle(url: string, change: ReturnType<typeof tileChangeFo
 }
 
 /** A start page tile. With Look again on, a page holding changes not looked at yet wears "2 changes since Tue" in place of its host. */
-function PageTile({ url, title, viewer, onOpen, onOpenAtChange, onOpenBackground, onOpenBeside, menu }: { menu: RowMenu; url: string; title: string; viewer: TileViewer; onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string): void; onOpenBeside?(url: string): void }) {
+function PageTile({ kept, url, title, viewer, onOpen, onOpenAtChange, onOpenBackground, onOpenBeside, menu }: { /** Kept at the front of Recent by the person. */ kept?: boolean; menu: RowMenu; url: string; title: string; viewer: TileViewer; onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string): void; onOpenBeside?(url: string): void }) {
   const ch = onOpenAtChange ? tileChangeFor(url, viewer) : undefined;
   const ways = { background: onOpenBackground, beside: onOpenBeside };
   return (
     <button type="button" class="qtile start-tile" {...middleOpens(onOpenBackground, url)} {...menuOpens(menu, url)} onClick={(e) => openPage(url, ch, e, onOpen, onOpenAtChange, ways)} title={pageRowTitle(url, ch, Date.now(), ways, onOpenAtChange)}>
       <SiteBadge url={url} title={title} />
       <span class="tx"><span class="n" dir="auto">{title || hostOf(url)}</span>{ch ? <Chip class="qtile-changes" size="sm" icon="eye">{historyChipText(ch, Date.now())}</Chip> : <span class="d">{placeOf(url, title)}</span>}</span>
+      {kept && <span class="start-kept" title="Kept on New Tab"><Icon name="pin" size={12} /><span class="sr-only">Kept on New Tab</span></span>}
     </button>
   );
 }
@@ -680,15 +718,12 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
   onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string): void; onOpenBeside?(url: string): void; privateTab: boolean; viewer?: ListViewer;
   searchDraft?: StartSearchDraft; onSearchDraftChange?(patch: Partial<StartSearchDraft>): void;
 }) {
-  useEffect(() => { void loadStartersHidden(); void loadStartPick(); }, []);
-  const recent = useMemo(() => {
-    const seen = new Set<string>(); const out = [];
-    for (let i = history.value.length - 1; i >= 0 && out.length < START_TILES; i--) { const h = history.value[i]!; const k = hostOf(h.url); if (seen.has(k)) continue; seen.add(k); out.push(h); }
-    return out;
-  }, [history.value]);
+  useEffect(() => { void loadStartersHidden(); void loadStartPick(); void loadStartSites(); return mini.on("context", () => void loadStartSites()); }, []);
+  const chosen = startSites.value;
+  const recent = useMemo(() => startTiles(history.value, chosen), [history.value, chosen]);
   const marks = bookmarks.value.items;
   // Nothing visited yet: the row offers suggestions (until hidden, or until there are bookmarks of the person's own) and the import line.
-  const fresh = !privateTab && !recent.length;
+  const fresh = !privateTab && !history.value.length && !recent.length;
   const starterKeys = new Set(STARTERS.map((x) => bookmarkUrlKey(x.url)));
   const hidden = startersHidden.value;
   const showStarters = fresh && hidden === false && marks.every((b) => starterKeys.has(bookmarkUrlKey(b.url)));
@@ -723,10 +758,40 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
   const [picked, setPicked] = useState(0);
   useSettle(tilesBox, picked, SETTLE_SM);
   const startBox = useRef<HTMLDivElement>(null);
-  useRowMotion(startBox, [...(showStarters ? ["starters"] : []), ...(fresh ? ["import"] : [])], { selector: ":scope > [data-flip-key]" });
+  useListMotion(startBox, [...(showStarters ? ["starters"] : []), ...(fresh ? ["import"] : [])], { selector: ":scope > [data-flip-key]" });
   // A tile's own menu, as on History and Bookmarks. A suggested site keeps its own bookmark button, so its menu leaves that out.
   const menu = useRowMenu();
   const menuTile = menu.at ? [...tiles, ...(showStarters ? STARTERS : [])].find((t) => t.url === menu.at?.id) : undefined;
+  // Keep a site at the front, or take it off Recent for good. A tile that goes gives the keyboard to the one now in its place.
+  const tileGone = useRef<number>();
+  const changeSites = async (change: Parameters<typeof changeStartSites>[0]) => {
+    if (await changeStartSites(change)) return true;
+    mini.ui.toastError("Mini couldn’t save that. Try again.");
+    return false;
+  };
+  const nameOf = (t: { url: string; title: string }) => t.title || hostOf(t.url);
+  const keep = async (t: { url: string; title: string }) => {
+    if (chosen.kept.length >= START_KEPT_MAX) { quietToast(`New Tab keeps up to ${START_KEPT_MAX} sites. Stop keeping one first.`); return; }
+    if (await changeSites((s) => keepSite(s, t))) quietToast(`Kept “${nameOf(t)}” on New Tab`);
+  };
+  const letGo = async (t: { url: string; title: string }) => {
+    if (await changeSites((s) => letGoSite(s, t.url))) quietToast(`Stopped keeping “${nameOf(t)}” on New Tab`);
+  };
+  const takeOff = async (t: { url: string; title: string }) => {
+    const was = chosen;
+    tileGone.current = tiles.findIndex((x) => x.url === t.url);
+    if (!await changeSites((s) => takeSiteOff(s, t.url))) { tileGone.current = undefined; return; }
+    quietToast(`${hostOf(t.url)} won’t show in Recent`, { label: "Undo", run: () => { void changeSites((s) => putSiteBack(s, t.url, was)); } }, START_UNDO_MS);
+  };
+  const showTakenOff = async () => { if (await changeSites((s) => ({ ...s, off: [] }))) quietToast("Every site can show in Recent again"); };
+  useLayoutEffect(() => {
+    const at = tileGone.current;
+    if (at === undefined) return;
+    tileGone.current = undefined;
+    if (!focusFell()) return;
+    const left = tilesBox.current?.querySelectorAll<HTMLElement>(".start-tile") ?? [];
+    (left[Math.min(at, left.length - 1)] ?? startBox.current?.querySelector<HTMLElement>('input[name="q"]'))?.focus({ preventScroll: true });
+  }, [chosen]);
   // Look again: one local read per tile, afresh each time the page is shown, in another tab or profile, or the switch turns on.
   const lookOn = lookAgainOn.value && !!onOpenAtChange;
   const tileUrls = tiles.map((t) => t.url);
@@ -737,11 +802,22 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
       {/* Mini's band already shows this tab's title, but not as a heading: this is where a screen reader lands. */}
       <h1 class="sr-only">{privateTab ? "Private tab" : "New tab"}</h1>
       <StartMark privateTab={privateTab} />
-      <StartSearch onOpen={onOpen} privateTab={privateTab} draft={searchDraft} onDraftChange={onSearchDraftChange} />
+      <StartSearch onOpen={onOpen} privateTab={privateTab} viewer={viewer} draft={searchDraft} onDraftChange={onSearchDraftChange} />
       {privateTab && <PrivateNote />}
       {menuTile && <PageRowMenu menu={menu} label="Page actions" url={menuTile.url} ways={{ background: onOpenBackground, beside: onOpenBeside }}>
         {!showStarters && !findBookmark(bookmarks.value, menuTile.url) && <MenuItem icon="bookmark" onClick={menu.pick(() => bookmarkPage({ url: menuTile.url, title: menuTile.title, private: privateTab }))}>Add to bookmarks</MenuItem>}
+        {!showStarters && pick === "recent" && <>
+          <MenuSep />
+          {keptOnStart(chosen, menuTile.url)
+            ? <MenuItem icon="pin" onClick={menu.pick(() => letGo(menuTile))}>Stop keeping on New Tab</MenuItem>
+            : <MenuItem icon="pin" onClick={menu.pick(() => keep(menuTile))}>Keep on New Tab</MenuItem>}
+          <MenuItem icon="eyeoff" onClick={menu.pick(() => takeOff(menuTile))}>Don’t show this site here</MenuItem>
+          {chosen.off.length > 0 && <MenuItem icon="eye" onClick={menu.pick(showTakenOff)}>{`Show hidden sites again (${chosen.off.length})`}</MenuItem>}
+        </>}
       </PageRowMenu>}
+      {!privateTab && !recent.length && !fresh && chosen.off.length > 0 && (
+        <div class="start-import"><button type="button" class="btn ghost sm" onClick={() => void showTakenOff()}>Show hidden sites again</button></div>
+      )}
       {tiles.length > 0 && (
         <section class="start-picks" aria-label={pick === "recent" ? "Recently visited" : "Bookmarks"}>
           <div class="start-picks-head">
@@ -749,7 +825,7 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
             <button type="button" class="start-link" aria-label={pick === "recent" ? "See all history" : "See all bookmarks"} onClick={() => onOpen(pick === "recent" ? "mini://history" : "mini://bookmarks")}>See all<Icon name="right" size={12} /></button>
           </div>
           <div ref={tilesBox} class="start-tiles" role={both ? "tabpanel" : undefined}>
-            {tiles.map((t) => <PageTile key={pick === "recent" ? t.url : `bookmark:${t.id}:${t.url}`} url={t.url} title={t.title} viewer={viewer} onOpen={onOpen} onOpenAtChange={onOpenAtChange} onOpenBackground={onOpenBackground} onOpenBeside={onOpenBeside} menu={menu} />)}
+            {tiles.map((t) => <PageTile key={"id" in t ? `bookmark:${t.id}:${t.url}` : t.url} kept={pick === "recent" && keptOnStart(chosen, t.url)} url={t.url} title={t.title} viewer={viewer} onOpen={onOpen} onOpenAtChange={onOpenAtChange} onOpenBackground={onOpenBackground} onOpenBeside={onOpenBeside} menu={menu} />)}
           </div>
         </section>
       )}
@@ -762,6 +838,7 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
           <div class="start-tiles">{STARTERS.slice(0, START_TILES).map((s) => <StarterTile key={s.url} s={s} onOpen={onOpen} onOpenBackground={onOpenBackground} menu={menu} />)}</div>
         </section>
       )}
+      {!privateTab && !viewer?.agent && <StartTeam onAll={() => onOpen("mini://readlater")} />}
       {!privateTab && !viewer?.agent && <StartLater profile={viewer?.profile} onAll={() => onOpen("mini://readlater")} middle={(url) => middleOpens(onOpenBackground, url)}
         onOpen={(url, e) => openPage(url, undefined, e, onOpen, undefined, { background: onOpenBackground, beside: onOpenBeside })} />}
       {fresh && (
@@ -798,9 +875,12 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   onShown?(): void }) {
   const [q, setQ] = useState("");
   const [by, setBy] = useState<"all" | "you" | "agent">("all");
+  // One site's visits ("More from this site" in a row's menu), and one day's (the Day list). "" is all of them.
+  const [site, setSite] = useState("");
+  const [pickedDay, setDay] = useState("");
   useEffect(() => { onShown?.(); }, []);
   // BRW-18: Clear history asks which range (the last hour, today, everything), then a confirm that names the count.
-  type HistoryClearReview = { workspace: string | undefined; range: HistoryRange; since: number; count: number; more: boolean };
+  type HistoryClearReview = { workspace: string | undefined; range: HistoryRange; since: number; count: number; more: boolean; final: boolean };
   const [choosing, setChoosing] = useState(false);
   const [clearingData, setClearingData] = useState(false);
   const [confirm, paintConfirm] = useState<HistoryClearReview>();
@@ -870,9 +950,11 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
     const host = hostHistory.value;
     // The page reads the host's newest 400: past that, the count is a floor (the deletion itself is not limited).
     const more = host.length >= 400 && (range === "all" || (host[0]?.visitedAt ?? 0) >= since);
+    // Mini's own history is sealed: what it deletes cannot be put back. Undo comes only when nothing in the range was kept there.
+    const final = range === "all" || !!hostHistoryStatus.peek() || host.some((h) => h.visitedAt >= since);
     handoffFocus(e, "confirm");
     setChoosing(false);
-    setConfirm({ workspace: mini.context?.workspace, range, since, count: countSince(allHistory.value, since), more });
+    setConfirm({ workspace: mini.context?.workspace, range, since, count: countSince(allHistory.value, since), more, final });
   };
   const removeRange = async (r: HistoryClearReview) => {
     if (r.range === "all") { await remove(); return; }
@@ -921,7 +1003,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   }, [choosing, allHistory.value]);
   const headRight = confirm
     ? <span style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
-        <span id={confirmNote} class="muted">{rangeConfirm(confirm.range, confirm.count, confirm.more)}</span>
+        <span id={confirmNote} class="muted">{rangeConfirm(confirm.range, confirm.count, confirm.more)}{confirm.final ? " This can’t be undone." : ""}</span>
         <Button size="sm" kind="danger" disabled={busy}
           onClick={() => { if (activeConfirm.current === confirm && confirm.workspace === mini.context?.workspace) void removeRange(confirm); }}>Delete</Button>
         <Button size="sm" describedBy={confirmNote} disabled={busy} onClick={(e) => {
@@ -966,13 +1048,17 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   };
   // Drawn a part at a time. One more than the part is looked for, so the list knows whether older pages are left.
   const [limit, setLimit] = useState(HISTORY_PAGE_STEP);
-  useEffect(() => { setLimit(HISTORY_PAGE_STEP); }, [q, by]);
-  const matching = useMemo(() => searchHistory(allHistory.value, q, limit + 1, by === "all" ? undefined : by), [allHistory.value, q, by, limit]);
+  const days = useMemo(() => historyDays(allHistory.value), [allHistory.value]);
+  // A day whose last page was removed is no longer in the list: every day shows again.
+  const day = days.find((d) => String(d.day) === pickedDay);
+  useEffect(() => { setLimit(HISTORY_PAGE_STEP); }, [q, by, site, day?.day]);
+  const matching = useMemo(() => searchHistory(site ? allHistory.value.filter((h) => historySite(h.url) === site) : allHistory.value, q, limit + 1, by === "all" ? undefined : by,
+    day && { since: day.day, until: day.end }), [allHistory.value, q, by, limit, site, day]);
   const older = matching.length > limit;
   const rows = useMemo(() => older ? matching.slice(0, limit) : matching, [matching, older, limit]);
   const groups = useMemo(() => groupByDay(rows), [rows]);
   const words = useMemo(() => q.toLowerCase().split(/\s+/).filter(Boolean), [q]);
-  const narrowed = !!words.length || by !== "all";
+  const narrowed = !!words.length || by !== "all" || !!site || !!day;
   // Nothing on the page: there is nothing to filter by who opened it.
   const nothing = !allHistory.value.length && !closedGroups?.length && !narrowed;
   // Look again: one local read per page shown, afresh each time the page is shown.
@@ -988,7 +1074,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   usePageSearchKeys(searchBox, q, () => setQ(""));
   const slowDelete = useDelayed(busy && !restoring);
   // A removed page fades and the others close up; You, Agent or All is another list, and so is one with older pages added. The lines that come and go above push it.
-  useRowMotion(list, rows.map(historyRenderKey), { ready: status !== "loading", view: `${by}\u0001${q}\u0001${limit}`, layout: [slowDelete, restoring, done?.text ?? "", deleteProblem].join() });
+  useListMotion(list, rows.map(historyRenderKey), { ready: status !== "loading", view: `${by}\u0001${q}\u0001${limit}\u0001${site}\u0001${day?.day ?? ""}`, layout: [slowDelete, restoring, done?.text ?? "", deleteProblem].join() });
   const pageBox = useRef<HTMLDivElement>(null);
   const pageHead = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => { pageHead.current = pageBox.current?.firstElementChild as HTMLElement | null; });
@@ -1004,6 +1090,18 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   // A page's own menu (right-click or its More button), as on Bookmarks. It opens a page in the profile it was visited in, as a click does.
   const rowMenu = useRowMenu();
   const menuRow = rowMenu.at ? rows.find((h) => historyRenderKey(h) === rowMenu.at?.id) : undefined;
+  // "More from this site" starts from that site alone, over every day: the search and the day it was found with are done.
+  // The keyboard goes to the chip that names the site, which is also the way back.
+  const siteChip = useRef<HTMLSpanElement>(null);
+  const toChip = useRef(false);
+  const showSite = (host: string) => { toChip.current = true; setQ(""); setBy("all"); setDay(""); setSite(host); };
+  useLayoutEffect(() => {
+    if (!toChip.current) return;
+    toChip.current = false;
+    siteChip.current?.querySelector("button")?.focus({ preventScroll: true });
+    siteChip.current?.scrollIntoView?.({ block: "nearest" });
+  }, [site]);
+  const toSearch = () => searchBox.current?.querySelector("input")?.focus();
   useLayoutEffect(() => {
     const at = removedAt.current;
     if (busy || at === undefined) return;
@@ -1076,12 +1174,12 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   return (
     <div class="int"><div class="int-in" ref={pageBox}>
       <PageHead icon="history" title={<span ref={historyHeading} tabIndex={-1}>History</span>} sub={status || !allHistory.value.length ? undefined : `${allHistory.value.length.toLocaleString()} ${allHistory.value.length === 1 ? "page" : "pages"}`}
-        right={<>
+        right={<div class="head-acts">
           <div ref={clearActions} style={{ display: "contents" }}>{headRight}</div>
           {/* PAR10: cookies, cached files and site data, by time and site; a private or Agent tab offers none of it. */}
           {!viewer?.private && !viewer?.agent && !confirm && !choosing &&
             <Button size="sm" kind="ghost" expanded={clearingData} onClick={() => { willClearData(); setClearingData((open) => !open); }}>Clear browsing data</Button>}
-        </>} />
+        </div>} />
       {clearingData && <ClearDataPanel onClose={() => { willClearData(); setClearingData(false); }} />}
       <LookAgainForget />
       {/* Said at once, drawn once it takes a moment: a line that came and went would push the list down and up again. */}
@@ -1096,18 +1194,21 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
         <p role="alert">Browser couldn’t load Mini’s saved history.</p>
         <Button size="sm" onClick={retryHistory}>Retry history</Button>
       </div>}
-      <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
-        <div ref={searchBox} data-page-search="" style={{ flex: 1, maxWidth: 320 }}><Field icon="search" value={q} onInput={setQ} placeholder="Search history" trailing={slashHint(q)} /></div>
+      <div class="hist-tools">
+        <div ref={searchBox} data-page-search="" class="hist-search"><Field icon="search" value={q} onInput={setQ} placeholder="Search history" trailing={slashHint(q)} /></div>
+        {(days.length > 1 || day) && <div class="hist-day"><Select ariaLabel="Day" value={day ? String(day.day) : ""} onChange={setDay} options={[{ value: "", label: "Any day" }, ...days.map((d) => ({ value: String(d.day), label: d.label }))]} /></div>}
         {!nothing && <Segmented label="Who opened it" value={by} onChange={setBy} items={[{ value: "all", label: "All" }, { value: "you", label: "You" }, { value: "agent", label: "Agent" }]} />}
         {narrowed && rows.length > 0 && <span class="hist-found num" role="status">{older ? `First ${rows.length.toLocaleString()} shown` : `${rows.length.toLocaleString()} found`}</span>}
+        {site && <span ref={siteChip} class="hist-site"><Button size="sm" label={`Only ${site}. Show every site`} onClick={() => { setSite(""); toSearch(); }}><span class="hist-site-n">{site}</span><Icon name="x" size={12} /></Button></span>}
       </div>
-      {!rows.length && !status && <Empty icon="history" title={q || by !== "all" ? "No matching pages" : "No history yet"} sub={q ? "Try fewer words." : "Pages you visit are listed here. Private tabs never appear."}
-        action={narrowed ? <Button size="sm" onClick={() => { setQ(""); setBy("all"); searchBox.current?.querySelector("input")?.focus(); }}>Show all history</Button> : undefined} />}
-      {onReopenGroup && !viewer?.private && !viewer?.agent && !q && by === "all" && !choosing && !confirm &&
+      {!rows.length && !status && <Empty icon="history" title={narrowed ? "No matching pages" : "No history yet"} sub={q ? "Try fewer words." : site || day ? "Nothing here fits everything you chose." : "Pages you visit are listed here. Private tabs never appear."}
+        action={narrowed ? <Button size="sm" onClick={() => { setQ(""); setBy("all"); setSite(""); setDay(""); toSearch(); }}>Show all history</Button> : undefined} />}
+      {onReopenGroup && !viewer?.private && !viewer?.agent && !narrowed && !choosing && !confirm &&
         <ClosedGroupsList groups={closedGroups ?? []} onReopen={onReopenGroup} />}
       {menuRow && <PageRowMenu menu={rowMenu} label="Page actions" url={menuRow.url}
         ways={{ background: onOpenBackground && ((u) => onOpenBackground(u, menuRow.by === "you" ? menuRow.profile : undefined)) }}>
         {!findBookmark(bookmarks.value, menuRow.url) && <MenuItem icon="bookmark" onClick={rowMenu.pick(() => bookmarkPage({ url: menuRow.url, title: menuRow.title, private: viewer?.private }))}>Add to bookmarks</MenuItem>}
+        {historySite(menuRow.url) && historySite(menuRow.url) !== site && <MenuItem icon="history" onClick={rowMenu.pick(() => showSite(historySite(menuRow.url)))}>More from this site</MenuItem>}
         <MenuSep />
         <MenuItem icon="x" disabled={busy} onClick={rowMenu.pick(() => removeRow(rowMenu.at?.opener, menuRow))}>Remove from history</MenuItem>
       </PageRowMenu>}
@@ -1158,10 +1259,8 @@ const BOOKMARKS_PAGE_STEP = 200;
 function OpenAllDialog({ name, total, asGroup, onOpen, onClose }: { name: string; total: number; asGroup?: boolean; onOpen(): void; onClose(): void }) {
   useEffect(() => occlude("bookmark-open-all"), []);
   return (
-    <Dialog title={`Open ${OPEN_ALL_CAP} of ${total} bookmarks${asGroup ? " as a group" : ""}?`} sub={`“${name}” has ${total} bookmarks. Open the first ${OPEN_ALL_CAP} ${asGroup ? "as a new tab group" : "in new tabs"}.`} width={400} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={onOpen}>{`Open ${OPEN_ALL_CAP}`}</Button></>}>
-      <p class="muted">{asGroup ? "They open in the background, at the end of your tabs." : "They open in the background, beside this tab."}</p>
-    </Dialog>
+    <Dialog title={`Open ${OPEN_ALL_CAP} of ${total} bookmarks${asGroup ? " as a group" : ""}?`} sub={`The first ${OPEN_ALL_CAP} in “${name}” open in the background, ${asGroup ? "at the end of your tabs" : "beside this tab"}.`} width={400} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={onOpen}>{`Open ${OPEN_ALL_CAP}`}</Button></>} />
   );
 }
 
@@ -1252,13 +1351,17 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   // The last bookmark filed from its row: in a folder's own list the row goes, so this says where, and Undo files it back.
   type Moved = { item: Bookmark; from: string | null; /** Absent: Unfiled. */ toName?: string; workspace: string | undefined };
   const [moved, setMoved] = useState<Moved | null>(null);
+  // Several bookmarks changed together: what they were, so one Undo takes all of it back.
+  type Several = { text: string; workspace: string | undefined } & ({ taken: TakenBookmark[] } | { filed: FiledBookmark[]; to: string | null });
+  const [several, setSeveral] = useState<Several | null>(null);
   useEffect(() => mini.on("context", () => {
     setRemoved((r) => (r && r.workspace !== mini.context?.workspace ? null : r));
     setFolderGone((r) => (r && r.workspace !== mini.context?.workspace ? null : r));
     setMoved((r) => (r && r.workspace !== mini.context?.workspace ? null : r));
+    setSeveral((r) => (r && r.workspace !== mini.context?.workspace ? null : r));
   }), []);
   /** One Undo at a time: each change takes the place of the one before it. */
-  const clearReceipts = () => { setRenamed(null); setRemoved(null); setFolderGone(null); setMoved(null); };
+  const clearReceipts = () => { setRenamed(null); setRemoved(null); setFolderGone(null); setMoved(null); setSeveral(null); };
   // A bookmark's own menu (right-click or its More button): Open in new tab, Open beside this tab, Copy address, Edit.
   const rowMenu = useRowMenu();
   const openBackground = onOpenBackground && ((url: string) => { void onOpenBackground(url).catch(() => setOpenProblem("Could not open that bookmark in the background.")); });
@@ -1287,7 +1390,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   useEffect(() => { setOpenAllAsk(null); setOpenProblem(""); setGroupOpened(""); }, [folder, search]);
   // Open all: each page opens in the background right after the one before it, so the folder keeps its order. Mini's live-tab
   // limit keeps the extra background pages asleep until they are visited, so nothing here loads them all at once.
-  const openAll = async (urls: string[]) => {
+  const openAll = async (urls: string[], from = "this folder") => {
     const open = onOpenBackground, visit = bulkOpenVisit.current, scope = bulkOpenScope();
     const current = () => visit !== undefined && bulkOpenVisit.current === visit && bulkOpenScope() === scope;
     if (!open || openingAll.current || !current()) return;
@@ -1297,14 +1400,16 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     setOpenProblem("");
     setGroupOpened("");
     try {
-      let after: string | undefined;
+      let after: string | undefined, opened = 0;
       for (const url of urls.slice(0, OPEN_ALL_CAP)) {
         // An already-issued open may finish, but this visit owns only the remaining opens.
         if (!current()) break;
         after = await open(url, after);
+        opened++;
       }
+      return current() ? opened : 0;
     } catch {
-      if (current()) setOpenProblem("Couldn’t open every bookmark in this folder. Check which tabs opened, then try again.");
+      if (current()) setOpenProblem(`Couldn’t open every bookmark in ${from}. Check which tabs opened, then try again.`);
     } finally {
       openingAll.current = false;
       if (bulkOpenVisit.current !== undefined) setOpening(false);
@@ -1370,10 +1475,10 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   // The rows, with the line above them that says what was just done (its Undo). All matches are named, not only those drawn so
   // far: "Show more" adds rows under the last one and moves nothing.
   const rowsBox = useRef<HTMLDivElement>(null);
-  useRowMotion(rowsBox, [...(renamed ? ["said:renamed"] : []), ...(removed ? ["said:removed"] : []), ...(moved ? ["said:moved"] : []), ...(folderGone ? ["said:folder"] : []), ...(items.length ? [] : ["none"]), ...items.map((x) => x.id)],
+  useListMotion(rowsBox, [...(renamed ? ["said:renamed"] : []), ...(removed ? ["said:removed"] : []), ...(moved ? ["said:moved"] : []), ...(several ? ["said:several"] : []), ...(folderGone ? ["said:folder"] : []), ...(items.length ? [] : ["none"]), ...items.map((x) => x.id)],
     { ready: readStatus !== "loading", view: [folder, search, order].join("\u0001"), layout: [openProblem, groupOpened, renaming?.id ?? ""].join("\u0001") });
   const foldersBox = useRef<HTMLElement>(null);
-  useRowMotion(foldersBox, [...b.folders.map((f) => f.id), "new"], { ready: readStatus !== "loading", layout: `${creating}${deletingFolder}` });
+  useListMotion(foldersBox, [...b.folders.map((f) => f.id), "new"], { ready: readStatus !== "loading", layout: `${creating}${deletingFolder}` });
   const revealFocus = useRef<{ trigger: HTMLButtonElement; id: string }>();
   useLayoutEffect(() => {
     const reveal = revealFocus.current;
@@ -1426,12 +1531,12 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   const broughtBack = useRef<string>();
   useLayoutEffect(() => {
     const id = broughtBack.current;
-    if (removed || moved || id === undefined) return;
+    if (removed || moved || several || id === undefined) return;
     broughtBack.current = undefined;
     if (!focusFell()) return;
     const row = [...(bookmarkList.current?.querySelectorAll<HTMLElement>("button[data-bookmark-id]") ?? [])].find((el) => el.dataset.bookmarkId === id);
     (row ?? bookmarksHeading.current)?.focus({ preventScroll: true });
-  }, [removed, moved]);
+  }, [removed, moved, several]);
   const folderCounts = useMemo(() => {
     const counts = new Map<string, number>();
     let unfiled = 0;
@@ -1618,6 +1723,83 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
       setFolderProblem("Couldn’t move the bookmark. Check where it is before retrying.");
     }
   };
+  // Select: rows become boxes to tick, and what can be done with the ticked ones shows once there is one. Only ticked bookmarks
+  // that the folder and the search still show count, so nothing out of sight is ever moved or removed.
+  const [selecting, setSelecting] = useState(false);
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const tickedItems = selecting ? items.filter((x) => ticked.has(x.id)) : [];
+  const tickFrom = useRef<string>();
+  const selectButton = useRef<HTMLSpanElement>(null);
+  const severalBusy = useRef(false);
+  const tick = (id: string, range: boolean) => {
+    const at = shownItems.findIndex((x) => x.id === id), from = range ? shownItems.findIndex((x) => x.id === tickFrom.current) : -1;
+    const on = !ticked.has(id);
+    const ids = from < 0 ? [id] : shownItems.slice(Math.min(at, from), Math.max(at, from) + 1).map((x) => x.id);
+    tickFrom.current = id;
+    setTicked((was) => { const next = new Set(was); for (const x of ids) { if (on) next.add(x); else next.delete(x); } return next; });
+  };
+  const startSelecting = () => { setRenaming(null); setTicked(new Set()); tickFrom.current = undefined; setSelecting(true); };
+  // The keyboard goes back to Select, which stands where Done was.
+  const toSelect = useRef(false);
+  const stopSelecting = () => { toSelect.current = true; setSelecting(false); };
+  useLayoutEffect(() => {
+    if (selecting || !toSelect.current) return;
+    toSelect.current = false;
+    (selectButton.current?.querySelector("button") ?? bookmarksHeading.current)?.focus({ preventScroll: true });
+  }, [selecting]);
+  useEffect(() => { if (selecting && b.items.length === 0) stopSelecting(); }, [selecting, b.items.length]);
+  // Escape anywhere in the list is Done, except in a field or list that has its own use for it.
+  useEffect(() => {
+    const box = bookmarkList.current;
+    if (!selecting || !box) return;
+    const leave = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || (e.target instanceof HTMLElement && e.target.matches("input, select"))) return;
+      e.preventDefault();
+      stopSelecting();
+    };
+    box.addEventListener("keydown", leave);
+    return () => box.removeEventListener("keydown", leave);
+  }, [selecting]);
+  const countText = (n: number) => `${n.toLocaleString()} ${n === 1 ? "bookmark" : "bookmarks"}`;
+  const changeSeveral = async (change: (state: typeof b, ids: ReadonlySet<string>) => { state: typeof b; done: Several | null }) => {
+    if (severalBusy.current) return;
+    severalBusy.current = true;
+    setOpenProblem("");
+    const ids = new Set(tickedItems.map((x) => x.id));
+    try {
+      const out: { done: Several | null } = { done: null };
+      await save((state) => { const r = change(state, ids); out.done = r.done; return r.state; });
+      clearReceipts();
+      setSeveral(out.done);
+      stopSelecting();
+    } catch { setOpenProblem("Couldn’t change those bookmarks. Check the list, then try again."); }
+    finally { severalBusy.current = false; }
+  };
+  const removeTicked = () => changeSeveral((state, ids) => {
+    const { state: next, taken } = takeBookmarks(state, ids);
+    return { state: next, done: taken.length ? { text: `Removed ${countText(taken.length)}.`, workspace: mini.context?.workspace, taken } : null };
+  });
+  const fileTicked = (to: string | null) => changeSeveral((state, ids) => {
+    const { state: next, filed } = fileBookmarks(state, ids, to);
+    const name = state.folders.find((f) => f.id === to)?.name;
+    return { state: next, done: filed.length ? { text: `Moved ${countText(filed.length)} to ${name ? `“${name}”` : "Unfiled"}.`, workspace: mini.context?.workspace, filed, to } : null };
+  });
+  const undoSeveral = async (r: Several) => {
+    if (severalBusy.current) return;
+    if (r.workspace !== mini.context?.workspace) { setSeveral(null); return; }
+    severalBusy.current = true;
+    setOpenProblem("");
+    try {
+      await save((state) => "taken" in r ? putBookmarksBack(state, r.taken) : fileBookmarksBack(state, r.filed, r.to));
+      broughtBack.current = "taken" in r ? r.taken[0]?.item.id : r.filed[0]?.id;
+      setSeveral(null);
+    } catch { setOpenProblem("Could not put those bookmarks back. Check the list, then try Undo again."); }
+    finally { severalBusy.current = false; }
+  };
+  const openTicked = async () => {
+    const opened = await openAll(tickedItems.map((x) => x.url), "your selection");
+    if (opened) { setGroupOpened(`Opened ${countText(opened)} in the background.`); stopSelecting(); }
+  };
   /** What the last change did, with its Undo. */
   const receipt = (key: string, text: string, undo: () => void) => (
     <p role="status" class="said" data-flip-key={`said:${key}`}>
@@ -1628,7 +1810,10 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   const now = Date.now();
   return (
     <div class="int"><div class="int-in bm-manager" style={{ maxWidth: 960 }}>
-      <PageHead icon="bookmark" title={<span ref={bookmarksHeading} tabIndex={-1}>Bookmarks</span>} count={showCounts ? b.items.length : undefined} right={<ImportBookmarksButton />} />
+      <PageHead icon="bookmark" title={<span ref={bookmarksHeading} tabIndex={-1}>Bookmarks</span>} count={showCounts ? b.items.length : undefined} right={<div class="bm-head">
+        <ImportBookmarksButton />
+        {b.items.length > 0 && !readStatus && <Button size="sm" icon="download" title="Save every bookmark in a file that other browsers can import" onClick={exportBookmarks}>Export bookmarks</Button>}
+      </div>} />
       {readStatus === "loading" && <p role="status">Loading saved bookmarks…</p>}
       {readStatus === "unavailable" && <div>
         <p role="alert">Couldn’t load saved bookmarks.</p>
@@ -1675,7 +1860,21 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
                 else void openGroup(folderRecord.name, groupUrls);
               }}>Open as a group</Button>
             )}
+            {!selecting && items.length > 1 && <span ref={selectButton} class="bm-select"><Button size="sm" title="Choose several bookmarks to move, open or remove together" onClick={startSelecting}>Select</Button></span>}
           </div>
+          {selecting && <fieldset class="bm-picked" aria-label="Selected bookmarks">
+            <span class="bm-picked-n num" role="status">{tickedItems.length ? `${tickedItems.length.toLocaleString()} selected` : "Choose bookmarks"}</span>
+            {tickedItems.length > 0 && <>
+              {b.folders.length > 0 && <div class="bm-picked-move"><Select ariaLabel="Move the selected bookmarks to a folder" value="" onChange={(v) => { if (v) void fileTicked(v === "none" ? null : v); }}
+                options={[{ value: "", label: "Move to…" }, { value: "none", label: "Unfiled" }, ...b.folders.map((f) => ({ value: f.id, label: f.name }))]} /></div>}
+              {onOpenBackground && <Button size="sm" disabled={opening} onClick={() => void openTicked()}>{tickedItems.length > OPEN_ALL_CAP ? `Open the first ${OPEN_ALL_CAP}` : "Open"}</Button>}
+              <Button size="sm" icon="trash" onClick={() => void removeTicked()}>Remove</Button>
+            </>}
+            <span class="bm-picked-end">
+              {tickedItems.length < items.length && <Button size="sm" kind="ghost" onClick={() => setTicked(new Set(items.map((x) => x.id)))}>Select all</Button>}
+              <Button size="sm" kind="ghost" onClick={stopSelecting}>Done</Button>
+            </span>
+          </fieldset>}
           {openProblem && <p role="alert">{openProblem}</p>}
           {groupOpened && <p role="status" class="said">{groupOpened}</p>}
           {menuRow && <PageRowMenu menu={rowMenu} label="Bookmark actions" url={menuRow.url} ways={ways}>
@@ -1686,6 +1885,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
           {renamed && receipt("renamed", `Renamed “${renamed.from}” to “${renamed.to}”.`, () => void rename({ ...renamed, from: renamed.to, to: renamed.from }, true))}
           {removed && receipt("removed", `Removed “${removed.item.title || hostOf(removed.item.url) || removed.item.url}”.`, () => void undoRemove(removed))}
           {moved && receipt("moved", `Moved “${moved.item.title || hostOf(moved.item.url) || moved.item.url}” to ${moved.toName ? `“${moved.toName}”` : "Unfiled"}.`, () => void moveToFolder(moved.item, moved.from, true))}
+          {several && receipt("several", several.text, () => void undoSeveral(several))}
           {folderGone && receipt("folder", folderGoneText(folderGone.folder.name, folderGone.ids.length), () => void undoRemoveFolder(folderGone))}
           {!items.length && !readStatus && <div data-flip-key="none">{(words.length
             ? <Empty icon="search" title="No matching bookmarks" sub={folder === "all" ? "Try fewer words." : "Only this folder was searched."}
@@ -1695,23 +1895,25 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
                 : <Empty icon="folder" title="This folder is empty" sub="Pick this folder on a bookmark's row to move it here." />)}</div>}
           {visibleRows.map((x) => (
             <div class={`hist-row${renaming?.kind === "bookmark" && renaming.id === x.id ? " renaming" : ""}`} key={x.id} data-flip-key={x.id}>
+              {selecting && <span class="mini-check bm-tick" aria-hidden="true"><span class="box" data-checked={ticked.has(x.id) ? "" : undefined}>{ticked.has(x.id) && <Icon name="check" size={11} />}</span></span>}
               <SiteTile url={x.url} title={x.title} />
               {renaming?.kind === "bookmark" && renaming.id === x.id
                 ? <>{renameInput(renaming)}{x === retainedDraft && <small class="muted">Rename draft outside these results</small>}</>
                 : (() => { const ch = lookOn ? tileChangeFor(x.url, viewer) : undefined; return (
-                  <button type="button" class="lnk" data-bookmark-id={x.id} onKeyDown={bookmarkKey} onClick={(e) => openPage(x.url, ch, e, onOpen, onOpenAtChange, ways)}
-                    {...middleOpens(openBackground, x.url)}
+                  <button type="button" class="lnk" data-bookmark-id={x.id} onKeyDown={bookmarkKey} aria-pressed={selecting ? ticked.has(x.id) : undefined}
+                    onClick={(e) => { if (selecting) tick(x.id, e.shiftKey); else openPage(x.url, ch, e, onOpen, onOpenAtChange, ways); }}
+                    {...(selecting ? {} : middleOpens(openBackground, x.url))}
                     onContextMenu={(e) => rowMenu.atPointer(x.id, e)}
-                    title={pageRowTitle(x.url, ch, now, ways, onOpenAtChange)}><span class="ti" dir="auto"><Found text={x.title || hostOf(x.url) || x.url} words={words} /></span><span class="ho"><Found text={placeOf(x.url, x.title)} words={words} /></span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
+                    title={selecting ? x.url : pageRowTitle(x.url, ch, now, ways, onOpenAtChange)}><span class="ti" dir="auto"><Found text={x.title || hostOf(x.url) || x.url} words={words} /></span><span class="ho"><Found text={placeOf(x.url, x.title)} words={words} /></span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
                 ); })()}
-              <span class="row-acts">
+              {!selecting && <span class="row-acts">
               <IconButton icon="edit" label={`Rename bookmark ${x.title || hostOf(x.url) || x.url}`} size={13} onClick={(e) => startRename(e, "bookmark", x.id, x.title)} />
               {x !== retainedDraft && <IconButton icon="more" label={`More for ${x.title || hostOf(x.url) || x.url}`} size={13} haspopup="menu" expanded={rowMenu.at?.id === x.id} onClick={(e) => rowMenu.below(x.id, e)} />}
               {x !== retainedDraft && b.folders.length > 0 && (
                 <div style={{ width: 130 }}><Select ariaLabel={`Folder for ${x.title || hostOf(x.url) || x.url}`} value={x.folder ?? ""} onChange={(v) => void moveToFolder(x, v || null)} options={folderOptions} /></div>
               )}
               {x !== retainedDraft && <IconButton icon="trash" label={`Remove bookmark ${x.title || hostOf(x.url) || x.url}`} size={13} disabled={removing.has(x.id)} onClick={() => { removedRow.current = shownItems.indexOf(x); void removeBookmark(x.id); }} />}
-              </span>
+              </span>}
             </div>
           ))}
           </div>

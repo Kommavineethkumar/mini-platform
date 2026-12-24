@@ -269,7 +269,7 @@ function AddForm({ onAdd, onDone }: { onAdd: (name: string, focus: string, onWai
       <input ref={nameRef} id={`${id}-name`} class="inp" value={name} maxLength={80} autoComplete="off" onInput={(e) => setName(e.currentTarget.value)} />
       <label class="lbl" for={`${id}-focus`}>Focus (optional)</label>
       <input id={`${id}-focus`} class="inp" value={focus} maxLength={80} placeholder="Pushes back on plans" autoComplete="off" aria-describedby={`${id}-note`} onInput={(e) => setFocus(e.currentTarget.value)} />
-      <p id={`${id}-note`} class="st-rail-hint" role="status" aria-live="polite">{note ?? "It only reads your notes. Change it any time in Bot Studio."}</p>
+      <p id={`${id}-note`} class="st-rail-hint" role="status" aria-live="polite">{note ?? "It only reads your notes. Change it any time in the bot's settings."}</p>
       <div class="st-comp-form-row">
         <Button type="submit" size="sm" kind="primary" disabled={saving || !name.trim()}>{saving ? "Adding" : "Add"}</Button>
         <Button size="sm" kind="ghost" onClick={onDone}>Cancel</Button>

@@ -14,7 +14,7 @@ import { collabScopeKey, type CollabScope } from "@mini/types";
 import { useBoardBots, useTagBotsSwitch } from "./useBoardBots";
 import { frameBoard } from "./boardBots";
 import { frameOf, layerName, pinTally, shapeName, } from "./review";
-import { deletedWords, movedWords, orderedOut, orderWords, travelWords } from "./boardSay";
+import { deletedWords, landedWords, movedWords, orderedOut, orderWords, tidiedWords, travelWords } from "./boardSay";
 import { COMMENT_GLIDE_MS, viewToShow } from "./commentMotion";
 import { useReviewRoundSwitch } from "./useReview";
 import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundComments, roundOf, versionBrief, type Version } from "./nextVersion";
@@ -53,7 +53,7 @@ import { BoardName } from "./BoardName";
 import { TEXT_SIZE } from "./textLayout";
 import { stickyShape, textOfShape } from "./surface";
 import { useSurface } from "./useSurface";
-import { usePointerInput } from "./usePointerInput";
+import { intoView, usePointerInput } from "./usePointerInput";
 import { useViewport, ZOOM_MAX, ZOOM_MIN } from "./useViewport";
 import { useOverview } from "./Overview";
 import type { Effect, Mode, Tool, Viewport } from "./tools";
@@ -94,6 +94,8 @@ import { FOLLOW_EASE_MS, FOLLOW_OFFER_MS, followLab, followTarget, sameView as s
 import { rollLab, rollOf, type RollRow } from "./rollcall";
 import { facesLab, facesOf } from "./mapFaces";
 import { hopLab, hopOps, hopTarget, outOf } from "./framehop";
+import { landingOps, type Landing } from "./layerMove";
+import { nextNoteOps } from "./nextNote";
 import { invite as spotInvite, liveSpot, spotKey, spotlightLab, type LiveSpot } from "./spotlight";
 import type { LaserHandle } from "./LaserLayer";
 import { turnOf } from "./transform";
@@ -129,7 +131,8 @@ import { useMindMap } from "./mindmap";
 import { boardOnDevice } from "./linkBoard";
 import { encodeLink, linkOfParams, placeOf } from "./links";
 import { useNavigation } from "./navigation";
-import { useBoardHistory } from "./useBoardHistory";
+import { useBoardHistory, type BoardHistory } from "./useBoardHistory";
+import { WayBar } from "./WayBar";
 import { DELETE_NOTICE_MS, deletedText } from "./deleteNotice";
 import {
   APP_NAME, HANDOFF_SEEN_KEY, type BoardArrival, addSeen, arrivalOps, arrivalRefusal, arrivalSentence, arrivalSize, handoffId, readBoardArrival, readSeen,
@@ -149,6 +152,7 @@ import { sinceSpoken } from "./sketchSince";
 import { sketchInStepPlan } from "./screenSketch";
 import { MadeMarks, useMadeMarks } from "./MadeMark";
 import { StudyWays, studyLinksChanged, useStudyLinks } from "./StudyWays";
+import { useBoardTasks } from "./MakeTask";
 import { READER_APP, keepStudyLinks, linksFor, readStudyArrival, readStudyLinks, readerParams, STUDY_LINKS_KEY, studyRefusal, studySentence, studyWays, type StudyArrival, type StudyWay } from "./studyArrival";
 import { treeToBoard } from "./graphBoard";
 import { anyVotes, colourCount, lineUpLab, lineUpOps, lineUpWords, planLineUp, putBackOps, LINE_UP_MAX, type LineUpPlan, type LineUpWay } from "./lineup";
@@ -505,6 +509,8 @@ export function App() {
   const madePinsRef = useRef<HTMLDivElement>(null);
   /** Study from Reader (Labs; StudyWays.tsx): the layer of "Open in Reader" buttons under selected nodes. */
   const studyPinsRef = useRef<HTMLDivElement>(null);
+  /** Tasks made from the board (MakeTask.tsx): the layer of marks that say where they stand. */
+  const taskPinsRef = useRef<HTMLDivElement>(null);
   /** Where a shape came from (useShapeSources.tsx): the layer of the button under the one selected shape. */
   const sourcePinsRef = useRef<HTMLDivElement>(null);
   /** What an edit may write on this board, and the sources kept beside it (set each render below). */
@@ -668,7 +674,7 @@ export function App() {
 
   // Drawing (useDrawLoop.ts): at most once per animation frame, and only when something changed.
   const { invalidate, arrive, leave, rejoin, glide, grow, light, halo, moved, localRect, pinsRef, placePins } = useDrawLoop({
-    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, sourcePinsRef, palette, canvasRect, frameReq, dirty,
+    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, taskPinsRef, sourcePinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), plain: () => nav.presenting, deps: [pins, vp, rs.entries],
     flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, focusLook, votes: voteDrawn, findLook,
@@ -799,6 +805,36 @@ export function App() {
     fresh.current = id;
     dispatch({ type: "edit", id });
   };
+  /** The next sticky beside this one, in its colour and open for typing (nextNote.ts), brought into sight. */
+  const nextNote = (from: ShapeId): boolean => {
+    if (readOnly || mode.current.kind !== "idle" || !fits(1)) return false;
+    const id = nextId(), ops = nextNoteOps(store.current, from, id);
+    if (!ops || !commit(ops)) return false;
+    arrive(id);
+    setSelection([id]);
+    const b = store.current.bounds(id), s = stageRef.current, v = vpRef.current;
+    if (b && s) {
+      const by = intoView({ left: (b.x - v.x) * v.zoom, top: (b.y - v.y) * v.zoom, right: (b.x + b.w - v.x) * v.zoom, bottom: (b.y + b.h - v.y) * v.zoom }, { left: 0, top: 0, right: s.clientWidth, bottom: s.clientHeight });
+      if (by) easeTo({ ...v, x: v.x + by.dx / v.zoom, y: v.y + by.dy / v.zoom });
+    }
+    fresh.current = id;
+    dispatch({ type: "edit", id });
+    return true;
+  };
+  /** Tab while typing in a note: what was typed is kept, and the next note is ready. An empty note lets Tab go on out of the board. */
+  const noteTab = (id: ShapeId, text: string): boolean => {
+    if (readOnly || !text.trim() || store.current.doc.get(id)?.kind !== "sticky") return false;
+    finishText(id, text);
+    nextNote(id);
+    return true;
+  };
+  const besideNote = useRef(nextNote);
+  besideNote.current = nextNote;
+  useEffect(() => commands.register({
+    id: "note.beside", label: "Add a sticky note beside this one", keywords: ["next note", "another", "sticky", "same colour", "same color"],
+    enabled: (ctx) => !ctx.presenting && needsEditable(ctx) && ctx.selection.length === 1 && ctx.doc.get(ctx.selection[0] as ShapeId)?.kind === "sticky",
+    run: () => { const [id] = selRef.current; if (id) requestAnimationFrame(() => { besideNote.current(id); }); },
+  }), []);
   /** A sticky note or text box with its middle at a board point, open for typing (the board's right-click menu). */
   const addAt = (kind: "sticky" | "text", at: { x: number; y: number }) => {
     if (readOnly || mode.current.kind !== "idle") return;
@@ -917,11 +953,11 @@ export function App() {
       commands.register({ id: "vote.show", label: "Show the votes", keywords: ["vote", "reveal", "results"], enabled: () => voteOnRef.current && voteAct.current.mine() && !voteAct.current.shown(), run: () => voteAct.current.show() }),
       commands.register({ id: "vote.end", label: "End the vote", keywords: ["vote", "stop", "finish"], enabled: () => voteOnRef.current && voteAct.current.mine(), run: () => voteAct.current.end() }),
       commands.register({ id: "vote.clear", label: "Take back my dots", keywords: ["vote", "clear", "undo dots"], enabled: () => voteOnRef.current && voteAct.current.running() && !voteAct.current.shown() && !!myPicksRef.current?.picks.length, run: () => voteAct.current.clear() }),
-      // Line up (Labs): the grid from the selection; the other ways when they apply.
       commands.register({ id: "find.open", label: "Find on the board", shortcut: "Mod+F", keywords: ["find", "search", "look for", "text", "where is"], enabled: (ctx) => findOnRef.current && !ctx.presenting, run: () => findAct.current.open() }),
-      commands.register({ id: "lineup.grid", label: "Line up in a grid", shortcut: "Alt+G", keywords: ["line up", "tidy up", "grid", "arrange", "neat", "sort"], enabled: (ctx) => lineUpOnRef.current && !ctx.presenting && lineUpAct.current.can("grid"), run: () => lineUpAct.current.run("grid") }),
-      commands.register({ id: "lineup.colour", label: "Line up by colour", keywords: ["line up", "group by colour", "group by color", "affinity", "cluster", "sort"], enabled: (ctx) => lineUpOnRef.current && !ctx.presenting && lineUpAct.current.can("colour"), run: () => lineUpAct.current.run("colour") }),
-      commands.register({ id: "lineup.votes", label: "Line up by votes", keywords: ["line up", "rank", "most votes", "dot vote", "sort"], enabled: (ctx) => lineUpOnRef.current && !ctx.presenting && lineUpAct.current.can("votes"), run: () => lineUpAct.current.run("votes") }),
+      // Tidy up, and with Line up (Labs) the other ways when they apply.
+      commands.register({ id: "lineup.grid", label: "Tidy up", shortcut: "Alt+G", keywords: ["line up", "clean up", "grid", "arrange", "neat", "sort"], enabled: (ctx) => !ctx.presenting && needsEditable(ctx) && lineUpAct.current.can("grid"), run: () => lineUpAct.current.run("grid") }),
+      commands.register({ id: "lineup.colour", label: "Line up by colour", keywords: ["line up", "group by colour", "group by color", "affinity", "cluster", "sort"], enabled: (ctx) => lineUpOnRef.current && !ctx.presenting && needsEditable(ctx) && lineUpAct.current.can("colour"), run: () => lineUpAct.current.run("colour") }),
+      commands.register({ id: "lineup.votes", label: "Line up by votes", keywords: ["line up", "rank", "most votes", "dot vote", "sort"], enabled: (ctx) => lineUpOnRef.current && !ctx.presenting && needsEditable(ctx) && lineUpAct.current.can("votes"), run: () => lineUpAct.current.run("votes") }),
       commands.register({ id: "timer.stop", label: "Stop the timer", keywords: ["timer", "countdown", "cancel"], enabled: () => timerOnRef.current && !!myTimerRef.current, run: () => timerAct.current.stop() }),
       commands.register({ id: "cheer.open", label: "React on the board", keywords: ["reaction", "emoji", "thumbs up", "celebrate", "quick reactions"], enabled: (ctx) => cheerOnRef.current && !!roomRef.current && roomRef.current.scope.kind !== "personal" && !ctx.presenting, run: () => { requestAnimationFrame(() => { cheerHandle.current?.open(); }); } }),
       // Spotlight (Labs): one entry that asks everyone to follow me, and ends it.
@@ -1062,6 +1098,17 @@ export function App() {
     const layout = store.current, ops = orderOps(layout, selRef.current, side), names = namesNow(topLevel(layout.tree, selRef.current));
     if (!readOnly && names.length && !ops.length && (side === "forward" || side === "backward")) sayEdit(orderedOut(names, side));
     else if (commit(ops)) sayEdit(orderWords(names, side));
+  };
+  /** Rows of Layers put somewhere else in the list (layerMove.ts): in front or behind, or into or out of a frame. */
+  const moveLayers = (ids: readonly ShapeId[], at: Landing) => {
+    if (readOnly || mode.current.kind !== "idle") return;
+    const { doc, tree } = store.current, ops = landingOps(store.current, ids, at), going = ops.map((op) => op.id).filter((id) => ids.includes(id));
+    if (!ops.length) return;
+    const names = namesNow(going), stays = going.every((id) => tree.parents.get(id) === at.into);
+    const words = stays ? landedWords(names, at.above === null ? {} : { behind: nameIn(at.above, doc) }) : landedWords(names, at.into === "root" ? { out: true } : { frame: hopName(at.into) });
+    if (!commit(ops)) return;
+    if (selRef.current.length !== ids.length || ids.some((id) => !selRef.current.includes(id))) setSelection([...ids]);
+    sayEdit(words);
   };
   // A nudge moves and nothing else: only letting go of a drag puts a shape in the frame under it or takes it out.
   // Where it came to rest is told once the arrow keys stop, not on every press.
@@ -1395,7 +1442,8 @@ export function App() {
     voteSaid.current = running.key;
     say(resultWords(marks, shapeWords));
   }, [running?.shown, running?.key]);
-  // Line up (Labs, lineup.ts): read the selection once, then each way (or Put back) is one glide and one undo step.
+  // Tidy up (lineup.ts): the selection in even rows, one glide and one undo step. With Line up (Labs) a note then offers the
+  // other ways, each worked out from the same reading of the selection, and Put back.
   const voteCounts = running?.shown && marks ? new Map(marks.map((m) => [m.id, m.count])) : null;
   const samePlan = (plan: LineUpPlan, ids: readonly ShapeId[]) => {
     const want = new Set(plan.order);
@@ -1407,13 +1455,14 @@ export function App() {
     return was && samePlan(was, selRef.current) ? was : planLineUp(store.current, selRef.current);
   };
   const lineUp = (way: LineUpWay | "back") => {
-    if (!lineUpOnRef.current || readOnly || mode.current.kind !== "idle") return;
-    if (tidyTargets(store.current, selRef.current).length > LINE_UP_MAX) { setToast(`Line up moves ${LINE_UP_MAX} shapes at most. Select fewer and try again.`); return; }
+    if (readOnly || mode.current.kind !== "idle") return;
+    if (tidyTargets(store.current, selRef.current).length > LINE_UP_MAX) { setToast(`Tidy up moves ${LINE_UP_MAX} shapes at most. Select fewer and try again.`); return; }
     const plan = planNow();
     if (!plan) return;
     const layout = store.current;
     const ops = way === "back" ? putBackOps(layout, plan) : lineUpOps(layout, plan, way, voteCounts ?? undefined);
     if (ops.length) { glide(ops.map((op) => op.id)); if (!commit(ops)) return; }
+    if (!lineUpOnRef.current) { if (ops.length) sayEdit(tidiedWords(namesNow(plan.order))); else setToast("These shapes are already tidy."); return; }
     setLined({ plan, way });
     say(lineUpNoteWords(plan, way));
   };
@@ -1436,7 +1485,7 @@ export function App() {
       return !!plan && lineUpWays(plan).has(way);
     },
   };
-  useLineUpKey(() => lineUp("grid"), (t) => lineUpOnRef.current && (!t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t)));
+  useLineUpKey(() => lineUp("grid"), (t) => !t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t));
   // The note goes once the selection is something else, the board turns read only, or the switch goes off.
   useEffect(() => { setLined((l) => (l && !samePlan(l.plan, selection) ? null : l)); }, [selection]);
   useEffect(() => { if (!lineUpOn || readOnly) setLined(null); }, [lineUpOn, readOnly]);
@@ -1737,11 +1786,14 @@ export function App() {
   annotating.current = { allowed: canAnnotate, picking: canAnnotate && commenting };
   // Board history (useBoardHistory.tsx): recording while the board is edited, and the view that plays it back. While
   // the view is up the board underneath is not edited: the menu's editing commands see it as read-only.
-  const past = useBoardHistory({
+  /** The run on this chat's board, for "Try another way" (WayBar.tsx). */
+  const wayRun = useRef<string | null>(null);
+  const past: BoardHistory = useBoardHistory({
     collab, room: room && rs.status !== "loading" ? room : null, board: copyBoard, readOnly, doc: () => store.current.doc, peers: rs.peers,
     client: client.current.id, newId: nextId, setSelection,
     commitConfirmed: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
     viewport: () => vpRef.current, zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, toast: setToast, say,
+    ...(isChatBoard(copyBoard) ? { foot: (m) => <WayBar host={{ board: copyBoard, running: wayRun.current, call: (action, input) => mini.call(action, input), tell: setToast, go: (board) => { past.close(); setCopyBoard(board); } }} at={m.at} /> } : {}),
   });
   // Command menu, presenting and links (navigation.tsx). Its commands are the toolbar's, so they share these conditions.
   useBoardViews({ room, ready: !!room && roomBoard === copyBoard && rs.status !== "loading", vpRef, setViewport, fit });
@@ -2608,8 +2660,9 @@ export function App() {
   const boardId = () => `board.${nextId().replace(/[^A-Za-z0-9._:-]/g, "_")}`;
   // Running that agent from here: pause, stop, its question, and what is given to a card (useRun.tsx).
   const shellAsk = useMemo(() => askShell(), []);
+  wayRun.current = liveboard.film?.active ? liveboard.film.task : null;
   const runView = useRun({
-    film: liveboard.film, board: chatBoardOn, blocked: filmBlocked, stage: stageRef, vp, bounds: (id) => store.current.bounds(id), title: cardTitle, picked: pickedCard,
+    film: liveboard.film, board: chatBoardOn, blocked: filmBlocked, stage: stageRef, vp, bounds: (id) => store.current.bounds(id), title: cardTitle, picked: pickedCard, path: (id) => store.current.path(id), ...(past.available ? { lookBack: past.show } : {}),
     call: (action, input) => mini.call(action, input), shell: shellAsk, newId: boardId, leave: () => canvasRef.current?.focus({ preventScroll: true }),
     // In the sidebar's panel, so that the board stays in view.
     openChat: (conversationId) => { try { mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { conversationId } }); } catch (e) { setToast(`The chat could not be opened: ${e instanceof Error ? e.message : String(e)}`); } },
@@ -2640,8 +2693,13 @@ export function App() {
     view: () => { const v = vpRef.current, s = stageRef.current; return { x: v.x, y: v.y, w: (s?.clientWidth ?? 800) / v.zoom, h: (s?.clientHeight ?? 600) / v.zoom }; },
     fill: () => recallStickyColour() ?? "progress", complete: (req, opts) => mini.model.complete(req, opts), onSize: () => {},
   });
+  // A task from a sticky, a shape or a frame, and where it stands (MakeTask.tsx): on the team's own board only.
+  const tasks = useBoardTasks({
+    collab, room: team && !copyBoard && roomBoard === copyBoard && rs.status !== "loading" ? room : null, doc: store.current.doc, selection, readOnly: readOnly || past.open,
+    layer: taskPinsRef, stage: stageRef, vp, bounds: (id) => (store.current.hidden.has(id) ? undefined : store.current.bounds(id)), place: () => placePins(moved()), say: sayDone,
+  });
   return (<>
-    <BoardView renameShape={rename} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView tasks={tasks} renameShape={rename} noteTab={noteTab} moveLayers={moveLayers} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });
@@ -2690,7 +2748,7 @@ export function App() {
       lineUpNote={lineUpNote}
       findNote={nav.presenting ? null : findNote}
       notesPanel={nav.presenting ? null : speakerNotes.panel}
-      lineUp={lineUpOn && !readOnly ? () => lineUp("grid") : null}
+      lineUp={readOnly ? null : () => lineUp("grid")}
       voteNote={running ? <VotePill run={running} mine={myDots.length} voted={votedCount(votedBy)} onShow={() => voteAct.current.show()} onEnd={() => voteAct.current.end()} onClear={() => voteAct.current.clear()} /> : null}
       timer={timerOn ? <TimerPill mine={myTimer} peers={room && room.scope.kind !== "personal" ? rs.peers : []} onAdd={() => timerAct.current.add()} onStop={() => timerAct.current.stop()} /> : null}
       peek={peekOn ? <PeekLayer handle={peekHandle} canvasRef={canvasRef} vpRef={vpRef} easeTo={easeTo} board={boardBox} frameUnder={frameUnder} zoomMin={ZOOM_MIN} /> : null}
@@ -2714,6 +2772,7 @@ export function App() {
           openReview={(frame) => void sendSelection("creative", undefined, frame as ShapeId)}
           openTalk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk ?? []; void sendSelection("creative", { frame: frame as ShapeId, cards, open: true }); }} />}
         <StudyWays ways={studyHere} layer={studyPinsRef} place={() => placePins(moved())} open={openInReader} />
+        {tasks.marks}
         {sources.current.node}{dropping}
       </>}
       sessionNews={sessionNews.news ? { arrival: sessionNews.news.key, text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn(), focus: hint.focus === sessionNews.news.key, onFocused: hint.focused }

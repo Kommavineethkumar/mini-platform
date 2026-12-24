@@ -418,7 +418,7 @@ function TextEdit(p: { value: string; disabled: boolean; clearable: boolean; onC
   };
   return (<>
     <label class="chat-input">
-      <textarea rows={3} aria-label="Text" aria-describedby={waiting || conflict || refused !== undefined ? statusId : undefined} ref={field} value={draft?.text ?? p.value} disabled={p.disabled}
+      <textarea class="inp" rows={3} aria-label="Text" aria-describedby={waiting || conflict || refused !== undefined ? statusId : undefined} ref={field} value={draft?.text ?? p.value} disabled={p.disabled}
         onInput={(e) => update(e.currentTarget.value)}
         onCompositionStart={(e) => { composing.current = true; update(e.currentTarget.value); }}
         onCompositionEnd={(e) => { composing.current = false; update(e.currentTarget.value); }}

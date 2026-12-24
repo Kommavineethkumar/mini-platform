@@ -10,10 +10,12 @@
 // Pure: no DOM, nothing stored, nothing called.
 import { type Mode, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, APP_ID, APP_INFO, BOT_TRIGGER, STEP_EVENT, allowed, mayRun, newId, slugify, validateRecipe } from "./core";
 import { listedOf, practiceRight } from "./practice";
+import { eachAsks, eachLong, whenWords } from "./stepEach";
 import { hidesValue, keyLabel, keyWords, maskSecrets, secretKey, secretPair } from "./readable";
 
 export const FILE_FORMAT = "mini.recipe";
-export const FILE_VERSION = 1;
+/** 2 (since 2026-12-24) only for a recipe with a step's `each` or `when`: an older Mini would drop them and run it another way. */
+export const FILE_VERSION = 2;
 export const FILE_ENDING = ".mini-recipe.json";
 /** A recipe at every limit of `validateRecipe` is well under this. */
 export const MAX_FILE_BYTES = 256 * 1024;
@@ -43,7 +45,7 @@ export interface RecipeFile {
 
 /** The values a file would carry for the recipe's inputs, for the person to look over first. */
 export const fileDefaults = (recipe: Recipe): { label: string; value: string }[] =>
-  recipe.inputs.filter((i) => i.default && !secretInput(i)).map((i) => ({ label: i.label, value: noSecrets(i.default ?? "") }));
+  recipe.inputs.filter((i) => i.default && i.type !== "note" && !secretInput(i)).map((i) => ({ label: i.label, value: noSecrets(i.default ?? "") }));
 
 const secretInput = (i: RecipeInput): boolean => secretKey(i.name) || secretKey(i.label);
 
@@ -53,7 +55,9 @@ export function recipeFileName(title: string): string {
   return `${[...base].slice(0, 60).join("").trim() || "Recipe"}${FILE_ENDING}`;
 }
 
-export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean }): RecipeFile {
+/** `reader`: what the person at the other end does with it, for what is said of the things left out. */
+export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean; reader?: string }): RecipeFile {
+  const reader = o.reader ?? "opens the file";
   const left: string[] = [];
   const say = (s: string) => { if (!left.includes(s)) left.push(s); };
   const words = (text: string, where: string): string => {
@@ -63,12 +67,15 @@ export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean }): Recipe
   };
   const inputs = recipe.inputs.map((i) => {
     const secret = !!i.default && secretInput(i);
-    if (secret) say(`The value filled in for “${i.label}”, which looks like a password or key.`);
+    const own = !!i.default && i.type === "note"; // a note's id means nothing to anyone else
+    if (own) say(`The note chosen for “${i.label}”, which is yours alone. Whoever ${reader} picks one of theirs.`);
+    else if (secret) say(`The value filled in for “${i.label}”, which looks like a password or key.`);
     return {
       name: i.name, label: words(i.label, `the input “${i.name}”`), type: i.type, ...(i.required ? { required: true } : {}),
-      ...(o.defaults && i.default && !secret ? { default: words(i.default, `the value of “${i.label}”`) } : {}),
+      ...(o.defaults && i.default && !secret && !own ? { default: words(i.default, `the value of “${i.label}”`) } : {}),
       ...(i.options ? { options: i.options.map((x) => words(x, `the input “${i.name}”`)) } : {}),
       ...(i.placeholder ? { placeholder: words(i.placeholder, `the input “${i.name}”`) } : {}),
+      ...(i.multiline ? { multiline: true } : {}),
     };
   });
   const steps = recipe.steps.map((s, n) => {
@@ -78,8 +85,8 @@ export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean }): Recipe
       if (key && set && !(typeof v === "string" && WHOLE_TEMPLATE.test(v))) {
         const id = OWN_ID.test(keyWords(key).join(""));
         if (id) {
-          if (s.action === BOT_TRIGGER) say(`The Bot that ${at} starts. Whoever opens the file picks one of theirs.`);
-          else say(`“${keyLabel(key)}” in ${at}, which is yours alone. Whoever opens the file fills in their own.`);
+          if (s.action === BOT_TRIGGER) say(`The Bot that ${at} starts. Whoever ${reader} picks one of theirs.`);
+          else say(`“${keyLabel(key)}” in ${at}, which is yours alone. Whoever ${reader} fills in their own.`);
           return Array.isArray(v) ? [] : "";
         }
         if (secretKey(key) && hidesValue(key, v)) { say(`“${keyLabel(key)}” in ${at}, which looks like a password or key.`); return Array.isArray(v) ? [] : isRecord(v) ? {} : ""; }
@@ -94,11 +101,11 @@ export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean }): Recipe
       if (isRecord(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x, k)]));
       return v;
     };
-    return { action: s.action, ...(s.label ? { label: words(s.label, at) } : {}), ...(s.input ? { input: clean(s.input, "") } : {}), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}) };
+    return { action: s.action, ...(s.label ? { label: words(s.label, at) } : {}), ...(s.input ? { input: clean(s.input, "") } : {}), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...(s.each ? { each: s.each } : {}), ...(s.when ? { when: { ...s.when, value: words(s.when.value, at) } } : {}) };
   });
   const out = {
     format: FILE_FORMAT,
-    version: FILE_VERSION,
+    version: recipe.steps.some((s) => s.each || s.when) ? FILE_VERSION : 1,
     recipe: {
       title: words(recipe.title, "the title"), description: words(recipe.description, "the description"), icon: recipe.icon, category: recipe.category, mode: recipe.mode,
       inputs, steps, prompt: words(recipe.prompt, "what the agent is asked"), apps: recipe.apps, actions: recipe.actions,
@@ -124,7 +131,7 @@ const shows = (c: string | undefined): boolean => !!c && !/\s/.test(c) && !ONE_U
  * The two joiners stay between two characters that show, because several languages and emoji are written with them, and so
  * does the mark for how an emoji or a Mongolian letter is drawn. More than one in a row can only be hiding something.
  */
-function seen(text: string): string {
+export function seen(text: string): string {
   return text.replace(UNSEEN, (c: string, at: number) => {
     if (DRAWN.test(c)) return c;
     const before = text.slice(Math.max(0, at - 2), at);
@@ -174,11 +181,11 @@ export function readRecipeFile(text: string): OpenedRecipe {
     icon: typeof f.icon === "string" && /^[a-z0-9-]{1,32}$/.test(f.icon) ? f.icon : "wand",
     mode: f.mode === "full" ? "ask" : f.mode,
     apps: f.apps, actions: f.actions,
-    inputs: list(f.inputs).map((i) => (isRecord(i) ? { name: i.name, label: oneLine(i.label), type: i.type, required: i.required, default: i.default, placeholder: oneLine(i.placeholder), options: list(i.options).map((o) => String(oneLine(o)).slice(0, 200)) } : i)),
+    inputs: list(f.inputs).map((i) => (isRecord(i) ? { name: i.name, label: oneLine(i.label), type: i.type, required: i.required, default: i.default, placeholder: oneLine(i.placeholder), multiline: i.multiline, options: list(i.options).map((o) => String(oneLine(o)).slice(0, 200)) } : i)),
     // A Bot is the person's own: which one a step starts is never taken from a file.
     steps: list(f.steps).map((s, n) => {
       if (!isRecord(s)) return s;
-      const step = { action: s.action, label: oneLine(s.label), ask: s.ask, onFail: s.onFail, input: s.input };
+      const step = { action: s.action, label: oneLine(s.label), ask: s.ask, onFail: s.onFail, input: s.input, each: s.each, when: s.when };
       if (s.action !== BOT_TRIGGER) return step;
       bots.push(n);
       const given = isRecord(s.input) ? s.input : {};
@@ -284,6 +291,9 @@ export function reviewRecipe(recipe: Recipe, actions: readonly ReviewAction[]): 
     if (s.ask) notes.push("Asks you first, every run");
     if (side && !mayRun(recipe.mode, side === "unknown" ? undefined : side)) notes.push(`A run skips it in ${MODE_WORD[recipe.mode]} mode`);
     if (s.onFail) notes.push(s.onFail === "retry" ? (d === "none" ? "Set to try again if it fails" : "Set to try again if it fails, which only steps that just read can do") : "Set to carry on without it if it fails");
+    if (s.each) notes.push(`Runs ${eachLong(s.each)}`);
+    if (s.when) notes.push(`Runs ${whenWords(s.when, recipe.inputs)}`);
+    if (eachAsks(s, side)) notes.push("Turn on “Ask me first” for it in Edit, or a run skips it");
     const fill = s.action === BOT_TRIGGER ? [] : toFill(s.input);
     if (fill.length) notes.push(`Fill in its ${fill.join(" and ")} in Edit before you run it`);
     return { title, ...(s.label && s.label !== title ? { called: s.label } : {}), action: s.action, does: d, notes, rows: stepRows(s.input) };

@@ -2,7 +2,7 @@
 // Several views of one app at work at once (commands.ts): a row brings its own hidden view back, and an app that is busy gets another
 // view, with the busy one kept alive behind it.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { apps, boot, contexts, focusedId, layout, openView, toasts } from "../../state/store";
+import { activeContext, apps, boot, contexts, focusedId, layout, openView, toasts, winW } from "../../state/store";
 import { setFrameReuseCheck } from "../../state/frameLru";
 import { busyViews, parked, startFrameLifecycle } from "../../state/frames";
 import { resetOpenAppsForTest, wireOpenApps, openRows, closeOpenApp } from "../../state/openApps";
@@ -49,6 +49,54 @@ it("opens another view when the app is at work, and keeps the one at work", asyn
   expect(parked.value.map((p) => p.item.id)).toEqual([first]);
   expect(busyViews.value.has(first)).toBe(true);
   expect(openRows.value.map((r) => [r.appId, r.working])).toEqual([["builder", true]]);
+});
+
+it("going back to a place in an item opens another view when the asked one shows something else", async () => {
+  const first = openView({ appId: "builder" }) as string;
+  sidebarEntries.value = [row("app:a", first), row("app:b", undefined, { pinned: true })];
+  answer = (_to, name) => (name === "sidebar.action" ? { another: { project: "b", place: 1 } } : { ok: true });
+  await sidebarCommand(kept(1), "action", { action: "place" });
+  expect(front()).toMatchObject({ appId: "builder", params: { project: "b", place: 1 } });
+  expect(parked.value.map((p) => p.item.id)).toEqual([first]);
+  // Only for a place: any other action's answer opens nothing.
+  await sidebarCommand(kept(1), "action", { action: "unpin" });
+  expect(layout.value.items).toHaveLength(1);
+  expect(parked.value.map((p) => p.item.id)).toEqual([first]);
+});
+
+it("going back to a place in an item brings back the hidden view that shows it", async () => {
+  const first = openView({ appId: "builder" }) as string;
+  const second = openView({ appId: "builder", newInstance: true, placement: "replace" }) as string;
+  sidebarEntries.value = [row("app:a", first, { pinned: true }), row("app:b", second)];
+  await sidebarCommand(kept(0), "action", { action: "place" });
+  expect(front()?.id).toBe(first);
+  expect(asked.at(-1)).toMatchObject({ to: first, name: "sidebar.action", args: { id: "app:a", action: "place" } });
+  expect(parked.value.map((p) => p.item.id)).toEqual([second]);
+});
+
+it("opens what is on another project's board in a pane beside, and the view at work stays on screen", async () => {
+  winW.value = 1600;
+  const here = { account: "a", org: "o", workspace: "a/w" };
+  contexts.value = { active: here, local: [], accounts: [{ id: "a", orgs: [{ id: "o", workspaces: [{ id: "a/w", name: "W", projects: [{ id: "a/p2", name: "Two" }] }] }] }] } as never;
+  const first = openView({ appId: "builder" }) as string;
+  sidebarEntries.value = [row("far")];
+  answer = () => ({ another: { task: "far" }, context: { ...here, project: "p2" } });
+  await sidebarCommand(kept(0), "activate");
+  expect(layout.value.items.map((i) => i.appId)).toEqual(["builder", "core"]);
+  expect(layout.value.items[0]?.id).toBe(first);
+  expect(front()?.params).toEqual({ context: { ...here, project: "a/p2" }, app: "builder", view: "main", params: { task: "far" } });
+  expect(activeContext.value).toEqual(here);
+  // No room for a pane: nothing moves, and Mini says so.
+  layout.value = { mode: 1, items: layout.value.items.slice(0, 1) }; focusedId.value = first; winW.value = 500;
+  await sidebarCommand(kept(0), "activate");
+  expect(layout.value.items.map((i) => i.id)).toEqual([first]);
+  expect(toasts.value.at(-1)?.text).toMatch(/^There is no room to show that beside this/);
+  winW.value = 1600;
+  // This very board: another view in the same place, as ever.
+  answer = () => ({ another: { task: "near" }, context: here });
+  await sidebarCommand(kept(0), "activate");
+  expect(front()).toMatchObject({ appId: "builder", params: { task: "near" } });
+  expect(parked.value.map((p) => p.item.id)).toEqual([first]);
 });
 
 it("a row brings back its own view, not the one used last", async () => {

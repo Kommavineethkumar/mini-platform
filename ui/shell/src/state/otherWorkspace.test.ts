@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { CORE, columns, type ViewItem } from "./layout";
 import { mountedFrames, parked, startFrameLifecycle } from "./frames";
-import { canSplitWorkspaces, loadOtherApps, openOtherWorkspace, otherFrames, otherWorkspaces, resetOtherWorkspaceForTests, showInOther } from "./otherWorkspace";
+import { canSplitWorkspaces, loadOtherApps, openBesideIn, openOtherWorkspace, otherFrames, otherWorkspaces, resetOtherWorkspaceForTests, showInOther } from "./otherWorkspace";
 import { innerIdOf, otherPaneOf, paneIdOf, parseOther } from "./otherWorkspaceModel";
 import { activeContext, apps, closeView, contexts, focusView, focusedId, itemTitle, layout, openView, titles, winW } from "./store";
 
@@ -58,6 +58,24 @@ describe("opening one", () => {
     expect(m.context).toEqual(TEAM);
     expect(asked[0]).toContain("workspace=acc%2Fdesign");
     expect(itemTitle(must(layout.value.items.find((i) => i.id === id))).app).toBe("Notes in Design team");
+  });
+
+  it("adds a pane for an app that must keep what it shows, and never takes one that is open", () => {
+    const first = must(openBesideIn(TEAM, { app: "board", view: "main", params: { task: "a" } }));
+    expect(shown().map((i) => i.appId)).toEqual(["notes", CORE]);
+    expect(activeContext.value).toEqual({ workspace: "local:me" });
+    expect(must(mountedFrames.value.get(innerIdOf(first))).item).toMatchObject({ appId: "board", params: { task: "a" } });
+    focusView("n");
+    expect(openBesideIn(TEAM, { app: "board", view: "main", params: { task: "a" } })).toBe(first);
+    expect(focusedId.value).toBe(first);
+    // The second task gets a pane too, since the first pane may hold unsaved words of its own.
+    const second = must(openBesideIn(TEAM, { app: "board", view: "main", params: { task: "b" } }));
+    expect(second).not.toBe(first);
+    expect(shown().map((i) => i.id)).toEqual(["n", first, second]);
+    expect(openBesideIn(TEAM, { app: "board", view: "main", params: { task: "c" } })).toBeNull();
+    expect(shown().map((i) => i.id)).toEqual(["n", first, second]);
+    expect(openBesideIn({ workspace: "acc/nowhere" }, { app: "board", view: "main", params: {} })).toBeNull();
+    expect(openBesideIn({ ...TEAM, project: "gone" }, { app: "board", view: "main", params: {} })).toBeNull();
   });
 
   it("uses the pane that already shows that workspace, and opens this workspace's own things as usual", () => {

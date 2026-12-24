@@ -7,7 +7,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "pr
 import { ensureSyntaxTree, language, syntaxTree } from "@codemirror/language";
 import type { Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { EmptyPanel, Icon, Kbd, formatShortcut } from "@mini/kit";
+import { EmptyPanel, Icon, Kbd, formatShortcut, useExit } from "@mini/kit";
 import { fuzzy } from "../fuzzy";
 import { colLetter } from "../grid/csv";
 import { type Part, KIND_WORDS, parents, partAt, partRule, partsOf } from "./parts";
@@ -50,6 +50,7 @@ export function PartsList({ view, name, onClose }: { view: EditorView; name: str
   const [i, setI] = useState(() => Math.max(0, here));
   const [low, setLow] = useState(false);
   const input = useRef<HTMLInputElement>(null), list = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null);
+  useExit(box);
   const composing = useRef(false), done = useRef(false), moved = useRef(false);
   const id = useId(), rule = partRule(name), words = rule ? KIND_WORDS[rule.kind] : { one: "part", many: "parts" };
 

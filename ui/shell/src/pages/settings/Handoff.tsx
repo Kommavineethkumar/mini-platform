@@ -82,7 +82,7 @@ function PairedDevices({ navigate }: { navigate: PageProps["navigate"] }) {
     run: async () => { await action.run(async () => { await api.forgetRelayDevice(id); await load.reload(); }); },
   });
   return (
-    <Section title="Paired devices" sub="Devices paired with this computer through Mini Relay. Revoking one means it must pair again before it can reach this computer. Until it next connects, it keeps what it already had.">
+    <Section title="Paired devices" sub="Devices that can reach this computer. One you revoke has to pair again, and keeps what it already had until it next connects.">
       <ErrorNote error={action.error} />
       <SettingGroup boxRef={list} id="paired-devices">
         {devices?.length ? devices.map((d) => (

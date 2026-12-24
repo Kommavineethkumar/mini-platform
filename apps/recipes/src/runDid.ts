@@ -5,7 +5,7 @@ import { type RunRecord, type SideEffect, type StepResult, BOT_TRIGGER, appInfo,
 import type { ListedAction } from "./practice";
 import { listedOf, practiceRight } from "./practice";
 import { maskSecrets } from "./readable";
-import { type LeftStep, type StepUndo, knownRead, madeOf, rootOf, tooOldToUndo, undoDeletes, undoProblem } from "./runHints";
+import { type LeftStep, type StepUndo, knownRead, madeOf, rootOf, tooOldToUndo, undoDeletes, undoProblem, waysBack, withoutWays } from "./runHints";
 
 export interface Listing extends ListedAction { title?: string; appName?: string }
 
@@ -22,10 +22,14 @@ export interface DidStep {
   undo?: string;
   /** Its undo deletes or replaces something, so the person is asked first. */
   deletes?: boolean;
+  /** Its undo leaves a note or a file that was edited since the run as it is. */
+  guarded?: "note" | "file";
   /** It was taken back. */
   undone?: boolean;
   /** Why an undo left it as it is. */
   left?: string;
+  /** What is left is only a part: some of what it did for a list was taken back. */
+  partly?: boolean;
   /** Why it can't be taken back, for a step that never could. */
   stays: string;
 }
@@ -45,10 +49,18 @@ const sideOf = (action: string, side: SideEffect | "unknown" | undefined): "read
   return practiceRight(action, { side, app: "" }) === "screen" ? "screen" : "read";
 };
 
+/** They run a command on this computer: what it did there is not Mini's to take back. */
+const COMMANDS: ReadonlySet<string> = new Set(["platform.command.run.v1", "terminal.run.v1", "terminal.start.v1", "terminal.input.v1", "terminal.task.run.v1"]);
+/** Ways back that check the thing is still as the run left it, and refuse when it is not. */
+const CHECKS: ReadonlySet<string> = new Set(["files.checkpoint.restore.v1", "files.trash.v1", "files.write.many.undo.v1"]);
+const guardOf = (ways: readonly StepUndo[]): "note" | "file" | undefined => (ways.some((u) => rootOf(u.action) === "notes") ? "note" : ways.some((u) => CHECKS.has(u.action)) ? "file" : undefined);
+
 /** Why a step with no way back stays as it is. */
-function staysWhy(s: StepResult, side: SideEffect | "unknown" | undefined, app: string): string {
+function staysWhy(s: StepResult, side: SideEffect | "unknown" | undefined, app: string, old: boolean): string {
+  if (old && waysBack(s).length) return "it ran more than 30 days ago";
+  if (COMMANDS.has(s.action)) return "the command has already run";
   if (s.action === BOT_TRIGGER) return "the bot has already started";
-  if (rootOf(s.action) === "teamboard" && side === "external") return "it was shared with your team";
+  if (rootOf(s.action) === "teamboard" && side === "external") return "your team may have seen it";
   if (side === "external") return "it reached something outside Mini";
   return `${app} has no way to undo it`;
 }
@@ -60,7 +72,8 @@ export function didOf(run: RunRecord, actions: readonly Listing[], now: number):
   const old = tooOldToUndo(run, now);
   const did: RunDid = { changed: [], read: [], screen: 0, agent: !!run.text?.trim() || run.status === "handoff" };
   run.steps.forEach((s, step) => {
-    if (s.status !== "ok") return;
+    // A step that went through a list and stopped partway did change the things before.
+    if (s.status !== "ok" && !s.times?.done) return;
     const on = list.get(s.action);
     const kind = sideOf(s.action, on?.side);
     if (kind !== "changed") { did.read.push(maskSecrets(stepName(s))); if (kind === "screen") did.screen++; return; }
@@ -68,18 +81,19 @@ export function didOf(run: RunRecord, actions: readonly Listing[], now: number):
     const made = s.made ?? madeOf(s.action, s.output, s.undo);
     const undone = !!run.undone?.steps.includes(step);
     const left = run.undone?.left?.find((l) => l.step === step);
-    const can = !!s.undo && !undone && !left?.final && !old && !undoProblem(s.action, s.undo, actions);
+    const ways = undone || left?.final || old ? [] : waysBack(s).filter((u) => !undoProblem(s.action, u, actions));
     const opens = made?.open;
+    const guarded = guardOf(ways);
     did.changed.push({
       step, label: maskSecrets(s.label ?? info?.title ?? stepName(s)),
       ...(made?.name ? { name: made.name } : {}),
       ...(s.note ? { note: maskSecrets(s.note) } : {}),
       // Only the app the step ran in (Files for the Editor's files too), and not something that was just put away.
       ...(opens && !undone && on?.app === `dev.mini.${rootOf(s.action)}` && actions.some((a) => a.appId === opens.app) ? { open: opens } : {}),
-      ...(can && s.undo ? { undo: undoLine(s.undo, actions), ...(undoDeletes(s.undo, actions) ? { deletes: true } : {}) } : {}),
+      ...(ways.length ? { undo: waysLine(s, ways, actions), ...(ways.some((u) => undoDeletes(u, actions)) ? { deletes: true } : {}), ...(guarded ? { guarded } : {}) } : {}),
       ...(undone ? { undone } : {}),
-      ...(left && !undone ? { left: left.why } : {}),
-      stays: staysWhy(s, on?.side, info?.appName ?? appInfo(on?.app || `dev.mini.${rootOf(s.action)}`).name),
+      ...(left && !undone ? { left: left.why, ...(left.partly ? { partly: true } : {}) } : {}),
+      stays: staysWhy(s, on?.side, info?.appName ?? appInfo(on?.app || `dev.mini.${rootOf(s.action)}`).name, old),
     });
   });
   return did;
@@ -88,13 +102,23 @@ export function didOf(run: RunRecord, actions: readonly Listing[], now: number):
 /** What an undo does, as the app says it, else its action's own title. */
 const undoLine = (u: StepUndo, actions: readonly Listing[]): string => u.title ?? actions.find((a) => a.id === u.action)?.title ?? "Take it back";
 
+/** The same for a step that did several things: how many of them, when it is not all. */
+function waysLine(s: StepResult, ways: readonly StepUndo[], actions: readonly Listing[]): string {
+  const [first] = ways;
+  if (first && (!s.times || (ways.length === 1 && s.times.done === 1))) return undoLine(first, actions);
+  const all = s.times?.done ?? ways.length;
+  const name = `“${maskSecrets(stepName(s))}”`;
+  return ways.length + (s.takenBack ?? 0) < all ? `Take back the last ${ways.length} of ${all} things ${name} did, as the others have no way back`
+    : `Take back ${!s.takenBack ? `all ${plural(ways.length, "thing")}` : ways.length === 1 ? "the one other thing" : `the other ${ways.length} things`} ${name} did`;
+}
+
 export const canUndo = (did: RunDid): DidStep[] => did.changed.filter((c) => c.undo !== undefined).reverse();
 export const undoDeleting = (did: RunDid): DidStep[] => canUndo(did).filter((c) => c.deletes);
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 /** Names in a sentence: "A", "A and B", "A, B and C". */
 export const namesOf = (list: readonly string[]): string => (list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`);
-const called = (c: DidStep): string => (c.name ? `“${c.name}”` : c.label);
+const called = (c: DidStep): string => `“${c.name ?? c.label}”`;
 
 /** "Changed 2 things, 1 undone": the fold's own line in a routine's history. */
 export function didLine(did: RunDid): string {
@@ -110,24 +134,32 @@ const VERBS = /^(Put|Take|Move|Rename|Remove|Delete|Bookmark|Unbookmark|Restore|
 /** An app's line for its undo ("Move “Standup” to Trash") as what will happen ("Moves “Standup” to Trash."). */
 const willDo = (line: string): string => `${line.replace(VERBS, "$1s").replace(/[.\s]+$/, "")}.`;
 
-/** What "Undo this run" will do, in the order it does it, and what stays and why. */
-export function undoPlan(did: RunDid): string {
+/** What "Undo this run" will do, in the order it does it, and what it leaves when it was edited since. */
+export function undoBack(did: RunDid): string {
   const back = canUndo(did);
+  const kinds = [...new Set(back.flatMap((c) => c.guarded ?? []))].sort().reverse();
+  return [...back.map((c) => willDo(c.undo ?? "")), ...(kinds.length ? [`A ${kinds.join(" or ")} edited since the run is left as it is.`] : [])].join(" ");
+}
+
+/** What no undo takes back, and why: "“Fix login” stays: your team may have seen it." Empty when there is none. */
+export function undoStays(did: RunDid): string {
   const stay = new Map<string, string[]>();
   for (const c of did.changed) if (c.undo === undefined && !c.undone && !c.left) stay.set(c.stays, [...(stay.get(c.stays) ?? []), called(c)]);
   return [
-    ...back.map((c) => willDo(c.undo ?? "")),
-    ...[...stay].map(([why, names]) => `${namesOf(names)} ${names.length === 1 ? "stays" : "stay"}: ${names.length === 1 ? why : why.replace(/^it\b/, "they").replace(/^they was\b/, "they were").replace(/\bit$/, "them")}.`),
-    ...(did.agent ? ["What Mini’s agent did after these steps stays too."] : []),
+    ...[...stay].map(([why, names]) => `${namesOf(names)} ${names.length === 1 ? "stays" : "stay"}: ${names.length === 1 ? why : why.replace(/^it\b/, "they").replace(/^they was\b/, "they were").replace(/^the command has\b/, "the commands have").replace(/\bit$/, "them")}.`),
+    ...(did.agent && did.changed.length ? ["What Mini’s agent did after these steps stays too."] : []),
   ].join(" ");
 }
+
+/** Both, for the question before an undo that deletes something. */
+export const undoPlan = (did: RunDid): string => [undoBack(did), undoStays(did)].filter(Boolean).join(" ");
 
 /** What an undo did, in words, for the person and for the action's answer. */
 export function undoneText(run: RunRecord, undone: readonly number[], left: readonly LeftStep[]): string {
   const name = (i: number) => { const s = run.steps[i]; return s ? (s.made?.name ? `“${s.made.name}”` : maskSecrets(stepName(s))) : `step ${i + 1}`; };
   const parts = [
     ...(undone.length ? [`Undone: ${undone.map((i) => (run.steps[i] ? describe(run.steps[i] as StepResult) : name(i))).join(", ")}.`] : []),
-    ...left.map((l) => `${name(l.step)} was not undone. ${l.why}`),
+    ...left.map((l) => `${name(l.step)} was ${l.partly ? "only partly" : "not"} undone. ${l.why}`),
   ];
   if (parts.length) return parts.join(" ");
   return run.undone?.steps.length ? "This run was already undone." : "Nothing in this run can be undone.";
@@ -143,6 +175,12 @@ export function withUndone(run: RunRecord, undone: readonly number[], left: read
   return {
     ...run,
     undone: { at, steps, ...(kept.length ? { left: kept } : {}) },
-    steps: run.steps.map((s, i) => { if (!s.undo || !steps.includes(i)) return s; const { undo: _u, ...rest } = s; return rest; }),
+    steps: run.steps.map((s, i) => (waysBack(s).length && steps.includes(i) ? withoutWays(s) : s)),
   };
 }
+
+/** A step of a run with `ways` as the ways back it still has, after `taken` more of the things it did for a list were taken back. */
+export const withWays = (run: RunRecord, step: number, ways: readonly StepUndo[], taken: number): RunRecord => ({
+  ...run,
+  steps: run.steps.map((s, i) => (i !== step ? s : { ...withoutWays(s), ...(ways.length ? { undos: [...ways] } : {}), ...(taken || s.takenBack ? { takenBack: (s.takenBack ?? 0) + taken } : {}) })),
+});

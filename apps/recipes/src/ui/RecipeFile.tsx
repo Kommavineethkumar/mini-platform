@@ -1,7 +1,7 @@
 // "Share a recipe as a file" (Labs, `labsRecipeFile`): More in a recipe's sheet saves it as a file, and More in the header,
 // or a drop on the gallery, opens one. A file is only shown (../recipeFile.ts) until the person presses Add recipe, which
 // keeps it as a new recipe of theirs. Nothing here runs a recipe or puts one on a schedule.
-import { Button, Checkbox, Dialog, ErrorNote, Icon, IconButton, MenuItem, Popover, Sheet, Spinner } from "@mini/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Icon, Sheet, Spinner } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -12,8 +12,6 @@ import { api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
 import { LongText } from "./Readable";
 import { useLab } from "./useLab";
-
-const MENU_WIDTH = 200;
 
 /** Hand the person a text file to save. False when this frame cannot. */
 function download(name: string, text: string): boolean {
@@ -45,44 +43,41 @@ const Uses = ({ list }: { list: ReviewUse[] }) => <ul class="rf-list">{list.map(
 
 /** What an input of the recipe holds or takes, everything the file says of it. */
 const inputSays = (i: RecipeInput): string => [
-  i.default ? `Filled in with: ${i.default}` : i.type === "choice" ? "" : "You fill it in",
+  i.default ? `Filled in with: ${i.default}` : i.type === "choice" ? "" : i.type === "note" ? "You choose a note" : i.type === "folder" ? "You choose a folder" : "You fill it in",
   i.type === "choice" ? `One of: ${(i.options ?? []).join(", ")}` : "",
   i.placeholder ? `Hint: ${i.placeholder}` : "",
 ].filter(Boolean).join("\n");
 
 // ---------------------------------------------------------------- saving one
 
-/**
- * More in a recipe's sheet: the button for its footer, and the dialog its one row opens, which is drawn beside the sheet
- * (inside it, the sheet would clip it). Both are null with the lab off.
- */
-export function useRecipeFileMore(recipe: Recipe): { on: boolean; more: ComponentChildren; dialog: ComponentChildren } {
+/** "Save as a file…" for the More menu of a recipe's sheet: `save` opens its dialog, which is drawn beside the sheet (inside it, the sheet would clip it). */
+export function useRecipeFileMore(recipe: Recipe): { on: boolean; save: () => void; dialog: ComponentChildren } {
   const on = useLab("labsRecipeFile");
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [saving, setSaving] = useState(false);
-  useEffect(() => { if (!on) { setMenu(null); setSaving(false); } }, [on]);
-  if (!on) return { on, more: null, dialog: null };
-  return {
-    on,
-    more: (
-      <>
-        <IconButton icon="more" label="More for this recipe" haspopup="menu" expanded={menu !== null} onClick={(e) => {
-          const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          setMenu(menu ? null : { x: b.left, y: b.top - 4 });
-        }} />
-        {menu && (
-          <Popover x={menu.x} y={menu.y} up width={MENU_WIDTH} label="More for this recipe" onClose={() => setMenu(null)}>
-            <MenuItem icon="download" onClick={() => { setMenu(null); setSaving(true); }}>Save as a file…</MenuItem>
-          </Popover>
-        )}
-      </>
-    ),
-    dialog: saving ? <SaveFile recipe={recipe} onClose={() => setSaving(false)} /> : null,
-  };
+  useEffect(() => { if (!on) setSaving(false); }, [on]);
+  return { on, save: () => setSaving(true), dialog: on && saving ? <SaveFile recipe={recipe} onClose={() => setSaving(false)} /> : null };
 }
 
-function SaveFile({ recipe, onClose }: { recipe: Recipe; onClose: () => void }) {
+/** The values that would go along with a recipe, and whether they do. Nothing when it has none. */
+export function FilledIn({ recipe, keep, onKeep, label, sub }: { recipe: Recipe; keep: boolean; onKeep: (v: boolean) => void; label: string; sub: string }) {
   const values = fileDefaults(recipe);
+  return values.length === 0 ? null : (
+    <div class="rc-group">
+      <div class="lbl rf-lbl">Values already filled in</div>
+      <Rows rows={values} />
+      <Checkbox checked={keep} onChange={onKeep} label={label} sub={sub} />
+    </div>
+  );
+}
+
+export const LeftOut = ({ left }: { left: string[] }) => (left.length === 0 ? null : (
+  <div>
+    <div class="lbl">Left out</div>
+    <ul class="rf-list">{left.map((s) => <li key={s}>{s}</li>)}</ul>
+  </div>
+));
+
+function SaveFile({ recipe, onClose }: { recipe: Recipe; onClose: () => void }) {
   const [keep, setKeep] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const file = makeRecipeFile(recipe, { defaults: keep });
@@ -97,19 +92,8 @@ function SaveFile({ recipe, onClose }: { recipe: Recipe; onClose: () => void }) 
       sub="Only the recipe goes in. Its routines, past runs and what you typed stay in Mini."
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" icon="download" onClick={save}>Save file</Button></>}>
       <div class="rf">
-        {values.length > 0 && (
-          <div class="rc-group">
-            <div class="lbl rf-lbl">Values already filled in</div>
-            <Rows rows={values} />
-            <Checkbox checked={keep} onChange={setKeep} label="Put these values in the file" sub="Anyone who has the file can read them." />
-          </div>
-        )}
-        {file.left.length > 0 && (
-          <div>
-            <div class="lbl">Left out</div>
-            <ul class="rf-list">{file.left.map((s) => <li key={s}>{s}</li>)}</ul>
-          </div>
-        )}
+        <FilledIn recipe={recipe} keep={keep} onKeep={setKeep} label="Put these values in the file" sub="Anyone who has the file can read them." />
+        <LeftOut left={file.left} />
         <details class="rc-more">
           <summary>See what else goes in</summary>
           <div class="rc-more-body">
@@ -215,26 +199,108 @@ function AppRow({ app }: { app: ReviewApp }) {
   );
 }
 
+type PickedBots = Record<number, { id: string; title: string }>;
+export interface Reviewing {
+  review: RecipeReview | "checking" | "failed";
+  retry: () => void;
+  bots: PickedBots;
+  pick: (step: number, id: string, title: string) => void;
+}
+
+/** What each step can do is read fresh from the host for this recipe, and again in another workspace. `start`: Bots already picked. */
+export function useReview(recipe: Recipe, start?: PickedBots): Reviewing {
+  const [review, setReview] = useState<Reviewing["review"]>("checking");
+  const [attempt, setAttempt] = useState(0);
+  const [bots, setBots] = useState<PickedBots>({});
+  useEffect(() => {
+    let live = true;
+    setReview("checking");
+    setBots(start ?? {});
+    api.actions({ verified: true }).then((list) => { if (live) setReview(list.length ? reviewRecipe(recipe, list) : "failed"); }, () => { if (live) setReview("failed"); });
+    return () => { live = false; };
+  }, [recipe, attempt]);
+  useEffect(() => mini.on("context", () => setAttempt((n) => n + 1)), []);
+  return { review, bots, retry: () => setAttempt((n) => n + 1), pick: (step, id, title) => setBots((b) => ({ ...b, [step]: { id, title } })) };
+}
+
+/** What a recipe came in, for the sentences about it. */
+export interface CameIn { it: string; any: string; /** What waits until its steps are checked. */ waits?: string }
+const FILE: CameIn = { it: "The file", any: "A file" };
+
+/** Everything a recipe from somewhere else would do. `pick`: the person can choose the Bots it starts. */
+export function ReviewBody({ opened, reviewing, came, pick }: { opened: OpenedRecipe; reviewing: Reviewing; came: CameIn; pick?: (step: number, id: string, title: string) => void }) {
+  const { recipe } = opened;
+  const { review, retry, bots } = reviewing;
+  return (
+    <>
+      {opened.hadHidden && <div class="rf-note"><Icon name="warn" size={13} /><span>{came.it} held characters that can’t be seen. They were taken out, so what you read here is all there is.</span></div>}
+      {review === "checking" && <div class="rf-note quiet" role="status"><Spinner size={12} /><span>Checking what its steps can do…</span></div>}
+      {review === "failed" && <><ErrorNote error={`Couldn’t check what this recipe’s steps can do, so it can’t be ${came.waits ?? "added"} yet.`} /><div><Button icon="refresh" onClick={retry}>Try again</Button></div></>}
+      {typeof review !== "string" && <>
+        {review.steps.length > 0 && (
+          <section aria-label="What it does">
+            <div class="lbl">What it does</div>
+            <ol class="pr-steps">
+              {review.steps.map((s, i) => (
+                <li key={i} class="pr-step" data-does={s.does}>
+                  <div class="pr-head"><Icon name={DOES_ICON[s.does]} size={12} /><span class="pr-name"><span class="rc-sub">{i + 1}.</span> <span title={s.action}>{s.title}</span></span></div>
+                  <div class="rf-does">{[DOES_WORDS[s.does], ...s.notes].join(". ")}.</div>
+                  {s.called && <div class="rc-sub rv-text">{came.it} calls it “{s.called}”.</div>}
+                  {pick && opened.bots.includes(i) && <BotPicker label={`Step ${i + 1}: Bot to start`} value={bots[i]?.id ?? ""} savedTitle={bots[i]?.title} onChange={(id, title) => pick(i, id, title)} />}
+                  {s.rows.length > 0 && <div class="pr-body"><div class="pr-cap">What it uses</div><Rows rows={s.rows} /></div>}
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+        {review.agent && (
+          <section class="rf-part" aria-label="The agent part">
+            <div class="lbl rf-lbl">{review.steps.length ? "Then Mini’s agent is asked" : "Mini’s agent is asked"}</div>
+            <Prompt text={recipe.prompt} />
+            {review.agent.length === 0
+              ? <div class="rf-away">{came.it} doesn’t limit what the agent may use. Your own rules still hold.</div>
+              : <details class="rc-more" open><summary>What the agent may use ({review.agent.length})</summary><Uses list={review.agent} /></details>}
+          </section>
+        )}
+        {review.spare.length > 0 && (
+          <section class="rf-part" aria-label="Also on its list of actions">
+            <div class="lbl rf-lbl">Also on its list of actions</div>
+            <div class="rc-sub">No step uses these. The agent could, if you add something for it to do.</div>
+            <Uses list={review.spare} />
+          </section>
+        )}
+        {recipe.inputs.length > 0 && (
+          <section aria-label="What it asks you for">
+            <div class="lbl">What it asks you for</div>
+            <Rows rows={recipe.inputs.map((i) => ({ label: `${i.label}${i.required ? "" : " (optional)"}`, value: inputSays(i) }))} />
+          </section>
+        )}
+        {review.apps.length > 0 && (
+          <section aria-label="Apps it needs">
+            <div class="lbl">Apps it needs</div>
+            <div class="rc-apps">{review.apps.map((a) => <AppRow key={a.id} app={a} />)}</div>
+          </section>
+        )}
+        <section aria-label="Mode">
+          <div class="lbl">{MODE_INFO[recipe.mode].label} mode</div>
+          <div class="rc-sub">{MODE_INFO[recipe.mode].sub}</div>
+          {opened.askedFull && <div class="rf-note"><Icon name="shield" size={13} /><span>{came.it} asked for Full mode. {came.any} never gets that, so it comes in as Ask. You can change it in Edit once it is yours.</span></div>}
+        </section>
+      </>}
+    </>
+  );
+}
+
 /** Everything the file would do, before anything is kept. */
 function ReviewSheet({ opened, recipes, onClose, onAdded }: { opened: OpenedRecipe; recipes: readonly Recipe[]; onClose: () => void; onAdded: (r: Recipe) => void }) {
   const { recipe } = opened;
-  const [review, setReview] = useState<RecipeReview | "checking" | "failed">("checking");
-  const [attempt, setAttempt] = useState(0);
-  const [bots, setBots] = useState<Record<number, { id: string; title: string }>>({});
+  const reviewing = useReview(recipe);
+  const { review, bots } = reviewing;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const adding = useRef(false);
   const gone = useRef(false);
   useEffect(() => () => { gone.current = true; }, []);
-  // What each step can do is read fresh from the host for this file, and again in another workspace.
-  useEffect(() => {
-    let live = true;
-    setReview("checking");
-    setBots({});
-    api.actions({ verified: true }).then((list) => { if (live) setReview(list.length ? reviewRecipe(recipe, list) : "failed"); }, () => { if (live) setReview("failed"); });
-    return () => { live = false; };
-  }, [recipe, attempt]);
-  useEffect(() => mini.on("context", () => setAttempt((n) => n + 1)), []);
 
   const close = () => { if (!adding.current) onClose(); };
   const add = async () => {
@@ -260,60 +326,7 @@ function ReviewSheet({ opened, recipes, onClose, onAdded }: { opened: OpenedReci
       <div class="rf">
         {recipe.description && <div class="rv-text">{recipe.description}</div>}
         {twin && <div class="rc-sub">You already have a recipe with this name. This one is added beside it.</div>}
-        {opened.hadHidden && <div class="rf-note"><Icon name="warn" size={13} /><span>The file held characters that can’t be seen. They were taken out, so what you read here is all there is.</span></div>}
-        {review === "checking" && <div class="rf-note quiet" role="status"><Spinner size={12} /><span>Checking what its steps can do…</span></div>}
-        {review === "failed" && <><ErrorNote error="Couldn’t check what this recipe’s steps can do, so it can’t be added yet." /><div><Button icon="refresh" onClick={() => setAttempt((n) => n + 1)}>Try again</Button></div></>}
-        {ready && <>
-          {review.steps.length > 0 && (
-            <section aria-label="What it does">
-              <div class="lbl">What it does</div>
-              <ol class="pr-steps">
-                {review.steps.map((s, i) => (
-                  <li key={i} class="pr-step" data-does={s.does}>
-                    <div class="pr-head"><Icon name={DOES_ICON[s.does]} size={12} /><span class="pr-name"><span class="rc-sub">{i + 1}.</span> <span title={s.action}>{s.title}</span></span></div>
-                    <div class="rf-does">{[DOES_WORDS[s.does], ...s.notes].join(". ")}.</div>
-                    {s.called && <div class="rc-sub rv-text">The file calls it “{s.called}”.</div>}
-                    {opened.bots.includes(i) && <BotPicker label={`Step ${i + 1}: Bot to start`} value={bots[i]?.id ?? ""} savedTitle={bots[i]?.title} onChange={(id, title) => { setError(null); setBots((b) => ({ ...b, [i]: { id, title } })); }} />}
-                    {s.rows.length > 0 && <div class="pr-body"><div class="pr-cap">What it uses</div><Rows rows={s.rows} /></div>}
-                  </li>
-                ))}
-              </ol>
-            </section>
-          )}
-          {review.agent && (
-            <section class="rf-part" aria-label="The agent part">
-              <div class="lbl rf-lbl">{review.steps.length ? "Then Mini’s agent is asked" : "Mini’s agent is asked"}</div>
-              <Prompt text={recipe.prompt} />
-              {review.agent.length === 0
-                ? <div class="rf-away">The file doesn’t limit what the agent may use. Your own rules still hold.</div>
-                : <details class="rc-more" open><summary>What the agent may use ({review.agent.length})</summary><Uses list={review.agent} /></details>}
-            </section>
-          )}
-          {review.spare.length > 0 && (
-            <section class="rf-part" aria-label="Also on its list of actions">
-              <div class="lbl rf-lbl">Also on its list of actions</div>
-              <div class="rc-sub">No step uses these. The agent could, if you add something for it to do.</div>
-              <Uses list={review.spare} />
-            </section>
-          )}
-          {recipe.inputs.length > 0 && (
-            <section aria-label="What it asks you for">
-              <div class="lbl">What it asks you for</div>
-              <Rows rows={recipe.inputs.map((i) => ({ label: `${i.label}${i.required ? "" : " (optional)"}`, value: inputSays(i) }))} />
-            </section>
-          )}
-          {review.apps.length > 0 && (
-            <section aria-label="Apps it needs">
-              <div class="lbl">Apps it needs</div>
-              <div class="rc-apps">{review.apps.map((a) => <AppRow key={a.id} app={a} />)}</div>
-            </section>
-          )}
-          <section aria-label="Mode">
-            <div class="lbl">{MODE_INFO[recipe.mode].label} mode</div>
-            <div class="rc-sub">{MODE_INFO[recipe.mode].sub}</div>
-            {opened.askedFull && <div class="rf-note"><Icon name="shield" size={13} /><span>The file asked for Full mode. A file never gets that, so it comes in as Ask. You can change it in Edit once it is yours.</span></div>}
-          </section>
-        </>}
+        <ReviewBody opened={opened} reviewing={reviewing} came={FILE} pick={(...bot) => { setError(null); reviewing.pick(...bot); }} />
         {error && <div class="rc-err" role="alert">{error}</div>}
       </div>
     </Sheet>

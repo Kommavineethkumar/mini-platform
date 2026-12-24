@@ -1,0 +1,258 @@
+// The one discussion the sheet shows (frame/ItemDiscussion.tsx): its messages from the Portal, kept live, and everything a person
+// does in it: write, resolve, hand over. Loaded with the sheet; the index and the counts are itemDiscussions.ts.
+//
+// The channel is found by the item's title (`discussionTitle`), never by the id a teammate's index entry names. It is made by the
+// first message, not by looking.
+import { effect, signal, untracked } from "@preact/signals";
+import { latestSeq, mergeOlder, oldestSeq, olderPage, upsert, type Names, type Person } from "@mini/sdk/conversations";
+import { MESSAGE_LIMITS, parseConversation, parseMessage, userAddress, utf8Bytes, type Address, type CollabScope, type MailItem, type Message, type MiniEvent } from "@mini/types";
+import { discussionTitle } from "@mini/types/itemDiscussion";
+import { HostError, api, explain } from "../api/client";
+import { bareId, changeEntry, entryOf, eventIn, indexOf, loadIndex, markRead, orgPath } from "./itemDiscussions";
+import type { Actor, DiscussedItem, DiscussionChange } from "./itemDiscussionsLogic";
+import { HANDOVER_SUBJECT, handoverBody, wireBody } from "./itemThreadLogic";
+import { sharedRef } from "./sharedItems";
+import { eventTaps } from "./store";
+
+export interface Thread {
+  ref: string;
+  item: DiscussedItem;
+  /** `outside`: there is a discussion, and this person cannot read it until someone mentions them. */
+  status: "loading" | "ready" | "failed" | "outside";
+  error?: string;
+  /** The Portal's channel, or null while nobody has written. */
+  conversation: string | null;
+  canWrite: boolean;
+  names: Names;
+  messages: Message[];
+  /** There are older messages than these. */
+  more: boolean;
+}
+export const thread = signal<Thread | null>(null);
+
+const PAGE = 50;
+const enc = encodeURIComponent;
+export const refOf = (i: Pick<DiscussedItem, "scope" | "appId" | "key">): string => sharedRef(i.scope.key, i.appId, i.key);
+const meIn = (scope: CollabScope): Actor => ({ id: scope.self?.id ?? "", name: scope.self?.name || "A teammate" });
+const call = <T>(scope: CollabScope, method: string, path: string, body?: unknown): Promise<T> => api.portal<T>(scope.account ?? "", method, orgPath(scope, path), body);
+/** The name the Portal gives for an address, if it gave one. */
+export const nameFor = (names: Names, address: string): string | undefined => (names as Record<string, string | undefined>)[address];
+const isReadOnly = (e: unknown): boolean => e instanceof HostError && e.status === 403 && (e.detail as { code?: unknown } | undefined)?.code === "read_only";
+
+/** Change the open thread, if it is still the one asked about. */
+function patch(ref: string, change: Partial<Thread> | ((t: Thread) => Partial<Thread>)): void {
+  const t = thread.peek();
+  if (t?.ref === ref) thread.value = { ...t, ...(typeof change === "function" ? change(t) : change) };
+}
+
+const scopeRef = (scope: CollabScope) => ({ kind: scope.kind, id: bareId(scope.kind === "project" ? scope.projectId : scope.workspaceId) });
+
+/** Join the item's channel, made now if there is none. The Portal answers the one with this title when there is. */
+async function join(item: DiscussedItem): Promise<MailItem> {
+  const r = await call<{ conversation?: unknown }>(item.scope, "POST", "conversations", { kind: "channel", title: discussionTitle(item.appId, item.key), open: true, scope: scopeRef(item.scope) });
+  const c = parseConversation(r?.conversation);
+  if (!c) throw new Error("The Portal did not answer properly.");
+  return c;
+}
+
+/** The item's channel among the ones I am in, or null. Reads only. */
+async function mineFor(item: DiscussedItem): Promise<MailItem | null> {
+  const r = await call<{ conversations?: unknown[] }>(item.scope, "GET", "conversations?kind=channel");
+  const title = discussionTitle(item.appId, item.key), at = scopeRef(item.scope);
+  const found = (Array.isArray(r?.conversations) ? r.conversations : []).map(parseConversation).find((c) => c?.open && c.title === title && c.scope.kind === at.kind && c.scope.id === at.id);
+  return found ? parseConversation((await call<{ conversation?: unknown }>(item.scope, "GET", `conversations/${enc(found.id)}`))?.conversation) ?? found : null;
+}
+
+async function history(scope: CollabScope, conversation: string, query: string): Promise<Message[]> {
+  const r = await call<{ messages?: unknown[] }>(scope, "GET", `conversations/${enc(conversation)}/messages?${query}`);
+  return (Array.isArray(r?.messages) ? r.messages : []).map(parseMessage).filter((m): m is Message => m?.conversation === conversation);
+}
+const withMessages = (t: Thread, more: readonly Message[]): Message[] => more.reduce((list, m) => upsert(list, m) as Message[], t.messages);
+
+const visible = (): boolean => typeof document === "undefined" || document.visibilityState !== "hidden";
+/** What is on screen has been read: here at once, and on the Portal, which clears it on the person's other computers. */
+export function readThread(): void {
+  const t = thread.peek();
+  const seq = t ? latestSeq(t.messages) : 0, id = t?.conversation;
+  if (!t || !id || !seq || !visible()) return;
+  markRead(t.item.scope, id, seq);
+  if (sentRead.get(id) === seq) return;
+  sentRead.set(id, seq);
+  // Kept here either way: a refused read mark is no news to the person.
+  void call(t.item.scope, "POST", `conversations/${enc(id)}/read`, { seq }).catch(() => sentRead.delete(id));
+}
+const sentRead = new Map<string, number>();
+
+/** Show an item's discussion. What another item's thread was doing no longer counts. */
+export async function openThread(item: DiscussedItem): Promise<void> {
+  const ref = refOf(item), before = thread.peek();
+  // The same item again (a retry, a reconnect) keeps its messages on screen while it reads.
+  thread.value = before?.ref === ref && before.conversation ? { ...before, item } : { ref, item, status: "loading", conversation: null, canWrite: item.scope.capabilities.canWrite, names: {}, messages: [], more: false };
+  try {
+    if (untracked(() => indexOf(item.scope))?.status !== "ready") await loadIndex(item.scope);
+    const entry = untracked(() => entryOf(item)), may = item.scope.capabilities.canWrite;
+    let canWrite = may, found: MailItem | null = null;
+    if (entry && may) {
+      try { found = await join(item); } catch (e) { if (!isReadOnly(e)) throw e; canWrite = false; }
+    }
+    found ??= await mineFor(item);
+    if (!found) { patch(ref, { status: entry && !canWrite ? "outside" : "ready", canWrite, conversation: null, error: undefined }); return; }
+    const c = found;
+    const page = await history(item.scope, c.id, `limit=${PAGE}`);
+    patch(ref, (t) => {
+      const messages = withMessages({ ...t, messages: t.conversation === c.id ? t.messages : [] }, page);
+      // Read again after a long gap, the newest page may not reach what was held: only the page then, with the rest above it.
+      const joined = !page.length || !t.messages.length || oldestSeq(page) <= latestSeq(t.messages) + 1;
+      const list = joined ? messages : page;
+      return { status: "ready", error: undefined, conversation: c.id, canWrite, names: { ...t.names, ...c.names }, messages: list, more: oldestSeq(list) > 1 && list.length > 0 };
+    });
+    readThread();
+    // The index can lag when whoever wrote last lost their connection right after, and it can be plain wrong.
+    const last = page.at(-1);
+    if (last && canWrite && entry?.lastSeq !== last.seq) {
+      const by = last.from.startsWith("user:") ? last.from.slice(5) : item.scope.self?.id ?? "";
+      await changeEntry(item, c.id, { kind: "heal", seq: last.seq, at: last.at, by: { id: by, name: nameFor(c.names ?? {}, last.from) ?? "A teammate" } }).catch(() => {});
+    }
+  } catch (e) {
+    patch(ref, (t) => ({ status: t.messages.length ? "ready" : "failed", error: explain(e) }));
+  }
+}
+
+export async function loadOlder(): Promise<void> {
+  const t = thread.peek();
+  if (!t?.conversation) return;
+  const at = oldestSeq(t.messages), page = olderPage(at, PAGE);
+  if (!page) { patch(t.ref, { more: false }); return; }
+  const got = await history(t.item.scope, t.conversation, `since=${page.since}&limit=${page.limit}`);
+  patch(t.ref, (now) => { const r = mergeOlder(now.messages, got, at); return { messages: r.list as Message[], more: r.more }; });
+}
+
+// ---------------------------------------------------------------- live
+
+async function catchUp(t: Thread): Promise<void> {
+  if (!t.conversation) return;
+  const id = t.conversation, since = latestSeq(t.messages);
+  try {
+    const got = await history(t.item.scope, id, `since=${since}&limit=${MESSAGE_LIMITS.page}`);
+    patch(t.ref, (now) => (now.conversation === id ? { messages: withMessages(now, got), error: undefined } : {}));
+    readThread();
+    void learnNames(t.ref);
+  } catch { /* the next event or reconnect reads again */ }
+}
+
+/** Someone wrote or was mentioned whose name is not known: the conversation has the names. */
+async function learnNames(ref: string): Promise<void> {
+  const t = thread.peek();
+  if (t?.ref !== ref || !t.conversation || t.messages.every((m) => nameFor(t.names, m.from) && m.mentions.every((a) => nameFor(t.names, a) || a.includes("@")))) return;
+  try {
+    const c = parseConversation((await call<{ conversation?: unknown }>(t.item.scope, "GET", `conversations/${enc(t.conversation)}`))?.conversation);
+    if (c?.names) patch(ref, (now) => ({ names: { ...now.names, ...c.names } }));
+  } catch { /* shown as "Someone" until then */ }
+}
+
+export function onThreadEvent(ev: MiniEvent): void {
+  const t = thread.peek();
+  if (!t) return;
+  if (ev.type === "portal.resync" || ev.type === "events.lagged") { if (t.status !== "loading") void openThread(t.item); return; }
+  // Somebody may just have mentioned this person, who could not read it until now.
+  if (ev.type === "portal.message.created" && t.status === "outside" && eventIn(ev, t.item.scope)) { void openThread(t.item); return; }
+  if (ev.type !== "portal.message.created" || ev.account !== t.item.scope.account || !t.conversation) return;
+  const data = ev.data as { conversation?: unknown; seq?: unknown; message?: unknown } | null | undefined;
+  if (data?.conversation !== t.conversation) return;
+  const m = parseMessage(data.message);
+  // Too large to come with the event, or one before it was missed: read from where we are.
+  if (!m || m.conversation !== t.conversation || m.seq > latestSeq(t.messages) + 1) { void catchUp(t); return; }
+  patch(t.ref, (now) => ({ messages: withMessages(now, [m]) }));
+  readThread();
+  void learnNames(t.ref);
+}
+/** While the sheet is up. Returns the undo. */
+export function followThread(): () => void {
+  const seen = () => { if (visible()) readThread(); };
+  eventTaps.add(onThreadEvent);
+  document.addEventListener("visibilitychange", seen);
+  // A teammate wrote the first message while this person looked at an empty one.
+  const stop = effect(() => {
+    const t = thread.value;
+    if (t?.status === "ready" && !t.conversation && entryOf(t.item)) untracked(() => void openThread(t.item));
+  });
+  return () => { stop(); eventTaps.delete(onThreadEvent); document.removeEventListener("visibilitychange", seen); thread.value = null; };
+}
+
+// ---------------------------------------------------------------- drafts, for as long as the window lives
+
+export interface Draft { text: string; picked: Person[]; /** The send that failed: the same words go again as the same message. */ sent?: { body: string; clientId: string } }
+const drafts = new Map<string, Draft>();
+export const draftOf = (ref: string): Draft => drafts.get(ref) ?? { text: "", picked: [] };
+export function keepDraft(ref: string, d: Draft): void { if (d.text) drafts.set(ref, d); else drafts.delete(ref); }
+
+// ---------------------------------------------------------------- what a person does
+
+const TOO_LONG = "That is too long for one comment. Split it in two.";
+const newId = (): string => `itm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+
+/** Send one message, in a channel made for it when there is none yet, and note it in the index. */
+async function say(t: Thread, body: string, clientId: string, then: (m: Message, by: Actor) => DiscussionChange, subject?: string): Promise<{ message: Message; noted: string | null }> {
+  if (utf8Bytes(body) > MESSAGE_LIMITS.bodyBytes) throw new Error(TOO_LONG);
+  const { item, ref } = t, by = meIn(item.scope);
+  const open = thread.peek();
+  let id = open?.ref === ref ? open.conversation : t.conversation;
+  const made = !id;
+  if (!id) {
+    const c = await join(item);
+    id = c.id;
+    patch(ref, (now) => ({ conversation: c.id, names: { ...now.names, ...c.names } }));
+  }
+  const r = await call<{ message?: unknown }>(item.scope, "POST", `conversations/${enc(id)}/messages`, { body, clientId, ...(subject ? { subject } : {}) });
+  const message = parseMessage(r?.message);
+  if (!message) throw new Error("The Portal did not answer properly.");
+  patch(ref, (now) => ({ messages: withMessages(now, [message]) }));
+  // Somebody had already started one, and nobody here knew.
+  if (made && message.seq > 1) void openThread(item);
+  readThread();
+  void learnNames(ref);
+  try { await changeEntry(item, id, then(message, by)); return { message, noted: null }; } catch (e) { return { message, noted: explain(e) }; }
+}
+
+/** Send what is in the composer. Null when it went, else why not; the draft is the caller's to keep. */
+export async function sendComment(t: Thread, d: Draft): Promise<string | null> {
+  const body = wireBody(d.text, d.picked);
+  if (!body) return null;
+  const clientId = d.sent?.body === body ? d.sent.clientId : newId();
+  keepDraft(t.ref, { ...d, sent: { body, clientId } });
+  try {
+    // The message is sent whether or not the index took it: the next person to open the discussion puts that right.
+    await say(t, body, clientId, (m, by) => ({ kind: "said", seq: m.seq, at: m.at, by }));
+    drafts.delete(t.ref);
+    return null;
+  } catch (e) { return isReadOnly(e) ? "You can read this discussion but not write in it." : explain(e); }
+}
+
+/** Resolve, reopen, or take back who it is with. Null when done, else why not. */
+export async function mark(t: Thread, kind: "resolve" | "reopen" | "done"): Promise<string | null> {
+  if (!t.conversation) return null;
+  try { await changeEntry(t.item, t.conversation, kind === "resolve" ? { kind, at: Date.now(), by: meIn(t.item.scope) } : { kind }); return null; }
+  catch (e) { return explain(e); }
+}
+
+export type HandResult = { ok: true; warning?: string } | { ok: false; message: string };
+/** Hand the item to someone: a message in the discussion that mentions them, and "With Priya, from Sara" for everyone. */
+export async function handOver(t: Thread, to: Actor, note: string, clientId: string): Promise<HandResult> {
+  if (!userAddress(to.id)) return { ok: false, message: "That person cannot be reached from here." };
+  try {
+    const { noted } = await say(t, handoverBody(to.id, note), clientId, (m, by) => ({ kind: "hand", seq: m.seq, at: m.at, by, to }), HANDOVER_SUBJECT);
+    if (noted) return { ok: true, warning: `${to.name} was told, but Mini could not show the item as with them. ${noted}` };
+    return (await reached(t.ref, `user:${to.id}`)) ? { ok: true } : { ok: true, warning: `${to.name} cannot open this ${t.item.scope.kind}, so they were not told.` };
+  } catch (e) { return { ok: false, message: isReadOnly(e) ? "You can look here but not hand things over." : explain(e) }; }
+}
+export const newClientId = newId;
+
+/** Whether a mention reached someone: the Portal brings in whoever may see the place. Yes when it cannot be asked. */
+async function reached(ref: string, who: Address): Promise<boolean> {
+  const t = thread.peek();
+  if (t?.ref !== ref || !t.conversation) return true;
+  try {
+    const c = parseConversation((await call<{ conversation?: unknown }>(t.item.scope, "GET", `conversations/${enc(t.conversation)}`))?.conversation);
+    return !c || c.members.includes(who);
+  } catch { return true; }
+}
