@@ -12,9 +12,12 @@ import {
   NO_SHARED_INFO, parseDid, parseSharedInfo, parseSharedItem, parseSharedKey, parseShownItem,
   type SharedAsk, type SharedInfo, type SharedItem, type ShownItem,
 } from "@mini/types/sharedItem";
+import { parsePickedItem, pickTitle, type PickedItem } from "@mini/types/sharedPick";
 import type { Context } from "@mini/types";
 
 export { SHARED_KEY_MAX, SHARED_PARAM, SHARED_TITLE_MAX, type SharedInfo, type SharedItem, type ShownItem } from "@mini/types/sharedItem";
+
+export type { PickedItem } from "@mini/types/sharedPick";
 
 export interface MiniShared {
   /**
@@ -50,6 +53,18 @@ export interface MiniShared {
    * that the rest of the workspace can open too. It does not become the item on show.
    */
   did(words?: string, item?: SharedItem): void;
+  /**
+   * The person chooses one of the team's items, from any app, in a list Mini draws over this one: what has an open discussion, is on the
+   * team shelf, or is open at a teammate or here. Call it from a press on a button of yours:
+   *
+   *   const item = await mini.shared.pick({ title: "Link a team item" });
+   *   if (item) insert(item.link);
+   *
+   * `title` is what stands over the list. Null when the person closed it, when it was not asked by a press in this view, and while
+   * another such list is open. Only items of the workspace or project this view works in are listed, and the app learns only of the
+   * chosen one. Never rejects.
+   */
+  pick(o?: { title?: string }): Promise<PickedItem | null>;
   /** The last thing Mini said about the item this view shows. */
   info(): SharedInfo;
   /** `cb(info)` now and whenever it changes, for a count beside the app's own button, or how many others are `here`. Returns the stop function. */
@@ -59,7 +74,12 @@ export interface MiniShared {
 export interface SharedHost {
   /** Posts to the shell; false while there is no shell to hear it yet. */
   post(type: string, payload: Record<string, unknown>): boolean;
+  /** Asks the shell and waits for its answer; rejects when none comes. */
+  request?(type: string, payload: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>>;
 }
+
+/** Choosing has no hurry: this only ends the wait on a Mini that does not know the question. */
+const PICK_WAIT_MS = 10 * 60_000;
 
 export interface SharedRuntime {
   api: MiniShared;
@@ -117,6 +137,11 @@ export function makeShared(host: SharedHost): SharedRuntime {
         const said = parseDid(words), other = named === undefined ? null : parseSharedItem(named);
         // One that cannot be named is left out, not told about the item on show.
         if (named === undefined ? item : other) host.post("shared.did", { ...(said ? { words: said } : {}), ...(other ? { item: other } : {}) });
+      },
+      async pick(o) {
+        const title = pickTitle(o?.title);
+        const answer = await host.request?.("shared.pick", title ? { title } : {}, PICK_WAIT_MS).catch(() => null);
+        return parsePickedItem(answer?.item);
       },
       info: () => info,
       onInfo(cb) { subs.add(cb); tell(cb); return () => { subs.delete(cb); }; },

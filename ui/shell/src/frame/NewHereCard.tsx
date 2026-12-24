@@ -18,6 +18,7 @@ import { addAllWords } from "../state/teamApps";
 import { addTeamApps, addingApps, appsMissing } from "../state/teamAppsStore";
 import { asks, lookAsk, openAsk } from "../state/whoToAskStore";
 import { focusFrontView } from "./focusReturn";
+import { LookOnly } from "./LookOnly";
 import { keepHomeFocus } from "./NextThingCard";
 import "./newHere.css";
 
@@ -29,7 +30,7 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
   const up = !!it;
   useEffect(() => { if (up) { void lookAsk(); void lookAbout(); } }, [up, place, online]);
   if (!it || quiet) return null;
-  const { scope, started, people, words, things, first, join, past } = it;
+  const { scope, started, people, words, things, first, join, past, guest } = it;
   const others = (abouts.value ?? []).some((a) => a.who !== scope.self?.id);
   const open = (t: Thing) => { if (openThing(t)) focusFrontView(); };
   return (
@@ -65,6 +66,8 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
           ))}
         </ul>
       )}
+      {/* On a first day this is how the place works, not something that is missing: what they can do comes first. */}
+      {!scope.capabilities.canWrite && <LookOnly scope={scope} class="in-welcome">{guest ? `You are a guest of ${scope.label.org ?? "this organisation"}. You can open and read everything that is shared here, but not change it or write messages.` : "You can open and read everything that is shared here, but not change it."}</LookOnly>}
       <div class="new-here-acts">
         {first && <Button size="sm" kind="primary" onClick={() => { if (first.kind !== "task" || !first.take) open(first); else if (takeThing(first)) focusFrontView(); }}>{first.kind !== "task" ? "Read what the team keeps" : first.take ? "Take the first task" : "Open the first task"}</Button>}
         {join && <Button size="sm" kind="primary" onClick={() => { if (joinThem(join.id)) focusFrontView(); }}>See what {join.name} has open</Button>}

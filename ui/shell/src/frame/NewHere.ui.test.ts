@@ -13,6 +13,7 @@ import { discussionEntryId } from "@mini/types/itemDiscussion";
 import { bundledApps, resetBundledAppsForTest } from "../state/bundledApps";
 import { firstPos, shelfValue } from "../state/teamShelfLogic";
 import { storySheet } from "../state/starters";
+import { closeWhoSees, seeSheet } from "../state/whoCanSeeStore";
 import { NewHereCard } from "./NewHereCard";
 
 const BOARD = "dev.mini.teamboard", NOTES = "dev.mini.notes", DAY = 864e5;
@@ -100,6 +101,26 @@ describe("who sees it", () => {
     await act(async () => { must(card()).querySelector<HTMLElement>(".new-here-acts button")?.click(); });
     expect(storySheet.value?.label.project).toBe("Atlas");
     expect(portal.calls.filter((c) => c.startsWith("GET orgs/")).length).toBe(1);
+  });
+  it("tells a guest and a viewer what they can do here and how to ask for more, and offers them nothing they cannot do", async () => {
+    joined(1);
+    portal.shelf = kept;
+    const role = (org: string, ws: string) => { const t = structuredClone(tree()) as { accounts: { orgs: { role: string; workspaces: { role: string }[] }[] }[] }; t.accounts[0].orgs[0].role = org; t.accounts[0].orgs[0].workspaces[0].role = ws; contexts.value = t as never; };
+    role("guest", "member");
+    portal.answers["workspaces/ws/board"] = board([{ id: "t2", title: "Spare", column: "todo", assignee: null }]);
+    await show();
+    expect(texts(".look-only p")).toEqual(["You are a guest of Acme. You can open and read everything that is shared here, but not change it or write messages."]);
+    expect(texts(".home-row-title")).toEqual(["Atlas brief"]);
+    expect(texts(".new-here-acts button")).toEqual(["Read what the team keeps", "Got it"]);
+    await press("Ask for access");
+    expect(seeSheet.value).toMatchObject({ ask: true, scope: { label: { workspace: "Design" } } });
+    closeWhoSees();
+    role("member", "viewer");
+    await again();
+    expect(texts(".look-only p")).toEqual(["You can open and read everything that is shared here, but not change it."]);
+    role("member", "member");
+    await again();
+    expect(texts(".look-only p")).toEqual([]);
   });
   it("is not whoever made the place, nor someone alone in it, and neither is asked about again", async () => {
     joined(1);
