@@ -601,6 +601,7 @@ const out = await ctx.invoke("habits.tick.v1", {});
 | `habit.recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `habit.recent[].amount` | integer |  |
 | `habit.note` | string | Where it stands today, in one line. |
+| `undo` | object | How to take this change back: one of Habits' own actions and its input, with what it does in a line. Left out when nothing changed. |
 
 ## Skip a habit for a day
 

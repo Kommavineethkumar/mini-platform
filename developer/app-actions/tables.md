@@ -11,7 +11,10 @@ Open Excel (.xlsx) and CSV files from your workspace as tables and ask them some
 | [New table](#new-table) | Shows the person an empty table to type into. | Reads |
 | [Find in the table](#find-in-the-table) |  | Reads |
 | [Ask about the table](#ask-about-the-table) | Puts the person in the field where they can ask something of the table that is open. | Reads |
+| [Tables a log can go into](#tables-a-log-can-go-into) | The names of the CSV tables in the workspace, newest first, for the list a person chooses a log's table from. | Reads |
 | [Remove a table from the recent list](#remove-a-table-from-the-recent-list) | Takes a file off the list of tables opened lately. | Changes |
+| [Add rows to a log](#add-rows-to-a-log) | Adds rows at the end of a CSV table of the workspace, for a log the person set up. | Changes |
+| [Make a table for a log](#make-a-table-for-a-log) | Makes an empty CSV table with these columns in the workspace folder, for a log the person set up. | Changes |
 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `open.file` (Open in Tables) and `open.table` (Open in Tables).
 
@@ -99,6 +102,26 @@ It takes nothing.
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
+## Tables a log can go into
+
+`tables.files.v1`
+
+The names of the CSV tables in the workspace, newest first, for the list a person chooses a log's table from. Nothing that is in a file is answered. Agents cannot use it.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("tables.files.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `files` | list of objects |  |
+
 ## Remove a table from the recent list
 
 `tables.forget.v1`
@@ -118,3 +141,62 @@ const out = await ctx.invoke("tables.forget.v1", { path: "todo.md" });
 | `path` (needed) | string |  |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
+
+## Add rows to a log
+
+`tables.append.v1`
+
+Adds rows at the end of a CSV table of the workspace, for a log the person set up. Each cell goes to the column with its name, and a column that is missing is added at the right. What is in the file is never changed and never answered. Agents cannot use it.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("tables.append.v1", { path: "todo.md", columns: [ "…" ], rows: [] });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` (needed) | string | Workspace-relative path of a .csv or .tsv file. |
+| `columns` (needed) | list of strings | At most 20. |
+| `rows` (needed) | list of list of stringss | Each row's cells, in the order of columns. At most 500. |
+| `once` | boolean | Leave out rows that are at the end of the file already, for a call that is made again. |
+| `expectedWorkspace` | string | Reject the write if the active workspace has changed. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `added` | number |  |
+| `had` | number | Rows left out because they were there. |
+| `why` | string | Why nothing was added, as one word. |
+| `words` | string | The same in a sentence for the person. |
+| `wait` | boolean | true when the same call works later, with nothing for the person to choose. |
+
+## Make a table for a log
+
+`tables.create.v1`
+
+Makes an empty CSV table with these columns in the workspace folder, for a log the person set up. A name that is taken is never written over. Agents cannot use it.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("tables.create.v1", { name: "Trip", columns: [ "…" ] });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `name` (needed) | string | What the table is called, without an ending. |
+| `columns` (needed) | list of strings | At most 20. |
+| `expectedWorkspace` | string | Reject the write if the active workspace has changed. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string | Where the table is, or nothing when it could not be made. |
+| `words` | string |  |

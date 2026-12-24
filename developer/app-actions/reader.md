@@ -7,6 +7,7 @@ Read PDFs with a floating glass toolbar, Light, Dark, Sepia and HDR modes, and a
 | Action | What it does | |
 | --- | --- | --- |
 | [Get reading preferences](#get-reading-preferences) |  | Reads |
+| [Pages your PDFs came from](#pages-your-pdfs-came-from) | For the Browser's count of what links to the page in front: the PDFs you saved from the web, and the address each came from. | Reads |
 | [Citation details of PDFs for Notes](#citation-details-of-pdfs-for-notes) | The title, authors, year, publisher, DOI, arXiv id and web address of the PDFs named by path, as the Reader found them in the files or as you corrected them, for a note's reference list. | Reads |
 | [Open a PDF in the Reader](#open-a-pdf-in-the-reader) | Opens a workspace PDF, reads its text and returns its title, page count and whether it has selectable text. | Reads |
 | [About the open PDF](#about-the-open-pdf) | Title, author, page count, current page, reading mode and whether the text could be read (scanned PDFs have none). | Reads |
@@ -45,6 +46,27 @@ const out = await ctx.invoke("reader.prefs.get.v1", {});
 It takes nothing.
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
+
+## Pages your PDFs came from
+
+`reader.page.links.v1`
+
+For the Browser's count of what links to the page in front: the PDFs you saved from the web, and the address each came from. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Changes nothing, and reads no PDF.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("reader.page.links.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `more` | boolean |  |
 
 ## Citation details of PDFs for Notes
 

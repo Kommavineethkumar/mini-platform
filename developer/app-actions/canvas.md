@@ -16,7 +16,7 @@ A shared board for sketching with your team: rectangles, ellipses, text and fram
 | [Draw your work on a board](#draw-your-work-on-a-board) | Shows the person what you are doing as a board of cards in Canvas: the goal, the parts and how they connect, limits, checks, steps and what you think. | Changes |
 | [Remove a board kit](#remove-a-board-kit) | Takes a board kit off this device. | Deletes |
 
-**You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `share.text` (Put on a board), `share.url` (Put on a board) and `share.file` (Put on a board).
+**You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `share.text` (Put on a board), `share.url` (Put on a board), `canvas.open` (Open on the board) and `share.file` (Put on a board).
 
 **It answers `dates.items`**: its dates, which Schedule shows ([how](../dates-items.md)).
 

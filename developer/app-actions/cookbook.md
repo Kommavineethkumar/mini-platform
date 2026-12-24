@@ -149,6 +149,7 @@ It takes nothing.
 | `dinners[].cooks` | list of strings | Who cooks, “You” for the person. Empty when nobody said so yet. |
 | `dinners[].readyAbout` | string | About when it is ready on the person's own clock, like “19:30”, as whoever cooks said. Left out when nobody said. |
 | `dinners[].eatAlong` | list of strings | Who said that they eat along, besides whoever cooks. |
+| `dinners[].guests` | integer | How many people from outside the workspace come along. Left out when nobody brings any. |
 | `dinners[].notThisTime` | list of strings | Who said that they do not eat along. |
 | `dinners[].brings` | list of objects | What people bring along, “You” for the person. |
 | `dinners[].brings[].name` | string |  |
@@ -165,6 +166,11 @@ It takes nothing.
 | `toBuy[].name` | string |  |
 | `toBuy[].amount` | string | Like “2” or “200 g”. |
 | `toBuy[].for` | list of strings | What each part of it is for. |
+| `leftOver` | list of objects | What teammates said is left over of the dinners of the last days, the latest first. |
+| `leftOver[].name` | string |  |
+| `leftOver[].date` | string | The day of the dinner, YYYY-MM-DD. |
+| `leftOver[].when` | string | Like “yesterday”. |
+| `leftOver[].portions` | integer | Portions nobody has yet. 0 when the person has some of it and the rest is taken. |
 | `goesShopping` | list of objects | Who said they go shopping for the shared list, the first to go first. |
 | `goesShopping[].who` | string |  |
 | `goesShopping[].when` | string | Like “today at 6:00 PM”. |

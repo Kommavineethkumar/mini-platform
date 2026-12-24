@@ -26,7 +26,7 @@ Write down who paid what in a group, and see who owes whom with the fewest payme
 | [Delete a cost or payment](#delete-a-cost-or-payment) | Deletes one cost or payment. | Changes |
 | [Bring back a cost or payment](#bring-back-a-cost-or-payment) | Brings back a cost or payment deleted in the last 7 days. | Changes |
 | [Make a group](#make-a-group) | Makes a group of people who share costs, like a trip or a flat. | Changes |
-| [Change a group](#change-a-group) | Renames a group, archives it or takes it out of the archive, sets the day everyone settles up by, or changes its currency while it has no costs. | Changes |
+| [Change a group](#change-a-group) | Renames a group, archives it or takes it out of the archive, sets the day everyone settles up by or a budget for all costs together, or changes its currency while it has no costs. | Changes |
 | [Bring back a group](#bring-back-a-group) | Brings back a group deleted in the last 7 days. | Changes |
 | [Add or rename a person](#add-or-rename-a-person) | Adds a person to a group, or renames one when person is given. | Changes |
 | [Remove a person](#remove-a-person) | Removes a person who is in no cost or payment of the group. | Changes |
@@ -77,6 +77,10 @@ const out = await ctx.invoke("sharedcosts.groups.list.v1", {});
 | `groups[].intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `groups[].trip` | string | The id of the trip in the Trips app that these costs are for. |
 | `groups[].settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
+| `groups[].budget` | object | What the group wants to spend in all. Only there when they set one. |
+| `groups[].budget.amount` | number |  |
+| `groups[].budget.left` | number | Below 0 when they are over it. |
+| `groups[].budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
 | `groups[].shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `groups[].shared.with` | string |  |
 | `groups[].shared.by` | string |  |
@@ -133,6 +137,10 @@ const out = await ctx.invoke("sharedcosts.balances.v1", {});
 | `intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `trip` | string | The id of the trip in the Trips app that these costs are for. |
 | `settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
+| `budget` | object | What the group wants to spend in all. Only there when they set one. |
+| `budget.amount` | number |  |
+| `budget.left` | number | Below 0 when they are over it. |
+| `budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
 | `shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `shared.with` | string |  |
 | `shared.by` | string |  |
@@ -254,6 +262,10 @@ const out = await ctx.invoke("sharedcosts.costs.list.v1", {});
 | `intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `trip` | string | The id of the trip in the Trips app that these costs are for. |
 | `settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
+| `budget` | object | What the group wants to spend in all. Only there when they set one. |
+| `budget.amount` | number |  |
+| `budget.left` | number | Below 0 when they are over it. |
+| `budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
 | `shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `shared.with` | string |  |
 | `shared.by` | string |  |
@@ -512,6 +524,10 @@ const out = await ctx.invoke("sharedcosts.cost.add.v1", { what: "…", amount: "
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
 | `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
+| `group.budget` | object | What the group wants to spend in all. Only there when they set one. |
+| `group.budget.amount` | number |  |
+| `group.budget.left` | number | Below 0 when they are over it. |
+| `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -619,6 +635,10 @@ const out = await ctx.invoke("sharedcosts.cost.update.v1", { id: "<its id>" });
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
 | `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
+| `group.budget` | object | What the group wants to spend in all. Only there when they set one. |
+| `group.budget.amount` | number |  |
+| `group.budget.left` | number | Below 0 when they are over it. |
+| `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -705,6 +725,10 @@ const out = await ctx.invoke("sharedcosts.cost.again.v1", { id: "<its id>" });
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
 | `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
+| `group.budget` | object | What the group wants to spend in all. Only there when they set one. |
+| `group.budget.amount` | number |  |
+| `group.budget.left` | number | Below 0 when they are over it. |
+| `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -793,6 +817,10 @@ const out = await ctx.invoke("sharedcosts.cost.question.v1", { id: "<its id>" })
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
 | `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
+| `group.budget` | object | What the group wants to spend in all. Only there when they set one. |
+| `group.budget.amount` | number |  |
+| `group.budget.left` | number | Below 0 when they are over it. |
+| `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -880,6 +908,10 @@ const out = await ctx.invoke("sharedcosts.cost.answer.v1", { id: "<its id>" });
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
 | `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
+| `group.budget` | object | What the group wants to spend in all. Only there when they set one. |
+| `group.budget.amount` | number |  |
+| `group.budget.left` | number | Below 0 when they are over it. |
+| `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -972,6 +1004,10 @@ const out = await ctx.invoke("sharedcosts.payment.add.v1", { to: "…", amount: 
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
 | `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
+| `group.budget` | object | What the group wants to spend in all. Only there when they set one. |
+| `group.budget.amount` | number |  |
+| `group.budget.left` | number | Below 0 when they are over it. |
+| `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -1063,6 +1099,10 @@ const out = await ctx.invoke("sharedcosts.payment.update.v1", { id: "<its id>" }
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
 | `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
+| `group.budget` | object | What the group wants to spend in all. Only there when they set one. |
+| `group.budget.amount` | number |  |
+| `group.budget.left` | number | Below 0 when they are over it. |
+| `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -1150,6 +1190,10 @@ const out = await ctx.invoke("sharedcosts.payment.confirm.v1", { id: "<its id>" 
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
 | `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
+| `group.budget` | object | What the group wants to spend in all. Only there when they set one. |
+| `group.budget.amount` | number |  |
+| `group.budget.left` | number | Below 0 when they are over it. |
+| `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -1236,6 +1280,10 @@ const out = await ctx.invoke("sharedcosts.entry.delete.v1", { id: "<its id>" });
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
 | `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
+| `group.budget` | object | What the group wants to spend in all. Only there when they set one. |
+| `group.budget.amount` | number |  |
+| `group.budget.left` | number | Below 0 when they are over it. |
+| `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -1323,6 +1371,10 @@ const out = await ctx.invoke("sharedcosts.entry.restore.v1", { id: "<its id>" })
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
 | `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
+| `group.budget` | object | What the group wants to spend in all. Only there when they set one. |
+| `group.budget.amount` | number |  |
+| `group.budget.left` | number | Below 0 when they are over it. |
+| `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -1374,6 +1426,10 @@ const out = await ctx.invoke("sharedcosts.group.add.v1", { name: "Trip", people:
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
 | `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
+| `group.budget` | object | What the group wants to spend in all. Only there when they set one. |
+| `group.budget.amount` | number |  |
+| `group.budget.left` | number | Below 0 when they are over it. |
+| `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -1389,7 +1445,7 @@ const out = await ctx.invoke("sharedcosts.group.add.v1", { name: "Trip", people:
 
 `sharedcosts.group.update.v1`
 
-Renames a group, archives it or takes it out of the archive, sets the day everyone settles up by, or changes its currency while it has no costs.
+Renames a group, archives it or takes it out of the archive, sets the day everyone settles up by or a budget for all costs together, or changes its currency while it has no costs.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -1408,6 +1464,7 @@ const out = await ctx.invoke("sharedcosts.group.update.v1", { group: "…" });
 | `intoSpending` | boolean | True: write the person's own share of each cost into the Spending app, for costs from today on. False stops it. |
 | `trip` | string | The id of the trip in the Trips app that these costs are for. Empty takes the link away. At most 64 characters. |
 | `settleBy` | string | A day, YYYY-MM-DD, that everyone settles up by. Whoever still owes then sees it in their Schedule. Empty takes it away. |
+| `budget` | string or number | What the group wants to spend in all, in its currency. 0 takes it away. |
 
 **What comes back**
 
@@ -1428,6 +1485,10 @@ const out = await ctx.invoke("sharedcosts.group.update.v1", { group: "…" });
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
 | `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
+| `group.budget` | object | What the group wants to spend in all. Only there when they set one. |
+| `group.budget.amount` | number |  |
+| `group.budget.left` | number | Below 0 when they are over it. |
+| `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -1476,6 +1537,10 @@ const out = await ctx.invoke("sharedcosts.group.restore.v1", { id: "<its id>" })
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
 | `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
+| `group.budget` | object | What the group wants to spend in all. Only there when they set one. |
+| `group.budget.amount` | number |  |
+| `group.budget.left` | number | Below 0 when they are over it. |
+| `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -1526,6 +1591,10 @@ const out = await ctx.invoke("sharedcosts.person.save.v1", { group: "…", name:
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
 | `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
+| `group.budget` | object | What the group wants to spend in all. Only there when they set one. |
+| `group.budget.amount` | number |  |
+| `group.budget.left` | number | Below 0 when they are over it. |
+| `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -1575,6 +1644,10 @@ const out = await ctx.invoke("sharedcosts.person.remove.v1", { group: "…", per
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
 | `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
+| `group.budget` | object | What the group wants to spend in all. Only there when they set one. |
+| `group.budget.amount` | number |  |
+| `group.budget.left` | number | Below 0 when they are over it. |
+| `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
@@ -1735,6 +1808,10 @@ const out = await ctx.invoke("sharedcosts.group.delete.v1", { group: "…" });
 | `group.intoSpending` | string | The person's shares are written into the Spending app, for costs from this day on. |
 | `group.trip` | string | The id of the trip in the Trips app that these costs are for. |
 | `group.settleBy` | string | The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even. |
+| `group.budget` | object | What the group wants to spend in all. Only there when they set one. |
+| `group.budget.amount` | number |  |
+| `group.budget.left` | number | Below 0 when they are over it. |
+| `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
 | `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |

@@ -14,6 +14,7 @@ Browse, search, preview, copy and move workspace files. Deleted items wait in Tr
 | [Plan a tidy of a folder](#plan-a-tidy-of-a-folder) | Shows which loose files directly in a folder would go into which folders, and what stays and why. | Reads |
 | [Find big or old files](#find-big-or-old-files) | Lists the biggest files under a folder, or the longest untouched when only olderThanDays is given. | Reads |
 | [Read a workspace picture](#read-a-workspace-picture) | Reads a PNG, JPEG, WebP or GIF picture (at most 10 MB) from the workspace, as base64. | Reads |
+| [Look at a made file](#look-at-a-made-file) | Says whether a .png or .pptx file is still in the workspace and its revision, to know if it is the one files.made.keep.v1 wrote. | Reads |
 | [List file checkpoints](#list-file-checkpoints) |  | Reads |
 | [Compare checkpoint with current file](#compare-checkpoint-with-current-file) |  | Reads |
 | [List kept folders](#list-kept-folders) | Lists the kept versions of folders in this workspace, newest first. | Reads |
@@ -38,6 +39,7 @@ Browse, search, preview, copy and move workspace files. Deleted items wait in Tr
 | [Undo a tidy](#undo-a-tidy) | Puts back the files one tidy moved, each only while it is still where the tidy put it and its old name is free, then takes away the folders the tidy made if they are empty. | Changes |
 | [Keep a picture in the workspace](#keep-a-picture-in-the-workspace) | Saves a PNG, JPEG, WebP or GIF picture (at most 10 MB) into the workspace's Pictures folder, which is made when missing. | Changes |
 | [Keep a copy of a PDF beside it](#keep-a-copy-of-a-pdf-beside-it) | Saves a PDF (at most 10 MB) that an app made from one in the workspace, such as a form filled in, into the same folder. | Changes |
+| [Keep a made picture or slides](#keep-a-made-picture-or-slides) | Saves a PNG picture into the workspace's Pictures folder, or a PowerPoint file into its Presentations folder (at most 10 MB), for an app that made it and may bring it up to date later. | Changes |
 | [Create file checkpoint](#create-file-checkpoint) |  | Changes |
 | [Restore file checkpoint](#restore-file-checkpoint) | Restores the checkpoint contents to the file path; the current file is checkpointed first. | Changes |
 | [Keep a folder as it is now](#keep-a-folder-as-it-is-now) | Copies a folder, with its pictures and subfolders, into a hidden place in the workspace, so it can be compared and put back later. | Changes |
@@ -146,6 +148,7 @@ const out = await ctx.invoke("files.read.v1", { path: "todo.md" });
 | `path` (needed) | string | A file in the workspace, like Invoices/March.csv. |
 | `maxBytes` | integer |  |
 | `trackRecent` | boolean | Set false for read-only comparisons that should not appear in Recent. |
+| `source` | boolean | Set true to get the text exactly as it was read in preview.source too, also for a csv file, for an edit guarded by the revision. |
 
 **What comes back**
 
@@ -313,6 +316,32 @@ const out = await ctx.invoke("files.picture.read.v1", { path: "todo.md" });
 | `mediaType` | string |  |
 | `data` | string |  |
 | `bytes` | integer |  |
+
+## Look at a made file
+
+`files.made.look.v1`
+
+Says whether a .png or .pptx file is still in the workspace and its revision, to know if it is the one files.made.keep.v1 wrote. Never its contents. Changes nothing.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("files.made.look.v1", { path: "todo.md" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` (needed) | string |  |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string |  |
+| `exists` | boolean |  |
+| `revision` | string |  |
 
 ## List file checkpoints
 
@@ -1017,6 +1046,40 @@ const out = await ctx.invoke("files.pdf.keep.v1", { beside: "…", name: "Trip",
 | `path` | string |  |
 | `name` | string |  |
 | `bytes` | integer |  |
+
+## Keep a made picture or slides
+
+`files.made.keep.v1`
+
+Saves a PNG picture into the workspace's Pictures folder, or a PowerPoint file into its Presentations folder (at most 10 MB), for an app that made it and may bring it up to date later. A new file never replaces anything: a taken name gets a number. With “replace”, the file at that path is replaced in place, only while it still has exactly the revision given; one that was changed, moved or deleted since is left alone and the call fails. Answers the path and the revision to replace it by next time. The file travels in the call, so an app's screen sends it with mini.cap("actions.invoke", "invoke", { action, input }), which takes more than mini.call (2 MB in all).
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("files.made.keep.v1", { name: "Trip", mediaType: "image/png", data: "…" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `name` (needed) | string | What to call a new file. Characters a file name cannot hold are taken out, and the ending follows the kind. Not used with replace, which keeps the name. |
+| `mediaType` (needed) | "image/png", "application/vnd.openxmlformats-officedocument.presentationml.presentation" |  |
+| `data` (needed) | string | The file as plain base64, with no data: in front. |
+| `replace` | object | The file to replace, as an earlier call answered it. |
+| `replace.path` | string |  |
+| `replace.revision` | string |  |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string |  |
+| `name` | string |  |
+| `bytes` | integer |  |
+| `revision` | string |  |
+| `replaced` | boolean |  |
+| `undo` | object | How to take a new file back: one of Files' own actions and its input, with what it does in a line. |
 
 ## Create file checkpoint
 

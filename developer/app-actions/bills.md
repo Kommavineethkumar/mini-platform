@@ -13,12 +13,17 @@ See which subscriptions and bills come out next, what they cost in a year, and w
 | [Export the bills](#export-the-bills) | Returns every bill as a file: csv for a spreadsheet, which bills.import.v1 reads back exactly, or ics for a calendar, where each bill repeats as it is paid. | Reads |
 | [Check a list of bills before importing](#check-a-list-of-bills-before-importing) | Says what importing a CSV file would add, which bills are already here and which rows are left out and why. | Reads |
 | [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, or null. | Reads |
-| [See the team's subscriptions](#see-the-teams-subscriptions) | Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and whether it needs somebody else for that, how many seats it has and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. | Reads |
+| [See the team's subscriptions](#see-the-teams-subscriptions) | Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is a free trial, whether it is to be kept or cancelled and by which day, who looks after it and whether it needs somebody else for that, how many seats it has and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. | Reads |
 | [Add a bill](#add-a-bill) | Adds a subscription, a regular bill, or one that comes once, which the person has to pay. | Changes |
 | [Change a bill](#change-a-bill) | Changes the fields given and leaves the others. | Changes |
 | [Mark a bill as paid](#mark-a-bill-as-paid) | Marks a bill the person pays by hand as paid, or writes down what a payment came to for a bill that changes each time. | Changes |
 | [Keep a bill](#keep-a-bill) | Notes that the person wants to let the next payment come, so Bills stops saying when to cancel before it. | Changes |
 | [Mark a bill as cancelled](#mark-a-bill-as-cancelled) | Marks a bill as cancelled in this app only: it does not contact the company, so the person still has to cancel there. | Changes |
+| [Say which price on the page is yours](#say-which-price-on-the-page-is-yours) | Notes which price on a bill's price page is the person's, by its key from “choices”. | Changes |
+| [Save a new price](#save-a-new-price) | Saves the new price seen on a bill's price page, from its next payment on. | Changes |
+| [Keep the old price](#keep-the-old-price) | Notes that the person goes on paying what they paid, though the bill's price page shows a new price. | Changes |
+| [Look at price pages](#look-at-price-pages) | Reads the prices on the pages linked to bills that are due for it, through the Browser, and keeps the Browser's daily watch of each. | Changes |
+| [A price page changed](#a-price-page-changed) | For the Browser only: says that a page linked to a bill changed, so its prices are read again. | Changes |
 | [Use a cancelled bill again](#use-a-cancelled-bill-again) | Puts a bill that was marked as cancelled back in the list, with its old price and dates. | Changes |
 | [Delete a bill](#delete-a-bill) | Deletes a bill with its history, for one that was added by mistake. | Changes |
 | [Take back the last change to a bill](#take-back-the-last-change-to-a-bill) | Puts a bill back as it was before its last change, or brings back one that was deleted. | Changes |
@@ -115,6 +120,19 @@ It takes nothing.
 | `decisions[].freeTrial` | boolean |  |
 | `decisions[].until` | string | Like “by 2 Jan”. |
 | `decisions[].why` | string | Like “Next payment 5 Jan, every year”. |
+| `priceChanges` | list of objects | New prices seen on the bills' own price pages that wait for an answer. They are not in any amount or sum. |
+| `priceChanges[].id` | string |  |
+| `priceChanges[].name` | string |  |
+| `priceChanges[].was` | number |  |
+| `priceChanges[].amount` | number |  |
+| `priceChanges[].currency` | string | ISO 4217 code of both prices. |
+| `priceChanges[].every` | integer | How often it is paid there, which need not be how often the bill is. |
+| `priceChanges[].unit` | "day", "week", "month", "year" |  |
+| `priceChanges[].yours` | boolean | The old price is what the bill costs, so the new one can be saved as it is. |
+| `priceChanges[].aYear` | number | What it makes in a year; below 0 when it is less. |
+| `priceChanges[].payment` | string | The next payment, YYYY-MM-DD. |
+| `priceChanges[].by` | string | The last day to cancel before it, YYYY-MM-DD. |
+| `priceChanges[].why` | string |  |
 | `bills` | list of objects |  |
 | `bills[].id` | string |  |
 | `bills[].name` | string |  |
@@ -149,6 +167,15 @@ It takes nothing.
 | `bills[].cancelled` | boolean | Marked as cancelled in the app. |
 | `bills[].cancelledOn` | string |  |
 | `bills[].intoSpending` | string | Each payment is written into Spending by itself, since this day. |
+| `bills[].pricePage` | object | The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself. |
+| `bills[].pricePage.url` | string |  |
+| `bills[].pricePage.site` | string | Like “music.example”. |
+| `bills[].pricePage.state` | "waiting", "choose", "same", "changed", "none" | waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs. |
+| `bills[].pricePage.mine` | object | The price on the page that is the person's. |
+| `bills[].pricePage.change` | object | A new price on the page. The person's own may differ or change later. |
+| `bills[].pricePage.choices` | list of objects |  |
+| `bills[].pricePage.read` | string | Last looked at, YYYY-MM-DD. |
+| `bills[].pricePage.trouble` | object |  |
 | `currency` | object |  |
 | `currency.code` | string | ISO 4217 code. |
 | `currency.name` | string |  |
@@ -213,6 +240,15 @@ const out = await ctx.invoke("bills.bill.v1", {});
 | `bill.cancelled` | boolean | Marked as cancelled in the app. |
 | `bill.cancelledOn` | string |  |
 | `bill.intoSpending` | string | Each payment is written into Spending by itself, since this day. |
+| `bill.pricePage` | object | The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself. |
+| `bill.pricePage.url` | string |  |
+| `bill.pricePage.site` | string | Like “music.example”. |
+| `bill.pricePage.state` | "waiting", "choose", "same", "changed", "none" | waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs. |
+| `bill.pricePage.mine` | object | The price on the page that is the person's. |
+| `bill.pricePage.change` | object | A new price on the page. The person's own may differ or change later. |
+| `bill.pricePage.choices` | list of objects |  |
+| `bill.pricePage.read` | string | Last looked at, YYYY-MM-DD. |
+| `bill.pricePage.trouble` | object |  |
 | `payments` | list of objects | Newest first. |
 | `payments[].date` | string |  |
 | `payments[].amount` | number |  |
@@ -365,7 +401,7 @@ It takes nothing.
 
 `bills.team.v1`
 
-Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and whether it needs somebody else for that, how many seats it has and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. Use this when the person asks what the team pays for or is asked for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.
+Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is a free trial, whether it is to be kept or cancelled and by which day, who looks after it and whether it needs somebody else for that, how many seats it has and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. Use this when the person asks what the team pays for or is asked for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.
 
 **Changes nothing. Nobody is asked.**
 
@@ -393,6 +429,7 @@ It takes nothing.
 | `subscriptions[].lookedAfterBy` | string | “You” for the person. |
 | `subscriptions[].needsSomeoneToLookAfterIt` | boolean | Whoever looks after it can not any more, and the team was asked who does it from now on. |
 | `subscriptions[].state` | "running", "to decide", "to cancel", "cancelled" |  |
+| `subscriptions[].freeUntil` | string | A free trial: nothing is paid before this day, the one of the first payment, YYYY-MM-DD. |
 | `subscriptions[].renewsOn` | string | YYYY-MM-DD. |
 | `subscriptions[].cancelBy` | string | The last day to cancel before that renewal, YYYY-MM-DD. |
 | `subscriptions[].about` | string |  |
@@ -454,6 +491,7 @@ const out = await ctx.invoke("bills.add.v1", { name: "Trip", amount: "…", howO
 | `lastDayOfMonth` | boolean | With a next day that is the last of a short month: every payment is on the last day of its month. |
 | `note` | string | At most 1000 characters. |
 | `intoSpending` | boolean | For a bill that pays itself: write each payment into the Spending app from today on. False turns it off. |
+| `pricePage` | string or null | The address of the public page that shows its price, for a bill that comes again with the same amount. Only one the person gave. Bills looks at it and says when the price changes. null takes it away. At most 2000 characters. |
 
 **What comes back**
 
@@ -493,6 +531,15 @@ const out = await ctx.invoke("bills.add.v1", { name: "Trip", amount: "…", howO
 | `bill.cancelled` | boolean | Marked as cancelled in the app. |
 | `bill.cancelledOn` | string |  |
 | `bill.intoSpending` | string | Each payment is written into Spending by itself, since this day. |
+| `bill.pricePage` | object | The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself. |
+| `bill.pricePage.url` | string |  |
+| `bill.pricePage.site` | string | Like “music.example”. |
+| `bill.pricePage.state` | "waiting", "choose", "same", "changed", "none" | waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs. |
+| `bill.pricePage.mine` | object | The price on the page that is the person's. |
+| `bill.pricePage.change` | object | A new price on the page. The person's own may differ or change later. |
+| `bill.pricePage.choices` | list of objects |  |
+| `bill.pricePage.read` | string | Last looked at, YYYY-MM-DD. |
+| `bill.pricePage.trouble` | object |  |
 | `message` | string | What was done, in a sentence. |
 | `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
 | `spending` | string | What became of the entries written into Spending, when the change touched any. |
@@ -530,6 +577,7 @@ const out = await ctx.invoke("bills.update.v1", { id: "<its id>" });
 | `priceFrom` | string | The first day of the new amount, YYYY-MM-DD. Left out: from the next payment. |
 | `correction` | boolean | The old amount was a mistake, not a price that changed. |
 | `intoSpending` | boolean | For a bill that pays itself: write each payment into the Spending app from today on. False turns it off. |
+| `pricePage` | string or null | The address of the public page that shows its price, for a bill that comes again with the same amount. Only one the person gave. Bills looks at it and says when the price changes. null takes it away. At most 2000 characters. |
 
 **What comes back**
 
@@ -569,6 +617,15 @@ const out = await ctx.invoke("bills.update.v1", { id: "<its id>" });
 | `bill.cancelled` | boolean | Marked as cancelled in the app. |
 | `bill.cancelledOn` | string |  |
 | `bill.intoSpending` | string | Each payment is written into Spending by itself, since this day. |
+| `bill.pricePage` | object | The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself. |
+| `bill.pricePage.url` | string |  |
+| `bill.pricePage.site` | string | Like “music.example”. |
+| `bill.pricePage.state` | "waiting", "choose", "same", "changed", "none" | waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs. |
+| `bill.pricePage.mine` | object | The price on the page that is the person's. |
+| `bill.pricePage.change` | object | A new price on the page. The person's own may differ or change later. |
+| `bill.pricePage.choices` | list of objects |  |
+| `bill.pricePage.read` | string | Last looked at, YYYY-MM-DD. |
+| `bill.pricePage.trouble` | object |  |
 | `message` | string | What was done, in a sentence. |
 | `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
 | `spending` | string | What became of the entries written into Spending, when the change touched any. |
@@ -633,6 +690,15 @@ const out = await ctx.invoke("bills.paid.v1", {});
 | `bill.cancelled` | boolean | Marked as cancelled in the app. |
 | `bill.cancelledOn` | string |  |
 | `bill.intoSpending` | string | Each payment is written into Spending by itself, since this day. |
+| `bill.pricePage` | object | The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself. |
+| `bill.pricePage.url` | string |  |
+| `bill.pricePage.site` | string | Like “music.example”. |
+| `bill.pricePage.state` | "waiting", "choose", "same", "changed", "none" | waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs. |
+| `bill.pricePage.mine` | object | The price on the page that is the person's. |
+| `bill.pricePage.change` | object | A new price on the page. The person's own may differ or change later. |
+| `bill.pricePage.choices` | list of objects |  |
+| `bill.pricePage.read` | string | Last looked at, YYYY-MM-DD. |
+| `bill.pricePage.trouble` | object |  |
 | `message` | string | What was done, in a sentence. |
 | `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
 | `dates` | list of strings | The payments that were marked. |
@@ -695,6 +761,15 @@ const out = await ctx.invoke("bills.keep.v1", {});
 | `bill.cancelled` | boolean | Marked as cancelled in the app. |
 | `bill.cancelledOn` | string |  |
 | `bill.intoSpending` | string | Each payment is written into Spending by itself, since this day. |
+| `bill.pricePage` | object | The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself. |
+| `bill.pricePage.url` | string |  |
+| `bill.pricePage.site` | string | Like “music.example”. |
+| `bill.pricePage.state` | "waiting", "choose", "same", "changed", "none" | waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs. |
+| `bill.pricePage.mine` | object | The price on the page that is the person's. |
+| `bill.pricePage.change` | object | A new price on the page. The person's own may differ or change later. |
+| `bill.pricePage.choices` | list of objects |  |
+| `bill.pricePage.read` | string | Last looked at, YYYY-MM-DD. |
+| `bill.pricePage.trouble` | object |  |
 | `message` | string | What was done, in a sentence. |
 | `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
 | `spending` | string | What became of the entries written into Spending, when the change touched any. |
@@ -756,9 +831,277 @@ const out = await ctx.invoke("bills.cancel.v1", {});
 | `bill.cancelled` | boolean | Marked as cancelled in the app. |
 | `bill.cancelledOn` | string |  |
 | `bill.intoSpending` | string | Each payment is written into Spending by itself, since this day. |
+| `bill.pricePage` | object | The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself. |
+| `bill.pricePage.url` | string |  |
+| `bill.pricePage.site` | string | Like “music.example”. |
+| `bill.pricePage.state` | "waiting", "choose", "same", "changed", "none" | waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs. |
+| `bill.pricePage.mine` | object | The price on the page that is the person's. |
+| `bill.pricePage.change` | object | A new price on the page. The person's own may differ or change later. |
+| `bill.pricePage.choices` | list of objects |  |
+| `bill.pricePage.read` | string | Last looked at, YYYY-MM-DD. |
+| `bill.pricePage.trouble` | object |  |
 | `message` | string | What was done, in a sentence. |
 | `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
 | `spending` | string | What became of the entries written into Spending, when the change touched any. |
+
+## Say which price on the page is yours
+
+`bills.price.choose.v1`
+
+Notes which price on a bill's price page is the person's, by its key from “choices”. Without a key Bills asks again; “none” when none of them is. Use it only with what the person said.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("bills.price.choose.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string | The bill's id, when you have it from another answer. |
+| `name` | string | The bill's name, or enough words of it to fit only one. |
+| `key` | string | From “choices” of the bill's price page. |
+| `none` | boolean | None of the prices is theirs. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `bill` | object |  |
+| `bill.id` | string |  |
+| `bill.name` | string |  |
+| `bill.kind` | "Subscription", "Home", "Insurance", "Phone and internet", "Loan", "Other" |  |
+| `bill.amount` | number | Of the next payment, or of the oldest that waits to be marked as paid. |
+| `bill.estimated` | boolean | The amount is an estimate, because the bill changes each time. |
+| `bill.group` | "to-pay", "soon", "month", "later", "over" | to-pay: waits to be marked as paid; soon: within 7 days; month: later this month; later; over: cancelled or ended. |
+| `bill.when` | string | In words, like “in 3 days, 27 Dec” or “was due 20 Dec”. |
+| `bill.every` | integer |  |
+| `bill.unit` | "day", "week", "month", "year" |  |
+| `bill.howOften` | string | Like “every 3 months”. |
+| `bill.next` | string | The next payment, or the oldest that waits: YYYY-MM-DD. |
+| `bill.waiting` | integer | Payments that wait to be marked as paid. |
+| `bill.waitingAmount` | number | What those come to together. |
+| `bill.payMyself` | boolean | The person pays it by hand and marks each payment. |
+| `bill.changesEachTime` | boolean |  |
+| `bill.lastDayOfMonth` | boolean |  |
+| `bill.freeTrial` | boolean | In a free trial until the next payment. |
+| `bill.paidWith` | string |  |
+| `bill.note` | string |  |
+| `bill.cancelDaysBefore` | integer | The last day to cancel is this many days before a payment. |
+| `bill.cancelBy` | string | The last day to cancel before the next payment that can still be avoided. |
+| `bill.ends` | string | No payments after this day. |
+| `bill.paymentsLeft` | integer | Payments up to the end. |
+| `bill.perYear` | number | What it costs in a year. |
+| `bill.was` | object | The price before this one. |
+| `bill.was.amount` | number |  |
+| `bill.was.until` | string | Like “March”. |
+| `bill.becomes` | object | A price already known for later. |
+| `bill.becomes.amount` | number |  |
+| `bill.becomes.from` | string |  |
+| `bill.cancelled` | boolean | Marked as cancelled in the app. |
+| `bill.cancelledOn` | string |  |
+| `bill.intoSpending` | string | Each payment is written into Spending by itself, since this day. |
+| `bill.pricePage` | object | The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself. |
+| `bill.pricePage.url` | string |  |
+| `bill.pricePage.site` | string | Like “music.example”. |
+| `bill.pricePage.state` | "waiting", "choose", "same", "changed", "none" | waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs. |
+| `bill.pricePage.mine` | object | The price on the page that is the person's. |
+| `bill.pricePage.change` | object | A new price on the page. The person's own may differ or change later. |
+| `bill.pricePage.choices` | list of objects |  |
+| `bill.pricePage.read` | string | Last looked at, YYYY-MM-DD. |
+| `bill.pricePage.trouble` | object |  |
+| `message` | string | What was done, in a sentence. |
+| `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
+| `spending` | string | What became of the entries written into Spending, when the change touched any. |
+
+## Save a new price
+
+`bills.price.use.v1`
+
+Saves the new price seen on a bill's price page, from its next payment on. Only after the person said that they pay it: the page may show a price that is not theirs.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("bills.price.use.v1", { amount: 1 });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string | The bill's id, when you have it from another answer. |
+| `name` | string | The bill's name, or enough words of it to fit only one. |
+| `amount` (needed) | number | The new price they agreed to, as “change” gives it. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `bill` | object |  |
+| `bill.id` | string |  |
+| `bill.name` | string |  |
+| `bill.kind` | "Subscription", "Home", "Insurance", "Phone and internet", "Loan", "Other" |  |
+| `bill.amount` | number | Of the next payment, or of the oldest that waits to be marked as paid. |
+| `bill.estimated` | boolean | The amount is an estimate, because the bill changes each time. |
+| `bill.group` | "to-pay", "soon", "month", "later", "over" | to-pay: waits to be marked as paid; soon: within 7 days; month: later this month; later; over: cancelled or ended. |
+| `bill.when` | string | In words, like “in 3 days, 27 Dec” or “was due 20 Dec”. |
+| `bill.every` | integer |  |
+| `bill.unit` | "day", "week", "month", "year" |  |
+| `bill.howOften` | string | Like “every 3 months”. |
+| `bill.next` | string | The next payment, or the oldest that waits: YYYY-MM-DD. |
+| `bill.waiting` | integer | Payments that wait to be marked as paid. |
+| `bill.waitingAmount` | number | What those come to together. |
+| `bill.payMyself` | boolean | The person pays it by hand and marks each payment. |
+| `bill.changesEachTime` | boolean |  |
+| `bill.lastDayOfMonth` | boolean |  |
+| `bill.freeTrial` | boolean | In a free trial until the next payment. |
+| `bill.paidWith` | string |  |
+| `bill.note` | string |  |
+| `bill.cancelDaysBefore` | integer | The last day to cancel is this many days before a payment. |
+| `bill.cancelBy` | string | The last day to cancel before the next payment that can still be avoided. |
+| `bill.ends` | string | No payments after this day. |
+| `bill.paymentsLeft` | integer | Payments up to the end. |
+| `bill.perYear` | number | What it costs in a year. |
+| `bill.was` | object | The price before this one. |
+| `bill.was.amount` | number |  |
+| `bill.was.until` | string | Like “March”. |
+| `bill.becomes` | object | A price already known for later. |
+| `bill.becomes.amount` | number |  |
+| `bill.becomes.from` | string |  |
+| `bill.cancelled` | boolean | Marked as cancelled in the app. |
+| `bill.cancelledOn` | string |  |
+| `bill.intoSpending` | string | Each payment is written into Spending by itself, since this day. |
+| `bill.pricePage` | object | The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself. |
+| `bill.pricePage.url` | string |  |
+| `bill.pricePage.site` | string | Like “music.example”. |
+| `bill.pricePage.state` | "waiting", "choose", "same", "changed", "none" | waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs. |
+| `bill.pricePage.mine` | object | The price on the page that is the person's. |
+| `bill.pricePage.change` | object | A new price on the page. The person's own may differ or change later. |
+| `bill.pricePage.choices` | list of objects |  |
+| `bill.pricePage.read` | string | Last looked at, YYYY-MM-DD. |
+| `bill.pricePage.trouble` | object |  |
+| `message` | string | What was done, in a sentence. |
+| `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
+| `spending` | string | What became of the entries written into Spending, when the change touched any. |
+
+## Keep the old price
+
+`bills.price.stays.v1`
+
+Notes that the person goes on paying what they paid, though the bill's price page shows a new price. Bills tells them when the page changes again.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("bills.price.stays.v1", { amount: 1 });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string | The bill's id, when you have it from another answer. |
+| `name` | string | The bill's name, or enough words of it to fit only one. |
+| `amount` (needed) | number | The new price it is about, as “change” gives it. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `bill` | object |  |
+| `bill.id` | string |  |
+| `bill.name` | string |  |
+| `bill.kind` | "Subscription", "Home", "Insurance", "Phone and internet", "Loan", "Other" |  |
+| `bill.amount` | number | Of the next payment, or of the oldest that waits to be marked as paid. |
+| `bill.estimated` | boolean | The amount is an estimate, because the bill changes each time. |
+| `bill.group` | "to-pay", "soon", "month", "later", "over" | to-pay: waits to be marked as paid; soon: within 7 days; month: later this month; later; over: cancelled or ended. |
+| `bill.when` | string | In words, like “in 3 days, 27 Dec” or “was due 20 Dec”. |
+| `bill.every` | integer |  |
+| `bill.unit` | "day", "week", "month", "year" |  |
+| `bill.howOften` | string | Like “every 3 months”. |
+| `bill.next` | string | The next payment, or the oldest that waits: YYYY-MM-DD. |
+| `bill.waiting` | integer | Payments that wait to be marked as paid. |
+| `bill.waitingAmount` | number | What those come to together. |
+| `bill.payMyself` | boolean | The person pays it by hand and marks each payment. |
+| `bill.changesEachTime` | boolean |  |
+| `bill.lastDayOfMonth` | boolean |  |
+| `bill.freeTrial` | boolean | In a free trial until the next payment. |
+| `bill.paidWith` | string |  |
+| `bill.note` | string |  |
+| `bill.cancelDaysBefore` | integer | The last day to cancel is this many days before a payment. |
+| `bill.cancelBy` | string | The last day to cancel before the next payment that can still be avoided. |
+| `bill.ends` | string | No payments after this day. |
+| `bill.paymentsLeft` | integer | Payments up to the end. |
+| `bill.perYear` | number | What it costs in a year. |
+| `bill.was` | object | The price before this one. |
+| `bill.was.amount` | number |  |
+| `bill.was.until` | string | Like “March”. |
+| `bill.becomes` | object | A price already known for later. |
+| `bill.becomes.amount` | number |  |
+| `bill.becomes.from` | string |  |
+| `bill.cancelled` | boolean | Marked as cancelled in the app. |
+| `bill.cancelledOn` | string |  |
+| `bill.intoSpending` | string | Each payment is written into Spending by itself, since this day. |
+| `bill.pricePage` | object | The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself. |
+| `bill.pricePage.url` | string |  |
+| `bill.pricePage.site` | string | Like “music.example”. |
+| `bill.pricePage.state` | "waiting", "choose", "same", "changed", "none" | waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs. |
+| `bill.pricePage.mine` | object | The price on the page that is the person's. |
+| `bill.pricePage.change` | object | A new price on the page. The person's own may differ or change later. |
+| `bill.pricePage.choices` | list of objects |  |
+| `bill.pricePage.read` | string | Last looked at, YYYY-MM-DD. |
+| `bill.pricePage.trouble` | object |  |
+| `message` | string | What was done, in a sentence. |
+| `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
+| `spending` | string | What became of the entries written into Spending, when the change touched any. |
+
+## Look at price pages
+
+`bills.price.look.v1`
+
+Reads the prices on the pages linked to bills that are due for it, through the Browser, and keeps the Browser's daily watch of each. Mini runs this by itself; it changes no bill.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("bills.price.look.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `there` | boolean | The Browser is here and can watch pages. |
+| `looked` | integer | How many pages were read. |
+
+## A price page changed
+
+`bills.price.changed.v1`
+
+For the Browser only: says that a page linked to a bill changed, so its prices are read again.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("bills.price.changed.v1", { event: {} });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `event` (needed) | object | The Browser's event. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `ours` | boolean | The page is linked to a bill. |
 
 ## Use a cancelled bill again
 
@@ -817,6 +1160,15 @@ const out = await ctx.invoke("bills.resume.v1", {});
 | `bill.cancelled` | boolean | Marked as cancelled in the app. |
 | `bill.cancelledOn` | string |  |
 | `bill.intoSpending` | string | Each payment is written into Spending by itself, since this day. |
+| `bill.pricePage` | object | The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself. |
+| `bill.pricePage.url` | string |  |
+| `bill.pricePage.site` | string | Like “music.example”. |
+| `bill.pricePage.state` | "waiting", "choose", "same", "changed", "none" | waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs. |
+| `bill.pricePage.mine` | object | The price on the page that is the person's. |
+| `bill.pricePage.change` | object | A new price on the page. The person's own may differ or change later. |
+| `bill.pricePage.choices` | list of objects |  |
+| `bill.pricePage.read` | string | Last looked at, YYYY-MM-DD. |
+| `bill.pricePage.trouble` | object |  |
 | `message` | string | What was done, in a sentence. |
 | `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
 | `spending` | string | What became of the entries written into Spending, when the change touched any. |

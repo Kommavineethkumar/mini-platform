@@ -481,7 +481,7 @@ const out = await ctx.invoke("notes.about.v1", {});
 
 `notes.page.links.v1`
 
-For the Browser's count of what links to the page in front: the notes that name web pages, and which pages. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Changes nothing; notes in Trash are left out.
+For the Browser's count of what links to the page in front: the notes that name web pages, and which pages. In a team workspace or project also the team's notes, as this device last had them. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Changes nothing; notes in Trash are left out.
 
 **Changes nothing. Nobody is asked.**
 
@@ -856,6 +856,7 @@ const out = await ctx.invoke("notes.append.v1", { text: "Call the plumber" });
 | `heading` | string | The heading in the note to put the text under, without its # marks. At most 200 characters. |
 | `at` | "end", "top" | end adds after what is there, and is the usual. top adds under the title, or first under the heading; a heading it makes goes before the others. |
 | `replace` | boolean | Only with a heading. Yes (true) puts the text in place of all that is under it, for a list that is written again each time. The rest of the note stays, and the note as it was is kept in its history. |
+| `once` | boolean | true leaves out lines the note has already, for a call that is made again. |
 | `expectedWorkspace` | string | Reject the write if the active workspace has changed. |
 
 **What comes back**

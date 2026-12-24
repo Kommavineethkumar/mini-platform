@@ -20,6 +20,7 @@ Mini's built-in agent. Chat with it, and it uses your installed apps' actions to
 | [Recall from memory](#recall-from-memory) | Looks up the agent's memory for this chat: notes, preferences, procedures and finished tasks, best match first (keywords, newest and most used win ties). | Reads |
 | [Read memory as files](#read-memory-as-files) | Reads the agent's memory for this chat as a folder of markdown files: a profile, people and organisations, knowledge, this chat, a timeline of days and weeks, and work in progress. | Reads |
 | [Read a skill](#read-a-skill) | Returns the instructions of a skill (a SKILL.md from the person's skills folder or an installed app) by name. | Reads |
+| [Pages in your chats](#pages-in-your-chats) | For the Browser's count of what links to the page in front: your chats that a web page is part of (you typed its address, attached it, or a run read it), and which pages. | Reads |
 | [Create an agent bot](#create-an-agent-bot) | Creates a persistent bot conversation with optional role instructions, mode, models, allowed action patterns, a schedule hint, a persona, run limits, skills, triggers, handoffs to other bots, and an identity (tagline, about, greeting, starters and a look). | Changes |
 | [Read or update bot state](#read-or-update-bot-state) | Inspect, replace, or clear a bot's persistent working memory. | Changes |
 | [Ask Mini's agent](#ask-minis-agent) | Runs Mini's built-in agent on a prompt with the installed apps' actions as tools, and returns its final answer and the run id. | Changes |
@@ -607,6 +608,27 @@ const out = await ctx.invoke("agent.skill.read.v1", { name: "Trip" });
 | `name` | string |  |
 | `source` | string |  |
 | `instructions` | string |  |
+
+## Pages in your chats
+
+`agent.page.links.v1`
+
+For the Browser's count of what links to the page in front: your chats that a web page is part of (you typed its address, attached it, or a run read it), and which pages. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Left out: archived chats, a bot's, mail and task chats, and any chat with a run that used a private tab, ran Incognito or is kept in a Room. Changes nothing.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("agent.page.links.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `more` | boolean |  |
 
 ## Create an agent bot
 

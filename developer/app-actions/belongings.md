@@ -344,6 +344,7 @@ const out = await ctx.invoke("belongings.shared.v1", {});
 | `things[].lastSeen` | string | The last day somebody said where it is, and who. |
 | `things[].notFound` | string | Only when somebody looked for it and did not find it: who, and when. |
 | `things[].keptIn` | string |  |
+| `things[].goesWith` | list of strings | The names of the shared things that go together with it, like a tripod with the camera. |
 | `things[].about` | string |  |
 | `things[].lookedAfterBy` | string | “You” for the person. |
 | `things[].askedBack` | object | Only when whoever looks after it asks whoever has it to bring it back. |

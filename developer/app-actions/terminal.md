@@ -297,7 +297,7 @@ const out = await ctx.invoke("terminal.run.v1", { sessionId: "<its id>", command
 
 `terminal.task.run.v1`
 
-Runs one command, such as "npm test", in a terminal session of its own that is named after it, and returns at once. Follow it with terminal.task.follow.v1 and the mark returned here. Give the sessionId of an earlier run of the same command to use that session again when nothing runs in it; otherwise a new one starts. Without shell integration (shellIntegration false) the command runs, but nobody can tell when it ends.
+Runs one command, such as "npm test", in a terminal session of its own that is named after it, and returns at once. Follow it with terminal.task.follow.v1 and the mark returned here. Give the sessionId of an earlier run of the same command, or of another one named in earlier, to use that session again when nothing runs in it; otherwise a new one starts. Without shell integration (shellIntegration false) the command runs, but nobody can tell when it ends.
 
 **Something leaves the computer, or a service or other people are reached. The person is not asked when your app calls it, unless they made a rule; an agent asks first.**
 
@@ -312,6 +312,7 @@ const out = await ctx.invoke("terminal.task.run.v1", { command: "…" });
 | `command` (needed) | string | One line to run, for example "npm test". No newlines. At most 16384 characters. |
 | `cwd` | string | Folder to run in. Defaults to the workspace folder. At most 4096 characters. |
 | `sessionId` | string | The session an earlier run of this command used. At most 200 characters. |
+| `earlier` | string | The command that session was started for, when it is not this one. The session then takes this command's name. At most 16384 characters. |
 | `onlyThere` | boolean | Run in that session or not at all: started is then false and why says busy or closed. |
 
 **What comes back**

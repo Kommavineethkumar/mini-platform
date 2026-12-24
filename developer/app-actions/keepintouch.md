@@ -94,6 +94,7 @@ const out = await ctx.invoke("keepintouch.people.search.v1", {});
 | `query` | string | Words to look for. At most 200 characters. |
 | `circle` | string | Only this circle, like Family. At most 60 characters. |
 | `limit` | integer | How many to give (50 when left out) 1 to 200. |
+| `emails` | list of strings | Addresses you have already; the answer says which of the people found has one of them. At most 20. |
 
 **What comes back**
 
@@ -113,6 +114,7 @@ const out = await ctx.invoke("keepintouch.people.search.v1", {});
 | `people[].hello` | string | Since when it is time to say hello, YYYY-MM-DD. Absent when it is not. |
 | `people[].later` | string | Not shown under “Say hello” before this day, because the person said not now. |
 | `people[].found` | string | The note or gift idea the words were found in. |
+| `people[].is` | string | The one of emails that is theirs. |
 | `total` | integer | How many fit in all. |
 
 ## See one person
