@@ -21,7 +21,7 @@ const Host = () => h(Fragment, null, h(Strip, {}), ...entries.value.filter((e) =
 
 let root: HTMLElement;
 beforeEach(() => {
-  apps.value = [{ id: B, enabled: true, scope: { kind: "local" }, manifest: { name: "Browser", capabilities: [] } }] as never;
+  apps.value = [B, "dev.mini.notes"].map((id) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name: id, capabilities: [] } })) as never;
   sidebarEntries.value = [tab("P", 0, { pinned: true }), tab("Q", 1, { pinned: true }), tab("A", 2), tab("T", 3, { group: { id: "g1", title: "Trip" } }), tab("C", 4)];
   root = document.createElement("div"); document.body.appendChild(root);
   act(() => render(h(Host, {}), root));
@@ -44,6 +44,14 @@ function drag(type: string, el: Element, at = 0) {
 // happy-dom lays nothing out: every box is empty at 0, so a point at -1 is before its middle and one at 0 after it.
 const move = async (from: HTMLElement, to: HTMLElement, at = 0) => { drag("dragstart", from); const ok = drag("dragover", to, at).defaultPrevented; drag("drop", to, at); await settle(); return ok; };
 const key = (el: HTMLElement, k: string, o: KeyboardEventInit = {}) => { const ev = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o }); act(() => { el.dispatchEvent(ev); }); return ev; };
+
+it("shows an app's pinned tabs in the order it gives them, whatever order its entries arrive in", async () => {
+  const names = () => [...root.querySelectorAll(".sb-pin")].map((el) => el.getAttribute("aria-label"));
+  expect(names()).toEqual(["P", "Q"]);
+  sidebarEntries.value = [tab("P", 1, { pinned: true }), { appId: "dev.mini.notes", id: "n", kind: "item", title: "N", pinned: true }, tab("Q", 0, { pinned: true })];
+  await settle();
+  expect(names()).toEqual(["Q", "N", "P"]);
+});
 
 describe("the menu", () => {
   it("opens on a right-click and from the keyboard, for that tab", () => {

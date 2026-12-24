@@ -145,7 +145,7 @@ function ArcSection({ s, onMenu, bare }: { s: Section; onMenu: (m: MenuAt) => vo
   );
 }
 
-/** Pinned entries for the favourites grid (the Sidebar adds the apps after them). */
+/** Pinned entries for the favourites grid (the Sidebar adds the apps after them). An app that orders its tabs has its pins in that order. */
 export function usePins(): SbEntry[] {
   const list = entries.value;
   const t = now.value;
@@ -155,7 +155,11 @@ export function usePins(): SbEntry[] {
       out.push(e);
     }
   }
-  return out;
+  // An app's entries stay where they were in the list when one moves, so the order it published places its tiles.
+  const byApp = new Map<string, SbEntry[]>();
+  for (const e of out) if (e.order !== undefined) byApp.set(e.appId, [...(byApp.get(e.appId) ?? []), e]);
+  for (const own of byApp.values()) own.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  return out.map((e) => (e.order === undefined ? e : byApp.get(e.appId)?.shift() ?? e));
 }
 
 /** Pins as places: show the pinned tab, then load the page it was pinned on in it (the Browser's `home` action). */
