@@ -105,8 +105,9 @@ export function comingOf({ team, from, to }: Pick<Trip, "team" | "from" | "to">,
     const tellsEnd = ends && (!!end.time || !start.time), point = tellsEnd ? end : start;
     if (way === "there" && (!ends || !end.time)) known = false; else if (!latest || at(end) > at(latest)) latest = end;
     const one = ways.get(leg.id) ?? { booking: leg.id, title: leg.title, type: leg.type, text: `${capital(tellsEnd ? words.end : words.start)} ${said(point)}`, who: [], sort: at(point) };
-    const free = leg.type === "car" ? freeSeats(leg) : 0;
-    if (free) { one.free = free; one.driver = driverOf(leg)?.id; }
+    // Nobody can count on a car whose driver does not go.
+    const free = leg.type === "car" ? freeSeats(leg) : 0, driver = free ? driverOf(leg)?.id : undefined;
+    if (free && team.going.some((g) => g.id === driver)) { one.free = free; one.driver = driver; }
     one.who.push(p.id);
     ways.set(leg.id, one);
   }

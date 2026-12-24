@@ -15,10 +15,11 @@ import { addToSplit, splitAddChoices, splitRoom } from "../state/splitAdd";
 import { openDiscussion } from "../state/itemDiscussions";
 import { DiscussionButton } from "./DiscussionButton";
 import { ItemPeople } from "./ItemPeople";
-import { discussable, shareable } from "./discussionCommands";
+import { discussable, handable, shareable } from "./discussionCommands";
 import { copyItemLink, linkOf } from "../state/itemLinks";
 import { keepForTeam, keptEntry, takeOffShelf } from "../state/teamShelf";
 import { openWhoSees } from "../state/whoCanSeeStore";
+import { keepable } from "./shelfCommands";
 import { arrange, arrangeOps } from "./Panes";
 import { PaperMenuItems, paperMenuRows } from "./PassingPaper";
 import { ChromeMenuItems, chromeMenuRows } from "./ChromeMenu";
@@ -74,10 +75,8 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
   const sees = shown ? <MenuItem key="sees" icon="eye" onClick={run(() => openWhoSees(shown.scope, { item: shown.title }))}>Who can see this…</MenuItem> : null;
   const talkRows = talk ? [
     <MenuItem key="discuss" icon="chat" onClick={run(() => openDiscussion(talk))}>Discuss</MenuItem>,
-    ...(talk.scope.capabilities.canWrite ? [
-      <MenuItem key="hand" icon="users" onClick={run(() => openDiscussion(talk, { hand: true }))}>Hand to a teammate…</MenuItem>,
-      <MenuItem key="shelf" icon="bookmark" onClick={run(() => { void (kept ? takeOffShelf(talk.scope, kept.id) : keepForTeam(talk)); })}>{kept ? "Take off the team shelf" : "Keep for the team"}</MenuItem>,
-    ] : []),
+    ...(handable(item.id) ? [<MenuItem key="hand" icon="users" onClick={run(() => openDiscussion(talk, { hand: true }))}>Hand to a teammate…</MenuItem>] : []),
+    ...(keepable(item.id) ? [<MenuItem key="shelf" icon="bookmark" onClick={run(() => { void (kept ? takeOffShelf(talk.scope, kept.id) : keepForTeam(talk)); })}>{kept ? "Take off the team shelf" : "Keep for the team"}</MenuItem>] : []),
     ...(copy ? [copy] : []),
     ...(sees ? [sees] : []),
   ] : [];

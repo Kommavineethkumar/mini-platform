@@ -2,7 +2,7 @@
 // in plain words when it could not finish, and leaves nothing half done on the list.
 import { clearRoom, type CopyRoom, LEFT, LOOK_ONLY, OFFLINE, type OpenRoom, sendCopy, ShareProblem } from "./copy";
 import type { Device, Mine } from "./device";
-import { chatRows, checkChat, cleanLine, cleanText, copyRoom, encodeCopy, MAX_COPY_BYTES, newToken, type Person, piecesFor, type Row, sha256, type SharedChat, type SharedTurn, type StandItem } from "./shared";
+import { chatRows, checkChat, cleanLine, cleanText, copyRoom, encodeCopy, isOver, MAX_COPY_BYTES, newToken, type Person, piecesFor, type Row, sha256, type SharedChat, type SharedTurn, type StandItem } from "./shared";
 import { redactSecrets } from "../memory/safety";
 import { ANSWER_CHARS, type Ask, ASK_CHARS, asksOf, checkAsk, CHOICE_CHARS, MAX_PICKS, OPEN_EACH, type Reply, staleAsks } from "./asks";
 import { checkGuide, GUIDE_CHARS, GUIDE_ID, type Guide, guideOf } from "./guide";
@@ -20,7 +20,7 @@ export interface ListRoom extends CopyRoom {
 }
 export interface Desk { open: OpenRoom; list: ListRoom; device: Device; scopeKey: string; me: Person; signal: AbortSignal; now?: () => number }
 /** What the person agreed to on screen. `mine` stays on this device. */
-export interface Parcel { title: string; note: string; turns: SharedTurn[]; stands?: StandItem[]; mine: Mine }
+export interface Parcel { title: string; note: string; /** When it stops being shared by itself. */ until?: number; turns: SharedTurn[]; stands?: StandItem[]; mine: Mine }
 
 /** A copy that was started and never listed is cleared away after this long. */
 const ABANDONED_MS = 10 * 60 * 1000;
@@ -112,7 +112,7 @@ export async function shareChat(desk: Desk, parcel: Parcel): Promise<SharedChat>
   must(desk);
   const { bytes, facts } = await pack(parcel), copy = await send(desk, bytes);
   const id = newToken(), at = nowOf(desk);
-  const value: SharedChat = { v: 1, id, title: parcel.title, ...(parcel.note ? { note: parcel.note } : {}), by: { id: desk.me.id, name: desk.me.name }, at, updatedAt: at, version: 1, ...facts, copy };
+  const value: SharedChat = { v: 1, id, title: parcel.title, ...(parcel.note ? { note: parcel.note } : {}), by: { id: desk.me.id, name: desk.me.name }, at, updatedAt: at, ...(parcel.until ? { until: parcel.until } : {}), version: 1, ...facts, copy };
   try {
     must(desk);
     if (checkChat(id, value) !== null) throw new ShareProblem("This chat can't be shared.");
@@ -131,13 +131,13 @@ export async function updateChat(desk: Desk, id: string, parcel: Parcel): Promis
   if (old.by.id !== desk.me.id) throw new ShareProblem("Only the person who shared this can update it.");
   const { bytes, facts } = await pack(parcel);
   const same = facts.sha256 === old.sha256;
-  if (same && parcel.title === old.title && parcel.note === (old.note ?? "")) {
+  if (same && parcel.title === old.title && parcel.note === (old.note ?? "") && parcel.until === old.until) {
     await desk.device.change("mine", (all) => note(all, id, parcel.mine)).catch(() => {});
     return undefined;
   }
   const copy = same ? old.copy : await send(desk, bytes);
-  const { note: _old, ...rest } = old;
-  const value: SharedChat = { ...rest, title: parcel.title, ...(parcel.note ? { note: parcel.note } : {}), ...facts, copy, version: old.version + 1, updatedAt: Math.max(old.updatedAt, nowOf(desk)) };
+  const { note: _note, until: _until, ...rest } = old;
+  const value: SharedChat = { ...rest, title: parcel.title, ...(parcel.note ? { note: parcel.note } : {}), ...(parcel.until ? { until: parcel.until } : {}), ...facts, copy, version: old.version + 1, updatedAt: Math.max(old.updatedAt, nowOf(desk)) };
   try {
     must(desk);
     if (checkChat(id, value) !== null) throw new ShareProblem("This chat can't be shared.");
@@ -167,6 +167,15 @@ export async function stopSharing(desk: Desk, chat: SharedChat): Promise<void> {
   void clear(desk, [room]);
 }
 
+/** Take down the person's own chats whose time is over. No one sees them by then. One that can't go now goes the next time. */
+export async function endShares(desk: Desk): Promise<void> {
+  if (desk.signal.aborted || desk.list.status !== "live" || desk.list.readOnly) return;
+  for (const row of desk.list.entries()) {
+    const chat = row.value as SharedChat;
+    if (row.by === desk.me.id && checkChat(row.id, chat) === null && chat.by.id === desk.me.id && isOver(chat, nowOf(desk))) await stopSharing(desk, chat).catch(() => {});
+  }
+}
+
 /** Clear what earlier visits left: copies nothing on the list points at, and notes on chats that are no longer shared. */
 export async function sweep(desk: Desk): Promise<void> {
   if (desk.signal.aborted || desk.list.status !== "live") return;
@@ -185,7 +194,7 @@ export async function sweep(desk: Desk): Promise<void> {
 const TAKEN_BACK = "This suggestion is no longer there.";
 const listed = (desk: Desk, id: string): SharedChat => {
   const row = desk.list.get(id);
-  if (!row || checkChat(id, row.value) !== null) throw new ShareProblem(GONE);
+  if (!row || checkChat(id, row.value) !== null || isOver(row.value as SharedChat, nowOf(desk))) throw new ShareProblem(GONE);
   return row.value as SharedChat;
 };
 const waitingTip = (room: ListRoom, id: string) => {
@@ -202,7 +211,7 @@ export async function suggest(desk: Desk, room: ListRoom, chatId: string, words:
   if (!text) throw new ShareProblem("Write a message first.");
   if (text.length > TIP_CHARS) throw new ShareProblem("This is too long. Shorten it and try again.");
   if (listed(desk, chatId).by.id === desk.me.id) throw new ShareProblem("This is your own chat, so you can write in it yourself.");
-  const now = tipsOf(room.entries() as Row[], chatRows(desk.list.entries() as Row[])).get(chatId);
+  const now = tipsOf(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk))).get(chatId);
   if ((now?.waiting ?? []).filter((t) => t.by.id === desk.me.id).length >= WAITING_EACH) throw new ShareProblem(`You have ${WAITING_EACH} suggestions waiting here. Take one back to add another.`);
   const id = `t${newToken()}`, value: Tip = { v: 1, id, chat: chatId, by: { id: desk.me.id, name: desk.me.name }, at: nowOf(desk), text };
   try { await add(room, id, value); }
@@ -236,7 +245,7 @@ export async function clearTips(room: ListRoom, chatId: string): Promise<void> {
 /** Clear suggestions for a chat that is no longer shared, and old used ones. What can't be cleared now is tried on the next visit. */
 export async function sweepTips(desk: Desk, room: ListRoom): Promise<void> {
   if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
-  const old = staleTips(room.entries() as Row[], chatRows(desk.list.entries() as Row[]), desk.me.id, nowOf(desk)).slice(0, 50);
+  const old = staleTips(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id, nowOf(desk)).slice(0, 50);
   if (old.length) await room.batch(old.map((id) => ({ op: "del" as const, id }))).catch(() => {});
 }
 
@@ -273,7 +282,7 @@ export async function hush(room: ListRoom, ids: readonly string[]): Promise<void
 /** Clear what this person's devices said of chats that are no longer shared. */
 export async function sweepDoing(desk: Desk, room: ListRoom): Promise<void> {
   if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
-  await hush(room, staleDoing(room.entries() as Row[], chatRows(desk.list.entries() as Row[]), desk.me.id, nowOf(desk))).catch(() => {});
+  await hush(room, staleDoing(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id, nowOf(desk))).catch(() => {});
 }
 
 // ------------------------------------------------------------------ which shared chat another one goes on from
@@ -298,7 +307,7 @@ export async function unfollow(room: ListRoom, ids: readonly string[]): Promise<
 /** Clear what this person's devices said of chats that are no longer there. */
 export async function sweepNext(desk: Desk, room: ListRoom): Promise<void> {
   if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
-  await unfollow(room, staleNext(room.entries() as Row[], chatRows(desk.list.entries() as Row[]), desk.me.id)).catch(() => {});
+  await unfollow(room, staleNext(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id)).catch(() => {});
 }
 
 // ------------------------------------------------------------------ who does which part
@@ -347,7 +356,7 @@ export async function clearParts(room: ListRoom, chatId: string): Promise<void> 
 }
 export async function sweepParts(desk: Desk, room: ListRoom): Promise<void> {
   if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
-  const old = staleParts(room.entries() as Row[], chatRows(desk.list.entries() as Row[]), desk.me.id).slice(0, 50);
+  const old = staleParts(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id).slice(0, 50);
   if (old.length) await room.batch(old.map((id) => ({ op: "del" as const, id }))).catch(() => {});
 }
 
@@ -358,7 +367,7 @@ export async function keepTop(desk: Desk, room: ListRoom, chatId: string): Promi
   must(desk);
   must(desk, room);
   listed(desk, chatId);
-  const top = topOf(room.entries() as Row[], chatRows(desk.list.entries() as Row[]));
+  const top = topOf(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)));
   if (top.has(chatId)) return;
   if (top.size >= MAX_TOP) throw new ShareProblem(`${MAX_TOP} chats are at the top already. Take one of them off first.`);
   const value: Top = { v: 1, id: chatId, by: { id: desk.me.id, name: desk.me.name }, at: nowOf(desk) };
@@ -378,7 +387,7 @@ export async function dropTop(desk: Desk, room: ListRoom, chatId: string): Promi
 /** Clear what this person kept at the top that is no longer shared. */
 export async function sweepTop(desk: Desk, room: ListRoom): Promise<void> {
   if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
-  await hush(room, staleTop(room.entries() as Row[], chatRows(desk.list.entries() as Row[]), desk.me.id)).catch(() => {});
+  await hush(room, staleTop(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id)).catch(() => {});
 }
 
 // ------------------------------------------------------------------ prompts a team shares
