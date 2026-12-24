@@ -27,8 +27,8 @@ const LIMIT = "Mini runs four of these programs for the Editor at a time, and fo
 
 export const hostPrograms: Programs = {
   async find() {
-    const r = await mini.cap<{ commands?: { command?: unknown; path?: unknown }[] }>("host.service", "probe", {});
-    return new Map((r.commands ?? []).flatMap((c) => (typeof c.command === "string" ? [[c.command, typeof c.path === "string" ? c.path : null] as const] : [])));
+    const r = await mini.cap<{ commands?: { command?: unknown; path?: unknown; absent?: unknown }[] }>("host.service", "probe", {});
+    return new Map((r.commands ?? []).flatMap((c) => (typeof c.command === "string" ? [[c.command, typeof c.path === "string" && c.absent !== true ? c.path : null] as const] : [])));
   },
   launch(id, { command, args }) {
     const helper = createStdioHelper(mini, { id, command, args, workspace: true, unusedStopMs: UNUSED_STOP_MS });

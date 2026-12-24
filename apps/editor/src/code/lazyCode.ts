@@ -2,7 +2,7 @@
 import "./code.css";
 export { askProblemIntent, askProblemPrompt } from "./askProblem";
 export { CodeQuestion, CodeStatusButton } from "./CodeHelpUi";
-export { codeExtension } from "./codeField";
+export { codeExtension, restingKeys } from "./codeField";
 export { ConsentStore } from "./consent";
 export { CodeEngine } from "./engine";
 export { hostPrograms } from "./programs";
