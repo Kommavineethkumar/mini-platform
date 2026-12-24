@@ -414,6 +414,7 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 .lk-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lk-ic { flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
 .lk-all { display: contents; }
+.lk-one { display: inline-flex; list-style: none; min-width: 0; max-width: 100%; }
 .lk-add { padding: 0 var(--sp-2); background: transparent; box-shadow: none; color: var(--muted); }
 .lk-add:hover { background: var(--hover); color: var(--ink); }
 /* Team links (ui/TeamLinks.tsx): one row each, since a link somebody else named always shows where it goes. */
