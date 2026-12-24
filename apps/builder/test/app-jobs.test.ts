@@ -255,6 +255,17 @@ describe("a run while the app is closed", () => {
     expect((await run({}, m)).text).toBe(String(at(7, 5, 25)));
   });
 
+  it("counts a run Mini started a moment early as the one for its time, so it is not done again", async () => {
+    const m = mini();
+    const run = jobOf(draft(page(block("return String(mini.due.getTime());"))));
+    vi.setSystemTime(at(8, 0));
+    await run({ why: "start" }, m);
+    vi.setSystemTime(at(8, 30) - 700);
+    expect((await run({ why: "time" }, m)).text).toBe(String(at(8, 30)));
+    vi.setSystemTime(at(8, 31));
+    expect((await run({ why: "start" }, m)).text).toBe("Nothing was missed.");
+  });
+
   it("shows a job's notifications once its work is saved, and none of a run that failed", async () => {
     const m = mini();
     await jobOf(draft(page(block('await mini.notify("Ready"); localStorage.setItem("app:x", "1"); return "ok";'))))({ why: "time" }, m);

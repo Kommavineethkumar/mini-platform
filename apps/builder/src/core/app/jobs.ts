@@ -561,7 +561,9 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
     const key = cfg.prefix + job.id;
     table[job.action] = async (input, ctx) => {
       const why = input && typeof input === "object" ? (input as { why?: unknown }).why : undefined;
-      const now = Date.now();
+      // Mini may start a job up to a second before its time: that run is still the one for its time, so it counts from then.
+      const clock = Date.now();
+      const now = why === "time" ? Math.max(clock, kit.lastDue(job.when, clock + 2_000) ?? 0) : clock;
       const get = async (k: string) => ((await ctx.cap("storage.kv", "get", { key: k })) as { value?: unknown } | null)?.value;
       let state = kit.readState(await get(key));
       const off = (await get(cfg.offPrefix + job.id)) === true;
