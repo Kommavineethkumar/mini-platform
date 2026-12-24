@@ -135,7 +135,7 @@ describe("sharing a chat", () => {
     await until(() => button("Share chat", dialog())?.disabled === false);
     await type(dialog()?.querySelector<HTMLInputElement>("input"), "My plan");
     await act(() => { who.online(false); });
-    await until(() => dialog()?.textContent?.includes("You're offline."));
+    await until(() => dialog()?.textContent?.includes("You are offline."));
     expect(button("Share chat", dialog())?.disabled).toBe(true);
     expect(dialog()?.querySelector<HTMLInputElement>("input")?.value).toBe("My plan");
     expect(team.names()).toEqual([]);
@@ -626,6 +626,32 @@ describe("shared chats", () => {
     await ben.show();
     await act(() => { ben.link("aaaaaaaaaaaaaaaaaaaaaaaa"); });
     await until(() => document.body.textContent?.includes("This chat is no longer shared"));
+  });
+
+  it.each([["before the page is drawn", true], ["while the last chat is still opening", false]])("opens the shared chat a link named %s, and the last chat waits behind it", async (_, early) => {
+    const amy = await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS));
+    await amy.hide();
+    const who = team.person("usr_ben", "Ben"), own = [said("u9", "Hello")];
+    const before = await agent(who, chatOf(own, { id: "c7", title: "Ben's own" }));
+    await before.c.store.saveConversation(chatOf(own, { id: "c8", title: "Another" }));
+    await before.hide();
+    // The Agent opened for the link: Mini hands it over at the start, and the last chat comes back after it.
+    const s = stub(who), c = new Controller(s.mini as never, init), root = document.body.appendChild(document.createElement("div"));
+    open.push({ root, c });
+    const key = list()[0]?.id ?? "", onOpen = s.shared.onOpen;
+    if (early) s.shared.onOpen = (cb) => { cb(key); return onOpen(cb); };
+    await act(() => render(<Chat c={c} />, root));
+    if (!early) await act(() => { s.link(key); });
+    await act(async () => { await c.load({ openLast: true }); });
+    await until(() => pane()?.querySelectorAll(".tc-turn").length === 4);
+    expect(c.state.conv?.id).toBe("c7");
+    // A chat the person opens themselves takes the page's place, the one Mini brought back too.
+    await act(async () => { await c.open("c8"); });
+    await until(() => !pane());
+    await act(() => { s.link(key); });
+    await until(() => pane());
+    await act(async () => { await c.open("c7"); });
+    await until(() => !pane());
   });
 
   it("gives a viewer the list to read and no way to change it", async () => {

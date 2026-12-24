@@ -173,6 +173,9 @@ describe("mini.widgets", () => {
     expect(checkWidgetData({ kind: "empty", empty: { text: "None" } })).toBeNull();
     expect(checkWidgetData({ kind: "progress", progress: { value: 1 } })).toMatch(/max/);
     expect(checkWidgetData({ kind: "pie" })).toMatch(/kind/);
+    const later = (hint: unknown) => checkWidgetData({ kind: "list", items: [{ title: "A", more: [go, { ...go, hint }] }] });
+    for (const hint of [undefined, null, "", "Mon 28 Dec", "é".repeat(24)]) expect(later(hint)).toBeNull();
+    for (const hint of ["é".repeat(25), 28, {}]) expect(later(hint)).toBe("items[0].more[1].hint must be at most 24 characters");
     expect(checkWidgetData({ kind: "metric", value: 1, endsAt: 1_766_570_400_000 })).toBeNull();
     for (const endsAt of ["10:00", 0, -1, 1.5, 9e15]) expect(checkWidgetData({ kind: "metric", value: 1, endsAt })).toBe("endsAt must be a time in milliseconds");
   });

@@ -1,0 +1,21 @@
+[
+  {
+    "id": "node", "label": "Node.js", "version": "24.24.0", "min": "22.18", "from": "nodejs.org", "commands": ["node", "npm", "npx"],
+    "builds": {
+      "macos-aarch64": { "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz", "sha256": "a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14", "size": 53188409, "bin": "bin" },
+      "macos-x86_64": { "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-x64.tar.gz", "sha256": "584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272", "size": 54598457, "bin": "bin" },
+      "linux-x86_64": { "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz", "sha256": "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937", "size": 58536341, "bin": "bin" },
+      "linux-aarch64": { "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.gz", "sha256": "b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8", "size": 58151492, "bin": "bin" }
+    }
+  },
+  {
+    "id": "python", "label": "Python", "version": "3.13.18", "min": "3.10", "from": "GitHub (python-build-standalone)", "commands": ["python3", "python"],
+    "builds": {
+      "macos-aarch64": { "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-aarch64-apple-darwin-install_only_stripped.tar.gz", "sha256": "d48c41b0e03bb060c3a87e18b00e4b1947671fb0286fa6c9066e1637f40c82c8", "size": 22986874, "bin": "bin" },
+      "macos-x86_64": { "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-x86_64-apple-darwin-install_only_stripped.tar.gz", "sha256": "f42a1c210e73a27dcbecb5bafc0ef6733b5d9f2606c73fc714ecef3e3428cfc0", "size": 22515558, "bin": "bin" },
+      "linux-x86_64": { "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz", "sha256": "ff74eb4cbfedf13968cb04545b4626bbcd1c05bf976f7dbaa625cb5143ef44b7", "size": 31647691, "bin": "bin" },
+      "linux-aarch64": { "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz", "sha256": "6ba18019c976442543df14609e3c8d32943a85dff417900cea3fc9290a61748d", "size": 27388148, "bin": "bin" },
+      "windows-x86_64": { "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-x86_64-pc-windows-msvc-install_only_stripped.tar.gz", "sha256": "8eeb270d51cc9cd544cb6c314719f170b251859b61016ec7915494d016ef5932", "size": 22419587, "bin": "" }
+    }
+  }
+]
