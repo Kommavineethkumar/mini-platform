@@ -657,7 +657,8 @@ body {
 @media (forced-colors: active) { .dial.last .arc { stroke: Highlight; } }
 
 /* Start what you planned: the same card as a next step, with what comes later folded in it (PlannedCard.tsx). */
-.planned-when { color: var(--muted); }
+/* On a line of its own, so a title is never broken after its first word. */
+.planned-when { display: block; color: var(--muted); font-size: var(--fs-sm); }
 .planned-count { color: var(--muted); font-variant-numeric: tabular-nums; }
 .planned-list { display: grid; gap: var(--sp-2); margin: 0; padding: var(--sp-1) 0 0; list-style: none; }
 .planned-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--hit); }

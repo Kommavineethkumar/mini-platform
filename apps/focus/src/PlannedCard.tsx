@@ -128,7 +128,7 @@ export function PlannedCard(props: { lab: Planned; usual: number; disabled: bool
   const { lead, later } = shown, next = nextOf(props.events, now), minutes = lengthOf(lead, now, usual, next);
   return <div class="next-step planned" ref={box}>
     <section class="next-card" aria-label="Your plan">
-      <p class="next-say"><span class="planned-when">{leadWords(lead, now, timeOf)}: </span><strong class="next-title">{lead.title}</strong></p>
+      <p class="next-say"><span class="planned-when">{leadWords(lead, now, timeOf)}<span class="sr-only">: </span></span><strong class="next-title">{lead.title}</strong></p>
       <div class="next-acts">
         <button type="button" class="sec-btn" disabled={disabled} aria-label={`Start ${lead.title}, ${minutes} minutes`} onClick={() => start(lead)}>Start {minutes} min</button>
         <LinkButton tone="muted" disabled={disabled} label={`Not now: ${lead.title}`} onClick={() => { follow.current = true; lab.notNow(lead); }}>Not now</LinkButton>
