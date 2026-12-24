@@ -2,7 +2,7 @@
 // selected row, with a field to find one. The first is what Return does on the row itself.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon, Kbd, formatShortcut } from "@mini/kit";
-import { scoreItem } from "../../state/rank";
+import { findActions } from "./findIn";
 import { composing, keyIs, moveBy, useLayer } from "./keys";
 
 export interface RowAction { id: string; title: string; icon?: string; key?: string; danger?: boolean; section?: string; /** Other words that find it. */ keywords?: string[]; /** One of a list of values: whether it is the one in use now. */ on?: boolean; run: () => void }
@@ -13,10 +13,7 @@ export function ActionsMenu({ title, find, top, actions, onClose }: { title: str
   const [sel, setSel] = useState(() => Math.max(0, actions.findIndex((a) => a.on)));
   const list = useRef<HTMLDivElement>(null);
   useLayer(onClose);
-  const found = useMemo(() => {
-    const score = (a: RowAction) => scoreItem({ id: a.id, kind: "view", title: a.title, keywords: a.keywords }, q);
-    return q.trim() ? actions.map((a) => ({ a, s: score(a) })).filter((x) => x.s > 0).sort((x, y) => y.s - x.s).map((x) => x.a) : [...actions];
-  }, [actions, q]);
+  const found = useMemo(() => (q.trim() ? findActions(actions, q) : [...actions]), [actions, q]);
   const cur = found[Math.min(sel, found.length - 1)];
   const pick = (a: RowAction | undefined) => { if (!a) return; onClose(); a.run(); };
   const show = (i: number) => list.current?.querySelectorAll('[role="option"]')[i]?.scrollIntoView?.({ block: "nearest" });

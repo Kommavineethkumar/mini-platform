@@ -23,3 +23,21 @@ export const OTHER_WORDS: Readonly<Record<string, readonly string[]>> = {
   "page:library": ["app store", "plugins", "add-ons"],
   "command:lasso.capture": ["screenshot", "screen shot"],
 };
+
+/** What people type for an action by another name, by how its title begins: "delete" for "Move to Trash". The more exact beginning stands first. */
+const ACTION_WORDS: readonly (readonly [RegExp, readonly string[]])[] = [
+  [/^(?:move to (?:the )?(?:trash|bin)|delete|erase)\b/i, ["delete", "remove", "trash", "bin", "erase"]],
+  [/^remove\b/i, ["delete", "take out"]],
+  [/^(?:put back|restore)\b/i, ["undelete", "recover", "restore", "bring back"]],
+  [/^rename\b/i, ["change name", "retitle"]],
+  [/^copy (?:its|the) (?:address|link)\b/i, ["url", "link", "share"]],
+  [/^copy (?:its|the) path\b/i, ["location", "where"]],
+  [/^duplicate\b/i, ["copy", "clone"]],
+  [/^(?:show|reveal) in\b/i, ["reveal", "locate", "where", "finder", "explorer"]],
+  [/^mark as done\b/i, ["complete", "finish", "finished", "tick", "check off"]],
+  [/^mark as not done\b/i, ["reopen", "undo", "untick"]],
+  [/^(?:bookmark|pin|star)\b/i, ["favourite", "bookmark", "pin", "star", "keep"]],
+  [/^(?:send|share)\b/i, ["share", "send", "forward"]],
+  [/^(?:edit|change)\b/i, ["edit", "change", "modify"]],
+];
+export const actionWords = (title: string): readonly string[] => ACTION_WORDS.find(([starts]) => starts.test(title.trim()))?.[1] ?? [];
