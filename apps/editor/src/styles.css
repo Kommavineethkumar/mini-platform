@@ -3,6 +3,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .boot-error { margin: var(--sp-6); color: var(--muted); max-width: 460px; }
 
 .ed {
+  /* The bar over the file and the head of the file list: one height, with room for a finger's buttons, so the lines under the two meet. */
+  --bar-h: max(36px, calc(var(--hit) + var(--sp-1)));
   display: flex;
   height: 100%;
   min-width: 0;
@@ -24,7 +26,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed.compact .tree-col {
   position: absolute;
   z-index: 20;
-  top: 36px;
+  top: var(--bar-h);
   bottom: 0;
   left: 0;
   background: var(--raised);
@@ -32,10 +34,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   border-right: 1px solid var(--hair);
   width: 256px;
 }
-.ed .tree-scrim { position: absolute; z-index: 20; /* style-ok: with the drawer it belongs to, which comes after it */ inset: 36px 0 0; padding: 0; border: 0; background: none; }
+.ed .tree-scrim { position: absolute; z-index: 20; /* style-ok: with the drawer it belongs to, which comes after it */ inset: var(--bar-h) 0 0; padding: 0; border: 0; background: none; }
 .ed .tree-head {
-  /* As tall as the bar beside it, so the lines under the two meet. */
-  min-height: max(36px, var(--hit));
+  min-height: var(--bar-h);
   flex: none;
   display: flex;
   align-items: center;
@@ -79,7 +80,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .trow svg { color: var(--muted); flex: none; }
 .ed .trow[aria-current="true"] svg { color: var(--ink2); }
 .ed .dirty { width: 6px; height: 6px; border-radius: var(--r-round); background: var(--ink2); flex: none; }
-.ed .tree-note { font-size: var(--fs-sm); color: var(--muted); padding: var(--sp-1) var(--sp-2); min-height: 22px; }
+.ed .tree-note { font-size: var(--fs-sm); color: var(--muted); padding: var(--sp-1) var(--sp-2); min-height: 22px; overflow-wrap: anywhere; }
 /* A line down from each open folder, so a deep file still shows which folder it is in. */
 .ed .tree-kids { position: relative; }
 .ed .tree-kids::before { content: ""; position: absolute; inset: 0 auto 0 var(--guide-x); width: var(--bw); background: var(--hair); pointer-events: none; }
@@ -87,7 +88,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* Main editor column */
 .ed .col { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--ground); }
 .ed .phead {
-  height: 36px;
+  height: var(--bar-h);
   flex: none;
   display: flex;
   align-items: center;
@@ -380,7 +381,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 
 /* Find in files */
 .ed .qo.fif { width: min(660px, calc(100% - 24px)); }
-.ed .fif-status { flex: none; padding: var(--sp-2) var(--sp-35) 0; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
+.ed .fif-status { flex: none; overflow-wrap: anywhere; /* what was looked for can be one long word: it was cut at the panel's edge */ padding: var(--sp-2) var(--sp-35) 0; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
 .ed .fif-status:empty { display: none; }
 .ed .fif-status:last-of-type:not(:has(~ .qo-list > *)) { padding-bottom: var(--sp-15); }
 .ed .fif-status.err { color: var(--danger-ink); }
@@ -535,10 +536,14 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   .ed .dirty { background: CanvasText; }
 }
 @media (pointer: coarse) { .ed .tab { height: 40px; } .ed .trow { height: 40px; } }
+/* What is found is as tall for a finger as a file in the list. The name over its lines is not pressed, and stays as it is. */
+@media (pointer: coarse) { .ed .qo .res, .ed .fif-file:not(.head), .ed .fif-hit { min-height: var(--hit-sm); } .ed .fif-hit { align-items: center; padding-block: 0; } }
 
 /* Compare dialog (rendered in a portal, so not under .ed): two readable columns that wrap instead of cutting lines. */
 .ed-cmp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
 .ed-cmp section { min-width: 0; }
+/* The dialog spaces its own parts; the browser's margins on the line over the columns came on top. */
+.ed .mini-dialog .db > p { margin: 0; }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ed-cmp h3 { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
