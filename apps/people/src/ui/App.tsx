@@ -1,0 +1,367 @@
+// People: the list on one side, one thing at a time on the other (a person, adding, an import, two cards that may be one, or
+// the days that come next). In a narrow pane they take turns. What is where, and every write, is decided here.
+import type { ComponentChildren } from "preact";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
+import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, Popover, Skeleton, type StackToast, ToastStack } from "@mini/kit";
+import { call, explain } from "../client";
+import { coming } from "../core/days";
+import { readContactsFile } from "../core/file";
+import { findPeople } from "../core/find";
+import { planImport, samePairs } from "../core/same";
+import { writeVcard } from "../core/vcard";
+import type { Change, Contact, Draft, FileRead, ImportPlan } from "../types";
+import { AddSomeone, type Adding, hasTyped, NOTHING_TYPED } from "./AddSomeone";
+import { ComingUp, COMING_DAYS, soonSaid } from "./ComingUp";
+import { copyText, saveFile } from "./device";
+import { isoDay } from "./days";
+import { partFrom, settleInto } from "./flight";
+import { ImportLook } from "./ImportLook";
+import { keepLeftAt, readLeftAt } from "./leftAt";
+import { type ListHandle, PeopleList } from "./PeopleList";
+import type { Form } from "./PersonFields";
+import { PersonPage } from "./PersonPage";
+import { RecentChanges } from "./RecentChanges";
+import { SamePeople } from "./SamePeople";
+import { groupPeople, peopleSaid, sameSaid, shownName, tagsInSight, tagsOf } from "./words";
+
+/** Under this the list and the page take turns. */
+const NARROW = 620;
+/** Days ahead that earn a row at the top of the list. */
+const SOON = 14;
+
+type Place =
+  | { at: "none" } | { at: "coming" } | { at: "add" } | { at: "same" }
+  | { at: "person"; id: string }
+  | { at: "import"; fileName: string; read: FileRead; plan: ImportPlan };
+
+const typing = (t: EventTarget | null): boolean => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+/** A menu, dialog or sheet is open: the keys are its own. */
+const covered = () => !!document.querySelector(".mini-menu, .mini-dialog, .mini-sheet");
+const hasFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+
+export function App() {
+  const [people, setPeople] = useState<Contact[] | null>(null);
+  const [apart, setApart] = useState<string[]>([]);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [place, setPlace] = useState<Place>({ at: "none" });
+  const [query, setQuery] = useState("");
+  const [tag, setTag] = useState<string | null>(null);
+  const [allTags, setAllTags] = useState(false);
+  const [adding, setAdding] = useState<Adding>(NOTHING_TYPED);
+  const [forms, setForms] = useState<Readonly<Record<string, Form>>>({});
+  const [toasts, setToasts] = useState<(StackToast & { change?: string })[]>([]);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [changesOpen, setChangesOpen] = useState(false);
+  const [dropping, setDropping] = useState(false);
+  const [today, setToday] = useState(() => isoDay(new Date()));
+  const [narrow, setNarrow] = useState(() => mini.view?.slot === "sidebar-panel" || (window.innerWidth || 1000) < NARROW);
+  const root = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLDivElement>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const list = useRef<ListHandle>(null);
+  const left = useRef({ person: null as string | null, top: 0 });
+  const now = useRef({ people: people ?? [], place, today });
+  now.current = { people: people ?? [], place, today };
+
+  // ---- reading
+  const load = useCallback(async () => {
+    try {
+      const [all, no] = await Promise.all([call("people.list.v1", undefined), call("people.notsame.list.v1", undefined)]);
+      setPeople(all.people); setApart(no.pairs); setFailed(null);
+      return all.people;
+    } catch (e) { setFailed(explain(e)); return null; }
+  }, []);
+  const params = useRef<Record<string, unknown> | undefined>(undefined);
+  const follow = (p: unknown) => {
+    const { person, add } = (p ?? {}) as { person?: unknown; add?: unknown };
+    if (add === true) open({ at: "add" });
+    else if (typeof person === "string" && person) {
+      if (now.current.people.some((c) => c.id === person)) openPerson(person);
+      else say("That person is not in People any more.", { kind: "warn" });
+    }
+  };
+  const acts = useRef({ follow });
+  acts.current = { follow };
+  useEffect(() => {
+    let live = true, soon = 0;
+    params.current = mini.view?.params as Record<string, unknown> | undefined;
+    void Promise.all([load(), readLeftAt()]).then(([all, at]) => {
+      if (!live) return;
+      left.current = at;
+      if (!all) return;
+      now.current.people = all;
+      if (at.person && all.some((c) => c.id === at.person)) setPlace({ at: "person", id: at.person });
+      acts.current.follow(params.current);
+    });
+    const offs = [
+      mini.on("command", ({ name, args }) => { if (name === "view.params") acts.current.follow(args); }),
+      mini.on("visibility", (v) => { if (v) { setToday(isoDay(new Date())); void load(); } }),
+      // A change made in another view of People.
+      mini.on("storage.changed", () => { window.clearTimeout(soon); soon = window.setTimeout(() => { void load(); }, 300); }),
+    ];
+    const day = () => setToday(isoDay(new Date()));
+    window.addEventListener("focus", day);
+    return () => { live = false; window.clearTimeout(soon); window.removeEventListener("focus", day); for (const off of offs) off(); };
+  }, []);
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const measure = () => { const w = el.clientWidth; if (w) setNarrow(mini.view?.slot === "sidebar-panel" || w < NARROW); };
+    measure();
+    if (typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [people === null]);
+
+  // ---- what the person sees
+  const all = people ?? [];
+  const tags = useMemo(() => tagsOf(all), [people]);
+  const tagNow = tag && tags.some((t) => t.tag === tag) ? tag : null;
+  const wanted = query.trim();
+  const found = useMemo(() => { const some = tagNow ? all.filter((c) => c.tags.includes(tagNow)) : all; return wanted ? findPeople(some, wanted) : some; }, [people, tagNow, wanted]);
+  const groups = useMemo(() => (wanted ? (found.length ? [{ key: "found", label: "", people: found }] : []) : groupPeople(found)), [found, wanted]);
+  const pairs = useMemo(() => samePairs(all, apart), [people, apart]);
+  const soon = useMemo(() => coming(all, today, COMING_DAYS), [people, today]);
+  const near = useMemo(() => soon.filter((c) => c.inDays <= SOON), [soon]);
+  const openId = place.at === "person" ? place.id : null;
+  const contact = openId ? all.find((c) => c.id === openId) : undefined;
+
+  // ---- moving about
+  const cameFrom = useRef<HTMLElement | null>(null);
+  const open = (to: Place) => {
+    if (now.current.place.at === "none" || now.current.place.at === "person") cameFrom.current = document.activeElement as HTMLElement | null;
+    setPlace(to);
+  };
+  const openPerson = (id: string) => {
+    left.current = { ...left.current, person: id };
+    keepLeftAt(left.current);
+    setPlace({ at: "person", id });
+  };
+  /** Back to the person who was open before, or to the list. Focus goes where the person came from. */
+  const close = (toList?: boolean) => {
+    const was = place.at, id = left.current.person;
+    const stay = !toList && was !== "person" && !narrow && id && now.current.people.some((c) => c.id === id);
+    setPlace(stay ? { at: "person", id } : { at: "none" });
+    if (!stay && was === "person") { left.current = { ...left.current, person: null }; keepLeftAt(left.current); }
+    requestAnimationFrame(() => {
+      const from = cameFrom.current;
+      cameFrom.current = null;
+      if (was !== "person" && from?.isConnected && from !== document.body) from.focus();
+      else if (now.current.people.length) list.current?.focus(id ?? undefined);
+      else root.current?.querySelector<HTMLElement>("button")?.focus();
+    });
+  };
+  // In one column the page takes the list's place: focus goes to the way back, unless the page takes it (Add).
+  const single = narrow && place.at !== "none";
+  useEffect(() => { if (single && !root.current?.querySelector(".pp-main")?.contains(document.activeElement)) root.current?.querySelector<HTMLElement>(".pp-main .pp-back button")?.focus(); }, [single, openId]);
+
+  // ---- toasts
+  const seq = useRef(0);
+  const say = (text: string, o: { change?: Change; kind?: StackToast["kind"]; actions?: StackToast["actions"] } = {}) => {
+    const id = ++seq.current, change = o.change?.id;
+    setToasts((t) => [...t.slice(-3), { id, text, kind: o.kind ?? "neutral", icon: o.kind === "warn" || o.kind === "danger" ? "warn" : "check", duration: 8000, ...(change ? { change } : {}),
+      ...(o.change ? { actions: [{ label: "Undo", run: () => undo(o.change as Change) }] } : o.actions ? { actions: o.actions } : {}) }]);
+  };
+  const undo = async (change: Change) => {
+    try {
+      const r = await call("people.undo.v1", { change: change.id });
+      setToasts((t) => t.filter((x) => x.change !== change.id));
+      const after = await load();
+      if (after && now.current.place.at === "person" && !after.some((c) => c.id === (now.current.place as { id: string }).id)) setPlace({ at: "none" });
+      say(r.kept ? `${r.undone ? "Taken back, but" : "Nothing was taken back:"} ${r.kept === 1 ? "1 card was" : `${r.kept} cards were`} edited since and ${r.kept === 1 ? "stays as it is" : "stay as they are"}` : "Taken back");
+    } catch (e) { say(explain(e), { kind: "danger" }); }
+  };
+  /** Mod+Z: the newest change whose toast is still up. */
+  const undoLast = () => { void [...toasts].reverse().find((x) => x.change)?.actions?.[0]?.run(); };
+
+  // ---- writing
+  const put = (c: Contact) => setPeople((was) => { const list = was ?? []; return list.some((x) => x.id === c.id) ? list.map((x) => (x.id === c.id ? c : x)) : [...list, c]; });
+  const saveContact = async (next: Draft & { id: string }, said: string, anyway?: boolean) => {
+    let was = now.current.people.find((c) => c.id === next.id)?.updatedAt;
+    if (anyway) was = (await load())?.find((c) => c.id === next.id)?.updatedAt;
+    const r = await call("people.save.v1", { contact: next, ...(was === undefined ? {} : { was }) });
+    put(r.contact);
+    say(said, { change: r.change });
+  };
+  const add = async (draft: Draft, card: HTMLElement | null) => {
+    const parting = partFrom(card);
+    const { contact: c, change } = await call("people.save.v1", { contact: draft });
+    setAdding(NOTHING_TYPED);
+    setQuery(""); setTag(null);
+    put(c);
+    left.current = { ...left.current, person: c.id };
+    keepLeftAt(left.current);
+    // Wide: the page opens and the list shows where the card went. One column: the list, with the new row in sight.
+    setPlace(narrow ? { at: "none" } : { at: "person", id: c.id });
+    say(`${shownName(c)} is in People`, { change });
+    requestAnimationFrame(() => { void list.current?.show(c.id).then((row) => { settleInto(row, parting); row?.focus({ preventScroll: true }); }); });
+  };
+  const fill = async (next: Contact) => {
+    const { createdAt: _c, updatedAt: _u, ...card } = next;
+    await saveContact(card, `Added to ${shownName(next)}`);
+    setAdding(NOTHING_TYPED);
+    openPerson(next.id);
+  };
+  const remove = async (c: Contact) => {
+    try {
+      const { change } = await call("people.remove.v1", { ids: [c.id] });
+      const order = groups.flatMap((g) => g.people), at = order.findIndex((x) => x.id === c.id), beside = order[at + 1] ?? order[at - 1];
+      setPeople((was) => (was ?? []).filter((x) => x.id !== c.id));
+      left.current = { ...left.current, person: null };
+      keepLeftAt(left.current);
+      setPlace({ at: "none" });
+      say(`Removed ${shownName(c)}`, { change });
+      requestAnimationFrame(() => { if (beside) void list.current?.show(beside.id).then((row) => row?.focus({ preventScroll: true })); });
+    } catch (e) { say(explain(e), { kind: "danger" }); }
+  };
+  const talked = async (c: Contact) => {
+    try {
+      const r = await call("people.talked.v1", { id: c.id, on: today });
+      put(r.contact);
+      say(r.contact.keepUp ? "Moved on to the next time" : "Marked. No day set to talk again", { change: r.change });
+    } catch (e) { say(explain(e), { kind: "danger" }); }
+  };
+
+  // ---- files
+  const readFiles = async (files: File[]) => {
+    if (!files.length) return;
+    const fileName = files.length === 1 ? (files[0] as File).name : `${files.length} files`;
+    let read: FileRead;
+    try {
+      const each = await Promise.all(files.map(async (f) => readContactsFile(new Uint8Array(await f.arrayBuffer()), f.name)));
+      const leftOut: Record<string, number> = {};
+      for (const r of each) for (const [k, n] of Object.entries(r.left)) leftOut[k] = (leftOut[k] ?? 0) + n;
+      const sum = (k: "empty" | "shortened") => each.reduce((n, r) => n + r[k], 0), drafts = each.flatMap((r) => r.drafts);
+      const problem = drafts.length ? undefined : each.find((r) => r.problem)?.problem;
+      read = { drafts, empty: sum("empty"), shortened: sum("shortened"), left: leftOut, ...(problem ? { problem } : {}) };
+    } catch { read = { drafts: [], empty: 0, left: {}, shortened: 0, problem: "The file could not be opened. Check that it is still where it was, then choose it again." }; }
+    open({ at: "import", fileName, read, plan: planImport(read.drafts, now.current.people) });
+  };
+  const importAll = async (fileName: string, more: Draft[], filled: Contact[]) => {
+    const r = await call("people.import.v1", { fileName, add: more, fill: filled });
+    await load();
+    setPlace({ at: "none" });
+    left.current = { ...left.current, person: null };
+    say([r.added ? `Added ${peopleSaid(r.added)}` : "", r.filled ? `${r.added ? "updated" : "Updated"} ${peopleSaid(r.filled)}` : ""].filter(Boolean).join(" and "), { change: r.change });
+    requestAnimationFrame(() => list.current?.focus());
+  };
+  const saveAs = (some: Contact[], name: string) => {
+    if (!saveFile(name, writeVcard(some), "text/vcard;charset=utf-8")) say("The file could not be saved from here.", { kind: "danger" });
+  };
+  const choose = () => file.current?.click();
+
+  // Files dropped anywhere on the app. Leaving is counted, since every element on the way says it too.
+  const over = useRef(0);
+  const drag = {
+    onDragEnter: (e: DragEvent) => { if (hasFiles(e)) { e.preventDefault(); over.current++; setDropping(true); } },
+    onDragOver: (e: DragEvent) => { if (hasFiles(e)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; } },
+    onDragLeave: (e: DragEvent) => { if (hasFiles(e) && --over.current <= 0) { over.current = 0; setDropping(false); } },
+    onDrop: (e: DragEvent) => { if (hasFiles(e)) { e.preventDefault(); over.current = 0; setDropping(false); void readFiles([...(e.dataTransfer?.files ?? [])]); } },
+  };
+
+  // ---- keys
+  const keys = useRef((_e: KeyboardEvent) => {});
+  keys.current = (e) => {
+    if (e.defaultPrevented || e.isComposing || covered()) return;
+    const mod = (e.metaKey || e.ctrlKey) && !e.altKey, k = e.key.toLowerCase();
+    const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e.target);
+    if ((plain && k === "/") || (mod && !e.shiftKey && k === "f")) {
+      e.preventDefault();
+      if (narrow && place.at !== "none") setPlace({ at: "none" });
+      requestAnimationFrame(() => { const box = search.current?.querySelector("input"); box?.focus(); box?.select(); });
+    } else if ((plain || mod) && !e.shiftKey && k === "n") { e.preventDefault(); if (place.at !== "add") open({ at: "add" }); }
+    else if (mod && !e.shiftKey && k === "z" && !typing(e.target)) { e.preventDefault(); undoLast(); }
+    else if (e.key === "Escape" && place.at !== "none" && (narrow || place.at !== "person")) { e.preventDefault(); close(); }
+  };
+  useEffect(() => { const h = (e: KeyboardEvent) => keys.current(e); window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h); }, []);
+
+  // ---- drawing
+  if (!people) return (
+    <div class="pp mini-root" ref={root} data-narrow={narrow ? "" : undefined}>
+      {failed
+        ? <div class="pp-center"><EmptyPanel kind="error" title="Your contacts could not be opened" body={failed} action={{ label: "Try again", onClick: () => { setFailed(null); void load(); } }} /></div>
+        : <div class="pp-side"><div class="pp-skel-rows" role="status" aria-label="Opening your contacts">{Array.from({ length: 8 }, (_, i) => <div key={i}><Skeleton width={32} height={32} radius={16} /><span><Skeleton height={11} width={`${64 - (i * 13) % 30}%`} /><Skeleton height={9} width={`${46 - (i * 7) % 20}%`} /></span></div>)}</div></div>}
+    </div>
+  );
+
+  const back = narrow && place.at !== "none" ? <span class="pp-back"><IconButton icon="left" label="Back to the list" onClick={() => close(true)} /></span>
+    : place.at === "add" || place.at === "import" || place.at === "same" || (place.at === "coming" && all.length) ? <span class="pp-back"><IconButton icon="x" label="Close" onClick={() => close()} /></span> : undefined;
+  const empty = all.length === 0 && place.at !== "add" && place.at !== "import";
+  const showList = all.length > 0 && !(narrow && place.at !== "none");
+  const showPage = !empty && !(narrow && place.at === "none");
+  const inSight = tagsInSight(tags);
+  const shownTags = allTags ? tags : tags.slice(0, inSight);
+  if (tagNow && !shownTags.some((t) => t.tag === tagNow)) shownTags.push(tags.find((t) => t.tag === tagNow) as (typeof tags)[number]);
+
+  let page: ComponentChildren = null;
+  if (place.at === "add") page = <AddSomeone adding={adding} onAdding={setAdding} people={all} today={today} tags={tags.map((t) => t.tag)} onSave={add} onOpen={openPerson} onFill={fill} back={back} />;
+  else if (place.at === "import") page = <ImportLook key={place.fileName} fileName={place.fileName} read={place.read} plan={place.plan} back={back} onImport={(a, f) => importAll(place.fileName, a, f)} onClose={() => close()} onOther={choose} />;
+  else if (place.at === "same") page = <SamePeople pairs={pairs} people={all} back={back} onDone={() => close()}
+    onMerge={async (keep, drop, result) => { const r = await call("people.merge.v1", { keep: keep.id, drop: drop.id, result }); if (left.current.person === drop.id) left.current = { ...left.current, person: keep.id }; await load(); say(`Merged into ${shownName(r.contact)}`, { change: r.change }); }}
+    onApart={async (a, b) => { await call("people.notsame.v1", { a: a.id, b: b.id }); await load(); }} />;
+  else if (contact) page = <PersonPage key={contact.id} contact={contact} today={today} tags={tags.map((t) => t.tag)} back={back}
+    form={forms[contact.id] ?? null} onForm={(f) => setForms((was) => { const { [contact.id]: _gone, ...rest } = was; return f ? { ...rest, [contact.id]: f } : rest; })}
+    onSave={saveContact} onReload={async () => { await load(); }} onRemove={() => void remove(contact)} onTalked={() => talked(contact)}
+    onLost={(name, text) => say(`What you wrote about ${name} was not saved`, { kind: "danger", actions: [{ label: "Copy it", run: () => copyText(text) }] })}
+    onSaveFile={() => saveAs([contact], `${shownName(contact).replace(/[\\/:*?"<>|]+/g, " ").trim() || "contact"}.vcf`)} />;
+  else page = <ComingUp list={soon} onOpen={openPerson} back={back} />;
+
+  return (
+    <div class="pp mini-root" ref={root} data-narrow={narrow ? "" : undefined} {...drag}>
+      <input ref={file} type="file" hidden multiple accept=".vcf,.vcard,.csv,text/vcard,text/csv" aria-hidden="true" tabIndex={-1} onChange={(e) => { const el = e.currentTarget, files = [...(el.files ?? [])]; el.value = ""; void readFiles(files); }} />
+      {empty && (
+        <div class="pp-center">
+          <EmptyPanel level={1} icon="users" title="Keep the people you know in one place" body="Type what you know about someone, or bring the contacts you already have. They stay on this device."
+            action={{ label: "Add someone", onClick: () => open({ at: "add" }) }} secondary={{ label: "Import a contacts file", onClick: choose }} />
+        </div>
+      )}
+      {showList && (
+        <aside class="pp-side" aria-label="Your contacts">
+          <div class="pp-head">
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: moves from the search box into the list */}
+            <div class="pp-search" ref={search} onKeyDown={(e) => {
+              if (e.key === "ArrowDown") { e.preventDefault(); list.current?.focus(); }
+              else if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); setQuery(""); }
+            }}>
+              <Field type="search" value={query} onInput={setQuery} placeholder="Search" ariaLabel="Search people" icon="search" onEnter={() => { const first = found[0]; if (wanted && first) openPerson(first.id); }}
+                trailing={query ? <IconButton icon="x" size={13} label="Clear the search" onClick={() => { setQuery(""); search.current?.querySelector("input")?.focus(); }} /> : <span class="pp-search-key" aria-hidden="true"><Kbd>/</Kbd></span>} />
+            </div>
+            <Button kind="primary" onClick={() => open({ at: "add" })}>{hasTyped(adding) && place.at !== "add" ? "Go on adding" : "Add someone"}</Button>
+            <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }); }} />
+          </div>
+          {failed && <div class="pp-note"><ErrorNote error={`${failed} This is how your contacts were a moment ago.`} /><Button size="sm" onClick={() => void load()}>Try again</Button></div>}
+          {!wanted && tags.length > 0 && (
+            <div class="pp-filter"><ChipGroup label="Show one tag">
+              {shownTags.map((t) => <Chip key={t.tag} size="sm" pressed={tagNow === t.tag} onClick={() => setTag(tagNow === t.tag ? null : t.tag)}><bdi>{t.tag}</bdi></Chip>)}
+              {tags.length > inSight && <Chip size="sm" expanded={allTags} onClick={() => setAllTags(!allTags)}>{allTags ? "Fewer" : "More"}</Chip>}
+            </ChipGroup></div>
+          )}
+          {!wanted && !tagNow && (near.length > 0 || pairs.length > 0) && (
+            <div class="pp-lines">
+              {near.length > 0 && <button type="button" class="pp-line" aria-current={place.at === "coming" || (place.at === "none" && !narrow) ? "true" : undefined} onClick={() => open({ at: "coming" })}><Icon name="cal" size={14} /><span class="pp-line-text"><b>Coming up</b><span class="pp-row-under"><bdi>{soonSaid(near)}</bdi></span></span></button>}
+              {pairs.length > 0 && place.at !== "same" && <div class="pp-line pp-line-same"><Icon name="usercopy" size={14} /><span class="pp-line-text">{sameSaid(pairs)}</span><Button size="sm" label={`Look: ${sameSaid(pairs)}`} onClick={() => open({ at: "same" })}>Look</Button></div>}
+            </div>
+          )}
+          {wanted && found.length > 0 && <p class="pp-found" role="status">{peopleSaid(found.length)}</p>}
+          {found.length > 0
+            ? <PeopleList groups={groups} openId={openId} onOpen={openPerson} start={left.current.top} handle={list} view={`${wanted}|${tagNow ?? ""}`} onScroll={(top) => { if (wanted || tagNow) return; left.current = { ...left.current, top }; keepLeftAt(left.current); }} />
+            : <EmptyPanel size="compact" announce title={`No one found for “${wanted}”`} body="Search looks at names, companies, tags, numbers and addresses." action={{ label: "Clear the search", onClick: () => { setQuery(""); search.current?.querySelector("input")?.focus(); } }} />}
+        </aside>
+      )}
+      {showPage && <main class="pp-main">{page}</main>}
+      {menu && (
+        <Popover x={menu.x} y={menu.y} width={220} label="More" onClose={() => setMenu(null)}>
+          <MenuItem icon="upload" onClick={() => { setMenu(null); choose(); }}>Import contacts…</MenuItem>
+          <MenuItem icon="download" onClick={() => { setMenu(null); saveAs(all, "contacts.vcf"); }}>Save all as a file…</MenuItem>
+          <MenuSep />
+          <MenuItem icon="history" onClick={() => { setMenu(null); setToasts([]); setChangesOpen(true); }}>Recent changes…</MenuItem>
+        </Popover>
+      )}
+      {changesOpen && <RecentChanges onClose={() => setChangesOpen(false)} onUndo={async (c) => { const r = await call("people.undo.v1", { change: c.id }); setToasts((t) => t.filter((x) => x.change !== c.id)); await load(); if (r.kept) say(`${r.kept === 1 ? "1 card was" : `${r.kept} cards were`} edited since and ${r.kept === 1 ? "stays as it is" : "stay as they are"}`); }} />}
+      {dropping && <div class="pp-drop" aria-hidden="true"><span><Icon name="users" size={18} />Drop a contacts file to look it over</span></div>}
+      <ToastStack items={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} pauseOnHover pauseWhenHidden undoWindowMs={8000} />
+    </div>
+  );
+}
