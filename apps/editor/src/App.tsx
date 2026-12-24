@@ -82,6 +82,7 @@ import { FileMenu, useFileMenu } from "./twofiles/FileMenu";
 import { useTwoFiles } from "./twofiles/useTwoFiles";
 import { ProblemCount } from "./problems/ProblemCount";
 import { useProblems } from "./problems/useProblems";
+import { useScripts } from "./scripts/useScripts";
 import { useReplaceFiles } from "./replace/useReplaceFiles";
 import { backKey, forwardKey, useTrail } from "./trail/useTrail";
 import { useLeftOff } from "./leftoff/useLeftOff";
@@ -492,6 +493,8 @@ export function App() {
   /** Keep a second file in view (Labs, ./twofiles): a file beside the one being edited, read only. */
   const two = useTwoFiles({ area: bodyRef, tabs, taken: folderGone, view, active: activeRef, docOf: (p) => stateOf(p)?.doc });
   const neighbours = useNeighbours();
+  /** The scripts a package.json, a Makefile or a file like them names, each one press from Terminal's prompt (./scripts). */
+  const scripts = useScripts(view, activeRef, frontFile, neighbours, !folderGone);
   const fileMenu = useFileMenu(neighbours.look);
 
   const newState = (core: EditorCore, doc: string | Text, lang: Lang, path: string): EditorState => {
@@ -2382,6 +2385,7 @@ export function App() {
   const shown: Shown = plain === "edit" && grid.shows(tab) ? "table" : plain;
   if (shown === "table") modeRef.current = "table";
   const showEditor = isText && shown === "edit";
+  const scriptHere = moreMenu && showEditor ? scripts.atCaret() : undefined;
   const { desk: comments, open: commentsOpen } = useComments(view, isText && !tab.draft && !tab.unavailable ? tab.path : null, textShows, wsRef, openFile);
   /** The last commit is a choice only where there is one. */
   const diffBase = diffAgainst === "commit" && (!git.ready || !frontFile) ? "saved" : diffAgainst;
@@ -2788,6 +2792,7 @@ export function App() {
           {showEditor && <MenuItem shortcut={formatShortcut("Mod+G")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.gotoLine(v); } }}>Go to line</MenuItem>}
           {placeBack && <MenuItem icon="left" shortcut={formatShortcut(backKey())} sub={placeWords(placeBack)} onClick={() => { setMoreMenu(null); void trail.go(-1); }}>Back</MenuItem>}
           {placeAhead && <MenuItem icon="right" shortcut={formatShortcut(forwardKey())} sub={placeWords(placeAhead)} onClick={() => { setMoreMenu(null); void trail.go(1); }}>Forward</MenuItem>}
+          {scriptHere && <MenuItem icon="term" sub={`${scriptHere.command}, to run with Enter`} onClick={() => { setMoreMenu(null); scripts.put(scriptHere); }}>Put this script in Terminal</MenuItem>}
           {partsLab && isText && shown !== "preview" && shown !== "diff" && <MenuItem icon="list" shortcut={formatShortcut("Mod+Shift+O")} onClick={() => { openParts(); }}>Go to a part</MenuItem>}
           {showEditor && isText && canFormat(tab.lang) && <MenuItem shortcut={formatShortcut("Shift+Alt+F")} onClick={() => { setMoreMenu(null); formatDocument(); }}>Format document</MenuItem>}
           {showEditor && problems.on && problems.told.now().count > 0 && <MenuItem icon="warn" shortcut={formatShortcut("F8")} onClick={() => { setMoreMenu(null); problems.step(1); }}>Next problem</MenuItem>}
