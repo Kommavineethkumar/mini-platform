@@ -6,7 +6,7 @@ import type { EarlierRun } from "./earlierRuns";
 import { type Listing, didOf } from "./runDid";
 import type { LeftStep } from "./runHints";
 
-export interface Older { run: RunRecord; step: number; name: string }
+export interface Older { run: RunRecord; step: number; name: string; /** The note, to see that it is still there. */ noteId?: string }
 
 const MADE = "notes.create.v1";
 const madeIn = (run: RunRecord, actions: readonly Listing[], now: number) => (didOf(run, actions, now)?.changed ?? []).filter((c) => run.steps[c.step]?.action === MADE && c.name && !c.undone);
@@ -16,7 +16,7 @@ export function olderOnes(run: RunRecord, earlier: readonly EarlierRun[], action
   const names = new Set(madeIn(run, actions, now).map((c) => c.name));
   if (!names.size) return [];
   return earlier.filter((e) => e.run.id !== run.id && e.run.at <= run.at && day(e.run.at) === day(run.at))
-    .flatMap((e) => madeIn(e.run, actions, now).flatMap((c) => (c.name && names.has(c.name) && c.undo ? [{ run: e.run, step: c.step, name: c.name }] : [])));
+    .flatMap((e) => madeIn(e.run, actions, now).flatMap((c) => (c.name && names.has(c.name) && c.undo ? [{ run: e.run, step: c.step, name: c.name, ...(c.open?.params.noteId ? { noteId: c.open.params.noteId } : {}) }] : [])));
 }
 
 const and = (list: readonly string[]): string => (list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`);
