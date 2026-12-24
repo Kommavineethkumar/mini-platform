@@ -1238,6 +1238,28 @@ describe("presence", () => {
     room.close();
   });
 
+  it("says it is offline when the live feed stops and the portal does not answer at all", async () => {
+    vi.useFakeTimers();
+    const scope = teamScope("member"), stopped = { data: { account: scope.account, orgId: scope.orgId, open: false } };
+    const portal = fakePortal();
+    let hang = false;
+    const h = fakeCollabHost(scope, { request: (...a: Parameters<typeof portal.request>) => (hang ? new Promise<never>(() => {}) : portal.request(...a)) });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    h.hostEmit("portal.feed", stopped);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(room.status).toBe("live"); // it answered
+    hang = true;
+    h.hostEmit("portal.feed", stopped);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(room.status).toBe("live");
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(room.status).toBe("offline");
+    void room.update("c", { title: "kept" }).catch(() => {});
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(h.postsOf("collab.status").at(-1)?.payload).toMatchObject({ status: "offline", waiting: 1 });
+    room.close();
+  });
+
   it("comes back online by reading only what it missed, unless the portal is another run", async () => {
     vi.useFakeTimers();
     const { portal, request } = deltaPortal();

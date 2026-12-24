@@ -154,11 +154,15 @@ describe("changing a habit", () => {
     await add({ name: "D" });
     expect((await run("habits.list.v1", {})).habits.map((h) => h.name)).toEqual(["C", "A", "B", "D"]);
   });
+  it("says how to take back a new habit", async () => {
+    const made = await run("habits.add.v1", { name: "Walk" });
+    expect(made.undo).toEqual({ action: "habits.delete.v1", input: { id: made.habit.id }, title: "Take off “Walk”" });
+  });
   it("deletes and brings back with its history and its place; 30 days later it is gone for good", async () => {
     const a = await add({ name: "A", from: back(3) }); await add({ name: "B" });
     await run("habits.order.v1", { ids: [a.id] });
     await run("habits.tick.v1", { id: a.id, date: back(1) });
-    expect(await run("habits.delete.v1", { name: "A" })).toEqual({ id: a.id, name: "A" });
+    expect(await run("habits.delete.v1", { name: "A" })).toEqual({ id: a.id, name: "A", undo: { action: "habits.restore.v1", input: { id: a.id }, title: "Bring back “A”" } });
     expect((await run("habits.list.v1", {})).habits).toHaveLength(1);
     expect((await run("habits.restore.v1", { id: a.id })).habit.run.count).toBe(1);
     expect((await run("habits.list.v1", {})).habits.map((h) => h.name)).toEqual(["A", "B"]);

@@ -1,6 +1,8 @@
 // Headless actions of Schedule. Runs in the host's QuickJS runtime. Today: the "Up next" widget (the next two islands while
 // the River lab is on), read from the same
 // `storage.kv` keys the app writes through its collab rooms (see widgets.ts). It never reads or writes a team's server.
+import { whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
+import { linkedEvents } from "./linkedEvents";
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
@@ -36,7 +38,7 @@ import { datesDay, mayAskDates, type DatesDay } from "./datesDay";
 import { sendMorning } from "./datesMorning";
 import { nextScreen } from "./launcherScreen";
 import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime";
-import { mayAskAbout, mayAskToday, plannedFor, plannedToday, type PlannedEvents, type PlannedToday } from "./about";
+import { isAssistant, mayAskAbout, mayAskToday, plannedFor, plannedToday, type PlannedEvents, type PlannedToday } from "./about";
 import { appAsking, eventsFromApp, type FromApp } from "./fromApp";
 import { eventPageLinks } from "./pageLinks";
 import { dayFor, mayReadDay, movableFor, showsTitles, type DayList } from "./day";
@@ -77,6 +79,7 @@ export type ScheduleActions = {
   "schedule.task.events.v1": { input: { ids: string[] }; output: TaskEvents };
   "schedule.about.today.v1": { input: Record<string, never> | undefined; output: PlannedToday };
   "schedule.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
+  "schedule.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number; unattended?: boolean }; output: { items: LinkedItem[] } };
   "schedule.meetings.next.v1": { input: Record<string, never> | undefined; output: { meetings: NextMeeting[] } };
   "schedule.day.plan.v1": { input: Record<string, unknown> | undefined; output: DayPlanAnswer };
   "schedule.meeting.brief.v1": { input: BriefAsk | undefined; output: MeetingBrief };
@@ -545,12 +548,15 @@ export default defineWorker<ScheduleActions>({
   },
 
   // The events an app's own things led to (originEvents.ts), for Creative to say when a session's follow-up is. It tells that an Only
-  // me event is there, so it is answered as about.list is: to that app alone (as the host names it) and to the person.
+  // me event is there, so it is answered as about.list is: to that app alone (as the host names it) and to the person. An assistant at
+  // work for the person hears when such an event is as well, so that it can move the event along with the thing (askedChange.ts):
+  // schedule.events.list.v1 tells it as much of any event. It never hears a title that is not its to read, nor more of the way back than it gave.
   async "schedule.origin.events.v1"(input, ctx) {
-    if (!mayAskAbout(ctx.actor, input?.app, ctx.task)) throw Object.assign(new Error("Only the app that sent something to Schedule can ask which events were made from it."), { code: "forbidden" });
+    const assistant = isAssistant(ctx.actor, ctx.task);
+    if (!assistant && !mayAskAbout(ctx.actor, input?.app, ctx.task)) throw Object.assign(new Error("Only the app that sent something to Schedule can ask which events were made from it."), { code: "forbidden" });
     const [{ events, capped, keys, onlyMe }, kept] = await Promise.all([readEvents(ctx, { cap: ALL_CAP }), readKv(ctx, ORIGINS_KEY)]);
     const shared = scheduleRooms(keys, ctx.context).find((r) => !r.private), heard = new Set(keys);
-    return originEvents(events, input, Date.now(), { origins: readOrigins(kept), onlyMe, incomplete: capped, known: (id) => !!shared && heard.has(`${shared.prefix}/e/${id}`) });
+    return originEvents(events, input, Date.now(), { origins: readOrigins(kept), onlyMe, incomplete: capped, known: (id) => !!shared && heard.has(`${shared.prefix}/e/${id}`), brief: assistant });
   },
 
   // When the events on Board tasks are (taskEvents.ts). Only the schedule everyone here sees is read: an Only me event is answered
@@ -605,6 +611,12 @@ export default defineWorker<ScheduleActions>({
     if (!isPageLinksActor(ctx.actor, ctx.task)) return { items: [] };
     const { events, capped, onlyMe } = await readEvents(ctx, { cap: ALL_CAP });
     return eventPageLinks(chatReadsPrivate(ctx.settings) ? events : events.filter((s) => !onlyMe.has(s)), Date.now(), capped);
+  },
+
+  // What an event is called, for links to it from other apps (linkedEvents.ts). An assistant hears of an Only me event as Chat does.
+  async "schedule.linked.items.v1"(input, ctx) {
+    const person = whoAsksLinked(ctx.actor, ctx.task) === "person" && input?.unattended !== true;
+    return linkedEvents((await readEvents(ctx, { cap: ALL_CAP })).events, input, Date.now(), person || mayReadPrivate(ctx, input));
   },
 
   // "Show what's next" in Mini's launcher. Only the person sees their Only me events in full; anyone else as in the list above.
