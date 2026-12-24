@@ -56,6 +56,10 @@ since. When a version would hide something people have put in, Publish and Share
 for you. `Earlier versions` in Publish puts one you published before back on screen; publish it to give it to people
 ([how it works](../design/builder-updates.md)).
 
+**When something cannot be saved**, an app made here says so in a line at the bottom, keeps what was typed, and saves it by itself as soon as
+it can. Closing it meanwhile leaves it open out of sight. An app published before Builder 1.7.0 needs `Add again` in Publish, or Share, to get this
+([how it works](../design/builder-saves.md)).
+
 Each change in the chat ends with one quiet line: `Version 3`, whether it is `On screen` or `Undone`, when, `Show changes` and
 `Go back`. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An
 ask that comes to nothing stays in the chat with why, `Try again` and `Change what I asked`. Once an app has seven changes, all

@@ -125,6 +125,7 @@ describe("the page of an installed app", () => {
   const shell = { postMessage: (m: Record<string, unknown>) => void toShell.push(m) };
   beforeEach(() => {
     win = new Window({ url: "http://127.0.0.1:7561/apps/com.acme.visits/ui/index.html" });
+    Object.defineProperty(win, "parent", { value: shell });
     mode = 200; kv = new Map(); toShell = []; sent = []; message = "Mini said no.";
     vi.useFakeTimers();
   });
