@@ -472,6 +472,10 @@ Clicking on the board also goes to the next slide. A deck with no slides left sh
 
 Presenting keys are listed under Keys, in the Presenting table.
 
+### From your phone
+
+While you present, a phone paired with Remote shows the presentation at the top of its Controls tab: the slide's name, a count such as `2 of 5`, and `Back` and `Next`. With Speaker notes on, the slide's notes are there too, whether or not the notes strip is open on the computer. The keys and the bar keep working, and it goes away when you leave the presentation. A follower's phone shows nothing, because the presenter leads. A phone paired only to look sees it and cannot press.
+
 ### Skipping slides
 
 Which frames are skipped is part of the board, not of your presentation. Clearing a box in the `Slides` list marks that frame as skipped for everyone: every person who presents the board gets the same deck, and the choice is still there after you leave the presentation and after the board is closed and opened again. Skipping or showing a frame is one undo step, like any other change to the board.
