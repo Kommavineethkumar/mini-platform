@@ -45,7 +45,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("two people are asked for a look, one an
     };
     const reads = (p: typeof asha) => { const on = thread.value && lookOn(thread.value, Date.now()); return on && lookWords(on.look, p.id, (a) => names[a] ?? a); };
 
-    const people = [ben, cal].map((p) => ({ address: `user:${p.id}`, name: p.name }));
+    const people = [ben, cal].map((p) => ({ address: `user:${p.id}` as const, name: p.name }));
     expect(await askForLook(await be(asha), people, "The dates most of all.")).toMatchObject({ ok: true });
     await be(asha);
     expect(reads(asha)).toBe("Waiting for Ben and Cal.");
