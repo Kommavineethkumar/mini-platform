@@ -45,6 +45,7 @@ const show = async (ms = 90) => {
   await act(async () => { render(<AboutPanel />, host); });
   await act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 };
+const sourceOf = (action: string) => (calls.find((c) => c.action === action)?.input as { source?: string } | undefined)?.source;
 const text = (sel: string) => [...host.querySelectorAll(sel)].map((el) => el.textContent?.replace(/\s+/g, " ").trim());
 
 describe("used in more than notes", () => {
@@ -74,7 +75,7 @@ describe("used in more than notes", () => {
     use(agent({}, { sections: [] }), canvas());
     await show();
     expect(text("h2")).toEqual(["Used in 1 place"]);
-    expect((calls.find((c) => c.action === "canvas.kept.about.v1")?.input as { source?: string }).source).toBe("document:papers/tides.pdf");
+    expect(sourceOf("canvas.kept.about.v1")).toBe("document:papers/tides.pdf");
   });
 
   it("keeps its plain name while only notes used it", async () => {

@@ -1,8 +1,8 @@
 // "Used in": of everything kept about a page or a PDF, what was made from it. Notes that quote or cite it, boards with a card from
 // it and chats whose answer rests on it come first and are counted together; what is only kept beside it (bookmarks, memory,
 // other notes from the site) follows. Pure: the panel draws what these give.
-import type { KeptGroup, KeptMiss } from "../kept/about";
-import type { AboutSection } from "./match";
+import type { KeptGroup, KeptMiss } from "./about";
+import type { AboutSection } from "../about/match";
 
 /** Notes' own sections that were made from the place; "From this site" is about its neighbours. */
 export const isUse = (s: Pick<AboutSection, "id">): boolean => s.id !== "site";

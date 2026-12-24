@@ -11,7 +11,7 @@ import { aboutSections, jotInput, jotSaved, subjectDetail, type AboutRow, type A
 import { viewSubject } from "./source";
 import { createJot, lookupAbout } from "./sources";
 import { useTeamNotes } from "./team";
-import { canRetry, isUse, missingWords, splitGroups, usedCount, usedTitle } from "./used";
+import { canRetry, isUse, missingWords, splitGroups, usedCount, usedTitle } from "../kept/used";
 import type { KeptItem } from "@mini/sdk/kept";
 import type { KeptGroup, KeptMiss } from "../kept/about";
 import { KeptGroups } from "../kept/KeptGroups";
@@ -184,7 +184,7 @@ export function AboutPanel() {
   const slow = useDelayed(looking);
   // What was made from the page or PDF comes first, and gives the panel its name once more than notes were.
   const { uses, beside } = splitGroups(others);
-  const used = usedCount([...(sections ?? []), ...teamSections], uses), title = used === null ? ABOUT_TITLE : usedTitle(used);
+  const used = sections && usedCount([...sections, ...teamSections], uses), title = used === null ? ABOUT_TITLE : usedTitle(used);
   const missing = kept?.for === subject && kept.settled ? missingWords(kept.missing) : [];
   useEffect(() => { try { mini.ui?.setTitle?.(title, subject?.title); } catch { /* not hosted */ } }, [subject, title]);
 
