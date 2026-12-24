@@ -8,6 +8,10 @@ export interface RunNow {
   state: (typeof RUN_STATES)[number];
   ask?: { request: string; prompt: string; choices: { id: string; label: string }[]; words?: boolean; elsewhere?: boolean };
   review?: { request: string; title: string };
+  /** Who asks, when it is a helper and not the agent itself: its id in `helpers`, or a bot the work was handed to. */
+  by?: { id: string; title: string; card?: string; bot?: boolean };
+  /** This agent cannot look at pictures. */
+  noPictures?: boolean;
   taken?: string[];
   /** Percent of the agent's memory in use, and at which it compacts. Absent: not known for this model. */
   memory?: { full: number; mark: number; /** The mark is Mini's own. */ usual?: boolean };
@@ -28,7 +32,7 @@ export interface RunNow {
 /** A stop point on the cable from one card to the next. */
 export interface RunGate { from: string; to: string; /** The card it stands in front of. */ title: string; state: (typeof GATE_STATES)[number] }
 export const GATE_STATES = ["shut", "asking", "open"] as const;
-export const HELPER_STATES = ["waiting", "working", "done", "failed", "stopped"] as const;
+export const HELPER_STATES = ["waiting", "working", "asking", "done", "failed", "stopped"] as const;
 /** Someone who helps the run: put on a card by the person, or the agent's own. */
 export interface RunHelper { id: string; card?: string; title: string; /** The agent's own. */ own?: boolean; state: (typeof HELPER_STATES)[number]; line?: string }
 /** The same as in the Agent (core/liveboard/tune.ts). */
@@ -42,7 +46,8 @@ const ids = (v: unknown): boolean => v === undefined || Array.isArray(v) && v.le
 
 export function validNow(v: unknown): v is RunNow {
   if (!isObj(v) || !(RUN_STATES as readonly unknown[]).includes(v.state)) return false;
-  const { ask, review, taken } = v;
+  const { ask, review, taken, by } = v;
+  if (by !== undefined && !(isObj(by) && str(by.id, 200) && str(by.title, 200) && (by.card === undefined || str(by.card, 100)))) return false;
   if (ask !== undefined && !(isObj(ask) && str(ask.request, 200) && str(ask.prompt, 600) && Array.isArray(ask.choices) && ask.choices.length <= 8 && ask.choices.every((c) => isObj(c) && str(c.id, 40) && str(c.label, 100)))) return false;
   if (review !== undefined && !(isObj(review) && str(review.request, 200) && str(review.title, 200))) return false;
   if (!ids(taken) || !ids(v.heard) || !ids(v.late) || !ids(v.failed)) return false;
@@ -71,7 +76,7 @@ export const isLive = (now: RunNow | undefined): boolean => !!now && now.state !
 // ---------------------------------------------------------------- paper notes
 
 /** Something said about a card, on paper beside it. `lost`: the run ended before it took it. */
-export interface Note { id: string; task: string; card: string; text: string; file?: boolean; at: number; state: "waiting" | "taken" | "lost"; takenAt?: number }
+export interface Note { id: string; task: string; card: string; text: string; file?: boolean; /** A picture that was given, to be shown on the paper. */ picture?: string; at: number; state: "waiting" | "taken" | "lost"; takenAt?: number }
 /** A note that was taken stays this long, to be seen. */
 export const NOTE_STAYS_MS = 45_000;
 const NOTES_MAX = 12;
@@ -88,8 +93,8 @@ export function heardNotes(notes: readonly Note[], task: string, now: RunNow | u
   return next.length === notes.length && next.every((n, i) => n === notes[i]) ? (notes as Note[]) : next;
 }
 /** What a note says at its foot. */
-export const noteFoot = (n: Pick<Note, "state" | "file">, paused: boolean): string =>
-  n.state === "taken" ? (n.file ? "Read" : "Taken") : n.state === "lost" ? "It ended before this" : paused ? "Waits until it goes on" : n.file ? "Reads it at the next step" : "Takes it at the next step";
+export const noteFoot = (n: Pick<Note, "state" | "file" | "picture">, paused: boolean, noPictures = false): string =>
+  n.state === "taken" ? (n.picture ? (noPictures ? "It can't look at pictures" : "Seen") : n.file ? "Read" : "Taken") : n.state === "lost" ? "It ended before this" : paused ? "Waits until it goes on" : n.picture ? "Looks at it at the next step" : n.file ? "Reads it at the next step" : "Takes it at the next step";
 
 // ---------------------------------------------------------------- what it keeps, as the person changes it
 

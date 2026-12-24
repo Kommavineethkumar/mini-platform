@@ -34,7 +34,7 @@
 .canvas-app .tune-helper > button { display: block; width: 48px; height: 48px; padding: 0; border: 0; border-radius: var(--r-round); background: none; }
 .canvas-app .tune-helper > button:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 1px; }
 .canvas-app .tune-helper img { display: block; }
-.canvas-app .tune-helper[data-state="working"] img { animation: tune-bob 1.6s ease-in-out infinite; } /* style-ok: a slow bob, while it works */
+.canvas-app .tune-helper:is([data-state="working"], [data-state="asking"]) img { animation: tune-bob 1.6s ease-in-out infinite; } /* style-ok: a slow bob, while it works */
 .canvas-app .tune-helper[data-state="waiting"] img { opacity: .7; }
 .canvas-app .tune-says { position: absolute; right: 54px; bottom: 6px; width: max-content; max-width: 210px; transform-origin: 100% 100%; padding: 7px 11px; border-radius: 11px; background: #17181c; color: #fbf7e6; opacity: 0; visibility: hidden; transition: opacity var(--dur-base), visibility var(--dur-base); animation: tune-tell 7s; } /* style-ok: the kit's ink, in both themes; 7s to read a new word */
 .canvas-app .tune-says::after { content: ""; position: absolute; left: 100%; bottom: 10px; width: 14px; height: 12px; background: linear-gradient(#17181c 0 0); clip-path: polygon(0 0, 60% 50%, 0 100%); } /* style-ok: the bubble's own tail */

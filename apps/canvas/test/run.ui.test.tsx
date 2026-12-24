@@ -46,8 +46,11 @@ import { FORK, MOMENTS } from "../src/WayBar";
 
 const shell = vi.hoisted(() => ({ answer: undefined as unknown as (id: string, reply: { choiceId?: string; text?: string }) => Promise<{ ok: true } | { ok: false; error: string }>, reviewed: [] as string[] }));
 vi.mock("../src/askShell", () => ({ askShell: () => ({ answer: (id: string, r: { choiceId?: string }) => shell.answer(id, r), review: (id: string) => { shell.reviewed.push(id); } }) }));
-import { joinHarness, tick, until } from "./liveboardJoin";
+import agentManifest from "../../agent/manifest.json";
+import { joinHarness, tick, until, violations, type Schema } from "./liveboardJoin";
 
+// This DOM decodes no pictures: they go as they are, as in a browser that cannot draw them.
+vi.stubGlobal("createImageBitmap", undefined);
 const join = joinHarness(mocks);
 const CHAT = "conv_44444444-aaaa-4bbb-8ccc-000000000004";
 const MOVE = {
@@ -208,6 +211,51 @@ describe("running the agent from its board", () => {
     expect($(".tune-says p")?.textContent).toBe("Eight is too many. Use four.");
     expect(heard).toContain("Eight is too many. Use four.");
     expect(join.run<Run>([...join.kv.keys()].find((k) => k.startsWith("run:"))!.slice(4)).tune).toMatchObject({ mark: 90 });
+    expect(join.refused).toEqual([]);
+  });
+
+  it("a picture dropped on a card reaches the model, and a helper's question is answered on the board", { timeout: 60_000 }, async () => {
+    const calls = joined(), steerInput = (agentManifest.actions as unknown as { id: string; input: Schema }[]).find((a) => a.id === STEER)!.input;
+    let settle: (d: { status: "allowed"; answer: { choiceId?: string } }) => void = () => {}, heard = "", main = 0, helper = 0;
+    const answers: string[] = [];
+    shell.answer = async (id, reply) => { answers.push(id); settle({ status: "allowed", answer: reply }); return { ok: true }; };
+    const made = fakeCtx((async (args: CapArgs) => {
+      if (JSON.stringify(args.messages).includes("Another agent works on this task")) return helper++ === 0 ? call("q0", "ask_user", { question: "Which shop first?", choices: ["Pune", "Delhi"] }) : say("Pune has 40 orders.");
+      const mine = main++;
+      if (mine === 0) return call("t0", "board_draw", DRAW);
+      if (mine === 1) {
+        await openBoard();
+        await until("its helpers are there", () => !!$('[aria-label="Helpers"]'));
+        const stage = $(".stage") as HTMLElement, e = new Event("drop", { bubbles: true, cancelable: true });
+        Object.assign(e, { clientX: -9999, clientY: -9999, dataTransfer: { types: ["Files"], files: [new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "table.png", { type: "image/png" })], getData: () => "" } });
+        await act(async () => { stage.dispatchEvent(e); });
+        await until("the picture is on its way", () => calls.some((c) => c.action === STEER));
+        await press("Helpers"); await press("Violet helper"); await press("Put it on Reader");
+        await until("the helper is asked for", () => calls.some((c) => c.input.helper));
+        return call("t1", "notes__list__v1", {});
+      }
+      heard = JSON.stringify(args.messages);
+      return mine === 2 ? call("t2", "notes__list__v1", {}) : say("Done.");
+    }) as never, ON, join.kv, join.toCanvas, undefined, async () => {
+      const decided = new Promise<never>((resolve) => { settle = resolve as never; });
+      void (async () => {
+        await until("the helper's question is on the board", () => $(".run-who")?.textContent === "Helper on Reader");
+        expect($(".run-ask p")?.textContent).toBe("Which shop first?");
+        expect($(".tune-helper")?.dataset.state).toBe("asking");
+        await press("Pune");
+      })().catch((e) => { settle({ status: "allowed", answer: { choiceId: String(e) } }); });
+      return await decided;
+    });
+    const cap = made.ctx.cap.bind(made.ctx);
+    made.ctx.cap = (async (c: string, op: string, a: CapArgs) => (c === "model" && op === "models" ? MODELS : cap(c, op, a))) as never;
+    const out = await (worker["agent.ask.v1"]({ prompt: "move the orders", conversationId: CHAT } as never, made.ctx as never) as Promise<{ status: string }>);
+    expect(out.status).toBe("done");
+    expect(calls.filter((c) => c.action === STEER).flatMap((c) => violations(steerInput, c.input))).toEqual([]);
+    expect(heard).toContain('"type":"image","mediaType":"image/png","data":"iVBORw=="');
+    expect(answers).toHaveLength(1);
+    await until("what the helper found is on the card", () => $(".tune-helper")?.dataset.state === "done");
+    expect($(".tune-says p")?.textContent).toBe("Pune has 40 orders.");
+    expect($(".run-ask")).toBeNull();
     expect(join.refused).toEqual([]);
   });
 
