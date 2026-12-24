@@ -11,7 +11,7 @@ import { protection, showsLock } from "../../state/lock";
 import type { PaletteItem } from "../../state/rank";
 import { peekBlocks, peekCarried, PEEKS } from "./peekKinds";
 import { forgetPeeks, peekReading, PEEK_REST_MS } from "./peekRead";
-import { markParts, typedWords, type PeekBlock, type Span } from "./peekText";
+import { markParts, markWords, type PeekBlock, type Span } from "./peekText";
 import "./peek.css";
 
 /** The found thing a row stands for, when its kind has a preview. */
@@ -75,7 +75,7 @@ export function Peek({ item, query, actions, locked, context }: PeekProps) {
     return () => { live = false; clearTimeout(t); };
   }, [asks]);
 
-  const words = typedWords(query);
+  const words = markWords(query);
   // What the row carries itself is here at once.
   const own = !shut && onScreen && peekCarried(hit) ? hit : null;
   const blocks = useMemo(() => (own ? peekBlocks(own, null, { query, actions }) : got && hit && asks ? peekBlocks(hit, got.out, { query, actions }) : []), [got, asks, own?.hay, hit?.line, hit?.title, query, actions]);

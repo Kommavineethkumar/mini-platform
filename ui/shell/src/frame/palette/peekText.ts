@@ -160,10 +160,21 @@ export function typedWords(query: string): string[] {
   return (long.length ? long : all).slice(0, 12);
 }
 
+/** Up to this many letters stand in the middle of any word, and "do" is in every "To do". */
+const SHORT = 2;
+/** The typed words worth marking: what was typed for its own sake, so the one- and two-letter words of a longer query are left. */
+export function markWords(query: string): string[] {
+  const words = typedWords(query), long = words.filter((w) => w.length > SHORT || !/^\p{Script=Latin}+$/u.test(w));
+  return long.length ? long : words;
+}
+const quoted = (w: string): string => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A short word is marked only where a word starts with it. Some languages put no space between words, so theirs are marked anywhere. */
+const asMark = (w: string): string => (w.length <= SHORT && /^\p{Script=Latin}+$/u.test(w) ? `(?<![\\p{L}\\p{N}])${quoted(w)}` : quoted(w));
+
 /** `text` cut where the typed words stand in it, so they can be marked. */
 export function markParts(text: string, words: readonly string[]): { t: string; hit: boolean }[] {
   if (!words.length || !text) return [{ t: text, hit: false }];
-  const any = [...words].sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  const any = [...words].sort((a, b) => b.length - a.length).map(asMark).join("|");
   const out: { t: string; hit: boolean }[] = [];
   let at = 0;
   for (const m of text.matchAll(new RegExp(any, "giu"))) {
