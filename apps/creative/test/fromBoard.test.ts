@@ -1,6 +1,7 @@
 // The board comes back (Trail, Labs; src/fromBoard.ts). What changed on the board a session was put on, worked out by words
 // against the session's own cards: stickies added in its frames, and cards moved from one frame to another. Brought in as one
 // step that can be taken back. What this device remembers is the card words it has seen (hashed) and what was set aside.
+import { CARD_ID } from "../src/landing";
 import { describe, expect, it } from "vitest";
 import type { WorkBoardNote } from "@mini/sdk";
 import {
@@ -93,6 +94,7 @@ describe("bringing it in, as one step", () => {
     const mine = bringInOps(plan, new Set(["n1"]), (id) => both.get(id), ME, 100), hers = bringInOps(plan, new Set(["n1"]), (id) => both.get(id), amy, 101);
     for (const op of [...mine.ops, ...hers.ops]) if (op.op === "set") both.set(op.id, op.value);
     expect([...both.values()].filter((v) => v.t === "card" && v.text === "Ask the shop")).toHaveLength(1);
+    expect(mine.added[0]?.id).toMatch(CARD_ID); // a link can lead to it
     const now = { entries: () => [...both].map(([id, value]) => ({ id, value })), get: (id: string) => { const value = both.get(id); return value && { id, value }; } } as unknown as Parameters<typeof takeBackOps>[0];
     expect(takeBackOps(now, mine, ME.id)).toEqual({ ops: [], kept: 1 });
   });
