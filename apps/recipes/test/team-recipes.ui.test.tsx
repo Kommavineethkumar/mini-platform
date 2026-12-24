@@ -103,7 +103,7 @@ it("shares only after Share is pressed, with what goes on screen first and the n
   await open();
   await card("Digest");
   await press("More for this recipe");
-  await press("Share with the team…");
+  await press("Share with Garden…");
   expect(words(dialog())).toContain("Everyone in Garden can see it with your name and add a copy. Your routines, past runs and what you typed are not shared.");
   expect(words(dialog())).toContain("AboutPlans");
   expect(words(dialog())).toContain("Search notesOnly reads.");
@@ -122,7 +122,7 @@ it("offers the changes when the recipe changes, and stopping takes everything of
   await open();
   await card("Digest");
   await press("More for this recipe");
-  await press("Share with the team…");
+  await press("Share with Garden…");
   await press("Share recipe", dialog());
   data.recipes = [make({ description: "Now with more" })];
   await act(() => { data.paint(); });
@@ -228,7 +228,7 @@ it("offline, a share waits and says so", async () => {
   await settle();
   await card("Digest");
   await press("More for this recipe");
-  await press("Share with the team…");
+  await press("Share with Garden…");
   await press("Share recipe", dialog());
   expect(live()).toEqual([]);
   expect(toasts.at(-1)?.[0]).toBe("“Digest” will be shared with Garden once you are back online");
@@ -266,7 +266,7 @@ it("a failed share keeps the dialog and says why; the room closes with the view 
   net.refuse = true;
   await card("Digest");
   await press("More for this recipe");
-  await press("Share with the team…");
+  await press("Share with Garden…");
   await press("Share recipe", dialog());
   expect(words(dialog()?.querySelector('[role="alert"]'))).toContain("could not be changed");
   net.refuse = false;
@@ -289,7 +289,7 @@ it("opening Recipes writes nothing, and what is shared is only what the dialog s
   expect(net.log).toEqual([]);
   await card("Weekly digest");
   await press("More for this recipe");
-  await press("Share with the team…");
+  await press("Share with Garden…");
   const showed = words(dialog());
   await press("Share recipe", dialog());
   expect(net.log).toHaveLength(1);
@@ -316,7 +316,7 @@ it("what is on screen of one team never carries over to another", async () => {
   await press("Recipes", root);
   await card("Own");
   await press("More for this recipe");
-  await press("Share with the team…");
+  await press("Share with Orchard…");
   expect(words(dialog())).toContain("with Orchard");
   const sent = net.log.length;
   await act(() => { device.setScope(teamScope("usr_kim", "Kim")); });
@@ -330,7 +330,7 @@ it("a recipe that changes while the dialog is open is shown again before it can 
   await open();
   await card("Digest");
   await press("More for this recipe");
-  await press("Share with the team…");
+  await press("Share with Garden…");
   expect(words(dialog())).toContain("Only reads");
   let answer = (_: unknown) => {};
   cap.mockImplementation(() => new Promise((r) => { answer = r; }));

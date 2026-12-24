@@ -64,7 +64,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Sam shares a recipe, Kim adds a copy an
 
   await s.card("Friday digest");
   await s.press("More for this recipe");
-  await s.press("Share with the team…");
+  await s.press("Share with Studio…");
   await s.says("What teammates see");
   await s.says("Only reads");
   expect(portal.entries()).toEqual([]);

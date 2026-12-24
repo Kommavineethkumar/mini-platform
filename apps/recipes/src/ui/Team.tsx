@@ -44,7 +44,7 @@ export function SharedTab({ team, recipes, installed, catalogue, compact, bar, o
     return <>
       {away}
       <Empty icon="users" title="Nothing shared yet" sub={team.canWrite
-        ? `Share a recipe that works well for you, and everyone in ${team.name} can add a copy. Open one you made and choose Share in its More menu.`
+        ? `Share a recipe that works well for you, and everyone in ${team.name} can add a copy. Open one you made, then pick “Share with ${team.name}” in its More menu.`
         : `When someone in ${team.name} shares a recipe, it shows up here.`}
         action={team.canWrite ? <Button icon="wand" onClick={onMine}>Show my recipes</Button> : undefined} />
     </>;
@@ -173,7 +173,7 @@ function SharedSheet({ item, gone, next, team, recipes, routines, onClose, onOpe
         footer={<div class="rc-foot"><div>{item.mine && team.canWrite && !gone && <Button kind="ghost" onClick={() => setAsk("stop")} disabled={busy}>Stop sharing…</Button>}</div><div>{main}</div></div>}>
         <div class="rf">
           {opened.recipe.description && <div class="rv-text">{opened.recipe.description}</div>}
-          {gone && <div class="rf-note" role="status"><Icon name="warn" size={13} /><span>{by} stopped sharing this.{copy ? " Your copy stays yours." : ""}</span></div>}
+          {gone && <div class="rf-note" role="status"><Icon name="warn" size={13} /><span class="rt-say">{by} stopped sharing this.{copy ? " Your copy stays yours." : ""}</span></div>}
           {next && !gone && <div class="rf-note" role="status"><Icon name="warn" size={13} /><span class="rt-say">{by} shared a newer version while you were looking.</span><Button size="sm" onClick={next}>Show it</Button></div>}
           {is.is === "other" && !gone && <div class="rc-sub">Nothing is kept or run until you add it.{twin ? " You already have a recipe with this name. This one is added beside it." : ""}</div>}
           {copy && !newer && <div class="rf-note ok"><Icon name="check" size={13} /><span>You have this in your recipes{is.is === "added" && is.edited ? ", with changes of your own" : ""}.</span></div>}
@@ -289,7 +289,7 @@ export function useSharing(recipe: Recipe, team: Team | null | undefined, onShar
   const shares = team.canWrite && !mine && !(is.is === "added" && !is.edited);
   const row = (icon: string, label: string, next: Ask) => (done: () => void) => <MenuItem icon={icon} onClick={() => { done(); setAsk(next); }}>{label}</MenuItem>;
   return {
-    rows: mine && team.canWrite ? row("users", "Stop sharing…", "stop") : shares ? row("users", "Share with the team…", "share") : undefined,
+    rows: mine && team.canWrite ? row("users", "Stop sharing…", "stop") : shares ? row("users", `Share with ${team.name}…`, "share") : undefined,
     line: item && (
       <div class="rt-line">
         <Icon name="users" size={13} />
