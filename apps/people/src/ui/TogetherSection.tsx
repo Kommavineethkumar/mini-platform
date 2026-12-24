@@ -8,6 +8,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { canBeFound, hiddenWords, missingWords, namedAt, nothingWords, partsOf, whenWords, type Gathered, type MetRow } from "../core/together";
 import { forgetTogether, loadTogether } from "../together-client";
 import type { Contact } from "../types";
+import { moveRows, useRowStops } from "./rowStops";
 import { useWhileShown } from "./useWhileShown";
 import "./together.css";
 
@@ -33,7 +34,7 @@ function Row({ row, contact, now }: { row: MetRow; contact: Contact; now: number
   // The line shows the name itself, a little stronger: only a row without one says in words why it is here.
   const shown = !!row.line && /^(?:Names|Has) /.test(row.why) && !!namedAt(row.line, contact);
   const why = shown ? (row.done ? "Done" : "") : row.done ? `${row.why}, done` : row.why;
-  return <button type="button" class="tog-row" onClick={() => openRow(row)}>
+  return <button type="button" class="tog-row" data-col="open" onClick={() => openRow(row)}>
     <span class="tog-icon"><Icon name={row.done ? "check" : ICON[row.kind]} size={14} /></span>
     <span class="tog-body">
       <span class="tog-top">
@@ -58,7 +59,7 @@ function Rows({ rows, first, more, line, label, contact, now }: { rows: MetRow[]
   const seen = rows.slice(0, shown), left = rows.length - seen.length;
   if (!rows.length) return null;
   return <>
-    {seen.length > 0 && <ul ref={list} class={line ? "tog-list tog-line" : "tog-list"} aria-label={label}>
+    {seen.length > 0 && <ul ref={list} class={line ? "tog-list tog-line" : "tog-list"} aria-label={label} onKeyDown={moveRows}>
       {seen.map((r) => <li key={`${r.kind} ${r.id}`}><Row row={r} contact={contact} now={now} /></li>)}
     </ul>}
     {left > 0 && <LinkButton tone="muted" class="tog-more" onClick={() => { focus.current = seen.length; setShown(seen.length + STEP); }}>{more(left)}</LinkButton>}
@@ -124,10 +125,14 @@ function Read({ contact }: { contact: Contact }) {
   return <Section>{found ? <Found contact={contact} found={found} again={again} /> : <Loading />}</Section>;
 }
 
-const Section = ({ children }: { children: ComponentChildren }) => <section class="tog" aria-labelledby="tog-heading">
-  <h2 class="tog-heading" id="tog-heading">Together</h2>
-  {children}
-</section>;
+function Section({ children }: { children: ComponentChildren }) {
+  const whole = useRef<HTMLElement>(null);
+  useRowStops(whole);
+  return <section ref={whole} class="tog" aria-labelledby="tog-heading">
+    <h2 class="tog-heading" id="tog-heading">Together</h2>
+    {children}
+  </section>;
+}
 
 export function TogetherSection({ contact }: { contact: Contact }) {
   return canBeFound(contact) ? <Read key={contact.id} contact={contact} />

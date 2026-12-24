@@ -1,10 +1,10 @@
 // The team shelf in the command bar: "Team shelf" opens it, "Keep … for the team" and "Take … off the team shelf" act on what the
 // pane in front shows, and each thing on the shelf is a row of its own, found by its name. commands.ts lists these with the other
 // rows of the moment and hands names starting `shelf.` to `runShelfCommand`. Run by name when they do not apply, they do nothing.
-import { activeTeamScope } from "../state/itemDiscussions";
 import type { SharedView } from "../state/sharedItems";
 import { focused, paletteOpen } from "../state/store";
 import { keepForTeam, keptEntry, openShelf, shelfRows, takeOffShelf } from "../state/teamShelf";
+import { hasShelf } from "../state/teamSize";
 import { discussable } from "./discussionCommands";
 import { focusFrontView } from "./focusReturn";
 
@@ -24,7 +24,7 @@ const front = () => keepable(focused.value?.id);
 export const SHELF_COMMANDS: Record<string, () => void> = { openTeamShelf: () => { paletteOpen.value = false; openShelf(); } };
 export const SHELF_PALETTE_COMMANDS: Row[] = [{
   name: "openTeamShelf", title: "Team shelf", sub: "The things your team is working from in this workspace",
-  keywords: ["team", "shelf", "shared", "kept", "pinned", "pins", "links", "items"], icon: "bookmark", available: () => !!activeTeamScope.value,
+  keywords: ["team", "shelf", "shared", "kept", "pinned", "pins", "links", "items"], icon: "bookmark", available: () => hasShelf.value,
 }];
 
 export function shelfPaletteCommands(): Row[] {

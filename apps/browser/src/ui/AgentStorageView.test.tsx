@@ -159,6 +159,35 @@ describe("the Agent storage view", () => {
     expect(button("Clear all for shop.example…")).toBeUndefined();
   });
 
+  it("keeps the keyboard on the next entry after one is removed, and on Close after the last or after Clear everything", async () => {
+    const now = Date.now(), three = () => ({ site: { a: { value: 1, at: now }, b: { value: 2, at: now }, c: { value: 3, at: now } }, pages: {} });
+    const pressed = async (name: string) => {
+      const b = button(name);
+      if (!b) throw new Error(`no ${name}`);
+      await act(async () => { b.focus(); b.click(); });
+      await flush();
+      await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    };
+    const at = () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
+    const names = () => buttons().map((b) => b.getAttribute("aria-label")).filter((n) => n?.startsWith("Remove "));
+    data.set(KEY, three());
+    await show({ url: "https://shop.example/cart" });
+    const [first, second, third] = names();
+    await pressed(second ?? "");
+    expect(at()).toBe(third);
+    await pressed(third ?? "");
+    expect(at()).toBe(first);
+    await pressed(first ?? "");
+    expect(names()).toEqual([]);
+    expect(document.activeElement).toBe(buttons().find((b) => b.textContent === "Close"));
+    render(null, root);
+    data.set(KEY, three());
+    await show({ url: "https://shop.example/cart" });
+    await pressed("Clear all for shop.example…");
+    await pressed("Clear everything");
+    expect(document.activeElement).toBe(buttons().find((b) => b.textContent === "Close"));
+  });
+
   it("says plainly that nothing is saved, with no clear button", async () => {
     await show({ url: "https://shop.example/cart" });
     expect(text()).toContain("Nothing is saved for this site yet.");
