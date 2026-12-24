@@ -1,3 +1,6 @@
+/* A notice is there for a few seconds and its words nowhere else, so with large text in a narrow window it grows rather than ending
+   in the middle (the kit cuts it at two or three lines). */
+.toasts .mini-toast .tt { -webkit-line-clamp: 5; }
 /* A notice with one short action (the shell's own stack, `.toasts`): the button sits beside the text, level with it and with
    the close mark, instead of on a line of its own under two lines of text. When the text and the button do not fit side by
    side (a long label, a narrow window) it still drops below, as the kit draws it. Notices with more actions keep the kit's row. */
@@ -10,3 +13,7 @@
 .toasts .mini-toast.acts .ts { white-space: normal; overflow: visible; }
 /* Beside a title cut at two lines it takes two of its own at most. */
 .toasts .mini-toast.acts .tl + .ts { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* A sheet stands on the side where notices stack: while one with buttons (or a comment box) at its foot is open, they rest above
+   that foot instead of over its buttons. */
+:root:has(.mini-sheet > .df) .toasts .mini-toasts { bottom: max(calc(var(--toast-bottom, 16px) + var(--toast-lift, 0px)), 76px); } /* style-ok: the sheet's inset (10px), its foot (54px) and a gap */
+:root:has(.mini-sheet > form.idisc-foot) .toasts .mini-toasts { bottom: max(calc(var(--toast-bottom, 16px) + var(--toast-lift, 0px)), 134px); } /* style-ok: the same, over the comment box's foot (112px) */

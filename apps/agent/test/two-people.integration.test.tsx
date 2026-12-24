@@ -5,10 +5,12 @@ import type { Mini } from "@mini/sdk";
 import { render } from "preact";
 import { expect, it } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
+import { withGuide } from "../src/core/team/guide";
 import type { Conversation, Run } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
 import { preloadLazyModules } from "../src/ui/lazy";
+import { teamChatsFor } from "../src/ui/team/look";
 import { pickMore } from "./headerMore";
 
 const APP = "dev.mini.agent", AT = Date.now() - 60_000;
@@ -81,6 +83,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
       await until("no words left here", async () => !(await mini.kv.list("collab/")).some((k: string) => k.includes("chat-copy-")));
     }
 
+    // Ben's agent finds it too, by the words in it, and is told whose they are. A run in another workspace is told nothing of it.
+    const looks = teamChatsFor(mb, APP), from = { chat: "his", scope: { workspace: mb.context.workspace } };
+    const found = await looks.look({ find: "tuesday free" }, from);
+    expect(found).toMatchObject({ is: "list", unread: 0, chats: [{ title: "Launch plan", by: "Asha", lines: ["Asha: Is Tuesday right?", "Asha's agent: **Tuesday** is free."] }] });
+    expect(JSON.stringify(await looks.look({ chat: (found as { chats: { id: string }[] }).chats[0]?.id ?? "" }, from))).toContain("Blocked: Book the hall (Waits for Finance)");
+    expect(await looks.look({}, { ...from, scope: { workspace: "acc_x/ws_x" } })).toEqual({ is: "elsewhere" });
+
     // She shares a prompt. Ben finds it by typing "/", and Enter puts it in his box and sends nothing.
     asha = await openAgent(ma, "c1");
     await asha.pick("Team prompts");
@@ -100,6 +109,39 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
     await until("its words in his box", () => document.querySelector<HTMLTextAreaElement>("#ag-input")?.value === "Write our weekly update.");
     expect(his.c.state.conv).toBeUndefined();
     await his.close();
+
+    // Ben shares the chat he went on with. Asha finds it from hers, and puts it back in her own chat. Vic sees where it went.
+    const first = list.entries()[0]?.id as string;
+    let ben = await openAgent(mb);
+    await ben.c.store.saveRun({ ...run, id: "r5", conversationId: "b1", segments: [{ type: "text", text: "Wednesday is cheaper." }] } as unknown as Run);
+    await ben.c.store.saveConversation({ ...conv, id: "b1", title: "Which day is cheaper", todo: undefined, items: [{ kind: "user", id: "u5", text: "Compare the two days", at: AT, attachments: [{ kind: "chat", label: "Launch plan", refId: `shared:${first}` }] }, { kind: "run", id: "i5", runId: "r5", at: AT }] } as unknown as Conversation);
+    await ben.close();
+    ben = await openAgent(mb, "b1");
+    await ben.pick("Share with Studio…");
+    await until("what it continues", () => all(".tc-choice").some((e) => e.textContent?.includes("Continues “Launch plan”Shared by Asha")));
+    await press("Share chat");
+    const next = await mv.collab.room("chat-next", { presenceMs: 0 });
+    await until("the link, at Vic", () => next.entries().length === 1);
+    expect(next.entries()[0]).toMatchObject({ by: t.of("Ben").id, value: { after: first } });
+    await ben.close();
+    asha = await openAgent(ma, "c1");
+    await asha.pick("Shared chats");
+    (await until("her row", () => all(".tc-row").find((e) => e.querySelector("strong")?.textContent === "Launch plan"))).click();
+    await press("Which day is cheaper");
+    await press("Add to my chat");
+    await until("it in her chat", () => asha.c.state.attachments.length === 1);
+    expect(asha.c.state.conv?.id).toBe("c1");
+    expect(asha.c.state.attachments[0]).toMatchObject({ label: "Which day is cheaper", untrusted: true });
+    await asha.close();
+    ben = await openAgent(mb);
+    await ben.pick("Shared chats");
+    (await until("his row", () => all(".tc-row").find((e) => e.querySelector("strong")?.textContent === "Which day is cheaper"))).click();
+    await press("Stop sharing…");
+    await press("Stop sharing");
+    await until("only hers", () => list.entries().length === 1);
+    await until("no link left", () => next.entries().length === 0);
+    next.close();
+    await ben.close();
 
     // Ben's suggestion waits over her message box. Used, it is there to send, and nothing was sent.
     asha = await openAgent(ma, "c1");
@@ -128,6 +170,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
     await press("Stop sharing…");
     await press("Stop sharing");
     await until("gone for everyone", () => list.entries().length === 0);
+    expect(await looks.look({ find: "tuesday" }, from)).toEqual({ is: "none" });
     await until("nothing said of it", () => now.entries().length === 0);
     now.close();
     await asha.close();
@@ -192,4 +235,53 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a question the agent asked is put to th
     if (parent) Object.defineProperty(window, "parent", parent);
     await t.end();
   }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a team's guidelines are followed only by those who read them and turned them on", async () => {
+  await preloadLazyModules();
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
+  try {
+    const [ma, mb, mv] = await Promise.all(["Asha", "Ben", "Vic"].map((who) => t.of(who).mini(APP))) as [Mini, Mini, Mini];
+    const area = async (v: string) => { const e = await until("room for words", () => document.querySelector<HTMLTextAreaElement>(".mini-dialog textarea")); e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); };
+    const toggle = (on: boolean) => until(`the switch ${on}`, () => document.querySelector<HTMLElement>(`.mini-dialog [role=switch][aria-checked=${on}]`));
+    /** What a run in this person's chat would be told. */
+    const told = async (page: Awaited<ReturnType<typeof openAgent>>, mini: Mini) =>
+      (await withGuide(page.c.store.kv, undefined, {}, { workspace: mini.context.workspace, project: mini.context.project }))?.text;
+
+    const asha = await openAgent(ma);
+    await asha.pick("Team guidelines");
+    await press("Write guidelines");
+    await area("Write dates as 24 December.\nKeep it short.");
+    await press("Share guidelines");
+    await toggle(true);
+    expect(await told(asha, ma)).toContain("Keep it short.");
+    await asha.close();
+
+    const ben = await openAgent(mb);
+    await ben.pick("Team guidelines");
+    const off = await toggle(false);
+    expect(await told(ben, mb)).toBeUndefined();
+    off.click();
+    await toggle(true);
+    expect(await told(ben, mb)).toBe("## Team guidelines\nWrite dates as 24 December.\nKeep it short.");
+    await press("Close");
+    // Asha changes them while he has the Agent open. His agent goes by what he read until he has seen the new ones.
+    const hers = await ma.collab.room("chat-guide", { presenceMs: 0 }), at = await until("them at Asha", () => hers.entries()[0]);
+    await hers.update("guidelines", { ...(at.value as object), at: Date.now(), text: "Write dates as 24 December.\nUnder 100 words." });
+    await until("the line", () => document.body.textContent?.includes("Asha changed the team guidelines"));
+    expect(await told(ben, mb)).toContain("Keep it short.");
+    await press("See what changed");
+    await until("the change", () => document.querySelector(".mini-dialog ins")?.textContent === "Under 100 words.");
+    await press("Use the new ones");
+    await until("the new ones", async () => (await told(ben, mb))?.includes("Under 100 words."));
+    await ben.close();
+
+    const vic = await openAgent(mv);
+    await vic.pick("Team guidelines");
+    await toggle(false);
+    expect(all(".mini-dialog button").some((b) => /Change|Remove/.test(b.textContent ?? ""))).toBe(false);
+    expect(await told(vic, mv)).toBeUndefined();
+    await vic.close();
+    hers.close();
+  } finally { await t.end(); }
 }, 90_000);

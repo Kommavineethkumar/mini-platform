@@ -259,11 +259,14 @@ export function nextNow(entries: readonly RoomEntry[], key: string, typed: strin
 
 // ---------------------------------------------------------------- words
 
-/** "12 of 20 customers", or whether it is done. */
-export const whereWords = (g: Pick<Goal, "total" | "target" | "unit" | "reached">, locale?: string): string =>
+/** "12 of 20 customers", or whether it is done. A goal that counts down reads "21 questions, goal 5": "21 of 5" says nothing. */
+export const whereWords = (g: Pick<Goal, "total" | "target" | "unit" | "down" | "reached">, locale?: string): string =>
   g.target === null ? (g.reached ? "Done" : "Not done yet") : `${shown(g.total, locale)} ${ofWords(g, locale)}`;
-/** "of 20 customers" */
-export const ofWords = (g: Pick<Goal, "target" | "unit">, locale?: string): string => `of ${shown(g.target ?? 0, locale)}${g.unit ? ` ${g.unit}` : ""}`;
+/** What follows the number: "of 20 customers", or "questions, goal 5" when fewer is better. */
+export const ofWords = (g: Pick<Goal, "target" | "unit" | "down">, locale?: string): string => {
+  const to = shown(g.target ?? 0, locale);
+  return g.down ? `${g.unit || "now"}, goal ${to}` : `of ${to}${g.unit ? ` ${g.unit}` : ""}`;
+};
 
 /** "Reached", also how far it went past; "" while it is not. */
 export function reachedWords(g: Goal, locale?: string): string {

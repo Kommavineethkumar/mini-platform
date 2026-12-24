@@ -1,8 +1,18 @@
 /* Voice's Recent list (LiveBits.tsx HistoryList): Open Agent once on the heading row, and one quiet More button at the end of each
    row. It is always there: hidden until hover, it left Ask more standing short of the edge beside nothing. */
-.voice .hist-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-25); }
+/* The heading of a part of the page: as tall with a link at its end as without one, so every part starts the same way. */
+.voice .hist-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--sp-6); margin-top: var(--sp-25); }
+.voice .hist-head > .cap { margin: 0; }
 .voice .history .hist-more { display: inline-flex; margin-inline-end: calc(-1 * var(--sp-1)); }
-.voice .hist-empty { margin: 0; }
+.voice .hist-empty, .voice .hist-none { margin: 0; }
+/* With more than a few there is a box to find one, and a heading for each day. */
+.voice .hist-find { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3); border: 1px solid var(--hair2); border-radius: var(--r-md); background: var(--raised); color: var(--muted); }
+.voice .hist-find:focus-within { border-color: var(--focus-ring); box-shadow: 0 0 0 1px var(--focus-ring); }
+.voice .hist-find-in { flex: 1; min-width: 0; height: 32px; padding: 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-body); -webkit-appearance: none; appearance: none; }
+.voice .hist-find-in::placeholder { color: var(--muted); opacity: 1; }
+.voice .history li.hist-day, .voice .history li.hist-day:hover { padding: var(--sp-2) 0 0; border: 0; background: none; box-shadow: none; }
+.voice .history li.hist-day h4 { margin: 0; }
+.voice .hist-all { align-self: flex-start; }
 .voice .history .a.whole { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Voice messages (Messages.tsx): who it is for or from, the words, then the answer in a box of its own. Both are there to read whole

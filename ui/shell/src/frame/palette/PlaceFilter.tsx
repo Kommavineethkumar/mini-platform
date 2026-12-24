@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ActionInfo } from "@mini/types";
 import { Icon } from "@mini/kit";
+import { appById } from "../../state/store";
 import { onlyIn, placesNow, readPlace, type TypedPlace } from "./typedPlace";
 
 /** On this device: the person has looked in one place before, so the foot stops mentioning it. */
@@ -18,7 +19,8 @@ export function usePlaceFilter({ on, scope, actions, setScope, setQ }: {
   // Taken off, it is not taken again from the same words: "in files changed" can be looked for as it is.
   const declined = useRef(false);
   const [known, setKnown] = useState(used);
-  const places = useMemo(() => (on ? placesNow(actions) : NONE), [on, actions]);
+  const byId = appById.value;
+  const places = useMemo(() => (on ? placesNow(actions, (id) => byId.get(id)?.enabled === true) : NONE), [on, actions, byId]);
   // Another tab picked by hand, or the Reel coming on, ends it.
   const place = on && chosen && (chosen.scope ?? "all") === scope ? chosen : null;
   useEffect(() => { if (chosen && !place) setPlace(null); }, [chosen, place]);
@@ -53,7 +55,7 @@ export function PlaceChip({ place, onOff }: { place: TypedPlace; onOff: () => vo
     <span class="pal-seed pal-place" id="pal-place">
       <Icon name={place.icon} size={12} />
       <span class="pal-seed-text">{onlyIn(place)}</span>
-      <button type="button" class="pal-seed-x" aria-label={`Search everywhere, not only in ${place.label}`} onMouseDown={(e) => e.preventDefault()} onClick={onOff}><Icon name="x" size={11} /></button>
+      <button type="button" class="pal-seed-x" aria-label={`Search everywhere, not only in ${place.label}`} title={`Search everywhere, not only in ${place.label}`} onMouseDown={(e) => e.preventDefault()} onClick={onOff}><Icon name="x" size={12} /></button>
     </span>
   );
 }

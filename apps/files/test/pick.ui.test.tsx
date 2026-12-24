@@ -6,7 +6,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
-import { menuItem, press } from "./menus";
+import { addToProject, setCanAddToProject } from "@mini/kit";
+import { menuItem, openMore, press } from "./menus";
 
 const disk = vi.hoisted(() => ({ fake: undefined as unknown as ReturnType<typeof import("./fake-ctx").fakeCtx> }));
 const calls = vi.hoisted(() => ({ gate: undefined as Promise<void> | undefined, fail: new Set<string>() }));
@@ -40,7 +41,7 @@ vi.mock("../src/api", () => {
   };
 });
 const sdk = vi.hoisted(() => ({
-  saved: new Map<string, unknown>(), toast: vi.fn(), handlers: new Map<string, () => Promise<unknown>>(), kvSet: vi.fn(),
+  saved: new Map<string, unknown>(), toast: vi.fn(), send: vi.fn(async (_: unknown) => ({ ok: false, handler: null, status: "cancelled" })), handlers: new Map<string, () => Promise<unknown>>(), kvSet: vi.fn(),
   settings: {} as Record<string, unknown>, context: { workspace: "fixture" }, listeners: new Map<string, Set<(value: unknown) => void>>(),
 }));
 const told = vi.hoisted(() => ({ visible: true, trigger: vi.fn(async () => "sent") }));
@@ -57,6 +58,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
   },
   handle: (id: string, fn: () => Promise<unknown>) => { sdk.handlers.set(id, fn); return () => { if (sdk.handlers.get(id) === fn) sdk.handlers.delete(id); }; },
   ui: { setTitle: () => {}, toast: sdk.toast, toastError: () => {} },
+  intents: { send: sdk.send },
   kv: {
     get: async (key: string, workspace?: string) => sdk.saved.get(`${workspace}:${key}`),
     set: async (key: string, value: unknown, workspace?: string) => { sdk.kvSet(key, value, workspace); sdk.saved.set(`${workspace}:${key}`, value); },
@@ -264,7 +266,7 @@ it("previews every new name, will not start on a clash, then renames and takes i
   await type("Put instead", "plan");
   expect(sheet()?.textContent).toContain("Same new name as “plan.md”.");
   expect(start()?.disabled).toBe(true);
-  await press([...(sheet()?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])].find((b) => b.textContent === "Number them"));
+  await press([...(sheet()?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [])].find((b) => b.textContent === "Number them"));
   await type("Name for all of them", "Meeting");
   expect([...(sheet()?.querySelectorAll(".pick-new") ?? [])].map((el) => el.textContent)).toEqual(["Meeting 1.md", "Meeting 2.md"]);
   expect(start()?.disabled).toBe(false);
@@ -292,7 +294,7 @@ it("asks before unsaved edits go with a moved file, and a rename keeps them open
   expect(picked()).toEqual(["agenda.md", "notes.md"]);
   await press(buttonIn(bar(), "Rename…"));
   await settle();
-  await press([...document.body.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === "Add before or after"));
+  await press([...document.body.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === "Add before or after"));
   await type("Words to add", "May ");
   await press([...document.body.querySelectorAll<HTMLButtonElement>('[aria-label="Rename 2 items"] .btn.primary')][0]);
   await settle();
@@ -353,4 +355,89 @@ it("offers Copy names in the bar's menu", async () => {
   await press(menuItem("Pick all shown"));
   await settle();
   expect(picked()).toHaveLength(5);
+});
+
+// ---- "Add to project…" (Labs: Projects; src/toProject.ts). Mini says whether it is offered; Files says only which of its own things.
+const withProjects = async (run: (said: () => unknown[]) => Promise<void>) => {
+  const said: { type: string }[] = [], real = Object.getOwnPropertyDescriptor(window, "parent");
+  Object.defineProperty(window, "parent", { configurable: true, value: { postMessage: (m: { type: string }) => { said.push(m); } } });
+  await act(() => setCanAddToProject(true));
+  try { await run(() => said.filter((m) => m.type.startsWith("project."))); } finally {
+    await act(() => setCanAddToProject(false));
+    if (real) Object.defineProperty(window, "parent", real);
+  }
+};
+const rowOf = (path: string) => root.querySelector<HTMLElement>(`[role="option"][data-flip-key="${path}"]`);
+const rightClickRow = async (path: string) => { await act(() => { rowOf(path)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 })); }); };
+
+it("offers no project command until Mini does", async () => {
+  await mount({ "a.md": "a" });
+  await rightClickRow("a.md");
+  expect(menuItem("Rename")).not.toBeNull();
+  expect(menuItem("Add to project…")).toBeNull();
+});
+
+it("asks Mini to add a file or a folder from its row's menu, by the ids its sidebar rows have", async () => {
+  await mount({ "a.md": "a", "Plans/b.md": "b" });
+  await withProjects(async (said) => {
+    await rightClickRow("a.md");
+    await press(menuItem("Add to project…"));
+    await rightClickRow("Plans");
+    await press(menuItem("Add to project…"));
+    expect(said()).toMatchObject([
+      { mini: 1, type: "project.pick", items: [{ id: "open:a.md", title: "a.md" }] },
+      { mini: 1, type: "project.pick", items: [{ id: "open:Plans/", title: "Plans" }] },
+    ]);
+  });
+});
+
+it("asks for the open file from its More, and for all picked rows from theirs", async () => {
+  await mount({ "a.md": "a", "b.md": "b", "Plans/c.md": "c" });
+  await withProjects(async (said) => {
+    await press(rowOf("a.md"));
+    await settle();
+    await openMore(root, "file");
+    if (!menuItem("Add to project…")) await press(menuItem("More…"));
+    await press(menuItem("Add to project…"));
+    expect(said()).toMatchObject([{ items: [{ id: "open:a.md" }] }]);
+    for (const path of ["Plans", "b.md"]) await act(() => { rowOf(path)?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true })); });
+    await press(root.querySelector<HTMLElement>('[aria-label="More for picked items"]'));
+    await press(menuItem("Add to project…"));
+    expect(said().at(-1)).toMatchObject({ items: [{ id: "open:Plans/", title: "Plans" }, { id: "open:b.md", title: "b.md" }] });
+  });
+});
+
+it("says so when a path is too long, and asks for nothing", async () => {
+  const long = `${"folder-with-a-long-name/".repeat(9)}a.md`;
+  await mount({ [long]: "a" });
+  const { projectItem } = await import("../src/toProject");
+  await withProjects(async (said) => {
+    expect(addToProject([projectItem({ path: long, kind: "file" })])).toBe("a.md can't go in a project, because its path is too long.");
+    expect(said()).toEqual([]);
+  });
+});
+
+it("tells Mini alone what a dragged row is, and that the drag is over", async () => {
+  await mount({ "a.md": "a", "Plans/b.md": "b" });
+  await withProjects(async (said) => {
+    const data = new Map<string, string>();
+    const send = (type: string) => act(() => { rowOf("Plans")?.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer: { setData: (k: string, v: string) => { data.set(k, v); }, types: [], effectAllowed: "all" } })); });
+    await send("ondragstart" in root ? "dragstart" : "DragStart");
+    expect(JSON.stringify([...data])).not.toContain("Plans");
+    expect(data.has("application/x-mini-project-items")).toBe(true);
+    await send("ondragend" in root ? "dragend" : "DragEnd");
+    await send("dragend");
+    expect(said()).toMatchObject([{ type: "project.carry", items: [{ id: "open:Plans/", title: "Plans" }] }, { type: "project.carry", items: [] }]);
+  });
+});
+
+it("sends the picked names as a list with Send to…, with the way back to the folder, and keeps them picked", async () => {
+  await mount(FILES);
+  await click("notes.md", { metaKey: true });
+  await click("Reports", { metaKey: true });
+  await press(buttonIn(bar(), "More for picked items"));
+  await press(menuItem("Send to…"));
+  await settle();
+  expect(sdk.send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: { text: expect.stringMatching(/^- (?:Reports \(folder\)\n- notes\.md|notes\.md\n- Reports \(folder\))$/), title: "2 items", back: { view: "main", params: { folder: "" } } } });
+  expect(picked()).toHaveLength(2);
 });

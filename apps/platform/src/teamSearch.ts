@@ -10,13 +10,13 @@ import { decidedRows, parseEntry, type DiscussionEntry } from "@mini/types/discu
 import { discussionTitle } from "@mini/types/itemDiscussion";
 import { parseShelfEntry, type ShelfEntry } from "@mini/types/teamShelf";
 import { bounded, coded } from "./core";
-import { askedPerson, linkTo, orgPath, placeOf, portal, readRoom, teamItems, TEAM_WORDS, words, type Place, type TeamItem, type Untrusted } from "./team";
+import { BOARD, askedPerson, decisionOf, linkTo, orgPath, placeOf, portal, readRoom, teamItems, TEAM_WORDS, words, type Place, type TeamItem, type Untrusted } from "./team";
 
 /** `look` and `back`: how many discussions, and messages of each, are read one by one where the Portal cannot search. */
 const MAX = { decisions: 10, items: 10, tasks: 10, text: 700, names: 5, look: 20, back: 100 };
 
 export interface FoundItem { app: string; key: string; title: string; link?: string }
-export interface FoundDecision { text: string; decidedBy: string; at: string; seq: number; item: FoundItem }
+export interface FoundDecision { text: string; decidedBy: string; via?: string; at: string; seq: number; item: FoundItem }
 export interface FoundMessage {
   text: string; from: string; at: string; seq: number; via?: string; mine?: true;
   /** Somebody marked it as decided. */
@@ -33,8 +33,6 @@ export interface TeamFound {
   gaps: string[]; note?: string; untrusted: Untrusted;
 }
 
-/** The app a task opens in; its key there is `task:<id>` (apps/teamboard/src/Board.tsx, `taskOfKey`). */
-const BOARD = "dev.mini.teamboard";
 const enc = encodeURIComponent;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isObj) : []);
@@ -141,7 +139,7 @@ export async function searchTeam(ctx: WorkerCtx, input: { query?: unknown; perso
   const none = !decided.length && !messages.length && !items.length && !tasks.length;
   return {
     place: { kind: at.kind, name: at.name }, query, ...(one ? { person: one.id === me ? "You" : one.name } : {}),
-    decisions: decided.slice(0, MAX.decisions).map(({ d, e }) => ({ text: d.text, decidedBy: who(d.by), at: iso(d.at), seq: d.seq, item: itemOf(e) })),
+    decisions: decided.slice(0, MAX.decisions).map(({ d, e }) => ({ ...decisionOf(d, me), item: itemOf(e) })),
     messages, items: items.slice(0, MAX.items), tasks: tasks.slice(0, MAX.tasks), ...(over.length ? { more: over } : {}), gaps,
     ...(none ? { note: ws.length > 1 ? "Nothing holds all of these words. Try fewer, or the words a teammate would have used." : "Nothing holds this word. Try another a teammate would have used." } : {}),
     untrusted: TEAM_WORDS,

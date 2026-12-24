@@ -1,7 +1,8 @@
 // Shared pieces of the core sidebar: entry icons, entry rows (with lineage), section headers and menus.
 import type { ComponentChildren } from "preact";
 import { memo } from "preact/compat";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { computed } from "@preact/signals";
 import { AppIcon, Icon, MenuItem, MenuSep, Popover, Spinner, listStep, useHoverCard } from "@mini/kit";
 import { glanceAudience } from "../../state/glanceSafeStore";
 import { TabCardBody, tabCardOf } from "./tabCard";
@@ -39,17 +40,14 @@ import { checkFoundFiles, foundFileGone, foundFileMenu, KIN_OPEN_FILE } from "./
 import { foundNoteMenu, KIN_OPEN_NOTE } from "./kinFoundNote";
 import { foundChatOf, openFoundChat } from "./kinFoundChat";
 import { foundPageMenu } from "./kinFoundPage";
+import { actIcon } from "./actIcon";
 import { projectMenuFor, shareRowMenu } from "./projectMenu";
 import { folds, MENU_BUDGET, MORE_LABEL, useMoreFold } from "../menuFold";
 import { useRevealFocus } from "./revealFocus";
 
-/** SF Symbols' moon, for snoozing (the kit has no moon). */
+/** The moon, for snoozing: the kit's own drawing at the sidebar's size. */
 export function Moon({ size = 13 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width={1.45} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={{ flex: "none" }}>
-      <path d="M13.2 9.6A5.6 5.6 0 0 1 6.4 2.8a5.6 5.6 0 1 0 6.8 6.8z" />
-    </svg>
-  );
+  return <Icon name="moon" size={size} />;
 }
 
 /** What the glyph on a row that is on screen says, for assistive technology and the row's own label. */
@@ -105,7 +103,7 @@ export function AskMark({ line, size = 11 }: { line: string; size?: number }) {
 }
 
 /** A row the person pinned in its app. The row's name says so too, so the mark itself is not read out. */
-export const PinMark = () => <span class="sb-gly sb-pinned" title="Pinned" aria-hidden="true"><Icon name="pin" size={11} /></span>;
+export const PinMark = () => <span class="sb-gly sb-pinned" title="Pinned" aria-hidden="true"><Icon name="pin" size={12} /></span>;
 
 /**
  * Right-hand state of a row, as its view says (state/rowFacts.ts): the chart when the person turned it on, then one mark at rest,
@@ -141,6 +139,25 @@ export interface MenuAt {
 
 type EntryRowProps = { node: Node; level?: number; onMenu: (m: MenuAt) => void; snooze?: boolean; meta?: ComponentChildren; metaLabel?: string; dim?: boolean; /** Thread: the row's app is not open or on screen, so it steps back (`data-back`: lower contrast, never hidden). */ back?: boolean; /** Thread: the pane that holds this row, when two or more panes are open. */ pane?: PaneName | null; /** The list this row reorders within (Alt+↑ / Alt+↓, or lifted with Space). */ sibs?: string; /** Kin (lab on, the row has relatives): K pulls its thread, so assistive technology is told the key too. */ kinKey?: boolean };
 
+/** Where the keyboard's placeholder stands, worked out once for every row; whether a row is on the move; whether any is picked. */
+const liftLine = computed(() => (sbKeyLift.value ? liftDrop(sbKeyLift.value) : null));
+const moving = computed(() => sbDrag.value !== null || sbKeyLift.value !== null);
+const picking = computed(() => pickedRows.value.size > 0);
+
+/**
+ * What a drag, a keyboard move and the picks say about one row. The row hears of its own answer alone: reading the signals
+ * themselves, every row of a list of hundreds was drawn again each time the drop line moved past one of them.
+ */
+function useRowMarks(key: string) {
+  const m = useMemo(() => ({
+    drop: computed(() => (sbDrop.value?.key === key ? sbDrop.value.pos : liftLine.value?.key === key ? liftLine.value.pos : undefined)),
+    lifting: computed(() => sbDragAll.value.some((x) => keyOf(x) === key)),
+    lifted: computed(() => sbKeyLift.value?.key === key),
+    picked: computed(() => pickedRows.value.has(key)),
+  }), [key]);
+  return { drop: m.drop.value, lifting: m.lifting.value, lifted: m.lifted.value, picked: m.picked.value };
+}
+
 /** An entry row: a button (activate), hover buttons (snooze, close) and its children (lineage). */
 function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, back, pane, sibs = "root", kinKey }: EntryRowProps) {
   const e = node.entry;
@@ -170,15 +187,11 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
   // from other eyes or the shell is dragging, lifting or picking. Live cards for websites (siteCard.tsx) opens the same card for a
   // web tab, with what its page says; the picture stays Preview cards' own.
   const siteCard = hasLiveCard(e);
-  const card = labTabCards.value || siteCard ? tabCardOf(e, { audience: glanceAudience.value, dragging: sbDrag.value !== null || sbKeyLift.value !== null, picking: pickedRows.value.size > 0 }) : null;
+  const card = labTabCards.value || siteCard ? tabCardOf(e, { audience: glanceAudience.value, dragging: moving.value, picking: picking.value }) : null;
   const hc = useHoverCard({ id: key, disabled: !card });
-  // Keyboard reorder (TAB-31): this row lifted, or the row the lifted one's placeholder sits beside.
-  const lift = sbKeyLift.value;
-  const lifted = lift?.key === key;
-  const kdrop = lift ? liftDrop(lift) : null;
-  const drop = sbDrop.value?.key === key ? sbDrop.value.pos : kdrop?.key === key ? kdrop.pos : undefined;
-  // "Make a stack…" (flow TAB-05): Cmd- or Ctrl-click picks a tab a stack may take, instead of opening it.
-  const picked = pickedRows.value.has(key);
+  // `drop`: the line beside this row, a drag's or a keyboard move's (TAB-31). `picked`: "Make a stack…" (flow TAB-05), Cmd- or
+  // Ctrl-click picks a tab a stack may take, instead of opening it.
+  const { drop, lifting, lifted, picked } = useRowMarks(key);
   // A keyboard move keeps focus on the row, even when the app's reorder moved its node.
   useLayoutEffect(() => restoreRowFocus(key, btn.current));
   // Follow keyboard tab switches without taking focus or scrolling away from a filter being edited.
@@ -190,15 +203,15 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
   useEffect(() => () => { if (sbKeyLift.peek()?.key === key) cancelKeyLift(); }, [key]);
   return (
     <>
-      <div class={`sb-item${live ? " sb-live-row" : ""}${live?.needs ? " needs" : ""}${e.selected ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}${sbDragAll.value.some((x) => keyOf(x) === key) ? " lifting" : ""}${lifted ? " kb-lifted" : ""}${picked ? " picked" : ""}`} style={{ "--l": level }} data-rest-scope="" data-entry={key} data-sibs={sibs} data-redacted={e.redacted ? "true" : undefined} data-back={back ? "" : undefined} data-flip-key={key}
+      <div class={`sb-item${live ? " sb-live-row" : ""}${live?.needs ? " needs" : ""}${e.selected ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}${lifting ? " lifting" : ""}${lifted ? " kb-lifted" : ""}${picked ? " picked" : ""}`} style={{ "--l": level }} data-rest-scope="" data-entry={key} data-sibs={sibs} data-redacted={e.redacted ? "true" : undefined} data-back={back ? "" : undefined} data-flip-key={key}
         data-kind={e.kind} data-drop={drop} draggable={!e.redacted}
         onDragStart={(ev) => { ev.stopPropagation(); startDrag(e, ev); }} onDragEnd={endDrag}
         onDragOver={(ev) => overRow(e, ev, ev.currentTarget as HTMLElement)} onDragLeave={(ev) => leave(key, ev)} onDrop={(ev) => dropOnRow(e, ev, ev.currentTarget as HTMLElement)}
         onContextMenu={(ev) => { ev.preventDefault(); openMenu(ev.clientX, ev.clientY); }}>
         {card && (siteCard ? <SiteCardBody hc={hc} card={labTabCards.value ? card : { ...card, thumbnail: null }} e={e} /> : <TabCardBody hc={hc} card={card} />)}
         {kids.length > 0 && (
-          <button type="button" class="sb-disc" aria-label={open ? `Fold ${e.title}` : `Unfold ${e.title}`} aria-expanded={open} onClick={() => setOpen(!open)}>
-            <Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} />
+          <button type="button" class="sb-disc" aria-label={open ? `Fold ${e.title}` : `Unfold ${e.title}`} title={open ? "Fold" : "Unfold"} aria-expanded={open} onClick={() => setOpen(!open)}>
+            <Icon name="right" size={10} style={{ transform: open ? "rotate(90deg)" : undefined }} />
           </button>
         )}
         <button ref={btn} type="button" class="sb-r" aria-current={e.selected ? "true" : undefined} aria-label={picked ? `${label}, picked` : label} aria-describedby={hc.describedBy} title={card ? undefined : [e.title, sub, engineLine(e), marks.join(", ")].filter(Boolean).join("\n")} {...(card ? hc.props : {})}
@@ -218,13 +231,13 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
             if (!labPair.value || tapPairTab(e) !== "handled") void sidebarCommand(e, "activate");
           }}>
           <EntryIcon e={e} agentMark={v.agentMark} sharing={v.sharing} />
-          {live ? <span class="sb-two"><span class="t sb-head">{live.head}</span><span class="sb-live">{live.line}</span></span> : <span class="t">{e.title}</span>}
+          {live ? <span class="sb-two"><span class="t sb-head" dir="auto">{live.head}</span><span class="sb-live">{live.line}</span></span> : <span class="t" dir="auto">{e.title}</span>}
           {v.detail !== "" && !(live && !run) && <span class="sb-sub">{v.detail}</span>}
           <span class="sb-right">{meta}{v.pane && <PaneGlyph pane={v.pane} />}{away && <WindowGlyph />}<Meta v={v} /></span>
         </button>
         <span class="sb-hov">
           {snooze && <button type="button" class="sb-x" data-rest="hover" aria-label={`Snooze ${e.title}`} title="Snooze" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom + 4, snooze: true }); }}><Moon size={12} /></button>}
-          {closable && <button type="button" class="sb-x" data-rest="hover" aria-label={`Close ${e.title}`} title="Close" onClick={() => void closeRow(e)}><Icon name="x" size={11} stroke={1.7} /></button>}
+          {closable && <button type="button" class="sb-x" data-rest="hover" aria-label={`Close ${e.title}`} title="Close" onClick={() => void closeRow(e)}><Icon name="x" size={12} /></button>}
           {!closable && !snooze && (e.actions?.length ?? 0) > 0 && <button type="button" class="sb-x" aria-label={`More for ${e.title}`} title="More" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); openMenu(r.left, r.bottom + 4); }}><Icon name="more" size={12} /></button>}
         </span>
       </div>
@@ -260,7 +273,7 @@ export function SectionHead({ id, title, count, icon, children, defaultOpen = tr
       <button type="button" class="sb-sechead" aria-expanded={isOpen} onClick={() => toggleFold(defaultOpen ? id : `open:${id}`)}>
         {icon && <Icon name={icon} size={13} />}
         <span class="grow">{title}</span>
-        <Icon name="right" size={9} stroke={2} style={{ transform: isOpen ? "rotate(90deg)" : undefined }} />
+        <Icon name="right" size={10} style={{ transform: isOpen ? "rotate(90deg)" : undefined }} />
         {count !== undefined && <span class="sb-meta num">{count}</span>}
       </button>
       {children}
@@ -282,7 +295,7 @@ export function EarlierFold({ label, count, noun, open, onToggle, preview, child
     <>
       <div class="sb-item">
         <button type="button" class="sb-r dim" aria-expanded={open} onClick={onToggle} aria-label={`${label}, ${count} ${count === 1 ? noun : `${noun}s`}`}>
-          <span class="sb-disc in"><Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} /></span>
+          <span class="sb-disc in"><Icon name="right" size={10} style={{ transform: open ? "rotate(90deg)" : undefined }} /></span>
           <span style={{ display: "flex", color: "var(--sb-label3)" }}><Icon name="history" size={15} /></span>
           <span class="t">{label}</span>
           <span class="sb-right">
@@ -415,7 +428,7 @@ function PickedMenu({ m, rows, onClose, onSnooze }: EntryMenuProps & { rows: rea
       {groups.length > 0 && <MenuSep />}
       {!more && folds(5, groups.length)
         ? <MenuItem icon="more" onClick={() => { keepPlace(); showMore(); }}>{MORE_LABEL}</MenuItem>
-        : groups.map((a) => <MenuItem key={a.id} onClick={run(() => actOnRows(rows, a.id, (t) => `Moved ${t} to ${a.label.replace(/^Move to /, "")}.`))}>{a.label}</MenuItem>)}
+        : groups.map((a) => <MenuItem key={a.id} icon="layers" onClick={run(() => actOnRows(rows, a.id, (t) => `Moved ${t} to ${a.label.replace(/^Move to /, "")}.`))}>{a.label}</MenuItem>)}
       <MenuSep />
       <MenuItem icon="x" onClick={run(() => closeRows(rows))}>Close {n} tabs</MenuItem>
     </Popover>
@@ -529,7 +542,7 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
       {!takersLate && takerRows}
       {stackLabel && <MenuItem icon="layers" shortcut={stackKeyShown(e, sidebarLayoutEntries.value, pickedRows.value) ? chordLabel("makeStack") : undefined} onClick={() => { onClose(); makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{stackLabel}</MenuItem>}
       {inProject && <MenuItem icon="folder" shortcut="P" onClick={() => { onClose(); inProject.run(); }}>{inProject.words}</MenuItem>}
-      {toTeam && <MenuItem icon="users" onClick={() => { onClose(); toTeam.run(); }}>{toTeam.words}</MenuItem>}
+      {toTeam && <MenuItem icon="share" onClick={() => { onClose(); toTeam.run(); }}>{toTeam.words}</MenuItem>}
       {linksLabel && <MenuItem icon="copy" onClick={() => { onClose(); void copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{linksLabel}</MenuItem>}
       {unpin && <MenuItem icon="pin" onClick={() => runAct(unpin)}>{unpin.label}</MenuItem>}
       {liveCard && <MenuItem icon="eye" onClick={() => { onClose(); void editLiveCard(e); }}>Live card…</MenuItem>}
@@ -539,14 +552,14 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
       {folded ? <><MenuSep /><MenuItem icon="more" onClick={() => { keepPlace(); showMore(); }}>{MORE_LABEL}</MenuItem></> : <>
         {(takersLate > 0 || appActs.length > 0) && <MenuSep />}
         {takersLate > 0 && takerRows}
-        {appActs.map((a) => <MenuItem key={a.id} shortcut={a.hint} onClick={() => runAct(a)}>{a.label}</MenuItem>)}
+        {appActs.map((a) => <MenuItem key={a.id} icon={actIcon(a.label)} shortcut={a.hint} onClick={() => runAct(a)}>{a.label}</MenuItem>)}
         {run && runAppActs.length > 0 && <MenuSep />}
-        {run && runAppActs.map((a) => <MenuItem key={`run:${a.id}`} onClick={() => { onClose(); void runRowAction(run, a.id); }}>{a.label}</MenuItem>)}
+        {run && runAppActs.map((a) => <MenuItem key={`run:${a.id}`} icon={actIcon(a.label)} onClick={() => { onClose(); void runRowAction(run, a.id); }}>{a.label}</MenuItem>)}
       </>}
       {hasDanger && <MenuSep />}
       {canClose && <MenuItem icon="x" onClick={() => { onClose(); void closeRow(e); }}>Close</MenuItem>}
-      {dangerActs.map((a) => <MenuItem key={a.id} danger shortcut={a.hint} onClick={() => runAct(a)}>{a.label}</MenuItem>)}
-      {run && runDangerActs.map((a) => <MenuItem key={`run:${a.id}`} danger onClick={() => { onClose(); void runRowAction(run, a.id); }}>{a.label}</MenuItem>)}
+      {dangerActs.map((a) => <MenuItem key={a.id} icon={actIcon(a.label)} danger shortcut={a.hint} onClick={() => runAct(a)}>{a.label}</MenuItem>)}
+      {run && runDangerActs.map((a) => <MenuItem key={`run:${a.id}`} icon={actIcon(a.label)} danger onClick={() => { onClose(); void runRowAction(run, a.id); }}>{a.label}</MenuItem>)}
     </Popover>
   );
 }

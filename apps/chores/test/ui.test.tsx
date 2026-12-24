@@ -319,6 +319,31 @@ describe("the list", () => {
   });
 });
 
+describe("bringing in a file", () => {
+  it("starts on the empty screen, adds a list, and takes it back from the window later", async () => {
+    const choose = async (content: string) => {
+      const input = document.querySelector<HTMLInputElement>("input[type=file]");
+      Object.defineProperty(input, "files", { configurable: true, value: [new File([content], "list.csv")] });
+      await act(async () => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
+      await settle(20);
+    };
+    const words = () => (document.body.textContent ?? "").replace(/\s+/g, " ");
+    await mount();
+    await press("Import it");
+    await choose("Task,Days,Last done\nVacuum,7,2026-12-20\nMop,sometimes,\n");
+    expect(words()).toContain("1 chore to add.");
+    expect(words()).toContain("1 row does not say how often in words Chores knows.");
+    await press("Add 1 chore");
+    expect(words()).toContain("Added 1 chore from list.csv.");
+    expect(words()).toContain("Vacuum");
+    await press("More"); await press("Import chores");
+    expect(words()).toContain("Last import: 1 chore from list.csv");
+    await press("Take them back");
+    expect(words()).toContain("Took back 1 chore from list.csv.");
+    expect(words()).toContain("When did I last do that?");
+  });
+});
+
 describe("the morning reminder", () => {
   const toggle = () => act(async () => { dialog()?.querySelector<HTMLElement>('[role="switch"]')?.click(); });
   beforeEach(async () => { await run("chores.add.v1", { name: "Wash the car", rhythm: "1 month" }); });
@@ -352,5 +377,60 @@ describe("the morning reminder", () => {
     expect(plan.entries.get("morning")?.spec.at).toBe("09:00");
     await act(async () => { send("settings", { remind: false, remindAt: "09:00" }); }); await settle();
     expect(plan.entries.size).toBe(0);
+  });
+});
+
+describe("to a screen reader (a11y)", () => {
+  const statuses = () => [...document.querySelectorAll('.sr-only[role="status"]')].map((n) => n.textContent).filter(Boolean);
+  it("reads a row as one sentence with its dates in full, in a list that keeps its role", async () => {
+    await run("chores.add.v1", { name: "Descale the kettle", rhythm: "2 months", place: "Kitchen", lastDone: "2026-12-20" });
+    await run("chores.add.v1", { name: "Air the attic", rhythm: "1 month", lastDone: "2026-12-20" });
+    await mount();
+    expect(has("Descale the kettle, Due 20 February, every 2 months, last done 20 December, Kitchen")).toBe(true);
+    expect([...root.querySelectorAll("ul")].every((l) => l.getAttribute("role") === "list")).toBe(true);
+  });
+  it("says that a chore has opened beside the list, and nothing where it opens as a dialog", async () => {
+    await run("chores.add.v1", { name: "Descale the kettle", rhythm: "2 months", lastDone: "2026-12-20" });
+    await mount();
+    await press("Descale the kettle");
+    expect(statuses()).toEqual([]);
+    await press("Close");
+    wide = true;
+    await act(async () => { render(null, root); }); await mount();
+    await press("Descale the kettle");
+    expect(statuses()).toEqual(["Descale the kettle is open beside the list"]);
+    expect(root.querySelector(".ch-history")?.getAttribute("role")).toBe("list");
+  });
+  it("says how many chores fit a place", async () => {
+    for (const [name, place] of [["Mop", "Kitchen"], ["Descale", "Kitchen"], ["Air", "Attic"]]) await run("chores.add.v1", { name, place, rhythm: "1 month", lastDone: "2026-12-20" });
+    await mount();
+    expect(statuses()).toEqual([]);
+    const place = root.querySelector<HTMLSelectElement>('select[aria-label="Place"]');
+    if (!place) throw new Error("No choice of place");
+    await act(async () => { place.value = "Kitchen"; place.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(statuses()).toEqual(["2 chores fit"]);
+  });
+  it("ties a missing name to its field and goes there", async () => {
+    await mount();
+    await press("Add chore");
+    await act(async () => { dialog()?.querySelector<HTMLElement>(".df .btn.primary")?.click(); }); await settle();
+    const field = document.activeElement as HTMLInputElement;
+    expect(field.labels?.[0]?.textContent).toBe("What needs doing");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(field.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/^Give the chore a name/);
+    await type("What needs doing", "Mop");
+    const every = await type("Every how many", "");
+    await act(async () => { dialog()?.querySelector<HTMLElement>(".df .btn.primary")?.click(); }); await settle();
+    expect(every.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(every.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/^Say how often/);
+  });
+  it("lists the deleted chores and says when one is back", async () => {
+    const { chore } = await run("chores.add.v1", { name: "Mop", rhythm: "1 week" });
+    await run("chores.delete.v1", { id: chore.id });
+    await mount();
+    await press("Deleted chores");
+    expect(dialog()?.querySelectorAll('ul[role="list"] > li')).toHaveLength(1);
+    await press("Bring back Mop");
+    expect(statuses()).toEqual(["Brought back: Mop"]);
   });
 });

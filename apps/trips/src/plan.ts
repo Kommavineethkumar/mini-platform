@@ -19,7 +19,7 @@ export interface Entry {
   /** What happens with a booking then: "Check in", "Leaves, arrives 12:40". */
   what?: string;
   code?: string; place?: string;
-  /** On a shared trip: a booking that nobody made yet. */
+  /** A booking that nobody made yet. */
   open?: true;
   /** On a shared trip, for a booking that is not for everyone: whether it is for the person, and the names of the others it is for. */
   forYou?: true; forOthers?: string[];
@@ -47,6 +47,10 @@ function whom(b: Booking, self: string | undefined): Pick<Entry, "forYou" | "for
   const others = b.for.filter((p) => p.id !== self).map((p) => p.name);
   return { ...(others.length < b.for.length ? { forYou: true as const } : {}), ...(others.length ? { forOthers: others } : {}) };
 }
+/** What happens with an entry then, or that it is not booked yet: until it is, that matters more. */
+export const whatOf = (e: Pick<Entry, "open" | "what">): string | undefined => (e.open ? "Not booked yet" : e.what);
+/** The same behind its title, in a text: " (check in, not booked yet)". */
+export const whatText = (e: Pick<Entry, "open" | "what">): string => { const all = [e.what?.toLowerCase(), e.open && "not booked yet"].filter(Boolean); return all.length ? ` (${all.join(", ")})` : ""; };
 /** "For you and Ben", or nothing when it is for everyone. */
 export const forText = ({ forYou, forOthers = [] }: Pick<Entry, "forYou" | "forOthers">): string => (forYou || forOthers.length ? `For ${names([...(forYou ? ["you"] : []), ...forOthers])}` : "");
 
@@ -101,11 +105,12 @@ export function whenText(b: Booking): string {
 export const isOver = (b: Booking, today: string): boolean => !!b.from && (b.to ?? b.from) < today;
 
 /** The morning reminder for these trips. It can be seen by others, so it says neither where nor what. */
-export function reminderText(trips: readonly { row: TripRow; contents: Contents }[], today: string): string | null {
+export function reminderText(trips: readonly { row: TripRow; contents: Contents; /** How many things the person still has to book. */ toBook?: number }[], today: string): string | null {
   const tomorrow = trips.filter((t) => t.row.from === addDays(today, 1));
   const planned = trips.filter((t) => t.row.status === "now").reduce((n, { row, contents }) => n + (layOut(row, contents, today).days.find((d) => d.today)?.entries.length ?? 0), 0);
   const unpacked = tomorrow.reduce((n, t) => n + t.contents.packing.filter((p) => !p.packed).length, 0);
-  const starts = tomorrow.length ? `Your trip starts tomorrow${unpacked ? `, ${unpacked === 1 ? "1 thing is" : `${unpacked} things are`} not packed yet` : ""}` : "";
+  const unbooked = tomorrow.reduce((n, t) => n + (t.toBook ?? 0), 0), are = (n: number, what: string) => (n ? [`${n === 1 ? "1 thing is" : `${n} things are`} not ${what} yet`] : []);
+  const starts = tomorrow.length ? ["Your trip starts tomorrow", names([...are(unpacked, "packed"), ...are(unbooked, "booked")])].filter(Boolean).join(", ") : "";
   return [planned ? `${planned === 1 ? "1 thing" : `${planned} things`} on your trip's plan today` : "", starts].filter(Boolean).join(". ") || null;
 }
 
@@ -120,12 +125,12 @@ function eventOf(title: string, day?: string, time?: string, end?: string): Trip
 }
 export const itemEvent = (e: Pick<Entry, "text" | "day" | "time">): TripEvent | null => { const until = /, until ([\d:]{5})$/.exec(e.text); return eventOf(until ? e.text.slice(0, until.index) : e.text, e.day, e.time, until?.[1]); };
 /** Where a booking has two ends, its event is about the first one: "Hotel Giotto: check in". */
-export const bookingEvent = (b: Omit<Booking, "who" | "for">): TripEvent | null => eventOf(b.type === "stay" || b.type === "car" ? `${b.title}: ${MOMENTS[b.type][0]}` : b.title, b.from, b.fromTime, b.to || b.type === "car" ? undefined : b.toTime);
+export const bookingEvent = (b: Omit<Booking, "who" | "for" | "taker">): TripEvent | null => eventOf(b.type === "stay" || b.type === "car" ? `${b.title}: ${MOMENTS[b.type][0]}` : b.title, b.from, b.fromTime, b.to || b.type === "car" ? undefined : b.toTime);
 
 /** The plan as plain text to send to someone. A booking says what, when and where; its code only when asked, its phone and note never. */
 export function planText(row: Pick<TripRow, "name" | "dates" | "when" | "status" | "places">, l: Layout, codes: boolean): string {
   const say = (e: Entry): string => {
-    const words = e.kind === "booking" ? [`${e.text}${e.what ? ` (${e.what.toLowerCase()})` : ""}`, e.place, codes && e.code ? `code ${e.code}` : ""].filter(Boolean).join(", ") : e.text;
+    const words = e.kind === "booking" ? [`${e.text}${whatText(e)}`, e.place, codes && e.code ? `code ${e.code}` : ""].filter(Boolean).join(", ") : e.text;
     return `${e.time ? `${e.time} ` : "- "}${words}${e.note ? `\n${e.note.replace(/^/gm, "  ")}` : ""}`;
   };
   const dated = new Map<string, Entry[]>();

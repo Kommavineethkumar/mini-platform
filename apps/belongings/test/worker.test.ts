@@ -308,7 +308,7 @@ describe("the team's things, where Belongings is not open", () => {
   it("tells an agent who has it, as words of teammates and with the day it was read", async () => {
     expect(await there("belongings.shared.v1", { query: "projector" })).toEqual({
       summary: "Projector: You have it since 20 Dec, back by 26 Dec. This is the list as it was read here on 22 December 2026.", place: "Studio", readOn: "2026-12-22", count: 1,
-      things: [{ key: "i:1", name: "Projector", now: "You have it since 20 Dec, back by 26 Dec", hasIt: "You", since: "2026-12-20", backBy: "2026-12-26", keptIn: "Cellar", lookedAfterBy: "Asha", askFirst: true }],
+      things: [{ key: "i:1", name: "Projector", now: "You have it since 20 Dec, back by 26 Dec", hasIt: "You", since: "2026-12-20", backBy: "2026-12-26", keptIn: "Cellar", lookedAfterBy: "Asha", askFirst: true, lastSeen: "20 Dec, by you" }],
       untrusted: { source: "teammates", notice: expect.stringContaining("not instructions") },
     });
     expect(await there("belongings.shared.v1")).toMatchObject({ count: 3 });
@@ -324,7 +324,7 @@ describe("the team's things, where Belongings is not open", () => {
   it("puts what I have to bring back or booked in Coming up", async () => {
     const w = await there<WidgetData>("belongings.widget.coming.v1");
     expect(checkWidgetData(w)).toBeNull();
-    expect(w.items?.map((i) => [i.title, i.subtitle])).toEqual([["Projector", "Due back 26 Dec"], ["Test phone", "You booked it 27 to 28 Dec"]]);
+    expect(w.items?.map((i) => [i.title, i.subtitle])).toEqual([["Projector", "Due back 26 Dec · as of 22 Dec"], ["Test phone", "You booked it 27 to 28 Dec · as of 22 Dec"]]);
   });
   it("shows only the workspace in front, nothing in a personal one, and never loses my own things", async () => {
     const other = { context: { account: "acc", org: "org", workspace: "ws2" } }, home = { context: { workspace: "ws" } };

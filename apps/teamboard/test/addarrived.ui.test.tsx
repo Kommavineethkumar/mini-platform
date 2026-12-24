@@ -29,7 +29,7 @@ const task = (id: string, o: Partial<Task> = {}): Task => ({
   id, title: `Task ${id}`, order: 0, boardId: "b1", workspaceId: "ws_1", projectId: "prj_1", column: "todo", notes: "", assignee: null, assigneeLabel: null, due: null, labels: [], fields: {},
   createdBy: { id: "ana", name: "Ana" }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0, ...o,
 });
-let tasks: Task[] = [], write = true, reads = true, answers: ("refused" | "lost")[] = [];
+let tasks: Task[] = [], gone: (() => void) | undefined, write = true, reads = true, answers: ("refused" | "lost")[] = [];
 const sent: Record<string, unknown>[] = [];
 const root = document.createElement("div");
 document.body.append(root);
@@ -48,6 +48,15 @@ beforeEach(() => {
       tasks = [...tasks, made];
       if (answer === "lost") throw Object.assign(new Error("The portal did not answer."), { code: "timeout" });
       return { task: structuredClone(made) };
+    }
+    if (method === "DELETE") {
+      tasks = tasks.filter((t) => !path.endsWith(`tasks/${t.id}`));
+      gone?.(); gone = undefined;
+      // The change is on this board before the answer is.
+      vi.setSystemTime(Date.now() + 60_000);
+      for (const fn of h.on.get("visibility") ?? []) fn(true);
+      await new Promise((r) => setTimeout(r, 20));
+      return {};
     }
     if (method === "GET" && path.endsWith("/board")) {
       if (!reads) throw Object.assign(new Error("The portal is out of reach."), { code: "network_error" });
@@ -75,6 +84,7 @@ const mount = async (ctx: Ctx = { workspace: WS } as Ctx) => { await act(async (
 const back = { view: "main", params: { noteId: "n1" } };
 const NOTE = { title: "Launch plan", text: "Launch plan\nBook the room.\nCall Ana.", back };
 const arrive = async (data: unknown, from: string | null = "dev.mini.notes", intent = "share.text") => { await act(async () => { for (const fn of h.on.get("intent") ?? []) fn({ intent, data, ...(from ? { from } : {}) }); }); await settle(); };
+const bar = () => document.querySelector<HTMLElement>(".tb-undo");
 const mine = () => (h.kv.get(personalKey(WS)) as { tasks: Task[] } | undefined)?.tasks ?? [];
 
 it("shows the task before anything is made, says where it came from, and adds it on a personal board", async () => {
@@ -90,8 +100,35 @@ it("shows the task before anything is made, says where it came from, and adds it
   await press(byText("Add task", form() ?? document));
   expect(form()).toBeNull();
   expect(mine().map((t) => [t.title, t.notes, t.column])).toEqual([["Plan the launch", "Book the room.\nCall Ana.", "todo"]]);
-  expect(h.toast).toHaveBeenCalledWith("Added to To do");
+  expect(bar()?.querySelector(".tb-undo-msg")?.textContent).toBe("Added to To do · Plan the launch");
   expect((document.activeElement as HTMLElement | null)?.dataset.task).toBe(mine()[0]?.id);
+});
+
+it("takes a whole list back with one press, but not a task somebody has changed since", async () => {
+  const list = { title: "Offsite", text: "- [ ] Book the train\n- [ ] Collect diets\n- [ ] Send the agenda", back };
+  await mount(); await arrive(list); await press(byText("Add 3 tasks", document));
+  expect(bar()?.textContent).toContain("3 tasks added to To do");
+  expect((h.kv.get("teamboard.from") as unknown[]).length).toBe(3);
+  // Its card says where it came from, with the sender's name for a screen reader.
+  expect(root.querySelector(`[data-task="${mine()[0]?.id}"] .t-from`)?.textContent).toBe(". From Notes: Offsite");
+  await press(bar()?.querySelector("button"));
+  expect(mine()).toEqual([]);
+  expect(h.kv.get("teamboard.from")).toEqual([]);
+  expect(bar()).toBeNull();
+  await arrive({ ...list, title: "Offsite again" }); await press(byText("Add 3 tasks", document));
+  const kept = h.kv.get(personalKey(WS)) as { tasks: Task[] };
+  await act(async () => { root.querySelector<HTMLElement>(`[data-task="${kept.tasks[1]?.id}"]`)?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true, cancelable: true })); });
+  await settle();
+  expect(mine().map((t) => t.column).sort()).toEqual(["doing", "todo", "todo"]);
+});
+
+it("leaves a task that a teammate picks up while Undo takes the others back", async () => {
+  const list = { title: "Offsite", text: "- [ ] Book the train\n- [ ] Collect diets\n- [ ] Send the agenda", back };
+  await mount(TEAM); await arrive(list); await press(byText("Add 3 tasks", document));
+  gone = () => { tasks = tasks.map((t) => (t.title === "Collect diets" ? { ...t, assignee: "user:ben" as const, updatedAt: 5 } : t)); };
+  await press(bar()?.querySelector("button"));
+  await vi.waitFor(() => expect(h.toast).toHaveBeenCalledWith("2 tasks taken back; one was changed since and stays"));
+  expect(tasks.map((t) => t.title)).toEqual(["Task one", "Collect diets"]);
 });
 
 it("keeps the way back beside a personal task on this device, not on it, until the task is gone", async () => {

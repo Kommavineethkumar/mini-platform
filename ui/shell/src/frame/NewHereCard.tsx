@@ -2,15 +2,17 @@
 // thing to do first. When it shows is in state/newHereStore.ts. It is for the reader alone, goes with "Got it" or after three days,
 // and the page's other suggestions wait while it is up (newHere.css).
 import { useEffect } from "preact/hooks";
-import { AppIcon, Avatar, Button, Icon, ago } from "@mini/kit";
+import { AppIcon, Avatar, Button, Icon, ago, markWords } from "@mini/kit";
 import { api } from "../api/client";
 import { teamPlace } from "../state/homeTeamStore";
 import type { Thing } from "../state/newHere";
-import { gotIt, helloCame, joinThem, lookIfNew, newHere, openThing } from "../state/newHereStore";
+import { gotIt, helloCame, joinThem, lookIfNew, newHere, openThing, takeThing } from "../state/newHereStore";
 import { STARTER_APPS } from "../state/starterApps";
 import { openStory, placeName } from "../state/starters";
 import { connection, eventTaps } from "../state/store";
 import { aboutWords, topicsOf } from "../state/whoToAsk";
+import { explained } from "../state/teamWords";
+import { openWord, openWords, teamWords, wordsIn } from "../state/teamWordsStore";
 import { asks, lookAsk, openAsk } from "../state/whoToAskStore";
 import { focusFrontView } from "./focusReturn";
 import { keepHomeFocus } from "./NextThingCard";
@@ -33,7 +35,7 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
         {it.description || (scope.kind === "project" ? `A project in ${scope.label.workspace}` : `A workspace at ${scope.label.org ?? "your organisation"}`)}
         {started && <span>{started.by.name} started it with “{started.name}” {ago(started.at)}.</span>}
       </p>
-      {words.length > 0 && <ul class="new-here-words" aria-label="From your teammates">{words.map((w) => <li key={w.key}>{w.words}<small>{w.by}</small></li>)}</ul>}
+      {words.length > 0 && <ul class="new-here-words" aria-label="From your teammates">{words.map((w) => <li key={w.key}>{markWords(w.words, wordsIn(scope), openWord)}<small>{w.by}</small></li>)}</ul>}
       <ul class="new-here-people" aria-label="Who is here">
         {people.shown.map((p) => {
           const about = aboutWords(topicsOf(asks.value, p.id));
@@ -60,10 +62,11 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
         </ul>
       )}
       <div class="new-here-acts">
-        {first && <Button size="sm" kind="primary" onClick={() => open(first)}>{first.kind === "task" ? "Open the first task" : "Read what the team keeps"}</Button>}
+        {first && <Button size="sm" kind="primary" onClick={() => { if (first.kind !== "task" || !first.take) open(first); else if (takeThing(first)) focusFrontView(); }}>{first.kind !== "task" ? "Read what the team keeps" : first.take ? "Take the first task" : "Open the first task"}</Button>}
         {join && <Button size="sm" kind="primary" onClick={() => { if (joinThem(join.id)) focusFrontView(); }}>See what {join.name} has open</Button>}
         {past && <Button size="sm" onClick={() => openStory(scope)}>Read the story so far</Button>}
         {asks.value.length > 0 && <Button size="sm" onClick={() => openAsk(scope)}>See who to ask</Button>}
+        {explained(teamWords.value ?? []).length > 0 && <Button size="sm" onClick={() => openWords()}>Look up the words we use</Button>}
         <Button size="sm" kind="ghost" onClick={() => { gotIt(); keepHomeFocus(); }}>Got it</Button>
       </div>
     </section>

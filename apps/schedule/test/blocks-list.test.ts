@@ -43,6 +43,7 @@ const kv = {
   [`${ONLY_ME}/e/badtag`]: { value: { ...event({ title: "Bad tag" }), ...forTask("a b") }, seq: 1 },
   // Set aside for another app's task: that is between the person and that app.
   [`${ONLY_ME}/e/another`]: saved({ title: "Another app's", about: { app: "com.example.lists", task: "n1", title: "A note" } }),
+  [`${ONLY_ME}/e/canvas`]: saved({ title: "Another, a shape on Canvas", about: { app: "dev.mini.canvas", task: "go=ab12:3&ws=ws1", title: "A shape" } }),
   [`${ONLY_ME}/e/gone`]: { tomb: true, seq: 3 },
   // Someone else's event with a task on it, however it came there, is not the person's own time.
   [`${TEAM}/e/shared`]: saved({ title: "Shared with a tag", ...forTask("t2") }),

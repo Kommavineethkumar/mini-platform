@@ -7,7 +7,7 @@ import type { CollabHost } from "./collab";
 import { errorFrom } from "./http";
 import { MiniApiError } from "./errors";
 import { isRecord } from "./protocol";
-import { mountTeamBar } from "./teamBar";
+import { mountTeamBar, type TableWords } from "./teamBar";
 import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
 
 /** What the page's boot gives. `raw` answers with the status and body as they came; it takes team room paths only. */
@@ -19,9 +19,11 @@ export interface PageBridge {
   cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>;
   /** The person chose to share the records in Mini's own Share window: `cb` opens the question here. They still answer it. */
   onSharePressed?(cb: () => void): void;
+  /** Opens Builder where the person can suggest a change to this app. Rejects, in words for them, when it did not open. */
+  suggest?(): Promise<void>;
 }
 
-const EVENTS = ["portal.collab.ops", "portal.resync", "events.lagged"];
+const EVENTS = ["portal.collab.ops", "portal.collab.presence", "portal.resync", "events.lagged"];
 
 export function pageHost(bridge: PageBridge): CollabHost {
   const start = bridge.init();
@@ -64,7 +66,12 @@ export function pageHost(bridge: PageBridge): CollabHost {
       subs.add(cb);
       return () => { subs.delete(cb); };
     },
-    onVisibility(cb) { visSubs.add(cb); return () => { visSubs.delete(cb); }; },
+    onVisibility(cb) {
+      visSubs.add(cb);
+      // The page was told before this script listened: a view that Mini opened out of sight says so on its root.
+      if (typeof document !== "undefined" && document.documentElement.hasAttribute("data-frame-hidden")) queueMicrotask(() => { if (visSubs.has(cb)) cb(false); });
+      return () => { visSubs.delete(cb); };
+    },
   };
 }
 
@@ -84,8 +91,13 @@ export interface PageStore {
   changeShared?(table: string, id: string, record: PageRecord | null): Promise<void>;
   /** Who uses the shared records and may change them; nobody while they are private. */
   people?(): { name: string; me: boolean }[];
+  /** Many changes at once, settled when all are kept; `saved` hears of each part as it is (records.ts `RecordStore`). */
+  saveAll?(moves: PageMove[], saved: (part: PageMove[], sure?: boolean) => void): Promise<void>;
+  /** While the records are shared: with whom, how many a table takes, and why nothing can be changed now. */
+  sharing?(): { workspace: string; rows: number; problem?: string } | null;
   watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
 }
+export interface PageMove { table: string; from: PageRecord | null; to: PageRecord | null }
 
 const isRow = (r: unknown): r is PageRecord => isRecord(r) && typeof r.id === "string" && r.id !== "";
 /** The id names the row and the time belongs to the change, so neither is part of what two people edit. */
@@ -150,6 +162,26 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       team.store(t).remove(id).catch((e) => undo(e));
     },
     flush: () => own.flush(),
+    async saveAll(moves, saved) {
+      if (!shared()) {
+        if (!own.saveAll) throw new Error("Mini could not save them.");
+        return own.saveAll(moves, saved);
+      }
+      for (const t of tables) {
+        const part = moves.filter((m) => m.table === t);
+        if (!part.length) continue;
+        await team.many(t, part.map((m) => {
+          const id = (m.to ?? m.from)?.id ?? "", base = seen(t).get(id);
+          return m.to ? { id, value: outgoing(t, m.to), ...(base ? { base } : {}) } : { id, value: null };
+        }), (i) => { const m = part[i]; if (!m) return; if (m.to) seen(t).set(m.to.id, outgoing(t, m.to)); else seen(t).delete(m.from?.id ?? ""); saved([m]); });
+      }
+    },
+    sharing() {
+      const s = team.state();
+      if (s.using !== "team") return null;
+      const problem = s.opening ? "The shared records are still opening." : s.readOnly ? "You can look at these records but not change them." : s.offline ? "You are offline. Shared records can be changed here when you are connected." : undefined;
+      return { workspace: s.workspace, rows: team.room, ...(problem ? { problem } : {}) };
+    },
     people: () => team.people().map((p) => ({ name: p.name, me: p.id === team.me().id })),
     async changeShared(t, id, record) {
       // A page opened just for this has to know first whether sharing is still on and what this person may do.
@@ -173,13 +205,13 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
 const OPEN_WAIT_MS = 2500;
 
 /** Opens the app's shared records, draws the line that says who can see them, and answers with the store its page works over. */
-export async function openTeamPage(bridge: PageBridge, o: { key: string; tables: string[]; store: PageStore; doc?: Document }): Promise<PageStore> {
+export async function openTeamPage(bridge: PageBridge, o: { key: string; tables: string[]; store: PageStore; words?: TableWords; open?(table: string, id: string): void; doc?: Document }): Promise<PageStore> {
   const mine = new Map<string, RecordStore>();
   let who = () => ({ id: "", name: "" });
   const team = await openTeamRecords(pageHost(bridge), { key: o.key, tables: o.tables, mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t, () => who()); mine.set(t, s); return s; } });
   who = team.me;
   const store = pageStore(o.store, team, o.tables);
-  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed);
+  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}) });
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);
   return store;
 }

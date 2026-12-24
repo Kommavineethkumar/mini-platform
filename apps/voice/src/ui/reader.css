@@ -49,8 +49,16 @@
 /* Play, Pause and Read again take the same room, so the buttons beside it stay under the pointer. */
 .voice .rd-play { min-width: 100px; justify-content: center; }
 .voice .rd-gap { flex: 1; }
+/* Beside another pane the row still stands on one line. */
+@media (max-width: 420px) { .voice .rd-ctl { gap: var(--sp-05); } .voice .rd-play { min-width: 88px; } .voice .rd-ctl .rd-keepit { padding-inline: var(--sp-15); } }
 .voice .rd-say { margin: 0; }
 .voice .rd-say:last-child { min-height: 1lh; }
+
+/* "Keep this": the sentence and what it can become, between the text and the bar, so nothing under the pointer moves. */
+.voice .rd-keep { flex: none; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border: 1px solid var(--hair2); border-radius: var(--r-lg); background: var(--raised); }
+.voice .rd-keep-t { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.voice .rd-keep-t > q { flex: 1; min-width: 0; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-height: 1.5; quotes: "“" "”"; overflow-wrap: anywhere; }
+.voice .rd-keep-b { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); }
 
 /* Up next (UpNext.tsx): one line under the controls that opens into the list. A row's handle is dragged, or moved with the up and down keys. */
 .voice .un { flex: none; display: flex; flex-direction: column; gap: var(--sp-1); min-height: 0; }
@@ -89,7 +97,6 @@
 .voice .read-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .voice .read-where { font-size: var(--fs-sm); }
 .voice .read-note { margin: 0; }
-.voice .hist-head > h3.cap { margin: 0; }
 
 @media (prefers-reduced-motion: reduce) { .voice .rd-s, .voice .rd-line > i { transition: none; } }
 @media (forced-colors: active) {

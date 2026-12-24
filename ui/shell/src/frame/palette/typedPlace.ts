@@ -8,6 +8,8 @@ import type { PaletteItem } from "../../state/rank";
 export interface TypedPlace {
   /** The word that is typed for it. */
   word: string;
+  /** Another word that means it. */
+  also?: string;
   /** Its name on screen: "Only in Notes". */
   label: string;
   icon: string;
@@ -15,6 +17,8 @@ export interface TypedPlace {
   kinds?: readonly CrossKind[];
   /** Any of these read actions is enough for the place to be offered. */
   asks?: readonly RegExp[];
+  /** The app whose rows in the sidebar are looked in: the place is offered while that app is on. */
+  app?: string;
   /** A place Mini has a tab for: that tab is what comes on. */
   scope?: "apps" | "settings";
 }
@@ -28,7 +32,9 @@ export const TYPED_PLACES: readonly TypedPlace[] = [
   { word: "tasks", label: "Tasks", icon: "kanban", kinds: ["task"], asks: [/^teamboard\.tasks\.list\.v/] },
   { word: "history", label: "History", icon: "history", kinds: ["history"], asks: [/^browser\.history\.search\.v/] },
   { word: "bookmarks", label: "Bookmarks", icon: "bookmark", kinds: ["bookmark"], asks: [/^browser\.bookmarks\.list\.v/] },
+  { word: "team", label: "Team pages", icon: "users", kinds: ["teampage"], asks: [/^browser\.team\.pages\.v/] },
   { word: "events", label: "Events", icon: "cal", kinds: ["event"], asks: [/^schedule\.events\.list\.v/] },
+  { word: "sessions", also: "creative", label: "Creative sessions", icon: "users", kinds: ["live"], app: "dev.mini.creative" },
   { word: "settings", label: "Settings", icon: "gear", scope: "settings" },
   { word: "apps", label: "Apps", icon: "grid", scope: "apps" },
   { word: "recipes", label: "Recipes", icon: "wand", kinds: ["recipe"], asks: [/^recipes\.list\.v/] },
@@ -42,7 +48,7 @@ export const PLACE_ROWS = 20;
 export const PLACE_OFFERS = 6;
 
 /** The places this Mini can look in now. */
-export const placesNow = (actions: readonly Pick<ActionInfo, "id">[]): TypedPlace[] => TYPED_PLACES.filter((p) => !p.asks || p.asks.some((r) => actions.some((a) => r.test(a.id))));
+export const placesNow = (actions: readonly Pick<ActionInfo, "id">[], on: (appId: string) => boolean = () => false): TypedPlace[] => TYPED_PLACES.filter((p) => (p.app ? on(p.app) : !p.asks || p.asks.some((r) => actions.some((a) => r.test(a.id)))));
 
 /**
  * What was typed, as a place and what to look for there; null for an ordinary search. The place is taken only once a space
@@ -51,14 +57,14 @@ export const placesNow = (actions: readonly Pick<ActionInfo, "id">[]): TypedPlac
 export function readPlace(typed: string, places: readonly TypedPlace[]): { place: TypedPlace; rest: string } | null {
   const m = /^\s*(?:in\s+(\p{L}+)|(\p{L}+):)[^\S\n]+([^\n]*)$/iu.exec(typed);
   const word = (m?.[1] ?? m?.[2])?.toLowerCase();
-  const place = word ? places.find((p) => p.word === word) : undefined;
+  const place = word ? places.find((p) => p.word === word || p.also === word) : undefined;
   return place ? { place, rest: m?.[3] ?? "" } : null;
 }
 
 /** The places to offer while where to look is still being typed: all of them after "in ", those it may become after "in no". */
 export function offeredPlaces(typed: string, places: readonly TypedPlace[]): TypedPlace[] {
   const start = /^\s*in\s+(\p{L}*)$/iu.exec(typed)?.[1]?.toLowerCase();
-  return start === undefined ? [] : places.filter((p) => p.word.startsWith(start)).slice(0, PLACE_OFFERS);
+  return start === undefined ? [] : places.filter((p) => p.word.startsWith(start) || p.also?.startsWith(start)).slice(0, PLACE_OFFERS);
 }
 
 // ---------------------------------------------------------------- its rows and words

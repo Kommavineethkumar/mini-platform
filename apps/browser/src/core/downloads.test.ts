@@ -31,6 +31,12 @@ it("uses a final path basename when a WebKit download has no suggested filename"
   expect(rows).toHaveLength(1); expect(canOpenInReader(rows[0])).toBe(true);
 });
 
+it("offers Reader for a finished PDF, never for a private tab's: Reader keeps a copy", () => {
+  const d: Download = { id: "d", name: "a.pdf", url: "https://a.example/a.pdf", path: "/d/a.pdf", state: "completed", startedAt: 1 };
+  expect(canOpenInReader(d)).toBe(true);
+  expect(canOpenInReader({ ...d, private: true })).toBe(false);
+});
+
 it("names the tab a PDF was downloaded in when opening it in Reader (Kin), never a private tab", () => {
   const d: Download = { id: "d1", name: "paper.pdf", url: "https://example.org/paper.pdf", path: "/w/paper.pdf", state: "completed", startedAt: 1, tabId: "t7" };
   expect(downloadOpenData(d)).toEqual({ path: "/w/paper.pdf", mime: "application/pdf", kinFrom: "t7", source: { kind: "page", url: "https://example.org/paper.pdf" } });

@@ -31,7 +31,7 @@ export interface TuneHost {
   stage: { current: HTMLElement | null };
   path(id: ShapeId): ConnectorPath | undefined;
   /** Unfolds the question that is open. */
-  see(): void;
+  see(helper?: string): void;
   /** Something was set for a run that has ended: the board asks for its word again. */
   refresh(): void;
   /** The card a helper is held over. */
@@ -51,6 +51,8 @@ export interface TuneView {
   folded(): void;
   /** A helper waits for its card: Escape and a press beside every card put it back. */
   aiming: boolean;
+  /** The face of a helper that asks something, in its own colour. */
+  face(id: string): string;
 }
 
 /** The agent's own helpers are of plain paper; the coloured ones are the person's. */
@@ -58,11 +60,11 @@ const OWN = "#e8e2cf"; // style-ok: the kit's paper, in both themes
 const NAMES = ["Violet", "Sky", "Mint", "Peach"];
 const url = (mood: Mood, shell: string): string => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(faceSvg(mood, shell))}`;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const busy = (h: RunHelper): boolean => h.state === "waiting" || h.state === "working";
-const MOOD: Record<RunHelper["state"], Mood> = { waiting: "stop", working: "work", done: "done", failed: "stop", stopped: "stop" };
+const busy = (h: RunHelper): boolean => h.state === "waiting" || h.state === "working" || h.state === "asking";
+const MOOD: Record<RunHelper["state"], Mood> = { waiting: "stop", working: "work", asking: "ask", done: "done", failed: "stop", stopped: "stop" };
 /** What a helper says in its bubble. */
 export const helperSays = (h: Pick<RunHelper, "state" | "line">, paused: boolean): string =>
-  h.state === "waiting" ? (paused ? "Waits until the agent goes on" : "Waits for its turn") : h.state === "working" ? h.line ?? "Reading" : h.state === "done" ? h.line ?? "Done. I told the agent what I found." : h.state === "failed" ? h.line ?? "I could not do it." : "I was stopped before I was done.";
+  h.state === "waiting" ? (paused ? "Waits until the agent goes on" : "Waits for its turn") : h.state === "working" ? h.line ?? "Reading" : h.state === "asking" ? "I need an answer from you" : h.state === "done" ? h.line ?? "Done. I told the agent what I found." : h.state === "failed" ? h.line ?? "I could not do it." : "I was stopped before I was done.";
 /** The pointer moves this far before a press becomes a drag. */
 const DRAG = 6;
 /** A mark set with the arrow keys is sent once they rest. */
@@ -285,7 +287,7 @@ export function useTune(host: TuneHost): TuneView {
       return (
         <div key={h.id} class="tune-helper" data-state={h.state} {...(open === h.id ? { "data-open": "" } : {})} style={{ ...place({ x: b.x + b.w, y: b.y }), translate: `${(-34 - k * 46) * z}px ${-30 * z}px`, scale: String(z) }}
           onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => { ownKeys(e); if (e.key === "Escape") { e.preventDefault(); setOpen(null); live.current.leave(); } }} onFocusOut={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen((o) => (o === h.id ? null : o)); }}>
-          <button type="button" aria-label={`Helper on ${h.title}: ${says}`} aria-expanded={open === h.id} onClick={() => setOpen((o) => (o === h.id ? null : h.id))}><img src={url(MOOD[h.state], shellOf(h))} alt="" width={48} height={48} draggable={false} /></button>
+          <button type="button" aria-label={`Helper on ${h.title}: ${says}`} aria-expanded={open === h.id} onClick={() => { if (h.state === "asking") live.current.see(h.id); setOpen((o) => (o === h.id ? null : h.id)); }}><img src={url(MOOD[h.state], shellOf(h))} alt="" width={48} height={48} draggable={false} /></button>
           {/* A new word shows by itself for a while (tune.css); after that it is there when you reach for the robot. */}
           <div key={`${h.state}:${h.state === "working" ? "" : says}`} class="tune-says" style={{ scale: String(1 / z) }}><p>{says}</p><button type="button" onClick={() => away(h)}>{busy(h) ? "Send it away" : "Clear"}</button></div>
         </div>
@@ -297,5 +299,5 @@ export function useTune(host: TuneHost): TuneView {
     </div>}
     {drag && <img class="tune-held" src={url("work", HELPERS[drag.hue])} alt="" width={48} height={48} style={{ left: `${drag.x}px`, top: `${drag.y}px` }} />}
   </>;
-  return { memory: memory ? { full: memory.full, mark: at } : null, tools, tray: body, layer, folded: () => { if (!drag) setTray(""); }, aiming: arm !== null };
+  return { memory: memory ? { full: memory.full, mark: at } : null, tools, tray: body, layer, folded: () => { if (!drag) setTray(""); }, aiming: arm !== null, face: (id) => { const h = all.find((x) => x.id === id); return url("ask", h ? shellOf(h) : OWN); } };
 }

@@ -6,6 +6,7 @@ import { fold as norm, meantWord, variantsOf, wordsIn } from "./words";
 /**
  * `calc` and `quicklink` lead the list; `tab` … `bot` come from other apps (P3, P5, P6) and are never ranked here;
  * `launch` is a command an app adds or the person made (frame/picker/rows.ts);
+ * `shared` is an item of the team's, whichever app has it (state/teamFind.ts);
  * `thing` is one of an app's own things, found by the app (frame/picker/appThings.ts), and `typed` a command or an app's search
  * that takes whatever is typed (frame/picker/typedRows.ts);
  * `verb` rows do something with the typed text (save it as a note, add a task), `agent` asks the agent and `web` searches
@@ -15,7 +16,7 @@ export type PaletteKind =
   | "calc" | "quicklink" | "launch" | "action" | "app" | "view" | "setting"
   | "clipboard" | "tiling" | "sysapp" | "system"
   | "tab" | "bookmark" | "history" | "recent" | "chat" | "note" | "file" | "task" | "recipe" | "bot" | "verb" | "agent" | "web"
-  | "event" | "document" | "notebook" | "capital" | "session" | "routine" | "folder" | "thing" | "typed";
+  | "event" | "document" | "notebook" | "capital" | "session" | "routine" | "folder" | "shared" | "live" | "teampage" | "thing" | "typed";
 export type Scope = "all" | "actions" | "apps" | "views" | "settings";
 
 export interface PaletteItem {
@@ -40,21 +41,21 @@ export const SCOPE_KINDS: Record<Scope, PaletteKind[] | null> = {
 export const KIND_ORDER: PaletteKind[] = [
   "calc", "quicklink", "launch", "action", "app", "view", "setting",
   "clipboard", "tiling", "sysapp", "system",
-  "tab", "bookmark", "history", "recent", "chat", "event", "note", "notebook", "folder", "file", "document", "task", "capital", "recipe", "routine", "bot", "session", "thing", "typed", "verb", "agent", "web",
+  "tab", "bookmark", "teampage", "history", "recent", "chat", "event", "live", "note", "notebook", "folder", "file", "document", "task", "shared", "capital", "recipe", "routine", "bot", "session", "thing", "typed", "verb", "agent", "web",
 ];
 export const KIND_TITLE: Record<PaletteKind, string> = {
   calc: "Calculator", quicklink: "Quicklinks", launch: "Commands", action: "Actions", app: "Apps", view: "Views", setting: "Settings",
   clipboard: "Clipboard history", tiling: "Window management", sysapp: "Applications", system: "System commands",
-  tab: "Open tabs", bookmark: "Bookmarks", history: "History", recent: "Open in the Editor",
+  tab: "Open tabs", bookmark: "Bookmarks", teampage: "Team pages", history: "History", recent: "Open in the Editor",
   chat: "Agent chats", note: "Notes", file: "Files", task: "Board tasks", recipe: "Recipes", bot: "Bots", verb: "Quick actions", agent: "Agent", web: "Web",
   event: "Events", document: "Recent PDFs", notebook: "Moldable pages", capital: "Capital", session: "Terminal sessions", routine: "Routines", folder: "Folders",
-  thing: "In your apps", typed: "With what you typed",
+  shared: "With your team", live: "Creative sessions", thing: "In your apps", typed: "With what you typed",
 };
 const KIND_BONUS: Record<PaletteKind, number> = {
   calc: 0, quicklink: 0, launch: 4, action: 3, app: 2, view: 1, setting: 0,
   clipboard: 0, tiling: 0, sysapp: 0, system: 0,
-  tab: 0, bookmark: 0, history: 0, recent: 0, chat: 0, note: 0, file: 0, task: 0, recipe: 0, bot: 0, verb: -1, agent: -1, web: -1,
-  event: 0, document: 0, notebook: 0, capital: 0, session: 0, routine: 0, folder: 0, thing: 0, typed: -1,
+  tab: 0, bookmark: 0, teampage: 0, history: 0, recent: 0, chat: 0, note: 0, file: 0, task: 0, recipe: 0, bot: 0, verb: -1, agent: -1, web: -1,
+  event: 0, document: 0, notebook: 0, capital: 0, session: 0, routine: 0, folder: 0, shared: 0, thing: 0, live: 0, typed: -1,
 };
 
 // ---------------------------------------------------------------- frecency (AK10 counts, this device only)
@@ -97,7 +98,7 @@ function isSep(ch: string): boolean {
 }
 
 /** 32-bit bitmask of ASCII letters (a-z -> bits 0-25) and digits (0-9 -> bits 26-31 mod 6) for O(1) rejection. */
-function asciiMask(s: string): number {
+export function asciiMask(s: string): number {
   let mask = 0;
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
@@ -469,7 +470,8 @@ function rankTokens(items: readonly PaletteItem[], tokens: PreparedToken[], inSc
  * for: its section moves first and it leads it, so Enter opens it rather than a fuzzy action match ("Settings" must open
  * Settings, not an agent action that mentions settings; "Revert layout to original", which the layout editor tells people to
  * type, must never run an agent action). An exact title wins at any length; a beginning needs 4+ characters. Exact beats a
- * beginning, a command beats a page, and among pages the shortest title wins ("Settings" before "Settings · Appearance").
+ * beginning, a command beats a page, and among pages the shortest title wins ("Settings" before "Settings · Appearance"); two
+ * apps keep the order they were ranked in, which is where what a person uses often counts.
  * The beginning of an app's name leads from its second letter ("te" opens Terminal): people start an app this way many times a day.
  * A command whose title ends with the query as a whole word counts as a beginning ("inbox" leads with "Open inbox"), and
  * so does a command (shell or system) whose title words the query names in any order ("toggle theme"). An app ranks like
@@ -529,7 +531,10 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
     for (let j = 0; j < g.items.length; j++) {
       const i = g.items[j];
       const r = rank(i);
-      if (r && (!best || r > best.r || (r === best.r && r === 1 && i.title.length < best.hit.title.length))) best = { gi, hit: i, r };
+      // Between two apps the one ranked first stays first (what is used often rises), not the one with the shorter name.
+      const beats = (b: { hit: PaletteItem; r: number }) => r > b.r
+        || (r === b.r && r === 1 && i.title.length < b.hit.title.length && !(i.kind === "app" && b.hit.kind === "app"));
+      if (r && (!best || beats(best))) best = { gi, hit: i, r };
     }
   }
   if (!best) return groups;

@@ -1,10 +1,11 @@
-// "Add to-dos to Board": what a note's to-do lines become on Board, and which of them are there already. Pure logic, no
+// "Add to-dos to Board": what a note's to-do lines (and its decisions, decided.ts) become on Board, and which of them are there already. Pure logic, no
 // imports but Notes' own pure modules. A line is read by the rules the rest of Notes uses (who: followup/model.ts, when:
 // todos/model.ts). What was sent is remembered per note as the line's words beside the task's id (send.ts keeps it), so a
 // line is known again after its date, its capitals or a small word changed, and one that only looks alike is said to.
 import { TASK_LINE, scanLines } from "../core";
 import { personOf } from "../followup/model";
 import { dueOf, noteName, plainWords, withoutDate } from "../todos/model";
+import { DECISION_LABEL, decisionLines } from "./decided";
 
 /** The longest title Board takes. */
 export const TITLE_MAX = 200;
@@ -62,7 +63,7 @@ export function needValue(need: Need, value: string): unknown {
 
 // ---------------------------------------------------------------- reading a line
 
-export interface NoteLine { /** 0-based, as the preview and `toggleTaskLine` take it. */ line: number; text: string; done: boolean }
+export interface NoteLine { /** 0-based, as the preview and `toggleTaskLine` take it. */ line: number; text: string; done: boolean; /** Something the note says was decided. */ decision?: true }
 
 /** Every checkbox line of the note with words in it, ticked ones too: a ticked line is still the one that was sent. */
 export const taskLines = (markdown: string): NoteLine[] => scanLines(markdown).flatMap(({ text, code }, line) => {
@@ -101,6 +102,12 @@ export function readLine(text: string, c: { people: readonly Person[]; me: strin
   return { named, bare, who: null, due, hint };
 }
 
+/** A decision keeps all its words: a name or a day in it is part of what was decided, not whom it is for or when it is due. */
+function asDecided(text: string): Read {
+  const title = cut(plainWords(text));
+  return { named: title, bare: title, who: null, due: null, hint: null };
+}
+
 /** What the title becomes when the person is changed: the name goes with a person, and comes back without one. Words typed since stay. */
 export const titleWith = (read: Pick<Read, "named" | "bare">, title: string, had: string | null, who: string | null): string =>
   title === (had ? read.bare : read.named) ? (who ? read.bare : read.named) : title;
@@ -109,9 +116,9 @@ export const titleWith = (read: Pick<Read, "named" | "bare">, title: string, had
 
 /**
  * One line that was sent. `id` null: it was asked for and Board never said that it was made. `before`: the tasks that had its
- * title already then, so that none of them is taken for it.
+ * title already then, so that none of them is taken for it. `decision`: it was sent as one, and a to-do of the same words is another line.
  */
-export interface Sent { key: string; board: string; words: string; title: string; id: string | null; at: number; before?: string[] }
+export interface Sent { key: string; board: string; words: string; title: string; id: string | null; at: number; before?: string[]; decision?: true }
 
 export function sentOf(raw: unknown): Sent[] {
   const seen = new Set<string>();
@@ -120,7 +127,7 @@ export function sentOf(raw: unknown): Sent[] {
     if (!r || typeof r.key !== "string" || !r.key || seen.has(r.key) || typeof r.board !== "string" || typeof r.words !== "string" || typeof r.title !== "string") return [];
     seen.add(r.key);
     const before = list(r.before).filter((x): x is string => typeof x === "string");
-    return [{ key: r.key, board: r.board, words: r.words, title: r.title, id: typeof r.id === "string" && ID.test(r.id) ? r.id : null, at: typeof r.at === "number" ? r.at : 0, ...(before.length ? { before } : {}) }];
+    return [{ key: r.key, board: r.board, words: r.words, title: r.title, id: typeof r.id === "string" && ID.test(r.id) ? r.id : null, at: typeof r.at === "number" ? r.at : 0, ...(before.length ? { before } : {}), ...(r.decision === true ? { decision: true as const } : {}) }];
   });
 }
 
@@ -130,7 +137,9 @@ const bits = (s: string): string[] => { const all = fold(s).match(/[\p{L}\p{N}]+
 export const coreOf = (title: string): string => bits(title).join(" ");
 
 interface Shape { words: string; core: string; bits: Set<string>; person: string }
-function shape(text: string, today: string): Shape {
+function shape(text: string, today: string, decision = false): Shape {
+  // The day and the names in a decision are part of what was decided: with another day it is another decision.
+  if (decision) { const title = plainWords(text); return { words: text, core: coreOf(title), bits: new Set(bits(title)), person: "" }; }
   const said = personOf(text), due = dueOf(text, today), plain = plainWords(said.text);
   const title = due ? withoutDate(plain, due, today) : plain;
   return { words: text, core: coreOf(title), bits: new Set(bits(title)), person: fold(said.person ?? "") };
@@ -145,13 +154,33 @@ function alike(a: Shape, b: Shape): number {
 const NEAR = 0.6;
 
 /** `sure`: the same words but for the date, capitals and small words. Not sure: most of the words are the same. */
+/**
+ * The note's open to-dos whose task on Board is finished. `sent` knows the lines its own sheet sent; a task that was made of the
+ * note any other way ("Send to…") is known by its title, as if it had been sent with those words.
+ */
+export function finishedLines(markdown: string, tasks: readonly { id: string; title: string; done: boolean }[], sent: readonly Sent[], today: string): NoteLine[] {
+  if (!tasks.some((t) => t.done)) return [];
+  const on = tasksOnLines(markdown, tasks, sent, today);
+  return taskLines(markdown).filter((l) => !l.done && on.get(l.line)?.done);
+}
+
+/** The task each to-do line certainly is, ticked lines too, by line. A line that only looks like a task has none. */
+export function tasksOnLines<T extends { id: string; title: string }>(markdown: string, tasks: readonly T[], sent: readonly Sent[], today: string): Map<number, T> {
+  const byId = new Map(tasks.map((t) => [t.id, t])), known = new Set(sent.map((s) => s.id)), out = new Map<number, T>();
+  if (!tasks.length) return out;
+  // A decision has no box, so what was sent as one is no to-do here.
+  const all = [...sent.filter((s) => !s.decision), ...tasks.flatMap((t): Sent[] => (known.has(t.id) ? [] : [{ key: t.id, board: "", words: t.title, title: t.title, id: t.id, at: 0 }]))];
+  for (const [line, m] of matchSent(taskLines(markdown), all, today)) { const t = m.sure && m.sent.id ? byId.get(m.sent.id) : undefined; if (t) out.set(line, t); }
+  return out;
+}
+
 export interface Match { sent: Sent; sure: boolean }
 
 /** Which remembered line each line of the note is, each used once: its own words first, then the same words, then the closest. */
-export function matchSent(lines: readonly NoteLine[], sent: readonly Sent[], today: string): Map<number, Match> {
+export function matchSent(lines: readonly NoteLine[], sent: readonly Sent[], today: string, decision = false): Map<number, Match> {
   const out = new Map<number, Match>();
-  const free = new Map(sent.map((s) => [s, shape(s.words, today)]));
-  const open = new Map(lines.map((l) => [l.line, shape(l.text, today)]));
+  const free = new Map(sent.map((s) => [s, shape(s.words, today, decision)]));
+  const open = new Map(lines.map((l) => [l.line, shape(l.text, today, decision)]));
   const take = (line: number, s: Sent, sure: boolean) => { out.set(line, { sent: s, sure }); free.delete(s); open.delete(line); };
   for (const [test, sure] of [[(a: Shape, b: Shape) => a.words === b.words, true], [sameLine, true]] as const) {
     for (const [line, a] of [...open]) for (const [s, b] of free) if (test(a, b)) { take(line, s, sure); break; }
@@ -162,9 +191,9 @@ export function matchSent(lines: readonly NoteLine[], sent: readonly Sent[], tod
 }
 
 /** The remembered line that is certainly this one. */
-export const surelySent = (text: string, sent: readonly Sent[], today: string): Sent | undefined => {
-  const a = shape(text, today);
-  return sent.find((s) => s.words === text) ?? sent.find((s) => sameLine(a, shape(s.words, today)));
+export const surelySent = (text: string, all: readonly Sent[], today: string, decision = false): Sent | undefined => {
+  const a = shape(text, today, decision), sent = all.filter((s) => !!s.decision === decision);
+  return sent.find((s) => s.words === text) ?? sent.find((s) => sameLine(a, shape(s.words, today, decision)));
 };
 
 /** The task a call that was never answered made after all: one with that title that was not there before and that no other line is known by. */
@@ -177,6 +206,7 @@ export interface Row {
   line: number;
   /** The words after the box, as written. */
   text: string;
+  decision: boolean;
   /** `add`: offered. `there`: on Board already. */
   is: "add" | "there";
   on: boolean;
@@ -193,22 +223,23 @@ export interface Rows { rows: Row[]; /** Offered lines past the first {@link LIN
 
 const quoted = (s: string) => `“${s.length > 60 ? `${s.slice(0, 59).trimEnd()}…` : s}”`;
 
-/** The open to-dos of the note as rows, in the order written. */
+/** The open to-dos of the note as rows, in the order written, then its decisions, which are offered but not ticked. */
 export function rowsOf(markdown: string, board: BoardNow, sent: readonly Sent[], c: { me: string | null; today: string }): Rows {
-  const lines = taskLines(markdown), matched = matchSent(lines, sent, c.today);
+  const lines = taskLines(markdown), decided: NoteLine[] = decisionLines(markdown);
+  const matched = new Map([...matchSent(lines, sent.filter((s) => !s.decision), c.today), ...matchSent(decided, sent.filter((s) => s.decision), c.today, true)]);
   const byId = new Map(board.tasks.map((t) => [t.id, t])), known = new Set(sent.map((s) => s.id));
   const twins = new Map<string, BoardTask>();
   // An open task is the better one to point at when a finished one has the same title.
   for (const t of board.tasks) { const k = coreOf(t.title), was = twins.get(k); if (k && !known.has(t.id) && (!was || (was.done && !t.done))) twins.set(k, t); }
   const rows: Row[] = [];
   let more = 0, namesStay = false;
-  for (const l of lines) {
+  for (const l of [...lines, ...decided]) {
     if (l.done) continue;
-    const read = readLine(l.text, { ...c, people: board.people, personal: board.personal });
+    const decision = !!l.decision, read = decision ? asDecided(l.text) : readLine(l.text, { ...c, people: board.people, personal: board.personal });
     const m = matched.get(l.line), task = m?.sent.id ? byId.get(m.sent.id) ?? null : null;
-    const row: Row = { line: l.line, text: l.text, is: "add", on: true, title: read.who ? read.bare : read.named, who: read.who, due: read.due, read, hint: read.hint, task, sent: m?.sure ? m.sent : null };
+    const row: Row = { line: l.line, text: l.text, decision, is: "add", on: !decision, title: read.who ? read.bare : read.named, who: read.who, due: read.due, read, hint: read.hint, task, sent: m?.sure ? m.sent : null };
     if (m?.sure && m.sent.id && (task || !board.whole)) { rows.push({ ...row, is: "there", on: false, title: task?.title || m.sent.title, hint: null }); continue; }
-    if (rows.filter((r) => r.is === "add").length >= LINES_MAX) { more++; continue; }
+    if (!decision && rows.filter((r) => r.is === "add").length >= LINES_MAX) { more++; continue; }
     if (board.personal && !read.who && read.named !== read.bare) namesStay = true;
     const off = (hint: string, t: BoardTask | null) => rows.push({ ...row, on: false, hint, task: t });
     if (m?.sure && m.sent.id) { off("This was on Board and is not there any more.", null); continue; }
@@ -221,13 +252,18 @@ export function rowsOf(markdown: string, board: BoardNow, sent: readonly Sent[],
   return { rows, more, namesStay };
 }
 
-/** What Board is given for one line: the title, the person, the day, and which note it is from. Nothing else of the note. */
-export function taskInput(row: Pick<Row, "title" | "who" | "due">, from: string | null, fields: Record<string, unknown>): Record<string, unknown> {
+/**
+ * What Board is given for one line: the title, the person, the day, and which note it is from. Nothing else of the note.
+ * A decision is given Board's own mark for one, and `decided` (decided.ts `decidedWords`) in place of the note it is from.
+ */
+export function taskInput(row: Pick<Row, "title" | "who" | "due"> & { decision?: boolean }, from: string | null, fields: Record<string, unknown>, decided: string | null = null): Record<string, unknown> {
+  const notes = row.decision ? decided : from && `From ${from}`;
   return {
     title: cut(row.title.replace(/\s+/g, " ").trim()),
     ...(row.who ? { assignee: `user:${row.who}` } : {}),
     ...(row.due ? { due: row.due } : {}),
-    ...(from ? { notes: `From ${from}` } : {}),
+    ...(notes ? { notes } : {}),
+    ...(row.decision ? { labels: [DECISION_LABEL] } : {}),
     ...(Object.keys(fields).length ? { fields } : {}),
   };
 }
