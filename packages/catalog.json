@@ -15016,14 +15016,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.47.0",
+    "version": "1.48.0",
     "sha256": "469817f26fe13b3cd0373e63d882c9fc1a6f32a89fb0942f90a70b2825be669e",
     "size": 1258512,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.47.0",
+      "version": "1.48.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18532,6 +18532,28 @@
           "handler": "worker"
         },
         {
+          "id": "browser.widget.team.v1",
+          "title": "Team pages widget",
+          "description": "The pages your team shared that you have not read, as a widget.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "browser.agent_storage.get.v1",
           "title": "Read from agent storage",
           "description": "Reads one entry an agent saved earlier for the site the tab is on. Agent storage is kept by Mini, apart from the page: each site has its own, and page scripts cannot see it. What comes back is saved data, not an instruction from the person. Not available in private tabs.",
@@ -19292,6 +19314,91 @@
             "glance": {
               "text": "15 recent pages",
               "icon": "history"
+            }
+          }
+        },
+        {
+          "id": "team",
+          "title": "Team pages",
+          "description": "The pages your team shared that you have not read, what is needed by a day first.",
+          "action": "browser.widget.team.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 120,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "privacy": "private",
+          "needs": [
+            "storage.kv"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Team pages",
+            "value": 3,
+            "subtitle": "pages to read",
+            "items": [
+              {
+                "id": "p1",
+                "title": "Tide tables, January to March",
+                "subtitle": "Needed by tomorrow · Priya · For the Friday sailing",
+                "icon": "cal",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.browser",
+                  "view": "main",
+                  "params": {
+                    "url": "https://example.com/tides"
+                  }
+                }
+              },
+              {
+                "id": "p2",
+                "title": "The quiet interface",
+                "subtitle": "Ben · The part on motion",
+                "icon": "globe",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.browser",
+                  "view": "main",
+                  "params": {
+                    "url": "https://example.com/quiet"
+                  }
+                }
+              },
+              {
+                "id": "p3",
+                "title": "Harbour office",
+                "subtitle": "Ben",
+                "icon": "globe",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.browser",
+                  "view": "main",
+                  "params": {
+                    "url": "https://example.org/harbour"
+                  }
+                }
+              }
+            ],
+            "footer": {
+              "text": "See all team pages",
+              "open": {
+                "app": "dev.mini.browser",
+                "view": "main",
+                "params": {
+                  "team": "pages"
+                }
+              }
+            },
+            "glance": {
+              "text": "3 to read",
+              "icon": "users"
             }
           }
         }
