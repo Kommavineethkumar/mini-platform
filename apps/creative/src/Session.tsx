@@ -18,7 +18,9 @@ import {
   spentText, STARTERS, tallyOf, topOf, validItem, veil, VOTE_BUDGETS, VOTE_STACK_MAX, voteId, votesLeft, votesLeftText, votesUsed, writerOf,
   cardCount, voteCount, votedBy, reactId, stackId, stackNameId, STACK_NAME_MAX, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardAbout, type CardFind, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type VoteRules,
 } from "./model";
-import { COPY_KEYS, DELETE_KEYS, keyLabel, KEYS, laneOfKey, SESSION_SHORTCUTS } from "./shortcuts";
+import { COMMAND_SHORTCUTS, COPY_KEYS, DELETE_KEYS, keyLabel, KEYS, laneOfKey, SESSION_SHORTCUTS } from "./shortcuts";
+import { COMMANDS_TITLE, SessionCommands, useCommandsLab, type SessionKeys } from "./CommandBar";
+import { commandsFor, REACT_TEXT, type CommandCard, type CommandDo, type CommandPerson, type CommandWorld } from "./commands";
 import { AWARD_TITLE, awardsOf, awardsText, peopleCount, reactionsLab, reactWho, REACT_WIDTH, REACT_LABEL, type Award } from "./reactions";
 import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
 import { recapFileName, saveText } from "./saveFile";
@@ -2988,8 +2990,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const prefill = card ? cardPrefill(sessionBack(), card) : sessionPrefill(sessionBack(), shown, veiled);
     return withTrail(toBuilder(sessionBack(), prefill, handoffId(), Date.now()), trail);
   });
-  const handoffNow = useRef({ putOnBoard, makeApp });
-  handoffNow.current = { putOnBoard, makeApp };
+  const handoffNow = useRef({ putOnBoard, makeApp, copy });
+  handoffNow.current = { putOnBoard, makeApp, copy };
   const onRecapBoard = useCallback(() => { void handoffNow.current.putOnBoard(); }, []);
   const onRecapApp = useCallback(() => { void handoffNow.current.makeApp(null); }, []);
   // Every card, lane by lane: the recap itself shows the first few of each and opens the rest in place.
@@ -3526,6 +3528,105 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     return c ? oneLine(c.card.text, 40) : null;
   }, [cards]);
 
+  // Session commands (Labs, commands.ts and CommandBar.tsx): K opens a bar that reaches the session's own actions by
+  // name, plus H, 1 to 5 and N. Every row calls an action this screen already has; the bar adds none.
+  const commandsOn = useCommandsLab();
+  const showPeopleNow = useRef(showPeople);
+  showPeopleNow.current = showPeople;
+  const [commandsAsked, setCommandsAsked] = useState(0);
+  const reach = useCallback((id: string, then?: (el: HTMLElement) => void) => {
+    const lane = board.lanes.findIndex((l) => l.cards.some((c) => c.id === id));
+    if (lane < 0) return;
+    if (narrow) showLane(lane);
+    setPulse((p) => ({ id, n: (p?.n ?? 0) + 1 }));
+    setTimeout(() => {
+      const el = lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`);
+      if (!el) return;
+      el.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+      el.focus({ preventScroll: true });
+      then?.(el);
+    }, 0);
+  }, [board.lanes, narrow, showLane]);
+  const laneField = useCallback((lane: string, focusCard: boolean) => {
+    const i = board.lanes.findIndex((l) => l.lane.id === lane);
+    const title = board.lanes[i]?.lane.title;
+    if (i < 0 || !title) return;
+    if (narrow) showLane(i);
+    setTimeout(() => {
+      const section = lanesRef.current?.querySelector<HTMLElement>(`section.lane[aria-label="${CSS.escape(title)}"]`);
+      const to = (focusCard ? section?.querySelector<HTMLElement>('.card[tabindex="0"]') : null) ?? section?.querySelector<HTMLElement>(".lane-add textarea");
+      to?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+      to?.focus({ preventScroll: true });
+    }, 0);
+  }, [board.lanes, narrow, showLane]);
+  const commandDo = useMemo<CommandDo>(() => {
+    const card = (id: string) => cardsNow.current.get(id);
+    const withCard = (id: string, f: (c: CardView) => void) => { const c = card(id); if (c) f(c); };
+    const liveNow = () => ctxRef.current.live;
+    return {
+      add: (lane, text) => { addHere(lane, text); laneField(lane, false); },
+      goTo: (id) => reach(id),
+      goToLane: (lane) => laneField(lane, true),
+      addHere: (lane) => laneField(lane, false),
+      vote: (id) => withCard(id, (c) => { reach(id); act.vote(c, true); }),
+      label: (id, l) => withCard(id, (c) => { reach(id); act.label(c, l); }),
+      move: (id, lane) => withCard(id, (c) => act.move(c, lane)),
+      edit: (id) => reach(id, (el) => el.dispatchEvent(new KeyboardEvent("keydown", { key: KEYS.edit, bubbles: true, cancelable: true }))),
+      cardReact: (id, kind) => withCard(id, (c) => { reach(id); act.react(c, kind); }),
+      react: (kind) => { if (liveNow()?.react(kind)) { setSaid(""); setTimeout(() => setSaid(`Sent ${REACT_TEXT[kind].name}`), 0); } },
+      hand: (up) => { if (liveNow()?.raiseHand(up)) { setSaid(""); setTimeout(() => setSaid(up ? "Your hand is up" : "Your hand is down"), 0); } },
+      timer: (n) => { void host(liveNow()?.setTimer(n)); },
+      stopTimer: () => { void host(liveNow()?.clearTimer()); },
+      start: () => { void start(); },
+      show: (id) => act.show(id),
+      wave: (id, name) => { const l = liveNow(); if (l) sendWave(l, id, name); },
+      people: () => setPeople(!showPeopleNow.current),
+      listPeople: () => showPeopleList(),
+      copy: () => { void handoffNow.current.copy(); },
+      showVotes: () => showVotes(),
+      board: () => { void handoffNow.current.putOnBoard(); },
+      app: () => { void handoffNow.current.makeApp(null); },
+      full: () => setFull((f) => !f),
+      keys: () => openKeys(),
+      round: (n) => setRound(newRound(n, ctxRef.current.me, Date.now())),
+      finishRound: () => finishRound(),
+    };
+  }, [act, addHere, finishRound, host, laneField, openKeys, reach, setRound, showPeopleList, showVotes, start]);
+  const buildCommands = (query: string, from: string | null, recent: readonly string[]) => {
+    const snap = live?.snapshot() ?? null;
+    const asCard = (c: CardView): CommandCard => ({ id: c.id, text: c.card.text, lane: c.card.lane, by: writerOf(c.card), mine: c.mine, label: isLabel(c.card.label) ? c.card.label : null });
+    const all = board.lanes.flatMap((l) => l.cards);
+    const from_ = from ? cards.get(from) : undefined;
+    const latest = (id: string) => all.filter((c) => c.card.by?.id === id).sort((a, b) => b.card.at - a.card.at)[0];
+    const people: CommandPerson[] = (snap?.people ?? []).filter((p) => !p.me).map((p) => {
+      const looking = p.focus ? cards.get(p.focus) : undefined;
+      const last = looking ?? latest(p.id);
+      return { id: p.id, name: p.name, hue: p.hue, hand: p.hand !== null, host: p.host, at: last ? asCard(last) : null, looking: looking !== undefined };
+    });
+    const world: CommandWorld = {
+      lanes: board.lanes.map((l) => ({ id: l.lane.id, title: l.lane.title })),
+      addLane: from_?.card.lane ?? board.lanes[narrow ? at : 0]?.lane.id ?? "",
+      cards: all.map(asCard),
+      card: from_ ? asCard(from_) : null,
+      writable: writable && !ended,
+      cardReacts: reactOn,
+      live: live && snap ? { running: snap.phase === "live", canStart: snap.canStart, canControl: snap.canControl, hand: snap.me.hand, timer: !!snap.state?.timer, onScreen: snap.state?.spotlight ?? null } : null,
+      people,
+      wave: playOn && !!live,
+      copy: copyable,
+      showVotes: canRun && veiled,
+      full: hasStage,
+      peopleShown: showPeople,
+      round: canRun && roundLabOn ? { on: roundLive, minutes: ROUND_MINUTES } : null,
+    };
+    return commandsFor(world, commandDo, query, recent);
+  };
+  const commandKeys: SessionKeys = running ? {
+    hand: () => { const s = live?.snapshot(); if (s) commandDo.hand(!s.me.hand); },
+    react: (kind) => commandDo.react(kind),
+    ...(writable && !ended ? { add: (id: string) => { const c = cards.get(id); if (c) commandDo.addHere(c.card.lane); } } : {}),
+  } : writable && !ended ? { add: (id: string) => { const c = cards.get(id); if (c) commandDo.addHere(c.card.lane); } } : {};
+
   return (
     // Cards about a part show their chips in a build session with Build an app together on, whose stage starts them.
     <AboutLab.Provider value={togetherOn}>
@@ -3605,6 +3706,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           <TogetherMenuRow kind={kind} onPick={() => setMenu(null)} />
           {rewindLabOn && span && !rewinding && <MenuItem icon="history" onClick={() => { setMenu(null); openRewind(); }}>Rewind the session</MenuItem>}
           {canRun && looksOn && <MenuItem icon="sunmoon" sub={LOOK_NAME[lookWant]} onClick={() => { setMenu(null); setLookOpen(true); }}>Session look</MenuItem>}
+          {commandsOn && <MenuItem icon="search" shortcut="K" onClick={() => { setMenu(null); setTimeout(() => setCommandsAsked((n) => n + 1), 0); }}>{COMMANDS_TITLE}</MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {sortable && <MenuSep />}
           {sortable && ORDERS.map((o) => (
@@ -3624,7 +3726,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         <LookPicker current={lookWant} kind={kind} onClose={() => setLookOpen(false)}
           onPick={(look, from) => { setLookOpen(false); if (look === lookWant) return; lookFrom.current = from; setLook(look); }} />
       )}
-      {keysOpen && <KeyboardSheet groups={SESSION_SHORTCUTS} readonly={rs.readOnly} onClose={() => setKeysOpen(false)} />}
+      {keysOpen && <KeyboardSheet groups={commandsOn ? [...SESSION_SHORTCUTS, ...COMMAND_SHORTCUTS] : SESSION_SHORTCUTS} readonly={rs.readOnly} onClose={() => setKeysOpen(false)} />}
+      {commandsOn && room && !loading && <SessionCommands build={buildCommands} cardText={focusLabel} keys={commandKeys} asked={commandsAsked} />}
 
       {/* One message at a time: a room that failed to open says so before anything else, then a failed action or a
           card draft to review, then being offline, then a quiet confirmation. The room offers no retry, so no Try again.
