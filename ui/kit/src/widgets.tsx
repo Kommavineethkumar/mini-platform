@@ -379,7 +379,7 @@ function ListView({ d, act, max: room, now, form, under, wraps, count = true, un
       {/* One line for both: the rows held back here, and the ones the app did not send. */}
       {(held > 0 || more > 0) && (
         <li key="more" class="wv-li wv-more-li">
-          {held > 0 && unfold && <button type="button" class="wv-more wv-more-b num" aria-expanded={unfold.open} onClick={(e) => { e.stopPropagation(); unfold.toggle(); }}>{unfold.open ? "Show fewer" : `Show ${wgNumber(held)}${more > 0 ? ` of ${wgNumber(held + more)}` : ""} more`}</button>}
+          {held > 0 && unfold && <button type="button" class="wv-more wv-more-b num" aria-expanded={unfold.open} onClick={(e) => { e.stopPropagation(); unfold.toggle(); }}>{unfold.open ? "Show fewer" : `Show ${wgNumber(held)} more`}</button>}
           {!(held > 0 && !unfold?.open) && <More n={more} />}
         </li>
       )}
@@ -389,13 +389,14 @@ function ListView({ d, act, max: room, now, form, under, wraps, count = true, un
 
 /** For a surface that puts something between a widget's rows and its buttons (the menu bar window): the parts of `WidgetBody`, and how many rows there are in all. */
 export { ADD_SAID_MS, ADD_WAIT_MS } from "./widgetAddBox";
+export { DaysLine };
 export { ListView as WidgetRows, Acts as WidgetActs, wholeCount as widgetCount };
 
 function MetricView({ d, big }: { d: WgData; big?: boolean }) {
   return (
     <div class={`wv-metric${big ? " big" : ""}`}>
       <div class="wv-mrow">
-        <span class="wv-value num" aria-label={`${d.title ?? ""} ${wgNumber(d.value)} ${d.unit ?? ""}`.trim()}>{wgNumber(d.value)}</span>
+        <span class="wv-value num" style={charsOf(d.value)} aria-label={`${d.title ?? ""} ${wgNumber(d.value)} ${d.unit ?? ""}`.trim()}>{wgNumber(d.value)}</span>
         {d.unit && <span class="wv-unit">{d.unit}</span>}
         {d.delta && <Delta delta={d.delta} />}
       </div>
@@ -556,7 +557,7 @@ export function WidgetBody(p: WidgetBodyProps) {
   }
   const days = wholeDays(d);
   // Beside a figure or a sentence where the card is wide enough for both, under it where it is not; under rows always.
-  if (days) body = d.kind === "metric" || d.kind === "empty" ? <div class="wv-beside" data-tight={p.size === "m" && fit.scale > 1.15 ? "" : undefined}>{body}<DaysLine days={days} /></div> : <>{body}<DaysLine days={days} /></>;
+  if (days) body = d.kind === "metric" || d.kind === "empty" ? <div class="wv-beside" data-tight={p.size === "m" && fit.scale > 1.15 ? "" : undefined}>{body}<DaysLine days={days} stop={!!p.act} /></div> : <>{body}<DaysLine days={days} stop={!!p.act} /></>;
   return (
     <Wv kind={d.kind} at={box}>
       <div class="wv-main">{body}</div>
@@ -566,6 +567,12 @@ export function WidgetBody(p: WidgetBodyProps) {
     </Wv>
   );
 }
+
+/** The figure is the time of the first row's clock: it is never broken before PM. */
+const isClock = (d: WgData): boolean => typeof d.value === "string" && !!d.items?.[0]?.clock;
+
+/** How long a figure written in words is ("$1,546.38"): on a small card a long one is drawn smaller, so it is never cut (widgets.css). */
+const charsOf = (v: unknown): Record<string, number> | undefined => (typeof v === "string" && v.length > 6 ? { "--wv-chars": v.length } : undefined);
 
 function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
   let body: ComponentChildren;
@@ -587,7 +594,7 @@ function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
       }
       body = (
         <div class="wv-small">
-          <div class="wv-mrow"><span class="wv-value num">{wgNumber(n)}</span><span class="wv-unit">{d.subtitle && d.subtitle.length < 16 ? d.subtitle : d.unit ? d.unit : n === 1 ? countWord(d) : `${countWord(d)}s`}</span></div>
+          <div class="wv-mrow"><span class="wv-value num" style={charsOf(n)} data-clock={isClock(d) ? "" : undefined}>{wgNumber(n)}</span><span class="wv-unit">{d.subtitle && d.subtitle.length < 16 ? d.subtitle : d.unit ? d.unit : n === 1 ? countWord(d) : `${countWord(d)}s`}</span></div>
           {d.kind === "timeline" && typeof it.time === "number" && <span class="wv-when num wv-accent"><Icon name="clock" size={11} />{wgWhen(it.time, now)}</span>}
           {act?.open && it.open
             ? <button type="button" class="wv-row wv-first" onClick={() => act.open!(it.open!)}><Bullet it={it} /><span class="wv-title">{it.title}</span></button>
@@ -617,14 +624,14 @@ function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
     default: body = <EmptyView text={d.empty?.text ?? "Nothing here yet."} icon={emptyIcon(d)} action={d.empty?.action} act={act} />;
   }
   // No row of a small card shows its own days, so the strip for all of them is drawn whenever there is one.
-  return <Wv kind={d.kind} look="wv-s"><div class="wv-main">{body}<DayStrip days={d.days} /></div><Acts d={d} act={act} small /></Wv>;
+  return <Wv kind={d.kind} look="wv-s"><div class="wv-main">{body}<DayStrip days={d.days} stop={!!act} /></div><Acts d={d} act={act} small /></Wv>;
 }
 
 /** Where the glass pane stands: across the top of a large card, so its rows have the whole width; beside the rows at m and xl. */
 export const layoutFor = (size: WgSize): "top" | "side" => (size === "l" ? "top" : "side");
 
 /** The glass pane of a split card: the headline (a count, a value, a ring), a label and the date. */
-export function WidgetSummary({ data: d, size, now = Date.now() }: { data: WgData; size: WgSize; now?: number }) {
+export function WidgetSummary({ data: d, size, now = Date.now(), live = false }: { data: WgData; size: WgSize; now?: number; /** In use, not a preview. */ live?: boolean }) {
   const top = layoutFor(size) === "top";
   const big = size === "l" || size === "xl";
   let head: ComponentChildren, label: string | undefined, meta: ComponentChildren = null;
@@ -632,7 +639,7 @@ export function WidgetSummary({ data: d, size, now = Date.now() }: { data: WgDat
     case "list": case "timeline": {
       const items = d.items ?? [];
       const n = listFigure(d), plain = noFigure(d);
-      head = plain ? d.subtitle && <span class="wv-headline">{d.subtitle}</span> : <span class="wv-value num">{wgNumber(n)}</span>;
+      head = plain ? d.subtitle && <span class="wv-headline">{d.subtitle}</span> : <span class="wv-value num" data-clock={isClock(d) ? "" : undefined}>{wgNumber(n)}</span>;
       label = plain ? undefined : d.subtitle ?? d.unit ?? (n === 1 ? countWord(d) : `${countWord(d)}s`);
       const hot = nowIndex(items, now);
       const nxt = hot >= 0 ? items[hot] : undefined;
@@ -683,7 +690,7 @@ export function WidgetSummary({ data: d, size, now = Date.now() }: { data: WgDat
   }
   // How it is going says more beside the figure than the date does.
   const days = wholeDays(d);
-  if (days) meta = size === "xl" ? <DaysLine days={days} /> : <DayStrip days={days} letters />;
+  if (days) meta = size === "xl" ? <DaysLine days={days} stop={live} /> : <DayStrip days={days} letters stop={live} />;
   return (
     <div class={`wv-sum wv-sum-${d.kind}`} data-kind={d.kind}>
       {head && <div class="wv-sum-head">{head}</div>}
@@ -839,7 +846,7 @@ export function WidgetCard(p: WidgetCardProps) {
     >
       {split && d ? (
         <>
-          <div class="wg-glass">{head}<WidgetSummary data={d} size={p.size} now={now} /></div>
+          <div class="wg-glass">{head}<WidgetSummary data={d} size={p.size} now={now} live={!!p.act} /></div>
           <div class="wg-solid"><WidgetDetail data={d} size={p.size} act={p.act} slots={p.slots} rows={p.rows} now={now} />{p.footer}</div>
         </>
       ) : (
