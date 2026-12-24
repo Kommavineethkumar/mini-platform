@@ -241,7 +241,15 @@ fn request_listing_inner(tx: &mut Tx<'_>, user: &User, package_id: &str, version
             None => false,
         };
     let people = app_sharing::clean_people(tx, user, input.scope_kind, scope_id.as_deref(), input.people)?;
-    let auto = !review_own && perm::can(tx, user, Perm::Approve, &target)?;
+    let approver = perm::can(tx, user, Perm::Approve, &target)?;
+    // A member's own app for their own workspace needs nobody's yes while the org allows it (`memberShare`). A required app always does.
+    let alone = !approver
+        && input.availability != Availability::Required
+        && match scope_id.as_deref() {
+            Some(id) => perm::may_share_alone(tx, user, input.scope_kind, id)? && app_sharing::own_and_not_refused(tx, user, package_id, input.scope_kind, id)?,
+            None => false,
+        };
+    let auto = !review_own && (approver || alone);
     let now = now_ms();
     let l = Listing {
         id: new_id("lst"),
@@ -256,7 +264,7 @@ fn request_listing_inner(tx: &mut Tx<'_>, user: &User, package_id: &str, version
         requested_at: now,
         decided_by: auto.then(|| user.id.clone()),
         decided_at: auto.then_some(now),
-        note: auto.then(|| "Auto-approved: publisher can approve this scope".to_string()),
+        note: auto.then(|| if alone { "Shared by a member: this organization lets members share in their own workspace" } else { "Auto-approved: publisher can approve this scope" }.to_string()),
         people,
     };
     tx.insert_listing(&l)?;
@@ -270,7 +278,7 @@ fn request_listing_inner(tx: &mut Tx<'_>, user: &User, package_id: &str, version
         "listing",
         &l.id,
         json!({"packageId": package_id, "version": version, "scope": {"kind": l.scope_kind, "id": l.scope_id},
-               "availability": l.availability, "auto": auto, "scopeKind": l.scope_kind, "scopeId": l.scope_id, "people": l.people, "requestedBy": l.requested_by, "asked": asked}),
+               "availability": l.availability, "auto": auto, "memberShare": alone, "scopeKind": l.scope_kind, "scopeId": l.scope_id, "people": l.people, "requestedBy": l.requested_by, "asked": asked}),
     )?;
     Ok(l)
 }

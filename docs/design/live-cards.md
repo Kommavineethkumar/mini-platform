@@ -28,6 +28,17 @@ A card is data, never code: the site it is for, a name, and one to four parts of
 
 `cardOf` in `apps/browser/src/core/siteCards.ts` reads a card strictly: anything malformed drops the whole card.
 
+## The page's own look
+
+A card shows its parts either as only their words and numbers, or as the site draws them (`"look": "page"`, the choice for a new card). The page itself keeps running in its own tab. The card draws a copy of the chosen parts:
+
+- The Browser's script (`core/siteCopyScript.ts`) reads the part's boxes, words, computed styles, drawn icons and small pictures. It never sends HTML, only data (`sdk/types/pageCopy.ts`).
+- Both sides check the data against a fixed list of properties, shapes and value forms, and the kit builds the boxes itself in a shadow root (`ui/kit/src/pageCopy.tsx`). There are no scripts, links, forms, addresses or fonts in a copy, so it can't run, load or be pressed.
+- A picture is copied only when the page may read its own pixels; others leave their space empty.
+- The copy is made again every three seconds while the card is open, and drawn again only when it changed.
+
+A press on the site at the top of the card opens the page. Where the shell can be drawn over live pages, the card is 320 px wide and may lie over the page; elsewhere it keeps to the sidebar.
+
 ## Ready-made cards
 
 They are on with the switch, each with its own toggle in the card dialog, and a person's own card for a page replaces them.
@@ -73,7 +84,7 @@ No permission was added for any of this.
 
 ## Describe a card to the agent
 
-The dialog also takes words, like "order status and delivery day". Ask the agent puts them in the Agent as a draft the person sends. The agent reads the tab the way it reads any tab of the person's (asked once per task), then calls `browser.card.suggest.v1` with a label and the exact words the page shows for each part. The Browser looks those words up on the page and opens the dialog filled in, marked as the agent's suggestion.
+The dialog also takes words, like "order status and delivery day". Ask the agent puts them in the Agent as a draft the person sends. The agent reads the tab the way it reads any tab of the person's (asked once per task), then calls `browser.card.suggest.v1` with a label and the exact words the page shows for each part, or the first and last words of a larger part such as a panel. The Browser looks those words up on the page and opens the dialog filled in, marked as the agent's suggestion.
 
 The action saves nothing: only the person's Save does. It works only while the switch is on, never on a private or an agent's tab, and never replaces a card the person is working on. It answers which of the agent's own labels were found, and no words from the page (`apps/browser/src/agentCardAction.ts`).
 

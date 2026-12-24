@@ -312,6 +312,7 @@
   ":root[data-motion=\"reduced\"] .mini-check.touched > .box > svg{animation-name: mini-fade;}",
   "@media (prefers-reduced-motion: reduce){:root:not([data-motion=\"full\"]) .mini-check.touched > .box > svg{animation-name: mini-fade;}}"
  ],
+ "pageCopy.css": [],
  "parts/approvalCard.css": [
   ".mini-approval{--approval-edge: transparent;container-type: inline-size;display: grid;gap: var(--sp-25);box-sizing: border-box;min-width: 0;max-width: 100%;padding: var(--sp-3);border-radius: var(--r-xl);background: var(--raised);color: var(--ink);box-shadow: inset var(--bw-strong) 0 0 0 var(--approval-edge), var(--card-shadow);font-size: var(--fs-body);line-height: var(--lh);}",
   ".mini-approval[data-risk=\"low\"]{--approval-edge: var(--ok-ink);}",

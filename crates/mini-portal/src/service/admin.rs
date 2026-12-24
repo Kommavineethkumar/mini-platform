@@ -354,8 +354,10 @@ pub fn put_policy_draft(tx: &mut Tx<'_>, user: &User, org_key: &str, area: &str,
             }
         }
     }
-    if area == PolicyArea::Publishing && json.get("reviewOwnPublish").is_some_and(|v| !v.is_boolean()) {
-        return Err(MiniError::invalid("reviewOwnPublish must be true or false."));
+    for key in ["reviewOwnPublish", "memberShare"] {
+        if area == PolicyArea::Publishing && json.get(key).is_some_and(|v| !v.is_boolean()) {
+            return Err(MiniError::invalid(format!("{key} must be true or false.")));
+        }
     }
     if serde_json::to_vec(&json).map(|v| v.len()).unwrap_or(0) > 256 * 1024 {
         return Err(MiniError::invalid("A policy must be under 256 KB."));

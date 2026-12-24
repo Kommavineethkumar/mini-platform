@@ -15,6 +15,7 @@ export * from "./components";
 export * from "./chunk";
 export * from "./tooltip";
 export * from "./hovercard";
+export * from "./pageCopy";
 export * from "./hoverIntent";
 export * from "./controls";
 export * from "./presence";

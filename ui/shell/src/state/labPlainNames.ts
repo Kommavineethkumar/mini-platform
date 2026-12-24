@@ -29,6 +29,7 @@ export const LAB_PLAIN_NAMES: Readonly<Record<string, string>> = {
   "Rewind the desk": "lab-tape",
   "Message box that shows the run": "lab-shades",
   "See the Agent's helpers": "lab-crew",
+  "A helper's work, told in order": "lab-helperstory",
   "See where everyone points": "lab-lantern",
   "Attach a line to a side": "lab-ports",
   "Lines that go back": "lab-loops",

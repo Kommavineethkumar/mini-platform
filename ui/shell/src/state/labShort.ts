@@ -9,6 +9,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   replay: "Go back to an earlier message and undo the file changes made after it.",
   shades: "The message box shows what the Agent is doing and what it needs from you.",
   crew: "See each helper the Agent starts, and choose how many work at once.",
+  helperstory: "Read what a helper did, check its figures, and choose which steps to go ahead with.",
   porthole: "A card for each run, with its steps, a view of its work and a Stop button.",
   leash: "Suggests giving the Agent more room after things have gone well. You decide.",
   zoom: "Pinch a chat and your model shortens long replies. Spread your fingers to read them in full.",
@@ -252,6 +253,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   columnroom: "Shows when a column holds more cards than you want in it.",
   severaltasks: "Move, hand over or date a few tasks in one go, with an undo.",
   dueahead: "A strip of the next 14 days with how many tasks are due on each.",
+  inboxbrief: "The Inbox shows whose turn it is, and what each conversation still asks.",
   // Check-ins
   leftoff: "Your last check-in's open lines wait above the form, to mark done or carry on.",
   blockersstay: "Lists what is still in everyone's way, and since when.",

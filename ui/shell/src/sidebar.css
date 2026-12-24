@@ -719,4 +719,6 @@ html.mini-inactive .sidebar :is(.sb-ib, .acct-btn, .sb-gly) { opacity: var(--ina
 .sb-live-card .wv-title { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .sb-live-card .mini-hovercard-site { white-space: normal; }
 /* Read earlier, when the tab was last awake. */
-.sb-live-card[data-kept] .wv { opacity: .72; }
+.sb-live-card[data-kept] :is(.wv, .mini-pagecopy) { opacity: .72; }
+.sb-live-open { display: flex; flex-direction: column; gap: var(--sp-1); padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.sb-live-open:hover .mini-hovercard-title { text-decoration: underline; }

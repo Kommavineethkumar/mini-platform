@@ -386,6 +386,10 @@ fn listing_decisions_follow_their_scope() {
     let c = crew(&p);
     let org = &c.w.org;
     let (dev, _) = p.join(&c.w.op, org, "dev@acme.test", "developer", &[&c.w.eng]);
+    // Members ask first here, so there is a decision to tell.
+    let pol = format!("/orgs/{org}/policies/publishing");
+    p.ok(p.put(&pol, &c.w.op, json!({"memberShare": false})));
+    p.ok(p.post(&format!("{pol}/publish"), &c.w.op, json!({})));
     let outsider = p.sse(&events_path(org), &c.outsider, None);
     let insider = p.sse(&events_path(org), &c.rahul, None);
     outsider.next_event(WAIT).unwrap();
