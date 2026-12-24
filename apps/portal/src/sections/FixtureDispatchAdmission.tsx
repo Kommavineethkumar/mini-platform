@@ -91,7 +91,7 @@ export function FixtureDispatchAdmission({ account, viewer, order, receiving, ca
         !/^fd_[a-f0-9]{64}$/.test(receipt.dispatchId) || receipt.admissionState !== "queued" || receipt.grantsAccess !== false ||
         !Number.isSafeInteger(receipt.queuedAt)) throw new Error("Portal did not confirm this exact queue request.");
     await exchange(record, undefined);
-    if (current()) onRecorded("Portal recorded the queue request.");
+    if (current()) onRecorded("The test job is in the queue.");
   };
   const submit = () => {
     if (!ready || !canQueue || !preview || pending || preview.pool.id !== currentChoice.current) return;
@@ -111,7 +111,7 @@ export function FixtureDispatchAdmission({ account, viewer, order, receiving, ca
       setPending(record);
       try { await applyReceipt(record, await fixtureAdmission.confirm(account, order, record.poolId, record.reviewBinding, record.requestId)); }
       catch (e) {
-        if (current()) setMessage(`${toPortalError(e).message} Check Portal for this queue request. Mini will not send it again automatically.`);
+        if (current()) setMessage(`${toPortalError(e).message} Choose Check whether it went through. Mini will not send it again automatically.`);
       }
     });
   };
@@ -133,12 +133,12 @@ export function FixtureDispatchAdmission({ account, viewer, order, receiving, ca
   return <>
     {message && <p role="status">{message}</p>}
     {pending ? <>
-      <Button size="sm" disabled={busy} onClick={() => void check(pending)}>Check Portal for this queue request</Button>{" "}
+      <Button size="sm" disabled={busy} onClick={() => void check(pending)}>Check whether it went through</Button>{" "}
       {absent && <Button size="sm" disabled={busy} onClick={() => void dismiss(pending)}>Stop checking this place in the queue</Button>}
     </> : canQueue && ready && (preview ? <>
       <p>Queue the fixed test to add 2, 3 and 5 in {preview.pool.name}? A test runner can start it once queued. This grants no new access.</p>
       <Button size="sm" disabled={busy} onClick={() => setPreview(undefined)}>Cancel queue review</Button>{" "}
-      <Button size="sm" kind="primary" disabled={busy} onClick={() => void submit()}>Confirm test job queue</Button>
+      <Button size="sm" kind="primary" disabled={busy} onClick={() => void submit()}>Queue the test job</Button>
     </> : list ? <>
       {list.pools.length === 0 ? <p>No open local pool is granted for this test.</p> :
         <label>Local test pool{" "}<select aria-label="Local test pool" value={chosen} disabled={busy}
@@ -150,7 +150,7 @@ export function FixtureDispatchAdmission({ account, viewer, order, receiving, ca
         </select></label>}
       {list.more && <p>Showing the first 50 open local pools.</p>}
       <Button size="sm" disabled={busy} onClick={() => void load()}>Refresh local pools</Button>{" "}
-      <Button size="sm" disabled={busy || !chosen} onClick={() => void review()}>Review test job queue</Button>
+      <Button size="sm" disabled={busy || !chosen} onClick={() => void review()}>Queue a test job…</Button>
     </> : <Button size="sm" disabled={busy} onClick={() => void load()}>Choose a local test pool</Button>)}
   </>;
 }
