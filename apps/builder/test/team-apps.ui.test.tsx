@@ -342,6 +342,58 @@ describe("showing an app to the team", () => {
     expect(side("Both")).toBeUndefined();
     hers.close(); his.close();
   });
+  it("brings the maker's newer version into a copy, with what was changed in the copy", async () => {
+    const lines = (title: string, foot: string) => `<!doctype html>\n<html lang="en">\n<head><title>Habits</title></head>\n<body>\n<h1>${title}</h1>\n<main>\n<button>Add</button>\n</main>\n<p>${foot}</p>\n</body>\n</html>`;
+    const team = fakeTeam(), ben = await builder(team, "ub", "Ben");
+    const hers = await openTeamApps(team.person("ua", "Asha")) as TeamApps, his = await openTeamApps(team.person("ub", "Ben")) as TeamApps;
+    const show = (number: number, title: string, foot: string, changed = "") => hers.show({ projectId: "ashas", name: "Habits", about: "", number, changed, page: { header, html: lines(title, foot) } });
+    await show(1, "Habits", "One");
+    const made = await teamCopy(await ben.store.create("Habits"), his.list()[0], { header, html: lines("Habits", "One") });
+    const changed = withApp(made, await commit(made.app, { html: lines("Habits", "Ben's words"), ask: "Change the words", status: "done", at: 3 }));
+    await ben.store.save(changed);
+    await ben.start(await ben.store.project(changed.projectId ?? ""));
+    const said = () => ben.root.textContent ?? "", frame = () => ben.root.querySelector("iframe")?.getAttribute("srcdoc") ?? "";
+    expect(said()).not.toContain("which you copied");
+    await act(async () => { await show(2, "My habits", "One", "A new title"); });
+    await until("word of it", () => said().includes("Asha shows version 2 of Habits, which you copied."));
+    expect(said()).toContain("A new title");
+    await press(ben.button("See it"));
+    await until("the newer one", () => frame().includes("<h1>My habits</h1>") && said().includes("Your copy has version 1. Both has what Asha changed after that, and your changes."));
+    const side = (name: string) => [...ben.root.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent === name);
+    await press(side("Yours"));
+    expect(frame()).toContain("Ben's words"); expect(ben.button("Use this version")?.disabled).toBe(true);
+    await press(side("Both"));
+    expect(frame()).toContain("<h1>My habits</h1>"); expect(frame()).toContain("Ben's words");
+    await press(ben.button("Use both"));
+    await until("Ben's copy", () => ben.root.querySelector(".bd-work-version")?.textContent?.includes("Version 3"));
+    expect(said()).toContain("Add what is new in version 2 from Asha."); expect(said()).not.toContain("which you copied");
+
+    // The next one changes what Ben changed: his would go, and the window on the team still says that there is a newer one after he read it.
+    await act(async () => { await show(3, "My habits", "Asha's words"); });
+    await until("word of it", () => said().includes("Asha shows version 3 of Habits"));
+    await press(ben.button("See it"));
+    await until("why not both", () => said().includes("You and Asha changed the same part after that, so there is no version with both."));
+    expect(side("Both")).toBeUndefined();
+    await press(ben.button("Back"));
+    await until("the copy", () => ben.root.querySelector(".bd-work-head"));
+    expect(said()).not.toContain("which you copied");
+    await press(ben.button("More"));
+    await press([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent?.trim() === "Suggest to Asha…"));
+    await until("the dialog", dialog);
+    expect(dialog()?.textContent).toContain("Asha shows version 3 of Habits. Your copy has version 2.");
+    await press(ben.button("See version 3", document));
+    await until("the newer one", () => ben.button("Use this version"));
+    await press(ben.button("Use this version"));
+    await until("it in the copy", () => ben.root.querySelector(".bd-work-version")?.textContent?.includes("Version 4"));
+    await until("it to be kept", async () => (await ben.store.project(changed.projectId ?? "")).app?.html.includes("Asha's words"));
+    // Undo takes it out again, and the copy is behind again.
+    await press(ben.button("Undo"));
+    await press(ben.button("More"));
+    await press([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent?.trim() === "Suggest to Asha…"));
+    await until("the dialog", dialog);
+    expect(dialog()?.textContent).toContain("Your copy has version 2.");
+    hers.close(); his.close();
+  });
   it("opens a teammate's app that Mini hands on, and says so when it is gone", async () => {
     const { team, asha } = await shown();
     await press(asha.button("Show it", document));
