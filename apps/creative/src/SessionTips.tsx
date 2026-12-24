@@ -14,6 +14,7 @@ import {
   TIP_DONE_TEXT, TIP_FIRST_MS, TIP_GAP_MS, TIP_SEEN_MS, TIP_SHOW_MS, tipsLab, tipText, TIPS_KEY, TIPS_OFF_LABEL, TIPS_OFF_SAID, type TipFacts, type TipId, type TipMemory,
 } from "./tips";
 import "./tips.css";
+import { onDevice } from "./kept";
 
 /** Creative's `labsTips` setting, followed live; off when Creative is not hosted. */
 export function useTipsLab(): boolean {
@@ -24,7 +25,7 @@ export function useTipsLab(): boolean {
 
 // ---------------------------------------------------------------- memory (this device)
 
-const storage = (): Storage | null => { try { return typeof localStorage === "undefined" ? null : localStorage; } catch { return null; } };
+const storage = () => onDevice;
 let memory: TipMemory | null = null;
 const heard = new Set<(m: TipMemory) => void>();
 function readTips(): TipMemory {

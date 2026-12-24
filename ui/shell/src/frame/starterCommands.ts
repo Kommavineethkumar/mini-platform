@@ -1,6 +1,7 @@
 // Starting a place with a set, in the command bar: the dialog at any time (Home offers it only while the place is empty), and for a
 // day the way back. commands.ts lists these with the other rows and hands names starting `starter.` to `runStarterCommand`.
 import { canGetReady, openComing } from "../state/comingStore";
+import { canGoAway, openAway } from "../state/coverStore";
 import { openHelp } from "../state/firstDayStore";
 import { openSteps } from "../state/firstStepsStore";
 import { canHand, openHand } from "../state/handWorkStore";
@@ -16,7 +17,7 @@ const TAKE_OUT = "starter.takeOut", ASK = "starter.ask:";
 type Row = { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean };
 
 /** Always a command, so a person can give it a key of their own in Settings. */
-export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getReady: () => { paletteOpen.value = false; openComing(); }, wrapUp: () => { paletteOpen.value = false; openWrap(); }, handWork: () => { paletteOpen.value = false; openHand(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); }, whoToAsk: () => { paletteOpen.value = false; openAsk(); } };
+export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getReady: () => { paletteOpen.value = false; openComing(); }, wrapUp: () => { paletteOpen.value = false; openWrap(); }, handWork: () => { paletteOpen.value = false; openHand(); }, goAway: () => { paletteOpen.value = false; openAway(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); }, whoToAsk: () => { paletteOpen.value = false; openAsk(); } };
 export const STARTER_PALETTE_COMMANDS: Row[] = [{
   name: "startWithSet", title: "Start with a set…", sub: "The first items for this workspace or project",
   keywords: ["start", "set", "starter", "template", "project", "launch", "weekly", "kickoff", "begin", "first", "new"], icon: "plus", available: () => canStart.value,
@@ -38,6 +39,9 @@ export const STARTER_PALETTE_COMMANDS: Row[] = [{
 }, {
   name: "handWork", title: "Hand over your work…", sub: "Give your tasks, discussions and topics here to a teammate, with a note",
   keywords: ["hand", "over", "handover", "leave", "leaving", "holiday", "away", "give", "reassign", "pass", "tasks", "cover", "offboard"], icon: "users", available: () => canHand.value,
+}, {
+  name: "goAway", title: "Going away…", sub: "Say until when, who covers for you, and what they should know",
+  keywords: ["away", "holiday", "vacation", "leave", "out", "cover", "covers", "absence", "off", "back", "status", "time off"], icon: "calendar", available: () => canGoAway.value,
 }, {
   name: "wrapUp", title: "Wrap up this project…", sub: "Say how it went, move what is still open, and mark it completed",
   keywords: ["finish", "finished", "complete", "completed", "close", "end", "done", "wrap", "project", "archive", "retro", "reopen", "open again"], icon: "flag", available: () => canWrap.value,

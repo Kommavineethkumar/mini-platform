@@ -27,6 +27,16 @@ describe("normalizeWidgetData", () => {
     expect(d.add).toEqual({ id: "a.b.v1", label: "Add", field: "title", input: { due: "today" } });
     expect(normalizeWidgetData({ kind: "metric", value: 1, add: { id: "x", label: "y" } }).add).toBeUndefined();
   });
+  it("keeps what an app says over its rows and its chart, the rows a ring counts, and the day in a row's menu", () => {
+    const items = [{ title: "A" }];
+    expect(normalizeWidgetData({ kind: "list", items, value: 65, subtitle: "notes" })).toMatchObject({ value: 65 });
+    expect(normalizeWidgetData({ kind: "list", items, value: "" })).toMatchObject({ value: "" });
+    expect(normalizeWidgetData({ kind: "list", items, value: Number.NaN, unit: 3 })).not.toHaveProperty("value");
+    expect(normalizeWidgetData({ kind: "chart", series: [{ name: "a", points: [["Mon", 1], ["Tue", 2]] }], value: 15, unit: "h", caption: "Best on Tuesday" })).toMatchObject({ value: 15, unit: "h", caption: "Best on Tuesday" });
+    expect(normalizeWidgetData({ kind: "progress", progress: { value: 1, max: 2 }, items: [...items, "bad"] }).items).toEqual(items);
+    const more = (hint: unknown) => normalizeWidgetData({ kind: "list", items: [{ title: "A", more: [{ id: "a.b.v1", label: "Go", hint }] }] }).items?.[0]?.more?.[0]?.hint;
+    expect([more("Mon 28 Dec"), more("x".repeat(30)), more(null)]).toEqual(["Mon 28 Dec", "x".repeat(24), undefined]);
+  });
   it("a list with no usable items shows its empty text and action", () => {
     const d = normalizeWidgetData({ kind: "list", title: "Due soon", items: [], empty: { text: "Nothing due", action: { id: "x.add.v1", label: "Add" } } });
     expect(d).toMatchObject({ kind: "empty", title: "Due soon", empty: { text: "Nothing due", action: { id: "x.add.v1", label: "Add" } } });

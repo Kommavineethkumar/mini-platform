@@ -23,7 +23,7 @@ export function Ask({ title, sub, verb, act, onClose, children }: { title: strin
   );
 }
 
-export function EditCard({ card, sub, onSave, onClose }: { card: Card; sub?: string; onSave: (p: Pair) => Promise<void>; onClose: () => void }) {
+export function EditCard({ card, sub, below, onSave, onClose }: { card: Card; sub?: string; /** Under the two sides, with a way to fill them in. */ below?: (use: (p: Pair) => void) => ComponentChildren; onSave: (p: Pair) => Promise<void>; onClose: () => void }) {
   const [front, setFront] = useState(card.front), [back, setBack] = useState(card.back);
   const form = useRef<HTMLDivElement>(null), unfit = (side: string) => !tidy(side) || tidy(side).length > TEXT_MAX;
   return (
@@ -32,6 +32,7 @@ export function EditCard({ card, sub, onSave, onClose }: { card: Card; sub?: str
         <div class="form" ref={form}>
           <SideField label="Front" {...wrong} invalid={wrong.invalid && unfit(front)} value={front} onInput={setFront} rows={3} onEnter={() => focusField(form.current, 1)} />
           <SideField label="Back" {...wrong} invalid={wrong.invalid && unfit(back)} value={back} onInput={setBack} rows={3} onEnter={submit} />
+          {below?.((p) => { setFront(p.front); setBack(p.back); focusField(form.current, 0); })}
         </div>
       )}
     </Ask>

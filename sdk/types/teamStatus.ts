@@ -22,11 +22,17 @@ export interface TeamStatus extends End {
   text: string;
   /** The agent that said it for them, when one did. */
   via?: string;
+  /** Who looks after their work until then, when they named somebody. */
+  cover?: Cover;
   /** When they said it, by their own clock: which of two of theirs is the newer. */
   at: number;
   id: string;
   seq: number;
 }
+
+/** Somebody who covers, and what they should know. The note travels in the status, so it is kept short. */
+export interface Cover { id: string; name: string; note?: string }
+export const NOTE_MAX = 600;
 
 /** A person's one entry. */
 export const statusEntryId = (userId: string): string => `status:${userId}`;
@@ -35,6 +41,20 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 
 /** One line without hidden characters, or "" when nothing is left of it. */
 export const cleanStatus = (v: unknown): string => [...(parseSharedItem({ key: "s", title: v })?.title ?? "")].slice(0, STATUS_MAX).join("").trim();
+
+/** Words that keep their lines, with no more than one empty one between them. */
+export const cleanLines = (v: unknown, max: number): string =>
+  typeof v !== "string" ? "" : [...v.replace(/\r\n?/g, "\n").replace(/[^\S\n]+/g, " ").replace(/[^\P{C}\n]/gu, "").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim()].slice(0, max).join("").trim();
+
+// ------------------------------------------------------------------ who covers
+
+/** Who covers, out of a status `by` wrote. Nobody covers for themselves. */
+export function parseCover(v: unknown, by: string): Cover | undefined {
+  if (!isObj(v) || typeof v.id !== "string" || !ID.test(v.id) || v.id === by) return undefined;
+  const name = cleanStatus(v.name), note = cleanLines(v.note, NOTE_MAX);
+  return name ? { id: v.id, name, ...(note ? { note } : {}) } : undefined;
+}
+export const coverValue = (c: Cover): Record<string, unknown> => { const note = cleanLines(c.note, NOTE_MAX); return { id: c.id, name: cleanStatus(c.name), ...(note ? { note } : {}) }; };
 
 // ------------------------------------------------------------------ days, in this computer's time zone
 
@@ -60,8 +80,8 @@ export function endOn(day: string, now: number): End | null {
 }
 
 /** The value as it is written. */
-export const statusValue = (s: { text: string; at: number; via?: string } & End): Record<string, unknown> =>
-  ({ v: 1, text: s.text, at: s.at, ...(s.until !== undefined ? { until: s.until, ...(s.day ? { day: s.day } : {}) } : {}), ...(s.via ? { via: s.via } : {}) });
+export const statusValue = (s: { text: string; at: number; via?: string; cover?: Cover } & End): Record<string, unknown> =>
+  ({ v: 1, text: s.text, at: s.at, ...(s.until !== undefined ? { until: s.until, ...(s.day ? { day: s.day } : {}) } : {}), ...(s.via ? { via: s.via } : {}), ...(s.cover ? { cover: coverValue(s.cover) } : {}) });
 
 // ------------------------------------------------------------------ reading one
 
@@ -74,8 +94,8 @@ export function parseStatus(e: Pick<CoreEntry, "id" | "value" | "seq" | "by">, n
   const until = said === undefined ? undefined : Math.min(said, now + FAR_MS);
   // The day is only how the end is written: one that is somewhere else than the end is dropped. A day begins up to 26 hours apart around the world.
   const day = dayStart(v.day), same = day !== null && until !== undefined && until === said && Math.abs(day - until) <= 27 * HOUR;
-  const via = viaName(v.via);
-  return { id: e.id, who: e.by, text, ...(via ? { via } : {}), at: time(v.at) ?? 0, seq: e.seq, ...(until !== undefined ? { until } : {}), ...(same ? { day: v.day as string } : {}) };
+  const via = viaName(v.via), cover = parseCover(v.cover, e.by);
+  return { id: e.id, who: e.by, text, ...(via ? { via } : {}), at: time(v.at) ?? 0, seq: e.seq, ...(until !== undefined ? { until } : {}), ...(same ? { day: v.day as string } : {}), ...(cover ? { cover } : {}) };
 }
 
 export const isOver = (s: End, now: number): boolean => s.until !== undefined && s.until <= now;

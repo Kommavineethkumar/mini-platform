@@ -1,5 +1,5 @@
 import "@mini/kit";
-import { Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButton, IconSwapButton, Kbd, MenuItem, MenuSep, Popover, ProgressRing, Range, inShell, listStep, useListMotion } from "@mini/kit";
+import { AutoChunkSentinel, Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButton, IconSwapButton, Kbd, MenuItem, MenuSep, Popover, ProgressRing, Range, inShell, listStep, useAutoChunk, useListMotion } from "@mini/kit";
 import { mini, type VaultItemMeta } from "@mini/sdk";
 import { onBroughtFile } from "@mini/sdk/broughtFile";
 import { render } from "preact";
@@ -399,7 +399,15 @@ export function App() {
   const { own, minis } = useMemo(() => splitMinis(vault.items), [vault.items]);
   const items = useMemo(() => sortItems(filterItems(own, query, filter), sort), [own, query, filter, sort]);
   const listRef = useRef<HTMLUListElement>(null);
-  useListMotion(listRef, items.map(item => item.id), { view: `${filter}|${query}|${sort}` });
+  const listView = `${filter}|${query}|${sort}`;
+  // A long list draws the rows near what is in sight, and more as the page is scrolled to them. `openAt`: the open item is among them.
+  const openAt = detail ? items.findIndex(item => item.id === detail.id) + 1 : 0;
+  const rows = useAutoChunk(items.length, { resetKey: listView, minShown: openAt });
+  const drawnItems = rows.shown < items.length ? items.slice(0, rows.shown) : items;
+  // More rows of the same list are simply there: only what the person changed moves.
+  const drawnBefore = useRef(rows.shown);
+  useListMotion(listRef, drawnItems.map(item => item.id), { view: listView, still: drawnBefore.current !== rows.shown });
+  useLayoutEffect(() => { drawnBefore.current = rows.shown; }, [rows.shown]);
   const reused = useMemo(() => reuse.current?.groups(own.filter(item => item.kind === "login").map(item => item.id)) ?? new Map<string, string[]>(), [own, reuseTick]);
 
   // Mini holds a vault call until the person answers its approval request, and says nothing meanwhile: after a
@@ -777,7 +785,7 @@ export function App() {
   // to what the person came from (never to the page, where the next Tab would start from the top).
   const library = useRef<HTMLElement>(null);
   const [stop, setStop] = useState(0); // the row the list's one Tab stop is on
-  const tabRow = Math.min(stop, items.length - 1);
+  const tabRow = Math.min(stop, drawnItems.length - 1);
   const focusOn = (...choices: string[]) => {
     for (const choice of choices) {
       const el = library.current?.querySelector<HTMLElement>(choice);
@@ -833,11 +841,14 @@ export function App() {
   function onListKey(e: KeyboardEvent) {
     if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const row = e.currentTarget as HTMLElement;
-    const rows = [...(row.closest(".item-list")?.querySelectorAll<HTMLElement>("[data-flip-key] .item") ?? [])];
-    const to = listStep(e.key, rows.indexOf(row), rows.length);
+    const drawn = () => [...(listRef.current?.querySelectorAll<HTMLElement>("[data-flip-key] .item") ?? [])];
+    const to = listStep(e.key, drawn().indexOf(row), items.length);
     if (to === null) return;
     e.preventDefault();
-    rows[to]?.focus();
+    // Past the rows drawn so far (End, or down from the last of them): drawn first, then given the keyboard.
+    if (to < drawnItems.length) { drawn()[to]?.focus(); return; }
+    rows.ensureShown(to + 1);
+    setTimeout(() => drawn()[to]?.focus(), 0);
   }
 
   function openMenu(e: MouseEvent) {
@@ -1016,7 +1027,7 @@ export function App() {
         <div class={`browse${detail ? " with-detail" : ""}`}>
           {vault.status === "unlocked" && (items.length ? // biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets.
           <ul class="item-list" role="list" aria-label="Items" ref={listRef}>
-            {items.map((item, index) => <li key={item.id} data-flip-key={item.id} class={`item-row${detail?.id === item.id ? " selected" : ""}`}>
+            {drawnItems.map((item, index) => <li key={item.id} data-flip-key={item.id} class={`item-row${detail?.id === item.id ? " selected" : ""}`}>
               <button type="button" class="item" aria-current={detail?.id === item.id ? "true" : undefined} tabIndex={index === tabRow ? 0 : -1} onFocus={() => setStop(index)} onKeyDown={onListKey} onClick={() => { setStop(index); if (changeStays()) return; fromTidy.current = undefined; setDetail(item); setSaid(`Showing details of ${item.name}.`); }}>
                 <span class="item-icon"><Icon name={item.kind === "login" ? "globe" : item.kind === "api_key" ? "key" : "note"} size={16} /></span>
                 <span class="item-text">
@@ -1028,6 +1039,7 @@ export function App() {
                 <Icon name="right" size={14} />
               </button>
             </li>)}
+            {rows.hasMore && <li aria-hidden="true"><AutoChunkSentinel onReach={rows.loadMore} /></li>}
           </ul> : (own.length > 0 || (!formOpen && !panel)) && <EmptyPanel size="compact" icon={own.length ? "search" : "lock"}
             title={own.length ? noMatchTitle(query, filter === "all" ? "" : filter === "old" ? "Logins unchanged for a year" : filterLabel[filter]) : "Your vault is ready for its first item"}
             body={own.length ? `${own.length} ${own.length === 1 ? "item is" : "items are"} saved. ${query.trim() ? "Clear the search" : "Show all items"} to see them again.` : "Bring in the passwords your browser keeps, or save one by hand. They are sealed on this computer."}

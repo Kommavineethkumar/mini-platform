@@ -302,7 +302,7 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
     keyOf,
     list,
     async show(app) {
-      if (room.status !== "live") throw new Error("You're offline. Show the app once you're connected.");
+      if (room.status !== "live") throw new Error("You are offline. Show the app when you are back online.");
       const key = keyOf(app.projectId), first = await sent(app), second = app.other && !app.of ? await sent(app.other) : undefined;
       const { number, version, sum, pieces } = first, other = second && second.version !== version ? second : undefined;
       const question = line(app.question, MAX_QUESTION), changed = line(app.changed, MAX_CHANGED);
@@ -328,7 +328,7 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
     },
     async takeBack(key) {
       // The page has a room of its own, open only while this runs: what waits on this device would never leave it.
-      if (room.status !== "live") throw new Error("You're offline. Stop showing the app once you're connected.");
+      if (room.status !== "live") throw new Error("You are offline. Stop showing the app when you are back online.");
       await run(async () => {
         const page = await openPage(key);
         try {
@@ -357,7 +357,7 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
         if (!found) { await loaded(page); found = await whole(); }
         if (found) return found;
       } finally { page.close(); }
-      throw new Error(room.status === "offline" ? "You're offline, and this app isn't on this device yet." : "This app didn't arrive whole. Try again in a moment.");
+      throw new Error(room.status === "offline" ? "You are offline, and this app isn't on this device yet." : "This app didn't arrive whole. Try again in a moment.");
     },
     comments: (key) => allComments(key).map((c) => { const work = c.to || c.done ? undefined : works.workOn(c.id); return work ? { ...c, work } : c; }).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id)),
     say: (app, text, part) => write(app, text, part ? { part: { label: line(part.label, 80), path: part.path } } : {}),

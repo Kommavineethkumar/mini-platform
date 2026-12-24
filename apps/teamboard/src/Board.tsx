@@ -81,6 +81,7 @@ import type { Several } from "./SelectBar";
 import { confirms, mayHaveSaved, patchOf } from "./severalTasks";
 import type { Change } from "./severalTasks";
 import { TodayLine, useToday } from "./useToday";
+import { useNoteTodos } from "./useNoteTodos";
 import { picksOn, planParam, todayKey, todayTasks } from "./todayPicks";
 import { LinkedCount, LinkedWork } from "./WorkLinks";
 import { ADD_WORK_SEEN_KEY, NO_LINKS, VIEW_ONLY, forTeam, readAddWork, readSeen, usedWords, withSeen } from "./linkedWork";
@@ -468,10 +469,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
     setMilestoneError(result.error);
   }, [api]);
 
-  const load = useCallback(async (silent = false) => {
-    if (liveBoardApi.current !== api) return;
+  /** True once this read, or a later one, is what the board shows. */
+  const load = useCallback(async (silent = false): Promise<boolean> => {
+    if (liveBoardApi.current !== api) return false;
     // a refresh never lands on top of a drag or a write in flight (the card would jump); it is remembered and done afterwards
-    if (silent && (busy.current > 0 || dragRef.current)) { stale.current = true; return; }
+    if (silent && (busy.current > 0 || dragRef.current)) { stale.current = true; return false; }
     const read = ++nextBoardRead.current;
     const at = currentInspection.current;
     const epoch = openEpoch.current;
@@ -481,8 +483,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
       // Older Portals can still show the board. A failed read is not an empty milestone list:
       // dropping the last confirmed rows would also close an open milestone editor and lose its draft.
       const [d, ms] = await Promise.all([inspect ? readBoardForInspection(inspect.ctx) : api.board(), readMilestones()]);
-      if (!canPublish()) return;
-      if (silent && (busy.current > 0 || dragRef.current)) { stale.current = true; return; }
+      if (!canPublish()) return liveBoardApi.current === api;
+      if (silent && (busy.current > 0 || dragRef.current)) { stale.current = true; return false; }
       publishedBoardRead.current = read;
       stale.current = false;
       const openDraft = openTaskDraft.current;
@@ -504,6 +506,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       setSyncedAt(Date.now());
       setBoardReadError(null);
       setError(null);
+      return true;
     } catch (e) {
       const latest = liveBoardApi.current === api && read === nextBoardRead.current;
       if (latest) setInspectionRead(undefined);
@@ -514,6 +517,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         setBoardReadError(message);
         if (!silent) setError(message);
       }
+      return false;
     }
   }, [api, personal, readMilestones, publishMilestones]);
   const flush = () => { if (stale.current && busy.current === 0 && !dragRef.current) void load(true); };
@@ -661,7 +665,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // A task named in view params opens after its board loads.
   const initialTask = taskParam(mini.view.params);
-  type Wanted = { id: string; row?: RowKind | undefined; epoch: number };
+  type Wanted = { id: string; row?: RowKind | undefined; epoch: number; /** The board was read again for it, or could not be. */ reread?: "read" | "failed" };
   const wanted = useRef<Wanted | undefined>(initialTask ? { id: initialTask, epoch: openEpoch.current } : undefined);
   const wantNew = useRef(newTaskParam(mini.view.params));
   const queueOpen = (id: string, row?: Wanted["row"]) => {
@@ -783,7 +787,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   }, [data, wantTick]);
   useEffect(() => {
     if (!data || !wanted.current) return;
-    const { id, row, epoch } = wanted.current;
+    const { id, row, epoch, reread } = wanted.current;
     wanted.current = undefined;
     const current = () => openEpoch.current === epoch;
     const mayLeave = () => openIdNow.current === id || !sheetHeld();
@@ -794,16 +798,29 @@ export function Board({ ctx }: { ctx: Ctx }) {
       else mini.ui.openView({ view: "main", params: { task: id }, newInstance: true });
       return;
     }
+    // This board may have been read before the task was added somewhere else in Mini, so it is read again before saying so.
+    const notHere = () => {
+      if (reread === "read") missing(id);
+      else if (reread) mini.ui.toastError("This board could not be read just now, so that task was not found. Try again.");
+      else void load(true).then((read) => {
+        if (!current() || liveBoardApi.current !== api) return;
+        // A write or a drag under way puts the read off, and what it brings then runs this again.
+        if (stale.current) { wanted.current = { id, row, epoch }; return; }
+        wanted.current = { id, row, epoch, reread: read ? "read" : "failed" };
+        setWantTick((n) => n + 1);
+      });
+    };
+    if (!reread && (!row || personal)) { notHere(); return; }
     // Showing another board changes this view too, so a draft here comes first.
     if (!mayLeave()) { refuseLeave(); return; }
-    if (!row || personal) { missing(id); return; }
+    if (!row || personal) { notHere(); return; }
     void projectOf(id, row).then(at => {
       if (!current()) return;
       if (!mayLeave()) { refuseLeave(); return; }
-      if (!at) { missing(id); return; }
+      if (!at) { notHere(); return; }
       mini.ui.openView({ view: "main", params: { task: id }, context: boardContext(at.project) });
     }).catch(() => { if (current()) unfound(); }); // the portal may just be out of reach: the row stays
-  }, [data, wantTick, api, personal, ctx.account, ctx.org, ctx.workspace, ctx.project, setOpenId]);
+  }, [data, wantTick, api, load, personal, ctx.account, ctx.org, ctx.workspace, ctx.project, setOpenId]);
 
   // The shell shows Team board's icon and name; the live title is the view in use (where the board lives is in the head).
   const viewTitle = VIEW_TITLES[view];
@@ -863,7 +880,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const reads = useNewComments({ on: !personal, store: prefs, org: ctx.org, meId, tasks, boardId: data?.board.id, api });
   const room = useColumnRoom({ on: labs.column, store: prefs, storeKey: columnRoomKey(ctx), doneColumn, onUnsaved: () => mini.ui.toastError("This number could not be kept on this device. It holds until you close the board.") }); // Labs
   const planned = useToday({ on: labs.plan, store: prefs, storeKey: todayKey(ctx), workspace: ctx.workspace, today, onUnsaved: () => mini.ui.toastError("What you picked for today could not be kept on this device. It holds until you close the board.") }); // Labs
-  const todays = useMemo(() => (planned.kept ? todayTasks(picksOn(planned.kept, planned.day), tasks, doneColumn) : []), [planned.kept, planned.day, tasks, doneColumn]);
+  const picksNow = planned.kept ? picksOn(planned.kept, planned.day) : [];
+  const noteTodos = useNoteTodos({ on: labs.plan && personal && (labs.view === "plan" || picksNow.some((p) => p.todo)), open: labs.view === "plan", day: planned.day, workspace: ctx.workspace, picks: picksNow }); // Labs
+  const todays = useMemo(() => (planned.kept ? todayTasks(picksOn(planned.kept, planned.day), tasks, doneColumn, noteTodos.said) : []), [planned.kept, planned.day, tasks, doneColumn, noteTodos.said]);
   const rounds = useRounds({ on: labs.round && can.write, store: prefs, storeKey: roundKey(ctx), workspace: ctx.workspace, today, tasks: data?.tasks ?? null }); // Labs
   // The box goes with the task it is about, and does not come back when that task is opened again.
   useEffect(() => { if (rounds.setting && rounds.setting !== openId) rounds.set(null); }, [rounds.setting, openId]);
@@ -2093,7 +2112,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           stale={!!boardReadError} covered={labCovered} store={prefs} onOpen={(t) => setOpenId(t.id)} onClose={closeLab} />
       )}
       {data && labs.view === "plan" && (
-        <PlanToday tasks={tasks} columns={columns} doneColumn={doneColumn} people={people} meId={meId} personal={personal} where={personal ? "Personal board" : subtitle} stale={!!boardReadError} canWrite={can.write} today={planned}
+        <PlanToday tasks={tasks} columns={columns} doneColumn={doneColumn} people={people} meId={meId} personal={personal} where={personal ? "Personal board" : subtitle} stale={!!boardReadError} canWrite={can.write} today={planned} todos={noteTodos}
           dates={{ read: () => api.board().catch(() => null), save: changeOne, found: (t, saved) => { since.own(t, saved); replaceTask(saved, { keepNewer: true }); } }}
           onDatesEnd={(changed, failed) => { if (changed) void sync(true); if (failed) void load(true); else flush(); }}
           onMove={(t, column) => void applyMove(t.id, column, undefined)} onUndo={undo ? undoLast : undefined} covered={labCovered} onOpen={(t) => setOpenId(t.id)} onClose={closeLab} />

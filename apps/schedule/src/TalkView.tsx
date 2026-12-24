@@ -41,11 +41,17 @@ const CREATE_MS = 150_000;
 class FirstError extends Error { constructor(readonly theirs: Decided) { super(`${theirs.name} wrote “${cut(theirs.text, 80)}” there a moment ago. Press Enter to use your words instead, or Escape to keep that.`); } }
 /** What an outcome was to be written on is gone: the point, or the outcome itself. */
 class GoneError extends Error { constructor(readonly what: "point" | "outcome") { super(what === "point" ? "That point was removed a moment ago. Press Enter to keep your words as a decision." : "That was removed a moment ago. Press Enter to write it again."); } }
-const explain = (e: unknown): string =>
+export const writeProblem = (e: unknown): string =>
   isCollabPermissionError(e) ? NO_WRITE
     : e instanceof CollabConflictError ? "That point changed in another window. Look at it, then try again."
     : e instanceof CollabError && (e as { collabCode?: unknown }).collabCode === "collab_too_large" ? "There is no room for more points in this schedule. Remove some, then try again."
     : e instanceof Error ? e.message : String(e);
+
+/** Where words that were not saved go next: over somebody else's, or on their own once the point is gone. */
+export function wordsBack(e: unknown, was: { about: TalkPoint | null; was: Decided | null }): { about: TalkPoint | null; was: Decided | null } {
+  const gone = e instanceof GoneError ? e.what : null;
+  return { about: gone === "point" ? null : was.about, was: e instanceof FirstError ? e.theirs : gone ? null : was.was };
+}
 
 export interface TalkRoomView {
   /** "off": nothing of this shows here. */
@@ -444,7 +450,7 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
     setProblem(null);
     setSaid(null);
     try { await work(); }
-    catch (e) { wanted.current = null; if (alive.current) setProblem(`${failed} ${explain(e)}`); }
+    catch (e) { wanted.current = null; if (alive.current) setProblem(`${failed} ${writeProblem(e)}`); }
   };
   const add = () => {
     const text = draftNow.current, lines = linesOf(text);
@@ -504,8 +510,7 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
       try { await talk.decide(meeting, d.about, text, d.was); }
       catch (e) {
         // The words come back where they were typed, unless something else is being written by now.
-        const gone = e instanceof GoneError ? e.what : null, about = gone === "point" ? null : d.about, was = e instanceof FirstError ? e.theirs : gone ? null : d.was;
-        if (alive.current && !isCollabPermissionError(e)) { wanted.current = null; setDeciding((now) => now ?? { about, was, text, again: true }); }
+        if (alive.current && !isCollabPermissionError(e)) { wanted.current = null; setDeciding((now) => now ?? { ...wordsBack(e, d), text, again: true }); }
         throw e;
       }
       if (alive.current) setSaid({ text: "Written down." });

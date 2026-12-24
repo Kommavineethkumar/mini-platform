@@ -20,6 +20,8 @@ import { hostHistoryReadScope } from "../core/hostHistory";
 import { OPEN_ALL_CAP, bookmarkUrlKey, fileBookmarks, fileBookmarksBack, findBookmark, folderUrls, putBookmarksBack, takeBookmarks, type FiledBookmark, type TakenBookmark, readBookmarkOrder, sortBookmarks, type BookmarkOrder, type FolderReceipt } from "../core/bookmarks";
 import { siteSearchUrl, type SiteSearch } from "../core/siteSearch";
 import { hostOf, parseInput } from "../core/url";
+import { linkFor } from "../core/teamLinks";
+import { teamLinks } from "../teamPages";
 import { START_KEPT_MAX, START_ROW, keepSite, keptOnStart, letGoSite, putSiteBack, startTiles, takeSiteOff } from "../core/startSites";
 import { changeStartSites, loadStartSites, startSites } from "../startSites";
 import { bookmarkPage } from "../bookmarkActions";
@@ -58,10 +60,12 @@ export type StartSearchDraft = { text: string; scope: SearchScope };
 const SCOPES_SHOWN = 7;
 
 /**
- * What to open for what was typed on the start page: an address opens as is (the omnibox's rules); anything else is a
+ * What to open for what was typed on the start page: an address, or one of the team's "go/name"s, opens as is (the omnibox's rules); anything else is a
  * search, with the person's engine for Web or on the chosen site. Null when there is nothing to open.
  */
 export function resolveStartInput(text: string, scope: SearchScope = "web", engine: SearchChoice = searchChoice.value, sites: readonly SiteSearch[] = siteSearches.value.items): string | null {
+  const link = linkFor(text, teamLinks.value);
+  if (link) return link.url;
   const p = parseInput(text, engine);
   if (p.kind === "empty") return null;
   if (p.kind !== "search") return p.url;

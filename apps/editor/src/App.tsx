@@ -2624,7 +2624,7 @@ export function App() {
   useBarFill(() => ({ tabs: tabsRef.current, active: activeRef.current }));
 
   useEffect(() => {
-    try { mini.ui?.setTitle?.(tab ? `${tab.name}${tab.dirty ? " •" : ""}` : "Editor", tab ? `Editor · ${tab.draft ? tab.name : tab.path}` : undefined); } catch { /* not hosted */ }
+    try { mini.ui?.setTitle?.(tab ? `${tab.name}${tab.dirty ? " •" : ""}` : "Editor", /* the title already says the app and the file */ tab && !tab.draft && dirname(tab.path) || undefined); } catch { /* not hosted */ }
   }, [tab?.path, tab?.name, tab?.dirty]);
   useEffect(() => { const v = view.current; if (v) requestAnimationFrame(() => v.requestMeasure()); }, [showTree, compact, active, shown]);
 

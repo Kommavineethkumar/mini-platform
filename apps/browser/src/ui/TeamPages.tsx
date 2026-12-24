@@ -8,13 +8,14 @@ import { isNew, readersWords, teamPageName, type TeamRow } from "../core/teamPag
 import { shortQuote, type TeamPassageRow } from "../core/teamPassages";
 import { stillOn } from "../core/teamSites";
 import { useOcclusion } from "../tabActions";
-import { discussTeamPage, editTeamPage, markTeamPage, openTeamPages, removeTeamPage, restoreTeamPage, teamGroups, teamPages, teamPagesStatus, teamPassages, teamPlace, teamSites } from "../teamPages";
+import { discussTeamPage, editTeamPage, markTeamPage, openTeamPages, removeTeamPage, restoreTeamPage, teamGroups, teamLinks, teamPages, teamPagesStatus, teamPassages, teamPlace, teamSites } from "../teamPages";
 import { newPassages, openTeamPassage, readTeamPage, removeTeamPassage } from "../teamPassages";
 import { Found, Popup, SiteTile, anchorBelow, placeOf } from "./common";
 import { focusFell } from "./focusFell";
 import { ListFilterField } from "./ListFilterField";
 import { ROW_MENU_WIDTH, bookmarkSearchText, copyAddress, middleOpens, openPage, pageRowTitle, type OpenWays } from "./Pages";
 import { TeamGroups } from "./TeamGroups";
+import { TeamLinks } from "./TeamLinks";
 import { TeamSites } from "./TeamSites";
 import { addedWords } from "./teamWords";
 import "./TeamPages.css";
@@ -98,17 +99,17 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
     links[at + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
   };
   const now = Date.now(), slow = useDelayed(status === "loading");
-  const groups = teamGroups.value.length > 0, sites = teamSites.value.some((s) => stillOn(s, now));
+  const groups = teamGroups.value.length > 0, sites = teamSites.value.some((s) => stillOn(s, now)), short = teamLinks.value.length > 0;
   return (
     <>
       {!search && <TeamGroups key={place} viewerId={viewerId} heading={heading} />}
-      {(groups || sites) && !search && all.length > 0 && <h2 class="sec-title tp-sec">Pages</h2>}
+      {(groups || sites || short) && !search && all.length > 0 && <h2 class="sec-title tp-sec">Pages</h2>}
       {slow && <p role="status">Loading the team’s list…</p>}
       {status === "unavailable" && <div><p role="alert">Couldn’t open the team’s reading list.</p><Button size="sm" onClick={() => { heading.current?.focus({ preventScroll: true }); void openTeamPages(); }}>Try again</Button></div>}
       {(all.length > SEARCH_FROM || search) && <div class="rl-tools"><ListFilterField value={search} onInput={setSearch} label="Search the team’s list" placeholder="Search pages, people and notes" count={words.length ? `${rows.length} found` : undefined} /></div>}
       <div class="rl-said" role="status">{said && <>{said.text}<Button size="sm" kind="ghost" onClick={() => void undo()}>Undo</Button></>}</div>
       {problem && <p role="alert">{problem}</p>}
-      {status === "ready" && !rows.length && !((groups || sites) && !words.length) && (words.length
+      {status === "ready" && !rows.length && !((groups || sites || short) && !words.length) && (words.length
         ? <Empty icon="search" title="No matching pages" sub="Try fewer words." action={<Button size="sm" onClick={() => setSearch("")}>Show all pages</Button>} />
         : <Empty icon="users" title="Nothing for the team to read yet" sub={readOnly ? `Pages that people in ${place} add show here.` : `Open a page and choose “Add to team reading list” in More, then say why it’s worth reading. Everyone in ${place} sees it here.`} />)}
       {menu && menuRow && (
@@ -152,6 +153,7 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
           })}
         </ul>
       )}
+      {!search && <TeamLinks key={`${place} links`} heading={heading} onOpen={onOpen} />}
       {!search && <TeamSites key={`${place} sites`} heading={heading} onOpen={onOpen} />}
       {dropping && <DropDialog row={dropping} onClose={() => setDropping(null)} onDrop={() => { setDropping(null); void drop(dropping); }} />}
     </>
