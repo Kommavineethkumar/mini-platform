@@ -194,11 +194,11 @@ function Card({ plan, actions = {}, busy, noAsk }: PlanCardProps) {
           {actions.start && <span class="plan-note">{plan.before?.length ? "Nothing more changes until you start it." : "Nothing changes until you start it."}</span>}
         </div>
       )}
-      {over && left > 0 && can && actions.finish && (
+      {over && left > 0 && can && onFinish && (
         <div class="plan-acts"><Button size="sm" icon="play" disabled={off} onClick={() => void decide(() => onFinish(plan), "Started.", "start")}>Do what is left</Button></div>
       )}
-      {open && !busy && !plan.skill && can && actions.drop && (
-        <div class="plan-acts"><Button size="sm" kind="ghost" disabled={off} onClick={() => void decide(() => actions.drop!(plan), "This plan will not go on. What it did stays.", "change")}>Do not go on with this plan</Button></div>
+      {open && !busy && !plan.skill && can && onDrop && (
+        <div class="plan-acts"><Button size="sm" kind="ghost" disabled={off} onClick={() => void decide(() => onDrop(plan), "This plan will not go on. What it did stays.", "change")}>Do not go on with this plan</Button></div>
       )}
       {!draft && !sent && part === "words" && words.trim() && !attempted.current && (
         <div>
