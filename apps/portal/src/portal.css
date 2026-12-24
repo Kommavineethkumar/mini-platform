@@ -413,8 +413,7 @@
 .portal-shell > nav { background: var(--side); border-right: 1px solid var(--hair) !important; }
 .portal-shell > nav .row { border-radius: var(--c-row-r, var(--r-sm)); transition: background-color var(--dur-fast) var(--ease); }
 /* The open page is a neutral wash with ink text and icon, as every selected row in Mini (docs/dev/CONVENTIONS.md, Hover and selection). */
-.portal-shell > nav .row[aria-current="page"] { background: var(--c-row-sel-c, var(--sel)) !important; color: var(--c-row-sel-ink-c, var(--ink)); font-weight: var(--fw-semibold); box-shadow: none; }
-.portal-shell > nav .row[aria-current="page"] > .mini-subnav-ic { color: var(--c-row-sel-ink-c, var(--ink)); }
+.portal-shell > nav .row[aria-current="page"] { background: var(--c-row-sel-c, var(--sel)) !important; --accent: var(--ink); font-weight: var(--fw-semibold); box-shadow: none; } /* the kit colours the open row with --accent unless a look sets its own ink; here it is ink on the neutral wash (CONVENTIONS) */
 /* A nav count (.pt-count) keeps its width beside a long name. */
 .portal-shell > nav .row > .pt-count { flex: none; box-sizing: border-box; min-width: 20px; text-align: center; }
 /* The Admin row folds the admin pages: it reads as the heading of that group (like "Operator"), not as one more page. */
