@@ -81,7 +81,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The kind wash is translucent: it sits on --ground so hour lines don't run through the event text. A past event
    fades its fill and stripe, not its text (opacity took the title to 2.7:1 and the time below that). */
 .schedule-app .ev.past .ev-body { background: linear-gradient(color-mix(in srgb, var(--k-wash) 45%, transparent), color-mix(in srgb, var(--k-wash) 45%, transparent)), var(--ground); border-left-color: color-mix(in srgb, var(--k) 40%, transparent); color: var(--ink2); }
-.schedule-app .ev.live .ev-body { box-shadow: inset 0 0 0 1.5px var(--k); }
+.schedule-app .ev.live .ev-body { box-shadow: inset 0 0 0 var(--bw-md) var(--k); }
 .schedule-app .ev.dragging { z-index: 4; }
 .schedule-app .ev.dragging .ev-body { box-shadow: var(--pop-shadow); cursor: grabbing; }
 .schedule-app .ev.from-before .ev-body { border-top-left-radius: 0; border-top-right-radius: 0; }

@@ -244,7 +244,7 @@ export function FieldRow({ area, f, first, value, onChange, error, disabled, hid
       {f.unit && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{f.unit}</span>}
     </span>
   );
-  else if (f.kind === "text") control = <input class="inp" aria-label={f.title} disabled={disabled} value={String(value ?? "")} placeholder={f.placeholder} style={{ width: 230, boxShadow: error ? "0 0 0 1.5px var(--danger)" : undefined }} onInput={(e) => onChange((e.target as HTMLInputElement).value)} />;
+  else if (f.kind === "text") control = <input class="inp" aria-label={f.title} disabled={disabled} value={String(value ?? "")} placeholder={f.placeholder} style={{ width: 230, boxShadow: error ? "0 0 0 var(--bw-md) var(--danger)" : undefined }} onInput={(e) => onChange((e.target as HTMLInputElement).value)} />;
   else if (f.kind === "multi") control = (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 200 }}>
       {f.options.map((o) => <Checkbox key={o.value} checked={((value as string[]) ?? []).includes(o.value)} label={o.label} disabled={disabled} onChange={(on) => { const cur = (value as string[]) ?? []; onChange(on ? [...cur, o.value] : cur.filter((x) => x !== o.value)); }} />)}

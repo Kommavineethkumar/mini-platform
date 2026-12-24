@@ -144,7 +144,7 @@ body {
   box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
   cursor: text;
 }
-.intention:focus-within { box-shadow: 0 0 0 1.5px var(--focus-ring); }
+.intention:focus-within { box-shadow: 0 0 0 var(--bw-md) var(--focus-ring); }
 .intention input {
   flex: 1;
   min-width: 0;

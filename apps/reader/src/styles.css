@@ -318,7 +318,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 }
 .path-field:focus-within {
   color: var(--ink2);
-  box-shadow: 0 0 0 1.5px var(--focus-ring);
+  box-shadow: 0 0 0 var(--bw-md) var(--focus-ring);
 }
 .path-field .inp {
   flex: 1;

@@ -185,7 +185,7 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
    hint after a grab. Over off-screen pages only; the engine draws the cursor, outline and label in the page itself. */
 .hands-layer { position: absolute; inset: 0; z-index: 2; /* style-ok: above the off-screen page canvas, under the control bar */ pointer-events: none; overflow: hidden; }
 .hands-trail { position: absolute; pointer-events: none; transition: opacity 2.4s var(--ease); }
-.hands-trail.box { border-radius: var(--r-md); box-shadow: 0 0 0 1.5px var(--agent-line); /* style-ok: the engine's own target outline, drawn as a ring */ background: color-mix(in srgb, var(--agent) 5%, transparent); }
+.hands-trail.box { border-radius: var(--r-md); box-shadow: 0 0 0 var(--bw-md) var(--agent-line); /* style-ok: the engine's own target outline, drawn as a ring */ background: color-mix(in srgb, var(--agent) 5%, transparent); }
 .hands-trail.dot { width: 8px; height: 8px; border-radius: var(--r-round); background: var(--agent); }
 .hands-grab { position: absolute; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; pointer-events: auto; cursor: grab; touch-action: none; }
 .hands-grab:hover { box-shadow: 0 0 0 2px var(--agent-wash); /* style-ok: a focus-like ring in the agent wash, no kit ring for it */ }
@@ -434,7 +434,7 @@ button.hl-from-link:focus-visible { outline: 2px solid currentColor; outline-off
 }
 @supports not (container-type: inline-size) { .reader.gathered { display: block; } .reader.gathered .hl-rail { width: auto; position: static; max-height: none; max-width: 680px; margin: 0 auto; padding: 0 var(--sp-6) var(--sp-12); } }
 .swatch { width: 26px; height: 26px; border-radius: var(--r-sm); border: 0; padding: 0; box-shadow: inset 0 0 0 1px var(--hair2); flex: none; }
-.swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ground), 0 0 0 3.5px var(--ink); }
+.swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ground), 0 0 0 calc(2px + var(--bw-md)) var(--ink); }
 input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .toasty { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 50; }
 
@@ -565,7 +565,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 }
 @media (prefers-contrast: more) {
   :is(.qtile, .start-search, .start-shield, .start-scopes) { box-shadow: 0 0 0 1px var(--hair3); }
-  .br-chip[aria-selected="true"] { box-shadow: 0 0 0 1.5px var(--ink); }
+  .br-chip[aria-selected="true"] { box-shadow: 0 0 0 var(--bw-md) var(--ink); }
 }
 @media (forced-colors: active) {
   :is(.qtile, .start-search, .start-shield, .start-scopes, .omni-field, .site-badge, .br-chip[aria-selected="true"]) { border: 1px solid CanvasText; }

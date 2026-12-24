@@ -137,7 +137,7 @@ h1, h2, h3, p { margin: 0; }
 }
 .search:focus-within {
   color: var(--ink2);
-  box-shadow: 0 0 0 1.5px var(--focus-ring);
+  box-shadow: 0 0 0 var(--bw-md) var(--focus-ring);
 }
 .search input {
   border: 0;
@@ -403,7 +403,7 @@ h1, h2, h3, p { margin: 0; }
 /* The secret box's own input drops its outline, so the box shows the ring. */
 .field > input:focus-visible, .field textarea:focus-visible, .input-action input:focus-visible, .secret-box:has(input:focus-visible) {
   outline: none;
-  box-shadow: 0 0 0 1.5px var(--focus-ring);
+  box-shadow: 0 0 0 var(--bw-md) var(--focus-ring);
 }
 .field input[type="password"] { font-family: var(--mono); letter-spacing: 0.04em; }
 .field textarea { resize: vertical; line-height: 1.45; }

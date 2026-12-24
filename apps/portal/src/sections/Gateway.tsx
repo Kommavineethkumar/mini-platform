@@ -295,7 +295,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
                   <input class="inp num" aria-label={`Monthly budget for ${r.name}, in dollars`} placeholder="No limit" inputMode="decimal" disabled={!editable} value={draft.workspaceUsd[id] ?? ""}
                     onInput={(e) => set("workspaceUsd", { ...draft.workspaceUsd, [id]: (e.target as HTMLInputElement).value })}
-                    style={{ width: 110, boxShadow: err(errors.workspaces?.[id]) ? "0 0 0 1.5px var(--danger)" : undefined }} />
+                    style={{ width: 110, boxShadow: err(errors.workspaces?.[id]) ? "0 0 0 var(--bw-md) var(--danger)" : undefined }} />
                   {used.level !== "none" && <Meter pct={used.pct} level={used.level} label={`${r.name} budget ${r.capacity ? "committed" : "recorded AI spend"}: ${used.pct}%`} />}
                   {r.capacity && <CapacityDetail capacity={r.capacity} />}
                 </div>

@@ -122,7 +122,7 @@
   transition: background-color var(--dur-fast) var(--ease);
 }
 .portal-cardbtn:hover { background: var(--c-row-hov-c, var(--hover)); }
-.portal-cardbtn[aria-current="true"], .portal-cardbtn[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); box-shadow: 0 0 0 1.5px var(--accent); }
+.portal-cardbtn[aria-current="true"], .portal-cardbtn[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); box-shadow: 0 0 0 var(--bw-md) var(--accent); }
 
 /* A section head inside Mini's shell (kitx PageHead): the shell names the section, so only the summary and actions show. */
 .portal-head.embedded { display: flex; align-items: center; gap: var(--sp-25); min-height: 32px; flex-wrap: wrap; }
@@ -320,7 +320,7 @@
 .portal-roadmap-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .portal-roadmap-mark .portal-roadmap-diamond { background: var(--mark-fill); }
 .portal-roadmap-mark.closed .portal-roadmap-diamond { opacity: .55; }
-.portal-roadmap-mark.target { background: var(--raised); box-shadow: inset 0 0 0 1.5px var(--mark-fill); }
+.portal-roadmap-mark.target { background: var(--raised); box-shadow: inset 0 0 0 var(--bw-md) var(--mark-fill); }
 .portal-roadmap-diamond { display: inline-block; width: 10px; height: 10px; border-radius: var(--r-2xs); transform: rotate(45deg); }
 .portal-roadmap-late {
   position: absolute; top: 0; right: 0; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--danger); box-shadow: 0 0 0 2px var(--raised);
@@ -559,7 +559,7 @@
 .net-hub-n { opacity: .65; font-variant-numeric: tabular-nums; }
 .net-node:hover .net-name, .net-node.sel .net-name { color: var(--ink); }
 .net-node.sel .net-name { font-weight: var(--fw-semibold); }
-.net-node.sel .net-orb, .net-node.sel .net-tile-wrap .mini-bot { box-shadow: 0 0 0 2px var(--raised), 0 0 0 3.5px var(--ink); }
+.net-node.sel .net-orb, .net-node.sel .net-tile-wrap .mini-bot { box-shadow: 0 0 0 2px var(--raised), 0 0 0 calc(2px + var(--bw-md)) var(--ink); }
 .net-node.dragging .net-orb { transform: scale(1.12); box-shadow: var(--pop-shadow); }
 .net-node.target .net-orb { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--link); }
 
