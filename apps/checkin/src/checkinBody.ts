@@ -60,3 +60,8 @@ export function signedBy(u: Update, author: string | undefined): Update {
 
 /** Newest first, whatever order the list arrived in. */
 export const newestFirst = (feed: readonly Update[]): Update[] => [...feed].sort((a, b) => b.createdAt - a.createdAt);
+
+/** How many updates the list holds at most: what the portal sends for a project, and what this app keeps on the device. */
+const FEED_CAP = { shared: 50, local: 200 } as const;
+/** Whether older updates than these may exist that this list does not hold. */
+export const isCapped = (feed: readonly Update[], shared: boolean): boolean => feed.length >= FEED_CAP[shared ? "shared" : "local"];

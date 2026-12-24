@@ -88,7 +88,7 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 @media (hover: none) { .entry-copy { opacity: 1; } }
 @media (forced-colors: active) { .entry-copy { opacity: 1; } }
 
-/* ---------------------------------------------------------------- Labs sections (labsLeftOff): cards that sit beside the composer and the feed. */
+/* ---------------------------------------------------------------- Labs sections (labsLeftOff, labsBlockersStay): cards that sit beside the composer and the feed. */
 .lab-card {
   display: flex; flex-direction: column; gap: var(--sp-2);
   padding: var(--sp-35) var(--sp-4);
@@ -111,3 +111,8 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .leftoff-row .lab-text { flex: 1 1 220px; }
 .leftoff-choices { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 @media (forced-colors: active) { .lab-card { border: 1px solid CanvasText; box-shadow: none; } .lab-list > li + li { border-color: CanvasText; } }
+/* Blockers that stay: each row is one button that goes to its check-in; that check-in wears an outline until focus leaves it. */
+.standing-row { width: calc(100% + 2 * var(--sp-2)); margin: 0 calc(-1 * var(--sp-2)); padding: var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: inherit; font: inherit; font-size: var(--fs-body); text-align: start; overflow-wrap: anywhere; transition: background-color var(--dur-fast) var(--ease); }
+.standing-row:hover { background: var(--hover); }
+.standing-row:active { background: var(--press); }
+.entry-marked, .entry-marked:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

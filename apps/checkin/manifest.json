@@ -347,6 +347,13 @@
       "title": "Labs: Pick up where you left off",
       "description": "Above the check-in form, the Up next and Blockers lines of your own last check-in show as a short list. Done puts a line in Completed, Still going keeps it where it was, and Drop leaves it out. Nothing is added until you press, a press can be taken back, and text you typed is never removed or added twice. In a shared project it shows only when the portal confirms which check-in is yours. Hidden when there is nothing to pick up, and after you post. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsBlockersStay",
+      "type": "boolean",
+      "title": "Labs: Blockers that stay",
+      "description": "Above Recent check-ins, a small section gathers the blockers in each person's latest check-in, with who wrote it, since when, and in how many of their check-ins in a row it has been there, oldest first. The same blocker is matched by its words, so a reworded one counts as new, and only the check-ins the app loads are counted. Press one to go to its check-in, or copy the list as text. Nothing shows when there are none. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "capabilities": [
