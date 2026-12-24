@@ -328,7 +328,7 @@ a.btn { text-decoration: none; }
   max-height: min(var(--pal-h), calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--pal-top) - 12px - var(--bottom-inset))); transform: translateX(-50%); border-radius: var(--c-dlg-r, var(--r-3xl)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); display: flex; flex-direction: column; overflow: hidden; z-index: 61; animation: pal-in var(--dur-layout) var(--ease); transform-origin: top center; }
 @keyframes pal-in { from { opacity: 0; transform: translateX(-50%) translateY(-6px) scale(.98) } to { opacity: 1; transform: translateX(-50%) scale(1) } }
 .pal-head { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-35) var(--sp-4); border-bottom: 1px solid var(--hair); }
-.pal-head input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: max(var(--field-fs), var(--fs-lg)); letter-spacing: var(--track-title); color: var(--ink); outline: none; padding: var(--sp-1) 0; }
+.pal-head input { flex: 1; min-width: min(220px, 50%); /* beside too little room for a few words, the scopes go under the field */ border: 0; background: transparent; font-size: max(var(--field-fs), var(--fs-lg)); letter-spacing: var(--track-title); color: var(--ink); outline: none; padding: var(--sp-1) 0; }
 .pal-head input::placeholder { color: var(--faint); }
 .pal-head .scopes { flex: none; }
 .pal-body { display: flex; flex: 1; min-height: 0; }
