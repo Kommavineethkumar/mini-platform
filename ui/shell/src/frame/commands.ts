@@ -8,6 +8,7 @@ import { windowBarKey } from "./palette/barPanes";
 import { RESUME_FOCUS_COMMANDS, RESUME_FOCUS_PALETTE_COMMANDS } from "./resumeFocusCommands";
 import { TOOLS_COMMANDS, TOOLS_PALETTE_COMMANDS } from "./toolsCommands";
 import { LASSO_COMMANDS, LASSO_PALETTE_COMMANDS } from "./lassoCommands";
+import { PROJECT_OPEN, PROJECTS_COMMANDS, PROJECTS_PALETTE_COMMANDS, projectPaletteCommands, runProjectCommand } from "./projectsCommands";
 import { KIN_BESIDE_PREFIX, KIN_CLOSED_NOTE_PREFIX, KIN_FILE_PREFIX, KIN_LOOSE_PREFIX, KIN_NOTE_PREFIX, KIN_NOT_NOW_PREFIX, KIN_PAGE_PREFIX, KIN_REOPEN_PREFIX, KIN_WINDOW_PREFIX, ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS, kinFilePaletteCommands, kinLoosePaletteCommands, kinNotNowPaletteCommands, kinNotePaletteCommands, kinPagePaletteCommands, kinRelativePaletteCommands, runKinBesideCommand, runKinClosedCommand, runKinFileCommand, runKinLooseCommand, runKinNotNowCommand, runKinNoteCommand, runKinPageCommand, runKinWindowCommand } from "./roomsCommands";
 import { POINT_COMMANDS, POINT_PALETTE_COMMANDS } from "./layoutEdit/pointCommands";
 import { CAIRN_COMMANDS, CAIRN_PALETTE_COMMANDS } from "./cairnCommands";
@@ -289,6 +290,8 @@ export const COMMANDS: Record<string, () => void> = {
   // Lasso area capture (frame/lassoCommands.ts).
   ...LASSO_COMMANDS,
   ...ROOMS_COMMANDS,
+  // Projects (labs.projects; frame/projectsCommands.ts).
+  ...PROJECTS_COMMANDS,
   // "Change it by pointing" (labs.point; frame/layoutEdit/pointCommands.ts).
   ...POINT_COMMANDS,
   // Cairn: the stones list and "Leave a stone here" (labs.cairn; frame/cairnCommands.ts).
@@ -419,6 +422,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...TOOLS_PALETTE_COMMANDS,
   ...LASSO_PALETTE_COMMANDS,
   ...ROOMS_PALETTE_COMMANDS,
+  ...PROJECTS_PALETTE_COMMANDS,
   ...POINT_PALETTE_COMMANDS,
   ...CAIRN_PALETTE_COMMANDS,
   ...RECEIPT_PALETTE_COMMANDS,
@@ -471,6 +475,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     // is in front, named by each relative's key; round two hundred and eighty-eight: in one list, nearest relative first, with
     // none that reads the same as a row above.
     ...kinRelativePaletteCommands(kinFound),
+    // Projects (labs.projects; frame/projectsCommands.ts): one row per project.
+    ...projectPaletteCommands(),
     // Mise en place (labs.mise; frame/miseCommands.ts): the desks of the moment and Put the panes back.
     ...misePaletteCommands(),
     // The next thing (labs.nextthing; frame/nextThingCommands.ts): the one suggestion of the moment, and Not now.
@@ -510,6 +516,7 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
 /** Run a command by name. Returns false for a name that is not one. */
 export function runCommand(name: string): boolean {
   recordLabCommand(name);
+  if (name.startsWith(PROJECT_OPEN)) return runProjectCommand(name);
   if (name.startsWith(SAVED)) {
     const id = name.slice(SAVED.length);
     if (!savedLayouts.value.some((s) => s.id === id)) return false;
