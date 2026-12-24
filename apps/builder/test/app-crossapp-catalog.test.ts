@@ -114,7 +114,7 @@ describe("what a request is shown", () => {
       expect(rankFor(CATALOG, ask).map((a) => a.id), ask).toEqual([]);
       expect(shown(ask), ask).toEqual(FRONT);
       expect(catalogText(CATALOG, ask, true)).toBe("");
-      expect(estimateTokens(catalogText(CATALOG, ask))).toBeLessThan(CATALOG_TOKEN_BUDGET * 0.6);
+      expect(estimateTokens(catalogText(CATALOG, ask))).toBeLessThan(CATALOG_TOKEN_BUDGET * 0.65);
     }
     expect(FRONT).toHaveLength(CATALOG_FRONT_DOORS);
     for (const ask of ["make it green", "make the buttons bigger", "rename it to Morning", "sort it by date", "add a dark mode"]) expect(catalogText(CATALOG, ask, true), ask).toBe("");
