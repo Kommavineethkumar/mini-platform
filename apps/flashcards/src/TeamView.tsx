@@ -10,7 +10,7 @@ import { Ask } from "./dialogs";
 import { dayWords } from "./KnowBy";
 import { Dots, Words } from "./parts";
 import { LaterRoundMenu, laterRound } from "./RoundPlans";
-import { moveRows } from "./rowStops";
+import { moveRows } from "@mini/kit/src/rowStops";
 import type { Shared, TeamDecks } from "./useTeamDecks";
 
 /** Under a shared deck's name: what is everyone's here, and what is not. */

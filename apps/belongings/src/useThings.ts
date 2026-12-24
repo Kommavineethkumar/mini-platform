@@ -3,7 +3,7 @@
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { belongings, explain } from "./api";
-import { guessCurrency } from "./currencies";
+import { guessCurrency } from "@mini/types/currencies";
 import { localDay } from "./days";
 import { COVER, photoKey, type Cover, type Photo } from "./photos";
 import { readThing } from "./thing";

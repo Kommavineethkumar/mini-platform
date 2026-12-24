@@ -442,3 +442,6 @@ body { overflow: hidden; background: var(--ground); }
 .md .md-block { margin: var(--sp-2) 0; }
 .livewin-unseen { display: flex; align-items: center; gap: var(--sp-2); max-width: 440px; padding: var(--sp-2) var(--sp-3); border: 1px dashed var(--line); border-radius: var(--r-lg); color: var(--muted); font-size: var(--fs-meta); }
 .livewin-unseen > span { flex: 1; }
+
+/* Where the line being typed is (ui/LineRoom.tsx): measured, never seen. */
+.notes .line-room { position: fixed; visibility: hidden; pointer-events: none; }

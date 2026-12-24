@@ -1,9 +1,9 @@
 // The icon beside a widget's name. It is its app's, so a person sees where a card comes from. Platform tools is not an app anyone
-// opens: its widgets are Mini's own (Reminders, World clock), and the same icon on each told them nothing apart.
+// opens: its widgets are Mini's own (Reminders, Timers, World clock), and the same icon on each told them nothing apart.
 import { AppIcon, Icon, type IconName } from "@mini/kit";
 import { api } from "../api/client";
 
-const OWN: Readonly<Record<string, IconName>> = { "dev.mini.platform/reminders": "bell", "dev.mini.platform/clock": "globe" };
+const OWN: Readonly<Record<string, IconName>> = { "dev.mini.platform/reminders": "bell", "dev.mini.platform/timers": "clock", "dev.mini.platform/clock": "globe" };
 export const ownWidgetIcon = (app: string, widget: string): IconName | undefined => OWN[`${app}/${widget}`];
 
 export function WidgetIcon({ app, widget, size }: { app: string; widget: string; size: number }) {

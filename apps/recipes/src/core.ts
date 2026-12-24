@@ -1336,6 +1336,8 @@ export interface RunInput {
   fromTeam?: string[];
   /** Set on a run that a recipe's own step asked for: what waits for this recipe is not started (chain.ts). */
   alone?: boolean;
+  /** When the card this was pressed on was made: a run that began after that is the one the press was for (pressedTwice.ts). */
+  since?: number;
 }
 export interface RunOutput extends RunRecord {
   handoff?: { app: string; view: string; params: Record<string, unknown> };
@@ -1380,7 +1382,7 @@ export function nextRoutinesWidget(routines: (Routine & { history?: RunRecord[] 
   }).sort((a, b) => a.rank - b.rank || (a.next ?? Infinity) - (b.next ?? Infinity) || a.r.createdAt - b.r.createdAt);
   const on = rows.filter((x) => x.r.enabled).length, look = rows.filter((x) => x.rank === 0).length;
   const soonest = rows.find((x) => x.rank === 1 && x.next !== undefined), id = soonest?.r.id;
-  const run = (routine: string, label: string): WidgetButton => ({ id: "recipes.routine.run.v1", label, icon: label === "Run again" ? "refresh" : "play", input: { id: routine }, done: "Started. It says so when it is done" });
+  const run = (routine: string, label: string): WidgetButton => ({ id: "recipes.routine.run.v1", label, icon: label === "Run again" ? "refresh" : "play", input: { id: routine, since: now }, done: "Started. It says so when it is done" });
   const resume = (routine: string): WidgetButton => ({ id: "recipes.routine.resume.v1", label: "Resume", icon: "play", input: { id: routine }, done: "Switched on", undo: { id: "recipes.routine.pause.v1", input: { id: routine } } });
   const other = ({ r, next, failed, waits }: (typeof rows)[number]): WidgetButton[] => {
     if (!r.enabled) return [];
@@ -1497,7 +1499,7 @@ export type RecipesActions = {
   "recipes.routine.skip.v1": { input: { id: string; skip?: boolean; until?: number; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo: RecipesUndo } };
   "recipes.routine.pause.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; /** Null: it was so already. */ undo?: RecipesUndo | null } };
   "recipes.routine.resume.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; /** Null: it was so already. */ undo?: RecipesUndo | null } };
-  "recipes.routine.run.v1": { input: { id: string; wait?: boolean; alone?: boolean }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } & Partial<BarResult> };
+  "recipes.routine.run.v1": { input: { id: string; wait?: boolean; alone?: boolean; since?: number }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } & Partial<BarResult> };
   /** Run it once more on what a kept run was for: only the person (whenAgain.ts). */
   "recipes.routine.again.v1": { input: { id: string; runId: string }; output: { record: RunRecord } };
   "recipes.routine.delete.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { deleted: boolean; undo?: RecipesUndo } };

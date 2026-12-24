@@ -8,7 +8,7 @@ import type { ChoreRow } from "./core";
 import { capital, fullDate } from "./days";
 import { menuAt, type MenuAt } from "./ChoreMenu";
 import { useSettled } from "./motion";
-import { useRowStops } from "./rowStops";
+import { useRowStops } from "@mini/kit/src/rowStops";
 import type { Entry } from "./worker";
 import { chores, explain } from "./useChores";
 
