@@ -1255,6 +1255,23 @@
     "server"
   ],
   "minHost": "0.1.0",
+  "intents": [
+    {
+      "intent": "create.event",
+      "title": "Add to Schedule",
+      "view": "main"
+    },
+    {
+      "intent": "share.text",
+      "title": "Add to Schedule",
+      "view": "main"
+    },
+    {
+      "intent": "share.url",
+      "title": "Add to Schedule",
+      "view": "main"
+    }
+  ],
   "provides": [
     {
       "id": "live.events",
