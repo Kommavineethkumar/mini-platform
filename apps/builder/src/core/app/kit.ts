@@ -80,6 +80,8 @@ const CLASS_CSS: ReadonlyArray<readonly [owner: string, rules: readonly string[]
     "field",
     [
       ".field{width:100%;min-width:0;min-height:var(--field,40px);padding:0 12px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text);font:inherit;transition:border-color 150ms,box-shadow 150ms}",
+      // The browser's own placeholder grey is under 3:1 on a card.
+      ".field::placeholder{color:var(--muted);opacity:1}",
       "textarea.field{min-height:88px;padding:10px 12px;resize:vertical}",
       'input[type="file"].field{padding:5px 12px 5px 5px;color:var(--muted)}',
       '.field::file-selector-button{height:28px;margin-right:10px;padding:0 12px;border:0;border-radius:6px;background:var(--accent-soft);color:var(--text);font:inherit}',
