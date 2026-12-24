@@ -443,7 +443,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.42.0",
+    "version": "1.42.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
