@@ -22,6 +22,7 @@ export function createLabHost() {
     invokes: [] as Args[],
     opened: [] as unknown[],
   };
+  const ticks = new Set<() => void>();
   const store = (ws = state.context.workspace) => {
     const s = stores.get(ws) ?? new Map<string, unknown>();
     stores.set(ws, s);
@@ -60,7 +61,7 @@ export function createLabHost() {
     get context() { return state.context; },
     get settings() { return state.settings; },
     visible: true,
-    activeInterval: () => () => {},
+    activeInterval: (fn: () => void) => { ticks.add(fn); return () => { ticks.delete(fn); }; },
     on: (name: string, fn: (event: unknown) => void) => {
       const set = listeners.get(name) ?? new Set();
       listeners.set(name, set.add(fn));
@@ -82,11 +83,14 @@ export function createLabHost() {
     mini, state, store, emit,
     onInvoke: (fn: (args: Args) => unknown) => { invoke = fn; },
     callsTo: (name: string) => state.calls.filter((c) => c.name === name),
+    /** Run what `activeInterval` holds once, as if each one's time had come. */
+    tick: () => { for (const fn of [...ticks]) fn(); },
+    ticking: () => ticks.size,
     listening: (name: string) => listeners.get(name)?.size ?? 0,
     setLab: (key: string, on: boolean) => { state.settings = { ...state.settings, [key]: on }; emit("settings", state.settings); },
     setContext: (context: Context) => { state.context = context; emit("context", context); },
     reset: () => {
-      stores.clear(); listeners.clear(); invoke = () => ({ status: "ok", output: {} });
+      stores.clear(); listeners.clear(); ticks.clear(); invoke = () => ({ status: "ok", output: {} });
       Object.assign(state, { context: { workspace: "local:one" }, settings: {}, actions: new Map(), listing: undefined, failKeys: undefined, calls: [], invokes: [], opened: [] });
     },
   };

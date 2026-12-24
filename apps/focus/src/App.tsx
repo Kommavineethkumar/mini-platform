@@ -5,13 +5,14 @@ import { BarDryRunView, timeOfDay, useBarDryRun } from "./BarDryRun";
 import { BestHours } from "./BestHoursView";
 import { Durations } from "./Durations";
 import { FocusTasks, OpenTaskButton, useTaskLink } from "./FocusTasksView";
-import { BEST_HOURS_LAB, FOCUS_TASKS_LAB, PARK_LAB } from "./labs";
+import { BEST_HOURS_LAB, FOCUS_TASKS_LAB, NEXT_STEP_LAB, PARK_LAB } from "./labs";
+import { NextStepCard, NextStepField, useNextStep } from "./NextStep";
 import { ParkedList, ParkField } from "./ParkThought";
 import { useLabs } from "./useLab";
 import { useParked } from "./useParked";
 
 export const APP_NAME = "Focus";
-const LABS = [FOCUS_TASKS_LAB, PARK_LAB, BEST_HOURS_LAB] as const;
+const LABS = [FOCUS_TASKS_LAB, PARK_LAB, BEST_HOURS_LAB, NEXT_STEP_LAB] as const;
 const WORKSPACE_CHANGED = "Workspace changed; reopen Focus.";
 /** What the person reads for a failed call: the message alone, never the error's class name (`String(e)` gives "MiniApiError: ..."). */
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -394,9 +395,13 @@ export function App() {
     return () => { alive.current = false; invalidate.current = () => {}; refreshPresets.current = () => {}; refreshStatus.current = () => {}; refreshDigests.current = () => {}; offStorage(); offHello(); offLag(); offVis(); offContext(); document.removeEventListener("visibilitychange", onVisibility); stopFallback(); clearTimeout(midnight); };
   }, []);
   // Labs, each off by default and followed live (labs.ts).
-  const [tasksLab = false, parkLab = false, hoursLab = false] = useLabs(LABS);
+  const [tasksLab = false, parkLab = false, hoursLab = false, nextLab = false] = useLabs(LABS);
   const taskLink = useTaskLink(tasksLab, draftWorkspace, state?.session);
   const parked = useParked(parkLab, draftWorkspace);
+  const nextStep = useNextStep(nextLab, draftWorkspace, state?.session, title);
+  const intentionInput = useRef<HTMLInputElement>(null);
+  /** The intention, changed by the person: typed, "Again", a task or a next step. */
+  const intend = (patch: Partial<SetupDraft> & { title: string }) => { nextStep.edited(); updateDraft(patch); };
   const heading = focusTitle(state);
   const paused = state?.status === "paused", active = state?.status === "active" || paused;
   // While a block runs, the timer keeps the window title (with the time left); otherwise the heading does.
@@ -420,7 +425,8 @@ export function App() {
     const current = currentDrafts.current.get(draftWorkspace) ?? emptySetup;
     const selectedPreset = presets[indexFor(current.chosen)];
     const fromTask = taskLink.fromPick(current.title.trim());
-    void act("start", { title: current.title.trim() || selectedPreset?.title || "", minutes: selectedPreset?.minutes ?? 25 }, answer => taskLink.started(answer, fromTask)).finally(() => {
+    const step = nextStep.taking(current.title);
+    void act("start", { title: current.title.trim() || selectedPreset?.title || "", minutes: selectedPreset?.minutes ?? 25 }, answer => { taskLink.started(answer, fromTask); nextStep.started(answer, step); }).finally(() => {
       if (startInFlight.current !== version) return;
       startInFlight.current = undefined;
       if (alive.current && generation.current === version) setStartingAt(undefined);
@@ -447,7 +453,7 @@ export function App() {
   const setUpAgain = (d: Digest) => {
     const match = presets.find(p => p.minutes === d.focusedMin);
     if (match) presetChoiceRevision.current++;
-    updateDraft({ title: d.title, ...(match ? { chosen: match } : {}) });
+    intend({ title: d.title, ...(match ? { chosen: match } : {}) });
     setAnnouncement(`Ready to start ${d.title}.`);
   };
   const savingPreset = savingPresetAt === generation.current;
@@ -531,22 +537,24 @@ export function App() {
         : <Dial state="idle" fraction={Math.min(1, minutes / 60)} time={clock(minutes * 60)} caption={completed ? "Block complete" : preset?.title || "Ready"} />}
       <label class="intention">
         <span class="sr-only">Intention (optional)</span>
-        <input value={title} placeholder="Task or intention (optional)" readOnly={starting}
-          onInput={e => updateDraft({ title: e.currentTarget.value })}
+        <input ref={intentionInput} value={title} placeholder="Task or intention (optional)" readOnly={starting}
+          onInput={e => intend({ title: e.currentTarget.value })}
           onCompositionStart={() => {
             if (draftWorkspace === workspace.current && draftWorkspace === mini.context?.workspace) composingIntentionAt.current = generation.current;
           }}
           onCompositionEnd={e => {
             if (draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
             composingIntentionAt.current = undefined;
-            updateDraft({ title: e.currentTarget.value });
+            intend({ title: e.currentTarget.value });
           }}
           onKeyDown={e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && composingIntentionAt.current !== generation.current) { e.preventDefault(); if (!e.repeat) start(); } }} />
       </label>
       {presets.length > 0 && <Durations presets={presets} index={index} disabled={starting} onChoose={p => { presetChoiceRevision.current++; updateDraft({ chosen: p }); }} />}
       <button type="button" class="cta" onClick={start} disabled={starting || timerUnavailable}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : completed ? `Start another ${minutes}m` : `Start ${minutes}m focus`}</button>
+      {nextLab && state && <NextStepCard key={draftWorkspace} lab={nextStep} disabled={starting}
+        onUse={step => { intend({ title: step }); intentionInput.current?.focus(); setAnnouncement(`${step} is the intention. Press Start when you are ready.`); }} />}
       {tasksLab && state && <FocusTasks key={draftWorkspace} pickedId={taskLink.fromPick(title.trim())?.taskId} disabled={starting}
-        onPick={(task, place) => { taskLink.pick(task, place); updateDraft({ title: task.title }); setAnnouncement(`${task.title} is the intention. Press Start when you are ready.`); }} />}
+        onPick={(task, place) => { taskLink.pick(task, place); intend({ title: task.title }); setAnnouncement(`${task.title} is the intention. Press Start when you are ready.`); }} />}
       <details class="custom" open={customOpen} onToggle={e => setCustomOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary><Icon name="plus" size={12} />Custom preset</summary>
         <div class="custom-row">
@@ -581,6 +589,7 @@ export function App() {
           <p class="done" role="status">{celebration || state?.lastDigest?.summary || "Block complete."} Take a breath.</p>
           <button type="button" class="sec-btn" onClick={startBreak} disabled={starting}><Icon name="clock" size={13} />Take a {BREAK_MIN} min break</button>
         </div>}
+      {nextLab && completed && <NextStepField key={`${draftWorkspace} ${state?.session?.startedAt}`} lab={nextStep} />}
       {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour} disabled={timerUnavailable || starting}><Icon name="chart" size={13} />Close out hour in Capital</button>}
       {taskLink.finished && <OpenTaskButton link={taskLink.finished} disabled={starting} />}
     </section>}
