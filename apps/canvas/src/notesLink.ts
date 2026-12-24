@@ -3,7 +3,7 @@
 // workspace, and a change names the note as it was read, so a note someone wrote in since is refused by Notes and never written over.
 // What comes back is another app's answer: only the fields named here are read.
 import { mini } from "@mini/sdk";
-import { APP_ID, APPS_PATH, notInstalled, turnedOff } from "./handoff";
+import { APP_ID, APP_NAME, APPS_PATH, notInstalled, turnedOff } from "./handoff";
 
 export const NOTE_CREATE = "notes.create.v1", NOTE_GET = "notes.get.v1", NOTE_UPDATE = "notes.update.v1";
 const NOTE_MS = 15_000;
@@ -33,7 +33,7 @@ export async function notesAway(): Promise<string | null> {
     const apps = await mini.request("GET", APPS_PATH);
     if (!Array.isArray(apps)) return null;
     const app = apps.find((a) => rec(a)?.id === APP_ID.notes) as { enabled?: unknown } | undefined;
-    return !app ? notInstalled("notes") : app.enabled === false ? turnedOff("notes") : null;
+    return !app ? notInstalled(APP_NAME.notes) : app.enabled === false ? turnedOff(APP_NAME.notes) : null;
   } catch { return null; }
 }
 
