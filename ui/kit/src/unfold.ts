@@ -9,6 +9,8 @@
 //
 // Two ways in: the kit's Disclosure (useUnfold), and every native <details> in the document, through one listener that is
 // installed when the kit is imported (package.json names this file under sideEffects for that). An app has nothing to add.
+// For a part of a page that a press shows, takes away or replaces with no heading of its own (a form behind a button, a field
+// that a choice asks for), there is useMakesRoom.
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { personActed } from "./acted";
@@ -19,7 +21,7 @@ import { ASIDE, beside, isEl, landIfScrolled, placedElsewhere, places, type Plac
 /** A place read longer ago than this is no longer where a thing stands (a save that took its time, a scroll in between). */
 const FRESH_MS = 400;
 /** Where the things around a fold stood when its heading was pressed. */
-export interface Unfold { fold: HTMLElement; open: boolean; at: number; stood: Map<HTMLElement, { x: number; y: number }>; read?: number }
+export interface Unfold { fold: HTMLElement; open: boolean; at: number; stood: Map<HTMLElement, Place>; read?: number }
 
 const now = () => (typeof performance === "undefined" ? Date.now() : performance.now());
 
@@ -111,6 +113,36 @@ export function useUnfold(ref: RefObject<HTMLElement | null>, open: boolean): ()
     if (from && fold && from.open !== open) afterUnfold({ ...from, open }, [...fold.children].slice(1).filter(isEl));
   }, [open]);
   return () => { if (ref.current) was.current = beforeUnfold(ref.current, last.current); };
+}
+
+/**
+ * For a part of a page that a press shows, takes away or replaces: a form behind a button, a panel above a text, a field that a
+ * choice asks for, the rest of a short list. `shows` names what the part holds now ("" is nothing), and `ref` is the box around it,
+ * which stays on the page while it is empty; what is in the box beside the part may be there too. `opened` finds the part in it: a
+ * selector, everything in the box when left out.
+ *
+ * What the press put there fades in and drops as an opened fold does, and what stands around it slides the distance it was
+ * pushed. The places are read while the old content is still there, in the render that changes `shows`, so nothing has to be called
+ * at the press. It answers a press and nothing else: a change that comes by itself, or while the person types, is simply there.
+ */
+export function useMakesRoom(ref: RefObject<HTMLElement | null>, shows: string, opened = ":scope > *"): void {
+  const last = useRef(shows);
+  const was = useRef<Unfold | null>(null);
+  if (shows !== last.current && !was.current && ref.current) {
+    was.current = beforeUnfold(ref.current, !shows);
+    // What is beside the part inside the box: moved when the part stands before it, or when the whole is centred.
+    if (was.current?.stood.size) places([...ref.current.children], was.current.stood);
+  }
+  useLayoutEffect(() => {
+    last.current = shows;
+    const from = was.current, box = ref.current;
+    was.current = null;
+    if (!from || !box) return;
+    const part = shows ? [...box.querySelectorAll(opened)].filter(isEl) : [];
+    // The page keeps an element it can use again: what now belongs to the part arrives, and does not travel from what it was.
+    for (const el of [...from.stood.keys()]) if (part.some((p) => p.contains(el))) from.stood.delete(el);
+    afterUnfold({ ...from, open: !!shows }, part);
+  }, [shows]);
 }
 
 /** A native <details>: read at the press, and answered in the same frame, once the browser has opened or closed it. */
