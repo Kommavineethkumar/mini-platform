@@ -171,7 +171,10 @@ describe("the menu bar's box and switches", () => {
   it("asks, switches and stops for the menu bar", async () => {
     const e = env({ ask: vi.fn(), setSwitch: vi.fn(), stopWork: vi.fn(async () => true) });
     expect(await performGlanceAct(m, { kind: "ask", to: "agent", text: "hi" }, e, "menubar")).toEqual({ ok: true });
-    expect(e.ask).toHaveBeenCalledWith("agent", "hi", undefined);
+    expect(e.ask).toHaveBeenCalledWith("agent", "hi", undefined, undefined);
+    const files = [{ name: "Copied picture", mimeType: "image/png", data: "iVBORw0K" }];
+    await performGlanceAct(m, { kind: "ask", to: "agent", text: "hi", files }, e, "menubar");
+    expect(e.ask).toHaveBeenLastCalledWith("agent", "hi", undefined, files);
     expect(await performGlanceAct(m, { kind: "switch", name: "presenting", on: true }, e, "menubar")).toEqual({ ok: true });
     expect(e.setSwitch).toHaveBeenCalledWith("presenting", true, undefined);
     expect(await performGlanceAct(m, { kind: "stop", key: "k" }, e, "menubar")).toEqual({ ok: true });

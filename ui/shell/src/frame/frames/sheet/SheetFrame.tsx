@@ -10,34 +10,23 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { signal } from "@preact/signals";
-import { AppIcon, Icon, formatShortcut } from "@mini/kit";
+import { AppIcon, Icon } from "@mini/kit";
 import { api } from "../../../api/client";
 import { categoryIcon } from "../../../state/launcher";
-import { findItem } from "../../../state/layout";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
-import { focused, focusView, itemTitle, layout } from "../../../state/store";
-import { hostedBands, wireToolbar } from "../../../state/toolbar";
+import { focusView, itemTitle } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
-import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
+import { AccountMenuButton, attention, MoreActionsButton, openPalette, trafficProps, useAppButton, useSplit } from "../actions";
 import { FrameMenuButton } from "../FrameMenu";
 import { FrameField } from "../FrameField";
 import { useIndicator } from "../indicator";
-import { focusedRows, frameApps, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
+import { rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
-import { useOptimisticCurrent } from "../useCurrent";
+import { appStatusLabel, entryHint, layerOpen, paneKind, SplitButton, TabCloseButton, useFrameLists, useHostedBand, useScrollFade } from "../shared";
 import { reduceMotion } from "../../../state/glassBridge";
 import { DOCK_SLOP, dockAfterDrag, dockOption, otherDock, type Dock } from "./dock";
 import { canPin, NARROW_MAX, PEEK_DELAY, pinTitle, sheetPull, UNPEEK_DELAY } from "./pull";
-
-const AGENT = "dev.mini.agent";
-const BROWSER = "dev.mini.browser";
-/** The lists shown from every app (Tabs, Chats); they come before the focused app's own lists, as the mock orders them. */
-const GLOBAL_KINDS = new Set<SbEntry["kind"]>(["tab", "chat"]);
-/** A kit menu, list or dialog layered over the page (found by role: they render through the kit's portal). One opened from the
- *  list takes Escape and focus before the list does. */
-const LAYERS = ["menu", "listbox", "dialog"].map((r) => `[role="${r}"]`).join(", ");
-const layerOpen = (): boolean => document.querySelector(LAYERS) !== null;
 /** Only a mouse opens the list by resting; never touch or a pen. */
 const RESTING = "(hover: hover) and (pointer: fine)";
 const NARROW = `(max-width: ${NARROW_MAX}px)`;
@@ -97,7 +86,7 @@ function AppKey({ entry }: { entry: ChromeApp }) {
   const { app, open, current, working } = entry;
   const { props, menu } = useAppButton(app);
   const needs = attention(app.id);
-  const label = `${app.manifest.name}${open && !current ? ", open" : ""}${working ? ", working" : needs ? ", needs attention" : ""}`;
+  const label = appStatusLabel(entry, needs, "other");
   return (
     <span class="mt-aw">
       <button type="button" class="mt-key mt-app" aria-label={label} title={label} aria-current={current ? "true" : undefined}
@@ -116,7 +105,7 @@ function AppKey({ entry }: { entry: ChromeApp }) {
 /** A row: a tile (or, for a chat, its state), the title over a quiet subtitle, and for a tab a close control. */
 function ListItem({ e, current, onPick }: { e: SbEntry; current: boolean; onPick: (e: SbEntry) => void }) {
   const state = rowState(e);
-  const hint = e.subtitle ? `${e.title}, ${e.subtitle}` : e.title;
+  const hint = entryHint(e);
   return (
     <li class="mt-rw">
       <button type="button" class="mt-row" data-pick="" title={hint} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
@@ -125,11 +114,7 @@ function ListItem({ e, current, onPick }: { e: SbEntry; current: boolean; onPick
           : <i class="mt-tile" aria-hidden="true">{e.title.trim().slice(0, 2).toUpperCase()}</i>}
         <span class="mt-tx"><b>{e.title}</b>{e.subtitle && <small>{e.subtitle}</small>}</span>
       </button>
-      {e.kind === "tab" && (
-        <button type="button" class="frame-hit mt-x" aria-label={`Close ${e.title}`} title="Close tab" onClick={() => void closeEntry(e)}>
-          <Icon name="x" size={15} stroke={2} />
-        </button>
-      )}
+      <TabCloseButton entry={e} class="mt-x" size={15} stroke={2} />
     </li>
   );
 }
@@ -172,36 +157,10 @@ function Sheet() {
   const drag = useRef<{ id: number; y: number; moved: boolean } | null>(null);
   const flip = useRef<number | null>(null);
 
-  const apps = frameApps.value.filter((a) => a.app.enabled);
-  const f = focused.value;
-  const appId = f?.appId ?? null;
-  const lists = frameLists.value;
-  const rows = focusedRows(lists, appId);
-  const { currentKey, activate } = useOptimisticCurrent(rows, appId);
-  const sharedLists = lists.filter((l) => GLOBAL_KINDS.has(l.kind));
-  const appLists = lists.filter((l) => !GLOBAL_KINDS.has(l.kind));
-  // The "+" ends the first list holding an app's rows (its tabs or its chats), the list that app's "new" action adds to.
-  const newOf = useNewActionOf();
-  const adds = new Map<ChromeList["kind"], { label: string; press: () => void }>();
-  const claimed = new Set<string>();
-  for (const l of [...sharedLists, ...appLists]) {
-    const owner = l.entries[0]?.appId;
-    if (owner === undefined || claimed.has(owner)) continue;
-    claimed.add(owner);
-    const a = newOf(owner);
-    if (a) adds.set(l.kind, a);
-  }
-  // The bar draws the field only once a view is hosted, and views are hosted only once the toolbar's messages are wired
-  // (Classic's TopBand or a FrameField does it): a window that starts in Matte must wire them here or the Browser keeps its own
-  // address bar and tab row under the bar's.
-  useLayoutEffect(() => { wireToolbar(); }, []);
+  const { f, appId, globalLists: sharedLists, ownLists: appLists, currentKey, activate, adds, apps, name, palette } = useFrameLists();
   // The bar hosts the pane whose field is hosted (the Browser), focused or not; with none hosted it names the focused view.
-  const [band] = hostedBands.value.values();
-  const hosted = band ? findItem(layout.value, band.itemId) ?? null : null;
-  const loading = !!band?.state.loading;
-  const kind = appId === BROWSER ? "browser" : appId === AGENT ? "agent" : "app";
-  const name = frameUserName.value;
-  const palette = formatShortcut("Mod+K");
+  const { hosted, loading } = useHostedBand();
+  const kind = paneKind(appId);
   const split = useSplit();
   const title = f ? viewTitle(f) || itemTitle(f).app : "";
 
@@ -265,21 +224,7 @@ function Sheet() {
   }, [narrow]);
   useIndicator(appsBox, lit, '.mt-app[aria-current="true"]', `app:${appId ?? ""}`, { axis: "y" });
   // Too many apps for the window's height: they scroll inside the strip, and the cut edge fades so that reads as "more".
-  useEffect(() => {
-    const box = appsBox.current;
-    if (!box) return;
-    const fade = () => {
-      const more = box.scrollHeight - box.clientHeight > 1;
-      const start = more && box.scrollTop > 1, end = more && box.scrollTop + box.clientHeight < box.scrollHeight - 1;
-      if (start && end) box.dataset.fade = "both"; else if (end) box.dataset.fade = "end"; else if (start) box.dataset.fade = "start"; else delete box.dataset.fade;
-    };
-    fade();
-    box.addEventListener("scroll", fade, { passive: true });
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fade);
-    ro?.observe(box);
-    for (const k of Array.from(box.children)) ro?.observe(k);
-    return () => { box.removeEventListener("scroll", fade); ro?.disconnect(); };
-  }, [apps.length]);
+  useScrollFade(appsBox, [apps.length], { observeChildren: true });
 
   // Choosing a row (or a "+") in an overlay closes it; beside the sheet it stays, as the mock's does.
   // A listener on the element rather than onClick, as the island's shelf does: the list is a container, not a control.
@@ -380,11 +325,7 @@ function Sheet() {
   const tools = (
     <>
       <div class="mt-tools">
-        {split && (
-          <button type="button" class="mt-key" aria-label={split.label} title={split.label} aria-pressed={split.on} onClick={split.press}>
-            <Icon name="split" size={23} />
-          </button>
-        )}
+        <SplitButton split={split} class="mt-key" size={23} />
         <MoreActionsButton class="mt-key">
           <Icon name="more" size={23} />
         </MoreActionsButton>

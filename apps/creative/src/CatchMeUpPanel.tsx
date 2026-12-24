@@ -206,7 +206,7 @@ export function CatchMeUp(props: CatchMeUpProps) {
         const el = m.card ? cardEl(m.card) : null;
         if (!el) return;
         const r = el.getBoundingClientRect();
-        if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) el.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: "smooth" });
+        if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) el.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
         lift(el, 0, false);
       }, i * plan.step));
     });

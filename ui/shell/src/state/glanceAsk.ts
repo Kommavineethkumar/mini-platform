@@ -4,6 +4,7 @@
 // model. Pure of signals and of the host: glanceBoot.ts hands both in.
 import type { InvokeRequest, InvokeResponse } from "@mini/types";
 import { GLANCE_TURNS_MAX, type GlanceAskTo, type GlanceBot, type GlanceChat, type GlanceMade, type GlanceTurn } from "./glanceChat";
+import { markOf, type GlanceFile } from "./glanceFiles";
 import { parseAgentCard } from "./runCard";
 
 export const ASK_ACTION: Record<GlanceAskTo, string> = { agent: "agent.ask.v1", builder: "builder.draft.create.v1", notes: "notes.create.v1" };
@@ -32,8 +33,11 @@ export interface AskDeps {
 }
 
 export interface Asker {
-  /** `bot`: the person's own bot the message is for; its chat is the one the Agent keeps for it. */
-  ask(to: GlanceAskTo, text: string, bot?: GlanceBot): void;
+  /**
+   * `bot`: the person's own bot the message is for; its chat is the one the Agent keeps for it. `files` go to the Agent only, once: the
+   * conversation here keeps their names.
+   */
+  ask(to: GlanceAskTo, text: string, bot?: GlanceBot, files?: readonly GlanceFile[]): void;
   stop(): void;
   /** Go on in one of the Agent's chats: its newest turns are shown and the next message goes to it. Rejects when it has to stay there. */
   resume(id: string): Promise<void>;
@@ -105,7 +109,7 @@ export function createAsker(d: AskDeps): Asker {
     patch(next, true);
   };
 
-  const askAgent = async (text: string, bot?: GlanceBot) => {
+  const askAgent = async (text: string, bot?: GlanceBot, files: readonly GlanceFile[] = []) => {
     if (d.chat.value?.busy) return;
     // Someone else is meant now: what is on screen stays in the Agent, and this starts with an empty window.
     if (d.chat.value && d.chat.value.with?.id !== bot?.id) clearChat();
@@ -113,14 +117,14 @@ export function createAsker(d: AskDeps): Asker {
     const at = era, id = `run_${d.newId()}`;
     runId = id; turnId = `t_${id}`; stopping = false; before = "";
     const turns: GlanceTurn[] = [
-      ...(d.chat.value?.turns ?? []), { id: `q_${id}`, who: "you", text },
+      ...(d.chat.value?.turns ?? []), { id: `q_${id}`, who: "you", text, ...(files.length ? { files: files.map(markOf) } : {}) },
       { id: turnId, who: "mini", text: "", state: "working", line: ASK_WORDS.thinking },
     ];
     d.chat.value = { turns: turns.slice(-GLANCE_TURNS_MAX), busy: true, at: d.now(), ...(conversationId ? { canOpen: true as const } : {}), ...(bot ? { with: bot } : {}) };
     endPoll();
     unpoll = d.every(ASK_POLL_MS, () => { void poll(at, id); });
     try {
-      const r = await d.invoke({ action: ASK_ACTION.agent, input: { prompt: text, runId: id, live: true, ...(conversationId ? { conversationId } : {}), ...(bot ? { mustExist: true } : {}) } });
+      const r = await d.invoke({ action: ASK_ACTION.agent, input: { prompt: text, runId: id, live: true, ...(conversationId ? { conversationId } : {}), ...(bot ? { mustExist: true } : {}), ...(files.length ? { attachments: files } : {}) } });
       if (at !== era || id !== runId) return;
       if (r.status === "pending") return settle({ text: ASK_WORDS.approval, state: "error" });
       if (r.status === "denied") return settle({ text: str(r.error?.message) || ASK_WORDS.failed, state: "error" });
@@ -206,7 +210,7 @@ export function createAsker(d: AskDeps): Asker {
   const clearChat = () => { era++; endPoll(); conversationId = ""; runId = ""; turnId = ""; stopping = false; d.chat.value = null; };
   const clearMade = () => { madeEra++; madeId = ""; d.made.value = null; };
   return {
-    ask(to, text, bot) { if (to === "agent") void askAgent(text, bot); else void make(to, text); },
+    ask(to, text, bot, files) { if (to === "agent") void askAgent(text, bot, files); else void make(to, text); },
     stop() {
       const id = runId;
       if (!id || stopping) return;
