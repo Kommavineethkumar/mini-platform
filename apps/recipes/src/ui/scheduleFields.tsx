@@ -32,11 +32,15 @@ export function useActiveSheet(onClose: () => void) {
 }
 
 export function useScheduleFields(
-  sug: ScheduleForm,
-  routine: { schedule: ScheduleForm; tzOffsetMinutes?: number } | undefined,
+  given: ScheduleForm,
+  saved: { schedule: ScheduleForm; tzOffsetMinutes?: number } | undefined,
   defaults: { every: number; at: string },
 ) {
-  const [kind, setKind] = useState<ScheduleKind>(sug.kind === "minutes" || sug.kind === "hours" ? "interval" : sug.kind);
+  // A routine that only waits for an event has no times yet: turned to a schedule, it starts as a new one does.
+  const none = given.kind === "event";
+  const sug: ScheduleForm = none ? { kind: "weekdays", at: defaults.at } : given;
+  const routine = none ? undefined : saved;
+  const [kind, setKind] = useState<ScheduleKind>(sug.kind === "event" ? "weekdays" : sug.kind === "minutes" || sug.kind === "hours" ? "interval" : sug.kind);
   const [every, setEvery] = useState(String(sug.every ?? defaults.every));
   const [unit, setUnit] = useState<"minutes" | "hours">(sug.kind === "hours" ? "hours" : "minutes");
   const [at, setAt] = useState(sug.at ?? defaults.at);
@@ -108,6 +112,7 @@ export function ScheduleFields({ s }: { s: ReturnType<typeof useScheduleFields> 
 export function ScheduleMoreControls({
   form,
   tz,
+  onEvent = false,
   catchUp,
   setCatchUp,
   respectFocus,
@@ -120,6 +125,8 @@ export function ScheduleMoreControls({
 }: {
   form: ScheduleForm;
   tz: number;
+  /** It runs only for its event: nothing about times applies. */
+  onEvent?: boolean;
   catchUp: boolean | undefined;
   setCatchUp: (v: boolean) => void;
   respectFocus: boolean;
@@ -132,26 +139,30 @@ export function ScheduleMoreControls({
 }) {
   return (
     <>
-      {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: preserves existing accessible label from RoutineSheet/Heartbeat */}
-      <div class="rc-sub" aria-label="Time zone">
-        Time zone: {tzName(tz, form.timeZone)}
-      </div>
-      <Checkbox
-        checked={catchUp ?? defaultCatchUp(form)}
-        onChange={setCatchUp}
-        label="Run missed check-in when Mini wakes"
-        sub="Catches up once if Mini or your computer was asleep at the scheduled time"
-      />
-      <Checkbox
-        checked={respectFocus}
-        onChange={setRespectFocus}
-        label="Wait for Focus to end"
-        sub={`If a Focus session is on when it is due, hold this ${focusNoun} and try again after the session ends (never past the next scheduled run). Run now always runs.`}
-      />
-      <EventTrigger value={trigger} onChange={setTrigger} />
+      {!onEvent && (
+        <>
+          {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: preserves existing accessible label from RoutineSheet/Heartbeat */}
+          <div class="rc-sub" aria-label="Time zone">
+            Time zone: {tzName(tz, form.timeZone)}
+          </div>
+          <Checkbox
+            checked={catchUp ?? defaultCatchUp(form)}
+            onChange={setCatchUp}
+            label="Run missed check-in when Mini wakes"
+            sub="Catches up once if Mini or your computer was asleep at the scheduled time"
+          />
+          <Checkbox
+            checked={respectFocus}
+            onChange={setRespectFocus}
+            label="Wait for Focus to end"
+            sub={`If a Focus session is on when it is due, hold this ${focusNoun} and try again after the session ends (never past the next scheduled run). Run now always runs.`}
+          />
+          <EventTrigger value={trigger} onChange={setTrigger} />
+        </>
+      )}
       {trigger && (
         <NumberField
-          label="Wait between event runs (seconds)"
+          label="Wait before it can start again (seconds)"
           value={cooldown === "" ? null : Number(cooldown)}
           onInput={(v) => setCooldown(v == null ? "" : String(v))}
           steppers

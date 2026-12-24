@@ -125,3 +125,55 @@ it("puts a heading over each day, with how many events it had", async () => {
     expect([...root.querySelectorAll("section table")].map((t) => t.querySelectorAll("tbody tr").length)).toEqual([1, 2]);
   } finally { vi.useRealTimers(); }
 });
+
+it("shows equal actions in a row as one line that opens, and leaves What empty for someone's own account", async () => {
+  const by = (id: string, action: string, kind: string, target: string, name: string) => ({ ...event(id, action, kind, target, { name }), actorKind: "user", actorUserId: "usr_sara" });
+  world.list.mockResolvedValue([
+    by("t3", "task.create", "task", "tsk_3", "Fix sign-in"), by("t2", "task.create", "task", "tsk_2", "Write the guide"), by("t1", "task.create", "task", "tsk_1", "Book the room"),
+    by("l1", "auth.login", "user", "usr_sara", "Sara Okafor"),
+  ]);
+  await act(async () => { render(<Audit />, root); });
+  await vi.waitFor(() => expect(rows()).toHaveLength(2));
+  expect(root.textContent).toContain("4 events");
+  expect(rows()[0]).toContain("Created 3 tasks");
+  expect(rows()[0]).toContain("Fix sign-in, Write the guide and 1 more");
+  const cells = [...root.querySelectorAll("tbody tr:nth-child(2) td")].map((c) => c.textContent);
+  expect(cells[2]).toBe("Signed in");
+  expect(cells[3]).toBe("");
+  const more = () => root.querySelector<HTMLButtonElement>('button[aria-expanded][aria-label*="Created 3 tasks"]');
+  expect(more()?.getAttribute("aria-expanded")).toBe("false");
+  await act(async () => { more()?.click(); });
+  expect(more()?.getAttribute("aria-expanded")).toBe("true");
+  expect(rows()).toHaveLength(5);
+  expect(rows()[3]).toContain("Book the room");
+  // The row itself closes it again, as a press on its button does.
+  await act(async () => { root.querySelector<HTMLElement>("tbody tr")?.click(); });
+  expect(rows()).toHaveLength(2);
+});
+
+it("puts what an event was about under what was done in a pane too narrow for both columns", async () => {
+  const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 448, height: 0, top: 0, left: 0, right: 448, bottom: 0, x: 0, y: 0 } as DOMRect);
+  try {
+    await open();
+    await vi.waitFor(() => expect(root.querySelectorAll("thead th")).toHaveLength(4));
+    const cells = [...root.querySelectorAll("tbody tr:first-child td")];
+    expect(cells[2]?.textContent).toBe("Removed a memberSara Okafor");
+    expect(cells[2]?.querySelector(".adm-about")?.textContent).toBe("Sara Okafor");
+  } finally { box.mockRestore(); }
+});
+
+it("keeps the page's height while a changed filter loads", async () => {
+  const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(420);
+  try {
+    await open();
+    let finish!: (rows: typeof log) => void;
+    world.list.mockReturnValue(new Promise<typeof log>((done) => { finish = done; }));
+    const range = root.querySelector<HTMLSelectElement>('select[aria-label="Time range"]');
+    await act(async () => { if (range) { range.value = "7d"; range.dispatchEvent(new Event("change", { bubbles: true })); } });
+    const held = () => root.querySelector<HTMLElement>('[aria-label="Loading"]')?.parentElement?.style.minHeight;
+    await vi.waitFor(() => expect(held()).toBe("420px"));
+    await act(async () => { finish(log); });
+    await vi.waitFor(() => expect(rows()).toHaveLength(3));
+    expect(root.querySelector('[style*="min-height: 420px"]')).toBeNull();
+  } finally { height.mockRestore(); }
+});

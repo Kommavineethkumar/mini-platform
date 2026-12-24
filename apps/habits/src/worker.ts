@@ -2,9 +2,10 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { tickScreen, todayWidget } from "./cards";
-import { type Habit, type HabitView, type HistoryView, historyView, tally, type Tally } from "./core";
+import { type Habit, type HabitView, type HistoryView, historyView, reminderText, tally, type Tally } from "./core";
 import { dateText, localDay } from "./days";
 import { checkNameFree, cleanDay, type Details, edited, findHabit, invalid, newHabit, paused, skipped, stopped, ticked, type TickInput, type Which } from "./edits";
+import { remind } from "./remind";
 import { addHabit, allMarks, changeHabit, changeMark, readHabits, removeHabit, restoreHabit, viewsOf, writeOrder } from "./store";
 
 type OneHabit = { habit: HabitView };
@@ -21,6 +22,7 @@ export type Actions = {
   "habits.order.v1": { input: { ids: string[] }; output: { ids: string[] } };
   "habits.delete.v1": { input: Which; output: { id: string; name: string } };
   "habits.restore.v1": { input: { id: string }; output: OneHabit };
+  "habits.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "habits.widget.today.v1": { input: Record<string, never>; output: WidgetData };
   "habits.launcher.tick.v1": { input: Record<string, never>; output: LauncherAnswer };
 };
@@ -106,6 +108,7 @@ export default defineWorker<Actions>({
   async "habits.restore.v1"(input, ctx) {
     return one(ctx, await restoreHabit(ctx, String(input?.id ?? "")), localDay());
   },
+  async "habits.remind.v1"(_input, ctx) { return remind(ctx, async () => reminderText(await viewsOf(ctx, (await readHabits(ctx)).filter(tracked), localDay()))); },
   async "habits.widget.today.v1"(_input, ctx) { return widget(ctx, localDay()); },
   async "habits.launcher.tick.v1"(_input, ctx) {
     const today = localDay();

@@ -63,7 +63,7 @@ describe("detected chip logic", () => {
     expect(detectedChip({ state: "locked" })).toEqual({ label: "Locked", kind: "neutral" });
   });
   it("says why an agent can't be used", () => {
-    expect(VIEW.agents.map(detectedSub)).toEqual(["2 models", "Installed, not signed in.", "You removed it; a rescan won't add it back.", "The runtime stopped accepting input."]);
+    expect(VIEW.agents.map(detectedSub)).toEqual(["2 models", "Installed, not signed in.", "You removed it; looking again won't add it back.", "The assistant stopped accepting input."]);
     expect(detectedSub(agent({ registration: reg({ allowTurns: false }) }))).toBe("2 models · off in Agent");
     expect(detectedSub(agent({ state: "locked", registration: null }))).toBe("Unlock Mini to use it.");
   });

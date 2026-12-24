@@ -1,0 +1,38 @@
+/* Sharing a command with the workspace: the dialog it goes from, the list of what the team shared, and one opened to read
+   (ShareDialog.tsx, SharedPanel.tsx, teamShare.tsx). */
+/* Only there for the keyboard (useKeepFocus): what is in it stands in the dialog as if it were not. */
+.sharebody { display: contents; }
+.sharefacts { display: flex; flex-direction: column; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
+.sharefacts p { margin: 0; overflow-wrap: anywhere; }
+.sharefacts b { color: var(--ink); font-weight: var(--fw-medium); }
+.sharefacts code { font-family: var(--mono); }
+
+.sharenote { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.sharehead { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.sharehead h3 { margin: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.sharepre { box-sizing: border-box; max-height: min(320px, 45vh); margin: var(--sp-1) 0 0; padding: var(--sp-25) var(--sp-3); overflow: auto; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); background: var(--term-bg); color: var(--term-ink); font: var(--fs-sm)/1.45 var(--mono); white-space: pre; unicode-bidi: plaintext; tab-size: 8; }
+/* A command is read whole before it is used: it wraps, so no part of it waits at the right. */
+.sharepre.cmd { max-height: 30vh; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sharepre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.shareleft { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.sharehint { flex: 1 1 calc(var(--sp-12) * 3); min-width: 0; color: var(--muted); font-size: var(--fs-sm); text-align: end; }
+.sharereplies { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0 0 var(--sp-3); padding: 0; list-style: none; }
+.sharereplies .who { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-sm); font-size: var(--fs-sm); }
+.sharereplies .who b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
+.sharereplies .who span { flex: none; color: var(--muted); }
+.sharereplies .who .ib { margin-inline-start: auto; }
+.sharereplies p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.sharereply { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); }
+.sharereply > .btn { align-self: flex-end; }
+
+.term .sharebar { flex-wrap: nowrap; color: var(--muted); font-size: var(--fs-sm); }
+.term .sharebar svg { flex: none; }
+.term .sharecount { display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.term .sharenew { flex: none; margin-inline-start: var(--sp-15); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+
+.term .teambtn { position: relative; display: inline-flex; }
+/* Its list is open: the button stays held. */
+.term .teambtn .ib[aria-expanded="true"] { background: var(--sel); color: var(--ink); }
+/* Something new from the team. The button's name says how many. */
+.term .teambtn[data-new]::after { content: ""; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--accent); pointer-events: none; }
+@media (forced-colors: active) { .term .teambtn[data-new]::after { background: Highlight; } }

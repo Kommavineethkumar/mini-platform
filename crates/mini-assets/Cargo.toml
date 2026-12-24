@@ -7,9 +7,6 @@ publish = false
 description = "Compile-time embedded shell, bundled app packages and licence notices for Mini."
 build = "build.rs"
 
-[dependencies]
-include_dir = { workspace = true }
-
 [dev-dependencies]
 hex = { workspace = true }
 serde_json = { workspace = true }
