@@ -5753,19 +5753,19 @@
   },
   {
     "packageId": "dev.mini.belongings",
-    "version": "0.2.0",
-    "sha256": "5d7e0648a1b395404fdf1f0a7a35bcc4c918bb85e1130c786e70817acc1f4db7",
-    "size": 224910,
+    "version": "0.3.2",
+    "sha256": "9fe02dbeb0edf05c001bceeeeebe4a4fee27d4efc19d818ffb74d8db52597755",
+    "size": 239441,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
       "name": "Belongings",
-      "version": "0.2.0",
+      "version": "0.3.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Remembers what you own: where it is, its serial number and warranty, and who borrowed it.",
+      "description": "Remembers what you own: where it is, its serial number and warranty, and who borrowed it. In a team, also what you share and who has it.",
       "audience": "person",
       "icon": "icon.svg",
       "category": "productivity",
@@ -8390,7 +8390,24 @@
               {
                 "title": "Cordless drill",
                 "subtitle": "Lent to Ana since 3 Nov",
-                "icon": "users"
+                "icon": "users",
+                "action": {
+                  "id": "belongings.returned.v1",
+                  "label": "It's back",
+                  "icon": "check",
+                  "input": {
+                    "id": "drill"
+                  },
+                  "done": "Marked as back",
+                  "undo": {
+                    "id": "belongings.lend.v1",
+                    "input": {
+                      "id": "drill",
+                      "to": "Ana",
+                      "since": "2026-11-03"
+                    }
+                  }
+                }
               }
             ]
           }
@@ -8444,19 +8461,19 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.2.0",
-    "sha256": "dc30f21ea795462a0f67b18c9a64ce8e6b8c32467da64a956a2026e25b758772",
-    "size": 231068,
+    "version": "0.3.2",
+    "sha256": "7288ae55a6fd701a01617ff4572f719e9680adcb458966160ddf999e57918e8f",
+    "size": 246351,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.2.0",
+      "version": "0.3.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "See which subscriptions and bills come out next, what they cost in a year, and when to cancel before they renew.",
+      "description": "See which subscriptions and bills come out next, what they cost in a year, and when to cancel before they renew. In a team, also what the team pays for, who looks after it and what to keep.",
       "audience": "person",
       "icon": "icon.svg",
       "category": "productivity",
@@ -9375,7 +9392,7 @@
         {
           "id": "bills.add.v1",
           "title": "Add a bill",
-          "description": "Adds a subscription or a regular bill the person already has. It pays nothing and signs up for nothing. Use this when they mention something they pay again and again. Ask for the next date when it is not said: without it, the first payment is one time around from today.",
+          "description": "Adds a subscription, a regular bill, or one that comes once, which the person has to pay. It pays nothing and signs up for nothing. Use this when they mention something they pay again and again, or have to pay by a day. Ask for the next date when it is not said: without it, the first payment is one time around from today.",
           "input": {
             "type": "object",
             "properties": {
@@ -9393,7 +9410,7 @@
               },
               "howOften": {
                 "type": "string",
-                "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”"
+                "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”, or “once” for a bill that does not come again"
               },
               "next": {
                 "type": "string",
@@ -9710,7 +9727,7 @@
               },
               "howOften": {
                 "type": "string",
-                "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”"
+                "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”, or “once” for a bill that does not come again"
               },
               "next": {
                 "type": "string",
@@ -11016,6 +11033,10 @@
               "message": {
                 "type": "string"
               },
+              "spending": {
+                "type": "string",
+                "description": "What became of the entries written into Spending, when there were any."
+              },
               "undo": {
                 "type": "object",
                 "properties": {
@@ -11493,6 +11514,7 @@
             "kind": "list",
             "title": "Bills",
             "subtitle": "$84.99 still to come in March",
+            "unit": "bills",
             "glance": {
               "text": "2 bills this week",
               "icon": "cal"
@@ -11501,7 +11523,25 @@
               {
                 "title": "Electricity",
                 "subtitle": "Was due yesterday · about $62",
-                "icon": "bell"
+                "icon": "bell",
+                "action": {
+                  "id": "bills.paid.v1",
+                  "label": "Mark as paid",
+                  "icon": "check",
+                  "input": {
+                    "id": "electricity",
+                    "date": "2026-03-23"
+                  },
+                  "done": "Marked as paid",
+                  "undo": {
+                    "id": "bills.paid.v1",
+                    "input": {
+                      "id": "electricity",
+                      "date": "2026-03-23",
+                      "paid": false
+                    }
+                  }
+                }
               },
               {
                 "title": "Music",
@@ -19714,14 +19754,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.2.0",
-    "sha256": "50b356b1238ce4e6b6b20a7729b917e6a5c05f6f6c05dcf9b212a440b0cf5955",
-    "size": 214692,
+    "version": "0.2.1",
+    "sha256": "74bca7700ebe326079ead2b96224f23fa4eb6377b610108e700af139e55dc71d",
+    "size": 219289,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -21644,17 +21684,65 @@
               {
                 "title": "Change the water filter",
                 "subtitle": "Due 3 days ago",
-                "icon": "bell"
+                "icon": "bell",
+                "action": {
+                  "id": "chores.done.v1",
+                  "label": "Done today",
+                  "icon": "check",
+                  "input": {
+                    "id": "chore-1"
+                  },
+                  "done": "Marked done",
+                  "undo": {
+                    "id": "chores.entry.remove.v1",
+                    "input": {
+                      "id": "chore-1",
+                      "date": "2026-12-24"
+                    }
+                  }
+                }
               },
               {
                 "title": "Wash the bed sheets",
                 "subtitle": "Due today",
-                "icon": "bell"
+                "icon": "bell",
+                "action": {
+                  "id": "chores.done.v1",
+                  "label": "Done today",
+                  "icon": "check",
+                  "input": {
+                    "id": "chore-2"
+                  },
+                  "done": "Marked done",
+                  "undo": {
+                    "id": "chores.entry.remove.v1",
+                    "input": {
+                      "id": "chore-2",
+                      "date": "2026-12-24"
+                    }
+                  }
+                }
               },
               {
                 "title": "Service the car",
                 "subtitle": "Due in 9 days",
-                "icon": "clock"
+                "icon": "clock",
+                "action": {
+                  "id": "chores.done.v1",
+                  "label": "Done today",
+                  "icon": "check",
+                  "input": {
+                    "id": "chore-3"
+                  },
+                  "done": "Marked done",
+                  "undo": {
+                    "id": "chores.entry.remove.v1",
+                    "input": {
+                      "id": "chore-3",
+                      "date": "2026-12-24"
+                    }
+                  }
+                }
               }
             ]
           }
@@ -21699,19 +21787,19 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.2.0",
-    "sha256": "bc0edb8d2b6f6297ff364ac57c9df178149bbd8e784e6df6c6269ca6d806b156",
-    "size": 244825,
+    "version": "0.4.1",
+    "sha256": "481365616f698463a8735452a4de98779326b431da38092b2dea2fc6f40a4f44",
+    "size": 263390,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.2.0",
+      "version": "0.4.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Keep the dishes you cook, plan a few dinners for the week, and get one shopping list out of it.",
+      "description": "Keep the dishes you cook, plan a few dinners for the week, and get one shopping list out of it. In a team, plan dinners and keep a shopping list together.",
       "audience": "person",
       "icon": "icon.svg",
       "category": "productivity",
@@ -22709,6 +22797,10 @@
                 "type": "string",
                 "description": "A line instead of a dish.",
                 "maxLength": 120
+              },
+              "match": {
+                "type": "boolean",
+                "description": "true: when text is exactly the name of one dish, plan that dish."
               },
               "servings": {
                 "type": "integer",
@@ -24029,6 +24121,20 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "cookbook.widget.shopping.v1",
+          "title": "Shopping list widget",
+          "description": "What the “Shopping list” widget shows. To read the list, use cookbook.shopping.list.v1.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         }
       ],
       "launcher": {
@@ -24095,6 +24201,7 @@
           "preview": {
             "kind": "list",
             "title": "Tonight",
+            "unit": "planned",
             "glance": {
               "text": "Dinner is planned",
               "icon": "clock"
@@ -24116,6 +24223,158 @@
                   "tab": "shopping"
                 }
               }
+            }
+          }
+        },
+        {
+          "id": "shopping",
+          "title": "Shopping list",
+          "description": "What is still to buy, to tick off as you go, and a box to add to it",
+          "action": "cookbook.widget.shopping.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 120,
+          "placements": [
+            "sidebar",
+            "dashboard",
+            "menubar"
+          ],
+          "privacy": "private",
+          "detail": {
+            "view": "main",
+            "params": {
+              "tab": "shopping"
+            }
+          },
+          "preview": {
+            "kind": "list",
+            "title": "Shopping list",
+            "value": 9,
+            "subtitle": "to buy",
+            "glance": {
+              "text": "9 to buy",
+              "icon": "list"
+            },
+            "items": [
+              {
+                "id": "line-1",
+                "title": "Onions",
+                "badge": "3",
+                "action": {
+                  "id": "cookbook.shopping.tick.v1",
+                  "label": "Bought",
+                  "icon": "check",
+                  "input": {
+                    "id": "line-1",
+                    "ticked": true
+                  },
+                  "done": "Ticked off",
+                  "undo": {
+                    "id": "cookbook.shopping.tick.v1",
+                    "input": {
+                      "id": "line-1",
+                      "ticked": false
+                    }
+                  }
+                }
+              },
+              {
+                "id": "line-2",
+                "title": "Lemons",
+                "badge": "2",
+                "action": {
+                  "id": "cookbook.shopping.tick.v1",
+                  "label": "Bought",
+                  "icon": "check",
+                  "input": {
+                    "id": "line-2",
+                    "ticked": true
+                  },
+                  "done": "Ticked off",
+                  "undo": {
+                    "id": "cookbook.shopping.tick.v1",
+                    "input": {
+                      "id": "line-2",
+                      "ticked": false
+                    }
+                  }
+                }
+              },
+              {
+                "id": "line-3",
+                "title": "Red lentils",
+                "badge": "300 g",
+                "action": {
+                  "id": "cookbook.shopping.tick.v1",
+                  "label": "Bought",
+                  "icon": "check",
+                  "input": {
+                    "id": "line-3",
+                    "ticked": true
+                  },
+                  "done": "Ticked off",
+                  "undo": {
+                    "id": "cookbook.shopping.tick.v1",
+                    "input": {
+                      "id": "line-3",
+                      "ticked": false
+                    }
+                  }
+                }
+              },
+              {
+                "id": "line-4",
+                "title": "Milk",
+                "action": {
+                  "id": "cookbook.shopping.tick.v1",
+                  "label": "Bought",
+                  "icon": "check",
+                  "input": {
+                    "id": "line-4",
+                    "ticked": true
+                  },
+                  "done": "Ticked off",
+                  "undo": {
+                    "id": "cookbook.shopping.tick.v1",
+                    "input": {
+                      "id": "line-4",
+                      "ticked": false
+                    }
+                  }
+                }
+              },
+              {
+                "id": "line-5",
+                "title": "Bread",
+                "action": {
+                  "id": "cookbook.shopping.tick.v1",
+                  "label": "Bought",
+                  "icon": "check",
+                  "input": {
+                    "id": "line-5",
+                    "ticked": true
+                  },
+                  "done": "Ticked off",
+                  "undo": {
+                    "id": "cookbook.shopping.tick.v1",
+                    "input": {
+                      "id": "line-5",
+                      "ticked": false
+                    }
+                  }
+                }
+              }
+            ],
+            "add": {
+              "id": "cookbook.shopping.add.v1",
+              "label": "Add to the list",
+              "field": "text",
+              "placeholder": "Add 2 onions, milk",
+              "done": "On the shopping list"
             }
           }
         }
@@ -27493,19 +27752,19 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.2.1",
-    "sha256": "8b2ec6a38ab8c5033060aeb11eea0647392a9415935528603b7429be207182db",
-    "size": 210489,
+    "version": "0.4.1",
+    "sha256": "043919fce6b2f38733e512b0f2123d42bebd70ef379b0d1bbdd4f09bf92c8882",
+    "size": 226585,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.2.1",
+      "version": "0.4.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Learn words, names and facts with cards that come back when it is time.",
+      "description": "Learn words, names and facts with cards that come back when it is time. Share a deck with your workspace, fill it together, and answer it together in a live round.",
       "audience": "person",
       "icon": "icon.svg",
       "category": "productivity",
@@ -27602,6 +27861,31 @@
                       "type": [
                         "string",
                         "null"
+                      ]
+                    },
+                    "team": {
+                      "type": "object",
+                      "description": "Set for a deck shared with a workspace: a card added, changed or deleted in it changes for everyone there, by the name in where. Reviews and pauses are only the person's own.",
+                      "properties": {
+                        "place": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "where": {
+                          "type": "string"
+                        },
+                        "edits": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "place",
+                        "id",
+                        "where",
+                        "edits"
                       ]
                     }
                   },
@@ -27792,7 +28076,7 @@
         {
           "id": "flashcards.cards.add.v1",
           "title": "Add flashcards",
-          "description": "Adds 1 to 200 cards to a deck, and makes the deck when there is none with that name. Use this when the person wants to learn or remember something, also to turn their notes, a word list or a page into cards: read it first, use only what it says, and put one fact on each card, a short question or term on the front and a short answer on the back. A card the deck already has is left out and returned in skipped. Give cards, or front and back for a single card.",
+          "description": "Adds 1 to 200 cards to a deck, and makes the deck when there is none with that name. Use this when the person wants to learn or remember something, also to turn their notes, a word list or a page into cards: read it first, use only what it says, and put one fact on each card, a short question or term on the front and a short answer on the back. A card the deck already has is left out and returned in skipped. Give cards, or front and back for a single card. In a deck shared with a workspace the cards change for everyone there.",
           "input": {
             "type": "object",
             "properties": {
@@ -27926,7 +28210,7 @@
         {
           "id": "flashcards.cards.update.v1",
           "title": "Change a flashcard",
-          "description": "Changes the text of one card, or pauses it: a paused card is kept but not shown in reviews. Use this when the person wants to correct, pause or resume a card. When the card comes back stays the same.",
+          "description": "Changes the text of one card, or pauses it: a paused card is kept but not shown in reviews. Use this when the person wants to correct, pause or resume a card. When the card comes back stays the same. In a deck shared with a workspace the cards change for everyone there.",
           "input": {
             "type": "object",
             "properties": {
@@ -28019,6 +28303,21 @@
                       "reps",
                       "lapses"
                     ]
+                  },
+                  "shared": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "as": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "as"
+                    ]
                   }
                 },
                 "required": [
@@ -28043,7 +28342,7 @@
         {
           "id": "flashcards.cards.move.v1",
           "title": "Move flashcards to another deck",
-          "description": "Moves cards to another deck that exists. What the person has learned moves along. Returns the ids the cards have there.",
+          "description": "Moves cards to another deck that exists. What the person has learned moves along. Returns the ids the cards have there. In a deck shared with a workspace the cards change for everyone there.",
           "input": {
             "type": "object",
             "properties": {
@@ -28111,7 +28410,7 @@
         {
           "id": "flashcards.cards.delete.v1",
           "title": "Delete flashcards",
-          "description": "Deletes cards from a deck, with what was learned about them. Use this only when the person asks for it. To stop showing a card without losing it, pause it instead.",
+          "description": "Deletes cards from a deck, with what was learned about them. Use this only when the person asks for it. To stop showing a card without losing it, pause it instead. In a deck shared with a workspace the cards change for everyone there.",
           "input": {
             "type": "object",
             "properties": {
@@ -28200,6 +28499,21 @@
                         "ease",
                         "reps",
                         "lapses"
+                      ]
+                    },
+                    "shared": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "as": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "as"
                       ]
                     }
                   },
@@ -28298,6 +28612,21 @@
                         "reps",
                         "lapses"
                       ]
+                    },
+                    "shared": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "as": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "as"
+                      ]
                     }
                   },
                   "required": [
@@ -28381,6 +28710,31 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "team": {
+                    "type": "object",
+                    "description": "Set for a deck shared with a workspace: a card added, changed or deleted in it changes for everyone there, by the name in where. Reviews and pauses are only the person's own.",
+                    "properties": {
+                      "place": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "where": {
+                        "type": "string"
+                      },
+                      "edits": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "place",
+                      "id",
+                      "where",
+                      "edits"
+                    ]
                   }
                 },
                 "required": [
@@ -28453,6 +28807,21 @@
                         "reps",
                         "lapses"
                       ]
+                    },
+                    "shared": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "as": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "as"
+                      ]
                     }
                   },
                   "required": [
@@ -28475,7 +28844,7 @@
         {
           "id": "flashcards.deck.rename.v1",
           "title": "Rename a flashcard deck",
-          "description": "Gives a deck another name. Two decks cannot have the same name.",
+          "description": "Gives a deck another name. Two decks cannot have the same name. In a deck shared with a workspace the cards change for everyone there.",
           "input": {
             "type": "object",
             "properties": {
@@ -28531,7 +28900,7 @@
         {
           "id": "flashcards.deck.delete.v1",
           "title": "Delete a flashcard deck",
-          "description": "Deletes a deck and all its cards. Use this only when the person asks for it. The deck can be brought back for 30 days.",
+          "description": "Deletes a deck and all its cards. Use this only when the person asks for it. The deck can be brought back for 30 days. A deck shared with a workspace is only deleted for this person.",
           "input": {
             "type": "object",
             "properties": {
@@ -28642,6 +29011,232 @@
           "handler": "worker"
         },
         {
+          "id": "flashcards.team.link.v1",
+          "title": "Join a shared flashcard deck",
+          "description": "Makes a deck of the person's a copy of one that is shared with a workspace, or starts that copy. It works only for the person, in Flashcards.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "deck": {
+                "type": "string",
+                "description": "The id of the person's own deck. Left out, a new one is made."
+              },
+              "name": {
+                "type": "string",
+                "description": "What the shared deck is called."
+              },
+              "place": {
+                "type": "string",
+                "description": "The workspace or project it is shared with."
+              },
+              "where": {
+                "type": "string",
+                "description": "The name of that workspace or project."
+              },
+              "id": {
+                "type": "string",
+                "description": "The id of the shared deck."
+              },
+              "again": {
+                "type": "boolean",
+                "description": "True to join the deck it was a copy of before."
+              }
+            },
+            "required": [
+              "name",
+              "place",
+              "where",
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "deck": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              }
+            },
+            "required": [
+              "deck"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "flashcards.team.unlink.v1",
+          "title": "Keep a shared flashcard deck as a copy",
+          "description": "Ends the link of a deck with the one shared with a workspace. The person keeps its cards. It works only for the person, in Flashcards.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "deck": {
+                "type": "string",
+                "description": "The id of the person's own deck."
+              }
+            },
+            "required": [
+              "deck"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "deck": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              }
+            },
+            "required": [
+              "deck"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "flashcards.team.sync.v1",
+          "title": "Bring a shared flashcard deck up to date",
+          "description": "Takes over what others changed in a shared deck, and returns what the person changed. It works only for the person, in Flashcards.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "deck": {
+                "type": "string",
+                "description": "The id of the person's own deck."
+              },
+              "id": {
+                "type": "string",
+                "description": "The id of the shared deck."
+              },
+              "cards": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "front": {
+                      "type": "string"
+                    },
+                    "back": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "front",
+                    "back"
+                  ]
+                },
+                "maxItems": 200,
+                "description": "Its cards that are new or changed."
+              },
+              "all": {
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 2000
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "ids",
+                  "name"
+                ],
+                "description": "With the last part: every card it has, and its name."
+              },
+              "write": {
+                "type": "boolean",
+                "description": "Whether the person may change it."
+              }
+            },
+            "required": [
+              "deck",
+              "id",
+              "cards",
+              "write"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "set": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "front": {
+                      "type": "string"
+                    },
+                    "back": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "front",
+                    "back"
+                  ]
+                }
+              },
+              "del": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "name": {
+                "type": "string"
+              },
+              "here": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "set",
+              "del",
+              "here"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
           "id": "flashcards.review.list.v1",
           "title": "List the flashcards to review now",
           "description": "Returns the cards that are ready now, with both sides. Flashcards uses it to begin a review.",
@@ -28725,6 +29320,21 @@
                             "ease",
                             "reps",
                             "lapses"
+                          ]
+                        },
+                        "shared": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "as": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "as"
                           ]
                         }
                       },
@@ -28849,6 +29459,21 @@
                       "ease",
                       "reps",
                       "lapses"
+                    ]
+                  },
+                  "shared": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "as": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "as"
                     ]
                   }
                 },
@@ -29041,6 +29666,21 @@
                       "reps",
                       "lapses"
                     ]
+                  },
+                  "shared": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "as": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "as"
+                    ]
                   }
                 },
                 "required": [
@@ -29106,6 +29746,31 @@
                     "type": [
                       "string",
                       "null"
+                    ]
+                  },
+                  "team": {
+                    "type": "object",
+                    "description": "Set for a deck shared with a workspace: a card added, changed or deleted in it changes for everyone there, by the name in where. Reviews and pauses are only the person's own.",
+                    "properties": {
+                      "place": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "where": {
+                        "type": "string"
+                      },
+                      "edits": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "place",
+                      "id",
+                      "where",
+                      "edits"
                     ]
                   }
                 },
@@ -29371,7 +30036,18 @@
                 "badge": "2",
                 "icon": "layers"
               }
-            ]
+            ],
+            "value": 3,
+            "footer": {
+              "text": "Review 12 cards",
+              "open": {
+                "app": "dev.mini.flashcards",
+                "view": "main",
+                "params": {
+                  "review": true
+                }
+              }
+            }
           }
         }
       ],
@@ -30094,14 +30770,14 @@
   },
   {
     "packageId": "dev.mini.habits",
-    "version": "0.2.0",
-    "sha256": "22ba9c4abf034e33a8fd24b863be3f0288911754b7b71f53799e9d0cfb106cdd",
-    "size": 211945,
+    "version": "0.3.1",
+    "sha256": "eb7f507d8121689daa6f885bb4193082fa76410d3b7515c462363574b7b98df6",
+    "size": 218405,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
       "name": "Habits",
-      "version": "0.2.0",
+      "version": "0.3.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30803,6 +31479,10 @@
                   ]
                 }
               },
+              "deleted": {
+                "type": "integer",
+                "description": "How many deleted habits can still be brought back"
+              },
               "stopped": {
                 "type": "array",
                 "items": {
@@ -31008,7 +31688,8 @@
             "required": [
               "date",
               "habits",
-              "stopped"
+              "stopped",
+              "deleted"
             ]
           },
           "sideEffect": "none",
@@ -32451,9 +33132,51 @@
           "handler": "worker"
         },
         {
+          "id": "habits.deleted.v1",
+          "title": "List deleted habits",
+          "description": "Lists the habits deleted in the last 30 days, which habits.restore.v1 can still bring back.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "habits": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "when": {
+                      "type": "string",
+                      "description": "Like “Deleted on Monday 2 November”"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "when"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "habits"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "habits.restore.v1",
           "title": "Bring back a deleted habit",
-          "description": "Brings back a habit deleted in the last 30 days, with its history, by the id habits.delete.v1 answered.",
+          "description": "Brings back a habit deleted in the last 30 days, with its history, by the id habits.delete.v1 or habits.deleted.v1 answered.",
           "input": {
             "type": "object",
             "properties": {
@@ -32812,24 +33535,62 @@
             "view": "main"
           },
           "preview": {
-            "kind": "list",
+            "kind": "progress",
             "title": "Habits today",
-            "subtitle": "habits, 2 done",
+            "progress": {
+              "value": 2,
+              "max": 4,
+              "label": "2 left today"
+            },
             "glance": {
               "text": "2 of 4",
               "icon": "check"
             },
             "items": [
               {
-                "title": "Drink water",
-                "subtitle": "5 of 8 glasses"
+                "title": "Practise the piano",
+                "subtitle": "12 times in a row",
+                "action": {
+                  "id": "habits.tick.v1",
+                  "label": "Tick",
+                  "icon": "check",
+                  "input": {
+                    "id": "piano",
+                    "done": true
+                  },
+                  "done": "Marked done",
+                  "undo": {
+                    "id": "habits.tick.v1",
+                    "input": {
+                      "id": "piano",
+                      "done": false
+                    }
+                  }
+                }
               },
               {
-                "title": "Practise the piano",
-                "subtitle": "1 of 3 this week"
+                "title": "Drink water",
+                "subtitle": "5 of 8 glasses",
+                "action": {
+                  "id": "habits.tick.v1",
+                  "label": "Add 1",
+                  "input": {
+                    "id": "water",
+                    "add": 1
+                  },
+                  "done": "One added",
+                  "undo": {
+                    "id": "habits.tick.v1",
+                    "input": {
+                      "id": "water",
+                      "add": -1
+                    }
+                  }
+                }
               },
               {
                 "title": "Walk",
+                "subtitle": "5 days in a row",
                 "badge": "Done",
                 "tint": "ok"
               },
@@ -32959,14 +33720,14 @@
   },
   {
     "packageId": "dev.mini.keepintouch",
-    "version": "0.2.0",
-    "sha256": "d6a1b55bf6dddee99257f50538cb822531c90535e8f6cb88426e5826114b772f",
-    "size": 221466,
+    "version": "0.2.1",
+    "sha256": "1d688dd1356bd1e0bb3c61469b81a72fd8b65306a55b6195d4bb1de2403938a6",
+    "size": 226081,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
       "name": "Keep in touch",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -33509,6 +34270,10 @@
                 "type": "string",
                 "description": "What was said, in a line",
                 "maxLength": 600
+              },
+              "talked": {
+                "type": "boolean",
+                "description": "false takes back that they talked that day, when nothing was written down with it"
               }
             }
           },
@@ -35557,7 +36322,7 @@
         {
           "id": "keepintouch.home.v1",
           "title": "Read the Keep in touch home screen",
-          "description": "What the app's own screen shows: the dates of the next 30 days and everyone by name. To answer a question use keepintouch.coming.v1 or keepintouch.people.search.v1. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.",
+          "description": "What the app's own screen shows: the dates of the next 30 days, the birthdays that just passed, and everyone by name. To answer a question use keepintouch.coming.v1 or keepintouch.people.search.v1. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.",
           "input": {
             "type": "object",
             "properties": {}
@@ -35623,6 +36388,45 @@
                     "date",
                     "days",
                     "text"
+                  ]
+                }
+              },
+              "passed": {
+                "type": "array",
+                "description": "Birthdays of the last 7 days with no talk noted since, the newest first",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "The person's id"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string",
+                      "description": "“Ravi's birthday”"
+                    },
+                    "date": {
+                      "type": "string",
+                      "description": "The day it was, YYYY-MM-DD"
+                    },
+                    "when": {
+                      "type": "string",
+                      "description": "“3 days ago”"
+                    },
+                    "years": {
+                      "type": "string",
+                      "description": "“turned 40”, when the year is known"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "title",
+                    "date",
+                    "when"
                   ]
                 }
               },
@@ -35720,6 +36524,7 @@
               "today",
               "summary",
               "coming",
+              "passed",
               "people",
               "circles",
               "deleted"
@@ -35861,6 +36666,7 @@
           "privacy": "private",
           "preview": {
             "kind": "list",
+            "unit": "coming up",
             "title": "Keep in touch",
             "subtitle": "2 dates in the next 30 days",
             "glance": {
@@ -35884,7 +36690,23 @@
                 "title": "Say hello to Leena",
                 "subtitle": "Last talked 5 weeks ago · every month",
                 "icon": "chat",
-                "private": true
+                "private": true,
+                "action": {
+                  "id": "keepintouch.talked.v1",
+                  "label": "Talked today",
+                  "icon": "check",
+                  "input": {
+                    "id": "leena"
+                  },
+                  "done": "Noted that you talked today",
+                  "undo": {
+                    "id": "keepintouch.talked.v1",
+                    "input": {
+                      "id": "leena",
+                      "talked": false
+                    }
+                  }
+                }
               }
             ]
           }
@@ -45429,20 +46251,19 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.2.0",
-    "sha256": "2939ba5c53bd98a687209fc6497a483890abe9576cf46c9a17e87bf8a528bf15",
-    "size": 230897,
+    "version": "0.3.1",
+    "sha256": "90467704c79f95ca97c834700ad6ecf11a6b1fac8f741ec83b37a83e116e198c",
+    "size": 258520,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.2.0",
+      "version": "0.3.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Write down who paid what in a group, and see who owes whom with the fewest payments.",
-      "audience": "person",
+      "description": "Write down who paid what in a group, and see who owes whom with the fewest payments. Keep a group to yourself, or share it with your workspace.",
       "icon": "icon.svg",
       "category": "productivity",
       "kind": "app",
@@ -45466,7 +46287,7 @@
       "capabilities": [
         {
           "id": "storage.kv",
-          "reason": "Keep your groups and their costs, on this computer"
+          "reason": "Keep your groups and their costs on this computer. Only a group you share goes to your workspace"
         },
         {
           "id": "actions.invoke",
@@ -45544,6 +46365,7 @@
           "refreshSec": 300,
           "placements": [
             "sidebar",
+            "menubar",
             "dashboard"
           ],
           "privacy": "private",
@@ -45639,11 +46461,36 @@
                     },
                     "mine": {
                       "type": "string",
-                      "description": "The same in words"
+                      "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
                     },
                     "intoSpending": {
                       "type": "string",
                       "description": "The person's shares are written into the Spending app, for costs from this day on"
+                    },
+                    "shared": {
+                      "type": "object",
+                      "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+                      "properties": {
+                        "with": {
+                          "type": "string"
+                        },
+                        "by": {
+                          "type": "string"
+                        },
+                        "mine": {
+                          "type": "boolean",
+                          "description": "The person shared it themselves"
+                        },
+                        "notRead": {
+                          "type": "boolean",
+                          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+                        }
+                      },
+                      "required": [
+                        "with",
+                        "by",
+                        "mine"
+                      ]
                     }
                   },
                   "required": [
@@ -45738,7 +46585,7 @@
                     },
                     "me": {
                       "type": "boolean",
-                      "description": "The person who keeps the group"
+                      "description": "The person using Mini here"
                     },
                     "balance": {
                       "type": "number",
@@ -45751,6 +46598,10 @@
                     "entries": {
                       "type": "integer",
                       "description": "Costs and payments they are in"
+                    },
+                    "linked": {
+                      "type": "boolean",
+                      "description": "In a shared group: a teammate said that this is them"
                     }
                   },
                   "required": [
@@ -45793,6 +46644,31 @@
               "intoSpending": {
                 "type": "string",
                 "description": "The person's shares are written into the Spending app, for costs from this day on"
+              },
+              "shared": {
+                "type": "object",
+                "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+                "properties": {
+                  "with": {
+                    "type": "string"
+                  },
+                  "by": {
+                    "type": "string"
+                  },
+                  "mine": {
+                    "type": "boolean",
+                    "description": "The person shared it themselves"
+                  },
+                  "notRead": {
+                    "type": "boolean",
+                    "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+                  }
+                },
+                "required": [
+                  "with",
+                  "by",
+                  "mine"
+                ]
               }
             },
             "required": [
@@ -45867,7 +46743,7 @@
                     },
                     "me": {
                       "type": "boolean",
-                      "description": "The person who keeps the group"
+                      "description": "The person using Mini here"
                     },
                     "balance": {
                       "type": "number",
@@ -45880,6 +46756,10 @@
                     "entries": {
                       "type": "integer",
                       "description": "Costs and payments they are in"
+                    },
+                    "linked": {
+                      "type": "boolean",
+                      "description": "In a shared group: a teammate said that this is them"
                     }
                   },
                   "required": [
@@ -46019,6 +46899,10 @@
                     "inSpending": {
                       "type": "boolean",
                       "description": "True when the person's share was written into the Spending app"
+                    },
+                    "addedBy": {
+                      "type": "string",
+                      "description": "The teammate who wrote it down, when that was not the person"
                     }
                   },
                   "required": [
@@ -46046,6 +46930,31 @@
               "intoSpending": {
                 "type": "string",
                 "description": "The person's shares are written into the Spending app, for costs from this day on"
+              },
+              "shared": {
+                "type": "object",
+                "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+                "properties": {
+                  "with": {
+                    "type": "string"
+                  },
+                  "by": {
+                    "type": "string"
+                  },
+                  "mine": {
+                    "type": "boolean",
+                    "description": "The person shared it themselves"
+                  },
+                  "notRead": {
+                    "type": "boolean",
+                    "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+                  }
+                },
+                "required": [
+                  "with",
+                  "by",
+                  "mine"
+                ]
               }
             },
             "required": [
@@ -46230,7 +47139,7 @@
         {
           "id": "sharedcosts.cost.add.v1",
           "title": "Add a cost",
-          "description": "Writes down something that was paid for a group. Use this when the person says who paid what. Split equally between everyone unless told otherwise. It moves no money and tells nobody.",
+          "description": "Writes down something that was paid for a group. Use this when the person says who paid what. Split equally between everyone unless told otherwise. It moves no money and tells nobody. A group shared with a workspace is changed in the open app only.",
           "input": {
             "type": "object",
             "properties": {
@@ -46256,7 +47165,7 @@
               },
               "paidBy": {
                 "type": "string",
-                "description": "Who paid it all, by name. “Me” is the person who keeps the group. Without it, Me."
+                "description": "Who paid it all, by name. “Me” is the person using Mini here. Without it, Me."
               },
               "paid": {
                 "type": "array",
@@ -46447,6 +47356,10 @@
                   "inSpending": {
                     "type": "boolean",
                     "description": "True when the person's share was written into the Spending app"
+                  },
+                  "addedBy": {
+                    "type": "string",
+                    "description": "The teammate who wrote it down, when that was not the person"
                   }
                 },
                 "required": [
@@ -46503,11 +47416,36 @@
                   },
                   "mine": {
                     "type": "string",
-                    "description": "The same in words"
+                    "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
                   },
                   "intoSpending": {
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "shared": {
+                    "type": "object",
+                    "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+                    "properties": {
+                      "with": {
+                        "type": "string"
+                      },
+                      "by": {
+                        "type": "string"
+                      },
+                      "mine": {
+                        "type": "boolean",
+                        "description": "The person shared it themselves"
+                      },
+                      "notRead": {
+                        "type": "boolean",
+                        "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+                      }
+                    },
+                    "required": [
+                      "with",
+                      "by",
+                      "mine"
+                    ]
                   }
                 },
                 "required": [
@@ -46596,7 +47534,7 @@
               },
               "paidBy": {
                 "type": "string",
-                "description": "Who paid it all, by name. “Me” is the person who keeps the group. Without it, Me."
+                "description": "Who paid it all, by name. “Me” is the person using Mini here. Without it, Me."
               },
               "paid": {
                 "type": "array",
@@ -46786,6 +47724,10 @@
                   "inSpending": {
                     "type": "boolean",
                     "description": "True when the person's share was written into the Spending app"
+                  },
+                  "addedBy": {
+                    "type": "string",
+                    "description": "The teammate who wrote it down, when that was not the person"
                   }
                 },
                 "required": [
@@ -46842,11 +47784,36 @@
                   },
                   "mine": {
                     "type": "string",
-                    "description": "The same in words"
+                    "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
                   },
                   "intoSpending": {
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "shared": {
+                    "type": "object",
+                    "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+                    "properties": {
+                      "with": {
+                        "type": "string"
+                      },
+                      "by": {
+                        "type": "string"
+                      },
+                      "mine": {
+                        "type": "boolean",
+                        "description": "The person shared it themselves"
+                      },
+                      "notRead": {
+                        "type": "boolean",
+                        "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+                      }
+                    },
+                    "required": [
+                      "with",
+                      "by",
+                      "mine"
+                    ]
                   }
                 },
                 "required": [
@@ -46909,7 +47876,7 @@
         {
           "id": "sharedcosts.payment.add.v1",
           "title": "Record a payment",
-          "description": "Writes down that one person gave another money to settle. Use this when the person says someone paid someone back. It moves no money.",
+          "description": "Writes down that one person gave another money to settle. Use this when the person says someone paid someone back. It moves no money. A group shared with a workspace is changed in the open app only.",
           "input": {
             "type": "object",
             "properties": {
@@ -46919,7 +47886,7 @@
               },
               "from": {
                 "type": "string",
-                "description": "Who paid, by name. “Me” is the person who keeps the group. Without it, Me."
+                "description": "Who paid, by name. “Me” is the person using Mini here. Without it, Me."
               },
               "to": {
                 "type": "string",
@@ -47047,6 +48014,10 @@
                   "inSpending": {
                     "type": "boolean",
                     "description": "True when the person's share was written into the Spending app"
+                  },
+                  "addedBy": {
+                    "type": "string",
+                    "description": "The teammate who wrote it down, when that was not the person"
                   }
                 },
                 "required": [
@@ -47103,11 +48074,36 @@
                   },
                   "mine": {
                     "type": "string",
-                    "description": "The same in words"
+                    "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
                   },
                   "intoSpending": {
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "shared": {
+                    "type": "object",
+                    "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+                    "properties": {
+                      "with": {
+                        "type": "string"
+                      },
+                      "by": {
+                        "type": "string"
+                      },
+                      "mine": {
+                        "type": "boolean",
+                        "description": "The person shared it themselves"
+                      },
+                      "notRead": {
+                        "type": "boolean",
+                        "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+                      }
+                    },
+                    "required": [
+                      "with",
+                      "by",
+                      "mine"
+                    ]
                   }
                 },
                 "required": [
@@ -47180,7 +48176,7 @@
               },
               "from": {
                 "type": "string",
-                "description": "Who paid, by name. “Me” is the person who keeps the group. Without it, Me."
+                "description": "Who paid, by name. “Me” is the person using Mini here. Without it, Me."
               },
               "to": {
                 "type": "string",
@@ -47307,6 +48303,10 @@
                   "inSpending": {
                     "type": "boolean",
                     "description": "True when the person's share was written into the Spending app"
+                  },
+                  "addedBy": {
+                    "type": "string",
+                    "description": "The teammate who wrote it down, when that was not the person"
                   }
                 },
                 "required": [
@@ -47363,11 +48363,36 @@
                   },
                   "mine": {
                     "type": "string",
-                    "description": "The same in words"
+                    "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
                   },
                   "intoSpending": {
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "shared": {
+                    "type": "object",
+                    "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+                    "properties": {
+                      "with": {
+                        "type": "string"
+                      },
+                      "by": {
+                        "type": "string"
+                      },
+                      "mine": {
+                        "type": "boolean",
+                        "description": "The person shared it themselves"
+                      },
+                      "notRead": {
+                        "type": "boolean",
+                        "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+                      }
+                    },
+                    "required": [
+                      "with",
+                      "by",
+                      "mine"
+                    ]
                   }
                 },
                 "required": [
@@ -47544,6 +48569,10 @@
                   "inSpending": {
                     "type": "boolean",
                     "description": "True when the person's share was written into the Spending app"
+                  },
+                  "addedBy": {
+                    "type": "string",
+                    "description": "The teammate who wrote it down, when that was not the person"
                   }
                 },
                 "required": [
@@ -47600,11 +48629,36 @@
                   },
                   "mine": {
                     "type": "string",
-                    "description": "The same in words"
+                    "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
                   },
                   "intoSpending": {
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "shared": {
+                    "type": "object",
+                    "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+                    "properties": {
+                      "with": {
+                        "type": "string"
+                      },
+                      "by": {
+                        "type": "string"
+                      },
+                      "mine": {
+                        "type": "boolean",
+                        "description": "The person shared it themselves"
+                      },
+                      "notRead": {
+                        "type": "boolean",
+                        "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+                      }
+                    },
+                    "required": [
+                      "with",
+                      "by",
+                      "mine"
+                    ]
                   }
                 },
                 "required": [
@@ -47781,6 +48835,10 @@
                   "inSpending": {
                     "type": "boolean",
                     "description": "True when the person's share was written into the Spending app"
+                  },
+                  "addedBy": {
+                    "type": "string",
+                    "description": "The teammate who wrote it down, when that was not the person"
                   }
                 },
                 "required": [
@@ -47837,11 +48895,36 @@
                   },
                   "mine": {
                     "type": "string",
-                    "description": "The same in words"
+                    "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
                   },
                   "intoSpending": {
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "shared": {
+                    "type": "object",
+                    "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+                    "properties": {
+                      "with": {
+                        "type": "string"
+                      },
+                      "by": {
+                        "type": "string"
+                      },
+                      "mine": {
+                        "type": "boolean",
+                        "description": "The person shared it themselves"
+                      },
+                      "notRead": {
+                        "type": "boolean",
+                        "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+                      }
+                    },
+                    "required": [
+                      "with",
+                      "by",
+                      "mine"
+                    ]
                   }
                 },
                 "required": [
@@ -47976,11 +49059,36 @@
                   },
                   "mine": {
                     "type": "string",
-                    "description": "The same in words"
+                    "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
                   },
                   "intoSpending": {
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "shared": {
+                    "type": "object",
+                    "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+                    "properties": {
+                      "with": {
+                        "type": "string"
+                      },
+                      "by": {
+                        "type": "string"
+                      },
+                      "mine": {
+                        "type": "boolean",
+                        "description": "The person shared it themselves"
+                      },
+                      "notRead": {
+                        "type": "boolean",
+                        "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+                      }
+                    },
+                    "required": [
+                      "with",
+                      "by",
+                      "mine"
+                    ]
                   }
                 },
                 "required": [
@@ -48114,11 +49222,36 @@
                   },
                   "mine": {
                     "type": "string",
-                    "description": "The same in words"
+                    "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
                   },
                   "intoSpending": {
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "shared": {
+                    "type": "object",
+                    "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+                    "properties": {
+                      "with": {
+                        "type": "string"
+                      },
+                      "by": {
+                        "type": "string"
+                      },
+                      "mine": {
+                        "type": "boolean",
+                        "description": "The person shared it themselves"
+                      },
+                      "notRead": {
+                        "type": "boolean",
+                        "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+                      }
+                    },
+                    "required": [
+                      "with",
+                      "by",
+                      "mine"
+                    ]
                   }
                 },
                 "required": [
@@ -48238,11 +49371,36 @@
                   },
                   "mine": {
                     "type": "string",
-                    "description": "The same in words"
+                    "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
                   },
                   "intoSpending": {
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "shared": {
+                    "type": "object",
+                    "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+                    "properties": {
+                      "with": {
+                        "type": "string"
+                      },
+                      "by": {
+                        "type": "string"
+                      },
+                      "mine": {
+                        "type": "boolean",
+                        "description": "The person shared it themselves"
+                      },
+                      "notRead": {
+                        "type": "boolean",
+                        "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+                      }
+                    },
+                    "required": [
+                      "with",
+                      "by",
+                      "mine"
+                    ]
                   }
                 },
                 "required": [
@@ -48362,11 +49520,36 @@
                   },
                   "mine": {
                     "type": "string",
-                    "description": "The same in words"
+                    "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
                   },
                   "intoSpending": {
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "shared": {
+                    "type": "object",
+                    "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+                    "properties": {
+                      "with": {
+                        "type": "string"
+                      },
+                      "by": {
+                        "type": "string"
+                      },
+                      "mine": {
+                        "type": "boolean",
+                        "description": "The person shared it themselves"
+                      },
+                      "notRead": {
+                        "type": "boolean",
+                        "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+                      }
+                    },
+                    "required": [
+                      "with",
+                      "by",
+                      "mine"
+                    ]
                   }
                 },
                 "required": [
@@ -48496,11 +49679,36 @@
                   },
                   "mine": {
                     "type": "string",
-                    "description": "The same in words"
+                    "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
                   },
                   "intoSpending": {
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "shared": {
+                    "type": "object",
+                    "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+                    "properties": {
+                      "with": {
+                        "type": "string"
+                      },
+                      "by": {
+                        "type": "string"
+                      },
+                      "mine": {
+                        "type": "boolean",
+                        "description": "The person shared it themselves"
+                      },
+                      "notRead": {
+                        "type": "boolean",
+                        "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+                      }
+                    },
+                    "required": [
+                      "with",
+                      "by",
+                      "mine"
+                    ]
                   }
                 },
                 "required": [
@@ -48625,11 +49833,36 @@
                   },
                   "mine": {
                     "type": "string",
-                    "description": "The same in words"
+                    "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
                   },
                   "intoSpending": {
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "shared": {
+                    "type": "object",
+                    "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+                    "properties": {
+                      "with": {
+                        "type": "string"
+                      },
+                      "by": {
+                        "type": "string"
+                      },
+                      "mine": {
+                        "type": "boolean",
+                        "description": "The person shared it themselves"
+                      },
+                      "notRead": {
+                        "type": "boolean",
+                        "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+                      }
+                    },
+                    "required": [
+                      "with",
+                      "by",
+                      "mine"
+                    ]
                   }
                 },
                 "required": [
@@ -48907,14 +50140,14 @@
   },
   {
     "packageId": "dev.mini.spending",
-    "version": "0.2.0",
-    "sha256": "6249a133f216942470811edb551bac3872f6545da43796d7903608416b9d9135",
-    "size": 230016,
+    "version": "0.2.1",
+    "sha256": "89cb39e41ca1b33112f58d5b93302d63ba193e25773cfbef0a0fcd483f83cb83",
+    "size": 234733,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
       "name": "Spending",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -48960,7 +50193,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 400,
-                "description": "An amount, what it was for, and perhaps a day at the end: 12.50 lunch yesterday."
+                "description": "An amount, what it was for, and perhaps a day at the end: 12.50 lunch yesterday. With the word refund it is money back."
               },
               "amount": {
                 "type": "number",
@@ -50551,6 +51784,13 @@
             "caption": "$760 left of $2,000, about $63 a day",
             "footer": {
               "text": "Food $420 · Home $380 · Transport $160"
+            },
+            "add": {
+              "id": "spending.add.v1",
+              "label": "Add spending",
+              "field": "text",
+              "placeholder": "12.50 lunch",
+              "done": "Written down"
             }
           }
         }
@@ -54386,14 +55626,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.2.0",
-    "sha256": "93a20f42b3b0f5cf18343940d5d0668e6f962903da808e8a940dabf567074ab3",
-    "size": 224788,
+    "version": "0.2.1",
+    "sha256": "4b463aafee7bbcb0fd3a775f818385d104d6e2efdf48f312e21e5b3e786789c8",
+    "size": 230057,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -54469,11 +55709,12 @@
         {
           "id": "next",
           "title": "Next trip",
-          "description": "Days to go, what is next on the plan and how far the packing is",
+          "description": "Days to go, what is next on the plan, and in the last days what still has to be packed, to tick off",
           "action": "trips.widget.next.v1",
           "sizes": [
             "s",
-            "m"
+            "m",
+            "l"
           ],
           "defaultSize": "m",
           "refreshSec": 600,
@@ -54489,7 +55730,9 @@
           "preview": {
             "kind": "list",
             "title": "Tuscany",
-            "subtitle": "In 9 days · 14 to 21 May",
+            "value": 9,
+            "unit": "days",
+            "subtitle": "days until Tuscany",
             "glance": {
               "text": "In 9 days",
               "icon": "map"
@@ -54510,7 +55753,14 @@
                 "subtitle": "Fri 14 May, 20:00",
                 "icon": "clock"
               }
-            ]
+            ],
+            "add": {
+              "id": "trips.packing.add.v1",
+              "label": "Add to the packing list",
+              "field": "item",
+              "placeholder": "Add something to pack",
+              "done": "On the packing list"
+            }
           }
         }
       ],
@@ -55278,7 +56528,7 @@
         {
           "id": "trips.update.v1",
           "title": "Change a trip",
-          "description": "Changes a trip's name, dates, places or note. What you leave out stays as it is; an empty text takes it away. New dates move nothing on the plan: what no longer fits is kept under “outside”.",
+          "description": "Changes a trip's name, dates, places or note. What you leave out stays as it is; an empty text takes it away. New dates move nothing on the plan, and what no longer fits is kept under “outside”, unless movePlan is true.",
           "input": {
             "type": "object",
             "properties": {
@@ -55312,6 +56562,10 @@
               "note": {
                 "type": "string",
                 "maxLength": 2000
+              },
+              "movePlan": {
+                "type": "boolean",
+                "description": "True to move everything on the plan by as many days as the first day moves. Bookings keep their dates"
               }
             },
             "required": [
