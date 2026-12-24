@@ -54,7 +54,7 @@ export function Workspaces(props: PageProps) {
               <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="layers" size={16} /></span>
               <div class="tx">
                 <div class="ti">{w.name}</div>
-                <div class="su mono">{w.folder ?? "No folder"}</div>
+                <div class={w.folder ? "su mono" : "su"}>{w.folder ?? "No folder"}</div>
               </div>
               {t.active.workspace === w.id ? <Pill kind="ok" dot>Open</Pill> : <Button size="sm" onClick={() => void switchContext({ workspace: w.id })}>Open</Button>}
               <RowMenu label={`Workspace ${w.name}`} items={[
@@ -172,7 +172,7 @@ function KeptWorkspaces({ toast }: { toast: Toast }) {
           <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="layers" size={16} /></span>
           <div class="tx">
             <div class="ti">{e.name}</div>
-            <div class="su mono">{keptSub(e, now)}</div>
+            <div class="su">{keptSub(e, now)}</div>
           </div>
           <Button size="sm" disabled={busy !== undefined} onClick={() => void addBack(e.key, e.name)}>{busy === e.key ? "Adding back…" : "Add back"}</Button>
           <RowMenu label={`Removed workspace ${e.name}`} items={[{ text: "Forget it", icon: "trash", danger: true, run: () => forget(e.key) }]} />

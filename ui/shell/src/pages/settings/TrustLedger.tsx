@@ -244,6 +244,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     api.settings(AGENT_APP).then((s) => { if (live) setReplayLab(s?.labsReplay === true); }).catch(() => { /* unread: the buttons stay away */ });
     return () => { live = false; };
   }, [replayOn]);
+  const hadControls = useRef(false);
   const [struck, setStruck] = useState<Struck[]>(() => parseStruck(kvGet(STRUCK_KEY), Date.now()));
   // Round two hundred and twenty: the person's last Sort and Source picks in this place this session (memory only). Round two
   // hundred and thirty-two: the list (Yeses or Blocks) and the search too.
@@ -971,23 +972,27 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   // Round two hundred and forty-four: the line the banner's Renew opens, the one that ends first.
   const soonest = soonestToRenew(expiring, shown);
   // Round two hundred and forty-seven: with no lasting yes, the agent's mode alone decides what asks first (spec 6.11 Empty).
+  // With no line of any kind there is nothing to search, sort or export: those controls come with the first line.
+  // Once shown they stay for this visit, so a list that empties while someone is using it takes nothing from under the keyboard.
+  if (all.length > 0 || failed || query || source !== "all") hadControls.current = true;
+  const bare = !listLoading && !hadControls.current;
   const modeLink = (
     <Button size="sm" class="tl-mode" onClick={() => (openMode ? openMode() : openAgentMode(bar.current))}>{MODE_BUTTON}</Button>
   );
   return (
     <SettingGroup id={forApp ? undefined : "trust"} title={forApp ? undefined : "Trust"}
       sub={forApp ? undefined : "Every lasting yes, where it applies and when it ends. Strike one and the agent asks again next time."}>
-      <div class="tl-bar" ref={bar}>
+      <div class="tl-bar" ref={bar} data-bare={bare ? "" : undefined}>
         <Segmented label="Show" value={view} onChange={pickView} items={[{ value: "yes", label: "Yeses" }, { value: "blocks", label: "Blocks" }]} />
-        <Field ariaLabel="Search the ledger" value={query} onInput={typeQuery} placeholder="Search" icon="search" />
-        <Select ariaLabel="Sort" value={sortBy} onChange={pickSort} options={sortOptions(fromHost)} />
+        {!bare && <Field ariaLabel="Search the ledger" value={query} onInput={typeQuery} placeholder="Search" icon="search" />}
+        {!bare && <Select ariaLabel="Sort" value={sortBy} onChange={pickSort} options={sortOptions(fromHost)} />}
         {sources.length > 0 && <Select ariaLabel="Source" value={source} onChange={pickSource} options={sources} />}
         {canAdd && (
           <span ref={(el) => { addRef.current = el?.querySelector("button") ?? null; }}>
             <Button icon="plus" expanded={adding} disabled={adding} onClick={() => { setRenewing(undefined); setAdding(true); }}>Add a line</Button>
           </span>
         )}
-        <ExportMenu disabled={shown.length === 0 || failed} onPick={(ext) => void exportShown(ext)} />
+        {!bare && <ExportMenu disabled={shown.length === 0 || failed} onPick={(ext) => void exportShown(ext)} />}
       </div>
       {adding && canAdd && (
         <AddLine onCancel={closeAdd} onMaking={(sentence) => markMine([], [`s:${sentence}`])}
@@ -1071,12 +1076,11 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
       )}
       {view === "yes" && fromHost && !query && source === "all" && !forApp && (
         <section class="tl-static" aria-label="Pi">
-          <h4 class="tl-who">Pi</h4>
           <ul class="tl-list"><li class="tl-row static"><div class="tl-main"><div class="tl-sentence">{PI_ROW}</div></div></li></ul>
         </section>
       )}
       <StatusLine said={said} />
-      <div class="muted" style={{ fontSize: textPx(12) }}>A struck yes can be restored for {STRUCK_DAYS} days{fromHost ? "" : " from this computer"}.</div>
+      <div class="muted tl-foot">A struck yes can be restored for {STRUCK_DAYS} days{fromHost ? "" : " from this computer"}.</div>
       {/* While Disconnect asks, a refusal is said by its dialog alone, not again by the ledger behind it. */}
       <ErrorNote error={disconnecting ? undefined : act.error} />
       {disconnecting && (

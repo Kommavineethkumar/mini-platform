@@ -1,7 +1,8 @@
 // Connected agents: external agents (MCP, CLI) with a detail panel and revoke, and how to connect one, per client.
 import { useEffect, useState } from "preact/hooks";
 import type { ActionInfo, ActivityEvent } from "@mini/types";
-import { Button, Empty, KV, Pill, Sheet, Table, Tabs, ago } from "@mini/kit";
+import { Button, KV, Pill, Sheet, Table, Tabs, ago } from "@mini/kit";
+import { SettingsNone } from "./SettingsNone";
 import { api, hostUrl, type ExternalAgent } from "../../api/client";
 import { useAction, useLoad } from "../common/hooks";
 import { fullTime } from "../common/format";
@@ -37,12 +38,12 @@ export function Agents(props: PageProps) {
       <SectionHead title="Connected agents" sub="Outside agents that can use Mini, under the same rules as the built-in one" />
       <SettingGroup id="connected-agents" title="Connected">
         <Setting id="agent-requests" title="Requests" sub="Each new agent asks you once." control={<Button onClick={() => props.navigate("requests")}>Open requests</Button>} />
-        <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
+        <div class="set-list">
           {agents.error && !agents.data ? <ErrorState error={agents.error} cause={agents.cause} onRetry={agents.reload} title="Mini cannot load connected agents" safe="Your connected agents were not changed." />
             : agents.loading && !agents.data ? <Loading rows={2} />
             : (
               <Table<ExternalAgent> rows={agents.data ?? []} label="Connected agents" onRowClick={(a) => setOpenId(a.id)} selected={(a) => a.id === openId}
-                empty={<Empty icon="link" title="No outside agents connected" sub="To connect Claude Code, Codex, Cursor or another assistant, open “Set up another agent” below. Each new agent asks you once, in Requests." />}
+                empty={<SettingsNone icon="link" title="No outside agents connected" sub="Open “Set up another agent” below to connect Claude Code, Codex, Cursor or another assistant." />}
                 columns={[
                   { key: "n", title: "Agent", render: (a) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{a.name}</b> },
                   { key: "k", title: "Kind", render: (a) => a.kind },
