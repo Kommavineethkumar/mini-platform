@@ -110,6 +110,7 @@ async fn start_with(dev: bool, seed: impl FnOnce(&Path)) -> T {
         .capability(Arc::new(StubKv))
         .capability(Arc::new(StubVault))
         .capability(Arc::new(mini_caps::net::NetCap))
+        .capability(Arc::new(mini_caps::web_pdf::WebPdfCap))
         .worker(Arc::new(EchoWorker))
         .ui_dir(None)
         .write_runtime_file(false)
