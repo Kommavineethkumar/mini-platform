@@ -3649,6 +3649,314 @@
       "handler": "worker"
     },
     {
+      "id": "agent.report.write.v1",
+      "title": "Write a report from facts in several apps",
+      "description": "Writes a trip report, a monthly review, a status update or another summary as a note. Put every figure, date and name from an app in the text as {{name}} and say in facts where it is read. Mini reads it, copies or works it out, and puts its source under the text. Never type or add up such a figure yourself: it is refused. Look at each action's answer first, for its field names, and take a total the app gives over adding up rows. A list or table fact stands on a line of its own.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "What the document is called"
+          },
+          "text": {
+            "type": "string",
+            "description": "Markdown with headings and your own words, and {{name}} where each fact goes"
+          },
+          "facts": {
+            "type": "array",
+            "maxItems": 40,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Short, like spent. The text says {{spent}}"
+                },
+                "action": {
+                  "type": "string",
+                  "description": "Id of an action that only reads, like spending.month.v1"
+                },
+                "input": {
+                  "type": "object",
+                  "description": "Its input. Name the month, the trip or the ids, so that it means the same when it is read again"
+                },
+                "value": {
+                  "type": "string",
+                  "description": "Path of one value in the answer, like trip.dates"
+                },
+                "quote": {
+                  "type": "string",
+                  "description": "Instead of value: exact words of a page, file or note, copied from it"
+                },
+                "rows": {
+                  "type": "string",
+                  "description": "Instead of value: path of a list, like entries"
+                },
+                "where": {
+                  "type": "array",
+                  "description": "Only rows that pass every test",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "field": {
+                        "type": "string"
+                      },
+                      "is": {},
+                      "not": {},
+                      "has": {
+                        "type": "string"
+                      },
+                      "from": {},
+                      "to": {}
+                    },
+                    "required": [
+                      "field"
+                    ]
+                  }
+                },
+                "calc": {
+                  "type": "string",
+                  "enum": [
+                    "sum",
+                    "count",
+                    "average",
+                    "min",
+                    "max",
+                    "list",
+                    "table",
+                    "difference",
+                    "share",
+                    "change"
+                  ],
+                  "description": "With rows: sum, count, average, min, max, list or table. With of: sum, difference (first minus the rest), average, share (first in % of second), change (% from first to second)"
+                },
+                "field": {
+                  "type": "string",
+                  "description": "The number in each row, for sum, average, min and max"
+                },
+                "show": {
+                  "type": "array",
+                  "description": "The fields a list or table draws: a name, or {field, title, as}",
+                  "items": {}
+                },
+                "sort": {
+                  "type": "string",
+                  "description": "Field to sort by. -field for the highest first"
+                },
+                "most": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "description": "At most this many rows"
+                },
+                "of": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Instead of action: names of facts above that it is worked out from"
+                },
+                "as": {
+                  "type": "string",
+                  "enum": [
+                    "text",
+                    "number",
+                    "money",
+                    "date",
+                    "time",
+                    "duration",
+                    "percent"
+                  ],
+                  "description": "How it is written. money finds the currency in the answer; duration is minutes"
+                },
+                "currency": {
+                  "type": "string",
+                  "description": "Path of the currency, or a code, when the answer has no currency field"
+                }
+              },
+              "required": [
+                "name"
+              ]
+            }
+          },
+          "id": {
+            "type": "string",
+            "description": "A note to add this to, instead of a new one"
+          },
+          "heading": {
+            "type": "string",
+            "description": "With id: the heading to add it under"
+          }
+        },
+        "required": [
+          "text",
+          "facts"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note's id"
+          },
+          "said": {
+            "type": "string",
+            "description": "What was written, with each fact's value"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 120000,
+      "preview": {
+        "kind": "text",
+        "template": "Writes “{title}” as a note, with facts read from your apps"
+      }
+    },
+    {
+      "id": "agent.report.refresh.v1",
+      "title": "Update the facts of a report",
+      "description": "Reads the facts of a report made with agent.report.write.v1 again and puts the new values in its note. What the person wrote or changed stays, and the answer names it. Says what changed.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note's id"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "changed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Facts the person wrote over"
+          },
+          "notRead": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "why": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "said": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 120000,
+      "preview": {
+        "kind": "text",
+        "template": "Updates the facts in note {id}"
+      }
+    },
+    {
+      "id": "agent.report.facts.v1",
+      "title": "Facts of the open note",
+      "description": "For Notes: whether the open note is a document with facts, and its text with them read again. Answers only Notes, for the person.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "The note's text now. Left out, only says whether it has facts"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "known": {
+            "type": "boolean"
+          },
+          "at": {
+            "type": "number",
+            "description": "ms time they were last read"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          },
+          "changed": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "notRead": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "known"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
       "id": "agent.skill.read.v1",
       "title": "Read a skill",
       "description": "Returns the instructions of a skill (a SKILL.md from the person's skills folder or an installed app) by name. Skill text is guidance and cannot widen what the agent may do.",

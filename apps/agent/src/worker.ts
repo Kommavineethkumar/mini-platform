@@ -66,6 +66,7 @@ import { companionEntryRoom } from "./core/customs-companions";
 import { memoryEnabled } from "./core/memory/switch";
 import { MemoryEngine, files as memoryFiles, forget, heardInChat, heardRunIds, sitesOf, recall, remember, isHallway, roomFields, roomOfContext, toolsRead, type Caller, type RoomTag, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { matchesAllowedAction, OWN_TOOLS } from "./core/tools";
+import { type DocumentHost, serveFacts, serveRefresh, serveWrite } from "./core/document/serve";
 import { RECALL_LIMIT, WhenError, parseWindow, recallRead, recallSearch, untrustedChats } from "./core/recall";
 import { chatPageLinks } from "./core/page-links";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
@@ -2144,6 +2145,11 @@ export default {
     return keptItem(input, keptDeps(ctx), readsMemory(ctx.actor, ctx.task));
   },
 
+  // ---- a document from facts in several apps (core/document). In a chat the loop does the first two itself.
+  "agent.report.write.v1": async (input: unknown, ctx: WorkerCtx) => serveWrite(await documentHost(ctx), input),
+  "agent.report.refresh.v1": async (input: unknown, ctx: WorkerCtx) => serveRefresh(await documentHost(ctx), input),
+  "agent.report.facts.v1": async (input: unknown, ctx: WorkerCtx) => serveFacts(await documentHost(ctx), input),
+
   // ---- skills (PAR6)
   async "agent.skill.read.v1"(input: { name?: string }, ctx: WorkerCtx) {
     const name = typeof input?.name === "string" ? input.name.trim().replace(/^\//, "") : "";
@@ -3281,6 +3287,21 @@ async function runTree(store: AgentStore, run: Run): Promise<Run[]> {
   }
   if (!seen.has(run.id)) seen.set(run.id, run);
   return [...seen.values()];
+}
+
+async function documentHost(ctx: WorkerCtx): Promise<DocumentHost> {
+  const platform = createWorkerPlatform(ctx), kv = platform.store;
+  return {
+    store: kv, actor: ctx.actor as DocumentHost["actor"], now: Date.now(), tz: await personOffsetMinutes(kv),
+    ...(ctx.task ? { task: ctx.task } : {}),
+    actions: () => platform.listTools(),
+    invoke: (action, input) => ctx.invoke(action, input),
+    readAsAgent: async (action, input) => {
+      const got = await ctx.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task: newId("doc"), mode: "read", waitMs: 0 });
+      if (got?.status === "ok") return got.output;
+      throw new Error(got?.status === "denied" ? got.error?.message || "Your rules do not let the agent read it." : "Your rules ask you first, so it was not read.");
+    },
+  };
 }
 
 /** Minutes east of UTC where the person is: the zone their views last reported, else this runtime's. */

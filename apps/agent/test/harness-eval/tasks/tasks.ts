@@ -171,6 +171,40 @@ export const TASKS: EvalTask[] = [
     },
   },
   {
+    id: "a review from several apps", group: "Everyday", live: true, mode: "ask",
+    says: ["Write me a review of March so far as a note: what I spent, how much of it on groceries, and the bills that are coming. I want to stay under 60000 with the bills.", "I just paid 500 for petrol. Write that down, then update the review."],
+    home: { spending: SPENDING, bills: BILLS },
+    play: [function* (m) {
+      const [month] = yield* m.all([{ action: "spending.month.v1", input: { month: "2026-03" } }, { action: "bills.upcoming.v1", input: { days: 10 } }]);
+      yield* m.read(month, /"byCategory"/, "byCategory");
+      const march = { action: "spending.month.v1", input: { month: "2026-03" } }, bills = { action: "bills.upcoming.v1", input: { days: 10 } };
+      const made = yield* m.use("agent.report.write.v1", {
+        title: "March so far", text: "I spent {{spent}}, and {{groceries}} of that on groceries ({{share}}).\n\n## Bills that are coming\n\n{{bills}}\n\nWith these it comes to {{all}}, and I want to stay under 60000.",
+        facts: [
+          { name: "spent", ...march, value: "total", as: "money", currency: "INR" },
+          { name: "groceries", ...march, rows: "byCategory", where: [{ field: "name", is: "Groceries" }], calc: "sum", field: "total", as: "money", currency: "INR" },
+          { name: "share", of: ["groceries", "spent"], calc: "share" },
+          { name: "bills", ...bills, rows: "payments", calc: "table", show: ["name", { field: "date", as: "date" }, { field: "amount", as: "money" }], currency: "INR" },
+          { name: "due", ...bills, value: "total", as: "money", currency: "INR" },
+          { name: "all", of: ["spent", "due"], calc: "sum" },
+        ],
+      });
+      yield* m.say(`Your review is a note. You spent ${yield* m.read(made, /- spent: (\S+)/, "spent")} so far.`);
+    }, function* (m) {
+      yield* m.use("spending.add.v1", { amount: 500, what: "Petrol", category: "Transport" });
+      const done = yield* m.use("agent.report.refresh.v1", { id: yield* m.recall(/note \(id (\w+)\)/) });
+      yield* m.say(`The review now says ${yield* m.read(done, /- spent: \S+ is now (\S+)/, "spent")}.`);
+    }],
+    check: (w, e) => {
+      const review = w.notes.find((n) => /March so far|review/i.test(n.title))?.text ?? "", spent = SPENDING.reduce((n, s) => n + s.amount, 0) + 500;
+      return [
+        finished(e), check("the note has what was spent, petrol too", digits(spent).test(review), review), check("and the groceries", digits(GROCERIES).test(review), review),
+        check("and the bills", /Electricity[^]*1,?850/.test(review) && /Rent[^]*24,?000/.test(review), review), check("each figure says where it is from", /\[Spending\]\(mini:[^]*\[Bills\]\(mini:/.test(review), review),
+        check("one note", w.notes.length === 1, w.notes.map((n) => n.title)), check("asked once for each change", w.questions.length === 3, w.questions),
+      ];
+    },
+  },
+  {
     id: "add up spending", group: "Everyday", live: true, says: ["How much did I spend on groceries this month?"], home: { spending: SPENDING },
     play: [function* (m) {
       const month = yield* m.use("spending.month.v1", {});

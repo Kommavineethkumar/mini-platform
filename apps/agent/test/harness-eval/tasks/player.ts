@@ -42,6 +42,7 @@ const LOOKING_FOR: Record<string, string> = {
   "spending.add.v1": "write down money I spent", "spending.update.v1": "correct an amount I wrote down", "spending.search.v1": "find what I spent on something", "spending.month.v1": "what I spent this month",
   "bills.upcoming.v1": "bills that are due soon", "bills.paid.v1": "mark a bill as paid",
   "teamboard.tasks.list.v1": "list the tasks on the board", "teamboard.task.create.v1": "add a task to the board", "teamboard.task.update.v1": "change a task on the board",
+  "agent.report.write.v1": "write a report with figures from several apps", "agent.report.refresh.v1": "update the figures of a report",
   "platform.reminder.set.v1": "set a reminder", "browser.navigate.v1": "open a web page", "browser.read.v1": "read the text of a web page",
 };
 

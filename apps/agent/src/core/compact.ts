@@ -68,7 +68,7 @@ function toolContentChars(content: string | Extract<ContentBlock, { type: "text"
   return typeof content === "string" ? content.length : content.reduce((n, b) => n + (b.type === "image" ? IMAGE_CHARS : b.text.length), 0);
 }
 
-function toolContentText(content: string | Extract<ContentBlock, { type: "text" | "image" }>[]): string {
+export function toolContentText(content: string | Extract<ContentBlock, { type: "text" | "image" }>[]): string {
   return typeof content === "string" ? content : content.map((b) => b.type === "text" ? b.text : PRUNED_IMAGE).join("\n");
 }
 

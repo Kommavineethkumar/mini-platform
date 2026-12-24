@@ -18,7 +18,7 @@ import { loadFileAgents, fileAgentsBlock } from "./file-agents";
 import { MAIL_REPLIES_PER_HOUR, MAIL_REPLY_MAX_HOPS, getBotMail, isHopLimit, mailReplyAllowed, mailSendPolicy, noteMailRefused, noteMailReply, parseMailSend } from "./mail";
 import { prepareToolCall, virtualActionId } from "./gate";
 import { boundedHook, StopHookRetries } from "./hooks";
-import { AUTO_COMPACT_AT, AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, cutWithin, editKept, foldInside, estimateTokens, keptLines, RESULTS_HEAD, shouldCompact, shrinkToolResults, type BreakdownParts } from "./compact";
+import { AUTO_COMPACT_AT, AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, cutWithin, editKept, foldInside, estimateTokens, keptLines, RESULTS_HEAD, shouldCompact, shrinkToolResults, toolContentText, type BreakdownParts } from "./compact";
 import { botStateKey as stateKeyForConversation, botMemoryKey, flattenBotMemory, formatBotMemoryPrompt, readBotMemoryDoc } from "./bot-state";
 import { anySignal } from "./control";
 import { assertReviewedEdit, ReviewedEditRejected, type ReviewedEdit } from "./reviewed-edit";
@@ -48,6 +48,7 @@ import { carryBookFor, personTexts, type CarryBook } from "./stain-carry";
 import { writtenSpotOf } from "./stain-copies";
 import { leaveStainChatIfWalled, nameStainChat } from "./stain-chat";
 import { askedByPerson, sayAttended } from "./asked";
+import { DOCUMENT_TOOLS, DOCUMENT_WRITE, NOTE_GET, NOTE_UPDATE, prepareDocument, type Reader, readRecord, refreshed, refreshedWords, saveRecord, writtenWords } from "./document";
 import { forOneQuestion, markOneQuestion, withoutMarks, withoutOneQuestion } from "./one-question";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
 import { carriedRead, carriedSet } from "./customs-carried";
@@ -3478,6 +3479,59 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
    */
   // The retry key of each side-effecting call of the turn in hand, by tool-use id (core/invoke-key.ts).
   const invokeKeys = new Map<string, string>();
+  /** Calls the loop makes inside one of the model's own (a document reads its facts): any tool of the run, loaded or not. */
+  const within = new Set<string>();
+  /**
+   * A document from facts (./document): each app is read by a call of its own, then the note is saved by the model's call
+   * itself, as Notes' action. So every read and the write go through the same gate, hooks, walls and approval as any other, the
+   * person is asked once, with the finished words, and undo is Notes' own.
+   */
+  const execDocument = async (tu: ToolUse, doc: ActionInfo, stopReason?: string, reattach?: { request: string; expiresAt?: number }, retried = false): Promise<ContentBlock> => {
+    const no = (content: string): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, isError: true });
+    const toolWords = (b: ContentBlock) => (b.type === "tool_result" ? toolContentText(b.content) : "");
+    const gated = await prepareToolCall({ action: doc.id, info: doc, schema: doc.input, input: tu.input, mode: guard.mode, rules: permissionRules, host: guard.current, run, signal });
+    if (gated.kind === "denied") return no(`Denied (policy): ${gated.reason}`);
+    const input = gated.call.input;
+    let nth = 0, orders = "";
+    const call = async (id: string, args: Record<string, unknown>, use?: string): Promise<{ result: ContentBlock; output?: unknown }> => {
+      const name = allTools.nameOf.get(id), at = use ?? `${tu.id}~${++nth}`;
+      if (!name) return { result: no(`${id} can't be used in this run.`) };
+      stallResults.delete(at);
+      within.add(at);
+      const result = await (use ? execTool({ ...tu, name, input: args }, stopReason, reattach, retried) : execTool({ id: at, name, input: args })).finally(() => within.delete(at));
+      const words = toolWords(result);
+      if (/^<untrusted /.test(words)) orders ||= words.includes(' flagged="true"') ? "flagged" : "untrusted";
+      return { result, ...(stallResults.has(at) ? { output: stallResults.get(at) } : {}) };
+    };
+    const reader: Reader = {
+      actions: offered, now: now(), tz: opts.tzOffsetMinutes ?? 0,
+      read: async (a, args) => { const { result, output } = await call(a.id, args); return output !== undefined ? { output } : { why: toolWords(result).slice(0, 400) || `${a.id} did not answer.` }; },
+    };
+    const id = isPlain(input) ? input.id : undefined, record = await readRecord(p.store, id);
+    const said = isSub ? "" : [run.prompt, ...conv!.items.flatMap((i) => (i.kind === "user" ? [i.text] : [])), ...run.segments.flatMap((x) => (x.type === "steer" ? [x.text] : []))].join("\n");
+    // What was read may hold somebody's orders, and the values are given back to the model.
+    const told = (words: string) => (orders ? wrapUntrusted(doc.id, { web: false, envelope: false, source: "the apps the facts were read from", flagged: orders === "flagged", reasons: [], notice: "" }, words) : words);
+    if (doc.id === DOCUMENT_WRITE) {
+      const made = await prepareDocument(input, reader, { said, ...(record ? { before: record } : {}), asked: askedByPerson(run, conv!, opts, { sub: isSub, driven: goalDriven }) });
+      if ("error" in made) return no(made.error);
+      if (signal?.aborted) return no("Stopped by the person.");
+      const { result, output } = await call(made.save.action, made.save.input, tu.id), note = (output as { id?: unknown } | undefined)?.id;
+      if (typeof note !== "string" || (result.type === "tool_result" && result.isError)) return result;
+      await saveRecord(p.store, made.record(note));
+      return { type: "tool_result", toolUseId: tu.id, content: told(writtenWords(note, made)) };
+    }
+    if (!record) return no("Mini has no record of where the facts of that note come from: it was not written with agent.report.write.v1, or on another computer.");
+    const got = await call(NOTE_GET, { id: record.note }), note = (got.output as { note?: { text?: unknown; updatedAt?: unknown } } | undefined)?.note;
+    if (typeof note?.text !== "string") return no(toolWords(got.result) || "That note could not be read.");
+    const { next, record: after, troubles } = await refreshed(record, note.text, reader);
+    if (signal?.aborted) return no("Stopped by the person.");
+    if (next.text !== note.text) {
+      const saved = await call(NOTE_UPDATE, { id: record.note, text: next.text, ...(typeof note.updatedAt === "number" ? { expectedUpdatedAt: note.updatedAt } : {}) }, tu.id);
+      if (saved.output === undefined || (saved.result.type === "tool_result" && saved.result.isError)) return saved.result;
+    }
+    await saveRecord(p.store, after);
+    return { type: "tool_result", toolUseId: tu.id, content: told(refreshedWords({ changed: next.changed, kept: next.kept, troubles, facts: after.facts.length })) };
+  };
   const execTool = async (tu: ToolUse, stopReason?: string, reattach?: { request: string; expiresAt?: number }, retried = false): Promise<ContentBlock> => {
     if (awaitingHandoff && !recipientTool(tu.name)) {
       return { type: "tool_result", toolUseId: tu.id, content: "Ask the requested bot first or clarify the recipient with the person.", isError: true };
@@ -3494,7 +3548,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       return { type: "tool_result", toolUseId: tu.id, content, isError: true };
     }
     const virtual = VIRTUAL_TOOLS.has(tu.name);
-    const action = resolveTool(tools, tu.name);
+    const action = resolveTool(tools, tu.name) ?? (within.has(tu.id) ? resolveTool(allTools, tu.name) : undefined);
+    if (action && DOCUMENT_TOOLS.has(action.id)) return execDocument(tu, action, stopReason, reattach, retried);
     const virtualSpec = virtual ? specs.find((s) => s.name === tu.name) : undefined;
     if (!action && !virtualSpec) {
       // A name that is an offered tool's in all but case, punctuation or version is that tool: the call goes on under
