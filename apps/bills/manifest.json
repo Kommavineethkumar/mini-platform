@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.27.0",
+  "version": "0.28.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -6265,9 +6265,81 @@
       "handler": "worker"
     },
     {
+      "id": "bills.reminder.set.v1",
+      "title": "Turn the morning reminder for bills on or off",
+      "description": "Turns Bills' own morning reminder on or off, and sets its time. It says how many bills are to pay and when a free trial or a last day to cancel is near. Use this when the person asks to be told about their bills each morning. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "true turns the reminder on, false turns it off."
+          },
+          "time": {
+            "type": "string",
+            "description": "When it comes, on a 24-hour clock, like 09:00. Leave it out to keep the time as it is."
+          }
+        },
+        "required": [
+          "on"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "time": {
+            "type": "string",
+            "description": "The time it is set to, like 09:00, also while it is off."
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Null when it was so already."
+          }
+        },
+        "required": [
+          "on",
+          "time",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui",
+      "view": "main",
+      "preview": {
+        "kind": "text",
+        "template": "Turns your morning reminder for bills on or off"
+      }
+    },
+    {
       "id": "bills.remind.v1",
-      "title": "Send the morning reminder",
-      "description": "Scheduled once a day while the person has the morning reminder on: tells them how many bills are to pay, and that a free trial or a last day to cancel is near, also for a team subscription they look after, at most once a day. Only Bills itself can run it.",
+      "title": "For Mini's own timer: send the morning reminder",
+      "description": "For Mini's own timer: once a day while the morning reminder is on, tells the person how many bills are to pay, and that a free trial or a last day to cancel is near, also for a team subscription they look after. Only Bills itself can run it. To remind the person, use bills.reminder.set.v1.",
       "input": {
         "type": "object",
         "properties": {}

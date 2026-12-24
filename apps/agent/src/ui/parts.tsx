@@ -56,8 +56,10 @@ import { ReplayRunContext, ReplayStepActions, useReplayStep } from "./ReplayStep
 import { REVEAL_STEP, SUB_SHOWN, showStep, type StepAt } from "./stepJump";
 import { StepCallLine } from "./copyCall";
 import { imageFromOutput } from "./images";
+import { MadeRow, OpenMade } from "./MadeRow";
 import { Markdown } from "./markdown";
 import { AgentSaid, Noticed } from "./Noticed";
+import { AppsUsed, useAppsUsed } from "./AppsUsed";
 import { PlanCard, type PlanActions } from "./PlanCard";
 import { ReviewCard, type ReviewFixOutcome } from "./PlanReviewCards";
 import { exploreCounts, familySummary, groupSegments, groupSteps, isScript, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
@@ -67,7 +69,7 @@ import { retryWords, runSummaryLine, stepCount } from "./run/summary";
 import { ledgerParams, markWords, useTrustMarks, type TrustMark } from "./trustMark";
 import { appIconSrc, batchGlyph, StepLead, stepAppId, stepGlyph } from "./stepIcons";
 
-export { TodoList, TodoStrip, attIcon, dur, kTokens, openInEditor, openModelSettings, openRequests, openRun, openView, toast, todoProgress, useCtl } from "./common";
+export { PRIVATE_CHIP, TodoList, TodoStrip, attIcon, chipIcon, chipLock, dur, kTokens, openInEditor, openModelSettings, openRequests, openRun, openView, toast, todoProgress, useCtl } from "./common";
 export { chatMarkdown, runMarkdown } from "./export";
 export { exploreCounts, familySummary, groupSegments, groupSteps, isExplore, stepFamily, truncationLabel, type StepFamily, type StepGroup, type TimelineItem } from "./run/model";
 export { LiveDur, RunClock, useNow } from "./run/RunClock";
@@ -328,8 +330,8 @@ function McpView({ step, masked }: { step: Step; masked?: boolean }) {
 
 // Round two hundred and twenty-four: a step's diff in the thread once it ran is shown as the request card shows it, with a
 // card or routing number masked (`maskNumbers`); Open in Editor still opens the real path.
-function EditView({ step, c, masked }: { step: Step; c?: Controller; masked?: boolean }) {
-  const open = c ? (path: string, line?: number) => { openFileAt(c, path, line); } : undefined;
+function EditView({ step, run, c, masked }: { step: Step; run?: Run; c?: Controller; masked?: boolean }) {
+  const open = c ? (path: string, line?: number) => { openFileAt(c, path, line, undefined, undefined, run); } : undefined;
   if (step.diff) return <DiffView diff={step.diff} onOpenInEditor={open} maskNumbers />;
   const i = rec(step.input);
   const content = firstStr(i, "content", "text", "body", "markdown");
@@ -769,7 +771,7 @@ export function TrustMarkRow({ mark, c }: { mark: TrustMark; c: Controller }) {
  */
 export const namedMasked = (step: Step): Step => ({ ...step, title: stepTitleMasked(step), input: valueMasked(step.input) });
 
-export function StepRow({ step, compact, c, trace, mark, runId, startOpen }: { step: Step; compact?: boolean; c?: Controller; trace?: boolean; mark?: TrustMark; runId?: string; /** Drawn with its input and output already showing. */ startOpen?: boolean }) {
+export function StepRow({ step, compact, c, trace, mark, runId, run, startOpen }: { step: Step; compact?: boolean; c?: Controller; trace?: boolean; mark?: TrustMark; runId?: string; /** The run the step is of, where the view has it at hand. */ run?: Run; /** Drawn with its input and output already showing. */ startOpen?: boolean }) {
   const [open, setOpen] = useState(!!startOpen);
   // Read once, as the row is first drawn: a step that began this moment fades in; one read back, or let go on after a wait, does not.
   const [began] = useState(() => step.status === "running" && justSent(step.startedAt));
@@ -858,8 +860,9 @@ export function StepRow({ step, compact, c, trace, mark, runId, startOpen }: { s
           {/* The words the app gave, when the line above says them another way: for a report or a search. */}
           {!toolWords && step.error && errorWords !== step.error.trim() && <div class="step-id">{masked ? shownMasked(step.error) : step.error}</div>}
           {openTools}
-          {family === "edit" ? <EditView step={step} c={c} masked={masked} /> : family === "command" ? <TerminalView step={step} masked={masked} /> : family === "read" || family === "page" ? <ReadView step={step} masked={masked} /> : family === "mcp" ? <McpView step={step} masked={masked} /> : <GenericView step={step} masked={masked} />}
+          {family === "edit" ? <EditView step={step} run={run ?? (stepRun ? c?.state?.runs?.[stepRun] : undefined)} c={c} masked={masked} /> : family === "command" ? <TerminalView step={step} masked={masked} /> : family === "read" || family === "page" ? <ReadView step={step} masked={masked} /> : family === "mcp" ? <McpView step={step} masked={masked} /> : <GenericView step={step} masked={masked} />}
           <OutputNote step={step} shown={shownChars(step, family)} c={c} masked={masked} />
+          {c && <OpenMade step={step} run={run ?? (stepRun ? c.state?.runs?.[stepRun] : undefined)} c={c} />}
           {/* Copy as call (labs): the `mini call` line of the action this step called, placeholders only */}
           <StepCallLine step={step} actions={c?.state.actions} />
           {/* The action's id, which the row never shows. */}
@@ -945,14 +948,14 @@ export function ScriptSteps({ step, steps, c, compact, marks }: { step: Step; st
 }
 
 /** Steps in order, reads batched; everything else is a row of its own. `marks` are the steps that ran under a Trust line. */
-export function StepList({ steps, groups, c, compact, trace, marks }: { steps: Step[]; groups?: StepGroup[]; c?: Controller; compact?: boolean; trace?: boolean; marks?: ReadonlyMap<string, TrustMark> }) {
+export function StepList({ steps, groups, run, c, compact, trace, marks }: { steps: Step[]; groups?: StepGroup[]; run?: Run; c?: Controller; compact?: boolean; trace?: boolean; marks?: ReadonlyMap<string, TrustMark> }) {
   return (
     <>
       {(groups ?? groupSteps(steps)).map((g) => g.kind === "script"
         ? <ScriptSteps key={g.step.id} step={g.step} steps={g.steps} c={c} compact={compact} marks={marks} />
         : g.kind === "explore"
         ? <ExploreBatch key={`x:${g.steps[0]!.id}`} steps={g.steps} c={c} compact={compact} marks={marks} />
-        : <StepRow key={g.step.id} step={g.step} compact={compact} c={c} trace={trace} mark={marks?.get(g.step.id)} />)}
+        : <StepRow key={g.step.id} step={g.step} run={run} compact={compact} c={c} trace={trace} mark={marks?.get(g.step.id)} />)}
     </>
   );
 }
@@ -1079,7 +1082,7 @@ export function StepsBlock({ steps, groups, run, c, compact, root }: { steps: St
         </div>
       )}
       {open
-        ? <div ref={list} class="steps-list" id={listId}><ReplayRunContext.Provider value={run.id}><HeadCounts.Provider value={!compact && !!fan}><StepList steps={steps} groups={groups} c={c} compact={compact} marks={marks} /></HeadCounts.Provider></ReplayRunContext.Provider></div>
+        ? <div ref={list} class="steps-list" id={listId}><ReplayRunContext.Provider value={run.id}><HeadCounts.Provider value={!compact && !!fan}><StepList steps={steps} groups={groups} run={run} c={c} compact={compact} marks={marks} /></HeadCounts.Provider></ReplayRunContext.Provider></div>
         // Closed, a picture the agent made still shows: it is the result, not a detail.
         : steps.filter((s) => s.status === "ok" && isImage(s.output)).map((s) => <div key={s.id} class="step-detail"><ResultView value={s.output} /></div>)}
     </div>
@@ -1166,7 +1169,7 @@ function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: Component
   const t = run.tokens;
   const tries = run.attempts?.length ?? 0;
   const price = costNote(run.cost, run.costBudgetUsd);
-  const summary = [runSummaryLine(run, (c.state as Controller["state"] | undefined)?.runs, dur), price].filter(Boolean).join(" · ");
+  const summary = [runSummaryLine(run, (c.state as Controller["state"] | undefined)?.runs, dur, useAppsUsed(c, run).apps.some((u) => u.changed.size > 0)), price].filter(Boolean).join(" · ");
   const steps = stepCount(run);
   const meta = [
     steps ? `${steps} step${steps === 1 ? "" : "s"}` : "",
@@ -1183,6 +1186,7 @@ function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: Component
       {run.dryRun && <Pill kind="warn">Dry run</Pill>}
       {run.escalatedAt && <span class="run-escalated" title={run.escalationReason ? `Escalated to the primary model: ${run.escalationReason}` : "Escalated to the primary model"}>Escalated</span>}
       {tries > 1 && <span class="run-tries">{tries} attempts</span>}
+      <AppsUsed c={c} run={run} />
       <LinkButton tone="muted" class="run-trace" onClick={() => openRun(c, run.id)}>See steps</LinkButton>
       {menu}
     </div>
@@ -1491,6 +1495,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
       {live && run.paused && <HaltedCard run={run} masked view="latest" {...pausedControls(run, c)} />}
       {/* The sources sit directly under the reply, above the footer; a research report carries its own, below. */}
       {!compact && !isResearchReport(run, reply) && !tableNamesSources(run) && <Sources key={run.id} sources={run.sources} steps={run.steps} c={c} />}
+      {!compact && !live && <MadeRow run={run} c={c} />}
       {!compact && !live && <PutBack run={run} c={c} />}
       {!compact && !live && <Noticed run={run} c={c} />}
       {!compact && !live && <AgentSaid run={run} c={c} />}

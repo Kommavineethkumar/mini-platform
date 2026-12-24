@@ -30,7 +30,7 @@ import { isCutOff, keepCutOff, keepNotStarted } from "./cutOff";
 import { safeOutput, safeWords } from "./keepSafe";
 import { changeKv } from "./kvChange";
 import { EVENT_KEY, type SentEvent, eventStarts, isFresh, takeEvent, waitingEvent } from "./eventStart";
-import { DOWNLOAD_EVENT, FILE_EVENT, FINISHED, PAGE_EVENT, eventCooldown, fillFor, isOutside, knownEvent, needsEvent, startsItself } from "./events";
+import { DOWNLOAD_EVENT, FILE_EVENT, FINISHED, MEETING_EVENT, PAGE_EVENT, eventCooldown, fillFor, isOutside, knownEvent, needsEvent, startsItself } from "./events";
 import { DAY_MS, HELD_KEY, HELD_MS, OWN_KEY, PAGE_LIMIT, actedOn, pageFits, pageKey, readPageChange, readWatch } from "./pageChange";
 import {
   BOT_TRIGGER,
@@ -134,6 +134,7 @@ import { maskSecrets } from "./readable";
 import { textList } from "./textList";
 import { watchAsSaved, watchSaid } from "./watchPage";
 import { diskWhy, notHere, plainWhy } from "./whyFailed";
+import { type RunFail, type StopFacts, whyStopped } from "./whyStopped";
 import { textJoin, textLines } from "./textParts";
 import { FILE_TEXT, NOT_TEAM, ONLY_YOUR_RUNS, TEXT_FIND, type TextFindInput, dayOrderOf, documentBlocks, documentSteps, hideDocuments, mayReadHere, nothingRead, saveRefused, textFind, withoutAsked, withoutDocuments, withoutFound } from "./readInside";
 import { KEPT_EDIT, KEPT_EDITS, type KeptEdit, differs, editKept, editRestoreProblem, editUndone, editorOf, hostDiffers, keptEditKey, undoUpdate, updated } from "./routineUpdate";
@@ -215,12 +216,18 @@ const store = (ctx: WorkerCtx) => ({ get: <T>(key: string) => kv.get<T>(ctx, key
 /** The most rows the host's `getPrefix` returns (crates/mini-caps/src/kv.rs). */
 const PREFIX_LIMIT = 2000;
 
+/**
+ * A recipe the person made themselves. One can have the id of a ready-made recipe that Mini only got later ("Daily log"): it stays
+ * theirs and shows in its place. Changes saved over a ready-made one always say `builtin`.
+ */
+const isOwn = (stored: Recipe | null | undefined): boolean => !!stored && stored.builtin !== true;
+
 async function allRecipes(ctx: WorkerCtx): Promise<Recipe[]> {
   const [hiddenIds, stored] = await Promise.all([kv.get<string[]>(ctx, KEY.hidden), kv.values<Recipe>(ctx, KEY.recipe)]);
   const hidden = hiddenIds ?? [];
   const byId = new Map(stored.map((r) => [r.id, r]));
-  const out: Recipe[] = BUILTIN.filter((b) => !hidden.includes(b.id)).map((b) => ({ ...b, ...(byId.get(b.id) ?? {}), builtin: true }));
-  const mine = stored.filter((r) => !BUILTIN.some((b) => b.id === r.id)).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  const out: Recipe[] = BUILTIN.filter((b) => !hidden.includes(b.id) && !isOwn(byId.get(b.id))).map((b) => ({ ...b, ...(byId.get(b.id) ?? {}), builtin: true }));
+  const mine = stored.filter((r) => isOwn(r) || !BUILTIN.some((b) => b.id === r.id)).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   return [...out, ...mine];
 }
 
@@ -315,6 +322,11 @@ const waiting = whenHost<HostEntry>({
   routines: (ctx) => listRoutinesOnly(ctx), entries: (ctx) => hostEntries(ctx), pause: (ctx, r, reason) => pauseWithReason(ctx, r, reason),
   start: (ctx, id, event) => fireRoutine(ctx, id, { event, told: true }),
   missed: (ctx, id, facts) => noteMissed(ctx, id, "paused", facts),
+  held: async (ctx, r, due, say) => {
+    if (!holds(await pauseAll(ctx), Date.now(), due)) return false;
+    if (await say()) await keepHeld(ctx, r, { via: "manual", event: MEETING_EVENT });
+    return true;
+  },
 });
 
 /** Routines that wait for a day or a sum in another app, and the things that wait their turn (lookHost.ts). */
@@ -984,10 +996,10 @@ async function fireRoutine(ctx: WorkerCtx, id: string, f: Firing = {}): Promise<
     const found = routine.note ? await noteRecipeFor(ctx, routine) : await findRecipe(ctx, routine.recipeId);
     const recipe = typeof found === "string" || !found ? undefined : watchAsSaved(found, routine.inputs ?? {}, routine.allow ?? []);
     if (!recipe) {
-      const why = typeof found === "string" ? found : `The recipe "${routine.recipeId}" was deleted.`;
+      const why = typeof found === "string" ? found : "Its recipe was deleted.";
       await pauseWithReason(ctx, routine, why);
       selfPaused = true;
-      rec = { ...skip(`${why} The routine is paused.`), status: "error", error: why };
+      rec = { ...skip(`${why} The routine is paused.`), status: "error", error: why, ...(typeof found === "string" ? {} : { summary: RECIPE_GONE, fail: { cause: "recipe" } satisfies RunFail }) };
     } else {
       mode = recipe.mode;
       ran = recipe;
@@ -1010,7 +1022,8 @@ async function fireRoutine(ctx: WorkerCtx, id: string, f: Firing = {}): Promise<
         const { handoff: _h, ...r } = await execute(ctx, recipe, used, { headless: true, tz, allow: routine.allow ?? [], via, routineId: id, mine: personsRoutine(by, !!f.alone || !!runNow?.alone, !!routine.note), ...(f.again ? { again: true } : {}), ...(manual ? {} : { slot }), ...(by !== "you" || event ? { untrusted: true } : {}), ...(routine.notify === "island" || routine.notify === WHEN_NEEDED ? { saysDone: true } : {}), digest: runDigest(found as Recipe), ...(then ? { then } : {}), ...(event && answers ? { event: { ...event, answers } } : {}) });
         rec = r;
       } catch (e) {
-        rec = { ...skip(errText(e)), status: "error", error: errText(e) };
+        const why = whyStopped(recipe, { ...factsOf(e), values: routine.inputs ?? {}, given: event ? Object.keys(fillFor(eventOf(routine), recipe.inputs, routine.eventInputs)) : undefined, routine: true });
+        rec = { ...skip(why?.say ?? errText(e)), status: "error", error: errText(e), ...(why ? { fail: why.fail } : {}) };
       }
     }
   }
@@ -1153,6 +1166,10 @@ async function reconciledRoutines(ctx: WorkerCtx): Promise<{ routines: (Routine 
     if (h && !h.enabled && cur.enabled && h.pausedReason === FLOOD_REASON && holds(pause, h.lastAt ?? Date.now(), h.lastAt ?? undefined)) {
       // The host counted the files that came during the pause. None of them started anything, so it goes on waiting for the next.
       const { history: _h3, ...plain } = r;
+      await hostSet(ctx, plain).catch(() => undefined);
+    } else if (h && !h.enabled && cur.enabled && !h.pausedReason && r.when?.on === "file") {
+      // Nobody switched it off: watching its folder again did not go through (whenHost.ts `watchAgain`).
+      const { history: _h4, ...plain } = r;
       await hostSet(ctx, plain).catch(() => undefined);
     } else if (h && !h.enabled && cur.enabled && h.pausedReason) {
       cur = { ...r, enabled: false, pausedReason: h.pausedReason };
@@ -1334,6 +1351,7 @@ async function findRecipe(ctx: WorkerCtx, id: string): Promise<Recipe | undefine
       kv.get<Recipe>(ctx, KEY.recipe + id),
       kv.get<string[]>(ctx, KEY.hidden),
     ]);
+    if (stored && isOwn(stored)) return stored;
     if (hidden?.includes(id)) return undefined;
     return { ...builtin, ...(stored ?? {}), builtin: true };
   }
@@ -1376,6 +1394,11 @@ const OWN: Record<string, { side: SideEffect; run: (input: any, ctx: WorkerCtx, 
   [TEXT_JOIN]: { side: "none", run: async (input, _ctx, tz) => textJoin(input, { tz, now: Date.now() }) },
   [TEXT_FIND]: { side: "none", run: (input, ctx) => findIn(input, ctx) },
 };
+
+/** What an error says of why a run stopped (whyStopped.ts). */
+const factsOf = (e: unknown): Pick<StopFacts, "code" | "message" | "detail"> => ({ code: errCode(e), message: (e as { message?: string })?.message ?? String(e), detail: (e as { detail?: unknown })?.detail });
+/** The apps with an action here, by the host's list. */
+const appsIn = (host: readonly ListedAction[]): Set<string> => new Set([...host.flatMap((a) => (typeof a.appId === "string" ? [a.appId] : [])), RECIPES_ID]);
 
 interface ExecOpts {
   headless: boolean; tz: number; allow: string[]; via: RunRecord["via"]; routineId?: string;
@@ -1460,7 +1483,10 @@ async function dropAnswers(ctx: WorkerCtx, id: string, now?: Recipe) {
     if (kept !== null && (!now || kept?.shape !== inputsShape(now))) await kv.del(ctx, KEY.last + id);
   } catch (e) { ctx.log("last answers not dropped", errText(e)); }
 }
-const isNo = (code: string): boolean => ["request_denied", "denied_by_rule", "request_expired", "timeout"].includes(code);
+/** A no, or nobody there to say yes. An app that only took too long said neither. */
+const isNo = (e: unknown): boolean => ["request_denied", "denied_by_rule", "request_expired"].includes(errCode(e)) || (errCode(e) === "timeout" && errDetail(e).request !== undefined);
+
+const RECIPE_GONE = "Its recipe was deleted, so nothing ran. The routine is paused.";
 
 /** Recipes' own actions that run a recipe or a routine. */
 const RUNS_ONE: ReadonlySet<string> = new Set(["recipes.run.v1", "recipes.routine.run.v1", FIRE_ACTION]);
@@ -1569,6 +1595,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   const deadline = ctx.deadlineAt ?? began + RUN_LIMIT_MS;
   const passed = new Set<number>(from?.passed); // the steps with no result to use, because they were passed over or needed one that was
   const quiet = new Set<number>(from?.quiet); // left out because there was nothing to do (stepEach.ts)
+  let stop: Omit<StopFacts, "values"> | undefined; // the error it stopped at (whyStopped.ts)
   let waiting: Asked | undefined; // it stops here for the person's answer (waitingRuns.ts)
   /** What a step would have changed something with, had there been anything to do; and whether any step did change something. */
   let idle = from?.idle, changed = from?.changed ?? false;
@@ -1630,6 +1657,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       const r: StepResult = { ...base, status: "error", error: `No installed app provides ${step.action}.`, ms: 0 };
       if (step.onFail === "carry") { passOver(index, r); continue; }
       steps.push(r);
+      stop = { code: "not_found", message: "", missing: true, step: index };
       break;
     }
     // Nobody is there when something starts a run: what the person did not allow it to do alone waits for their yes. A recipe
@@ -1744,7 +1772,8 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       else if (e.error !== undefined) {
         const over = rule === "carry" && !e.done && goesOn(side, errCode(e.error), errDetail(e.error));
         if (over) { passOver(index, { ...base, status: "error", error: errText(e.error), ms: r.ms }); continue; }
-        steps.push({ ...r, status: isNo(errCode(e.error)) ? "denied" : "error", error: errText(e.error) });
+        steps.push({ ...r, status: isNo(e.error) ? "denied" : "error", error: errText(e.error) });
+        stop = { ...factsOf(e.error), step: index };
         break;
       } else if (e.noTime) {
         steps.push({ ...r, status: "error", error: "There was no time left to do them all. Run it again for the rest." });
@@ -1777,12 +1806,13 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       continue;
     }
     const code = errCode(t.error);
-    const denied = isNo(code);
+    const denied = isNo(t.error);
     const r: StepResult = { ...base, status: denied ? "denied" : "error", error: errText(t.error), ms: Date.now() - t0 };
     if (rule === "carry" && goesOn(side, code, errDetail(t.error))) { passOver(index, r); continue; }
     if (t.stopped) stopped = true;
     const note = failNote({ tries: t.tries, noTime: t.noTime });
     steps.push({ ...r, ...(note ? { note } : {}), ...again });
+    stop = { ...factsOf(t.error), step: index };
     break; // later steps may depend on this one
   }
 
@@ -1833,6 +1863,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
           out.status = steps.length ? "partial" : "error";
         }
       } catch (e) {
+        if (errCode(e) === "not_found") stop = { code: "not_found", message: "No installed app provides agent.ask.v1.", step: recipe.steps.length };
         out.error = errCode(e) === "not_found" ? "Mini's agent is not installed, so the agent part could not run." : `The agent could not run: ${errText(e)}`;
         out.status = steps.some((s) => s.status === "ok") ? "partial" : "error";
       }
@@ -1849,6 +1880,11 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   // Which app is missing, and not the name of its action.
   out.summary = plainWhy(out.summary);
   out.summary = watchSaid(out)?.summary ?? out.summary;
+  const why = stop && !stopped && whyStopped(recipe, { ...stop, values, given: o.event?.answers.taken, changed, routine: o.routineId !== undefined, ...(host.length ? { apps: appsIn(host) } : {}) });
+  if (why) {
+    out.fail = why.fail;
+    out.summary = why.say;
+  }
   if (stopped) out.summary = `Stopped. ${out.summary}`;
   return out;
 }
@@ -1929,7 +1965,9 @@ export default withWholeText(defineWorker<RecipesActions>({
   async "recipes.save.v1"(input, ctx) {
     const raw = input?.recipe as unknown as Record<string, unknown>;
     const r = await checked(ctx, raw);
-    const isBuiltin = BUILTIN.some((b) => b.id === r.id);
+    const own = isOwn(await kv.get<Recipe>(ctx, KEY.recipe + r.id));
+    const isBuiltin = !own && BUILTIN.some((b) => b.id === r.id);
+    if (own) delete r.builtin;
     if (isBuiltin && raw?.builtin !== true) r.id = `${r.id}-copy`;
     if (isBuiltin && raw?.builtin === true) r.builtin = true;
     const now = Date.now();
@@ -1959,11 +1997,11 @@ export default withWholeText(defineWorker<RecipesActions>({
     if (!id) throw Object.assign(new Error('"id" is required'), { code: "invalid_input" });
     const stored = await kv.get<Recipe>(ctx, KEY.recipe + id);
     // An undo of a save names the recipe as saved: one changed since (or a built-in one) is left as it is.
-    const changed = recipeChangedProblem(input?.expectedUpdatedAt, BUILTIN.some((b) => b.id === id) ? null : stored);
+    const own = isOwn(stored), ready = BUILTIN.find((b) => b.id === id), builtin = own ? undefined : ready;
+    const changed = recipeChangedProblem(input?.expectedUpdatedAt, builtin ? null : stored);
     if (changed) throw Object.assign(new Error(changed), { code: "conflict", detail: { recipe: id } });
     const existed = !!stored;
-    const builtin = BUILTIN.find((b) => b.id === id);
-    const hidden = builtin ? ((await kv.get<string[]>(ctx, KEY.hidden)) ?? []) : [];
+    const hidden = ready ? ((await kv.get<string[]>(ctx, KEY.hidden)) ?? []) : [];
     // Kept first, so a way back exists for every delete that changed something (undo.ts): one's own recipe as it was, or
     // the changes saved over a built-in one that is hidden now.
     const changes = builtin ? !hidden.includes(id) : existed;
@@ -1972,8 +2010,9 @@ export default withWholeText(defineWorker<RecipesActions>({
     if (existed) await kv.del(ctx, KEY.recipe + id);
     await dropAnswers(ctx, id);
     for (const key of [KEY.listRuns + id, KEY.listRest + id]) await kv.del(ctx, key).catch((e) => ctx.log("list runs not dropped", errText(e)));
+    // The ready-made one with the id of one's own does not take its place: a routine of the deleted recipe would run it.
+    if (ready && (builtin || existed) && !hidden.includes(id)) await kv.set(ctx, KEY.hidden, [...hidden, id]);
     if (builtin) {
-      if (!hidden.includes(id)) await kv.set(ctx, KEY.hidden, [...hidden, id]);
       await publishSidebar(ctx);
       return { deleted: true, ...(undo ? { undo } : {}) };
     }
@@ -1992,8 +2031,8 @@ export default withWholeText(defineWorker<RecipesActions>({
     const keptAt = input?.keptAt;
     const found = typeof keptAt === "number" ? await kv.get<KeptRecipe<Recipe>>(ctx, keptRecipeKey(id, keptAt)) : null;
     const kept = found?.id === id ? found : null;
-    const builtin = BUILTIN.some((b) => b.id === id);
     const [stored, hidden] = await Promise.all([kv.get<Recipe>(ctx, `${KEY.recipe}${id}`), kv.get<string[]>(ctx, KEY.hidden)]);
+    const builtin = BUILTIN.some((b) => b.id === id) && !isOwn(kept?.recipe) && !isOwn(stored);
     const shown = builtin ? !(hidden ?? []).includes(id) : stored !== null;
     const problem = recipeRestoreProblem(kept, keptAt, input?.expectedUpdatedAt, callerOf(ctx), { shown, ...(stored ? { updatedAt: stored.updatedAt ?? 0 } : {}) }, Date.now());
     const refuse = (p: { code: string; message: string }) => Object.assign(new Error(p.message), { code: p.code, detail: { recipe: id } });
@@ -2336,12 +2375,13 @@ export default withWholeText(defineWorker<RecipesActions>({
         }
         if (!routine.enabled && routine.pausedReason) await noteMissed(ctx, id, "paused", facts);
         const kept = routine.enabled && (await heldBack(ctx, routine, { asked: { event: FILE_EVENT } }));
-        if (kept) return kept;
+        if (kept) {
+          await waiting.watchAgain(ctx, routine).catch((e: unknown) => ctx.log("folder not watched again", errText(e)));
+          return kept;
+        }
         return fireForFiles(ctx, routine, facts);
       } else if (routine.when?.on === "meeting") {
-        // During a pause it only looks at the coming ones again, so that it knows them when the pause is over.
-        const quiet = isPaused(await pauseAll(ctx), Date.now());
-        return (await waiting.wake(ctx, routine, quiet || input.calendarRefresh === true)) ?? none("No event is about to start.");
+        return (await waiting.wake(ctx, routine, input.calendarRefresh === true)) ?? none("No event is about to start.");
       }
     }
     const rec = await fireRoutine(ctx, id, { manual: input?.manual === true, deferred: host && input?.deferred === true, ...(window !== undefined ? { window } : {}), by: callerOf(ctx), alone: input?.alone === true });

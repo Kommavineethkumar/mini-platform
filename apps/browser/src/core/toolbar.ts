@@ -70,7 +70,7 @@ export const MENU_GROUPS = {
   agent: { id: "g:agent", label: "Agent and recipes", icon: "agent" },
   save: { id: "g:save", label: "Save from this page", icon: "folder" },
   read: { id: "g:read", label: "Read and listen", icon: "speaker" },
-  share: { id: "g:share", label: "Share with others", icon: "users" },
+  share: { id: "g:share", label: "Share with others", icon: "share" },
   page: { id: "g:page", label: "More for this page", icon: "globe" },
   selected: { id: "g:selected", label: SELECTED_TITLE, icon: "cursor" },
   snooze: { id: "g:snooze", label: "Snooze this tab", icon: "clock" },
@@ -259,7 +259,7 @@ const MENU_TEAM_PAGE: ToolbarMenuEntry = { id: "menu:teamPage", label: "Add to t
 const MENU_SITE_NOTE: ToolbarMenuEntry = { id: "menu:siteNote", label: "Note about this site…", icon: "edit" };
 const MENU_TEAM_WATCH: ToolbarMenuEntry = { id: "menu:teamWatch", label: "Watch with the team…", icon: "eye" };
 const MENU_TEAM_LINK: ToolbarMenuEntry = { id: "menu:teamLink", label: "Short link for this page…", icon: "link" };
-const MENU_SEND_PAGE: ToolbarMenuEntry = { id: "menu:sendPage", label: "Send to a teammate…", icon: "users" };
+const MENU_SEND_PAGE: ToolbarMenuEntry = { id: "menu:sendPage", label: "Send to a teammate…", icon: "send" };
 const MENU_PACK: ToolbarMenuEntry = { id: PACK_ITEM, label: "Send a pack of pages…", icon: "send" };
 const MENU_PACK_CHECKS: ToolbarMenuEntry = { id: PACK_CHECKS_ITEM, label: "Check a sent pack…", icon: "clock" };
 const MENU_WT_ON: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users" };
@@ -480,7 +480,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   }
   if (groups.length) m.push(MENU_SEP_5, ...groups);
   if (i.snoozed.length) {
-    m.push({ id: "g:snoozed", kind: "title", fold: true, label: `Snoozed (${i.snoozed.length})`, icon: "history" });
+    m.push({ id: "g:snoozed", kind: "title", fold: true, label: `Snoozed (${i.snoozed.length})`, icon: "clock" });
     for (const t of i.snoozed.slice(0, 6)) m.push({ id: `unsnooze:${t.id}`, label: t.title.slice(0, 26), icon: "clock", sub: t.until });
   }
   // It cannot be undone, so it never waits inside a group.
