@@ -4,7 +4,7 @@
 // While the person has changes to the file that are not saved, or another program has it open, nothing is written and the answer
 // says so; the one who asked keeps the rows and comes again. Only the two ends of a file are read, so a long log costs no more than
 // a short one. A worker can read text and no zip, so an Excel file cannot be logged to. Pure but for the `Disk` it is given.
-import { openTable, plainCell } from "@mini/tables/file";
+import { openCsvOnly, plainCell } from "@mini/tables/csv";
 import { type Disk, type Refusal, refusalOf, replaceFile, writeNew } from "./disk";
 import { fileNameOf, text } from "./made";
 import { basename, folderOf, isBlocked, joinPath } from "./policy";
@@ -121,7 +121,7 @@ export async function appendRows(disk: Disk, path: string, ask: Rows, o: { known
     if (!utf8 && ask.rows.some((r) => r.some((c) => /[^\x00-\x7f]/.test(c)))) return no("format");
     const mark = first[0] === 0xef && first[1] === 0xbb && first[2] === 0xbf ? 3 : 0, body = first.subarray(mark), cut = size <= END ? withoutEnd(body) : wholeRows(body);
     if (!cut?.length) return no("format");
-    const head = utf8 ? cut : plain(cut), table = await openTable(head, basename(path), { dayFirst: false }), sheet = await table.sheet(0);
+    const head = utf8 ? cut : plain(cut), table = await openCsvOnly(head, false), sheet = await table.sheet(0);
     const names = sheet.columns.map((c) => c.name);
     // A file with no line of names has only the ones it is shown with.
     const given = decode(head).split(/[\r\n]/, 25).join("\n");
@@ -151,7 +151,7 @@ async function remade(disk: Disk, path: string, ask: Rows, places: readonly numb
   const was = (await disk.read(path, 0, MOST_REMADE)).bytes;
   if (was.length !== size) return no("changed");
   if (!isUtf8(was)) return no("format");
-  const table = await openTable(was.subarray(mark), basename(path), { dayFirst: false }), sheet = await table.sheet(0), wide = sheet.columns.length;
+  const table = await openCsvOnly(was.subarray(mark), false), sheet = await table.sheet(0), wide = sheet.columns.length;
   const cols = places.map((p, i) => (p < 0 ? wide + missing.indexOf(ask.columns[i]) : p));
   const columns = [...sheet.columns.map((c, col) => ({ col, name: c.name })), ...missing.map((name, i) => ({ col: wide + i, name }))];
   const cells = ask.rows.flatMap((r, i) => r.flatMap((t, c) => (t ? [{ row: sheet.rows + i, col: cols[c], text: t }] : [])));

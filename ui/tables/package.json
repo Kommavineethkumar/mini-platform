@@ -12,6 +12,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./file": "./src/file/index.ts",
+    "./csv": "./src/file/csvOnly.ts",
     "./ask": "./src/ask/index.ts",
     "./view": "./src/view/index.ts"
   },
