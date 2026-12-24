@@ -40,6 +40,10 @@ describe("toolbarState", () => {
     expect(toolbarState({ ...base, title: "  " }).title).toBeUndefined();
     expect(toolbarState({ ...base, title: "github.com" }).title).toBeUndefined();
     expect(toolbarState({ ...base, url: "mini://newtab", web: false }).title).toBeUndefined();
+    // The tab still carries the title of the page that was there before.
+    expect(toolbarState({ ...base, url: "mini://answers", web: false })).toMatchObject({ text: "Answers" });
+    expect(toolbarState({ ...base, url: "mini://answers", web: false }).title).toBeUndefined();
+    expect(toolbarState({ ...base, url: "mini://compare/1", web: false, title: "Compare 3 pages" }).title).toBe("Compare 3 pages");
     expect(toolbarState(base).color).toBeUndefined();
   });
   it("hands over a bounded page colour only for a loaded web page", () => {
@@ -333,8 +337,20 @@ describe("toolbarMenu", () => {
   it("lists the sets of pages that open by themselves with their next time, and the way to add one", () => {
     const m = toolbarMenu({ ...base, sets: [{ id: "g1", name: "Morning", next: "Tomorrow 9:00 AM" }] });
     const at = m.findIndex((e) => e.id === "pageSet:g1");
-    expect(m.slice(at - 1, at + 2)).toMatchObject([{ kind: "title", label: "Opens by itself (1)" }, { label: "Morning", sub: "Tomorrow 9:00 AM" }, { id: "pageSet:new", label: "Open pages at a set time…" }]);
+    expect(m.slice(at - 1, at + 2)).toMatchObject([{ kind: "title", label: "Comes back by itself (1)" }, { label: "Morning", sub: "Tomorrow 9:00 AM" }, { id: "pageSet:new", label: "Open pages at a set time…" }]);
     expect(toolbarMenu({ ...base, canSnooze: false }).some((e) => e.id === "pageSet:new")).toBe(false);
+  });
+  it("puts what comes back by itself under one name that counts it, so a waiting page's title never stands among the commands", () => {
+    const m = toolbarMenu({ ...base, snoozed: [{ id: "t9", title: "Three quiet walks", until: "Today 11:05 AM" }] });
+    const at = m.findIndex((e) => e.id === "unsnooze:t9");
+    expect(m.slice(at - 1, at + 2).map((e) => e.label)).toEqual(["Comes back by itself (1)", "Three quiet walks", "Open pages at a set time…"]);
+    expect(m.filter((e) => e.id === "pageSet:new")).toHaveLength(1);
+    expect(groupOf(base, "pageSet:new")).toBe(MENU_GROUPS.snooze.label);
+  });
+  it("keeps the lists of what was saved and watched together, on every page", () => {
+    const lists = (i: ToolbarInput) => { const m = toolbarMenu(i), at = m.findIndex((e) => e.id === "g:kept"); return m.slice(at + 1, m.findIndex((e, k) => k > at && e.kind)).map((e) => e.label); };
+    expect(lists(base)).toEqual(["Read later", "Collections"]);
+    expect(lists({ ...base, web: false, answers: true, watchesPages: true, watchedPages: true })).toEqual(["Read later", "Collections", "Answers", "Page updates", "Watched pages"]);
   });
   it("Reopen is disabled with nothing closed; snoozed tabs list with their wake time; private tabs offer a close-all", () => {
     expect(toolbarMenu({ ...base, closedCount: 0 }).find((m) => m.id === "menu:reopen")?.disabled).toBe(true);

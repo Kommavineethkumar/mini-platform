@@ -102,7 +102,7 @@ export function watchTab(t: WatchTab): void {
   if (have.length > 1) void openWatched().catch(() => { mini.ui.toastError("Couldn’t open Watched pages. Try again."); });
   else askWatch({ url: t.url, title: t.title, tabId: t.id, ...(have[0] ? { watch: have[0] } : {}) });
 }
-export const watchLabel = (url: string | undefined): string => (watchesOf(url).length ? "Change how this page is watched…" : WATCH_LABEL);
+export const watchLabel = (url: string | undefined): string => (watchesOf(url).length ? "Edit this watch…" : WATCH_LABEL);
 
 // ---------------------------------------------------------------- the form's calls
 
