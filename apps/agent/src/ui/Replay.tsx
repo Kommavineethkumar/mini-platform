@@ -16,6 +16,7 @@ import { pendingTell } from "../core/replay-tell";
 import { LEASH_BEFORE, leashHeadline, leashLedgerParams, leashOpenLabel, leashSub } from "../core/replay-leash";
 import { PEEK_WORDS } from "../core/replay-peek";
 import type { Controller } from "./controller";
+import { PathName } from "./PathName";
 import { inverseLine } from "./ReplayInverse";
 import { appsUndoneLine, stopLine } from "./ReplayToStep";
 import { undoOffered, undoState, type ReplayPreview, type RewindOutcome, type UndoOutcome } from "./replayModel";
@@ -147,9 +148,9 @@ export function ReplayPanel({ c, itemId, locked, current, onDone, turn }: { c: C
                 const [label, kind] = OP[keeping ? "keep" : st.op] ?? [st.op, "neutral"];
                 // Round two hundred and thirty: a file's path and why it stays show a card or routing number masked; the
                 // rewind still keeps or restores the file by its real path.
-                const row = <span class="ag-replay-file"><Pill kind={kind}>{label}</Pill><span class="p">{shownMasked(st.path)}</span></span>;
+                const row = <span class="ag-replay-file"><Pill kind={kind}>{label}</Pill><PathName class="p" path={shownMasked(st.path)} /></span>;
                 const reason = st.reason ? shownMasked(st.reason) : st.reason;
-                if (st.op === "skip") return <li key={st.path} title={reason}>{row}{reason && <span class="muted">{reason}</span>}</li>;
+                if (st.op === "skip") return <li key={st.path} title={reason}>{row}{reason && <span class="muted ag-rewind-why">{reason}</span>}</li>;
                 return (
                   <li key={st.path} title={keeping ? "Kept as it is now. Tick to put it back." : "Put back. Untick to keep it as it is now."}>
                     <Checkbox checked={!keeping} disabled={busy} onChange={(on) => choose(keptNow, st.path, on, setKeep)} label={row} />
@@ -161,7 +162,7 @@ export function ReplayPanel({ c, itemId, locked, current, onDone, turn }: { c: C
           {kept.length > 0 && <div class="muted" role="status">{plural(kept.length, "file")} {kept.length === 1 ? "stays" : "stay"} as {kept.length === 1 ? "it is" : "they are"} now. The turns still go back, and Undo leaves {kept.length === 1 ? "it" : "them"} alone.</div>}
           {skipped.length > 0 && (
             <div class="ag-rewind-conflict" role="alert">
-              <Icon name="warn" size={13} />
+              <Icon name="warn" size={14} />
               <span>{plural(skipped.length, "file")} {skipped.length === 1 ? "is" : "are"} left as {skipped.length === 1 ? "it is" : "they are"}, so no later work is lost.</span>
             </div>
           )}
@@ -224,7 +225,7 @@ export function ReplayButton({ c, itemId, locked }: { c: Controller; itemId: str
   useLayoutEffect(() => () => { active.current = null; }, []);
   return (
     <>
-      <IconButton icon="history" size={13} haspopup="dialog" expanded={!!at} disabled={locked}
+      <IconButton icon="history" size={14} haspopup="dialog" expanded={!!at} disabled={locked}
         label={locked ? "Rewind to here (wait for the run to finish first)" : "Rewind to here: take the chat and its files back to before this message"}
         onClick={(e) => {
           if (active.current) { close(active.current); return; }

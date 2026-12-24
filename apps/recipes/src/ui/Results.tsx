@@ -27,7 +27,7 @@ const ResultLine = ({ r }: { r: TeamResult }) => <><WhoWhen r={r} />{r.recipe &&
 /** On a finished run that gave something to read, for someone who may share with this team. */
 export function ShareResultButton({ run, team, onShare }: { run: RunRecord; team?: Team | null; onShare?: (run: RunRecord) => void }) {
   const made = useMemo(() => madeBy(run), [run]);
-  return made && onShare && team?.canWrite ? <Button size="sm" icon="users" onClick={() => onShare(run)}>Share result…</Button> : null;
+  return made && onShare && team?.canWrite ? <Button size="sm" icon="share" onClick={() => onShare(run)}>Share result…</Button> : null;
 }
 
 /** What would go to the team, to change first. The text on screen is all of it: what a step gave is only added to that text. */
@@ -52,7 +52,7 @@ export function ShareResultDialog({ team, recipe, run, onDone }: { team: Team; r
   return (
     <Dialog title={`Share this result with ${team.name}`} label="Share a result" width={540} onClose={cancel}
       sub={`Everyone in ${team.name} can read and copy it, with your name. Only what you see here is shared.`}
-      footer={<><Button onClick={cancel} disabled={busy}>Cancel</Button><Button kind="primary" icon="users" onClick={() => void share()} disabled={busy || !!secret || longTitle || over > 0 || !cleanLine(title) || !cleanText(text)}>{busy ? "Sharing…" : "Share result"}</Button></>}>
+      footer={<><Button onClick={cancel} disabled={busy}>Cancel</Button><Button kind="primary" icon="share" onClick={() => void share()} disabled={busy || !!secret || longTitle || over > 0 || !cleanLine(title) || !cleanText(text)}>{busy ? "Sharing…" : "Share result"}</Button></>}>
       <div class="rf" ref={box}>
         <Field label="Title" value={title} onInput={setTitle} error={longTitle ? "This title is too long. Shorten it first." : undefined} />
         <TextArea label="Result" value={text} onInput={setText} rows={10} resizable error={over > 0 ? `This is ${over.toLocaleString()} ${over === 1 ? "character" : "characters"} too long to share. Shorten it first.` : undefined} />
@@ -73,8 +73,8 @@ export function ShareResultDialog({ team, recipe, run, onDone }: { team: Team; r
           </details>
         )}
         <div class="rc-sub rv-text">It says that it came from “{name}”.{from ? " Teammates can open that shared recipe from it." : ""}</div>
-        {secret && <div class="rf-note" role="status"><Icon name="warn" size={13} /><span class="rt-say">This looks like a password or key, so it can’t be shared yet: {secret}</span><Button size="sm" onClick={() => { setTitle(maskSecrets(cleanLine(title))); setText(maskSecrets(cleanText(text))); box.current?.querySelector("textarea")?.focus(); }}>Hide it</Button></div>}
-        {old.length > 0 && <div class="rf-note"><Icon name="warn" size={13} /><span class="rt-say">You already share {RESULTS_MOST} results, the most one person can. Sharing this one stops sharing your oldest: {old.map((r) => `“${r.title}” from ${when(r.at)}`).join(", ")}.</span></div>}
+        {secret && <div class="rf-note" role="status"><Icon name="warn" size={14} /><span class="rt-say">This looks like a password or key, so it can’t be shared yet: {secret}</span><Button size="sm" onClick={() => { setTitle(maskSecrets(cleanLine(title))); setText(maskSecrets(cleanText(text))); box.current?.querySelector("textarea")?.focus(); }}>Hide it</Button></div>}
+        {old.length > 0 && <div class="rf-note"><Icon name="warn" size={14} /><span class="rt-say">You already share {RESULTS_MOST} results, the most one person can. Sharing this one stops sharing your oldest: {old.map((r) => `“${r.title}” from ${when(r.at)}`).join(", ")}.</span></div>}
         {error}
       </div>
     </Dialog>
@@ -103,8 +103,8 @@ export function ResultCards({ results, offline, view, onOpen }: { results: reado
             <div class="title" dir="auto">{r.title}</div>
             <div class="desc" dir="auto">{r.text.slice(0, 200).replace(/\s+/g, " ")}</div>
             <div class="meta" id={`${r.key}-meta`}>
-              <span class="rt-who"><Icon name="users" size={11} /><span title={resultLine(r)}><ResultLine r={r} /></span></span>
-              {offline && r.waiting && <span><Icon name="cloudoff" size={11} />Waiting for a connection</span>}
+              <span class="rt-who"><Icon name="users" size={12} /><span title={resultLine(r)}><ResultLine r={r} /></span></span>
+              {offline && r.waiting && <span><Icon name="cloudoff" size={12} />Waiting for a connection</span>}
             </div>
           </div>
         ))}
@@ -159,8 +159,8 @@ export function ResultSheet({ itemKey, team, discuss, onOpen, onClose }: { itemK
           {gone ? <Button onClick={onClose}>Close</Button> : <><DiscussButton discuss={discuss} /><Button kind="primary" icon="copy" onClick={() => copyText(r.text, "Result copied")}>Copy result</Button></>}
         </div></div>}>
         <div class="rf">
-          {gone ? <div class="rf-note" role="status"><Icon name="warn" size={13} /><span class="rt-say">{r.mine ? "You" : r.by} stopped sharing this.</span></div> : <>
-            {r.waiting && team.offline && <div class="rf-note quiet" role="status"><Icon name="cloudoff" size={13} /><span>{team.name} can see it once you are back online.</span></div>}
+          {gone ? <div class="rf-note" role="status"><Icon name="warn" size={14} /><span class="rt-say">{r.mine ? "You" : r.by} stopped sharing this.</span></div> : <>
+            {r.waiting && team.offline && <div class="rf-note quiet" role="status"><Icon name="cloudoff" size={14} /><span>{team.name} can see it once you are back online.</span></div>}
             {series.length > 1 && (
               <div class="rt-line rs-series">
                 <span class="rt-say" role="status">{later ? (earlier ? "One" : "The oldest") : "The newest"} of {series.length} results from this recipe</span>
@@ -169,7 +169,7 @@ export function ResultSheet({ itemKey, team, discuss, onOpen, onClose }: { itemK
               </div>
             )}
             <div class="rv-text rs-text" dir="auto">{r.text}</div>
-            {source && <div class="rt-line"><Icon name="wand" size={13} /><span class="rt-say">Made with the shared recipe “{source.opened.recipe.title}”.</span><Button size="sm" onClick={() => onOpen(source.key)}>Open the recipe</Button></div>}
+            {source && <div class="rt-line"><Icon name="wand" size={14} /><span class="rt-say">Made with the shared recipe “{source.opened.recipe.title}”.</span><Button size="sm" onClick={() => onOpen(source.key)}>Open the recipe</Button></div>}
           </>}
         </div>
       </Sheet>

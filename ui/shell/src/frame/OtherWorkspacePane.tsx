@@ -56,7 +56,7 @@ export function OtherWorkspacePane({ item }: { item: ViewItem }) {
           <span class="ow-name" title={place?.full ?? name}>{name}</span>
           <button type="button" class="ow-app" aria-haspopup="menu" aria-expanded={!!menu} aria-label={`${app.manifest.name}. Show another app of ${name}`}
             onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: r.left, y: r.bottom + 4 }); }}>
-            {app.manifest.name}<Icon name="down" size={10} />
+            <span class="ow-app-t">{app.manifest.name}</span><Icon name="down" size={10} />
           </button>
           <span class="grow" />
           <Button size="sm" kind="ghost" onClick={go} title={`Switch this window to ${name}`}>{place?.kind === "project" ? "Go to project" : "Go to workspace"}</Button>

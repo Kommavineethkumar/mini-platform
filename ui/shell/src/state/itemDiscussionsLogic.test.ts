@@ -90,6 +90,7 @@ describe("a change on the newest entry", () => {
   });
 
   it("goes back to what the Portal says when the entry claimed more, and takes the item's name now", () => {
+    for (const c of [{ kind: "resolve", at: 9, by: sara }, { kind: "reopen" }, { kind: "done" }, { kind: "undecide", id: "m" }] as const) expect(applyChange(entry({}), { ...base, title: "The name before" }, c).title).toBe("Launch plan");
     expect(applyChange(entry({ lastSeq: 9999, count: 9999 }), { ...base, title: "New name" }, { kind: "heal", seq: 4, at: 7, by: sara })).toMatchObject({ count: 4, lastSeq: 4, title: "New name" });
   });
 });

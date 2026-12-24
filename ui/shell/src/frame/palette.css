@@ -147,9 +147,13 @@
   background: var(--accent);
 }
 
-/* The focused pane the palette acts on ("in Notes"). */
+/* The focused pane the palette acts on ("in Notes"). A long name is cut inside the chip, so the field stays beside it. */
 .pal-anchor {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: var(--sp-05) var(--sp-2);
   border-radius: var(--r-pill);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
@@ -238,3 +242,12 @@ html.mini-linux .palette.standalone { box-sizing: border-box; background: var(--
 :where(:root:not([data-look~="row-sel-ink"])) .palette.standalone .pal-item[aria-selected="true"] :is(.tl .b, .pal-kind, .lp-alias) { color: var(--on-accent); }
 :where(:root:not([data-look~="row-sel-ink"])) .palette.standalone .pal-item[aria-selected="true"] .kbd { color: var(--on-accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-accent) 40%, transparent); }
 
+
+/* The second line of a row, beside the name: with less than a few letters' room it steps out whole (onto a line that is cut away)
+   instead of leaving "I..." behind the name. The two that stand one under the other (a call line, a card, a tile) are not in it. */
+.pal-item:not(.with-call, .pal-reel-card, .lp-tile) .tl { flex-wrap: wrap; align-content: flex-start; overflow: hidden; max-height: calc(17px * var(--text-scale)); }
+.pal-item.calc:not(.with-call, .pal-reel-card, .lp-tile) .tl { max-height: calc(19px * var(--text-scale)); }
+.pal-item:not(.with-call, .pal-reel-card, .lp-tile) .tl .b { flex-basis: 5em; }
+
+/* Should the foot still need a second line (very large text), what moves down stays at the end, under what it belongs with. */
+.pal-foot { justify-content: flex-end; }

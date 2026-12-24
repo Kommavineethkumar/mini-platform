@@ -37,7 +37,7 @@ function Preview({ p }: { p: BackgroundPreview }) {
       <div class="muted">{PREVIEW_INTRO}</div>
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
       {/* biome-ignore lint/a11y/useSemanticElements: a pre keeps the digest's line breaks; the region role names it. */}
-      <pre role="region" aria-label="Digest preview" tabIndex={0} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: 0 }}>{p.text}</pre>
+      <pre role="region" aria-label="Digest preview" tabIndex={0} class="mem-file" style={{ margin: 0 }}>{p.text}</pre>
       <div class="muted">about {p.approxTokens} tokens · {dropText(p.dropped)}</div>
     </div>
   );

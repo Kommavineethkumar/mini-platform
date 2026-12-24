@@ -18,14 +18,14 @@ export function OriginLine({ origin, apps, beside, shared, still, onOpen, onRemo
   // An event that follows another one here is not "from" an app.
   const follows = followsSaid(origin);
   const name = appName(origin.app, apps), how = still ? null : follows ? "back" : opensWith(origin, apps);
-  const words = follows ? <><Icon name="cal" size={13} /><span class="t">{follows}</span></> : <>
+  const words = follows ? <><Icon name="cal" size={14} /><span class="t">{follows}</span></> : <>
     <AppIcon src={`${mini.hostUrl}/api/v1/apps/${encodeURIComponent(origin.app)}/icon`} size={14} fallback="link" />
     <span class="t">From {name}{origin.title.toLowerCase() === beside.trim().toLowerCase() ? "" : `: ${origin.title}`}</span>
   </>;
   return (
     <div class="origin-line">
       {how
-        ? <button type="button" class="origin-open" title={follows ? "Open that event" : how === "back" ? `Open in ${name}` : "Open the page"} onClick={() => onOpen(origin)}>{words}<Icon name="right" size={11} /></button>
+        ? <button type="button" class="origin-open" title={follows ? "Open that event" : how === "back" ? `Open in ${name}` : "Open the page"} onClick={() => onOpen(origin)}>{words}<Icon name="right" size={12} /></button>
         : <span class="origin-open still">{words}</span>}
       {onRemove && <IconButton icon="x" size={12} label="Leave out where it came from" onClick={onRemove} />}
       {shared && <p class="when-said">Only you see this line.</p>}

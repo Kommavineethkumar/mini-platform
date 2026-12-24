@@ -15,6 +15,8 @@
 .term .spanel-bar .inp { flex: 1 1 calc(var(--sp-12) * 3); min-width: 0; }
 .term .spanel-body { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--sp-15) var(--sp-15); /* no air at the top: rows would show in it, over a folder name that stays */ scroll-padding-block: calc(var(--fs-sm) * var(--lh) + var(--sp-4)) var(--sp-15); /* a row reached with the keyboard stops clear of the folder name over it */ }
 .term .spanel-foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--hair); }
+/* Larger text: a long label wraps inside its button instead of leaving the panel. */
+.term .spanel :is(.spanel-foot, .mini-empty-panel-actions) > .btn { max-width: 100%; white-space: normal; }
 .term .spanel-foot .spanel-note { margin-inline-end: auto; }
 .term .spanel-none { padding: var(--sp-25) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
 .term .spanel-rows { margin: 0; padding: 0; list-style: none; }
@@ -37,7 +39,7 @@
 /* The line is tall enough for the tails of g, p and y: the row's tight one cut them off. */
 .term .spanel-body .cmd { padding: 0; background: transparent; font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh); color: inherit; }
 .term .spanel-body .mini-lr-title { line-height: var(--lh); }
-.term .spanel-body .untold { color: var(--muted); }
+.term .spanel-body .untold { color: var(--muted); font-size: var(--fs-sm); }
 .term .spanel-tick { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 16px; height: 16px; border: 1px solid var(--muted); border-radius: var(--r-xs); color: var(--on-accent); }
 .term .spanel-tick[data-on] { border-color: var(--accent); background: var(--accent); }
 /* An error's words matter more than a tidy row: up to three lines. */
