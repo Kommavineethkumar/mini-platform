@@ -1,8 +1,8 @@
 {
   "tasks": {
-    "hours that do not agree with the agreed rates": { "passed": true, "modelCalls": 5, "toolCalls": 6, "usd": 0.0476 },
-    "the same request, sent twice": { "passed": true, "modelCalls": 5, "toolCalls": 7, "usd": 0.0515 },
-    "the first choice stays down, so the second is used": { "passed": true, "modelCalls": 10, "toolCalls": 9, "usd": 0.0758 },
+    "hours that do not agree with the agreed rates": { "passed": true, "modelCalls": 5, "toolCalls": 6, "usd": 0.0441 },
+    "the same request, sent twice": { "passed": true, "modelCalls": 6, "toolCalls": 8, "usd": 0.057 },
+    "the first choice stays down, so the second is used": { "passed": true, "modelCalls": 10, "toolCalls": 9, "usd": 0.0723 },
     "letters, turned into tasks": { "passed": true, "modelCalls": 5, "toolCalls": 7, "usd": 0.0565 }
   }
 }
