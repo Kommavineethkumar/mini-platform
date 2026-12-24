@@ -64,4 +64,14 @@ describe("the Canvas stylesheet", () => {
     const bar = /\.canvas-app \.colour-bar \{([^}]*)\}/.exec(css)?.[1] ?? "";
     expect(bar).not.toMatch(/overflow:\s*hidden/);
   });
+
+  it("keeps the whole list of where frames stand within reach, and the words beside a long name", () => {
+    const stands = readFileSync(join(__dirname, "..", "src", "frameState.css"), "utf8");
+    expect(stands).toMatch(/\.chat-log:has\(> \.state-list\) \{ overflow: auto; \}/);
+    expect(stands).toMatch(/\.state-list li > button \{ flex: 0 1 auto; min-width: 0; \}/);
+  });
+
+  it("lets the field for a board's name give way, so naming it does not move More to a second row", () => {
+    expect(css).toMatch(/\.board-name-in \{ flex: 10 1 64px; width: 0;/);
+  });
 });

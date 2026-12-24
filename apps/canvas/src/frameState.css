@@ -12,6 +12,11 @@
 /* A finger gets more than the pill to press, and the pill keeps its place between the name and what is above. */
 @media (pointer: coarse) { .canvas-app .state-mark::after { content: ""; position: absolute; inset: calc(-1 * var(--sp-15)); } }
 
+/* With the list open the panel scrolls as one: the list has as many rows as there are frames, and would push the threads out of
+   sight and run under the foot of a short panel. */
+.canvas-app .chat-log:has(> .state-list) { overflow: auto; }
+.canvas-app .chat-log:has(> .state-list) > * { flex: none; }
+.canvas-app .chat-log:has(> .state-list) > ol { overflow: visible; }
 .canvas-app .state-list > .state-group { align-self: stretch; }
 .canvas-app .state-list h3 { display: flex; align-items: center; gap: var(--sp-1); margin: var(--sp-1) 0 var(--sp-05); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 .canvas-app .state-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-width: 0; }
