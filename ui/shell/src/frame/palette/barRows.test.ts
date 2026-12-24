@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ActionInfo } from "@mini/types";
 import type { PaletteItem } from "../../state/rank";
-import { SEL_FIND_ID, SEL_OPEN_ID, SEL_OWN_CAP, SEL_QUERY_MAX, SEL_WEB_ID, askWithSelection, becomeItems, cleanSelection, commandAskSentence, commandAsks, digitPick, isRisky, noMatchOrder, nothingMatches, riskSentence, selectionItems, SELECTION_MAX, selectionKey, selectionQuery, selectionUrl, shortSelection, webItem, webSearchUrl } from "./barRows";
+import { SEL_FIND_ID, SEL_OPEN_ID, SEL_OWN_CAP, SEL_QUERY_MAX, SEL_WEB_ID, askWithSelection, becomeItems, cleanSelection, commandAskSentence, commandAsks, digitPick, isRisky, noMatchOrder, nothingMatches, riskSentence, selectionItems, SELECTION_MAX, selectionKey, selectionQuery, selectionUrl, shortSelection, unquoted, webItem, webSearchUrl } from "./barRows";
 import { PINS_KEY, PIN_CAP, clearPalettePins, isPinKey, isPinnable, isRowMenuKey, palettePins, pinMenuLabel, pinName, pinnedLead, reloadPalettePins, strongMatch, togglePalettePin, unpinPalette, usedLine } from "./pins";
 
 const A = (id: string, sideEffect = "local") => ({ id, title: id, sideEffect, appId: "x", appName: "X" }) as unknown as ActionInfo;
@@ -198,5 +198,11 @@ describe("what the selection can become", () => {
     expect(url.map((r) => r.id)).toEqual([SEL_OPEN_ID, SEL_FIND_ID]);
     expect(url[0]).toMatchObject({ kind: "web", sub: "harbour.dev", data: { url: "https://harbour.dev/blog" } });
     expect(becomeItems({ text: "word ".repeat(40), from: "Notes" }, [], null)).toEqual([]);
+  });
+});
+
+describe("unquoted", () => {
+  it("takes off the one pair round the words, and nothing else", () => {
+    expect(['"terrace"', "“the terrace”", 'say "hi"', '"', "it's"].map(unquoted)).toEqual(["terrace", "the terrace", 'say "hi"', '"', "it's"]);
   });
 });

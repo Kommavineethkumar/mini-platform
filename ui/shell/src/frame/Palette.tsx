@@ -64,7 +64,7 @@ import { bundledApps } from "../state/bundledApps";
 import { PINNED_GROUP_KEY, PIN_KEY, isPinKey, isPinnable, isRowMenuKey, palettePins, pinMenuLabel, pinnedLead, reloadPalettePins, togglePalettePin, usedLine } from "./palette/pins";
 import { whyHere } from "./palette/barWhy";
 import { WORDS_GROUP_KEY, isWordsRow, seededValues, wordsItems, wordsLine, wordsSeed } from "./palette/barWords";
-import { SELECTION_GROUP_KEY, SEL_FIND_ID, SEL_OPEN_ID, becomeItems, cleanSelection, commandAskSentence, commandAsks, digitPick, isRisky, noMatchOrder, nothingMatches, riskSentence, selectionItems, selectionUrl, shortSelection, webItem, type BarSelection } from "./palette/barRows";
+import { SELECTION_GROUP_KEY, SEL_FIND_ID, SEL_OPEN_ID, becomeItems, cleanSelection, commandAskSentence, commandAsks, digitPick, isRisky, noMatchOrder, nothingMatches, riskSentence, selectionItems, selectionUrl, shortSelection, unquoted, webItem, type BarSelection } from "./palette/barRows";
 import { attachStage, shellStageMode } from "../state/stageMode";
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
 import { actionSource } from "./palette/actionSource";
@@ -122,6 +122,7 @@ import {
   launchSystemApp, paletteFits, paletteSession, requestPaletteReady, sendMenubarAction, systemApps,
   tileActiveWindow, type ClipboardEntry, type SystemApp, type TileOp,
 } from "../state/desktopBridge";
+import { isWayBack } from "../state/backstage";
 import { heldLine } from "../state/clipKeep";
 import { loadClipKeep, setKeepClipboard } from "../state/clipKeepStore";
 import { shellAppActions } from "../state/nativeAppMenu";
@@ -287,7 +288,7 @@ export const crossItems = (hits: readonly CrossHit[]): PaletteItem[] => hits.map
 export function verbItems(text: string, actions: readonly ActionInfo[]): PaletteItem[] {
   const t = text.trim();
   if (!t) return [];
-  const short = t.length > 40 ? `${t.slice(0, 40)}…` : t;
+  const short = shortSelection(unquoted(t), 40);
   const out: PaletteItem[] = [];
   const note = actions.find((a) => a.id === NOTE_CREATE);
   if (note) out.push({ id: "verb:note", kind: "verb", title: `Save as a note: "${short}"`, sub: `In ${note.appName || "Notes"}`, icon: "note", data: { action: note, input: { text: t } } });
@@ -360,7 +361,7 @@ export function buildItems(actions: ActionInfo[]): PaletteItem[] {
   out.push(...appCommandRows(commandApps), ...ownCommandRows(launcherSettings.value.commands));
   const screens = screenActions(commandApps);
   for (const a of offeredHere(actions, (x) => x.appId, needs, phone)) {
-    if (screens.has(`action:${a.id}`)) continue;
+    if (screens.has(`action:${a.id}`) || isWayBack(a)) continue;
     const source = actionSource(a.appId, apps.value);
     const named = commandFor(a.appId, a.id);
     const unread = addOnReadFailed.peek().has(a.appId);
@@ -540,7 +541,7 @@ function SnippetPreview({ text, clipboard, inserts }: { text: string; clipboard:
   );
 }
 /** A typed query, quoted in a sentence: one line, cut so a long paste never fills the bar. */
-const quoted = (q: string) => shortSelection(q, 60);
+const quoted = (q: string) => shortSelection(unquoted(q), 60);
 
 const TOO_LONG = "That is too long to send from here. Open Mini and paste it there.";
 
@@ -1009,7 +1010,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       const keep = reelKinds(stops, source);
       const found = (cross.source ?? "everywhere") === source ? shownCross.filter((h) => !keep || keep.has(h.kind)) : [];
       const r = crossItems(found);
-      if (query && agent) r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: “${q.length > 40 ? `${q.slice(0, 40)}…` : q}”`, sub: ASK_SUB, icon: "agent", data: { text: q } });
+      if (query && agent) r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: “${shortSelection(unquoted(q), 40)}”`, sub: ASK_SUB, icon: "agent", data: { text: q } });
       return { items: r, own: undefined, found: found.length };
     }
     // Scoped to the workspace (SRC-20): only what its apps found, grouped by app below. Nothing else joins the list but,
@@ -1132,7 +1133,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     r.push(...typed);
     if (scope === "all" && !locked) r.push(...verbItems(query, actions).filter((v) => !does.has((v.data as { action: ActionInfo }).action.id)));
     // With a selection attached, its own ask (the question and the selection) takes the plain ask's place.
-    if (q.trim() && agent && scope === "all" && !selRows.length) r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: “${q.length > 40 ? `${q.slice(0, 40)}…` : q}”`, sub: ASK_SUB, icon: "agent", data: { text: q } });
+    if (q.trim() && agent && scope === "all" && !selRows.length) r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: “${shortSelection(unquoted(q), 40)}”`, sub: ASK_SUB, icon: "agent", data: { text: q } });
     if (query) r.push(...selRows);
     if (scope === "all") r.push(...here.items);
     // The focused Agent's skills (SRC-21), in their own group (placed below). A skill that matches is a match.

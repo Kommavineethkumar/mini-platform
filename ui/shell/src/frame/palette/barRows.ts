@@ -27,6 +27,9 @@ export function cleanSelection(text: string | null | undefined): string | null {
 }
 
 /** A short, one-line form of the selection for the chip and row titles. */
+/** `text` for a sentence that puts quotes round it itself: without the pair it came in. */
+export const unquoted = (text: string): string => /^\s*(["“”„«'‘])([\s\S]*\S)["“”»'’]\s*$/.exec(text)?.[2]?.trim() || text;
+
 export function shortSelection(text: string, max = 32): string {
   const one = text.replace(/\s+/g, " ").trim();
   return one.length > max ? `${one.slice(0, max)}…` : one;
