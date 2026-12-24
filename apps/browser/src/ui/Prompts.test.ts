@@ -73,6 +73,24 @@ describe("permission", () => {
     await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: true }));
     expect(root.querySelector('input[type="checkbox"]')).toBeNull();
   });
+  it("names everything a yes covers when one request asks for several things", async () => {
+    const p = queue({ kind: "permission", requestId: "r2", wvId: "wv1", tabId: "t1", origin: "https://meet.example", permission: "camera", includes: ["camera", "microphone"], at: Date.now() });
+    await mount(h(PermissionBar, { prompt: p, extra: 0, privateTab: false }));
+    expect(root.textContent).toContain("meet.example wants to use your camera and microphone");
+    expect(root.querySelector('[role="alertdialog"]')?.getAttribute("aria-label")).toBe("meet.example wants to use your camera and microphone");
+    await click("Allow");
+    expect(Live.sitePerms.value["https://meet.example"]).toEqual({ camera: "allow", microphone: "allow" });
+  });
+  it("says when a part of the page from another site asks, and names both", async () => {
+    const p = queue({ kind: "permission", requestId: "r3", wvId: "wv1", tabId: "t1", origin: "https://ads.other.example", permission: "geolocation", at: Date.now() });
+    const tab = (url: string) => ({ id: "t1", url });
+    await mount(h(PermissionBar, { prompt: p, extra: 0, privateTab: false, tab: tab("https://news.test/today") }));
+    expect(root.textContent).toContain("ads.other.example, a part of this page on news.test, wants to know your location");
+    expect(root.querySelector('[role="alertdialog"]')?.getAttribute("aria-label")).toBe("ads.other.example, a part of this page on news.test, wants to know your location");
+    render(null, root);
+    await mount(h(PermissionBar, { prompt: p, extra: 0, privateTab: false, tab: tab("https://www.other.example/today") }));
+    expect(root.textContent).not.toContain("a part of this page");
+  });
   it("when the engine cannot take the answer, the person is told", async () => {
     wv.answerPermission.mockRejectedValueOnce(new Error("The question expired."));
     await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: false }));

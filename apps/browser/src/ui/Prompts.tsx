@@ -4,9 +4,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, Icon, MenuItem, Pill, useListMotion } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
-import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionPhrase, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
+import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
 import { agentNoesOf, askWhereOn, downloadFroms, dropAgentNoes, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, popupFromOf, popupFroms, taskAnswersOf } from "../askWhere";
 import { agentNoNote } from "../core/agentNo";
+import { askTitle, askedInside } from "../core/askAnswer";
 import { popupFromLine, popupOpenedLine, popupsOpenedFrom, popupViaLine } from "../core/askPopup";
 import { downloadFromLine, downloadsStartedFrom } from "../core/askDownload";
 import { ASK_ANCHOR_FRESH_MS, ASK_HELD_LINE, anchorLine, holdsPage, ringKeyOf, askFromOf, askedFromLine, anchorTip, cardAt, engineAnswered, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, readRenewed, type AskAnchor, type AskFrom } from "../core/askAnchor";
@@ -54,8 +55,10 @@ export function PermissionBar(props: { prompt: PermissionPrompt; extra: number; 
   return askWhereOn.value ? <AskWhere prompt={props.prompt} extra={props.extra} tab={props.tab} privateTab={props.privateTab} profile={props.profile} evalPage={props.evalPage} anchorPage={props.anchorPage} /> : <PermissionBarClassic {...props} />;
 }
 
-function PermissionBarClassic({ prompt, extra, privateTab, profile, canRemember = !privateTab }: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean }) {
+function PermissionBarClassic({ prompt, extra, privateTab, profile, canRemember = !privateTab, tab }: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean; tab?: TaskTab }) {
   const [remember, setRemember] = useState(true);
+  // A part of the page from another site asks in its own name: the page the person is on is named beside it.
+  const inside = askedInside(prompt, tab?.url);
   // A permission an agent run handed over is the person's yes for that task only: it is never remembered for the site.
   const forRun = !!prompt.waiting;
   if (forRun) canRemember = false;
@@ -69,9 +72,9 @@ function PermissionBarClassic({ prompt, extra, privateTab, profile, canRemember 
     await wv.answerPermission(prompt.wvId, prompt.requestId, allow).catch(failed("The page didn't get your answer."));
   };
   return (
-    <div class="prompt-bar" role="alertdialog" aria-label="Permission request">
+    <div class="prompt-bar" role="alertdialog" aria-label={askTitle(prompt, tab?.url)}>
       <span class="prompt-ic"><Icon name="shield" size={15} /></span>
-      <span class="prompt-t"><b>{originLabel(prompt.origin)}</b> wants to {permissionPhrase(prompt.permission)}{waitingLine(prompt)}{extra > 0 && <span class="muted"> · {extra} more waiting</span>}</span>
+      <span class="prompt-t"><b>{originLabel(prompt.origin)}</b>{inside && <>, a part of this page on <b>{inside}</b>,</>} wants to {permissionsPhrase(prompt)}{waitingLine(prompt)}{extra > 0 && <span class="muted"> · {extra} more waiting</span>}</span>
       {canRemember && <div class="prompt-rem"><Checkbox checked={remember} onChange={setRemember} label="Remember for this site" /></div>}
       <Button size="sm" onClick={() => void answer(false)}>Block</Button>
       <Button size="sm" kind="primary" onClick={() => void answer(true)}>Allow</Button>
