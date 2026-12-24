@@ -241,7 +241,7 @@ it("shows where a handed-over task stands, and “I have this” tells its giver
   expect(text()).toContain("Good to knowI am away until 5 January");
   expect(text()).toContain("What is nextCheck the prices");
   expect(text()).toContain("“I have this” tells Ana Ruiz.");
-  expect(names()).toEqual(["I have this", "Ask Ana Ruiz", "Open in Team Board"]);
+  expect(names()).toEqual(["I have this", "Ask Ana Ruiz", "Open in Board"]);
   await press("I have this", 2);
   expect(comments.slice(1)).toMatchObject([{ body: takeBody("ana"), thread: { parentId: note.id } }]);
   expect(posts()).toHaveLength(1);
@@ -283,20 +283,20 @@ it("keeps an open question to the giver while the task is taken, or moves to som
   await press("Send question");
   expect(comments.slice(1).map(c => c.body)).toEqual([takeBody("ana"), "@{ana} Which prices?"]);
   expect(text()).toContain("Asked Ana Ruiz");
-  await vi.waitFor(() => expect(names()).toEqual(["Open in Team Board"]), { timeout: 4000 });
+  await vi.waitFor(() => expect(names()).toEqual(["Open in Board"]), { timeout: 4000 });
 });
 
 it("only marks read when a bot gave the task, and asks a viewer for nothing", async () => {
   notices = [notice({ kind: "task_assigned", assignee: "user:ben" as never })];
   task = { ...task, assignedBy: "bot:ana/scout" };
   await mount();
-  expect(names()).toEqual(["Mark as read", "Open in Team Board"]);
+  expect(names()).toEqual(["Mark as read", "Open in Board"]);
   await press("Mark as read");
   expect(posts()).toEqual([]);
   await act(() => render(null, root));
   notices = [notice({ kind: "task_assigned", assignee: "user:ben" as never })];
   await mount(session("member", "viewer", ""));
-  expect(names()).toEqual(["Open in Team Board"]);
+  expect(names()).toEqual(["Open in Board"]);
 });
 
 // ---------------------------------------------------------------- a task to approve

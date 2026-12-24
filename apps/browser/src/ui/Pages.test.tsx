@@ -293,9 +293,7 @@ describe("StartPage", () => {
       const el = must(q(above), above);
       expect(el.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
-    // Only the quiet "/ to search" line (StartSlash.tsx) may follow, as the page's foot.
-    expect(row.nextElementSibling?.matches(".start-hint") ?? true).toBe(true);
-    expect(row.nextElementSibling?.nextElementSibling ?? null).toBeNull();
+    expect(row.nextElementSibling).toBeNull();
     await act(() => { render(null, root); });
     startCall.mockClear();
     await mount(true);

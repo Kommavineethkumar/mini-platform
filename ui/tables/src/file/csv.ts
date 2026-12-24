@@ -5,7 +5,7 @@ import { type FileSheet, type RowRun, type SheetChanges, TableError, type TableF
 import { findHeading, LOOKED_AT, peekText } from "./heading";
 import { keyOf, type Tally } from "./column";
 import { cannotSave, damaged, leftOut, MAX_COLS, MAX_ROWS, passedOver } from "./limits";
-import { without } from "./runs";
+import { within, without } from "./runs";
 import { openSheet, plainMade, type OpenSheet, type Source } from "./sheet";
 import type { Work } from "./work";
 
@@ -264,7 +264,7 @@ function splices(source: CsvCells, sheet: OpenSheet, delim: string, change: Shee
     out.push({ from: at, to: at, insert: `${cols.map((c) => written(all.get(c) ?? "", delim, false)).join(delim)}${source.cells.eol}` });
   } else if (names.size) typed.set(-1, names);
 
-  const { rows } = change, removed: readonly RowRun[] = rows ? without(rows, source.rows) : [], left = (row: number): boolean => !removed.some(([first, n]) => row >= first && row < first + n);
+  const { rows } = change, removed: readonly RowRun[] = rows ? without(rows, source.rows) : [], taken = within(removed), left = (row: number): boolean => !taken(row);
   // New rows, by the last row of the file above them: -1 for those above all.
   const fresh = new Map<number | "end", string[]>(), put = (after: number | "end", row: number): void => {
     // A new row with nothing in it would be an empty line, which is no row when the file is opened again.

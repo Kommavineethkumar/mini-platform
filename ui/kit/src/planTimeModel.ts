@@ -107,11 +107,11 @@ export const planForm = (app: string, t: PlanFor, length: Length, first: Slot | 
 // ------------------------------------------------------------------ words
 
 /** "2:00 – 3:00 PM". */
-export function clockWords(s: Slot): string {
+export function clockWords(s: Pick<Slot, "start" | "end">): string {
   const f = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: localeHour12() });
   return f.formatRange(s.start, s.end).replace(/[\u2009\u202f\u00a0]/g, " ").replace(/\s*[–-]\s*/, " – ");
 }
-function localeHour12(): boolean {
+export function localeHour12(): boolean {
   try { return new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 ?? true; } catch { return true; }
 }
 
