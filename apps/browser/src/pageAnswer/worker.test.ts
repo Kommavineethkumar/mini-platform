@@ -109,7 +109,7 @@ describe("once, now", () => {
     const h = host();
     await expect(ask(h, "https://blocked.example/")).rejects.toMatchObject({ detail: { problem: "blocked" } });
     expect(h.did("net.fetch", "request")).toEqual([]);
-    h.state.site = { url: "https://blocked.example/prices", body: "<body><h1>Baths</h1><p>Day pass £4.00</p></body>" };
+    h.state.site = { ...price("£4.00"), url: "https://blocked.example/prices" };
     await expect(ask(h, URL_)).rejects.toMatchObject({ detail: { problem: "blocked" } });
   });
   it("reads what the person's own tab shows instead, also behind a sign-in, and asks the site for nothing", async () => {
