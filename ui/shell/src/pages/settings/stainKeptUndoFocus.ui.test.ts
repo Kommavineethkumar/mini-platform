@@ -66,7 +66,7 @@ it("the last row's Forget moves the keyboard to Undo, and Undo brings the row ba
   expect(m.forget).toHaveBeenCalledWith({ id: "b2" });
   expect(forgets()).toHaveLength(0);
   // The status line is as before; the keyboard is on the Undo, which names what it brings back.
-  expect(said()).toBe("Forgot refunds@harbourferries-claims.example from harbour-ferries.example. Stain keeps nothing now.");
+  expect(said()).toBe("Forgot refunds@harbourferries-claims.example from harbour-ferries.example. Mini keeps nothing from web pages now.");
   expect(document.activeElement).toBe(undoButton());
   expect(undoButton()?.getAttribute("aria-label")).toBe(keptUndoLabel(REFUNDS));
   act(() => undoButton()?.click());
@@ -96,7 +96,7 @@ it("a card number's Undo takes the keyboard named by its kind, never its digits"
   await pressForget(forgets()[0]);
   expect(document.activeElement).toBe(undoButton());
   expect(undoButton()?.getAttribute("aria-label")).toBe("Undo: keep a card number from cards.example again");
-  expect(said()).toBe("Forgot a card number from cards.example. Stain keeps nothing now.");
+  expect(said()).toBe("Forgot a card number from cards.example. Mini keeps nothing from web pages now.");
   expect(document.body.textContent).not.toMatch(/\d{4}/);
 });
 
@@ -105,9 +105,9 @@ it("Forget all moves the keyboard to its Undo, which stays past 10 seconds while
   mocks([CARD, REFUNDS]);
   await open();
   await forgetAll();
-  expect(said()).toBe("Forgot everything Stain kept.");
+  expect(said()).toBe("Forgot everything kept from web pages.");
   expect(document.activeElement).toBe(undoButton());
-  expect(undoButton()?.getAttribute("aria-label")).toBe("Undo: keep everything Stain kept again");
+  expect(undoButton()?.getAttribute("aria-label")).toBe("Undo: keep everything kept from web pages again");
   act(() => { vi.advanceTimersByTime(KEPT_UNDO_MS + 1); });
   expect(document.activeElement).toBe(undoButton());
   act(() => closeButton()?.focus());

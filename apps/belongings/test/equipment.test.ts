@@ -25,8 +25,8 @@ describe("what may be in the room", () => {
   });
   it("keeps typed words on one line and drops what is hidden in them", () => {
     expect(clean("  The\n\u202Ebig   one ", 80)).toBe("The big one");
-    expect(tell(drill, { name: " Big  drill ", place: "", about: "", ask: true })).toEqual({ kind: "item", name: "Big drill", owner: who(asha), ask: true });
-    expect(entryProblem("i:1", tell(drill, { name: `${"x".repeat(79)}😀`, place: "", about: "a\nb", ask: false }))).toBeNull();
+    expect(tell(drill, { name: " Big  drill ", place: "", about: "", ask: true, picture: "" })).toEqual({ kind: "item", name: "Big drill", owner: who(asha), ask: true });
+    expect(entryProblem("i:1", tell(drill, { name: `${"x".repeat(79)}😀`, place: "", about: "a\nb", ask: false, picture: "" }))).toBeNull();
   });
 });
 
@@ -111,7 +111,7 @@ describe("booking days", () => {
     expect([mayBook(drill, ben), mayBook({ ...drill, ask: true }, ben), mayBook({ ...drill, ask: true }, asha)]).toEqual([true, false, true]);
     // Days that are over go away with the next change, and the words of a thing never touch its days.
     expect(book(later, ben, "2027-01-10", "2027-01-10", "2027-01-08").next).toHaveLength(1);
-    expect(tell(later, { name: "Big drill", place: "", about: "", ask: false }).next).toEqual(later.next);
+    expect(tell(later, { name: "Big drill", place: "", about: "", ask: false, picture: "" }).next).toEqual(later.next);
   });
 });
 
@@ -124,7 +124,7 @@ describe("one that does not work", () => {
     expect(entryProblem("i:1", { ...out, fault: { ...who(ben), on: DAY, note: "x".repeat(201) } })).toBe("Not what is wrong with it");
     expect(broken(drill, ben, " ", DAY).fault).not.toHaveProperty("note");
     expect(works(out)).toEqual(drill);
-    expect(tell(out, { name: "Big drill", place: "", about: "", ask: false }).fault).toEqual(out.fault);
+    expect(tell(out, { name: "Big drill", place: "", about: "", ask: false, picture: "" }).fault).toEqual(out.fault);
   });
   it("is taken only by whoever looks after it, who sees it until it works", () => {
     expect([mayTake(out, ben, DAY), mayTake(out, asha, DAY), mayTake(out, boss, DAY)]).toEqual([false, true, true]);
@@ -175,6 +175,19 @@ describe("asking for one", () => {
     expect(leftOver([mine, other], "u2")).toEqual([mine]);
     expect(row(handTo(drill, ben, DAY), asha, [mine]).asks).toEqual([]);
   });
+});
+
+it("keeps a small picture beside its thing, and nothing but a picture", () => {
+  const url = `data:image/jpeg;base64,/9j/${"A".repeat(40)}`, picture = at("p:1", { kind: "picture", url });
+  expect(entryProblem("p:1", picture.value)).toBeNull();
+  for (const bad of [{ kind: "picture", url: "https://example.com/a.jpg" }, { kind: "picture", url: "data:image/svg+xml;base64,AAAA" }, { kind: "picture", url: `${url}"` }, { kind: "picture", url: url + "A".repeat(9000) }, { kind: "picture", url, by: "Asha" }, drill])
+    expect(entryProblem("p:1", bad), JSON.stringify(bad).slice(0, 80)).not.toBeNull();
+  expect(entryProblem("p:1~u1", picture.value)).not.toBeNull();
+  expect(rowsOf([at("i:1", drill), at("i:2", drill), picture], "u1").map((r) => r.picture)).toEqual([url, undefined]);
+  // Left behind by a thing that is no longer shared: whoever put it there clears it away.
+  expect(leftOver([picture], "u1")).toEqual([picture]);
+  expect(leftOver([picture], "u2")).toEqual([]);
+  expect(leftOver([at("i:1", drill), picture], "u1")).toEqual([]);
 });
 
 it("finds a thing by its name, its place or who has it", () => {

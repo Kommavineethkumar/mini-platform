@@ -123,7 +123,7 @@ describe("Export as Markdown, from the chat's menu", () => {
     await show(c);
     const before = JSON.stringify([data.get("conv:conv_trip"), data.get("conv:conv_other")]);
     await click(root.querySelector('button[aria-label="Actions for chat Trip plan"]'));
-    expect(rowNames()).toEqual(["Pin to top", "Rename", "Notes from this chat", "Copy link", "Export as Markdown", "Move to project…", "Don't remember in this chat", "Archive", "Delete…"]);
+    expect(rowNames()).toEqual(["Pin to top", "Rename", "Notes from this chat", "Copy link", "Export as Markdown", "Send to…", "Move to project…", "Don't remember in this chat", "Archive", "Delete…"]);
     await click(row("Export as Markdown"));
     await settle();
     expect(document.querySelector('[role="menu"][aria-label="Actions for Trip plan"]')).toBeNull();

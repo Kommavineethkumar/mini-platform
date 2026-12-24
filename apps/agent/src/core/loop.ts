@@ -30,7 +30,7 @@ import { begunIn, begunItems, followGates, gateNews, gateQuestion, HOLDS, holdQu
 import { addMoment, doingWords, readMoments, type MomentBook } from "./liveboard/moments";
 import { helperEnd, helperRun, helperTask, shownLines, takeTune, tuneChat, type PutHelper } from "./liveboard/tune";
 import { BoardBlocks, drawsInWords, planItems, shownWords } from "./liveboard/words";
-import { BOARD_DRAW_TOOL, BOARD_EXPLAIN_TOOL, BOARD_GATE_TOOL, BOARD_OPEN_TOOL, BOARD_RESPOND_TOOL, toolNameWords } from "./virtual-names";
+import { BOARD_DRAW_TOOL, BOARD_EXPLAIN_TOOL, BOARD_GATE_TOOL, BOARD_OPEN_TOOL, BOARD_RESPOND_TOOL, UPKEEP_TOOLS, toolNameWords } from "./virtual-names";
 import { runWasPrivate } from "./run-card";
 import { stampTodo } from "./todoTimes";
 import { stainForHost } from "./stain";
@@ -3165,7 +3165,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const stepCause = gated.call.cause ?? cause;
     const denial = gated.kind === "denied" ? gated.reason : undefined;
     if (board && !denial && !dryRun) {
-      const held = await boardHold(risk, action ? stepTitle(action, action.id, input) : tu.name);
+      const held = await boardHold(risk, action ? stepTitle(action, action.id, input) : toolNameWords(tu.name));
       if (held) return { type: "tool_result", toolUseId: tu.id, content: held, isError: true };
     }
     // In Ask mode Mini itself asks before such a step, and so does a rule: one question is enough.
@@ -3195,7 +3195,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       assertWorkLease(opts.work);
       const v = await execVirtual({ ...tu, input });
       if (v) {
-        const step = run.steps.find((s) => s.toolUseId === tu.id) ?? { id: tu.id, kind: "tool" as const, title: tu.name, status: "ok" as const, startedAt: now() };
+        const step = run.steps.find((s) => s.toolUseId === tu.id) ?? { id: tu.id, kind: "tool" as const, title: toolNameWords(tu.name), ...(UPKEEP_TOOLS.has(tu.name) ? { virtualKind: "upkeep" as const } : {}), status: "ok" as const, startedAt: now() };
         step.cause = stepCause;
         // A refused or repeated report leaves no step of its own (a note is not work), so it gets no stand-in step either.
         if (stepCause && tu.name !== REPORT_ISSUE && !run.steps.includes(step)) { run.steps.push(step); run.segments.push({ type: "step", stepId: step.id }); }

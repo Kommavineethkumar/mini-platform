@@ -28,13 +28,14 @@ const answered = signal<Answered>(stored());
 const clock = signal(0);
 const HOUR_MS = 3_600_000;
 
-const placeOf = (s: CollabScope): string => `${s.account}|${s.self?.id}|${s.key}`;
+/** The account, the person and the workspace, so that the same item elsewhere is another one. */
+export const handedPlace = (s: CollabScope): string => `${s.account}|${s.self?.id}|${s.key}`;
 /** What waits for this person in the workspace on screen, wherever it may be shown. */
 export const handedToMe = computed<readonly Handed[]>(() => {
   const scope = activeTeamScope.value, me = scope?.self?.id, index = scope && indexOf(scope);
   if (!scope || !me || index?.status !== "ready") return [];
   return handedNow(index.entries.values(), {
-    me, place: placeOf(scope), answered: answered.value, now: Math.max(clock.value, Date.now()),
+    me, place: handedPlace(scope), answered: answered.value, now: Math.max(clock.value, Date.now()),
     unread: (e) => unreadIn(e, readSeq(scope, e.conversation), me),
   });
 });
@@ -46,7 +47,7 @@ export function putAway(h: Handed): void {
   const scope = activeTeamScope.peek();
   if (!scope) return;
   // Another window may have answered one since: start from what is stored.
-  const next = answer(ls ? stored() : answered.peek(), handedRef(placeOf(scope), h), h.with.at);
+  const next = answer(ls ? stored() : answered.peek(), handedRef(handedPlace(scope), h), h.with.at);
   answered.value = next;
   try { ls?.setItem(KEY, JSON.stringify(next)); } catch { /* kept for this session */ }
 }

@@ -107,7 +107,7 @@ describe("desk tape (labs.tape)", () => {
   it("lists what the device holds even with the lab off, counts only what has not aged out, and forgets all of it", async () => {
     localStorage.setItem(TAPE_KEY, JSON.stringify({ moments: [moment("old", now - 40 * 86_400_000), moment("a", now - 3_600_000), moment("b", midnight - 3_600_000)] }));
     const l = await tapeSource.read(ctx);
-    expect(l).toMatchObject({ id: "tape", count: 2, today: 1, undoable: false, keepsFor: "for 30 days", forgetWhat: "the desk tape" });
+    expect(l).toMatchObject({ id: "tape", count: 2, today: 1, undoable: false, keepsFor: "for 30 days", forgetWhat: "the desk history" });
     expect(localStorage.getItem(TAPE_KEY)).toContain('"old"'); // reading counts, it does not rewrite
     expect(await l?.forget?.()).toEqual({ forgot: true });
     expect(localStorage.getItem(TAPE_KEY)).toBeNull();
@@ -194,7 +194,7 @@ describe("lines kept inside apps", () => {
     const settings = vi.spyOn(api, "settings").mockResolvedValue({ labsLookAgain: false } as never);
     expect(await lookAgainSource.read(ctx)).toBeNull();
     settings.mockResolvedValue({ labsLookAgain: true } as never);
-    expect(await lookAgainSource.read(ctx)).toMatchObject({ label: "Page text from Look again", keptBy: { name: "Browser" } });
+    expect(await lookAgainSource.read(ctx)).toMatchObject({ label: "Page text kept to show what changed", keptBy: { name: "Browser" } });
   });
 });
 
