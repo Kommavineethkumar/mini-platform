@@ -63,14 +63,14 @@ describe("AgentHarness", () => {
 
   it("without Agent, says where to get it instead of showing an error", async () => {
     vi.mocked(api.settings).mockRejectedValue(new HostError(404, { code: "not_found", message: "That app is not installed." }));
-    const onLibrary = vi.fn();
-    act(() => render(h(AgentHarness, { providers: PROVIDERS, registrations: REGS, toast, onChanged, onSetUp, onLibrary } as never), root));
+    const navigate = vi.fn();
+    act(() => render(h(AgentHarness, { providers: PROVIDERS, registrations: REGS, toast, onChanged, onSetUp, navigate } as never), root));
     await flush();
     expect(root.textContent).toContain("Agent is not installed");
     expect(root.querySelector('[role="radiogroup"]')).toBeNull();
     expect(root.textContent).not.toContain("That app is not installed.");
     need([...root.querySelectorAll("button")].find((b) => b.textContent === "Open Library")).click();
-    expect(onLibrary).toHaveBeenCalledOnce();
+    expect(navigate).toHaveBeenCalledWith("library", { tab: "apps", sub: "" });
   });
 
   it("lists the built-in loop and each registered agent, with what each is", async () => {

@@ -9,6 +9,7 @@ import { listInputs, openLevelMeter } from "../../frame/micCapture";
 import { useAction, useLoad } from "../common/hooks";
 import { Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
+import { AppMissing } from "./AppMissing";
 import { MoreOptions, Setting, SettingGroup, SectionHead } from "./SettingsUi";
 import { engineOptions, mergeVoiceSettings, readVoicePrefs, VOICE_APP_ID, VOICE_RATES, type VoicePrefs } from "./voiceModel";
 import { HEARD_NEEDS_LOCAL, MIC_TEST_KEPT, MIC_TEST_MS, MIC_TEST_TICK_MS, levelPercent, localRecognizer, micError, micTestLanguage, smoothLevel, type LocalRecognizer } from "./micTestModel";
@@ -191,7 +192,7 @@ export function VoiceSettings(props: PageProps) {
       <>
         <SectionHead title="Voice" sub="Talk to Mini and hear it answer." />
         <SettingGroup>
-          <Setting id="voice-install" title="Voice is not installed" sub="Install it from the Library to talk to Mini." control={<Button kind="primary" onClick={() => props.navigate("library", { tab: "apps", sub: "" })}>Open Library</Button>} />
+          <AppMissing id="voice-install" appId={VOICE_APP_ID} name="Voice" to="talk to Mini" primary navigate={props.navigate} />
         </SettingGroup>
       </>
     );

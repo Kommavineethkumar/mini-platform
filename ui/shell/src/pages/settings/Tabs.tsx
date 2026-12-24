@@ -3,7 +3,7 @@
 // sidebar, is a core setting (state/tidyOffer.ts) and sits under More options.
 // Toggles and the choice save when changed; a number saves when you leave the field or press Enter, never per keystroke.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, ErrorNote, NumberField, Select, Toggle } from "@mini/kit";
+import { ErrorNote, NumberField, Select, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { appById, eventTaps } from "../../state/store";
 import { setTidyOfferMin, tidyOfferMin } from "../../state/tidyOffer";
@@ -12,6 +12,7 @@ import { useLoad } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { ErrorState, Loading } from "../common/ui";
 import { BROWSER_APP } from "./engineLogic";
+import { AppMissing } from "./AppMissing";
 import { MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { OFFER_CHOICES, STRIP_CHOICES, STRIP_HINTS, TAB_LIMITS, checkWhole, tabValues, type TabKey, type TabNumberKey, type TabStrip } from "./tabsModel";
 
@@ -70,13 +71,12 @@ export function TabsSettings(props: PageProps) {
       <>
         <SectionHead title="Tabs" sub="How tabs open, sleep and tidy up." />
         <SettingGroup>
-          <Setting id="tabs-missing" title="Tabs belong to the Browser" sub="The Browser is not installed."
-            control={<Button onClick={() => props.navigate("library")}>Open Library</Button>} />
+          <AppMissing id="tabs-missing" appId={BROWSER_APP} name="The Browser" to="choose how tabs open, sleep and tidy up" primary navigate={props.navigate} />
         </SettingGroup>
       </>
     );
   }
-  if (load.error && !saved) return <ErrorState error={load.error} cause={load.cause} onRetry={() => void load.reload()} />;
+  if (load.error && !saved) return <ErrorState error={load.error} cause={load.cause} onRetry={() => void load.reload()} title="Mini cannot read the tab settings" safe="Your tab settings were not changed." />;
   if (!saved) return <Loading rows={3} />;
 
   const v = tabValues({ ...saved, ...want });

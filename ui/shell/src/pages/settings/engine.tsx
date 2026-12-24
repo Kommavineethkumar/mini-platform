@@ -18,6 +18,7 @@ import {
   sizeText, staleAdvice, stalePill, stalenessOf, startProblem, switchCopy, switchOutcome, switchToast, type EngineStatus, type EngineUpdateState, type ProgressMap, type StaleHow,
 } from "./engineLogic";
 import { EMPTY_SITE_RULES, browserRulesIo, loadSiteRules, removeSiteRule, siteRuleRows, siteRuleText, type SiteRules, type SiteRulesIo } from "./engineSites";
+import { AppMissing } from "./AppMissing";
 import { RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import "./settingsPages.css";
 
@@ -201,11 +202,13 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
             {labEngineSites.value && (browserApp?.enabled
               ? <SiteRulesGroup io={rulesIo} engines={engines} toast={props.toast} />
               : <SettingGroup id="engine-sites" title="Engine per site" data-testid="engine-sites"
-                  sub={installed ? "Enable the Browser app to manage site rules." : "Install the Browser app to manage site rules."} />)}
+                  sub="Sites you chose to always open in one engine.">
+                  <AppMissing id="engine-sites-missing" appId={BROWSER_APP} name="The Browser" to="see and change them here" navigate={props.navigate} />
+                </SettingGroup>)}
 
             <SettingGroup id="engine-ask-group">
               <Setting id="engine-ask" title="Ask before opening a tab in another engine"
-                sub={!installed ? "Install the Browser app to use this." : browser.error ?? "Asks first when a site you set to another engine is visited."}
+                sub={!installed ? "Works once the Browser is installed." : browser.error ?? "Asks first when a site you set to another engine is visited."}
                 help="When a site you set to always open in another engine is visited, the Browser asks first: open it there once, always open that site there without asking again, or stay here."
                 control={<Toggle on={ask} label="Ask before opening a tab in another engine" disabled={!installed || !browser.data || act.busy} onChange={(v) => void saveAsk(v)} />} />
             </SettingGroup>

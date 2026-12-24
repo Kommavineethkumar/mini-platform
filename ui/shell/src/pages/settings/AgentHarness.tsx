@@ -8,6 +8,7 @@ import { contexts, modelsTick } from "../../state";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import { Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
+import { AppMissing, appIsOff } from "./AppMissing";
 import { AGENT_APP, BUILTIN, HARNESS_LINES, RUNTIME_PRESETS, builtinModel, currentHarness, harnessKind, harnessReady, modelForHarness, type RuntimePreset } from "./harnessLogic";
 import { Choice, ChoiceGroup, Setting, SettingGroup } from "./SettingsUi";
 
@@ -34,15 +35,13 @@ export function EnableRuntimeDialog({ name, busy, error, confirm, note, onCancel
   </Dialog>;
 }
 
-export function AgentHarness({ providers, registrations, onChanged, onSetUp, onLibrary, toast }: Pick<PageProps, "toast"> & {
+export function AgentHarness({ providers, registrations, onChanged, onSetUp, navigate, toast }: Pick<PageProps, "toast"> & Partial<Pick<PageProps, "navigate">> & {
   providers: readonly ModelProvider[] | undefined;
   registrations: readonly AcpRegistration[] | undefined;
   /** A registration was turned on: the page reads the registrations again. */
   onChanged: () => void;
   /** Open the Add an assistant dialog with this preset filled in. */
   onSetUp: (preset: RuntimePreset) => void;
-  /** Opens the Library, where Agent is installed from when it is not here. */
-  onLibrary?: () => void;
 }) {
   const settings = useLoad(() => api.settings(AGENT_APP), []);
   const detected = useLoad(api.detected, []);
@@ -79,10 +78,9 @@ export function AgentHarness({ providers, registrations, onChanged, onSetUp, onL
   };
 
   // Without Agent there are no chats to run, so there is nothing to pick here: say where to get it, not that something failed.
-  if (!settings.data && settings.cause instanceof HostError && settings.cause.code === "not_found") {
+  if (appIsOff(AGENT_APP) || (!settings.data && settings.cause instanceof HostError && settings.cause.code === "not_found")) {
     return <SettingGroup id="agent-harness" title="Which assistant runs your chats">
-      <Setting id="agent-harness-missing" title="Agent is not installed" sub="Install it from the Library to chat and pick what runs your chats."
-        control={onLibrary && <Button onClick={onLibrary}>Open Library</Button>} />
+      <AppMissing id="agent-harness-missing" appId={AGENT_APP} name="Agent" to="chat and pick what runs your chats" navigate={navigate} />
     </SettingGroup>;
   }
 

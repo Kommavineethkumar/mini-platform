@@ -1,7 +1,7 @@
 // Models (V2): providers (keys go to the host's vault), routing per task type.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Icon, Pill, Select, Table, Toggle } from "@mini/kit";
-import { api, type AcpRegistration, type DetectedAgent, type DetectedView, type ModelProvider } from "../../api/client";
+import { HostError, api, type AcpRegistration, type DetectedAgent, type DetectedView, type ModelProvider } from "../../api/client";
 import { contexts, modelsTick } from "../../state";
 import { visibleInterval } from "../../state/visibleInterval";
 import { labPremended } from "../../state/labSignals";
@@ -12,6 +12,7 @@ import { useAction, useLoad, useRowMotion, useWatch } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading, useStagedFix } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { PROVIDER_KINDS, ROUTING_TASKS, assistantSteps, assistantSub, detectedActions, detectedChip, detectedSub, kindLabel, modelOptions, hasSpeech, providerBody, validateProvider, type AssistantStep, type ProviderForm, type ProviderKind } from "./modelsLogic";
+import { AppMissing } from "./AppMissing";
 import { AcpRegistry } from "./AcpRegistry";
 import { AgentHarness, EnableRuntimeDialog } from "./AgentHarness";
 import { HARNESS_LINES, RUNTIME_PRESETS, ownDetails, protocolOf, technicalError, type RuntimePreset } from "./harnessLogic";
@@ -130,11 +131,11 @@ export function Models(props: PageProps) {
           Mini's own. Open by itself once an assistant is registered or one is being set up. */}
       <MoreOptions groups name="models-more" summary="More options · which assistant runs your chats, assistants on this computer, add an assistant" open={!!registrations.data?.length || !!preset}>
         <AgentHarness providers={providers.data} registrations={registrations.data} toast={props.toast}
-          onChanged={() => void registrations.reload()} onSetUp={setPreset} onLibrary={() => props.navigate("library", { tab: "apps", sub: "" })} />
+          onChanged={() => void registrations.reload()} onSetUp={setPreset} navigate={props.navigate} />
 
-        <DetectedAgents openApp={props.openApp} toast={props.toast} onChanged={() => void registrations.reload()} />
+        <DetectedAgents openApp={props.openApp} navigate={props.navigate} toast={props.toast} onChanged={() => void registrations.reload()} />
 
-        <AcpRegistrations registrations={registrations} openApp={props.openApp} toast={props.toast} preset={preset} onPresetOpened={() => setPreset(undefined)} />
+        <AcpRegistrations registrations={registrations} openApp={props.openApp} navigate={props.navigate} toast={props.toast} preset={preset} onPresetOpened={() => setPreset(undefined)} />
       </MoreOptions>
 
       {adding && <ProviderDialog onClose={() => setAdding(false)} onSaved={() => { setAdding(false); props.toast("Provider added. Its key is in the vault."); void providers.reload(); }} />}
@@ -202,21 +203,34 @@ function RemoveAssistantDialog({ name, busy, error, onClose, onConfirm }: { name
   );
 }
 
+const TERMINAL_APP = "dev.mini.terminal";
+/** Opens an assistant's own sign-in, which runs in Terminal. Without Terminal nothing failed: "terminal" says what to get first. */
+async function openSignIn(id: string) {
+  try { return await api.signInAcp(id); } catch (e) { if (e instanceof HostError && e.code === "unsupported_role") return "terminal"; throw e; }
+}
+/** What a press on Sign in says where Terminal is not installed. */
+function NeedsTerminal({ navigate }: Partial<Pick<PageProps, "navigate">>) {
+  return <div role="status"><AppMissing id="sign-in-terminal" appId={TERMINAL_APP} name="Terminal" to="sign in to an assistant" navigate={navigate} /></div>;
+}
+
 /** Coding agents found on this computer (signed-in ones are on by default) and providers read live from env keys. */
-export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "openApp" | "toast"> & { onChanged?: () => void }) {
+export function DetectedAgents({ openApp, navigate, toast, onChanged }: Pick<PageProps, "openApp" | "toast"> & Partial<Pick<PageProps, "navigate">> & { onChanged?: () => void }) {
   const detected = useLoad(api.detected, []);
   useWatch(() => modelsTick.value, () => { void detected.reload(); });
   const action = useAction();
   const [removing, setRemoving] = useState<{ id: string; name: string }>();
+  const [noTerminal, setNoTerminal] = useState(false);
   const apply = (view: DetectedView | undefined) => { if (view) { detected.set(view); onChanged?.(); } };
   const after = async (ok: unknown) => { if (ok !== undefined) { await detected.reload(); onChanged?.(); } };
   const signIn = async (a: DetectedAgent) => {
     // Not signed in means not registered yet: register it the ordinary way, then use the existing sign-in.
     const id = a.registration?.id ?? (await action.run(() => api.registerAcp({ name: a.name, command: a.command, args: a.args, profile: a.profile })))?.id;
     if (!id) return;
-    const result = await action.run(() => api.signInAcp(id));
+    const result = await action.run(() => openSignIn(id));
+    setNoTerminal(result === "terminal");
     if (!result) return;
-    openApp("dev.mini.terminal", undefined, { sessionId: result.sessionId });
+    if (result === "terminal") { await after(true); return; }
+    openApp(TERMINAL_APP, undefined, { sessionId: result.sessionId });
     toast(result.instruction ?? "After signing in, press Rescan.");
     await after(true);
   };
@@ -251,6 +265,7 @@ export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "o
             control={<Pill kind={p.reason ? "danger" : "ok"} dot>{p.reason ? "Unreachable" : "From environment"}</Pill>} />
         ))}
       </>}
+    {noTerminal && <NeedsTerminal navigate={navigate} />}
     <ErrorNote error={removing ? undefined : action.error} />
     {removing && <RemoveAssistantDialog name={removing.name} busy={action.busy} error={action.error} onClose={() => setRemoving(undefined)} onConfirm={async () => {
       const ok = await action.run(() => api.removeAcp(removing.id));
@@ -265,7 +280,7 @@ export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "o
 /** How often an open Models page looks for a quota reading that has gone out of date. */
 const QUOTA_LOOK_MS = 60_000;
 
-export function AcpRegistrations({ registrations, openApp, toast, preset, onPresetOpened }: Pick<PageProps, "openApp" | "toast"> & {
+export function AcpRegistrations({ registrations, openApp, navigate, toast, preset, onPresetOpened }: Pick<PageProps, "openApp" | "toast"> & Partial<Pick<PageProps, "navigate">> & {
   registrations: ReturnType<typeof useLoad<AcpRegistration[]>>;
   /** A preset to open the Register dialog with (Agent harness › Set up another). */
   preset?: RuntimePreset;
@@ -287,6 +302,7 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
   const [removing, setRemoving] = useState<AcpRegistration>();
   // The assistant whose sign-in was opened from here: what it needs next is to be read again.
   const [signingIn, setSigningIn] = useState<string>();
+  const [noTerminal, setNoTerminal] = useState(false);
   const [showRegistry, setShowRegistry] = useState(false);
   // Quota goes out of date while this page is open, so one stale reading at a time is read again unasked. Each read
   // starts the provider's CLI: it only happens while the page can be seen, and `needsQuotaRefresh` spaces the attempts.
@@ -349,10 +365,11 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
       setChecking(undefined);
     } },
     signIn: { text: "Sign in", icon: "key", run: async (row) => {
-      const result = await action.run(() => api.signInAcp(row.id));
-      if (!result) return;
+      const result = await action.run(() => openSignIn(row.id));
+      setNoTerminal(result === "terminal");
+      if (!result || result === "terminal") return;
       setSigningIn(row.id);
-      openApp("dev.mini.terminal", undefined, { sessionId: result.sessionId });
+      openApp(TERMINAL_APP, undefined, { sessionId: result.sessionId });
       toast(result.instruction ?? "After signing in, refresh the provider in Settings.");
     } },
     enable: { text: "Enable in Agent", icon: "check", run: (row) => { action.setError(undefined); setEnabling(row); } },
@@ -427,6 +444,7 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
       </details>}
       </div>;
     })}
+    {noTerminal && <NeedsTerminal navigate={navigate} />}
     <ErrorNote error={registrations.error ?? (!adding && !enabling && !removing ? action.error : undefined)} />
     {removing && <RemoveAssistantDialog name={removing.name} busy={action.busy} error={action.error} onClose={() => setRemoving(undefined)} onConfirm={async () => {
       if (await action.run(() => api.removeAcp(removing.id)) === undefined) return;
