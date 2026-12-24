@@ -1,11 +1,10 @@
-// "Run a recipe on this…" beside "Take notes" in the event dialog: opens Recipes with this event as the thing to run on. Only
+// "Run a recipe on this…" in the More menu of the event dialog: opens Recipes with this event as the thing to run on. Only
 // the event's id and title travel, never its people, notes or link; a recipe reads the event itself when the person runs one.
 // Nothing runs from here. Nothing is drawn until the host has said Recipes is here.
 //
 // An event only the person can see is a busy block with no words to every other app (agentEvents.ts) unless they let recipes
 // and routines read those. Until then its title does not leave either: a press says what to turn on.
 import { mini } from "@mini/sdk";
-import { Button } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { recipesReadPrivate } from "./agentEvents";
 
@@ -20,26 +19,23 @@ export const forEvent = (key: string, title: string): ForEvent => ({ kind: "even
 
 const settingsNow = (): unknown => { try { return mini.settings; } catch { return undefined; /* not hosted */ } };
 
-export function RecipeThis({ id, title, onlyMe, alone = false }: { id: string; title: string; onlyMe: boolean; /** Not in the row of "Take notes", so it makes its own. */ alone?: boolean }) {
+/** `id` and `title`: the event as it is saved; null where there is none yet. */
+export function useRecipeThis(event: { id: string; title: string; onlyMe: boolean } | null): { here: boolean; /** Said after a press that sent nothing. */ refused: boolean; press: () => void } {
   const [here, setHere] = useState(false);
   const [refused, setRefused] = useState(false);
+  const wanted = event !== null;
   useEffect(() => {
+    if (!wanted) return;
     let live = true;
     void Promise.resolve().then(() => mini.cap<{ actions?: { id?: string }[] }>("actions.invoke", "list", {}))
       .then((r) => { if (live) setHere(!!r?.actions?.some((a) => a.id === RUN)); }).catch(() => {});
     return () => { live = false; };
-  }, []);
-  if (!here) return null;
+  }, [wanted]);
   const press = () => {
-    if (onlyMe && !recipesReadPrivate(settingsNow())) { setRefused(true); return; }
+    if (!event) return;
+    if (event.onlyMe && !recipesReadPrivate(settingsNow())) { setRefused(true); return; }
     setRefused(false);
-    mini.ui.openView({ app: RECIPES_APP, view: "main", params: { forThing: forEvent(id, title) } });
+    mini.ui.openView({ app: RECIPES_APP, view: "main", params: { forThing: forEvent(event.id, event.title) } });
   };
-  const all = (
-    <>
-      <Button type="button" size="sm" kind="ghost" icon="play" onClick={press}>Run a recipe on this…</Button>
-      {refused && <p class="mn-said" role="status">{WHY_NOT}</p>}
-    </>
-  );
-  return alone ? <div class="meeting-notes"><div class="mn-row">{all}</div></div> : all;
+  return { here: here && wanted, refused, press };
 }

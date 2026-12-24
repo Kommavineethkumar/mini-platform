@@ -205,13 +205,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form .when-row { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: var(--sp-2); align-items: start; }
 .event-form .repeat-row { display: grid; grid-template-columns: 1.3fr 1fr; gap: var(--sp-2); align-items: start; }
 .event-form .repeat-row .unit { color: var(--muted); font-size: var(--fs-sm); pointer-events: none; padding-right: var(--sp-1); }
+.known .when-said { margin: 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .event-form .when-said { margin: -6px 0 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .event-form .kind-row .when-said { margin: 0; }
 /* The unit ("week") stands where the browser would draw its up and down arrows. */
 .event-form .repeat-row input::-webkit-inner-spin-button { appearance: none; margin: 0; }
 /* "For a task on Board: …": the title opens the task, cut when it is long. */
-.event-form .about-line { display: flex; gap: var(--sp-1); min-width: 0; white-space: nowrap; }
-.event-form .about-line .about-open { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.known .about-line { display: flex; gap: var(--sp-1); min-width: 0; white-space: nowrap; }
+.known .about-line .about-open { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 /* "From Notes: Launch plan" under the title of an event another app sent: quiet, one line, and a press when it can be opened again. */
 .event-form .origin-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); min-width: 0; margin-top: calc(-1 * var(--sp-15)); }
 .event-form .origin-open { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: 24px; max-width: calc(100% - 32px); padding: 0 var(--sp-15); margin-left: calc(-1 * var(--sp-15)); border: 0; border-radius: var(--r-sm);
@@ -584,7 +585,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form .suit-then .suit-clash:empty { margin-bottom: 0; }
 
 /* ---------------------------------------------------------------- share when I'm busy (busy.ts), under Only me in the event dialog */
-.event-form .busy-choice { display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-1); }
 .event-form .busy-other { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
 .event-form .busy-say { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 
@@ -596,8 +596,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A meeting that landed on planned time (LandedLine.tsx): the same line, and in the dialog under the date. */
 .landed-name { color: var(--ink); font-weight: var(--fw-medium); }
 .landed-acts { display: inline-flex; flex-wrap: wrap; gap: var(--sp-1); }
-.event-form .landed-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
-.event-form .landed-in .hold-said { flex: 1 1 24ch; min-width: 0; overflow-wrap: anywhere; }
+.known .landed-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.known .landed-in .hold-said { flex: 1 1 24ch; min-width: 0; overflow-wrap: anywhere; }
 
 /* ---------------------------------------------------------------- second clock (Labs: labsSecondClock) */
 /* One gutter holds both: the hours here stay where they are, beside the days, and the other place's stand on their left. */
@@ -686,26 +686,48 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form .early-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); margin: calc(-1 * var(--sp-15)) 0 0; color: var(--muted); font-size: var(--fs-sm); }
 .event-form .early-note > .btn { margin-inline-start: calc(-1 * var(--sp-2)); }
 
-/* ---------------------------------------------------------------- "Take notes" in the event dialog, and what last time left open */
-.event-form .meeting-notes { display: flex; flex-direction: column; gap: var(--sp-05); }
-.event-form .mn-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
-.event-form .mn-row .btn + .mn-said { padding-left: var(--sp-1); }
-.event-form .mn-bring { padding: 0 var(--sp-1); color: var(--ink); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.event-form .mn-said { min-width: 0; margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-/* "Open with Asha": one folded line under them, in line with More options. */
-.event-form .open-with .mini-disc-head { min-height: 0; }
-.event-form .open-with .mini-disc-title { font-variant-numeric: tabular-nums; }
-.event-form .open-with .mini-disc-body { padding: var(--sp-05) 0 0; }
-.event-form .open-with ul { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-.event-form .open-with li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); }
-.event-form .ow-open { display: flex; flex: 1; flex-direction: column; min-width: 0; padding: var(--sp-1); border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
-.event-form .ow-open:hover { background: var(--hover); }
-.event-form .ow-open:active { background: var(--press); }
-.event-form .ow-words, .event-form .ow-fact { overflow-wrap: anywhere; }
-.event-form .ow-fact { color: var(--muted); font-size: var(--fs-sm); }
-.event-form .ow-put { display: flex; flex: none; align-items: center; }
-.event-form .ow-listed { padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
-.event-form .ow-said { flex: 1 0 100%; margin: 0; padding: var(--sp-05) var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
+/* ---------------------------------------------------------------- "About this event" (EventKnown.tsx): one quiet group under the fields */
+.known { display: flex; flex-direction: column; min-width: 0; padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
+.known fieldset { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.known fieldset:empty:not(.known-late) { display: none; }
+.known-head { margin: 0 0 var(--sp-15); }
+/* Room for what is answered a moment later, so that the lines below and the foot of the dialog stay where they are. */
+.known-acts { display: flex; flex-direction: column; gap: var(--sp-1); }
+.known fieldset + .known-fold { margin-top: var(--sp-15); }
+.known-acts[data-row] { min-height: var(--row); }
+.known-acts[data-line] { min-height: calc(var(--row) + var(--sp-1) + var(--fs-sm) * 1.5); }
+.known-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.known-acts > section { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.known-acts > section > p { flex: 1 0 100%; margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.known-line, .known-last { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); margin: 0; }
+.known-late[data-lines="1"] { min-height: var(--row); }
+.known-late[data-lines="2"] { min-height: calc(2 * var(--row)); }
+.known .known-late { gap: 0; }
+/* Folded lines begin where the fields do, and their wash reaches a little past them. */
+:is(.event-form, .known) .mini-disc-head { width: calc(100% + 2 * var(--sp-2)); margin-inline: calc(-1 * var(--sp-2)); }
+/* A folded line: its name, then in a quieter voice how much is in it. */
+.known-said { margin-inline-start: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.known-fold > .mini-disc-body { padding: var(--sp-1) 0 var(--sp-3); }
+.known-fold :is(.who, .bring) { padding-bottom: 0; border-bottom: 0; }
+.known-fold .who + .who { padding-top: var(--sp-2); }
+/* The line that opened it has said its name. */
+.known-fold :is(.talk, .who:not(:has(.who-answers))) > .who-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.event-form .when-lines { display: flex; flex-wrap: wrap; gap: var(--sp-05) var(--sp-3); }
+.known .mn-bring { color: var(--ink); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.known .mn-said { min-width: 0; margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+/* "Open with Asha": the last folded line. */
+.known .open-with .mini-disc-title { font-variant-numeric: tabular-nums; }
+.known .open-with .mini-disc-body { padding: var(--sp-05) 0 0; }
+.known .open-with ul { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.known .open-with li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); }
+.known .ow-open { display: flex; flex: 1; flex-direction: column; min-width: 0; padding: var(--sp-1); border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.known .ow-open:hover { background: var(--hover); }
+.known .ow-open:active { background: var(--press); }
+.known .ow-words, .known .ow-fact { overflow-wrap: anywhere; }
+.known .ow-fact { color: var(--muted); font-size: var(--fs-sm); }
+.known .ow-put { display: flex; flex: none; align-items: center; }
+.known .ow-listed { padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
+.known .ow-said { flex: 1 0 100%; margin: 0; padding: var(--sp-05) var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- have things ready for a meeting (Labs: labsBring, bring.ts) */
 .bring { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding-bottom: var(--sp-35); border-bottom: 1px solid var(--hair); }
@@ -727,10 +749,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bring-found { max-height: 252px; overflow-y: auto; overscroll-behavior: contain; }
 .bring-found:empty { display: none; }
 /* ---------------------------------------------------------------- earlier times of a repeating meeting, as one thread (Labs: labsEarlier, earlier.ts) */
-.ear-toggle { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); min-height: var(--row); margin-inline: calc(-1 * var(--sp-1)); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; }
+.ear-toggle { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); min-height: var(--row); width: calc(100% + 2 * var(--sp-2)); margin-inline: calc(-1 * var(--sp-2)); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; }
 .ear-toggle:hover { background: var(--hover); }
 .ear-toggle:focus-visible, .ear-day:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.ear-name { font-weight: var(--fw-semibold); }
+/* As the other folded lines of the dialog (EventKnown.tsx). */
+.ear-name { color: var(--ink); font-size: var(--fs-body); }
 .ear-sum { min-width: 0; overflow-wrap: anywhere; }
 /* One line down the side holds the dates together; each date is a dot on it. */
 .ear-list { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0 0 0 var(--sp-15); padding: 0; border-inline-start: 1px solid var(--hair); list-style: none; }
@@ -831,9 +854,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- ask which time suits (whichTime.ts) */
 /* In the event form, under the time: words with one quiet way on. */
-.event-form .ask-times button { padding: 0; border: 0; border-radius: var(--r-sm); background: none; font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.event-form .ask-times button:hover { background: var(--hover); }
-.event-form .ask-times button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+:is(.event-form, .known) .ask-times button { padding: 0; border: 0; border-radius: var(--r-sm); background: none; font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+:is(.event-form, .known) .ask-times button:hover { background: var(--hover); }
+:is(.event-form, .known) .ask-times button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 /* Above the schedule: what waits for an answer, a line each. */
 .schedule-app .which-line { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-15) var(--sp-35); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); }
@@ -944,23 +967,22 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .fit-do { display: flex; gap: var(--sp-15); }
 
 /* What a task's block offers, under the line that names the task. */
-.event-form .task-row { margin-top: calc(-1 * var(--sp-15)); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
-.event-form .task-row-said { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
-.event-form .task-row-note { flex: 1 0 100%; color: var(--muted); }
-.event-form .task-row-note:empty { display: none; }
+.known .task-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.known .task-row-said { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.known .task-row-note { flex: 1 0 100%; color: var(--muted); }
+.known .task-row-note:empty { display: none; }
 /* The to-dos a block is for, each a line with its note and its tick. */
-.event-form .todo-block { margin-top: calc(-1 * var(--sp-15)); display: flex; flex-direction: column; gap: var(--sp-2); }
-.event-form .todo-block ul { margin: 0; padding: 0 var(--sp-25); list-style: none; border: 1px solid var(--hair); border-radius: var(--r-md); }
-.event-form .todo-block .task-row { margin-top: 0; }
-.event-form .todo-row { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) 0; border-top: 1px solid var(--hair); }
-.event-form .todo-row:first-child { border-top: 0; }
-.event-form .todo-row > button { flex: none; }
-.event-form .todo-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.event-form .todo-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-.event-form .todo-row.done .todo-title { color: var(--muted); }
-.event-form .todo-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
-.event-form .todo-sub > [role="status"] { display: inline-flex; align-items: center; gap: var(--sp-05); }
-.event-form .todo-problem { margin: 0; color: var(--danger-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.known .todo-block { display: flex; flex-direction: column; gap: var(--sp-2); }
+.known .todo-block ul { margin: 0; padding: 0 var(--sp-25); list-style: none; border: 1px solid var(--hair); border-radius: var(--r-md); }
+.known .todo-row { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) 0; border-top: 1px solid var(--hair); }
+.known .todo-row:first-child { border-top: 0; }
+.known .todo-row > button { flex: none; }
+.known .todo-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.known .todo-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.known .todo-row.done .todo-title { color: var(--muted); }
+.known .todo-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.known .todo-sub > [role="status"] { display: inline-flex; align-items: center; gap: var(--sp-05); }
+.known .todo-problem { margin: 0; color: var(--danger-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 @media (forced-colors: active) { .schedule-app .ev.proposed .ev-body { border-color: Highlight; } }
 
 /* ---------------------------------------------------------------- room for titles */

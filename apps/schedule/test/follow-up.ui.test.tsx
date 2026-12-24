@@ -20,7 +20,8 @@ const place = { event: "a", start: on(7, 10), of: on(7, 10) };
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 5)); });
 const start = async () => { await act(async () => render(<App />, root)); await vi.waitFor(() => expect(button("Week")).toBeTruthy()); await settle(); };
 const openEvent = async (title: string) => { await click([...root.querySelectorAll<HTMLElement>(".ev-body")].find((e) => e.textContent?.includes(title)), title); await settle(); };
-const after = () => document.querySelector<HTMLElement>(".after-meeting");
+/** The buttons under the fields. */
+const after = () => [...document.querySelectorAll(".known-row button")].map((b) => b.textContent?.trim());
 const lists = () => [...lab.kv.entries()].filter(([k]) => k.startsWith("schedule.bring.v1/")).map(([, v]) => (v as { items: { title: string; day?: string }[] }).items);
 
 beforeEach(() => {
@@ -37,12 +38,12 @@ afterEach(tearDown);
 it("is there only once a meeting is over, and with the switch on", async () => {
   await start();
   await openEvent("Later");
-  expect(after()).toBeNull();
+  expect(after()).toEqual([]);
   await press("Cancel");
   await openEvent("Review");
-  expect(after()?.textContent).toBe("After itPlan a follow-upSend what came of it…");
+  expect(after()).toEqual(["Plan a follow-up", "Send what came of it…"]);
   await act(async () => { lab.settings = {}; lab.onSettings?.({}); });
-  expect(after()).toBeNull();
+  expect(after()).toEqual(["Plan a follow-up"]);
 });
 
 it("opens the form for next week with what was left, makes nothing before Create event, and takes what was ready along", async () => {
@@ -73,7 +74,7 @@ it("offers a follow-up of an Only me event, which stays with the person, and not
   lab.mine.rows = [row("p", { title: "Dentist", host: me, attendees: [], start: on(7, 8), end: on(7, 9) })];
   await start();
   await openEvent("Dentist");
-  expect(after()?.textContent).toBe("After itPlan a follow-up");
+  expect(after()).toEqual(["Plan a follow-up"]);
   await press("Plan a follow-up");
   await press("Create event");
   await settle();
