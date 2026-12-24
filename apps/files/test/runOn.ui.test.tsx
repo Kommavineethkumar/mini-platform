@@ -37,6 +37,7 @@ describe("Run a recipe on this…", () => {
     await mount();
     await openMore(root, "file");
     expect(rowCount()).toBeLessThanOrEqual(10);
+    await press(menuItem("More…"));
     await press(menuItem(RUN_ON_LABEL.file));
     expect(sdk.send.mock.calls).toEqual([[{ intent: "recipe.run", data: { kind: "file", path: `${WORKSPACE}/README.md`, title: "README.md" } }]]);
     expect(JSON.stringify(sdk.send.mock.calls)).not.toContain("secret");
