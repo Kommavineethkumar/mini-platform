@@ -76,7 +76,7 @@ describe("what starts out ticked", () => {
     const mine = { ...FULL, "notes.search.v1": { notes: [{ title: "bills to pay" }] } };
     expect((await choose(ALL, mine)).ticked).not.toContain("bills-next-week");
     expect((await choose(only("notes", "bills"), { ...FULL, "notes.search.v1": undefined })).ticked).not.toContain("bills-next-week");
-    for (const id of CANDIDATE_IDS) { const r = BUILTIN.find((x) => x.id === id); if (r && r.steps.some((s) => s.action.startsWith("files."))) expect(ownNotes(r, ALL as never), id).toBeNull(); }
+    for (const id of CANDIDATE_IDS) { const r = BUILTIN.find((x) => x.id === id); if (r?.steps.some((s) => s.action.startsWith("files."))) expect(ownNotes(r, ALL as never), id).toBeNull(); }
   });
 });
 
@@ -129,7 +129,7 @@ describe("asked for in words", () => {
     expect(await worker["recipes.find.v1"]({ want: "back up my notes automatically" }, f.ctx)).not.toHaveProperty("setUp");
     const def = manifest.actions.find((a) => a.id === "recipes.find.v1");
     expect(def?.sideEffect).toBe("none");
-    expect(Object.keys((def?.output as { properties: object }).properties)).toEqual(["recipes", "setUp"]);
+    expect(Object.keys((def?.output as { properties?: object } | undefined)?.properties ?? {})).toEqual(["recipes", "setUp"]);
     expect(manifest.launcher.commands.find((c) => c.id === "set-up")).toMatchObject({ mode: "open", view: "main", input: { setUp: true } });
   });
 });

@@ -14,7 +14,7 @@ import { type TellHow, tellChoices } from "../tellWhen";
 import type { When } from "../when";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { initialValues } from "./Detail";
-import { useFocusBack } from "./focus";
+import { focusFell, useFocusBack } from "./focus";
 import { OnlyMe } from "./OnlyMe";
 import { PracticePanel, usePractice } from "./Practice";
 import { ScheduleFields, useScheduleFields } from "./scheduleFields";
@@ -82,6 +82,12 @@ export function SetUpWeek({ recipes, routines, actions, starts, onChanged, onClo
       .then((lines) => { if (live) setList(lines.map((l) => ({ ...l, form: { ...(l.recipe.suggested ?? { kind: "event" as const }), ...(zone ? { timeZone: zone } : {}) } }))); });
     return () => { live = false; };
   }, []);
+  // The sheet opened before its lines were there, so the keyboard is on Close: it goes on at the first tick.
+  const ready = list !== null;
+  useLayoutEffect(() => {
+    const held = document.activeElement, sheet = held?.closest(".mini-sheet");
+    if (ready && sheet && (held === sheet || held?.closest(".dh"))) sheet.querySelector<HTMLElement>(".sw input")?.focus({ preventScroll: true });
+  }, [ready]);
   const change = (id: string, to: Partial<Choice>) => { setError(null); setList((was) => was?.map((c) => (c.id === id ? { ...c, ...to } : c)) ?? null); };
   const chosen = list?.filter((c) => c.ticked && !c.on) ?? [];
 
@@ -134,6 +140,12 @@ export function SetUpWeek({ recipes, routines, actions, starts, onChanged, onClo
     if (wasSeen.current && !seen) { document.querySelector<HTMLElement>(".mini-sheet .wt-open")?.focus({ preventScroll: true }); const b = bodyOf(); if (b) b.scrollTop = scrolled.current; }
     wasSeen.current = !!seen;
   }, [seen]);
+  // Undo and Back go away with their press: the list goes on from its own button.
+  const wasDone = useRef(false);
+  useLayoutEffect(() => {
+    if (wasDone.current && !did && focusFell()) document.querySelector<HTMLElement>(".mini-sheet > .df .btn.primary")?.focus({ preventScroll: true });
+    wasDone.current = !!did;
+  }, [did]);
   const see = (c: Choice) => {
     if (c.start) { trying.start({ recipe: c.recipe, routine: { when: c.start.when as When, inputs: initialValues(c.recipe), eventInputs: c.start.eventInputs }, allow: [], tz: deviceTzOffset() }); return; }
     scrolled.current = bodyOf()?.scrollTop ?? 0;

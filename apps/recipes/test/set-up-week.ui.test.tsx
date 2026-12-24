@@ -64,7 +64,7 @@ const button = (name: string) => { const b = [...document.querySelectorAll<HTMLB
 const press = async (name: string) => { const b = button(name); await act(() => { b.focus(); b.click(); }); await settle(); };
 const sheet = () => document.querySelector<HTMLElement>('[role="dialog"]');
 const tick = async (title: string) => { const l = [...document.querySelectorAll("label.mini-check")].find((x) => x.querySelector(".pk-t")?.textContent === title); await act(() => l?.querySelector<HTMLInputElement>("input")?.click()); };
-const escape = () => act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+const goBack = () => act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
 
 it("opens from Start here, from the search and from the Routines tab's More, and only reads until it is told to", async () => {
   params = {};
@@ -96,7 +96,7 @@ it("makes what is ticked one by one, with the time changed in place, and says wh
   await press("Undo");
   expect(there).toEqual([]);
   expect(toast).toHaveBeenLastCalledWith("Took back 1 routine");
-  expect(button("Turn on 2")).toBeTruthy(); // as it was, to change and try again
+  expect(document.activeElement).toBe(button("Turn on 2")); // as it was, to change and try again
 });
 
 it("stays on screen while the lists are read again, and does not make a second one that came meanwhile", async () => {
@@ -125,9 +125,9 @@ it("shows what one would do with what is there, and Escape goes back to the list
   await press("See what it would do");
   expect(sheet()?.textContent).toContain("Would update 1 note. Nothing has changed yet.");
   expect(calls).not.toContain("notes.append.v1");
-  await escape();
+  await goBack();
   expect(nameOf(document.activeElement as Element)).toBe("See what it would do");
   expect(sheet()?.textContent).toContain("Turn on 3");
-  await escape();
+  await goBack();
   expect(sheet()).toBeNull();
 });

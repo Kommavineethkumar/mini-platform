@@ -806,7 +806,6 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .sw-when { justify-self: start; display: inline-flex; align-items: center; gap: var(--sp-15); min-height: max(28px, var(--hit-sm)); max-width: 100%; margin-left: var(--sp-4); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: left; cursor: default; }
 .sw-when:hover { background: var(--hover); }
 .sw-when:focus-visible { outline: 2px solid var(--focus-ring); }
-.sw-when > svg { flex: none; color: var(--muted); }
 .sw-more { display: flex; flex-direction: column; gap: var(--sp-3); margin: var(--sp-1) 0 var(--sp-1) var(--sp-6); min-width: 0; }
 .sw-does { margin: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
 .sw-does > div { display: grid; grid-template-columns: 56px minmax(0, 1fr); /* style-ok: the width of the longer of its two words */ gap: var(--sp-2); }
