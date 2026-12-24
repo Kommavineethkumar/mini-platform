@@ -44,7 +44,8 @@
 .island .isl-dot { display: inline-flex; }
 .island .isl-n { font-size: var(--fs-meta); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
 .island-slot { flex: none; }
-.island-card .isl-act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+/* A long title keeps the whole first line; its buttons then sit under it, at the end. */
+.island-card .isl-act { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-15); }
 .island-card .isl-act[data-stale] { opacity: .6; }
 .island-card .isl-body { flex-basis: 100%; font-size: var(--fs-sm); padding: 0 0 var(--sp-05) 22px; }
 .island-card .isl-kv { flex-basis: 100%; display: flex; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-sm); padding: 0 0 0 22px; }

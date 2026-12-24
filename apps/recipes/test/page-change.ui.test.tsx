@@ -1,0 +1,131 @@
+// @vitest-environment happy-dom
+// "A page you watch changes" in the routine sheet: which page, trying it on that page first, and what is kept.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, expect, it, vi } from "vitest";
+import { mini } from "@mini/sdk";
+import type { Recipe, Routine } from "../src/core";
+import { PAGE_EVENT } from "../src/events";
+import { type RoutineRow, api } from "../src/ui/api";
+import { ChooseRecipe } from "../src/ui/ChooseRecipe";
+import { RoutineSheet } from "../src/ui/RoutineSheet";
+
+const recipe = {
+  id: "keep", title: "Note the page", description: "", icon: "note", category: "notes", mode: "ask", apps: ["dev.mini.notes"], prompt: "", actions: ["notes.append.v1"],
+  steps: [{ action: "notes.append.v1", input: { title: "Changed", text: "- {{page}}" } }], inputs: [{ name: "page", label: "Page address", type: "url", required: true }],
+} as unknown as Recipe;
+const PAGES = [
+  { id: "w_1", title: "Flights to Goa", url: "https://fly.example/goa", setBy: "you", looksFor: "Tells you when something changes on the page." },
+  { id: "w_2", title: "Gala tickets", url: "https://hall.example/gala", setBy: "you", looksFor: "Tells you when the page says “Book now”.", once: true },
+];
+let root: HTMLElement;
+afterEach(async () => { await act(() => render(null, root)); root.remove(); document.body.innerHTML = ""; vi.restoreAllMocks(); });
+
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+async function sheet(o: { routine?: Partial<RoutineRow>; pages?: object[] | Error; r?: Recipe; start?: object } = {}) {
+  const pages = o.pages ?? PAGES;
+  const call = vi.spyOn(mini, "call").mockImplementation((async (action: string) => {
+    if (action === "browser.watch.choices.v1") { if (pages instanceof Error) throw pages; return { watches: pages }; }
+    return { bots: [], conversations: [] };
+  }) as never);
+  vi.spyOn(mini, "settings", "get").mockReturnValue({});
+  vi.spyOn(mini, "isReady", "get").mockReturnValue(true);
+  Object.defineProperty(mini, "ui", { configurable: true, value: { toast: vi.fn(), setTitle() {} } });
+  const save = vi.spyOn(api, "saveRoutine").mockResolvedValue({ id: "rt" } as never);
+  root = document.createElement("div"); document.body.append(root);
+  const r = o.r ?? recipe;
+  const row = o.routine && { id: "rt_a", recipeId: r.id, label: "Mine", inputs: {}, tzOffsetMinutes: 0, notify: "toast", allow: [], enabled: true, createdAt: 1, updatedAt: 1, history: [], schedule: { kind: "event" }, triggerOnEvent: PAGE_EVENT, eventInputs: { page: "url" }, ...o.routine } as RoutineRow;
+  await act(() => render(<RoutineSheet recipe={r} routine={row} start={o.start as never} actions={[{ id: "notes.append.v1", appId: "dev.mini.notes", title: "Add to a note", sideEffect: "local" } as never]} installed={new Set(["dev.mini.browser", "dev.mini.notes"])} onSaved={vi.fn()} onClose={vi.fn()} />, root));
+  await settle();
+  return { call, save, saved: () => save.mock.calls.at(-1)?.[0] as Routine };
+}
+const all = (q: string) => [...document.querySelectorAll<HTMLElement>(q)];
+const press = async (name: string) => {
+  const b = all("button, [role=option]").find((x) => x.textContent?.trim() === name);
+  if (!b) throw new Error(`No “${name}” in ${document.body.textContent}`);
+  await act(async () => { b.click(); await new Promise((r) => setTimeout(r, 0)); });
+};
+const said = () => document.body.textContent ?? "";
+const which = () => [...document.querySelectorAll("select")].find((x) => [...x.options].some((o) => o.text === "Any page you watch"));
+const shows = () => which()?.selectedOptions[0]?.text;
+const choose = (name: string) => act(async () => {
+  const s = which(), o = [...(s?.options ?? [])].find((x) => x.text === name);
+  if (!s || !o) throw new Error(`No page “${name}”`);
+  s.value = o.value;
+  s.dispatchEvent(new Event("change", { bubbles: true }));
+});
+
+it("waits for one of the pages the person watches, with that page as the answer", async () => {
+  const t = await sheet();
+  await press("When something happens");
+  await press("A page you watch changes");
+  await settle();
+  expect(said()).toContain("Runs at most once every 10 minutes for each page.");
+  expect(shows()).toBe("Any page you watch");
+  await choose("Gala tickets");
+  expect(said()).toContain("Tells you when the page says “Book now”. Browser stops watching after that, so this runs once.");
+  await press("Save");
+  expect(t.saved()).toMatchObject({ schedule: { kind: "event" }, triggerOnEvent: PAGE_EVENT, watch: { id: "w_2", title: "Gala tickets" }, eventInputs: { page: "url" }, cooldownSec: 600, notify: "when-needed" });
+});
+
+it("keeps no page for any page, and none for another event", async () => {
+  const t = await sheet({ routine: { watch: { id: "w_1", title: "Flights to Goa" } } });
+  expect(shows()).toBe("Flights to Goa");
+  await choose("Any page you watch");
+  await press("Save");
+  expect(t.saved()).not.toHaveProperty("watch");
+});
+
+it("keeps the page of a saved routine when the Browser does not answer, and says so when it is no longer watched", async () => {
+  const quiet = await sheet({ routine: { watch: { id: "w_9", title: "Old page" } }, pages: new Error("Browser is off") });
+  expect(shows()).toBe("Old page");
+  expect(said()).not.toContain("no longer watches");
+  await press("Save");
+  expect(quiet.saved()).toMatchObject({ watch: { id: "w_9", title: "Old page" } });
+  await act(() => render(null, root)); root.remove();
+  await sheet({ routine: { watch: { id: "w_9", title: "Old page" } } });
+  expect(said()).toContain("Browser no longer watches this page, so nothing starts it. Choose another one.");
+});
+
+it("says what to do when no page is watched yet", async () => {
+  await sheet({ start: { event: PAGE_EVENT, eventInputs: { page: "url" } }, pages: [] });
+  expect(said()).toContain("You don’t watch a page yet. Open one in Browser and ask Mini to watch it.");
+});
+
+it("can be tried on the page before it is saved, without changing anything", async () => {
+  const t = await sheet({ start: { event: PAGE_EVENT, eventInputs: { page: "url" }, watch: { id: "w_1", title: "Flights to Goa" } } });
+  await press("Try it");
+  await settle();
+  expect(said()).toContain("What it would do for Flights to Goa"); // the one page: nothing to choose
+  expect(said()).toContain("https://fly.example/goa");
+  await press("Back");
+  expect(said()).toContain("Which page"); // the form again, as it was
+  expect(shows()).toBe("Flights to Goa");
+  await choose("Any page you watch");
+  await press("Try it");
+  await settle();
+  expect(said()).toContain("Try it with a page you watch");
+  await act(async () => { const row = all('[data-start="w_2"]')[0]; (row?.querySelector("button") ?? row)?.click(); await new Promise((r) => setTimeout(r, 0)); });
+  await settle();
+  expect(said()).toContain("What it would do for Gala tickets");
+  await press("Back");
+  expect(said()).toContain("Try it with a page you watch");
+  expect(t.save).not.toHaveBeenCalled();
+  expect(t.call.mock.calls.map(([a]) => a)).not.toContain("notes.append.v1");
+});
+
+it("refuses to put a page's address into a command", async () => {
+  const t = await sheet({ start: { event: PAGE_EVENT, eventInputs: { page: "url" } }, r: { ...recipe, actions: ["terminal.run.v1"], steps: [{ action: "terminal.run.v1", input: { command: "open {{page}}" } }] } as never });
+  await press("Save");
+  expect(all('[role="alert"]')[0]?.textContent).toContain("so it can’t come from a web page");
+  expect(t.save).not.toHaveBeenCalled();
+});
+
+it("asks which recipe to run when the page is what the person came with", async () => {
+  vi.spyOn(mini, "settings", "get").mockReturnValue({});
+  root = document.createElement("div"); document.body.append(root);
+  await act(() => render(<ChooseRecipe when="“Flights to Goa” changes" recipes={[{ ...recipe, id: "other", title: "Tidy a folder", inputs: [] }, recipe]} installed={new Set()} onPick={vi.fn()} onMessage={vi.fn()} onMake={vi.fn()} onClose={vi.fn()} />, root));
+  expect(said()).toContain("Choose what should run when “Flights to Goa” changes.");
+  expect(said()).not.toContain("Send a message to a chat");
+  expect(all(".pk-t").map((x) => x.textContent)).toEqual(["Note the page", "Tidy a folder"]); // what takes a page comes first
+});
