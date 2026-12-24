@@ -65,6 +65,6 @@ describe("what it is called, and what is taken from storage", () => {
   });
   it("takes a work back whole or not at all", () => {
     for (const [w] of MEANT) { const { work } = read(s, w); const one = work?.do === "math" ? { ...work, digits: 2 } : work; expect(readWork(JSON.parse(JSON.stringify(one)))).toEqual(one); }
-    for (const bad of [null, {}, { do: "share", col: -1, digits: 1 }, { do: "math", op: "power", a: { col: 1 }, b: { col: 2 }, digits: 2 }, { do: "math", op: "plus", a: { col: 1 }, b: {}, digits: 2 }, { do: "when", col: 0, test: { is: "eval" }, then: "", other: "" }, { do: "join", a: 0, b: 1, between: 5 }]) expect(readWork(bad)).toBeNull();
+    for (const bad of [null, {}, { do: "share", col: -1, digits: 1 }, { do: "math", op: "power", a: { col: 1 }, b: { col: 2 }, digits: 2 }, { do: "math", op: "plus", a: { col: 1 }, b: {}, digits: 2 }, { do: "when", col: 0, test: { is: "eval" }, say: "", other: "" }, { do: "join", a: 0, b: 1, between: 5 }]) expect(readWork(bad)).toBeNull();
   });
 });

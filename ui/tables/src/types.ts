@@ -253,7 +253,7 @@ export type Work =
   | { do: "part"; part: "month" | "monthyear" | "year" | "weekday"; col: number }
   | { do: "join"; a: number; b: number; between: string }
   | { do: "word"; which: "first" | "last"; col: number }
-  | { do: "when"; col: number; test: Test; then: string; other: string };
+  | { do: "when"; col: number; test: Test; say: string; other: string };
 
 /** An order for the rows on screen. */
 export interface RowSort { column: number; down: boolean }

@@ -1,6 +1,6 @@
 // A worked-out column in a file: values in a CSV, real formulas with their results in a workbook, and a workbook opened again with
 // its columns still working. Every kind of formula was also worked out by LibreOffice from a file whose kept results were taken out,
-// over 36 rows with empty, wrong and odd cells: the 1,080 results were those written here.
+// over 36 rows with empty, wrong and odd cells: the 1,044 results were those written here.
 import { describe, expect, it } from "vitest";
 import { cellsOf, newTable, openTable, withChanges, xlsxBytes } from "../src/file/index";
 import type { FileSheet, SheetChanges, TableFile, Work } from "../src/types";

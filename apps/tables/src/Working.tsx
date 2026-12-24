@@ -38,6 +38,8 @@ export function WorkDialog({ desk, file, view, at, about, onDone, onClose }: { d
     const columns = at === undefined ? [...named, one] : named.map((c) => (c.col === id ? one : c));
     return { sheet: withChanges(view.base, { ...file.edits.changed(file.sheet), columns }), column: at ?? named.length };
   }, [sheet, work, called]);
+  /** A row of totals at the end is a row like any other to a column that adds all of them up. */
+  const total = work?.do === "share" && view.base.notes.some((n) => /^The last row adds up/.test(n)) ? "The last row adds up the ones above it, and is counted here as well. " : "";
   const foot = useMemo(() => {
     if (!work) return "";
     if (file.made) return "Saved as an Excel file it stays a formula. Saved as CSV, only the results are kept.";
@@ -56,7 +58,7 @@ export function WorkDialog({ desk, file, view, at, about, onDone, onClose }: { d
   return (
     <Dialog title={old ? "Change how it is worked out" : "Work out a column"} width={540} first=".tb-ask-line .inp" onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!work || busy} onClick={() => void go()}>{old ? "Change column" : "Add column"}</Button></>}>
-      {work || sheet.columns.length ? <WorkBox sheet={sheet} work={work} onWork={setWork} name={name} onName={setName} from={(c) => !round.has(c)} tried={tried} at={at} foot={foot} /> : <p class="refused">There is nothing in this table to work with yet.</p>}
+      {work || sheet.columns.length ? <WorkBox sheet={sheet} work={work} onWork={setWork} name={name} onName={setName} from={(c) => !round.has(c)} tried={tried} at={at} foot={foot && total + foot} /> : <p class="refused">There is nothing in this table to work with yet.</p>}
     </Dialog>
   );
 }

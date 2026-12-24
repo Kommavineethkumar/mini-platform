@@ -84,12 +84,12 @@ describe("shares, dates, words and either-or", () => {
     expect(gives({ do: "word", which: "last", col: CUSTOMER })).toEqual(["Chen", "Ruiz", "Said", "Bo"]);
   });
   it("writes one thing or another, and nothing where there is nothing to go by", () => {
-    const over: Work = { do: "when", col: AMOUNT, test: { is: "between", from: 199.9, over: true }, then: "High", other: "Low" };
+    const over: Work = { do: "when", col: AMOUNT, test: { is: "between", from: 199.9, over: true }, say: "High", other: "Low" };
     expect(gives(over)).toEqual(["High", "Low", "Low", ""]);
     expect(gives({ ...over, test: { is: "between", from: 199.9 } })).toEqual(["High", "High", "Low", ""]);
-    expect(gives({ do: "when", col: STATUS, test: { is: "none", values: ["paid"] }, then: "To do", other: "" })).toEqual(["", "To do", "", ""]);
-    expect(gives({ do: "when", col: DELIVERED, test: { is: "empty" }, then: "Late", other: "" })).toEqual(["", "", "Late", ""]);
-    const t = added(s, { do: "when", col: STOCK, test: { is: "between", from: 4 }, then: "1", other: "0" });
+    expect(gives({ do: "when", col: STATUS, test: { is: "none", values: ["paid"] }, say: "To do", other: "" })).toEqual(["", "To do", "", ""]);
+    expect(gives({ do: "when", col: DELIVERED, test: { is: "empty" }, say: "Late", other: "" })).toEqual(["", "", "Late", ""]);
+    const t = added(s, { do: "when", col: STOCK, test: { is: "between", from: 4 }, say: "1", other: "0" });
     expect([texts(t, 9), t.columns[9].kind, t.key(0, 9)]).toEqual([["1", "1", "0", "0"], "number", 1]);
   });
   it("works one column out from another that is worked out", () => {

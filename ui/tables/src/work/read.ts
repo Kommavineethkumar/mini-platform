@@ -105,7 +105,7 @@ function together(sheet: Sheet, op: Op, left: string, right: string, how: string
     if (kinds.every((k) => k === "date") && op === "minus") return { work: { do: "days", from: b.term.col, to: a.term.col }, sure };
     if (kinds.includes("text") && op === "plus") return { work: { do: "join", a: a.term.col, b: b.term.col, between: " " }, sure };
   }
-  const odd = [a.term, b.term].find((t, i) => kinds[i] !== "number") as { col: number };
+  const odd = [a.term, b.term].find((_, i) => kinds[i] !== "number") as { col: number };
   throw wrong(sheet, odd.col, "numbers");
 }
 function sums(sheet: Sheet, s: string): Found | null {
@@ -246,7 +246,7 @@ function when(sheet: Sheet, s: string, quotes: readonly string[]): Found | null 
   if (test === undefined) return null;
   const t = testIn(sheet, back(test)), a = give(then), b = give(other);
   if (!t) { const c = notKnown(sheet, back(test)); throw new Said(c.length ? unknown(c) : "Not sure when that is. Try “when”, a column and what it is, such as “is over 100”."); }
-  return a === null || b === null || (!a && !b) ? null : { work: { do: "when", col: t.col, test: t.test, then: a, other: b }, sure: t.sure };
+  return a === null || b === null || (!a && !b) ? null : { work: { do: "when", col: t.col, test: t.test, say: a, other: b }, sure: t.sure };
 }
 
 // ---------------------------------------------------------------------------------------------- all of it

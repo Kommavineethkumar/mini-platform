@@ -5,7 +5,7 @@ import { showDate, showNumber, WEEKDAYS } from "../ask/show";
 import type { Column, Filter, Sheet, Term, Test, Work } from "../types";
 import { isCol } from "./terms";
 
-export type WorkSlot = "a" | "op" | "b" | "digits" | "col" | "part" | "between" | "test" | "then" | "other";
+export type WorkSlot = "a" | "op" | "b" | "digits" | "col" | "part" | "between" | "test" | "say" | "other";
 export interface WorkPart { text: string; slot?: WorkSlot }
 type Named = (col: number) => Column | undefined;
 
@@ -57,7 +57,7 @@ export function sayWork(w: Work, column: Named, rounded = false): WorkPart[] {
     case "part": return [{ text: "the " }, { text: PARTS[w.part], slot: "part" }, { text: " of " }, { text: name(w.col), slot: "col" }];
     case "join": return [{ text: name(w.a), slot: "a" }, { text: " and " }, { text: name(w.b), slot: "b" }, { text: " with " }, { text: betweenWords(w.between), slot: "between" }, { text: " between" }];
     case "word": return [{ text: "the " }, { text: `${w.which} word`, slot: "part" }, { text: " of " }, { text: name(w.col), slot: "col" }];
-    case "when": return [{ text: clip(w.then) || "nothing", slot: "then" }, { text: " when " }, { text: `${name(w.col)} ${testWords(w.test, column(w.col))}`, slot: "test" }, { text: ", otherwise " }, { text: clip(w.other) || "nothing", slot: "other" }];
+    case "when": return [{ text: clip(w.say) || "nothing", slot: "say" }, { text: " when " }, { text: `${name(w.col)} ${testWords(w.test, column(w.col))}`, slot: "test" }, { text: ", otherwise " }, { text: clip(w.other) || "nothing", slot: "other" }];
   }
 }
 export const digitWords = (d: number): string => (d === 0 ? "a whole number" : `${d} ${d === 1 ? "decimal" : "decimals"}`);

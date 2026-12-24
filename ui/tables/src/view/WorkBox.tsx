@@ -31,7 +31,7 @@ export interface WorkBoxProps {
 
 type What = Exclude<WorkSlot, never> | "kind" | "number" | "percent";
 interface Open { what: What; slot: WorkSlot | "kind"; x: number; y: number; /** The column a new condition is about, before anything is chosen for it. */ filter?: Filter | null; column?: number }
-const TITLE: Record<What, string> = { a: "Which column", b: "Which column", col: "Which column", op: "What to do with them", digits: "How exact", part: "Which part", between: "What stands between", test: "When", then: "What to write", other: "What to write otherwise", kind: "Work out something else", number: "A number", percent: "A percentage" };
+const TITLE: Record<What, string> = { a: "Which column", b: "Which column", col: "Which column", op: "What to do with them", digits: "How exact", part: "Which part", between: "What stands between", test: "When", say: "What to write", other: "What to write otherwise", kind: "Work out something else", number: "A number", percent: "A percentage" };
 /** Rows shown before anything is added, and how many are gone through to count those without a result. */
 const SHOWN = 4, COUNTED = 50_000;
 
@@ -54,7 +54,7 @@ export function WorkBox({ sheet, work: w, onWork, name, onName, from = () => tru
 
   // ------------------------------------------------------------------ the sentence
   const press = (what: What, slot: Open["slot"]) => (e: MouseEvent) => { const el = e.currentTarget as HTMLElement; el.focus({ preventScroll: true }); setOpen({ what, slot, ...under(el) }); };
-  const panels = new Set<What>(["test", "then", "other", "number", "percent"]);
+  const panels = new Set<What>(["test", "say", "other", "number", "percent"]);
   const whatOf = (slot: WorkSlot): What => { const t: Term | null = w?.do === "math" && (slot === "a" || slot === "b") ? w[slot] : null; return t && !isCol(t) ? (t.percent ? "percent" : "number") : slot; };
   const parts = useMemo(() => (w ? sayWork(w, (c) => sheet.columns[c], cutShort(w, cells, sheet.rows)) : []), [sheet, w]);
   const draw = (p: WorkPart, i: number) => {
@@ -131,7 +131,7 @@ export function WorkBox({ sheet, work: w, onWork, name, onName, from = () => tru
       return <Popover key="number" role="dialog" x={open.x} y={open.y} width={Math.min(width, 256)} label={TITLE[what]} onClose={shut}><NumberPanel percent={percent} start={start} onNumber={set} onColumn={() => setOpen({ ...open, what: slot })} onDone={shut} /></Popover>;
     }
     if (w.do !== "when") return null;
-    if (what === "then" || what === "other") return <Popover key={key} role="dialog" x={open.x} y={open.y} width={Math.min(width, 256)} label={TITLE[what]} onClose={shut}><TextPanel title={TITLE[what]} start={w[what]} onText={(t) => put({ ...w, [what]: t })} onDone={shut} /></Popover>;
+    if (what === "say" || what === "other") return <Popover key={key} role="dialog" x={open.x} y={open.y} width={Math.min(width, 256)} label={TITLE[what]} onClose={shut}><TextPanel title={TITLE[what]} start={w[what]} onText={(t) => put({ ...w, [what]: t })} onDone={shut} /></Popover>;
     if (what !== "test") return null;
     const filter = open.filter === undefined ? filterFrom(sheet, w.col, w.test) : open.filter;
     return (

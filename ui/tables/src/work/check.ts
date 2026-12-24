@@ -29,7 +29,7 @@ export function readWork(raw: unknown): Work | null {
     case "part": return col(w.col) && one(w.part, "month", "monthyear", "year", "weekday") ? { do: "part", part: w.part, col: w.col } : null;
     case "join": return col(w.a) && col(w.b) && words(w.between, 100) ? { do: "join", a: w.a, b: w.b, between: w.between } : null;
     case "word": return col(w.col) && one(w.which, "first", "last") ? { do: "word", which: w.which, col: w.col } : null;
-    case "when": { const t = test(w.test); return col(w.col) && t && words(w.then) && words(w.other) ? { do: "when", col: w.col, test: t, then: w.then, other: w.other } : null; }
+    case "when": { const t = test(w.test); return col(w.col) && t && words(w.say) && words(w.other) ? { do: "when", col: w.col, test: t, say: w.say, other: w.other } : null; }
     default: return null;
   }
 }

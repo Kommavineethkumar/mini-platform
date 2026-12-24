@@ -75,7 +75,7 @@ function formulaAt(w: Work, from: Cells, { letters, first, last }: Spot): string
     case "word": { const c = at(w.col); return w.which === "first" ? `IF(${c}="","",LEFT(TRIM(${c}),FIND(" ",TRIM(${c})&" ")-1))` : `IF(${c}="","",TRIM(RIGHT(SUBSTITUTE(TRIM(${c})," ",REPT(" ",255)),255)))`; }
     case "when": {
       const c = at(w.col), column = from.column(w.col) as Column, plain = shapeOf(w, from).kind === "number", give = (s: string): string => (s.trim() ? (plain ? number(Number(s)) : text(s.trim())) : '""');
-      const says = `IF(${testOf(w.test, column, c)},${give(w.then)},${give(w.other)})`, as = takenAs(w, from);
+      const says = `IF(${testOf(w.test, column, c)},${give(w.say)},${give(w.other)})`, as = takenAs(w, from);
       return as === "number" || as === "date" ? some([w.col], says) : ofEmpty(w.test) ? says : `IF(${c}="","",${says})`;
     }
   }
@@ -102,7 +102,7 @@ export function whyValues(w: Work, from: Cells, raw: (row: number, col: number) 
   if (gone) return "A column it was worked out from is gone, so Excel gets the results and no formula.";
   if (w.do === "share" && rows.length > LONG_SHARE) return "This table is long, so Excel gets the results and no formula.";
   if (w.do === "when" && as === "date" && (w.test.is === "between" || w.test.is === "outside") && [w.test.from ?? 0, (w.test.to ?? -1) + 1].some((ms) => ms % DAY)) return "It goes by a time of day, so Excel gets the results and no formula.";
-  if (formulasOf(w, from, { letters: () => "XXX", first: 1_000_000, last: 1_000_000 })(1_000_000).length > LONG_FORMULA || (w.do === "when" && [w.then, w.other, ...("values" in w.test ? w.test.values : "text" in w.test ? [w.test.text] : [])].some((s) => s.length > 200 || s.includes(HERE)))) return "This is too long for a formula, so Excel gets the results.";
+  if (formulasOf(w, from, { letters: () => "XXX", first: 1_000_000, last: 1_000_000 })(1_000_000).length > LONG_FORMULA || (w.do === "when" && [w.say, w.other, ...("values" in w.test ? w.test.values : "text" in w.test ? [w.test.text] : [])].some((s) => s.length > 200 || s.includes(HERE)))) return "This is too long for a formula, so Excel gets the results.";
   // An error in the column makes the sum of it one too.
   const strict = w.do === "share";
   for (const col of uses) {
@@ -168,8 +168,8 @@ export function workOf(formula: string, colOf: (letters: string) => number, from
 function whenOf(formula: string, col: number, column: Column | undefined): Work | null {
   const GIVE = `(?:${STR}|${NUM})`, m = new RegExp(`^IF\\(([^]*),${GIVE},${GIVE}\\)$`).exec(formula);
   if (!m || !column) return null;
-  const give = (s: string | undefined, n: string | undefined): string => (s !== undefined ? un(s) : n ?? ""), not = /^NOT\(([^]*)\)$/.exec(m[1]), says = not ? not[1] : m[1], then = give(m[2], m[3]), other = give(m[4], m[5]);
-  const made = (test: Test): Work => ({ do: "when", col, test, then, other });
+  const give = (s: string | undefined, n: string | undefined): string => (s !== undefined ? un(s) : n ?? ""), not = /^NOT\((.*)\)$/s.exec(m[1]), says = not ? not[1] : m[1], then = give(m[2], m[3]), other = give(m[4], m[5]);
+  const made = (test: Test): Work => ({ do: "when", col, test, say: then, other });
   if (/^[A-Z]+\d+<>""$/.test(says)) return made({ is: "filled" });
   if (/^[A-Z]+\d+=""$/.test(says) && !not) return made({ is: "empty" });
   const has = new RegExp(`^ISNUMBER\\(SEARCH\\(${STR},[A-Z]+\\d+\\)\\)$`).exec(says);

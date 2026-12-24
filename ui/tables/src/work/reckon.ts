@@ -70,7 +70,7 @@ export function shapeOf(w: Work, from: Cells, grouped = false): Shape {
     case "share": return percents(w.digits);
     case "part": return w.part === "year" ? numbers({}, false, "General") : TEXT;
     case "when": {
-      const both = [w.then, w.other].filter((s) => s.trim());
+      const both = [w.say, w.other].filter((s) => s.trim());
       if (both.length && both.every((s) => plainNumber(s) !== null)) return numbers({ decimals: Math.max(...both.map((s) => s.split(".")[1]?.trim().length ?? 0)) }, true, "General");
       return both.length && both.every((s) => /^(?:yes|no)$/i.test(s.trim())) ? { ...TEXT, kind: "yesno" } : TEXT;
     }
@@ -178,7 +178,7 @@ export function reckon(w: Work, from: Cells, rows: () => Iterable<number>): (row
     case "join": return (r) => { const a = from.text(r, w.a).trim(), b = from.text(r, w.b).trim(); return a && b ? `${a}${w.between}${b}` : a || b || null; };
     case "word": return (r) => { const all = words(from.text(r, w.col)); return (w.which === "first" ? all[0] : all.at(-1)) ?? null; };
     case "when": {
-      const kind = from.column(w.col)?.kind ?? "text", number = shapeOf(w, from).kind === "number", give = (s: string): number | string | null => (!s.trim() ? null : number ? Number(s) : s.trim()), then = give(w.then), other = give(w.other), holds = tester(w.test, kind);
+      const kind = from.column(w.col)?.kind ?? "text", number = shapeOf(w, from).kind === "number", give = (s: string): number | string | null => (!s.trim() ? null : number ? Number(s) : s.trim()), then = give(w.say), other = give(w.other), holds = tester(w.test, kind);
       return (r) => { const yes = holds(from.key(r, w.col), from.text(r, w.col)); return yes === null ? null : yes ? then : other; };
     }
   }

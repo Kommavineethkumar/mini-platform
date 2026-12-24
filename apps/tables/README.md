@@ -7,6 +7,7 @@ words, see the rows behind a figure, find, sort, keep only some rows, change cel
 src/desk.ts       the files open in one view: opening, sheets, order, typing, saving, looking at the disk again. No DOM
 src/edits.ts      what was typed, step by step; the file as opened stays the ground, so Undo also works past a save
 src/made.ts       tables that are no file yet, and the check on one another app hands over; paste.ts is the clipboard, Making.tsx their dialogs
+src/Working.tsx   working a column out: the menu of the "+", and the dialog; works.ts is what is said of such columns
 src/shifted.ts    a question and its conditions after a column came or went
 src/disk.ts       saving over a file and to a new name, with every way that can fail; hostDisk.ts is Mini's host behind it
 src/asking.ts     what is asked of a sheet: one list of conditions for the table and the question, the chosen group, what is kept of it
@@ -37,6 +38,14 @@ tables, array formulas or protection. Then the person is offered a CSV copy. `Ta
 **A table that is no file yet** (New table, Paste cells, the `open.table` intent) lives under a key on this device (`keep.ts`, `tables:new:`) until it is saved
 as CSV or .xlsx in the workspace folder, and then goes on as that file. What another app hands over is text: cut to size, no hidden characters, never a formula
 in the file that is written, and the address it came from is shown and never opened. The Browser sends one from "Get a table from this page".
+
+**A column that works itself out** ("+" after the headings, or a column's menu) is kept as what it says, never as cells: `Work` in
+`ui/tables/src/types.ts`, on the column, naming others by the numbers they keep. `ui/tables/src/work/` reads the plain words, says the sentence, reckons a row
+and writes the Excel formula. A result is worked out when it is looked at, so it follows every change and a table of 200,000 rows stays quick.
+A CSV gets the results. A workbook gets a formula with its result in every row, unless Excel would come to another one in any row
+(`whyValues`: a number kept as text, a day before March 1900): then it gets the results, and the dialog says why. Rounding is part of the formula,
+so the two agree to the last figure. When a workbook is opened, a column is taken for one of these only if every row has exactly our formula and result.
+Renaming a column it comes from changes nothing. Taking one out leaves the results as they read, which is said, and it is no formula from then on.
 
 **Asking.** The field stands in one line over the table; an answer opens under it, with the table to its right from 860 px, below it
 under that, and in place of it once a group's rows are shown in a view narrower than 560 px. The conditions on the rows are one list

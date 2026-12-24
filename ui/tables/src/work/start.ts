@@ -58,9 +58,9 @@ export function startWith(sheet: Sheet, kind: KindOf, column?: number): Work | n
     case "word": { const some = texts.filter((c) => wordsIn(sheet, c) > 0.5), c = mine(texts) ?? some.find((x) => isWho(sheet, x)) ?? some[0]; return c === undefined ? null : { do: "word", which: "first", col: c }; }
     case "when": {
       const c = mine(numbers) ?? money[0] ?? counts[0] ?? numbers[0];
-      if (c !== undefined && (column === undefined || mine(texts) === undefined)) return { do: "when", col: c, test: { is: "between", from: middleOf(sheet, c), over: true }, then: "High", other: "Low" };
+      if (c !== undefined && (column === undefined || mine(texts) === undefined)) return { do: "when", col: c, test: { is: "between", from: middleOf(sheet, c), over: true }, say: "High", other: "Low" };
       const t = mine(texts) ?? texts[0];
-      return t === undefined ? null : { do: "when", col: t, test: { is: "empty" }, then: "Missing", other: "" };
+      return t === undefined ? null : { do: "when", col: t, test: { is: "empty" }, say: "Missing", other: "" };
     }
   }
 }
@@ -116,7 +116,7 @@ export function nameFor(sheet: Sheet, w: Work, but = -1): string {
       case "part": return { month: "Month", monthyear: "Month and year", year: "Year", weekday: "Weekday" }[w.part];
       case "join": return heads(sheet, w.a, /^(?:first|given) ?name$/) && heads(sheet, w.b, /^(?:last|family|sur) ?name$/) ? "Full name" : `${name(w.a)} and ${name(w.b)}`;
       case "word": return isWho(sheet, w.col) ? (w.which === "first" ? "First name" : "Last name") : `${capital(w.which)} word of ${name(w.col)}`;
-      case "when": return [w.then.trim(), w.other.trim()].filter(Boolean).join(" or ") || "Result";
+      case "when": return [w.say.trim(), w.other.trim()].filter(Boolean).join(" or ") || "Result";
     }
   };
   const said = say().replace(/\s+/g, " ").trim().slice(0, 80);
