@@ -7,6 +7,8 @@ import { App } from "../src/App";
 import { makeShared, type SharedRuntime } from "../../../sdk/js/src/shared";
 import { type Answer, type Ask, ASKS_ROOM, dayOf } from "../src/shelf/asks";
 import { copyRoom, MAX_SHARED_BYTES, newToken, piecesFor, sha256, type SharedFile, SHELF_ROOM, splitPieces, pieceId, talkRoom } from "../src/shelf/shelf";
+import { GROUPS_ROOM } from "../src/shelf/groups";
+import { LOOKED_MS, openedRoom } from "../src/shelf/opened";
 import { type Version, VERSIONS_ROOM } from "../src/shelf/versions";
 import { fakeCtx } from "./fake-ctx";
 import { type FakeClient, FakeRooms, type FakeScope } from "./fake-rooms";
@@ -102,6 +104,9 @@ const openShelf = async () => { await openMore(root); await press(menuItem("Shar
 const names = () => [...(sheet()?.querySelectorAll(".shelf-row strong") ?? [])].map((el) => el.textContent);
 const pick = async (name: string) => { await press([...(sheet()?.querySelectorAll<HTMLElement>(".shelf-row") ?? [])].find((el) => el.querySelector("strong")?.textContent === name)); await settle(); };
 const pane = () => sheet()?.querySelector<HTMLElement>(".shelf-pane") ?? null;
+/** The rows of the open shared file's own menu, and one of them. */
+const paneRows = async () => { const more = pane()?.querySelector<HTMLButtonElement>('[aria-label^="More for "]'); if (!more) return []; await press(more); const rows = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"] .t')].map((r) => r.firstChild?.textContent ?? ""); await press(more); return rows; };
+const paneRow = async (text: string) => { await press(pane()?.querySelector<HTMLButtonElement>('[aria-label^="More for "]')); const found = menuItem(text); if (!found) throw new Error(`no row ${text}`); await press(found); await settle(); };
 const everything = () => JSON.stringify([...server.rooms].map(([at, room]) => [at, [...room]]));
 
 it("does not exist while the switch is off, and opens no room", async () => {
@@ -226,9 +231,9 @@ it("stops sharing after asking, and only an owner may do it for someone else", a
   await mount();
   const file = await bens("Agenda.md", "# Agenda");
   await openShelf(); await pick("Agenda.md");
-  expect(button(pane(), "Stop sharing…")).toBeNull();
+  expect(await paneRows()).toEqual(["Move to a group…"]);
   await act(() => amy.setScope({ role: "owner" })); await settle();
-  await press(button(pane(), "Stop sharing…")); await settle();
+  await paneRow("Stop sharing…");
   const ask = [...document.body.querySelectorAll<HTMLElement>(".mini-dialog")].at(-1) ?? null;
   expect(ask?.textContent).toContain("Ben keeps the original file");
   expect(server.room("ws1", SHELF_ROOM).size).toBe(1);
@@ -296,7 +301,8 @@ it("lets someone who can only look see and save, and nothing else", async () => 
   await closeMore(root);
   await openShelf(); await pick("Agenda.md");
   expect(button(pane(), "Save a copy")?.disabled).toBe(false);
-  expect(button(pane(), "Stop sharing…")).toBeNull();
+  expect(pane()?.querySelector('[aria-label^="More for "]')).toBeNull();
+  expect(sheet()?.textContent).not.toContain("Teammates see which shared files you open");
   expect(pane()?.querySelector("textarea")).toBeNull();
 });
 
@@ -522,7 +528,7 @@ it("shows a teammate's request as it arrives, and shares the file picked for it 
   expect(needed()?.textContent).toContain("You shared Notes.txt for Ben");
   expect(button(needed(), "Share a file for this: The <b>March</b> budget")).toBeNull();
   // The file is taken off again, so the request is needed again.
-  await pick("Notes.txt"); await press(button(pane(), "Stop sharing…")); await settle();
+  await pick("Notes.txt"); await paneRow("Stop sharing…");
   await press(button(dialog("Stop sharing this file?"), "Stop sharing")); await settle(12);
   expect(requests()).toHaveLength(1);
   expect(needed()?.textContent).toContain("Ben asks you");
@@ -1406,4 +1412,240 @@ it("tells an agent plainly when there is nothing it may read, and opens nothing"
   await mount();
   await bens("Plan.md", "words");
   expect(await ask("files.shared.list.v1", {}, { workspace: "other" })).toMatchObject({ available: false, files: [] });
+});
+
+// ------------------------------------------------------------------ groups
+
+const PRESS = "a".repeat(24), OLD = "b".repeat(24);
+const groupRoom = () => Object.fromEntries([...server.room("ws1", GROUPS_ROOM)].map(([id, e]) => [id, e.value as { kind: string; name?: string; group?: string }]));
+/** Ben makes a group and puts files into it. */
+const bensGroup = (id: string, name: string, ...files: SharedFile[]) => {
+  server.put("ws1", GROUPS_ROOM, id, { v: 1, kind: "group", id, name }, BEN.id);
+  for (const file of files) server.put("ws1", GROUPS_ROOM, file.id, { v: 1, kind: "in", id: file.id, group: id }, BEN.id);
+};
+/** The list as it reads: headings with a #, then what is under them. */
+const outline = () => [...(sheet()?.querySelectorAll(".shelf-fold > strong, .shelf-row strong") ?? [])].map((el) => el.closest(".shelf-fold") ? `# ${el.textContent}` : el.textContent);
+const choose = async (label: string, option: string) => {
+  const field = [...document.body.querySelectorAll<HTMLLabelElement>(".mini-dialog label")].find((l) => l.textContent === label), select = field && document.getElementById(field.htmlFor) as HTMLSelectElement | null;
+  await act(() => { if (!select) throw new Error(`no ${label}`); select.value = [...select.options].find((o) => o.text === option)?.value ?? "?"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+};
+const groupName = () => document.body.querySelector<HTMLInputElement>('.mini-dialog input[placeholder="Press kit"]');
+const groupRow = async (name: string, text: string) => { await press(sheet()?.querySelector<HTMLButtonElement>(`[aria-label="More for the group ${name}"]`)); await press(menuItem(text)); await settle(); };
+
+it("moves a file to a new group, to another one, and out again", async () => {
+  await mount();
+  const logo = await bens("Logo.txt", "logo"), agenda = await bens("Agenda.md", "# Agenda");
+  await openShelf();
+  expect(outline().sort()).toEqual(["Agenda.md", "Logo.txt"]);
+  await pick("Logo.txt"); await paneRow("Move to a group…");
+  // Nothing is there yet, so there is only a name to type.
+  expect(dialog("Move to a group")?.querySelector("select")).toBeNull();
+  expect(button(dialog("Move to a group"), "Move")?.disabled).toBe(true);
+  await type(groupName(), "  Press   kit ");
+  await press(button(dialog("Move to a group"), "Move")); await settle();
+  expect(dialog("Move to a group")).toBeNull();
+  expect(outline()).toEqual(["Agenda.md", "# Press kit", "Logo.txt"]);
+  expect(pane()?.textContent).toContain("Moved to “Press kit”.");
+  const made = groupRoom()[logo.id]?.group ?? "";
+  expect(groupRoom()).toEqual({ [made]: { v: 1, kind: "group", id: made, name: "Press kit" }, [logo.id]: { v: 1, kind: "in", id: logo.id, group: made } });
+
+  // The same name, typed another way, is the same group.
+  await pick("Agenda.md"); await paneRow("Move to a group…");
+  await choose("Group", "New group…"); await type(groupName(), "press kit");
+  expect(dialog("Move to a group")?.textContent).toContain("Goes to the 1 file in “Press kit”.");
+  await press(button(dialog("Move to a group"), "Move")); await settle();
+  expect(outline()).toEqual(["# Press kit", "Agenda.md", "Logo.txt"]);
+  expect(groupRoom()[agenda.id]?.group).toBe(made);
+
+  await paneRow("Move to a group…");
+  expect(button(dialog("Move to a group"), "Move")?.disabled).toBe(true);
+  await choose("Group", "No group");
+  await press(button(dialog("Move to a group"), "Move")); await settle();
+  expect(outline()).toEqual(["Agenda.md", "# Press kit", "Logo.txt"]);
+  expect(groupRoom()[agenda.id]).toBeUndefined();
+  // The list an older Files reads has nothing new in it.
+  expect(JSON.stringify([...server.room("ws1", SHELF_ROOM).values()])).not.toContain("group");
+});
+
+it("folds groups on this device, says what is new in a shut one, and opens it for the file that is asked for", async () => {
+  await mount();
+  const logo = await bens("Logo.txt", "logo"); await bens("Agenda.md", "# Agenda");
+  bensGroup(PRESS, "Press kit", logo);
+  await openShelf();
+  const before = JSON.stringify([...server.rooms.keys()].sort()), fold = () => sheet()?.querySelector<HTMLButtonElement>(".shelf-fold");
+  expect(fold()?.getAttribute("aria-expanded")).toBe("true");
+  await press(fold()); await settle();
+  expect(outline()).toEqual(["Agenda.md", "# Press kit"]);
+  expect(fold()?.getAttribute("aria-label")).toBe("Press kit, 1 file, 1 new");
+  expect(JSON.stringify([...server.rooms.keys()].sort())).toBe(before);
+  await press(button(sheet(), "Close")); await settle(); await openShelf();
+  expect(outline()).toEqual(["Agenda.md", "# Press kit"]);
+  // A filter shows what it finds, by the group's name too.
+  for (let i = 0; i < 9; i++) await bens(`Other ${i}.txt`, "x");
+  await settle();
+  await type(sheet()?.querySelector<HTMLInputElement>('input[aria-label="Filter shared files"]') ?? null, "press"); await settle();
+  expect(outline()).toEqual(["# Press kit", "Logo.txt"]);
+  await press(button(sheet(), "Close")); await settle();
+  const mates = new Set<(key: string) => void>();
+  await act(() => render(null, root));
+  sdk.shared = { show: () => {}, onOpen: (cb: (key: string) => void) => { mates.add(cb); return () => mates.delete(cb); }, onInfo: () => () => {}, discuss: () => {}, did: () => {} };
+  await act(() => render(<App />, root)); await settle();
+  await act(() => { for (const cb of mates) cb(logo.id); }); await settle(12);
+  expect(pane()?.textContent).toContain("Logo.txt");
+  expect(outline()).toContain("Logo.txt");
+});
+
+it("renames a group for everybody, and takes it apart with a way back", async () => {
+  await mount();
+  const logo = await bens("Logo.txt", "logo");
+  server.clock += 1000;
+  const facts = await bens("Facts.txt", "facts"), old = await bens("Old.txt", "old");
+  bensGroup(PRESS, "Press kit", logo, facts); bensGroup(OLD, "Archive", old);
+  await openShelf();
+  await groupRow("Press kit", "Rename group…");
+  await type(groupName(), "Archive");
+  expect(dialog("Rename group")?.textContent).toContain("“Archive” is there already. The two become one.");
+  await type(groupName(), "Media");
+  // Ben is quicker with a name of his own: the later one stays, for both.
+  server.put("ws1", GROUPS_ROOM, PRESS, { v: 1, kind: "group", id: PRESS, name: "Presse" }, BEN.id);
+  await press(button(dialog("Rename group"), "Rename")); await settle();
+  expect(groupRoom()[PRESS]?.name).toBe("Media");
+  expect(outline()).toEqual(["# Archive", "Old.txt", "# Media", "Facts.txt", "Logo.txt"]);
+
+  await groupRow("Media", "Take the group apart");
+  expect(outline()).toEqual(["Facts.txt", "Logo.txt", "# Archive", "Old.txt"]);
+  expect(server.room("ws1", SHELF_ROOM).size).toBe(3);
+  expect(sheet()?.textContent).toContain("“Media” is no group any more. Its files are still shared.");
+  await press(button(sheet(), "Undo")); await settle();
+  expect(outline()).toEqual(["# Archive", "Old.txt", "# Media", "Facts.txt", "Logo.txt"]);
+});
+
+it("shares into a group, and says so when the file is there but its group did not work", async () => {
+  await mount();
+  bensGroup(PRESS, "Press kit", await bens("Logo.txt", "logo"));
+  await openShare("Plan.md");
+  await choose("Group (optional)", "Press kit");
+  await press(button(share(), "Share file")); await settle(20);
+  expect(sdk.toast).toHaveBeenCalledWith("Shared Plan.md with Acme");
+  const mine = [...server.room("ws1", SHELF_ROOM).values()].map((e) => e.value as SharedFile).find((f) => f.name === "Plan.md");
+  expect(groupRoom()[mine?.id ?? ""]?.group).toBe(PRESS);
+
+  await openShare("Budget.csv");
+  await choose("Group (optional)", "New group…");
+  expect(button(share(), "Share file")?.disabled).toBe(true);
+  await type(groupName(), "Money");
+  // The groups are full by the time it is shared.
+  const put = server.put.bind(server);
+  server.put = (key, name, ...rest) => { if (name === GROUPS_ROOM) throw Object.assign(new Error("full"), { collabCode: "collab_too_large" }); return put(key, name, ...rest); };
+  await press(button(share(), "Share file")); await settle(20);
+  expect(sdk.toast).toHaveBeenCalledWith("Shared Budget.csv with Acme, but not in “Money”. You can move it there from its menu in Shared files");
+});
+
+it("puts several files at once into one new group", async () => {
+  await mount({ picking: true });
+  await pickRows("Plan.md", "Budget.csv");
+  await press(button(root, "Share with Acme…")); await settle();
+  await choose("Group (optional)", "New group…"); await type(groupName(), "Launch");
+  await press(button(many(), "Share 2 files")); await settle(40);
+  expect(sdk.toast).toHaveBeenCalledWith("Shared 2 files with Acme");
+  const all = Object.values(groupRoom());
+  expect(all.filter((e) => e.kind === "group").map((e) => e.name)).toEqual(["Launch"]);
+  expect(all.filter((e) => e.kind === "in")).toHaveLength(2);
+});
+
+it("shows groups and changes none offline, or to who may only look, and refuses what is no group", async () => {
+  await mount();
+  const logo = await bens("Logo.txt", "logo"), other = await bens("Other.txt", "other");
+  bensGroup(PRESS, "<b>Press</b> kit", logo);
+  const bad = "c".repeat(24), turned = "d".repeat(24);
+  server.put("ws1", GROUPS_ROOM, bad, { v: 1, kind: "group", id: bad, name: "x".repeat(5000) }, BEN.id);
+  server.put("ws1", GROUPS_ROOM, turned, { v: 1, kind: "group", id: turned, name: "exe\u202etxt" }, BEN.id);
+  server.put("ws1", GROUPS_ROOM, other.id, { v: 1, kind: "in", id: other.id, group: turned }, BEN.id);
+  await openShelf();
+  expect(outline()).toEqual(["Other.txt", "# <b>Press</b> kit", "Logo.txt"]);
+  await act(() => amy.setOnline(false)); await settle();
+  expect(outline()).toEqual(["Other.txt", "# <b>Press</b> kit", "Logo.txt"]);
+  await press(sheet()?.querySelector<HTMLButtonElement>('[aria-label^="More for the group"]'));
+  expect(menuItem("Rename group…")?.getAttribute("aria-disabled") ?? menuItem("Rename group…")?.disabled).toBeTruthy();
+  await press(sheet()?.querySelector<HTMLButtonElement>('[aria-label^="More for the group"]'));
+  await act(() => { amy.setOnline(true); amy.setScope({ role: "viewer", capabilities: { canRead: true, canWrite: false, canArrange: false } }); }); await settle();
+  expect(sheet()?.querySelector('[aria-label^="More for the group"]')).toBeNull();
+  expect(sheet()?.querySelector(".shelf-fold")).not.toBeNull();
+  // Another workspace has groups of its own.
+  await act(() => amy.setScope({ key: "ws2", role: "member", capabilities: { canRead: true, canWrite: true, canArrange: true } })); await settle();
+  expect([...amy.open].every((r) => r.scope.key === "ws2")).toBe(true);
+});
+
+// ------------------------------------------------------------------ who has opened it
+
+const wait = async (ms: number) => { await act(async () => { await new Promise((done) => setTimeout(done, ms)); }); };
+const line = () => pane()?.querySelector(".shelf-opened-by")?.textContent ?? "";
+const openedBy = (file: SharedFile) => [...server.room("ws1", openedRoom(file.id))].map(([id, e]) => [id, (e.value as { version: number }).version]);
+const TELLS = "Teammates see which shared files you open.";
+
+it("notes that a file was opened after two seconds in front, once, and says so before", async () => {
+  await mount();
+  const agenda = await bens("Agenda.md", "# Agenda"), other = await bens("Other.txt", "other");
+  await openShelf();
+  expect(sheet()?.textContent).toContain(TELLS);
+  await pick("Agenda.md"); await wait(LOOKED_MS / 2);
+  await pick("Other.txt"); await wait(LOOKED_MS / 2 + 100);
+  expect([openedBy(agenda), openedBy(other)]).toEqual([[], []]);
+  await wait(LOOKED_MS / 2 + 100); await settle();
+  expect([openedBy(agenda), openedBy(other)]).toEqual([[], [[AMY.id, 1]]]);
+  const [entry] = [...server.room("ws1", openedRoom(other.id)).values()];
+  expect(entry).toMatchObject({ by: AMY.id, value: { v: 1, by: AMY, version: 1 } });
+  // To her alone it says nothing, and looking again writes nothing.
+  expect(line()).toBe("");
+  const seq = entry?.seq;
+  await press(button(sheet(), "Got it")); await settle();
+  expect(sheet()?.textContent).not.toContain(TELLS);
+  await press(button(sheet(), "Close")); await settle(); await openShelf();
+  expect(sheet()?.textContent).not.toContain(TELLS);
+  await pick("Other.txt"); await wait(LOOKED_MS + 100);
+  expect([...server.room("ws1", openedRoom(other.id)).values()][0]?.seq).toBe(seq);
+  // A copy counts at once.
+  await pick("Agenda.md"); await press(button(pane(), "Save a copy")); await settle(12);
+  expect(openedBy(agenda)).toEqual([[AMY.id, 1]]);
+  // It goes with the file, also when somebody with an older Files stopped sharing it.
+  server.drop("ws1", SHELF_ROOM, agenda.id);
+  const notes = [...disk.fake.store].find(([k]) => k.startsWith("shelf:loose:"));
+  disk.fake.store.set(notes?.[0] ?? "", Object.fromEntries(Object.entries(notes?.[1] as Record<string, object>).map(([k, v]) => [k, { ...v, at: 1 }])));
+  await act(() => render(null, root)); await act(() => render(<App />, root)); await settle(20);
+  expect([openedBy(agenda), openedBy(other)]).toEqual([[], [[AMY.id, 1]]]);
+}, 20_000);
+
+it("notes nothing of the person who shared it, who may only look, or while there is no connection", async () => {
+  await mount();
+  const mine = await bens("Mine.txt", "mine", { by: AMY }, AMY.id), agenda = await bens("Agenda.md", "# Agenda");
+  await openShelf(); await pick("Mine.txt"); await wait(LOOKED_MS + 100);
+  expect(openedBy(mine)).toEqual([]);
+  expect(line()).toBe("Nobody has opened it yet");
+  await pick("Agenda.md");
+  await act(() => amy.setOnline(false)); await wait(LOOKED_MS + 100);
+  await act(() => { amy.setOnline(true); amy.setScope({ capabilities: { canRead: true, canWrite: false, canArrange: false } }); }); await wait(LOOKED_MS + 100);
+  expect(openedBy(agenda)).toEqual([]);
+  expect(line()).toBe("");
+}, 20_000);
+
+it("tells who opened it and when, starts again after an update, and believes nobody about somebody else", async () => {
+  await mount();
+  const mine = await bens("Mine.txt", "mine", { by: AMY }, AMY.id), room = openedRoom(mine.id), says = (id: string, name: string, version: number, by = id) => server.put("ws1", room, id, { v: 1, by: { id, name }, version, at: 5 }, by);
+  says("u-cleo", "Cleo", 1, BEN.id); says("u-dan", "Dan", 9); says("u-eve", "Eve\u202e", 1); server.put("ws1", room, "u-f", "words", "u-f");
+  await openShelf(); await pick("Mine.txt");
+  expect(line()).toBe("Nobody has opened it yet");
+  await act(() => { says(BEN.id, "Ben", 1); }); await settle();
+  await act(() => { says("u-priya", "<i>Priya</i>", 1); }); await settle();
+  expect(line()).toBe("Opened by Ben and <i>Priya</i>");
+  const by = pane()?.querySelector<HTMLButtonElement>(".shelf-opened-by");
+  expect(by?.getAttribute("aria-expanded")).toBe("false");
+  await press(by);
+  expect(pane()?.querySelector(".shelf-opened-list")?.textContent).toMatch(/^Ben, .*\d<?i?>?.*Priya<\/i>, .*\d/);
+  expect(pane()?.textContent).toContain("People who can only look here, or who have an older Mini, are not shown.");
+  // The file is updated: everybody has the new version still before them.
+  server.put("ws1", SHELF_ROOM, mine.id, { ...mine, version: 2 }, AMY.id); await settle();
+  expect(line()).toBe("Nobody has opened this version yet. Opened before the last update by Ben and <i>Priya</i>");
+  await act(() => { says(BEN.id, "Ben", 2); }); await settle();
+  expect(line()).toBe("Opened by Ben");
+  expect(pane()?.querySelector(".shelf-opened-who")?.textContent).toContain("Before the last update<i>Priya</i>");
 });
