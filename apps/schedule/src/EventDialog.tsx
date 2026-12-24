@@ -105,7 +105,7 @@ export interface EventDialogProps {
   doing?: Doing | undefined;
   /** The words it was filled in from name several days: how many, and the list of them as events of their own. */
   several?: { days: number; open: () => void } | undefined;
-  /** It was filled in from what another app sent, so its notes stand by the times and not under More options. */
+  /** It was filled in from what another app sent, or from the meeting it follows, so its notes stand by the times and not under More options. */
   sent?: boolean;
   /** What it was made from can go beside a meeting that is there already ("Have things ready", Labs): asks which, with the form as it is. */
   onReadyThere?: ((draft: Draft) => void) | undefined;
