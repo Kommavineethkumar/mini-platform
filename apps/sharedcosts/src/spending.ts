@@ -1,11 +1,12 @@
 // My shares in Spending, Mini's app for what one spends: one by one when the person asks, or all of a group's from the day its
 // switch was turned on. A cost remembers what was written for it (`Cost.spent`), and its id is the key Spending knows the entry
 // by, so a share is not written twice even when Mini stopped between the two. An entry the person changed there is left alone.
+// In a group a team shares all of this stays with the person (store.ts, `mine:<id>`): the others neither see it nor change it.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { currencyOf } from "./currencies";
 import { type Cost, effectsOf, type Entry, type Group, isPayment } from "./group";
 import { toDecimal } from "./money";
-import { change, type Draft, open, refuse } from "./store";
+import { change, type Draft, forget, open, refuse } from "./store";
 
 /** The most written in one go; the rest follows in the next. */
 const AT_ONCE = 40;
@@ -55,7 +56,8 @@ async function remember(ctx: WorkerCtx, group: string, marks: ReadonlyMap<string
 
 const same = (a: NonNullable<Cost["spent"]>, b: NonNullable<Cost["spent"]>): boolean => a.amount === b.amount && a.date === b.date && a.what === b.what;
 const waits = (e: Entry, g: Group): boolean => {
-  if (isPayment(e)) return false;
+  // In a shared group nothing is taken out while the person has not said, or is just saying again, who they are.
+  if (isPayment(e) || (g.team && !g.people.some((p) => p.me))) return false;
   const now = shareOf(e, g);
   return e.spent ? !now || !same(e.spent, now) : !!now && g.spend !== undefined && e.date >= g.spend;
 };
@@ -68,13 +70,16 @@ const WORDS = {
 
 /**
  * Brings Spending in line with the group: one cost after it changed, or all of them. Shares that are to be written are, ones that
- * changed follow, and one I have no part in any more is taken out. While Spending is away or in another currency new shares wait.
+ * changed follow, and one I have no part in any more is taken out, also when a teammate deleted its cost. While Spending is away
+ * or in another currency new shares wait.
  */
 export async function follow(ctx: WorkerCtx, group: string, only?: string): Promise<{ said?: string; /** For one cost: whether its share counts as written now. */ there: boolean; added: number; more: boolean }> {
   const d: Draft = await open(ctx, group), g = d.group, due = d.entries.filter((e): e is Cost => (only === undefined || e.id === only) && waits(e, g)).reverse();
   const marks = new Map<string, Cost["spent"] | null>();
+  const over = only === undefined ? d.orphans.slice(0, AT_ONCE) : [], out = new Set<string>();
   let said: string | undefined, added = 0;
   try {
+    for (const id of over) { await updateThere(ctx, id, { remove: true }); out.add(id); }
     for (const e of due.slice(0, AT_ONCE)) {
       const now = shareOf(e, g);
       if (!e.spent && now) { if (await addThere(ctx, e.id, now, g)) added++; marks.set(e.id, now); said = WORDS.added; continue; }
@@ -88,8 +93,9 @@ export async function follow(ctx: WorkerCtx, group: string, only?: string): Prom
     else if (only === undefined && !isGone(e)) throw refuse(whyNot(e), "conflict");
   } finally {
     await remember(ctx, group, marks);
+    if (out.size) await forget(ctx, group, out);
   }
-  return { ...(said ? { said } : {}), there: marks.has(only ?? "") ? !!marks.get(only ?? "") : d.entries.some((e) => e.id === only && !isPayment(e) && e.spent), added, more: due.length > AT_ONCE };
+  return { ...(said ? { said } : {}), there: marks.has(only ?? "") ? !!marks.get(only ?? "") : d.entries.some((e) => e.id === only && !isPayment(e) && e.spent), added, more: marks.size + out.size > 0 && Math.max(due.length, d.orphans.length) > AT_ONCE };
 }
 
 /** After a cost was deleted: its share goes too. The cost keeps the mark in the bin, so bringing it back brings the share back. */

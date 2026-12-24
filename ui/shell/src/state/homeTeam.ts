@@ -176,5 +176,16 @@ export function teamRows(i: TeamInput): TeamRow[] {
   return [...here.slice(0, HERE_FIRST), ...talks.map(({ handed: _h, ...r }): TeamRow => r), ...notes, ...layout, ...here.slice(HERE_FIRST)];
 }
 
+/** Things of the team shelf on the page at once; the sheet has the rest. */
+export const SHELF_SHOWN = 3;
+/**
+ * What the page shows of the team shelf (state/teamShelf.ts), in the shelf's order: what opens here and is not on the page
+ * already. `more`: the shelf has something else.
+ */
+export function shelfShown<T extends { blocked?: string }>(rows: readonly T[], covered: (r: T) => boolean): { rows: T[]; more: boolean } {
+  const shown = rows.filter((r) => !r.blocked && !covered(r)).slice(0, SHELF_SHOWN);
+  return { rows: shown, more: rows.length > shown.length };
+}
+
 /** The same thing in two lists: its app's row for it, by the id the app gave both, else by its name in that app. */
 export const sameThing = (t: Thing, row: { appId: string; id: string; title: string }): boolean => row.appId === t.appId && (row.id === t.key || row.title.trim() === t.title);

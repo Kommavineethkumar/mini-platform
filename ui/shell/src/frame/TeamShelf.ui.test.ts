@@ -11,6 +11,7 @@ import { sharedForgot, sharedInfos, sharedSaid, sharedViews } from "../state/sha
 import { apps, contexts, eventTaps, focusedId, layout, toasts } from "../state/store";
 import { keepForTeam, openShelf, resetShelfForTests, shelfRows, shelfSheet, wireShelf } from "../state/teamShelf";
 import { paletteCommands, runCommand } from "./commands";
+import { WorkspaceMenu } from "./sidebar/WorkspaceMenu";
 import { TeamShelf } from "./TeamShelf";
 import { PaneMenu } from "./ViewActions";
 
@@ -337,6 +338,24 @@ describe("reaching it", () => {
     await draw();
     await click(item("Take off the team shelf"));
     expect(portal.room.has(idOf("launch"))).toBe(false);
+    menu.remove();
+  });
+
+  it("from the workspace menu, in a team's workspace only", async () => {
+    await show();
+    const menu = document.createElement("div"); document.body.appendChild(menu);
+    const close = () => { render(null, menu); };
+    const draw = () => act(async () => { render(h(WorkspaceMenu, { x: 0, y: 0, onClose: close }), menu); });
+    const row = () => item("Team shelf, What people in Design are working from");
+    await draw();
+    await click(row());
+    expect(menu.childElementCount).toBe(0);
+    expect(sheet().contains(document.activeElement)).toBe(true);
+    await act(async () => { contexts.value = tree("member", "online", { workspace: "local:me" }); });
+    await draw();
+    expect(document.querySelectorAll('[role="menuitem"]').length).toBeGreaterThan(0);
+    expect(document.querySelector('[role="menu"]')?.textContent).not.toContain("Team shelf");
+    await act(async () => { close(); });
     menu.remove();
   });
 

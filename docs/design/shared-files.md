@@ -7,16 +7,43 @@ Files, Labs switch `labsShelf` ("Labs: Shared files"), off by default. Code: `ap
 - In a team workspace or project: a file's More menu has **Share with \<workspace\>…**. The dialog shows the name, the size, an optional
   one-line why, and who will see it. **Share file** puts a copy there. The file on disk stays, and later edits are not shared.
 - The folder's More menu has **Shared files** (with "2 new" or the count). A search in Files says when shared files match too.
-- One shared file shows its preview, who shared it and why, and comments. **Save a copy** puts it in the open folder under a free
+- One shared file shows its preview, who shared it and why, and **Discuss** (see "Gathering around a file"). **Save a copy** puts it in the open folder under a free
   name, with Undo. The sharer gets **Update shared copy** once their own file differs. The sharer, and an owner or admin (a manager in
   a project), get **Stop sharing…**, which asks first.
 - **Ask for a file…** and **Share with \<workspace\>…** for several picked files: see the two sections below.
-- Marks: "New" for what arrived since the last look, and "Updated since you saved a copy".
+- Marks: "New" and "Updated" for what somebody else shared or changed since the person last opened it (see "New since you looked"), and
+  "Updated since you saved a copy".
 - View params: `{ shelf: true }` opens the list; `{ share: "<path in the workspace>" }` opens the dialog for that file and waits for
   the person's press. Neither ever shares by itself.
 
 Personal workspaces have no teammates, so none of it is there. People who can only look see the list, previews and comments, and can
 save a copy.
+
+## Gathering around a file
+
+An open shared file is one of the team's shared items ([collaboration framework](collaboration-framework.md), "Shared items"), so Mini
+shows who else has it open, its discussion with @mentions and "Hand to a teammate".
+
+- **What is named.** `mini.shared.show({ key, title })` with the id of the share and the name teammates already see, while that file is on
+  screen in Shared files. `null` when it closes, is no longer shared, or the workspace changes, then at once. A file on the person's own
+  disk is never named, also not while it is open behind the sheet.
+- **Coming in.** `mini.shared.onOpen` opens Shared files at that file, also when Files was closed. A key is a teammate's word: only one
+  shaped like a share's id is looked up, and only in this workspace's list. A file that is gone gets one line. A half done share keeps its
+  place, and the file opens after it. A key that comes just before the switch into its workspace is looked up again there (5 s).
+- **One place to talk.** Our comments were about the whole file, and so is Mini's discussion, which also has mentions, unread marks and
+  the hand-over. So where Mini has it (`info.available`) there is **Discuss** with its count and no comment box; what was written here
+  before stays under "Earlier comments", and each person can still delete their own. Nothing is copied over: nobody writes in someone
+  else's name. Without a discussion, comments work here as before. The box waits 0.6 s for Mini's answer, so it does not come and go.
+- **Stop sharing** removes the copy and the earlier comments. The discussion is kept by Mini, and the question says so.
+
+## New since you looked
+
+- A file is new until this person opens it, saves a copy, or presses **Mark all as seen** (from four on). Seeing the list is not enough.
+  An update makes it new again. It counts as looked at once its preview shows while the page is visible.
+- A request is new until it was on screen once; its mark stays until Shared files closes.
+- The folder's More button has a dot while there is any, with "2 new shared files" in its tooltip; the menu row counts them. Its name
+  stays "More". The marks are words with a dot, and what arrives while the list is open is read out.
+- Kept in this app's own storage on the device, per workspace, and never sent. It reads the two lists that are open anyway.
 
 ## Ask for a file
 
@@ -64,8 +91,8 @@ answer has the id of the file it names, and counts only when the same person wro
   versions stay until the list shows which one is in use.
 - **Opening:** size, piece count and SHA-256 must match, or the copy is not shown and cannot be saved.
 
-The device keeps, in the app's own storage per workspace: which shares were seen, which version was saved, which local file is behind
-each of the person's own shares, and which rooms still need clearing.
+The device keeps, in the app's own storage per workspace: which version of a share was looked at, which requests were on screen,
+which version was saved, which local file is behind each of the person's own shares, and which rooms still need clearing.
 
 ## Limits
 
@@ -73,6 +100,7 @@ each of the person's own shares, and which rooms still need clearing.
 
 ## Privacy and trust
 
+- What Mini is told about an open file is its share's id and name, which the workspace already sees.
 - Nothing about a file goes into a room before **Share file** is pressed. The folder is never sent, and the path behind a share stays in
   this device's storage.
 - Refused, also when another app asks: paths `policy.ts` blocks, anything hidden or inside a hidden folder, Trash, links to other files,

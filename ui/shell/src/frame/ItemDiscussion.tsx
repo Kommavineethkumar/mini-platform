@@ -1,13 +1,14 @@
 // The sheet at the window's right edge for a shared item's discussion (docs/design/collaboration-framework.md, "Discussions"): its
 // messages, writing one, resolving it, handing the item to a teammate, and the list of a workspace's discussions. Loaded when
 // first opened. It is no modal: the app beside it stays in view and in use, and Escape closes it. Message text is drawn as
-// text, with mentions and web addresses picked out of it; nothing in a message is ever markup.
+// text, with mentions, links to items and web addresses picked out of it; nothing in a message is ever markup.
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AppIcon, Avatar, Button, Empty, ErrorNote, Icon, IconButton, ListRow, Radio, Segmented, StatePanel, useExit, useFocusScope, useOverlayHold, useScrollEdges } from "@mini/kit";
 import { mentionPeople, mentionQuery, segments, suggest, type Person } from "@mini/sdk/conversations";
 import { parseAddress, type Message } from "@mini/types";
 import { api } from "../api/client";
+import { itemLinkParts } from "@mini/types/itemLink";
 import { announce } from "../state/announce";
 import { closeDiscussions, discussionSheet, entryOf, indexOf, loadIndex, openDiscussion, openItemOf, readSeq, titleOf, type DiscussionSheet } from "../state/itemDiscussions";
 import { listRows, unreadIn, withWords, type DiscussedItem, type DiscussionEntry, type ListFilter } from "../state/itemDiscussionsLogic";
@@ -18,6 +19,7 @@ import { findPeople } from "../state/sharedLayouts";
 import { sharedViews } from "../state/sharedItems";
 import { appById, connection, toast } from "../state/store";
 import "./teamSheet.css";
+import { ItemLinkChip } from "./ItemLinkChip";
 import "./itemDiscussion.css";
 
 /** What takes the keyboard first: the message box, the search for a person, the list's first row. */
@@ -189,9 +191,11 @@ function Words({ body, t }: { body: string; t: Thread }) {
     <>
       {segments(body).map((s, i) => ("mention" in s
         ? <span key={i} class="idisc-at" data-me={s.mention === `user:${t.item.scope.self?.id}` ? "" : undefined}>@{nameOf(t, s.mention)}</span>
-        : linkParts(s.text).map((p, j) => ("url" in p
-          ? <a key={`${i}.${j}`} href={p.url} rel="noopener noreferrer" onClick={(e) => { e.preventDefault(); openUrl(p.url); }}>{p.url}</a>
-          : p.text))))}
+        : itemLinkParts(s.text).map((l, k) => ("link" in l
+          ? <ItemLinkChip key={`${i}.${k}`} link={l.link} raw={l.raw} />
+          : linkParts(l.text).map((p, j) => ("url" in p
+            ? <a key={`${i}.${k}.${j}`} href={p.url} rel="noopener noreferrer" onClick={(e) => { e.preventDefault(); openUrl(p.url); }}>{p.url}</a>
+            : p.text))))))}
     </>
   );
 }

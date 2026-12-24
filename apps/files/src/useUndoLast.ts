@@ -27,7 +27,7 @@ export interface UndoHost {
 
 const typing = (target: EventTarget | null) => target instanceof Element && !!target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])");
 
-export function useUndoLast(host: UndoHost): { did: (change: Change, words: string) => void; /** The button on that line was pressed (`command toast.action`). */ pressed: () => void } {
+export function useUndoLast(host: UndoHost): { /** `words` with an Undo beside them; left out where the view has its own line and Undo. */ did: (change: Change, words?: string) => void; /** The button on that line was pressed (`command toast.action`). */ pressed: () => void } {
   const now = useRef(host);
   now.current = host;
   const held = useRef<HeldChange[]>([]);
@@ -85,7 +85,7 @@ export function useUndoLast(host: UndoHost): { did: (change: Change, words: stri
     pressed: () => { if (!latest.current()) mini.ui.toast("There is nothing left to undo here."); },
     did: (change, words) => {
       held.current = holdChange(held.current, change, now.current.workspace, Date.now());
-      mini.ui.toast(words, UNDO);
+      if (words) mini.ui.toast(words, UNDO);
     },
   };
 }

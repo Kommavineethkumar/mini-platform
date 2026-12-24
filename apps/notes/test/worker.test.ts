@@ -28,6 +28,8 @@ describe("notes worker actions", () => {
     const a = await worker["notes.create.v1"]({ text: "Groceries\nmilk and eggs" }, ctx);
     const b = await worker["notes.create.v1"]({ text: "Trip plan\nflights", pinned: true }, ctx);
     expect(a.id).toMatch(/^n_/);
+    // A note made by another app's send can be opened from the notice (manifest `intents[].result`, CONTRACT § 3.8): the id is where it says.
+    expect(manifest.intents.find((i) => i.intent === "create.note")).toMatchObject({ result: { view: "main", params: { noteId: "$.id" } } });
     expect(a.note).toMatchObject({ title: "Groceries", pinned: false });
     expect([...store.keys()].sort()).toEqual([`note:${a.id}`, `note:${b.id}`].sort());
 
