@@ -2201,7 +2201,7 @@ export function startPageEffects() {
       for (let i = 0; i < list.length; i++) {
         const t = list[i]!;
         open.add(t.id);
-        if (!t.snoozedUntil) live.add(t.id);
+        if (!away(t)) live.add(t.id);
       }
       // Peek page/frame maps so 5% load progress ticks do not rerun O(T) tab cleanup.
       for (const id of Object.keys(pages.peek())) if (!live.has(id)) void closePage(id);

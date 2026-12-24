@@ -117,6 +117,17 @@ describe("a set gets ready", () => {
     expect(wv.close).not.toHaveBeenCalled();
   });
 
+  it("keeps what it loaded while the tabs change before the time", async () => {
+    begin([setOf(1)]); start();
+    await S.wakeSnoozed(PREP); await flush();
+    await loaded("p0");
+    await S.dispatch({ type: "update", id: "p0", patch: { title: "Its own title" } }); await flush();
+    expect(wv.close).not.toHaveBeenCalled();
+    vi.setSystemTime(NINE);
+    await S.wakeSnoozed(NINE); await flush();
+    expect(opened()).toHaveLength(2);
+  });
+
   it("asks again when the computer was busy at first, as it is just after waking", async () => {
     S.settings.value = { ...S.settings.value, maxLiveTabs: 1 };
     begin([setOf(1)]); start();
