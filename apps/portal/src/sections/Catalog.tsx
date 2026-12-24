@@ -1,10 +1,10 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, FilePicker, LinkButton, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, Who, ago } from "@mini/kit";
+import { Button, Dialog, Field, FilePicker, LinkButton, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, publishPackage, toPortalError, type PortalError, type PublishResult, uploadPackage } from "../host";
-import { Async, EmptyState, ErrorState, Note, Page, SaidWith, SearchBox, StatusPill, confirmDialog, toast, useResource, useWidth, PageHead, QuietSelect } from "../kitx";
-import { can, mayTry } from "../perms";
+import { Async, EmptyState, Note, Page, SaidWith, SearchBox, StatusPill, confirmDialog, toast, useResource, useWidth, PageHead, QuietSelect } from "../kitx";
+import { mayTry } from "../perms";
 import { useSession } from "../session";
 import { Fold } from "../fold";
 import { bare, fmtDate, midName, plural } from "../util";

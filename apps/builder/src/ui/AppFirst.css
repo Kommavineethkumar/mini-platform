@@ -36,7 +36,7 @@
 .bd-working[data-room] .bd-work-stage { grid-area: stage; padding: var(--sp-05) 0 0; background: none; }
 .bd-working[data-room="chat"] .bd-work-stage { padding-left: var(--sp-3); }
 .bd-working[data-room="chat"] .bd-thread { grid-area: chat; border-top: 1px solid var(--hair); }
-.bd-working[data-room="chat"] .bd-work-split { grid-area: split; border-top: 1px solid var(--hair); }
+.bd-working[data-room="chat"] .bd-work-split { grid-area: split; }
 .bd-under-start { grid-area: start; align-self: end; display: flex; align-items: center; min-height: 48px; padding-top: var(--sp-25); }
 .bd-under-end { grid-area: end; align-self: end; display: flex; align-items: center; justify-content: flex-end; min-height: 48px; padding-top: var(--sp-25); }
 .bd-working[data-room="chat"] .bd-under-start { padding-left: var(--sp-3); }
@@ -52,7 +52,7 @@
 /* The box stands open over this lower edge while the app is made: what it covers can be scrolled clear of it. */
 .bd-working[data-room="app"] .bd-build { padding-bottom: calc(var(--sp-12) * 3); }
 .bd-working[data-room] .bd-stage[data-pointing] .bd-stage-view, .bd-working[data-room] .bd-stage[data-editing] .bd-stage-view { outline-offset: 0; }
-.bd-working[data-room] :is(.bd-stage-busy, .bd-point-hint) { align-self: center; }
+.bd-working[data-room] :is(.bd-stage-busy, .bd-point-hint, .bd-real) { align-self: center; }
 
 /* The box to ask, docked: a strip of the row at rest. It grows upwards out of its place, so the row never moves. */
 .bd-thread-card { display: contents; }

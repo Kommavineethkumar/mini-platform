@@ -2,7 +2,7 @@
  "schema": "mini.app/v1",
  "id": "dev.mini.sharedcosts",
  "name": "Shared costs",
- "version": "0.14.0",
+ "version": "0.15.0",
  "publisher": {
   "id": "mini",
   "name": "Mini"
@@ -220,6 +220,10 @@
          "type": "string",
          "description": "The id of the trip in the Trips app that these costs are for"
         },
+        "settleBy": {
+         "type": "string",
+         "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+        },
         "shared": {
          "type": "object",
          "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -409,6 +413,10 @@
      "trip": {
       "type": "string",
       "description": "The id of the trip in the Trips app that these costs are for"
+     },
+     "settleBy": {
+      "type": "string",
+      "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
      },
      "shared": {
       "type": "object",
@@ -847,6 +855,10 @@
      "trip": {
       "type": "string",
       "description": "The id of the trip in the Trips app that these costs are for"
+     },
+     "settleBy": {
+      "type": "string",
+      "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
      },
      "shared": {
       "type": "object",
@@ -1449,6 +1461,10 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -1940,6 +1956,10 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -2291,6 +2311,10 @@
        "trip": {
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
        "shared": {
         "type": "object",
@@ -2652,6 +2676,10 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -3007,6 +3035,10 @@
        "trip": {
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
        "shared": {
         "type": "object",
@@ -3388,6 +3420,10 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -3763,6 +3799,10 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -4119,6 +4159,10 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -4470,6 +4514,10 @@
        "trip": {
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
        "shared": {
         "type": "object",
@@ -4827,6 +4875,10 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -5008,6 +5060,10 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -5100,7 +5156,7 @@
   {
    "id": "sharedcosts.group.update.v1",
    "title": "Change a group",
-   "description": "Renames a group, archives it or takes it out of the archive, or changes its currency while it has no costs.",
+   "description": "Renames a group, archives it or takes it out of the archive, sets the day everyone settles up by, or changes its currency while it has no costs.",
    "input": {
     "type": "object",
     "properties": {
@@ -5126,6 +5182,10 @@
       "type": "string",
       "maxLength": 64,
       "description": "The id of the trip in the Trips app that these costs are for. Empty takes the link away."
+     },
+     "settleBy": {
+      "type": "string",
+      "description": "A day, YYYY-MM-DD, that everyone settles up by. Whoever still owes then sees it in their Schedule. Empty takes it away."
      }
     },
     "required": [
@@ -5187,6 +5247,10 @@
        "trip": {
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
        "shared": {
         "type": "object",
@@ -5349,6 +5413,10 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -5509,6 +5577,10 @@
        "trip": {
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
        "shared": {
         "type": "object",
@@ -5681,6 +5753,10 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -5846,6 +5922,10 @@
        "trip": {
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
        "shared": {
         "type": "object",

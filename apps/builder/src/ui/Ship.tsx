@@ -81,7 +81,7 @@ export function Ship({ draft, settled = draft, issues, fs, fsState, set, onTaken
   const packable = Boolean(settled.app);
   const downloadApp = () => { void saving.start(`${slug}.minipkg`, () => installPackage(draft)); };
 
-  const why = !ok ? "Fix what is listed under Problems, then export." : undefined;
+  const why = !ok ? "Fix the problems under What it can access, then export." : undefined;
   return (
     <>
     {set && <FirstLookEditor draft={draft} set={set} />}
@@ -130,7 +130,8 @@ export function Ship({ draft, settled = draft, issues, fs, fsState, set, onTaken
       {why && <p id="ship-why" class="muted small">{why}</p>}
       {done && <Banner tone="ok">Wrote {done.n} files to {done.folder}/. Next: <code>pnpm install</code> then build it (see README.md).</Banner>}
       <ErrorNote error={error} />
-      {!packable && <>
+      {!packable && <details class="more">
+      <summary>Files in the copy ({Object.keys(files).length})</summary>
       <ul class="files" aria-label="Files in the export">
         {Object.entries(files).map(([p, t]) => <li key={p}><span class="mono ell">{p}</span><span class="muted num">{(byteLength(t) / 1024).toFixed(1)} KB</span></li>)}
       </ul>
@@ -138,7 +139,7 @@ export function Ship({ draft, settled = draft, issues, fs, fsState, set, onTaken
         <span class="muted small num">{(total / 1024).toFixed(1)} KB of {LIMITS.totalBytes / 1024} KB</span>
         <progress max={LIMITS.totalBytes} value={total} aria-label="Size of the export against the budget" />
       </div>
-      </>}
+      </details>}
     </section>
     <DownloadToast said={saving.said} onGone={saving.clear} />
     </>

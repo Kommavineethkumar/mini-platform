@@ -39,7 +39,7 @@ import { lineInView } from "./handoff/lineInView";
 import { askRow, contactsRow, editorRow, terminalRow } from "./handoff/rows";
 import { useRowMenu } from "./handoff/useRowMenu";
 import { rowAfter } from "./rowAfter";
-import { runOnRows } from "./runOn";
+import { runOnPicked, runOnRows } from "./runOn";
 import { toTaskRows } from "./toTask";
 import { focusFell } from "./focus";
 import { useOnBoards } from "./onBoards";
@@ -1911,6 +1911,7 @@ export function App() {
     showRow(shownPaths.indexOf(made));
   }, [shownPaths]);
   const pickRows = useMemo(() => shown.map(asPick), [shown]);
+  const runOnHost = { send: (req: Parameters<typeof mini.intents.send>[0]) => mini.intents.send(req), failed: (text: string) => mini.ui.toastError(text) };
   const picking = usePicking({
     folder: path, workspace: itemWorkspace, view: JSON.stringify([filter, query]), shown: pickRows,
     available: itemsAvailable, run: runItem, holdsDraft, guard, refuse: setError, copy: copyText,
@@ -1918,9 +1919,8 @@ export function App() {
     follow: (from, to) => followItem(from, to, true),
     // The open folder may have gone with the job (an Undo takes back the folder it made): then the one the view is on its way to is read.
     finished: () => { void loadFolder(leavingFor.current ?? pathRef.current, true, leavingFor.current === undefined); void loadBookmarks(true); if (searching) setSearchAttempt((n) => n + 1); },
-    focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair, ready: sendReady.picked, share: shelf.many, papers: papers.fromPicks, project: toProject, pages: pdfPages.fromPicks, mark: flags.many,
+    focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair, ready: sendReady.picked, share: shelf.many, papers: papers.fromPicks, project: toProject, pages: pdfPages.fromPicks, mark: flags.many, runOn: (rows) => runOnPicked(rows, runOnHost),
   });
-  const runOnHost = { send: (req: Parameters<typeof mini.intents.send>[0]) => mini.intents.send(req), failed: (text: string) => mini.ui.toastError(text) };
   const zips = useZip({ // Look inside a zip (Labs: zip/)
     folder: path, workspace: itemWorkspace, entries, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard, copy: copyText, trash: trashItem, covered: narrow && !showPreview,
     open: (to, kind) => guard(() => { setShowPreview(false); if (kind === "folder") void enterFolder(to); else { setAutoFile(null); void loadFolder(parent(to), true); void openFile(to, true); } }),
@@ -1946,7 +1946,7 @@ export function App() {
   });
   const onBoards = useOnBoards(selection, itemWorkspace);
   const copies = useCopies({ folder: path, workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard }); // Clear out copies (Labs: copies/)
-  const tidy = useTidy({ folder: path, entries, workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard, send: runOnHost.send, list: () => listRef.current });
+  const tidy = useTidy({ folder: path, workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard, send: runOnHost.send, list: () => listRef.current });
   openTidy.current = tidy.openFor;
   const photos = usePhotos({ folder: path, workspace: itemWorkspace, entries, jobs: picking.jobs, available: itemsAvailable, show: (target) => guard(() => showItem(target, "dir")) }); // Go through photos (Labs: photos/)
   const names = useNames({ folder: path, workspace: itemWorkspace, entries, jobs: picking.jobs, available: itemsAvailable }); // Names from what is inside (Labs: inside/)
@@ -2173,7 +2173,7 @@ export function App() {
   const inChanged = filter === "changed" && !searching;
   const sortRows: MoreRow[] = inChanged ? [] : SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: sortBy === by, onSelect: () => chooseSort(by) }));
   // The menu stays about ten rows: two of the tools show, the ones that apply to this folder first, and the rest wait behind “More…”.
-  const tools = [...(fresh.any ? fresh.rows : []), ...photos.rows, ...finder.rows, ...layouts.rows, ...sendReady.folderRows, ...papers.rows, ...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...tidy.rows, ...zips.folderRows, ...keeping.rows, ...(fresh.any ? [] : fresh.rows)];
+  const tools = [...(fresh.any ? fresh.rows : []), ...photos.rows, ...finder.rows, ...layouts.rows, ...sendReady.folderRows, ...papers.rows, ...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...zips.folderRows, ...keeping.rows, ...(fresh.any ? [] : fresh.rows)];
   const trashRows: MoreRow[] = [...flags.folderRows, ...shelf.folderRows, ...tools.slice(0, 2), { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
   // What is done to the open folder itself waits behind "More…", ahead of the bookmarks that did not fit.
   const itemBusy = savingFile || renamingFile.current || itemPending;
@@ -2191,7 +2191,8 @@ export function App() {
   const fixedRows = folderRows.length + treeRows.length + changedRows.length + sortRows.length + trashRows.length;
   const bookmarksShown = bookmarkRows.length > BOOKMARKS_SHOWN && fixedRows + BOOKMARKS_SHOWN + 1 > MENU_ROWS ? 1 : BOOKMARKS_SHOWN;
   const folderGroups = [changedRows, folderRows, treeRows, sortRows, trashRows, bookmarkRows.slice(0, bookmarksShown)];
-  const folderExtra = [...(inChanged ? [] : changed.rows), ...tools.slice(2), ...folderNote.rows, ...runOnRows("folder", path, runOnHost), ...toTaskRows("folder", path, runOnHost), ...folderItemRows, ...bookmarkRows.slice(bookmarksShown)];
+  // Tidying is for every folder, so it waits behind "More…" and takes no room from what is used every day.
+  const folderExtra = [...(inChanged ? [] : changed.rows), ...tidy.rows, ...tools.slice(2), ...folderNote.rows, ...runOnRows("folder", path, runOnHost), ...toTaskRows("folder", path, runOnHost), ...folderItemRows, ...bookmarkRows.slice(bookmarksShown)];
   // The terminal row leads the menu while there is room for it, and else what waits behind "More…".
   const terminal = folderConfirmed ? [terminalRow(path, "dir")] : [];
   const terminalShown = roomFor(terminal.length, folderGroups, folderExtra.length > 0);

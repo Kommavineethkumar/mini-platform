@@ -60,6 +60,8 @@ import { previewAnswerWith } from "../core/app/reach";
 import { sendsOn } from "../core/app/sends";
 import { onSourcesPackaging, sourcesOn } from "../core/app/sourcesSwitch";
 import { showsOn } from "../core/app/shows";
+import { dayOf, ideasFrom } from "../core/appIdeas";
+import { type RealRead, realPreviewOn, realReads } from "../core/app/realPreview";
 import { StorageNote } from "./StorageNote";
 import { duplicateName } from "../core/duplicateName";
 import { StartScreen, appName, hasRecentWork } from "./StartScreen";
@@ -145,9 +147,20 @@ export type Pane = (typeof PANES)[number];
 export function paneFrom(value: unknown): Pane | undefined {
   return typeof value === "string" && (PANES as readonly string[]).includes(value) ? (value as Pane) : undefined;
 }
-/** The tool pages' own titles, in the words More opens them with (Header.tsx `moreRows`); the tool row keeps the short names. */
+/** The tool pages' names, the same words in the side list, on the page and in More (Header.tsx `moreRows`). */
 const PANE_TITLE: Record<Pane, string> = { compose: "Set up your app", code: "Code", widget: "Home widget", visual: "Edit the page", problems: "What it can access", readiness: "Check before sharing", bot: "Try the bot", ship: "Export a copy", workshop: "Project reviews" };
-const PANE_LABEL: Record<Pane, string> = { compose: "Compose", code: "Code", widget: "Widget", visual: "Visual", problems: "Problems", readiness: "Readiness", bot: "Bot", ship: "Ship", workshop: "Workshop" };
+/**
+ * The side list, everyday pages first and the ones for developers under their own heading (docs/dev/SIMPLE_FIRST.md). The bot page
+ * waits for an app with a bot (turn Bot on under Where it shows up), and the reviews are an everyday page only in an organisation project.
+ */
+function sideTools(at: { bot: boolean; workshop: boolean; org: boolean; pane: Pane }): { everyday: Pane[]; dev: Pane[] } {
+  const reviews = at.workshop || at.pane === "workshop";
+  const everyday: Pane[] = ["compose", "visual", "widget"];
+  if (at.bot || at.pane === "bot") everyday.push("bot");
+  everyday.push("readiness", "problems", "ship");
+  if (reviews && at.org) everyday.push("workshop");
+  return { everyday, dev: reviews && !at.org ? ["code", "workshop"] : ["code"] };
+}
 type Lens = "build" | "manifest";
 
 const loadWorkshopUI = () => import("./Workshop");
@@ -298,6 +311,8 @@ export interface Host extends TeamHost {
   onLiveCards?: (f: (on: boolean) => void) => () => void;
   /** The person's model (`mini.model`), for the html app engine. Absent outside Mini. */
   model?: HostModel | null;
+  /** Reads one action of another app for the person (Labs, core/app/realPreview.ts). Absent outside Mini. */
+  readApp?: RealRead;
   /** The smoke run of an html app (§1.10). Absent: `runSmokeInFrame`, in hidden frames. Tests pass a fake. */
   smoke?: (html: string, signal: AbortSignal) => Promise<SmokeResult>;
   /** Your apps in Mini's sidebar (ui/useSideRows.ts). Absent outside Mini. */
@@ -508,6 +523,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Labs: Point at your app. Off unless the Builder setting `labsPointAt` is on.
   const [pointLab, setPointLab] = useState(() => { try { return pointOn(labs()); } catch { return false; } });
   const [pointing, setPointing] = useState(false);
+  // Labs: Your own data in the preview. Off unless the Builder setting `labsRealPreview` is on.
+  const [realLab, setRealLab] = useState(() => { try { return realPreviewOn(labs()); } catch { return false; } });
   // Labs: Before and now. Off unless the Builder setting `labsCompare` is on.
   const [compareLab, setCompareLab] = useState(() => { try { return compareOn(labs()); } catch { return false; } });
   // Labs: Change the words. Off unless the Builder setting `labsWords` is on.
@@ -635,6 +652,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const rapid = rapidOn(s); setRapidLab(rapid); if (!rapid) { setRapiding(false); setPicked(""); }
     const point = pointOn(s); setPointLab(point); if (!point) { setPointing(false); setPins([]); }
     setCompareLab(compareOn(s));
+    setRealLab(realPreviewOn(s));
     const fan = fanOutOn(s); setFanOutLab(fan); if (!fan) { setFanning(false); setFanSaid(""); }
     setIdeasLab(ideasOn(s));
     const words = wordsOn(s); setWordsLab(words); if (!words) setEditingWords(false);
@@ -876,7 +894,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
 
   const problems = useMemo(() => issues.filter((i) => i.severity !== "hint").length, [issues]);
   const step = (dir: "undo" | "redo") => { switchSeq.current += 1; const d = history.current[dir](); currentDraft.current = d; edited.current = true; setDraft(d); };
-  const tools = PANES.filter((p) => p !== "workshop" || hasWorkshop);
+  const tools = sideTools({ bot: draft.surfaces.includes("bot"), workshop: hasWorkshop, org: Boolean(host.inProject), pane });
   const sideRef = useRef<HTMLElement>(null);
   useEdgeCue(sideRef, pane, !atStart && !working);
   // Another tool is another page: it opens at its top, not where the last one was scrolled to.
@@ -968,6 +986,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setProblem(undefined);
     } catch (e) { setProblem(e instanceof Error ? e.message : String(e)); }
   };
+  const ownReads = useMemo(() => {
+    const reads = realLab && host.readApp ? realReads(draft, readCatalog(loadedActions)) : null;
+    return reads && host.readApp ? { ...reads, read: host.readApp } : undefined;
+  }, [realLab, draft.app, draft.fromTeam, loadedActions, host]);
+  const appIdeas = useMemo(() => (atStart ? ideasFrom(readCatalog(loadedActions), dayOf(new Date())) : []), [atStart, loadedActions]);
   // One turn of the html app engine (plan §1.12): send → runTurn → the smoke run → commit. Its result is dropped when the turn
   // was stopped or another one started meanwhile.
   const runAsk = async (ask: string, base: Draft, ctl = new AbortController(), answered?: { question?: string }) => {
@@ -1094,6 +1117,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         // Apps that add to your other apps (Labs): the models hear about `mini.send` only with the switch on.
         sends: sendsOn(labs()),
         shows: showsOn(labs()),
+        mine: !tgRun,
         approveUses: (added) => new Promise<boolean>((resolve) => {
           const settle = (ok: boolean) => {
             answer.current = null;
@@ -1244,7 +1268,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       cancelPendingSave();
       if (stored.current !== base) await host.store.save(base);
       const name = readyName(header.name, (apps ?? []).map((a) => a.name));
-      const app = await commit(undefined, { html: renameInPage(html, [header.name], name), header: { ...header, name }, ask: readyAsk(header.name), say: READY_SAY, status: "done", plan });
+      const app = await commit(undefined, { html: renameInPage(html, [header.name], name), header: { ...header, name }, ask: readyAsk(header.name), say: READY_SAY, status: "done", plan, mine: true });
       const fresh = withApp({ ...await host.store.create(name), name }, app);
       await host.store.save(fresh);
       setArrivalProblem(undefined); setProblem(undefined); setUnsent(null); setPlanAsk(null); setNewChat(null); setSample(undefined);
@@ -1305,7 +1329,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const got = applyLook(base.app.html, look);
     if (!("html" in got)) { send(lookModelAsk(look)); return; }
     try {
-      const app = await commit(base.app, { html: got.html, ask: lookAsk(look), say: LOOK_SAY, status: "done" });
+      const app = await commit(base.app, { html: got.html, ask: lookAsk(look), say: LOOK_SAY, status: "done", mine: true });
       if ((currentDraft.current ?? draft) !== base) return;
       setProblem(undefined);
       update(withApp(base, app));
@@ -1319,7 +1343,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const got = retext(base.app.html, r.before, r.after);
     if (!("html" in got)) { send(withPointed(retextAsk(r), [retextPointed(r)])); return; }
     try {
-      const app = await commit(base.app, { html: got.html, ask: retextAsk(r), say: RETEXT_SAY, status: "done" });
+      const app = await commit(base.app, { html: got.html, ask: retextAsk(r), say: RETEXT_SAY, status: "done", mine: true });
       if ((currentDraft.current ?? draft) !== base) return;
       setProblem(undefined);
       update(withApp(base, app));
@@ -1699,7 +1723,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     void team.setUsed(from, (next.app?.head ?? 0) + 1, both).catch(() => {});
   };
   // Nothing that was open for one workspace or project stays open for another.
-  useEffect(() => { if (!team) setTeamDialog(null); }, [team]);
+  const hadTeam = useRef(false);
+  useEffect(() => {
+    if (team) { hadTeam.current = true; return; }
+    setTeamDialog(null);
+    // The change being written for a teammate's app is for the team that has the app, not for the next one.
+    if (hadTeam.current) setOthers(null);
+    hadTeam.current = false;
+  }, [team]);
   // From a suggested version the way back is the app it is for, unless that is the person's own.
   const teamFrom = teamKey ? team?.list().find((a) => a.key === teamKey)?.of?.app : undefined;
   const teamParent = teamFrom ? team?.list().find((a) => a.key === teamFrom && !a.mine) : undefined;
@@ -2305,7 +2336,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             void startApp(ask, undefined, into, madeFor ? { name: madeFor.name, ...(startedFor ? { id: startedFor.id, ...(startedFor.about ? { about: startedFor.about } : {}) } : {}) } : undefined);
           }}
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app || running)); }}
-          onUseReady={useReady} onChooseModel={connectModel}
+          onUseReady={useReady} appIdeas={appIdeas} onChooseModel={connectModel}
           onOpenPermissions={openLibrary}
           apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={suggesting && appsNotice === NOT_HERE ? undefined : appsNotice} {...(others && !others.open && appsNotice === NOT_HERE && team?.canWrite() ? { noticeAct: { label: "Suggest a change…", run: () => { setAppsNotice(undefined); setOthers({ ...others, open: true }); } } } : {})} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { if (runCtl.current && host.another) host.another({ project: id }); else void openApp(id); }}
           onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} {...(canCarry ? { onCarryApp: (id: string) => { void carryApp(id); } } : {})} onDeleteApp={(id) => { void deleteApp(id); }} onClearNeverMade={() => { void clearNeverMade(); }}
@@ -2467,6 +2498,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                 ? <previewMod.AppStage key={draft.projectId} draft={draft} theme={theme} data={stageData} onData={setStageData} width={stageWidth}
                     onWidth={setStageWidth} sample={sample}
                     {...(previewAnswer ? { answer: previewAnswer } : {})}
+                    {...(ownReads ? { real: ownReads } : {})}
                     {...(compareLab ? { compare: { before: beforeOf(draft.app) } } : {})}
                     {...(sizesLab ? { sizes: { onFix: (ask: string) => fillBox(ask) } } : {})}
                     {...(wordsLab ? { words: { on: editingWords, onToggle: setEditingWords, onRetext: (r: Retext) => { void retextApp(r); }, busy: Boolean(running) } } : {})}
@@ -2562,30 +2594,35 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     );
   }
 
+  // One name in the list and on the page: an app made in the chat exports its project, a draft exports a copy.
+  const paneName = (p: Pane) => (p === "ship" && draft.app ? "Export the project" : PANE_TITLE[p]);
+  const toolRow = (p: Pane) => (
+    <ListRow
+      key={p}
+      class="bd-n"
+      size="sm"
+      title={paneName(p)}
+      selected={pane === p}
+      current="page"
+      onClick={() => setPane(p)}
+      meta={p === "problems" && problems > 0 ? <span class="badge-n num">{problems}</span> : undefined}
+      aria-label={p === "problems" && problems > 0 ? `${paneName(p)}, ${problems} ${problems === 1 ? "problem" : "problems"}` : undefined}
+    />
+  );
+
   return (
     <div ref={onScreen} class={`bd${embedded ? " embedded" : ""}`}>
       <nav class="bd-side" ref={sideRef} aria-label="Builder tools">
         <div class="bd-org"><span class="bd-av" aria-hidden="true">{(activeTitle[0] ?? "B").toUpperCase()}</span><b class="ell">{activeTitle}</b></div>
-        {tools.map((p) => (
-          <ListRow
-            key={p}
-            class="bd-n"
-            size="sm"
-            title={PANE_LABEL[p]}
-            selected={pane === p}
-            current="page"
-            onClick={() => setPane(p)}
-            meta={p === "problems" && problems > 0 ? <span class="badge-n num">{problems}</span> : undefined}
-            aria-label={p === "problems" && problems > 0 ? `Problems, ${problems} open` : undefined}
-          />
-        ))}
+        {tools.everyday.map(toolRow)}
+        <div class="bd-side-cap">For developers</div>
+        {tools.dev.map(toolRow)}
         <div class="bd-me" title={`${draft.id}, package ${draft.version}`}><span>Draft<small class="num">Version {draft.app ? draft.app.head + 1 : draft.version}</small></span></div>
       </nav>
       <div class="bd-main">
         <header class="bd-head">
           <div>
-            <div class="bd-eye">Builder › {PANE_LABEL[pane]}</div>
-            <h2 class="bd-title">{pane === "ship" && draft.app ? "Export the project" : PANE_TITLE[pane]}</h2>
+            <h2 class="bd-title">{paneName(pane)}</h2>
           </div>
           <div class="bd-act">
             {draft.app && !(showCompose && noCode && host.model) && <Button onClick={() => setWorking(true)}>Back to chat</Button>}
@@ -2596,7 +2633,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               </>
             )}
             {showCompose && noCode && host.model && (
-              <Button kind="primary" title="Open chat and live preview" onClick={() => setWorking(true)}>No-code</Button>
+              <Button kind="primary" title="Chat beside the live app" onClick={() => setWorking(true)}>Change it by chatting</Button>
             )}
             <Button disabled={!history.current.canUndo} onClick={() => step("undo")}>Undo</Button>
             <Button disabled={!history.current.canRedo} onClick={() => step("redo")}>Redo</Button>
@@ -2627,7 +2664,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               ? <talkMod.SetupTalk draft={draft} ask={host.ask ?? null} onCreate={createTalked} onClose={() => setTalking(false)}
                   preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active /> : undefined} />
               : <Loading />)
-            : <DraftBar draft={draft} ask={host.ask ?? null} initial={host.prefill} onApply={applyDrafted}
+            : <DraftBar quiet={pane !== "compose"} draft={draft} ask={host.ask ?? null} initial={host.prefill} onApply={applyDrafted}
                 extra={talkLab || sentenceLab || rapidLab || fanOutLab ? (
                   <>
                     {fanOutLab && <Button onClick={() => { setFanSaid(""); setTalking(false); setSentencing(false); setRapiding(false); setFanning(true); }}>Fan out</Button>}
@@ -2657,13 +2694,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           {picked && pane === "compose" && !rapiding && (
             <Banner class="note" tone="info" role="status" title="This take is now your draft"
               action={<Button size="sm" onClick={() => setPicked("")}>Done</Button>}>
-              {picked}. Change anything here, or describe a change in Draft with Agent above.
+              {picked}. Change anything here, or describe a change above.
             </Banner>
           )}
           {talked && pane === "compose" && !talking && (
             <Banner class="note" tone="info" role="note" title="Set up in the conversation"
               action={<Button size="sm" onClick={() => setTalked(false)}>Looks right</Button>}>
-              The blueprint, the name, where it shows up and what it may use come from what you said. Check them here and change anything before you publish.
+              The template, the name, where it shows up and what it may use come from what you said. Check them here and change anything before you publish.
             </Banner>
           )}
           {!storage.durable && (
@@ -2683,17 +2720,17 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           )}
 
           {showCompose && (
-            <section class="bd-cols" aria-label="Compose">
+            <section class="bd-cols" aria-label="Set up your app">
               {composeMod ? (
                 <>
                   <div class="bd-col">
                     <div class="panel">
-                      <div class="ph"><h2 class="cap-t">Blueprint</h2><span class="grow" /><Button size="sm" onClick={() => { fromStart.current = false; setStarting(true); }}>New…</Button></div>
+                      <div class="ph"><h2 class="cap-t">Template</h2><span class="grow" /><Button size="sm" onClick={() => { fromStart.current = false; setStarting(true); }}>New…</Button></div>
                       <composeMod.BlueprintPicker current={draft.blueprint} onPick={pick} />
-                      <ul class="hl" aria-label="What this blueprint does">{b.highlights.map((h) => <li key={h}><Icon name="check" size={12} />{h}</li>)}</ul>
+                      <ul class="hl" aria-label="What this template does">{b.highlights.map((h) => <li key={h}><Icon name="check" size={12} />{h}</li>)}</ul>
                     </div>
                     <div class="panel"><h2 class="cap-t">App</h2><composeMod.Details draft={draft} set={update} issues={issues} /></div>
-                    <div class="panel"><h2 class="cap-t">Surfaces</h2><composeMod.Surfaces draft={draft} set={update} /></div>
+                    <div class="panel"><h2 class="cap-t">Where it shows up</h2><composeMod.Surfaces draft={draft} set={update} /></div>
                   </div>
                   <div class="bd-col">
                     <div class="panel">
@@ -2705,11 +2742,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                   </div>
                   <div class="bd-col">
                     <div class="panel">
-                      <div class="ph"><h2 class="cap-t">What it will be able to touch</h2></div>
+                      <div class="ph"><h2 class="cap-t">What it can access</h2></div>
                       <composeMod.Permissions draft={draft} set={update} />
                       <composeMod.ReviewCard draft={draft} />
                     </div>
-                    <div class="row-gap"><span class="grow" /><Button size="sm" onClick={() => setPane("ship")}>Publish…</Button></div>
+                    <div class="row-gap"><span class="grow" /><Button size="sm" onClick={() => setPane("ship")}>Export a copy…</Button></div>
                   </div>
                 </>
               ) : <div class="panel"><Loading what="Loading composer…" /></div>}
@@ -2752,18 +2789,18 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
 
           {showWidget && (offered.includes("widget")
             ? <div class="panel"><WidgetDesigner draft={draft} set={update} />{previewMod ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active only="widget" /> : <Loading what="Loading preview…" />}</div>
-            : <EmptyPanel title="This app has no widget yet" body={b.offers.includes("widget") ? "A widget is the small tile the Dashboard draws from your app's data." : `${b.title} does not offer a widget. Pick a blueprint that does in Compose.`} action={b.offers.includes("widget") ? { label: "Add a widget", onClick: () => update(toggleSurface(draft, "widget", true)) } : undefined} />)}
+            : <EmptyPanel title="This app has no widget yet" body={b.offers.includes("widget") ? "A widget is the small tile the Dashboard draws from your app's data." : `${b.title} does not offer a widget. Pick a template that does in Set up your app.`} action={b.offers.includes("widget") ? { label: "Add a widget", onClick: () => update(toggleSurface(draft, "widget", true)) } : undefined} />)}
 
           {showBot && (offered.includes("simulator")
             ? <div class="panel">{previewMod ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active only="simulator" /> : <Loading what="Loading preview…" />}</div>
-            : <EmptyPanel title="This app has no bot yet" body={b.offers.includes("bot") ? "Turn on the Bot surface to try its conversation here." : `${b.title} does not offer a bot. Pick a blueprint that does in Compose.`} action={b.offers.includes("bot") ? { label: "Add a bot", onClick: () => update(toggleSurface(draft, "bot", true)) } : undefined} />)}
+            : <EmptyPanel title="This app has no bot yet" body={b.offers.includes("bot") ? "Turn the bot on to try its conversation here." : `${b.title} does not offer a bot. Pick a template that does in Set up your app.`} action={b.offers.includes("bot") ? { label: "Add a bot", onClick: () => update(toggleSurface(draft, "bot", true)) } : undefined} />)}
 
           {pane === "problems" && <div class="panel">
-            {draft.app && composeMod && <composeMod.ReviewCard draft={draft} />}
+            {composeMod && <composeMod.ReviewCard draft={draft} />}
             <Problems issues={issues} onFix={onFix} onFixAll={onFixAll} />
           </div>}
 
-          {showReadiness && <div class="panel">{ready && <ReadinessCard result={ready} onFix={onFix} />}{better && <ImprovementsCard found={better} page={pageOf(settled) !== null} onFix={onImprove} />}</div>}
+          {showReadiness && <div class="panel">{ready && <ReadinessCard result={ready} onFix={onFix} />}{better && (better.length > 0 || pageOf(settled) !== null) && <ImprovementsCard found={better} onFix={onImprove} />}</div>}
 
           {showShip && (
             <div class="panel">

@@ -4,6 +4,7 @@ import { BusyButton, formatShortcut, Icon, IconButton, MenuItem, MenuSep, Popove
 import type { RefObject } from "preact";
 import { useRef, useState } from "preact/hooks";
 import type { OnBoard } from "@mini/sdk/onBoards";
+import type { Bringing } from "./Bring";
 import type { Desk, OpenFile } from "./desk";
 import { boardPath, LayOutRow, OnBoardRows, onBoardRows } from "./onBoards";
 import { folderOf } from "./policy";
@@ -18,7 +19,7 @@ export interface BarProps {
   /** The boards in Canvas this file is on (onBoards.tsx); null where that is not offered. */
   onBoards: readonly OnBoard[] | null;
   words: string; onWords: (words: string) => void; finding: boolean; onFinding: (on: boolean) => void; findRef: RefObject<HTMLInputElement>;
-  onLeaveFind: () => void; onSave: () => void; onCopy: () => void; onHome: () => void; onNew: () => void; onClose: (f: OpenFile) => void; onUndo: () => void; onRedo: () => void;
+  onLeaveFind: () => void; onSave: () => void; onCopy: () => void; onHome: () => void; onNew: () => void; onTidy: () => void; onClose: (f: OpenFile) => void; onUndo: () => void; onRedo: () => void; onBring: (what: Bringing) => void;
 }
 
 export function Bar(p: BarProps) {
@@ -73,10 +74,10 @@ function FileButton({ desk, file, onBoards, onHome, onNew, unsaved }: BarProps) 
   </>;
 }
 
-const MORE_W = 250;
-function MoreMenu({ desk, file, onBoards, unsaved, onCopy, onClose, onHome, onUndo, onRedo }: BarProps) {
+const MORE_W = 272;
+function MoreMenu({ desk, file, onBoards, unsaved, onTidy, onCopy, onClose, onHome, onUndo, onRedo, onBring }: BarProps) {
   const [at, setAt] = useState<At>();
-  const close = () => setAt(undefined), ready = file.status === "ready";
+  const close = () => setAt(undefined), rows = (desk.view(file)?.shown.rows ?? 0) > 0, ready = file.status === "ready";
   const pick = (go: () => void) => () => { close(); go(); };
   const back = ready && file.edits.canUndo, again = ready && file.edits.canRedo;
   return <>
@@ -86,6 +87,10 @@ function MoreMenu({ desk, file, onBoards, unsaved, onCopy, onClose, onHome, onUn
       {again && <MenuItem icon="redo" shortcut={formatShortcut("Mod+Shift+Z")} onClick={pick(onRedo)}>Redo</MenuItem>}
       {unsaved > 0 && !file.made && <MenuItem icon="history" onClick={pick(() => desk.leaveChanges())}>{unsaved === 1 ? "Take back the change" : `Take back all ${count(unsaved, "change")}`}</MenuItem>}
       {(back || again || (unsaved > 0 && !file.made)) && <MenuSep />}
+      {ready && desk.canType(file) && (desk.view(file)?.shown.rows ?? 0) > 1 && <MenuItem icon="wand" onClick={pick(onTidy)}>Tidy up…</MenuItem>}
+      {ready && rows && desk.canType(file) && <MenuItem icon="columns" onClick={pick(() => onBring("add"))}>Add columns from another table…</MenuItem>}
+      {ready && rows && <MenuItem icon="beside" onClick={pick(() => onBring("compare"))}>Compare with another table…</MenuItem>}
+      {ready && rows && <MenuSep />}
       {ready && !file.made && <MenuItem icon="copy" onClick={pick(onCopy)}>Save a copy…</MenuItem>}
       <LayOutRow on={onBoards} path={boardPath(file)} unsaved={unsaved > 0} close={close} />
       <MenuItem icon="folder" shortcut={formatShortcut("Mod+O")} onClick={pick(onHome)}>Open another file</MenuItem>
