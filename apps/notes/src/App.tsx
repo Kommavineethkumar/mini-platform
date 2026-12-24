@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Banner, inProjectFirst, inProjectLabel, useCollabRoom, useListMotion, useProjectHere, inShell } from "@mini/kit";
+import { Banner, Button, inProjectFirst, inProjectLabel, useCollabRoom, useListMotion, useProjectHere, inShell } from "@mini/kit";
 import { ADD_WORK_WORDS, NOT_IN_COPY, addWork, canAddWork, openBoard } from "./addWork";
 import { api, explain } from "./api";
 import { NOTES_ROOM, arrangeNotes, deniedSentence, roomStore, scopeName, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
@@ -1615,7 +1615,8 @@ export function App() {
           briefOpen={briefOpen} onBrief={() => { setBriefShare(null); setBriefOwner(briefOpen ? null : briefIdentity); }} />
       )}
       {readOnly && !noteHidden && (
-        <Banner class="view-only" layout="bleed" role="note" dismissLabel="Dismiss the view-only note" onDismiss={() => setNoteHidden(true)}>View only. You can still arrange your own view.</Banner>
+        <Banner class="view-only" layout="bleed" role="note" dismissLabel="Dismiss the view-only note" onDismiss={() => setNoteHidden(true)}
+          action={<Button size="sm" onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</Button>}>View only. You can still arrange your own view.</Banner>
       )}
       <BriefSlot shown={team && briefOpen} briefMod={briefMod} brief={brief} announce={announce} />
       <main class="notes-main" style={team && briefOpen ? { display: "none" } : undefined}>

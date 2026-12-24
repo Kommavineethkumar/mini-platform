@@ -1863,6 +1863,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
                     native.glass_key(&id, true);
                     native.push_window_key(&id, true);
+                    native.window_fronted(&id);
                     if id == MENUBAR_WINDOW {
                         native.menubar_focused();
                     }

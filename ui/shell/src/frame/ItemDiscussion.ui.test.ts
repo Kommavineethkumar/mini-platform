@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
 import { api } from "../api/client";
+import { politeText } from "../state/announce";
 import { sharedAsked, sharedForgot, sharedInfoOf, sharedInfos, sharedSaid, sharedViews } from "../state/sharedItems";
 import { discussionSheet, openDiscussion, openDiscussionList, resetDiscussionsForTests, wireDiscussions } from "../state/itemDiscussions";
 import { inboxItems, openInboxItem } from "../state/inbox";
@@ -238,8 +239,19 @@ describe("looking", () => {
     talk("launch", Array.from({ length: 70 }, (_, i) => `c${i + 1}`));
     await show(); await open();
     expect(said()).toHaveLength(50);
-    await click(button("Show older comments"));
+    const log = must(sheet().querySelector<HTMLElement>('[role="log"]')), older = must(button("Show older comments"));
+    older.focus();
+    let live: string | null = "";
+    const watch = new MutationObserver(() => { live = log.getAttribute("aria-live"); });
+    watch.observe(must(log.querySelector("ol")), { childList: true });
+    await click(older);
+    watch.disconnect();
     expect(said()).toHaveLength(70);
+    // Twenty old comments are not read out as if they were news: only how many came.
+    expect([live, politeText.value]).toEqual(["off", "20 older comments above. That is all of them."]);
+    expect(document.activeElement).toBe(log);
+    await flush(320);
+    expect(log.hasAttribute("aria-live")).toBe(false);
     expect(said()[0]).toBe("c1");
     expect(button("Show older comments")).toBeUndefined();
   });
@@ -775,6 +787,32 @@ describe("a question with answers", () => {
     expect(strip()).toEqual([]);
   });
 
+  it("can close by itself, at a time chosen while asking", async () => {
+    talk("launch", ["Hi"]);
+    await show(); await open();
+    await askWithAnswers();
+    await type(field("Question"), "Blue or green?"); await type(field("Answer 1"), "Blue"); await type(field("Answer 2"), "Green");
+    const closes = must([...sheet().querySelectorAll<HTMLSelectElement>("select")].find((s) => s.labels?.[0]?.textContent === "Closes"));
+    expect([closes.value, closes.selectedOptions[0].textContent]).toEqual(["", "When I close it"]);
+    await act(async () => { closes.value = "hour"; closes.dispatchEvent(new Event("change", { bubbles: true })); });
+    const from = Date.now();
+    await click(button("Ask", sheet()));
+    const mine = portal.picks.get(askId("mcnv_12"))?.value as { until: number };
+    expect(mine.until).toBeGreaterThanOrEqual(from + 3_600_000);
+    expect(sheet().textContent).toMatch(/Closes (today|tonight|tomorrow) at \d/);
+  });
+
+  it("is closed at its time without anybody pressing anything", async () => {
+    const q = asks(talk("launch", ["Hi"]));
+    await show(); await open();
+    await wrote("u_priya", askId(q.id), { ...askValue(q as never), until: Date.now() + 400 });
+    expect(strip()).toHaveLength(1);
+    await wrote("u_dev", pickId(q.id, "u_dev"), pickValue(q as never, [1]));
+    await flush(500);
+    expect(strip()).toEqual([]);
+    expect(sheet().textContent).toContain("This question is closed. Green has the most: 1 of 1 person.");
+  });
+
   it("asks a teammate by name: @ in the question lists people, and Enter picks one before it goes on to the answers", async () => {
     talk("launch", ["Hi"]);
     await show(); await open();
@@ -1216,8 +1254,11 @@ describe("the list", () => {
     await click([...sheet().querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === "Decisions"));
     const titles = () => [...sheet().querySelectorAll(".team-list .mini-lr-title")].map((t) => t.textContent);
     expect([titles().length, titles()[0]]).toEqual([30, "Item 31"]);
+    must(button("Show all 32", sheet())).focus();
     await click(button("Show all 32", sheet()));
     expect(titles()).toHaveLength(32);
+    expect(document.activeElement?.querySelector(".mini-lr-title")?.textContent).toBe("Item 1");
+    expect([...sheet().querySelectorAll<HTMLElement>(".team-list button")].filter((b) => b.tabIndex === 0)).toEqual([document.activeElement]);
   });
 
   it("finds a decision by its words, a person or the item, and copies out what is shown with names and years", async () => {

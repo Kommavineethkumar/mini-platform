@@ -197,17 +197,16 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 /* Out of sight (nearRows.ts): each fade is a layer of its own to draw, in sight or not. */
 .sb-item[data-far] .t { -webkit-mask-image: none; mask-image: none; }
 .sb-r .sb-sub { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sb-label2); font-size: var(--fs-meta); }
-/* Agent presence (TAB-22, state/agentRow.ts): a live line under the title with the step the run is on, and a "Needs you" ring
-   while the run waits on the person. Kit tokens only; the ring's ping stops under reduced motion. */
-.sb-item.sb-live-row { min-height: max(36px, var(--row, 28px)); }
-.sb-two { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.sb-two > .sb-head { flex: none; }
-.sb-two > .sb-live { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--agent-ink); font-size: var(--fs-meta); }
-.sb-item.needs { background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); /* style-ok: the "Needs you" ring, the same inset ring a lifted row wears */ }
-.sb-item.needs .sb-fw::after { content: ""; position: absolute; inset: -3px; border-radius: var(--r-round); box-shadow: 0 0 0 1.5px var(--agent); animation: sb-needs-ping var(--dur-loop-slow) var(--ease) infinite; pointer-events: none; /* style-ok: a ring around the icon, not an elevation shadow */ }
-@keyframes sb-needs-ping { 0% { opacity: .9; transform: scale(.85); } 70%, 100% { opacity: 0; transform: scale(1.25); } }
-:root[data-motion="reduced"] .sb-item.needs .sb-fw::after { animation: none; opacity: .6; }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-item.needs .sb-fw::after { animation: none; opacity: .6; } }
+/* Agent presence (TAB-22, state/agentRow.ts, sidebar/RunMark.tsx): how a run stands is one mark at the end of its row, in a box of one
+   size, so the row's name keeps its place and its width when the run starts, waits or ends. With motion off the ring stands still and
+   keeps its bright quarter. */
+.sb-run { --hair2: color-mix(in srgb, var(--sb-label) 24%, transparent); flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: var(--r-round); }
+.sb-run[data-run="needs"] { color: var(--agent-ink); }
+.sb-run[data-run="stopped"] { color: var(--warn-ink); }
+:root[data-motion="reduced"] .sb-run .mini-spin { border-top-color: var(--sb-label) !important; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-run .mini-spin { border-top-color: var(--sb-label) !important; } }
+/* On an app's icon the mark stands in the lower corner, on the sidebar's own colour, clear of the update badge above it. */
+.app-run { position: absolute; right: 0; bottom: 0; display: flex; border-radius: var(--r-round); background: var(--sb-ring, var(--bg)); pointer-events: none; }
 .sb-item.dim .sb-fw { opacity: .8; }
 .sb-right { min-width: var(--sb-right-min, 0); display: flex; align-items: center; gap: var(--sp-15); flex: none; visibility: var(--sb-meta-visibility, inherit); }
 .sb-meta { color: var(--sb-label3); font-size: var(--fs-meta); flex: none; font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
@@ -331,8 +330,6 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-panel .pbody { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .sb-panel .pbody > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--ground); color-scheme: normal; }
 .zone-side { margin: var(--sp-2) var(--sp-25); height: 120px; border-radius: var(--r-lg); display: flex; align-items: center; justify-content: center; font-size: var(--fs-meta); color: var(--sb-label2); box-shadow: inset 0 0 0 1.5px var(--hair2); }
-.run-card { margin: var(--sp-1) var(--sp-25) var(--sp-15); padding: 9px var(--sp-25); border-radius: var(--r-lg); background: var(--agent-wash); font-size: var(--fs-meta); border: 0; text-align: left; width: calc(100% - 20px); color: var(--sb-label); }
-.run-card:hover { background: color-mix(in srgb, var(--agent) 16%, transparent); }
 .sb-foot { min-height: 44px; flex: none; display: flex; align-items: center; gap: var(--sp-05); padding: 0 9px; }
 .sb-foot .ib { color: var(--sb-label2) !important; border-radius: var(--r-sm); }
 .sb-foot .ib:hover { background: var(--sb-fill2); color: var(--sb-label) !important; }

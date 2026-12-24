@@ -22,7 +22,8 @@ export async function coverOf(ctx: WorkerCtx, at: Place, who: unknown, note: unk
   if (note !== undefined && (typeof note !== "string" || [...note.trim()].length > NOTE_MAX)) throw coded("invalid_input", `note must be at most ${NOTE_MAX} characters.`);
   const to = await personNamed(ctx, at, who);
   if (to.id === at.me.id) throw coded("invalid_input", `That is ${at.me.name}, who is away. Name a teammate.`);
-  const here = (await everybody(ctx, at)).find((m) => m.id === to.id);
+  // The status that names them is the workspace's: somebody who was added to a project alone would never see it.
+  const here = (await membersOf(ctx, `workspaces/${enc(at.workspace)}`)).find((m) => m.id === to.id);
   if (!here) throw coded("invalid_input", `${to.name} is not in this workspace, so they cannot look after what is in it.`);
   if (here.role === "viewer") throw coded("invalid_input", `${to.name} may look at this workspace but not change things in it. Name somebody else.`);
   return { ...to, ...(about ? { note: about } : {}) };

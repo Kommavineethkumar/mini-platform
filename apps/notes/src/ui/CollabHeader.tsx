@@ -1,8 +1,9 @@
 // The collaboration bar above the notes, in a workspace that has a scope: who is here, whether the notes are the team's or
 // my own copy, and the way to the project brief.
+import { mini } from "@mini/sdk";
 import { Button, CollabStatusPill, Dialog, PresenceStack, type CollabRoomState } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
-import { askWhom, type NotesArrangement, type NotesRoom } from "../collab";
+import { type NotesArrangement, type NotesRoom } from "../collab";
 import type { Note, NoteView } from "../core";
 import type { Ref } from "./types";
 
@@ -24,7 +25,7 @@ export function CollabHeader({ scope, rs, room, width, shell, team, personalCopy
         readOnly={readOnly} workspaceLabel={shell ? "icon" : undefined}
         onPersonalCopy={team && (personalCopy || teamRoom.current) ? (on) => void (on ? openCopy(false) : backToTeam()) : undefined}
         onFork={team && !personalCopy && teamRoom.current ? () => void openCopy(true) : undefined}
-        askWhom={readOnly ? askWhom(scope) : undefined}
+        onWho={() => mini.collab.who?.()}
         editingLabel={(id) => notes?.find((n) => n.id === id)?.title}
         open={pillOpen} onOpenChange={setPillOpen} />
       {team && !personalCopy && rs.peers.length > 0 && <PresenceStack peers={rs.peers} onOverflow={() => setPillOpen(true)} />}

@@ -76,6 +76,15 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    at the top of the screen while it is offered. So does what a press far down came to (a source that did not open, cards that
    are on the board already), which would else seem to do nothing. */
 .creative-app > .creative-said-slot, .creative-app > .creative-undo-slot { position: sticky; top: 0; z-index: 3; /* style-ok: local stacking, the notice stays over the cards it scrolls past */ background: var(--cover); }
+/* In a session it lies over the foot of the board and takes no room, so nothing moves under the hand that pressed. The place has no
+   height and holds the notice above its own line: at the end of the lanes where they fill the window, and in sight wherever the page
+   is where it scrolls as one (a pane, a phone, a short window). It gives way to the bar of picked cards and the thumb dock. */
+.creative-app .creative-undo-float { position: sticky; top: calc(var(--sp-12) * 2); bottom: var(--safe-bottom, 0px); z-index: 6; /* style-ok: above the cards and bars it floats over, below menus */ flex: none; height: 0; display: flex; align-items: flex-end; justify-content: center; padding-inline: var(--sp-3); pointer-events: none; }
+.creative-app .creative-undo-float > * { flex: 0 1 auto; min-width: 0; max-width: min(480px, 100%); margin-bottom: var(--sp-3); grid-template-rows: auto; animation: none; }
+.creative-app .creative-undo-float > .creative-undo-slot { pointer-events: auto; }
+.creative-app .creative-undo-float > * > * { margin: 0; background: var(--raised); box-shadow: var(--card-lift); }
+.creative-app .work:has(> :is(.picked-bar, .thumb-dock)) + .creative-undo-float > * { margin-bottom: calc(var(--sp-10) + var(--sp-8)); }
+@media (forced-colors: active) { .creative-app .creative-undo-float > * > * { outline: 1px solid CanvasText; outline-offset: -1px; } }
 /* The offline line has the same slot: its words are there from the first frame, and the board eases down for them. */
 .creative-offline { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
 .creative-offline-slot { flex: none; display: grid; grid-template-rows: minmax(0, 1fr); animation: creative-slot-open var(--dur-enter) var(--ease, ease-out) backwards; }
@@ -95,6 +104,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .creative-undo, :root[data-motion="reduced"] .creative-undo-slot, :root[data-motion="reduced"] .creative-offline, :root[data-motion="reduced"] .creative-offline-slot, :root[data-motion="reduced"] .creative-error-slot { animation: none; }
 :root[data-motion="reduced"] .creative-notice-exit { display: none; animation: none; }
 .creative-app .hint { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-3); color: var(--muted); font-size: var(--fs-sm); text-wrap: pretty; }
+
+/* The live bar says the session's name too, right under the header that shows it: here it is left to the header (the bar keeps it as
+   its name for a screen reader). */
+.creative-app.session > .live-bar .live-bar-title { display: none; }
 
 /* ---------------------------------------------------------------- the list of sessions */
 .creative-app.home { overflow-y: auto; --home-measure: 112ch; }
@@ -156,7 +169,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card-find { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; }
 .creative-app .card-find-field { flex: 0 1 32ch; min-width: 0; }
 @media (max-width: 480px) { .creative-app .card-find-field { flex-basis: 100%; } }
-.creative-app .card-find-labels { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+/* One quiet button for the filter; with one on it says which, on the wash of a chosen chip. */
+.creative-app .card-filter { max-width: 28ch; min-width: 0; color: var(--muted); }
+.creative-app .card-filter.on { background: var(--sel); color: var(--ink); }
 .creative-app .card-find-count { margin: 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .creative-app .card-find:focus-within .search-key { opacity: 0; }
 /* Both searches are pills, as the chips beside them are. */
@@ -467,6 +482,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The lane's clear leader by votes, and a card that has just arrived from another lane: each said in words with an icon. */
 .creative-app .top-mark, .creative-app .landed-mark { display: inline-flex; align-items: center; gap: var(--sp-05, 3px); flex: none; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); font-size: var(--fs-sm); line-height: calc(18px * var(--text-scale)); }
 .creative-app .top-mark { background: var(--k-wash); color: var(--k-ink); font-weight: var(--fw-semibold); }
+/* A place by votes: one figure in a mark as wide as it is tall; the second and the third are quieter than the first. */
+.creative-app .rank-mark { justify-content: center; min-width: 1.6em; padding: 0 var(--sp-1); font-variant-numeric: tabular-nums; }
+.creative-app .rank-mark[data-rank="2"], .creative-app .rank-mark[data-rank="3"] { background: var(--fill2); color: var(--ink2); }
 .creative-app .landed-mark { border: 1px solid var(--k); color: var(--k-ink); }
 /* A card someone else just added: the word New with a dot, for a few seconds. */
 .creative-app .new-mark { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); line-height: calc(18px * var(--text-scale)); animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
@@ -673,6 +691,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   /* Every other button and icon button of Creative's own (the header, the stage, People, the Recap, notices, Home's rows
      and kind choice) and the rows of its card and session menus (portals, outside .creative-app). */
   .creative-app :is(.btn, .ib), .mini-menu:is([aria-label="Card options"], [aria-label="Session options"]) .mi { min-height: 44px; }
+  .mini-menu[aria-label="Show only some cards"] .mi { min-height: 44px; }
   .creative-app .ib, .creative-app .live-bar .btn { min-width: 44px; }
   .creative-app .kind-seg > button { min-height: max(44px, var(--seg-h)); }
   /* With those targets a narrow lane (a tablet with People beside the lanes) cannot fit the name, the marks, the vote and
@@ -861,6 +880,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .recap-lanes .recap-text { flex: 1 1 0; min-width: min(100%, 14ch); }
 .creative-app .recap-item .recap-meta { margin-inline-start: auto; }
 .creative-app .recap-votes { font-variant-numeric: tabular-nums; }
+/* A row that goes to its card (RecapGo.tsx): the wash of any row that can be pressed, drawn past the words so they keep their
+   place, and over its end the keyboard's own button, seen only while it has the keyboard. */
+.creative-app .recap-go { position: relative; cursor: pointer; border-radius: var(--r-sm); }
+.creative-app .recap-go:hover { background: var(--hover); box-shadow: 0 0 0 var(--sp-1) var(--hover); }
+.creative-app .recap-go:active { background: var(--press); box-shadow: 0 0 0 var(--sp-1) var(--press); }
+.creative-app .recap-go-key { position: absolute; inset-block-start: 50%; inset-inline-end: 0; transform: translateY(-50%); display: inline-flex; border-radius: var(--r-sm); background: var(--ground-solid); opacity: 0; pointer-events: none; }
+.creative-app .recap-go-key:focus-within { opacity: 1; }
 .creative-app .recap-more { font-size: var(--fs-sm); margin-top: var(--sp-1); }
 .creative-app .recap-group { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; animation-delay: calc(var(--i, 0) * var(--t-stagger) * 3); }
 @media (prefers-reduced-motion: reduce) { .creative-app .recap-group, .creative-app .card > .card-top, .creative-app .vote-meter.nudged .vote-left, .creative-app .card[style*="--ri"] .vote-n > span { transition: none; animation: none; } .creative-app .vote-dot, .creative-app .lane { transition: none; } }
