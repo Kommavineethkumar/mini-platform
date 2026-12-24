@@ -168,6 +168,7 @@ import { sinceSpoken } from "./sketchSince";
 import { sketchInStepPlan } from "./screenSketch";
 import { MadeMarks, useMadeMarks } from "./MadeMark";
 import { readSent, sentAppIcon, sentAppName, sentId, type SentBack, type SentIn } from "@mini/kit";
+import { viewForFocus } from "./pinReveal";
 import { pastedCaption, pictureCards, PICTURES_MAX, picturesWords } from "./pictures";
 import { pictureBlob, pictureSource, readSentPicture, smallPicture, type SmallPicture } from "@mini/sdk/picture";
 import { readSentBoard, readSentPictureBoard, sentBoardOps, sentProblem, sentSentence, sentSize, sentSource, shareOf, type SentBoard } from "./sentBoard";
@@ -3201,7 +3202,7 @@ export function App() {
     palette: () => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null), things: () => thingsNow.current, team: () => mini.team ?? null,
   });
   return (<>
-    <BoardView stands={stands} timelines={timelines} tasks={tasks} things={things} thingsNow={thingsNow} copies={copies} layOut={layOut} saveFiles={saveFiles} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView showPin={(target, stage) => { const v = viewForFocus(target, stage, vpRef.current); if (v) easeTo(v); }} stands={stands} timelines={timelines} tasks={tasks} things={things} thingsNow={thingsNow} copies={copies} layOut={layOut} saveFiles={saveFiles} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });

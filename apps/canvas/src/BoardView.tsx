@@ -334,6 +334,8 @@ export interface BoardViewProps {
   shapeExists: (id: ShapeId) => boolean;
   showFrame: (id: ShapeId) => void;
   stageRef: RefObject<HTMLDivElement>;
+  /** The keyboard came to something on the stage: a mark out of sight is brought into view. */
+  showPin(target: EventTarget | null, stage: Element): void;
   status: { kind: "ok" | "warn" | "neutral"; text: string; };
   store: MutableRef<Layout>;
   surf: SurfaceState;
@@ -1034,7 +1036,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         </div>
       )}
       <div class="main">
-        <div ref={stageRef} class="stage" data-mini-region="off" aria-busy={room && rs.status === "loading" ? "true" : undefined}>
+        <div ref={stageRef} class="stage" onFocusIn={(e) => p.showPin(e.target, e.currentTarget)} data-mini-region="off" aria-busy={room && rs.status === "loading" ? "true" : undefined}>
           <canvas ref={canvasRef} hidden={unavailable} style={unavailable ? { display: "none" } : undefined} tabIndex={unavailable ? -1 : 0} role="application" aria-label={unavailable ? undefined : heldLabel ? heldLabel.label : boardLabel}
             aria-describedby={!unavailable && boardHint ? BOARD_HINT_ID : undefined}
             onBlur={(e) => { delete e.currentTarget.dataset.pressed; }}

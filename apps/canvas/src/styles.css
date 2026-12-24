@@ -240,7 +240,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .zoom-btn { gap: var(--sp-05); }
 .canvas-app .zoom-btn .zoom-readout { display: inline-block; min-width: 4ch; text-align: end; font-variant-numeric: tabular-nums; }
 .canvas-app .zoom-btn svg { color: var(--muted); }
-.canvas-app .fb-pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 2; }
+/* Clip, not hidden: a hidden layer still scrolls to a mark that takes the keyboard, and leaves the board behind (pinReveal.ts). */
+.canvas-app .fb-pins { position: absolute; inset: 0; overflow: clip; pointer-events: none; z-index: 2; }
 /* A marker is placed by a plain wrapper the size of the marker (useDrawLoop.ts placePins): moving the styled button itself
    restyled it in full on every frame of a pan or zoom, many times what moving a plain box costs. */
 .canvas-app .pin-at { position: absolute; left: 0; top: 0; display: flex; }
