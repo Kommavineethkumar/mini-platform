@@ -175,6 +175,8 @@ describe("on the computer, with no phone paired", () => {
     expect(w.held.items).toHaveLength(1);
     expect(words()).toContain("No phone is paired yet. What you sent is kept here, and goes to your phone once you pair it.");
     expect(words()).not.toContain("On its way");
+    // The next step has the keyboard.
+    if (document.hasFocus()) expect(document.activeElement).toBe(root.querySelector(".tp-pair button"));
     await act(async () => { root.querySelector<HTMLButtonElement>(".tp-pair button")?.click(); });
     await tick(5);
     const modal = root.querySelector(".pairing");

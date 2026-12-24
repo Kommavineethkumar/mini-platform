@@ -131,23 +131,28 @@ function PairStep({ reach, onPair, size }: { reach: PhoneReach; onPair?: () => v
   if (!onPair || (reach !== "none" && reach !== "cannot")) return null;
   const label = reach === "none" ? "Pair a phone" : "Change how it is paired";
   return size === "strip"
-    ? <button type="button" class={`tb-btn${reach === "none" ? " on" : ""}`} onClick={onPair}><Icon name="qr" size={13} />{label}</button>
-    : <Button size="sm" kind={reach === "none" ? "primary" : undefined} icon="qr" onClick={onPair}>{label}</Button>;
+    ? <button type="button" class={`tb-btn tp-go${reach === "none" ? " on" : ""}`} onClick={onPair}><Icon name="qr" size={13} />{label}</button>
+    : <Button size="sm" class="tp-go" kind={reach === "none" ? "primary" : undefined} icon="qr" onClick={onPair}>{label}</Button>;
 }
 
-/** Focus goes to what just arrived: the button that is the next step, or the words themselves when there is nothing to press. */
-function useArrivalFocus(ref: { current: HTMLElement | null }, id: string | undefined) {
+/** Focus goes to what just arrived, and on to the button that is its next step once there is one, unless the person has moved on. */
+function useArrivalFocus(ref: { current: HTMLElement | null }, a: Arrival | null) {
+  const settled = !!a && a.state !== "sending";
   useLayoutEffect(() => {
-    if (!id || !document.hasFocus()) return;
-    (ref.current?.querySelector<HTMLElement>(".tp-next button") ?? ref.current)?.focus({ preventScroll: false });
-  }, [id]);
+    if (a?.id && document.hasFocus()) ref.current?.focus();
+  }, [a?.id]);
+  useLayoutEffect(() => {
+    const now = document.activeElement;
+    if (!settled || !document.hasFocus() || (now && now !== document.body && now !== ref.current)) return;
+    ref.current?.querySelector<HTMLElement>(".tp-go")?.focus();
+  }, [a?.id, settled]);
 }
 
 /** In the bar: what just arrived takes the bar's place until it is closed. */
 export function SentStrip({ s, onPair }: { s: SentToPhoneApi; onPair?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const a = s.arrival;
-  useArrivalFocus(ref, a?.id);
+  useArrivalFocus(ref, a);
   if (!a) return null;
   const here = s.items.some((x) => x.id === a.id);
   return (
@@ -160,7 +165,7 @@ export function SentStrip({ s, onPair }: { s: SentToPhoneApi; onPair?: () => voi
       </span>
       <span class="tp-next">
         {a.state === "sent" && here && <PairStep reach={s.reach} onPair={onPair} size="strip" />}
-        {a.state === "failed" && <button type="button" class="tb-btn on" onClick={s.retry}>Try again</button>}
+        {a.state === "failed" && <button type="button" class="tb-btn tp-go on" onClick={s.retry}>Try again</button>}
         {a.state === "sent" && here && <button type="button" class="tb-btn" onClick={() => s.takeBack(a.id)}>Take it back</button>}
       </span>
     </div>
@@ -171,7 +176,7 @@ export function SentStrip({ s, onPair }: { s: SentToPhoneApi; onPair?: () => voi
 export function SentToPhone({ s, onPair }: { s: SentToPhoneApi; onPair?: () => void }) {
   const ref = useRef<HTMLElement>(null);
   const a = s.arrival;
-  useArrivalFocus(ref, a?.id);
+  useArrivalFocus(ref, a);
   const sending = a?.state === "sending" && a.item ? a : null;
   const done = a?.state === "sent" && s.doneOn && a.item ? a : null;
   const trouble = a && (a.state === "refused" || a.state === "failed") ? a : null;
@@ -181,7 +186,7 @@ export function SentToPhone({ s, onPair }: { s: SentToPhoneApi; onPair?: () => v
       <header class="sec-head"><Icon name="send" size={14} /><h2 id="tophone-h">For your phone</h2></header>
       {trouble && (
         <Banner tone="warn" title={trouble.item ? `“${trouble.item.title}” was not sent.` : "Not sent."} onDismiss={s.dismiss}
-          action={trouble.state === "failed" ? <Button size="sm" onClick={s.retry}>Try again</Button> : undefined}>{trouble.reason}</Banner>
+          action={trouble.state === "failed" ? <Button size="sm" class="tp-go" onClick={s.retry}>Try again</Button> : undefined}>{trouble.reason}</Banner>
       )}
       {s.items.length > 0 && s.reach === "none" && (
         <div class="tp-pair tp-next">
