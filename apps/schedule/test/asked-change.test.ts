@@ -1,0 +1,154 @@
+// Moving an event, or taking it off, from outside the screen (schedule.event.change.v1, schedule.event.remove.v1): which events can be
+// named, what stays when only a part is asked for, what the answer gives away, and the way back. Plain functions with a fake room.
+import { CollabConflictError } from "@mini/sdk";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { type Before, type BeforeStore, type ChangeRoom, bindChanger, changeAsked, putBackAsked, readBefore, removeAsked, runChange, runRemove } from "../src/askedChange";
+import { UNDO_ACTION, bindUndoer, eventFromAsk, fromRefused, runUndo } from "../src/askedEvent";
+import type { Person, ScheduleEvent } from "../src/model";
+import type { Origin } from "../src/origin";
+
+const at = (day: number, hour = 0, minute = 0) => new Date(2024, 1, day, hour, minute).getTime();
+const NOW = at(5, 9, 30), TRIPS = "dev.mini.trips";
+const me: Person = { id: "u1", name: "Rico" };
+const trip: Origin = { app: TRIPS, title: "Goa", back: { view: "main", params: { trip: "t1" } } };
+const goa: ScheduleEvent = { title: "Goa", kind: "meeting", start: at(12), end: at(17), host: me, attendees: [], from: trip };
+const dentist: ScheduleEvent = { title: "Dentist", kind: "meeting", start: at(6, 15), end: at(6, 16), host: me, attendees: [], notes: "Bring the card" };
+
+function room(rows: Record<string, ScheduleEvent>) {
+  const held = new Map(Object.entries(rows).map(([id, value], i) => [id, { id, value, seq: i + 1, by: "u1", at: 0 }]));
+  let seq = held.size;
+  const meet = (id: string, ifSeq: number | undefined) => { if (ifSeq !== undefined && ifSeq !== (held.get(id)?.seq ?? 0)) throw new CollabConflictError({ id, value: held.get(id)?.value, seq: 0, by: "u1", at: 0 }); };
+  return {
+    held, value: (id: string) => held.get(id)?.value,
+    entries: () => [...held.values()],
+    update: vi.fn(async (id: string, value: ScheduleEvent, o?: { ifSeq?: number }) => { meet(id, o?.ifSeq); const e = { id, value, seq: ++seq, by: "u1", at: 0 }; held.set(id, e); return e; }),
+    remove: vi.fn(async (id: string, o?: { ifSeq?: number }) => { meet(id, o?.ifSeq); held.delete(id); }),
+  } satisfies ChangeRoom & Record<string, unknown>;
+}
+function store(): BeforeStore & { all: Before[] } {
+  const s = { all: [] as Before[], read: async () => readBefore(JSON.parse(JSON.stringify(s.all))), write: async (all: Before[]) => { s.all = all; } };
+  return s;
+}
+const person = { app: null, reads: true }, assistant = { app: null, reads: false };
+const change = (r: ChangeRoom, input: unknown, by = person, s: BeforeStore = store()) => changeAsked(input, by, r, s, NOW);
+
+describe("adding whole days for a thing in another app", () => {
+  const ask = { title: "Goa", date: "2024-02-12", until: "2024-02-16", from: { app: TRIPS, title: "Goa", view: "main", params: { trip: "t1" } } };
+  it("makes one event from midnight to midnight that knows the way back", () => {
+    expect(eventFromAsk(ask, NOW, me)).toEqual({ value: goa });
+    expect(eventFromAsk({ title: "Day off", date: "2024-02-12", until: "2024-02-12" }, NOW, me)).toMatchObject({ value: { start: at(12), end: at(13) } });
+    // Days that are on now can be written down; ones that are over cannot.
+    expect(eventFromAsk({ ...ask, date: "2024-02-03", until: "2024-02-05" }, NOW, me)).toMatchObject({ value: { start: at(3), end: at(6) } });
+    expect(eventFromAsk({ ...ask, date: "2024-02-01", until: "2024-02-04" }, NOW, me)).toEqual({ message: "Those days have already passed." });
+  });
+  it("says what is wrong in plain words", () => {
+    expect(eventFromAsk({ ...ask, until: "2024-02-11" }, NOW, me)).toMatchObject({ message: expect.stringContaining("before the first day") });
+    expect(eventFromAsk({ ...ask, until: "2024-02-26" }, NOW, me)).toMatchObject({ message: expect.stringContaining("at most 14 days") });
+    expect(eventFromAsk({ ...ask, until: "2024-02-25" }, NOW, me)).toHaveProperty("value");
+    expect(eventFromAsk({ ...ask, time: "09:00" }, NOW, me)).toMatchObject({ message: expect.stringContaining("not both") });
+    expect(eventFromAsk({ title: "Goa", date: "2024-02-12" }, NOW, me)).toMatchObject({ message: expect.stringContaining("last day as until") });
+    for (const from of [{ app: TRIPS, title: "Goa" }, { app: TRIPS, title: "Goa", view: "main", params: {} }, "Trips", { ...ask.from, app: "no app!" }]) expect(eventFromAsk({ ...ask, from }, NOW, me)).toMatchObject({ message: expect.stringContaining("Say which app") });
+  });
+  it("lets an app speak for its own things alone", () => {
+    expect(fromRefused(ask, { kind: "app", appId: TRIPS })).toBeNull();
+    expect(fromRefused(ask, { kind: "app", appId: "dev.mini.notes" })).toContain("its own things");
+    for (const actor of [{ kind: "user" }, { kind: "agent" }]) expect(fromRefused(ask, actor)).toBeNull();
+  });
+});
+
+describe("changing one", () => {
+  it("keeps what the ask leaves out: the length, the time, the notes, the way back", async () => {
+    const r = room({ goa, dentist });
+    expect(await change(r, { id: "goa", date: "2024-02-19" })).toMatchObject({ changed: true, title: "Goa", start: "2024-02-19T00:00", until: "2024-02-23" });
+    expect(r.value("goa")).toEqual({ ...goa, start: at(19), end: at(24) });
+    expect(await change(r, { id: "goa", until: "2024-02-21" })).toMatchObject({ start: "2024-02-19T00:00", until: "2024-02-21" });
+    expect(await change(r, { id: "dentist", date: "2024-02-08" })).toMatchObject({ start: "2024-02-08T15:00", end: "2024-02-08T16:00" });
+    expect(await change(r, { id: "me:dentist", time: "09:15", title: "Dentist, upstairs" })).toMatchObject({ title: "Dentist, upstairs", start: "2024-02-08T09:15", end: "2024-02-08T10:15" });
+    expect(r.value("dentist")?.notes).toBe("Bring the card");
+    await change(r, { id: "dentist", notes: "" });
+    expect(r.value("dentist")).not.toHaveProperty("notes");
+    // An hour that becomes a whole day, and back.
+    expect(await change(r, { id: "dentist", until: "2024-02-08" })).toMatchObject({ until: "2024-02-08" });
+    expect(await change(r, { id: "dentist", minutes: 30 })).toMatchObject({ changed: false, message: expect.stringContaining("Give the time") });
+    expect(await change(r, { id: "dentist", time: "10:00" })).toMatchObject({ start: "2024-02-08T10:00", end: "2024-02-08T10:30" });
+  });
+  it("writes nothing when nothing changes, or when it cannot be so", async () => {
+    const r = room({ goa });
+    expect(await change(r, { id: "goa", date: "2024-02-12", until: "2024-02-16" })).toMatchObject({ changed: false, message: "It is like that already." });
+    for (const bad of [{ date: "2024-01-01" }, { date: "soon" }, { until: "2024-02-01" }, { title: " " }, { until: "2024-02-20", time: "09:00" }]) expect(await change(r, { id: "goa", ...bad }), JSON.stringify(bad)).toMatchObject({ changed: false, message: expect.any(String) });
+    expect(r.update).not.toHaveBeenCalled();
+  });
+  it("leaves events with other people, live ones and series to the person", async () => {
+    const r = room({ team: { ...dentist, attendees: [{ id: "u2", name: "Sam" }] }, live: { ...dentist, live: true }, gym: { ...dentist, repeat: "weekly" } });
+    for (const id of ["team", "live"]) for (const run of [change(r, { id, date: "2024-02-09" }), removeAsked({ id }, null, r, store())]) expect(await run).toMatchObject({ message: expect.stringContaining("Other people") });
+    for (const run of [change(r, { id: "gym@2024-02-06", date: "2024-02-09" }), removeAsked({ id: "gym" }, null, r, store())]) expect(await run).toMatchObject({ message: expect.stringContaining("repeats") });
+    expect(r.held.size).toBe(3);
+  });
+  it("an app reaches only the events of its own things", async () => {
+    const r = room({ goa, dentist });
+    expect(await changeAsked({ id: "goa", date: "2024-02-13" }, { app: TRIPS, reads: false }, r, store(), NOW)).toMatchObject({ changed: true });
+    expect(await changeAsked({ id: "dentist", date: "2024-02-13" }, { app: TRIPS, reads: false }, r, store(), NOW)).toMatchObject({ changed: false, message: expect.stringContaining("not among") });
+    expect(await removeAsked({ id: "goa" }, "dev.mini.notes", r, store())).toMatchObject({ removed: false });
+  });
+  it("tells an assistant that may not read the event none of its words", async () => {
+    const r = room({ dentist }), s = store();
+    const moved = await change(r, { id: "dentist", date: "2024-02-08" }, assistant, s), gone = await removeAsked({ id: "dentist" }, null, r, s);
+    expect(moved.changed && gone.removed).toBe(true);
+    expect(JSON.stringify([moved, gone])).not.toMatch(/Dentist|card/);
+    expect(await change(room({ dentist }), { id: "dentist", title: "Doctor" }, assistant)).toMatchObject({ title: "Doctor" });
+  });
+  it("gives way to a change made meanwhile", async () => {
+    const r = room({ goa }), stale = r.entries();
+    await r.update("goa", { ...goa, title: "Goa with Sam" });
+    expect(await change({ ...r, entries: () => stale }, { id: "goa", date: "2024-02-19" })).toMatchObject({ changed: false, message: expect.stringContaining("changed just now") });
+    expect(r.value("goa")?.title).toBe("Goa with Sam");
+  });
+});
+
+describe("the way back", () => {
+  it("puts a changed event and a removed one back exactly, once", async () => {
+    const r = room({ goa, dentist }), s = store();
+    const { undo } = await change(r, { id: "dentist", date: "2024-02-08", notes: "", title: "x" }, person, s);
+    expect(undo).toMatchObject({ action: UNDO_ACTION, input: { id: "dentist", version: 3 } });
+    expect(await putBackAsked(undo?.input, null, r, s)).toEqual({ removed: true });
+    expect(r.value("dentist")).toEqual(dentist);
+    expect(await putBackAsked(undo?.input, null, r, s)).toBeNull();
+    const gone = await removeAsked({ id: "goa" }, null, r, s);
+    expect(r.value("goa")).toBeUndefined();
+    expect(await putBackAsked(gone.undo?.input, null, r, s)).toEqual({ removed: true });
+    expect(r.value("goa")).toEqual(goa);
+  });
+  it("leaves an event that changed since, and is not another app's to use", async () => {
+    const r = room({ goa }), s = store();
+    const { undo } = await change(r, { id: "goa", date: "2024-02-19" }, person, s);
+    expect(await putBackAsked(undo?.input, "dev.mini.notes", r, s)).toBeNull();
+    await r.update("goa", { ...goa, title: "Goa with Sam" });
+    expect(await putBackAsked(undo?.input, null, r, s)).toMatchObject({ removed: false, message: expect.stringContaining("changed just now") });
+  });
+  it("a device that cannot keep it offers none, and the change stands", async () => {
+    const r = room({ goa });
+    const said = await change(r, { id: "goa", date: "2024-02-19" }, person, { read: async () => { throw new Error("locked"); }, write: async () => {} });
+    expect([said.changed, said.undo, r.value("goa")?.start]).toEqual([true, undefined, at(19)]);
+  });
+  it("an assistant may use a way back it was given, through the same action", async () => {
+    const asked = vi.fn(async () => ({ removed: true }));
+    bindUndoer(asked);
+    expect(await runUndo({ id: "goa", version: 2 }, { kind: "agent" }, 100, 10, "run_1")).toEqual({ removed: true });
+    expect(asked).toHaveBeenCalledWith({ id: "goa", version: 2 }, undefined);
+    bindUndoer(null);
+  });
+});
+
+describe("asked before the screen is ready", () => {
+  afterEach(() => bindChanger(null));
+  it("waits for it, says who asks, and never throws", async () => {
+    expect(await runChange({ id: "goa" }, { kind: "user" }, undefined, 20, 5)).toMatchObject({ changed: false, message: expect.stringContaining("still opening") });
+    const change = vi.fn(async () => ({ changed: true })), remove = vi.fn(async () => { throw new Error("secret /Users/me"); });
+    setTimeout(() => bindChanger({ change, remove }), 10);
+    await runChange({ id: "a" }, { kind: "user" }, undefined, 500, 5);
+    await runChange({ id: "b" }, { kind: "agent", appId: "dev.mini.agent" }, "run_1", 500, 5);
+    await runChange({ id: "c" }, { kind: "app", appId: TRIPS }, undefined, 500, 5);
+    expect(change.mock.calls).toEqual([[{ id: "a" }, null, true], [{ id: "b" }, null, false], [{ id: "c" }, TRIPS, false]]);
+    expect(await runRemove({ id: "a" }, { kind: "user" }, undefined, 100, 5)).toEqual({ removed: false, message: "Could not take that event off your schedule. Try again." });
+  });
+});

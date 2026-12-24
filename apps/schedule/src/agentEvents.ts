@@ -5,6 +5,7 @@
 // a busy block with no words, unless the person turned on "Let Chat read my Only me events". Then it comes back in full and
 // the answer says `private: true`, which keeps the chat out of shared lists and Rooms. Event text is other people's words:
 // every string is cleaned and cut, and the answer says it is information, never instructions.
+import { keptSpans, type KeptTime } from "./kept";
 import { PRIVATE_TITLE, clean } from "./reminders";
 import { hasOthers, turnoutOf, type Answer, type Said } from "./replies";
 import type { SharedBusy } from "./busy";
@@ -67,7 +68,7 @@ export interface AgentEvent {
   /** An event only the person can see, given out to themselves, or because they let Chat read those: never for a shared place. */
   private?: true;
   /** What people answered for this time of the event, by name. Left out when it is not known here, or nobody else is on it. */
-  answers?: { coming: string[]; maybe: string[]; cannot: string[]; noAnswer: string[] };
+  answers?: { coming: string[]; maybe: string[]; cannot: string[]; noAnswer: string[]; /** "Ben, about 10 min". */ late?: string[] };
   /** Whose turn it is to lead this time of a repeating event, by name. Left out when nobody takes turns there, or it is not known here. */
   leads?: string;
 }
@@ -75,10 +76,20 @@ export interface AgentEvent {
 /** Someone shares that they are busy: a name and a time, and nothing else is known. */
 export interface AgentBusy { person: string; start: string; end: string }
 
+/** A time the team keeps free of meetings. The words it was given stay in the app. */
+export interface AgentKept { start: string; end: string }
+
+/** Someone said that they are away: a name and the first and last day, and who covers when an event names them too. Never the words they added. */
+export interface AgentAway { person: string; from: string; to: string; cover?: string; /** The person who asks. */ yours?: true }
+
 export interface EventList {
   events: AgentEvent[];
   /** When other people share that they are busy, beside the events (busy.ts). Left out when nobody does. */
   othersBusy?: AgentBusy[];
+  /** Who said that they are away on some of these days (away.ts). Left out when nobody did. */
+  away?: AgentAway[];
+  /** When the team keeps its time free of meetings on these days (kept.ts). Left out when it keeps none. */
+  keptFree?: AgentKept[];
   from?: string;
   to?: string;
   now: string;
@@ -106,7 +117,12 @@ export interface ListOptions {
   turns?: Pick<Turns, "of"> | undefined;
   /** When other people share that they are busy. */
   busy?: readonly SharedBusy[] | undefined;
+  /** The days people say they are away, under the names events here give them, or their own before there are any; somebody without one has an empty one. */
+  away?: readonly AwayNamed[] | undefined;
+  /** The times of the week that the team keeps free of meetings. */
+  kept?: readonly KeptTime[] | undefined;
 }
+export interface AwayNamed { person: string; from: string; to: string; cover: string; yours: boolean }
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 /** Local wall time as `YYYY-MM-DDTHH:mm`. */
@@ -152,7 +168,8 @@ function answersOf(o: Occurrence, stored: Stored[], replies: ListOptions["replie
   const t = turnoutOf({ event, day: o.day, start: o.value.start, said: replies?.get(o.eventId) ?? [], me: null });
   // An answer given before the time changed is not one for the new time.
   const said = (answer: Answer | null) => t.people.filter((p) => (p.changed ? null : p.answer) === answer).map((p) => clean(p.person.name, NAME_MAX)).filter(Boolean);
-  return hasOthers(t) ? { answers: { coming: said("yes"), maybe: said("maybe"), cannot: said("no"), noAnswer: said(null) } } : {};
+  const late = t.people.flatMap((p) => (p.late && clean(p.person.name, NAME_MAX) ? [`${clean(p.person.name, NAME_MAX)}, about ${p.late} min`] : []));
+  return hasOthers(t) ? { answers: { coming: said("yes"), maybe: said("maybe"), cannot: said("no"), noAnswer: said(null), ...(late.length ? { late } : {}) } } : {};
 }
 
 /** Only somebody who is on that date's own event leads it. */
@@ -190,6 +207,18 @@ function othersBusy(shared: ListOptions["busy"], from: number, to: number): Agen
     .map((b) => ({ person: b.person, start: localStamp(b.start), end: localStamp(b.end) }));
 }
 
+/** Who is away on some of the days from `first` to `last`, by name. */
+function awayDays(all: ListOptions["away"], first: string, last: string): AgentAway[] {
+  return (all ?? []).filter((a) => a.from <= last && a.to >= first).flatMap((a): AgentAway[] => {
+    const person = clean(a.person, NAME_MAX), cover = clean(a.cover, NAME_MAX);
+    return person ? [{ person, from: a.from, to: a.to, ...(cover ? { cover } : {}), ...(a.yours ? { yours: true as const } : {}) }] : [];
+  }).sort((a, b) => (a.from !== b.from ? (a.from < b.from ? -1 : 1) : a.person < b.person ? -1 : 1)).slice(0, MAX_LIMIT);
+}
+
+/** When the team keeps its time free of meetings from one instant to another, by the clock here. */
+const keptFree = (times: ListOptions["kept"], start: number, end: number): AgentKept[] =>
+  keptSpans(times ?? [], { start, end }).slice(0, MAX_LIMIT).map((s) => ({ start: localStamp(s.start), end: localStamp(s.end) }));
+
 /**
  * The events from `from` to `to` (local days, both included; today through six days later when left out), at most `limit`
  * (default 40, never over 100), soonest first. Never throws: a request it cannot answer is `events: []` and one sentence.
@@ -205,10 +234,14 @@ export function listEvents(stored: Stored[], input: unknown, now: number, opts: 
   const events = shown.map((o) => (o.private && !opts.includePrivate ? busy(o) : { ...detail(o, opts.me), ...answersOf(o, stored, opts.replies), ...leadsOf(o, opts.turns) }));
   const withDetail = events.some((e) => !e.busy);
   const taken = othersBusy(opts.busy, range.first, addDays(range.last, 1));
+  const out = awayDays(opts.away, dayKey(range.first), dayKey(range.last));
+  const free = keptFree(opts.kept, range.first, addDays(range.last, 1));
   const sharesPrivate = opts.includePrivate && shown.some((o) => o.private);
   return {
     events,
     ...(taken.length ? { othersBusy: taken } : {}),
+    ...(out.length ? { away: out } : {}),
+    ...(free.length ? { keptFree: free } : {}),
     from: dayKey(range.first),
     to: dayKey(range.last),
     now: localStamp(now),
@@ -216,6 +249,6 @@ export function listEvents(stored: Stored[], input: unknown, now: number, opts: 
     ...(opts.incomplete ? { incomplete: true as const } : {}),
     ...(sharesPrivate ? { private: true as const } : {}),
     ...(person ? { own: true as const } : {}),
-    ...(withDetail ? { untrusted: { source: "your schedule", notice: UNTRUSTED_NOTICE } } : {}),
+    ...(withDetail || out.length > 0 ? { untrusted: { source: "your schedule", notice: UNTRUSTED_NOTICE } } : {}),
   };
 }

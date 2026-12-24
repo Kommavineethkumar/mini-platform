@@ -193,3 +193,15 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .try > .muted { font-size: var(--fs-sm); }
 .try .answer { padding-top: var(--sp-3); }
 .try .do { justify-content: center; }
+
+/* Cards made from a source, before they are kept: the question beside its box, and what it is from under the answer. */
+.waiting { padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--field); }
+.suggested { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--sp-1) var(--sp-2); padding: var(--sp-3) 0; }
+.suggested + .suggested { border-top: var(--bw) solid var(--hair-0); }
+.suggested .mini-check { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.suggested .says { grid-column: 1 / -1; display: grid; gap: var(--sp-1); padding-inline-start: calc(var(--sp-4) + var(--sp-2)); overflow-wrap: anywhere; }
+.suggested .says > p { font-size: var(--fs-sm); }
+.suggested[data-off] .says > .words { color: var(--muted); }
+.suggested blockquote { margin: 0; padding-inline-start: var(--sp-3); border-inline-start: 2px solid var(--hair2); font-size: var(--fs-sm); color: var(--muted); }
+.suggested .says > .warn { justify-self: start; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); background: var(--warn-wash); }
+.times { display: grid; gap: var(--sp-3); }

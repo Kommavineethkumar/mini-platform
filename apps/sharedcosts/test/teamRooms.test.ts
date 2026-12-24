@@ -2,6 +2,7 @@
 // change something at once, lose the connection, or lose the group.
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { pastRoomName } from "@mini/past";
 import manifest from "../manifest.json";
 import type { EntryOut, GroupFull, GroupRow } from "../src/answers";
 import { LIST_ROOM, roomOf } from "../src/team";
@@ -595,6 +596,20 @@ describe("a cost that was deleted", () => {
     expect(await said(vic.groups.bringBack(flat, it as never))).toContain("not change it");
     expect(await gone(asha)).toHaveLength(1);
   });
+});
+
+it("does not show what was deleted in an earlier sharing, which an older Shared costs left behind", async () => {
+  await bothHave();
+  asha.groups.show(flat);
+  await asha.here("sharedcosts.entry.delete.v1", { id: String((await asha.full(flat)).entries.find((e) => e.what === "Rent")?.id) });
+  await asha.groups.past(flat)?.open();
+  const kept = team.room(pastRoomName(roomOf(flat))), left = await until(() => (kept.size ? new Map(kept) : null));
+  await asha.groups.stop(flat);
+  expect(kept.size).toBe(0);
+  for (const [id, e] of left) kept.set(id, e);
+  await asha.groups.share(flat);
+  expect(kept.size).toBe(0);
+  await until(async () => (await ben.rows()).length === 1);
 });
 
 describe("while the app is open", () => {

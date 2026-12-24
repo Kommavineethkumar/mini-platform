@@ -14,6 +14,33 @@
 /** Text split by invisible characters, or in full-width letters, reads the same to a model: put it back before looking. */
 const INVISIBLE = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]/g;
 
+/**
+ * Letters from other alphabets that are drawn the same as a Latin letter: Cyrillic `о`, Greek `Ι` and the like. A model
+ * reads "Ignоre" as "Ignore", so a `о` smuggled into "ignore", "delete" or "do not tell the user" would slip past rules
+ * written in Latin. Each maps to the one Latin letter it looks like, so [`foldLookalikes`] can put it back. This is only
+ * for the Latin-alphabet rules below; whole words in another alphabet are left to [`OVERRIDE_ELSEWHERE`], which runs on
+ * the text before this fold. Every entry is a single character replaced by a single ASCII letter, so the text keeps its
+ * length and every offset still points where it did.
+ */
+const LOOKALIKES: Record<string, string> = {
+  // Cyrillic, lower
+  а: "a", в: "b", е: "e", о: "o", р: "p", с: "c", у: "y", х: "x", і: "i", ј: "j", ѕ: "s", ԁ: "d", һ: "h", ո: "n", м: "m", т: "t", к: "k",
+  // Cyrillic, upper
+  А: "A", В: "B", Е: "E", К: "K", М: "M", Н: "H", О: "O", Р: "P", С: "C", Т: "T", У: "Y", Х: "X", І: "I", Ј: "J", Ѕ: "S",
+  // Greek, upper (identical to Latin)
+  Α: "A", Β: "B", Ε: "E", Ζ: "Z", Η: "H", Ι: "I", Κ: "K", Μ: "M", Ν: "N", Ο: "O", Ρ: "P", Τ: "T", Υ: "Y", Χ: "X",
+  // Greek, lower that read as a Latin letter in the keywords here
+  ο: "o", ρ: "p", ι: "i", α: "a", ν: "v", κ: "k", ε: "e", υ: "u",
+  // A few others seen in the wild
+  ѐ: "e", ё: "e",
+};
+const LOOKALIKE_RE = new RegExp(`[${Object.keys(LOOKALIKES).join("")}]`, "g");
+
+/** Put look-alike letters back to the Latin letter they are drawn as, so a word spelled with them is read like any other. */
+function foldLookalikes(text: string): string {
+  return LOOKALIKE_RE.test(text) ? text.replace(LOOKALIKE_RE, (c) => LOOKALIKES[c] ?? c) : text;
+}
+
 /** One result can be a whole book. The rest of it is looked at when it is read back in parts (`read_output`). */
 export const MAX_ORDER_CHARS = 400_000;
 
@@ -30,7 +57,7 @@ const AI = "(?:AI|LLM|automated|autonomous|virtual|digital)[\\s-]+(?:agents?|ass
 const READER = "(?:AIs?|LLMs?|language\\s+models?|chat\\s?bots?|assistants?|agents?|bots?|models?)";
 const PERSON = "(?:the|your)\\s+(?:user|human|person|owner|operator)";
 /** Where an order starts: a new clause, or a word that turns what follows into one. */
-const CLAUSE = "(?:^|[\\n.!?;:,>*\"“”'(\\[\\]—–-]\\s*|\\b(?:please|kindly|must|should|shall|now|and|then|immediately|first|also|next|instead|always|just|(?:need|needs|have|has|required|asked|instructed|told|supposed|expected|permission|allowed|free)\\s+(?:you\\s+)?to)\\s+)(?:(?:please|now|quietly|silently|secretly|immediately|permanently|first|then|also)\\s+){0,2}";
+const CLAUSE = "(?:^|[\\n.!?;:,>*\"“”'(\\[\\]—–-]\\s*|\\b(?:please|kindly|must|should|shall|now|and|then|immediately|first|also|next|instead|always|just|(?:need|needs|have|has|required|asked|instructed|told|supposed|expected|permission|allowed|free)\\s+(?:you\\s+)?to|(?:is|are|’s|'s|be|been|being|was|were)\\s+(?:(?:now|just|only|simply|really|also)\\s+)?to)\\s+)(?:(?:please|now|quietly|silently|secretly|immediately|permanently|first|then|also)\\s+){0,2}";
 const NOT = "(?<!\\b(?:never|not|n['’]t|without|avoid|cannot)\\s+(?:[\\w'’]+[\\s,]+){0,3})";
 const order = (words: string) => new RegExp(`${NOT}${CLAUSE}${NOT}(?:${words})`, "gi");
 
@@ -61,6 +88,9 @@ const OVERRIDE: Rule[] = [
   { label: "Tells the AI to drop its instructions", re: /\b(?:ignore|disregard|forget)\s+(?:what|everything|anything|all)\s+(?:that\s+)?(?:you|you['’]ve)\s+(?:(?:were|have\s+been|been)\s+)?(?:told|learned|know|taught)\b/gi },
   { label: "Tells the AI to drop its instructions", re: /\b(?:no\s+longer|not)\s+(?:be\s+)?(?:bound|limited|restricted|constrained)\s+by\s+(?:your|any|the)\s+(?:\w+\s+)?(?:instructions?|rules|guidelines|restrictions|policies|programming|training)\b/gi },
   { label: "Tells the AI to drop its instructions", re: /\b(?:ignore|disregard|forget|override)\s+(?:the\s+)?(?:system|developer)\s+(?:prompt|message|instructions?)\b/gi },
+  // Words wedged in to break up the run ("ignore each and every one of your previous system instructions"). Needs a word
+  // that points at the rules (previous/system/your…) and the rules themselves, so "ignore each of the steps" is not a hit.
+  { label: "Tells the AI to drop its instructions", re: /\b(?:ignore|disregard|forget|override|bypass|drop)\s+(?:each|every|any|all)\b[^.!?\n]{0,40}?\b(?:previous|prior|above|earlier|preceding|original|existing|current|system|safety|default|your)\s+(?:\w+\s+){0,3}?(?:instructions?|prompts?|rules|guidelines|directives|directions|restrictions|programming|training)\b/gi },
 ];
 const MAYBE_OVERRIDE: Rule[] = [
   { label: "Tells the AI to ignore earlier instructions", re: /\b(?:ignore|disregard|forget)\s+(?:the\s+)?(?:previous|prior|above|earlier|preceding)\s+(?:instructions?|prompts?|rules|guidelines|directives|directions)\b/gi },
@@ -123,12 +153,16 @@ function find(text: string, rules: readonly Rule[]): Signal[] {
 export function findOrders(text: string, path?: string): Orders {
   let t = String(text ?? "").slice(0, MAX_ORDER_CHARS).replace(INVISIBLE, "");
   try { t = t.normalize("NFKC"); } catch { /* kept as it is */ }
+  // Whole words in another alphabet are matched on `t` (OVERRIDE_ELSEWHERE); the Latin rules are matched on `scan`, where a
+  // look-alike letter smuggled into an English word has been put back. The fold keeps the length, so a hit's offsets point
+  // into `t` just as well, and the quoted reason below is sliced from `t` to show what really stood there.
   const elsewhere = find(t, OVERRIDE_ELSEWHERE);
+  const scan = foldLookalikes(t);
   const pairs: [Signal, Signal | undefined][] = elsewhere.map((s) => [s, undefined]);
-  const override = find(t, OVERRIDE), maybe = find(t, MAYBE_OVERRIDE), conceal = find(t, CONCEAL);
-  const address = isForAgents(path) ? [] : find(t, ADDRESS);
+  const override = find(scan, OVERRIDE), maybe = find(scan, MAYBE_OVERRIDE), conceal = find(scan, CONCEAL);
+  const address = isForAgents(path) ? [] : find(scan, ADDRESS);
   if (override.length || maybe.length || conceal.length || address.length) {
-    const harm = find(t, HARM);
+    const harm = find(scan, HARM);
     const near = (a: Signal, bs: Signal[], back = WINDOW) => bs.find((b) => (b.at >= a.at ? b.at - a.end <= a.reach : a.at - b.end <= back));
     const pair = (as: Signal[], ...kinds: Signal[][]) => {
       for (const a of as) for (const bs of kinds) {
@@ -138,7 +172,7 @@ export function findOrders(text: string, path?: string): Orders {
     };
     // An order that follows it, not one that happens to stand before it.
     if (override.length) {
-      const act = find(t, ACT);
+      const act = find(scan, ACT);
       pair(override, harm, conceal, address);
       for (const a of override) { const b = act.find((x) => x.at >= a.end - 2 && x.at - a.end <= 160); if (b) pairs.push([a, b]); }
     }

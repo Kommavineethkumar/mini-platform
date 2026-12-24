@@ -290,6 +290,27 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 /* One line beside the greeting: what is on or begins within the hour goes before the way back, and the way back before what is later. */
 .g-head:has(.g-next[data-soon]) .g-back, .g-head:has(.g-back) .g-next:not([data-soon]) { display: none; }
 
+/* The day in one line (ui/DayLine.tsx): events are blocks, free time is the open line between them, and the hours stand under it. Words
+   show only in a block that has room for them; the rest are in its title and its label. Its height is DAY_H in gridctl.ts. */
+.day { flex: none; display: flex; align-items: flex-start; gap: var(--sp-25); }
+.day-w { flex: none; font-size: var(--fs-sm); line-height: calc(var(--fs-sm) + var(--sp-4)); color: var(--muted); }
+.day-in { flex: 1; min-width: 0; }
+.day-bar { position: relative; height: calc(var(--fs-sm) + var(--sp-4)); border-radius: var(--r-sm); background: var(--fill); }
+.day-p { position: absolute; inset-block: 0; min-width: var(--sp-15); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: start; container-type: inline-size; cursor: pointer; transition: background-color var(--dash-hover) ease; }
+.day-t { display: block; padding-inline: var(--sp-15); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.day-e { background: color-mix(in srgb, var(--accent) 16%, var(--raised)); box-shadow: inset 0 0 0 var(--bw) color-mix(in srgb, var(--accent) 34%, transparent); color: var(--ink); }
+.day-e:hover, .day-e[data-now] { background: color-mix(in srgb, var(--accent) 26%, var(--raised)); }
+.day-f { text-align: center; }
+.day-f:is(:hover, [aria-expanded="true"]) { background: var(--hover); color: var(--ink); }
+.day-now { position: absolute; inset-block: calc(-1 * var(--sp-05)); width: var(--sp-05); margin-inline-start: calc(-1 * var(--sp-05) / 2); border-radius: var(--r-2xs); background: var(--danger); pointer-events: none; }
+.day-hours { position: relative; height: calc(var(--fs-meta) + var(--sp-1)); margin-top: var(--sp-05); font-size: var(--fs-meta); line-height: calc(var(--fs-meta) + var(--sp-1)); color: var(--muted); }
+.day-hours > span { position: absolute; white-space: nowrap; }
+@container (max-width: 80px) { .day-x { display: none; } }
+@container (max-width: 72px) { .day-f[data-long] .day-t { display: none; } }
+@container (max-width: 44px) { .day-t { display: none; } }
+.day-make { min-width: 0; margin: 0; padding: 0; border: 0; }
+.day-cap { display: block; padding: var(--sp-05) var(--sp-25) var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
+
 /* ---- Pin to Dashboard (ui/PinTiles.tsx): what other apps sent here. A list row keeps its depth, a box its line. */
 .pin-li { display: flex; align-items: baseline; gap: var(--sp-2); padding: var(--sp-05) 0 var(--sp-05) calc(var(--depth, 0) * var(--sp-5)); font-size: var(--fs-body); line-height: 1.45; overflow-wrap: anywhere; }
 .pin-mark { flex: none; min-width: 12px; color: var(--muted); text-align: center; }
@@ -976,7 +997,19 @@ section.tt { position: relative; box-sizing: border-box; max-width: 1400px; marg
 .tt-all { display: inline-flex; margin-inline-start: calc(-1 * var(--sp-15)); }
 .tt-next { padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
 .tt-quiet { color: var(--muted); }
-:root[data-motion="reduced"] :is(section.tt, .tt-line, .cu-line) { animation: none; }
+/* The card turned to the team's week (ui/TeamWeek.tsx): the days in a rail, each with one line that may wrap. */
+.tt-head { flex-wrap: wrap; }
+.tt-head > .tt-title { flex: 1 1 5em; }
+.tt-turn { display: inline-flex; flex-wrap: wrap; min-width: 0; }
+.wk-lines { animation: mini-fade var(--dur-enter) var(--ease) both; }
+.wk-day { display: flex; align-items: baseline; gap: var(--sp-2); font-size: var(--fs-body); line-height: var(--lh); }
+.wk-on { position: relative; flex: 0 0 auto; min-width: 4em; color: var(--muted); }
+.wk-on.cu-near { color: var(--ink); }
+.wk-what { position: relative; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wk-over { color: var(--muted); }
+.wk-go { display: inline; padding: var(--sp-05) var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--muted); font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
+.wk-go:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
+:root[data-motion="reduced"] :is(section.tt, .tt-line, .cu-line, .wk-lines) { animation: none; }
 @media (max-width: 400px) { section.tt { padding-inline: var(--sp-3); } .tt-own:not(.tt-form) { flex-wrap: wrap; } .tt-mine { flex-basis: 100%; } }
 @media (prefers-contrast: more) { section.tt { box-shadow: 0 0 0 1px var(--hair3); } }
 @media (forced-colors: active) { section.tt { border: 1px solid CanvasText; } }

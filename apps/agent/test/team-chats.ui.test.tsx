@@ -144,6 +144,35 @@ describe("sharing a chat", () => {
   });
 });
 
+describe("sharing a chat for a while", () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("says until when, and leaves everyone's list at that time", async () => {
+    const amy = await agent(team.person("usr_amy", "Amy"), PLAN, RUNS);
+    await pickMore("Share with Design…");
+    await until(() => button("Share chat", dialog())?.disabled === false);
+    const often = dialog()?.querySelector("select") as HTMLSelectElement;
+    expect([...often.options].map((o) => o.textContent)).toEqual(["Until I stop sharing it", "For a day", "For a week", "For a month"]);
+    await act(() => { often.value = "7"; often.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(dialog()?.textContent).toContain("After that nobody in Design sees it");
+    await press("Share chat", dialog());
+    await until(() => !dialog());
+    await amy.hide();
+    // Ben opens it a moment before its time is over.
+    const real = Date.now, ahead = 7 * 86_400_000 - 1500;
+    vi.spyOn(Date, "now").mockImplementation(() => real() + ahead);
+    await agent(team.person("usr_ben", "Ben"));
+    await pickMore("Shared chats");
+    await until(() => names().length === 1);
+    await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); });
+    await until(() => pane()?.textContent?.includes("· until "));
+    await until(() => names().length === 0);
+    expect(document.body.textContent).toContain("Launch plan was shared for a while, and that time is over.");
+    // What Amy shared is hers to clear, which her device does the next time.
+    expect(list()).toHaveLength(1);
+  });
+});
+
 describe("going on with a teammate's chat", () => {
   const TODO = [{ id: "1", text: "Pick the day", status: "done" }, { id: "2", text: "Book the hall", status: "blocked", blockedReason: "Waits for Finance" }] as Conversation["todo"];
   const shareWith = async (untick = false) => {
@@ -533,6 +562,31 @@ describe("how far a team can read in the owner's own chat", () => {
     await amy.show();
     await settle();
     expect(line()).toBeNull();
+  });
+});
+
+describe("one answer in a shared chat", () => {
+  const box = () => document.querySelector<HTMLTextAreaElement>("#ag-input");
+  const answer = () => pane()?.querySelector<HTMLElement>(".tc-turn.agent") ?? null;
+  const opens = async () => { await pickMore("Shared chats"); await until(() => names().length === 1); await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); }); await until(() => pane()?.querySelectorAll(".tc-turn").length === 4); };
+
+  it("goes in Ben's own new chat as a quote, with the shared chat, and nothing is sent", async () => {
+    await (await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS))).hide();
+    const { c } = await agent(team.person("usr_ben", "Ben")), send = vi.spyOn(c, "send");
+    await opens();
+    await press("Ask about this", answer());
+    await until(() => box()?.value.startsWith("> "));
+    expect(box()?.value.endsWith("\n\n")).toBe(true);
+    expect(c.state.attachments).toMatchObject([{ kind: "chat", label: "Launch plan", untrusted: true }]);
+    expect(c.state.conv).toBeUndefined();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("can be copied by the one who shared it, who has the chat itself to ask in", async () => {
+    await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS));
+    await opens();
+    expect(button("Copy", answer())).toBeDefined();
+    expect(button("Ask about this", pane())).toBeUndefined();
   });
 });
 

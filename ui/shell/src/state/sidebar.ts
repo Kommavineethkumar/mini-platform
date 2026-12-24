@@ -1,16 +1,18 @@
 // The core sidebar's state: entries published by apps (`shell.sidebar`, GET /api/v1/sidebar), the layout the person
 // picked (per window, with the core setting `sidebar.layout` as the default), folded sections and the chosen pile.
 // Pure layout logic lives in sidebarModel.ts.
+import { appNameFromId, isMiniAppId } from "@mini/types/appNames";
 import { batch, computed, effect, signal } from "@preact/signals";
 import { redactSidebarEntry, sidebarRowsPrivate, type MiniEvent } from "@mini/types";
 import { api, req } from "../api/client";
 import { audienceContext } from "./audience";
 import { glanceRow } from "./glanceSafe";
 import { glanceAudience } from "./glanceSafeStore";
-import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, isRuntimeWindow, layout, peerWindows, readSetting, sessions } from "./store";
+import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, isRuntimeWindow, layout, peerWindows, readSetting, sessions, sidebarFocused } from "./store";
 import { isLayout, keyOf, needsPerson, pinnedRow, type SbEntry, type SidebarLayout } from "./sidebarModel";
 import { horizontalTabApps } from "./toolbar";
 import { appViewsNow, viewRows, watchUsedViews, type AppViews } from "./viewRows";
+import { runsByChat, topPhase, type RunPhase } from "./agentRow";
 import { DEFAULT_ROW_SHOW, parseRowShow, sameRowShow, usesTwoEngines, type RowProp, type RowShow } from "./rowFacts";
 import { visibleInterval } from "./visibleInterval";
 import { labClosedTabs, labKin } from "./labSignals";
@@ -338,6 +340,17 @@ const published = computed<SbEntry[]>(() => {
  */
 export const entries = computed<SbEntry[]>(() => published.value.filter(e => !isClosedRow(e)));
 
+/** The run each chat's row carries as its mark (state/agentRow.ts), by the chat's key. */
+export const chatRuns = computed(() => runsByChat(entries.value));
+/** How each app's runs stand (state/agentRow.ts `topPhase`), also for one that goes on with no view of it open here. */
+export const appRuns = computed<ReadonlyMap<string, RunPhase>>(() => {
+  const by = new Map<string, SbEntry[]>();
+  for (const run of chatRuns.value.values()) by.set(run.appId, [...(by.get(run.appId) ?? []), run]);
+  const out = new Map<string, RunPhase>();
+  for (const [appId, runs] of by) { const p = topPhase(runs); if (p) out.set(appId, p); }
+  return out;
+});
+
 /** The open Browser tabs use two or more engines: only then does a row carry the engine's dot (state/rowFacts.ts). */
 export const enginesMixed = computed(() => usesTwoEngines(entries.value));
 
@@ -402,9 +415,29 @@ function readLenses(): Record<string, Lens> {
 }
 /** The lens (Day, Stacks, Tabs) the person picked for each app. An app without a choice follows `defaultLens`. */
 export const lensByApp = signal<Record<string, Lens>>(readLenses());
+/** How long an app that comes to the front may still change the view its entries suggest: it has just opened and is filling its list. */
+export const LENS_SETTLE_MS = 2000;
+/** The app in front, since when, and the view Mini chose for it. */
+let stay: { front: string; since: number; lens?: Lens } | null = null;
+/** The stay of the app in front. An app that comes to the front, also for the second time, starts a new one. */
+function stayNow() {
+  const front = `${activeWorkspaceId.value}/${sidebarFocused.value?.appId ?? ""}`;
+  if (stay?.front !== front) stay = { front, since: Date.now() };
+  return stay;
+}
+/**
+ * What an app's entries suggest. For the app in front it is chosen once and then kept until another app comes to the front: a row
+ * that arrives by itself (a routine that ran) must not turn the whole list into another one under the person's eyes.
+ */
+function autoLens(appId: string | null | undefined): Lens {
+  const lens = defaultLens(appId, sidebarLayoutEntries.value), at = stayNow();
+  if (!appId || !sidebarLoaded.value || appId !== sidebarFocused.value?.appId) return lens;
+  if (!at.lens || Date.now() - at.since < LENS_SETTLE_MS) at.lens = lens;
+  return at.lens;
+}
 /** The lens for an app: the person's choice, else what its entries suggest. Reads signals, so a component using it follows both. */
 export function lensFor(appId: string | null | undefined): Lens {
-  return lensByApp.value[lensKey(appId)] ?? (appId && horizontalTabApps.value.has(appId) ? "day" : defaultLens(appId, sidebarLayoutEntries.value));
+  return lensByApp.value[lensKey(appId)] ?? (appId && horizontalTabApps.value.has(appId) ? "day" : autoLens(appId));
 }
 /** True while the lens is the app's own default ("auto"): the person has not picked one for it. */
 export const lensIsAuto = (appId: string | null | undefined) => lensByApp.value[lensKey(appId)] === undefined;
@@ -432,6 +465,14 @@ export function toggleFold(key: string) {
 export const WIDGETS_FOLD = "widgets";
 /** Unfold a section, so what was just put in it is seen. */
 export function unfold(key: string) { if (folded.peek().has(key)) toggleFold(key); }
+/** Put several folds as they should be at once, whatever they were. */
+export function setFolds(keys: Readonly<Record<string, boolean>>) {
+  const s = new Set(folded.peek());
+  for (const [key, on] of Object.entries(keys)) if (on) s.add(key); else s.delete(key);
+  if (s.size === folded.peek().size && [...s].every((k) => folded.peek().has(k))) return;
+  folded.value = s;
+  store.set(local, FOLD_KEY, [...s]);
+}
 
 const pileKey = () => `mini.sidebar.pile.${activeWorkspaceId.value}`;
 export const chosenPile = signal<string | null>(null);
@@ -441,7 +482,7 @@ export function choosePile(id: string | null) { chosenPile.value = id; store.set
 export const now = signal(Date.now());
 
 /** Display name of an app. */
-export const appName = (appId: string) => appById.value.get(appId)?.manifest.name ?? appId.split(".").pop() ?? appId;
+export const appName = (appId: string) => appById.value.get(appId)?.manifest.name ?? (isMiniAppId(appId) ? appNameFromId(appId) : appId.split(".").pop() ?? appId);
 
 // ---------------------------------------------------------------- wiring
 
@@ -596,6 +637,8 @@ export function wireSidebar() {
     if (!takeSeed(workspace)) soon();
   });
   void readDefault();
+  // An app that came to the front while the sidebar was hidden ends the stay of the one before it all the same (`lensFor`).
+  effect(() => { stayNow(); });
   // The coarse clock may still predate a tab that just closed. Catch up when that
   // row arrives so Earlier can offer Reopen now. Never advance to an app's future time.
   effect(() => {

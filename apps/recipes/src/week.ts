@@ -4,9 +4,10 @@
 // changes nothing.
 import { afterWords } from "./chainWords";
 import { type Routine, type RunRecord, type ScheduleForm, describeSchedule, effectiveZone, eventChoice, localParts, nextRuns, runsFrom, validZone, wallToInstant, zonedParts } from "./core";
+import { ended } from "./skip";
 import { whenWords } from "./when";
 
-export type WeekRoutine = Pick<Routine, "id" | "label" | "enabled" | "schedule" | "tzOffsetMinutes"> & Partial<Pick<Routine, "triggerOnEvent" | "after" | "skipUntil" | "when" | "ranOnce">> & {
+export type WeekRoutine = Pick<Routine, "id" | "label" | "enabled" | "schedule" | "tzOffsetMinutes"> & Partial<Pick<Routine, "triggerOnEvent" | "after" | "skipUntil" | "endsAt" | "when" | "ranOnce">> & {
   history?: RunRecord[];
   host?: { nextAt?: number | null };
 };
@@ -107,7 +108,7 @@ export function planWeek(routines: readonly WeekRoutine[], c: Clock, now: number
   const today = days[0] as WeekDay;
 
   for (const r of on) {
-    const base = { id: r.id, label: r.label };
+    const base = { id: r.id, label: r.label }, until = Math.min(last, r.endsAt ?? last);
     if (r.triggerOnEvent) { const e = eventChoice(r.triggerOnEvent); events.push({ ...base, what: afterWords(r) || (e.label === e.event ? `${e.app}: ${e.event}` : `${e.app}: ${e.label.toLowerCase()}`) }); }
     if (r.when) events.push({ ...base, what: whenWords(r.when) });
     const earlier = (r.history ?? []).filter((h) => !h.missed && h.at >= first && h.at <= now);
@@ -118,7 +119,7 @@ export function planWeek(routines: readonly WeekRoutine[], c: Clock, now: number
       for (const d of days) {
         if (start === undefined) break;
         const from = Math.max(0, Math.ceil((d.start - start) / step));
-        const count = Math.max(0, Math.ceil((d.end - start) / step) - from);
+        const count = Math.max(0, Math.ceil((Math.min(d.end, r.endsAt ?? d.end) - start) / step) - from);
         if (count || (d.today && failed)) d.bands.push({ ...base, every: describeSchedule(r.schedule), count, failed: d.today ? failed : 0, kept: d.today ? earlier.length : 0 });
       }
       continue;
@@ -127,7 +128,7 @@ export function planWeek(routines: readonly WeekRoutine[], c: Clock, now: number
     if (r.schedule.kind === "cron") {
       patterns.push(base);
       const at = r.host?.nextAt;
-      if (typeof at === "number" && at > runsFrom(r, now)) put(at, base);
+      if (typeof at === "number" && at > runsFrom(r, now) && at < until) put(at, base);
       continue;
     }
     let times: number[];
@@ -136,13 +137,13 @@ export function planWeek(routines: readonly WeekRoutine[], c: Clock, now: number
       for (let t = firstOf(r, step, now) ?? last; t < last; t += step) times.push(t);
     } else times = nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 9); // a week holds at most eight of a once-a-day time
     for (const at of times) {
-      if (at >= last) continue;
+      if (at >= until) continue;
       const own = ownClock(r.schedule, at, c);
       put(at, { ...base, ...(own ? { own } : {}) });
     }
   }
   for (const d of days) d.entries.sort((a, b) => a.at - b.at || a.label.localeCompare(b.label));
-  return { days, now: clockTime(c, now), events, patterns, clashes: clashesIn(days), paused: routines.filter((r) => !r.enabled && r.ranOnce === undefined).length, on: on.length };
+  return { days, now: clockTime(c, now), events, patterns, clashes: clashesIn(days), paused: routines.filter((r) => !r.enabled && r.ranOnce === undefined && !ended(r, now)).length, on: on.length };
 }
 
 /** Runs still to come that crowd together, the same group on several days told once. Runs of a band are everywhere, so they don't count. */
