@@ -11,7 +11,7 @@ import type { LabGuestApp, LabPart } from "./labPlaces";
 import { hyperKeys, osOf } from "./shortcutsModel";
 import { appById, appInventoryRefresh, boot, eventTaps, isAuxiliaryWindow, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "helperstory" | "annotate" | "wipe" | "review" | "diagram" | "boardtalk" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "gaps" | "sprout" | "turn" | "borrow" | "cursorchat" | "laser" | "edgemarks" | "follow" | "spotlight" | "rollcall" | "framehop" | "mapfaces" | "cheer" | "peek" | "boardtimer" | "measure" | "focusframe" | "dotvote" | "tidyup" | "boardfind" | "listnotes" | "speakernotes" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "nocode" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "invite" | "lightup" | "catchmeup" | "catchup" | "pins" | "reactions" | "stacks" | "marks" | "round" | "play" | "occasions" | "helper" | "holdmove" | "together" | "lanelife" | "thumbreach" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "practicerun" | "routineweek" | "rundetail" | "recipefile" | "stepfails" | "recipeideas" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "practice" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "cmdlist" | "openerrors" | "stickycmd" | "localsite" | "outputfilter" | "coversecrets" | "termsetups" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "otherways" | "versions" | "askabout" | "allsizes" | "lineup" | "wherechanged" | "watchwork" | "plansteps" | "timesplit" | "planactual" | "costsplit" | "awayrecap" | "spendpace" | "liveboard" | "outsideboards" | "boardkits" | "projects" | "closedtabs" | "sitecards" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "togetherbuilder" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "unfold" | "tabcards" | "tilt" | "fledge" | "study" | "studyreview" | "pdfchanges" | "keyfacts" | "termsexplained" | "pagebeside" | "copytable" | "pdfreferences" | "liveahead" | "findtime" | "holdfocus" | "secondclock" | "focustasks" | "parkthought" | "besthours" | "walkboard" | "whohasroom" | "quietcards" | "leftoff" | "blockersstay" | "healthweeks" | "todos" | "todaynote" | "quickinsert" | "outline" | "filepreviews" | "filetables" | "pickseveral" | "filespace" | "grid" | "parts" | "bothviews" | "filechanges" | "roundup" | "whosin" | "sayitshort" | "nextstep" | "blockplan" | "quietdial" | "typeevent" | "dayload" | "endearly" | "wrapup" | "lookcloser" | "calmboard" | "sinceyou" | "tasksfromlist" | "columnroom" | "severaltasks" | "dueahead" | "inboxbrief" | "messagesbrief" | "findnote" | "relatednotes" | "followup" | "notetables" | "comparefiles" | "foldernote" | "tidyfolder" | "filetree" | "twofiles" | "fileproblems" | "replacefiles" | "filelines" | "sharefree" | "everyonesday" | "whatholds" | "dayparts" | "notetodos";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "helperstory" | "annotate" | "wipe" | "review" | "diagram" | "boardtalk" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "gaps" | "sprout" | "turn" | "borrow" | "cursorchat" | "laser" | "edgemarks" | "follow" | "spotlight" | "rollcall" | "framehop" | "mapfaces" | "cheer" | "peek" | "boardtimer" | "measure" | "focusframe" | "dotvote" | "tidyup" | "boardfind" | "listnotes" | "speakernotes" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "nocode" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "invite" | "lightup" | "catchmeup" | "catchup" | "pins" | "reactions" | "stacks" | "marks" | "round" | "play" | "occasions" | "helper" | "holdmove" | "together" | "lanelife" | "thumbreach" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "practicerun" | "routineweek" | "rundetail" | "recipefile" | "stepfails" | "recipeideas" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "practice" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "cmdlist" | "openerrors" | "afterfail" | "stickycmd" | "localsite" | "outputfilter" | "coversecrets" | "termsetups" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "otherways" | "versions" | "askabout" | "allsizes" | "lineup" | "wherechanged" | "watchwork" | "plansteps" | "timesplit" | "planactual" | "costsplit" | "awayrecap" | "spendpace" | "liveboard" | "outsideboards" | "boardkits" | "projects" | "closedtabs" | "sitecards" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "togetherbuilder" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "unfold" | "tabcards" | "tilt" | "fledge" | "study" | "studyreview" | "pdfchanges" | "keyfacts" | "termsexplained" | "pagebeside" | "copytable" | "pdfreferences" | "liveahead" | "findtime" | "holdfocus" | "secondclock" | "focustasks" | "parkthought" | "besthours" | "walkboard" | "whohasroom" | "quietcards" | "leftoff" | "blockersstay" | "healthweeks" | "todos" | "todaynote" | "quickinsert" | "outline" | "filepreviews" | "filetables" | "pickseveral" | "filespace" | "grid" | "parts" | "bothviews" | "filechanges" | "gitchanges" | "roundup" | "whosin" | "sayitshort" | "nextstep" | "blockplan" | "quietdial" | "typeevent" | "dayload" | "endearly" | "wrapup" | "lookcloser" | "calmboard" | "sinceyou" | "tasksfromlist" | "columnroom" | "severaltasks" | "dueahead" | "inboxbrief" | "messagesbrief" | "findnote" | "relatednotes" | "followup" | "notetables" | "comparefiles" | "foldernote" | "tidyfolder" | "filetree" | "sharedfiles" | "twofiles" | "fileproblems" | "replacefiles" | "filelines" | "sharefree" | "everyonesday" | "whatholds" | "dayparts" | "notetodos";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -779,7 +779,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "study",
     name: "Study",
-    sentence: "Select words on a PDF's page and keep them as an excerpt: they stay softly lit on the page and become a card beside it, under their chapter, for your own words. Map it in Canvas turns the cards into a mind map whose nodes open their passage again. Kept on this device.",
+    sentence: "Select words on a PDF's page and keep them as an excerpt: they stay softly lit on the page and become a card beside it, under their chapter, for your own words. Map it in Canvas turns the cards into a mind map whose nodes open their passage again. Send excerpts to Notes or the Agent, search the ones from all your PDFs, and find them in Notes under Excerpts. Kept on this device.",
     where: "Reader, the Excerpt button beside selected words, and More › Study this PDF",
     switch: { kind: "app", app: READER_APP, key: "labsStudy" },
   },
@@ -1519,6 +1519,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: FILES_APP, key: "labsTree" },
   },
   {
+    id: "sharedfiles",
+    name: "Shared files",
+    sentence: "Put a copy of a file where your team can look at it, comment on it and save their own copy. Your file stays where it is, nothing is shared until you press Share, and you can stop sharing at any time.",
+    where: "Files, in a team workspace: a file's More, \"Share with …\", and the folder's More, \"Shared files\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsShelf" },
+  },
+  {
     id: "grid",
     name: "Tables as a grid",
     sentence: "Opens .csv and .tsv files as a table: edit cells, add rows and columns, copy to and from a spreadsheet, and sort or filter without changing the file's order. Edit still shows the text.",
@@ -1545,6 +1552,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Thin marks in the editor's margin show lines you added, changed or removed since you opened the file, even after you save. Press a mark to see what was there before, put it back or copy it.",
     where: "Editor: marks in the margin, and \"3 changes\" in the status bar",
     switch: { kind: "app", app: EDITOR_APP, key: "labsChanges" },
+  },
+  {
+    id: "gitchanges",
+    name: "Changes since your last commit",
+    sentence: "For a folder kept in git: a list of the files that changed since your last commit, each opened at its first change. Marks in the margin and Diff compare with that commit, and one button takes the changes to the Agent to review. It only reads git.",
+    get where() { return `Editor: ${formatShortcut("Shift+Alt+G")}, or More: "Changed files"`; },
+    switch: { kind: "app", app: EDITOR_APP, key: "labsGitChanges" },
   },
   {
     id: "twofiles",
@@ -2113,6 +2127,13 @@ export const LABS: readonly Lab[] = [
     sentence: "When a command fails, a button says how many errors it named. Press it for a list of the files and lines, and press one to open it in the Editor at that line.",
     where: "Terminal, the button beside the status pill after a command fails",
     switch: { kind: "app", app: TERMINAL_APP, key: "labsOpenErrors" },
+  },
+  {
+    id: "afterfail",
+    name: "What to do after a command fails",
+    sentence: "When a command fails, one line at the foot of the terminal opens the errors it named one by one, asks the Agent, or runs it again. Run it again and it says how many errors are left, or that it passes now. Nothing runs or is sent until you press it.",
+    where: "Terminal, the foot of the pane after a command fails",
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsAfterFail" },
   },
   {
     id: "stickycmd",

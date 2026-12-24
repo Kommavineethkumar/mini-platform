@@ -51,6 +51,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .col-add { flex: none; margin: 0 var(--sp-2) var(--sp-15); display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); min-height: var(--icon-hit); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; box-shadow: inset 0 0 0 1px transparent; }
 .col-add:hover { color: var(--ink); background: var(--raised); box-shadow: inset 0 0 0 1px var(--hair2); }
 .col-add:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; color: var(--ink); }
+/* Older finished tasks: one quiet row above the cards it stands for. */
+.col-older { flex: none; align-self: stretch; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; }
+.col-older:hover { color: var(--ink); background: var(--hover); }
+.col-older:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; color: var(--ink); }
 /* Columns give way down to 200px before the board scrolls; when it does, the edge with hidden columns fades. */
 .tb-cols[data-more-end] { -webkit-mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-8)); mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-8)); }
 .tb-cols[data-more-start] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8)); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8)); }
@@ -112,6 +116,13 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .lbl-add svg { flex: none; }
 .notes-field { display: flex; flex-direction: column; gap: var(--sp-15); }
 .notes-field > .lbl { margin: var(--sp-1) 0 0; }
+.note-links { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.note-links > li { min-width: 0; max-width: 100%; display: flex; }
+.note-link { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); font: inherit; font-size: var(--fs-sm); text-decoration: none; cursor: pointer; }
+.note-link:hover { background: var(--hover); color: var(--ink); }
+.note-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.note-link > svg { flex: none; }
+.note-link b { color: var(--ink); font-weight: var(--fw-medium); }
 /* A sheet's "nothing here" lines start where their section's caption starts. */
 .mini-empty-panel.tb-flush[data-size="inline"] { padding-inline: 0; }
 .kv { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--sp-25) var(--sp-3); align-items: center; font-size: calc(12.5px * var(--text-scale)); }
@@ -122,6 +133,21 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* The date takes the room its row has, like every other field; what sits beside it (Clear, Today, Open) keeps its own width. */
 .kv .due-row > :first-child { flex: 1; min-width: 0; }
 .kv .due-row > :not(:first-child) { flex: none; }
+/* "Plan time" (PlanTime.tsx): when the task is planned, under its due date, and the small panel that offers open times. */
+.kv > .plan-line { grid-column: 2; min-height: var(--hit-sm); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); font-variant-numeric: tabular-nums; }
+.plan-words { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.plan-words > svg { color: var(--muted); }
+/* A quiet button that starts the line has its words, not its padding, in line with the fields. */
+.kv > .plan-line > .btn:first-child { margin-left: calc(-1 * var(--sp-2)); }
+.plan-pop { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-15); }
+.plan-pop .mini-seg { display: flex; }
+.plan-pop [role="radio"] { flex: 1; justify-content: center; text-align: center; }
+.plan-pop p { margin: 0; padding: 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; }
+.plan-times { display: flex; flex-direction: column; }
+.plan-times .mi { font-variant-numeric: tabular-nums; }
+.plan-times p:not(:first-child) { padding-top: var(--sp-15); }
+.plan-times p { padding-bottom: var(--sp-1); }
+.plan-wait { height: var(--menu-row); display: flex; align-items: center; padding: 0 var(--sp-2); }
 .kv select.inp, .kv input.inp { height: 30px; }
 .kv .inp:disabled, .inp.notes[readonly] { opacity: .75; }
 .inp.notes { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; font: inherit; line-height: 1.45; font-size: var(--fs-body); }
@@ -132,6 +158,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .cm-main { min-width: 0; flex: 1; }
 .cm-head { display: flex; align-items: center; gap: 7px; font-size: var(--fs-sm); flex-wrap: wrap; }
 .cm-body { font-size: var(--fs-body); margin-top: var(--sp-05); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cm-body a { color: var(--link); text-underline-offset: var(--sp-05); }
 .cm-new { display: flex; gap: var(--sp-15); align-items: center; position: sticky; bottom: 0; }
 
 /* ---------------------------------------------------------------- sidebar panel */
@@ -562,6 +589,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 @media (forced-colors: active) {
   .col, .task, .col-count { border: 1px solid CanvasText; }
   .task.sel { outline: 2px solid Highlight; }
+  .note-link { border: 1px solid CanvasText; }
   /* The open task in the table and the timeline, and the chosen template, type and option, were a tint or a ring of shadow. */
   .tv tr.sel td { border-top: 2px solid Highlight; border-bottom: 2px solid Highlight; }
   .tl-pill, .tl-chip, .tl-ag, .tpl, .ty, .opt { border: 1px solid CanvasText; }

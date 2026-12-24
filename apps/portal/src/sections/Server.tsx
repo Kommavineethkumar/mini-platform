@@ -5,6 +5,7 @@ import * as api from "../portal";
 import { Async, CopyButton, EmptyState, Note, Page, confirmDialog, downloadText, LoadingRows, toast, useResource, PageHead } from "../kitx";
 import { importCommand, importSummary, keyLooksRight, verifySteps, type BundleStatus } from "../catalogbundle";
 import { Fold } from "../fold";
+import { Reveal } from "../moves";
 import { PortalSettings } from "./PortalSettings";
 import { useSession, type Session } from "../session";
 import { toPortalError } from "../host";
@@ -166,8 +167,9 @@ function RestoreReceiptReview({ account, proof, stale, freshUntil, generatedAt, 
     }
   };
   return <section aria-label="Record restore receipt">
+    <Reveal shows={opened ? "form" : notice ?? "closed"}>
     {notice && <p role="status">{notice}</p>}
-    {error && !recordedInHealth && <p role="alert">{error}</p>}
+    <Reveal shows={error && !recordedInHealth ? error : ""}>{error && !recordedInHealth && <p role="alert">{error}</p>}</Reveal>
     {!opened ? <Button size="sm" disabled={!proof.currentBackupId || stale || refreshing || waitingForNewReport} onClick={() => { setNotice(undefined); reset(); setOpened(true); }}>Review restore receipt</Button> : <>
       <p>Paste a receipt from an isolated restore rehearsal. Recording it does not start a restore.</p>
       <label>Restore receipt JSON
@@ -176,7 +178,7 @@ function RestoreReceiptReview({ account, proof, stale, freshUntil, generatedAt, 
       </label>
       <Button size="sm" disabled={!text.trim() || saving} onClick={preview}>Preview receipt</Button>
       <Button size="sm" kind="ghost" disabled={saving} onClick={() => { if (!inFlight.current) { reset(); setOpened(false); } }}>Cancel receipt</Button>
-      {review && <section aria-label="Restore receipt preview">
+      <Reveal shows={review ? "review" : ""}>{review && <section aria-label="Restore receipt preview">
         <p>{review.outcome === "passed" ? "Passed" : "Failed"} on {new Date(review.checkedAt).toLocaleString()}</p>
         <p>Backup: <code>{review.backupId}</code></p>
         <p style={{ overflowWrap: "anywhere" }}>Backup digest: <code>{review.contentSha256}</code></p>
@@ -187,8 +189,9 @@ function RestoreReceiptReview({ account, proof, stale, freshUntil, generatedAt, 
           : (stale || waitingForNewReport) && <p role="status">Refresh health to check the current backup before recording.</p>}
         {recordedInHealth && <p role="status">Portal reports this exact restore receipt was recorded.</p>}
         <Button disabled={!!wrongBackup || stale || refreshing || waitingForNewReport || recordedInHealth || saving} size="sm" onClick={() => void record()}>{saving ? "Recording…" : "Record reviewed receipt"}</Button>
-      </section>}
+      </section>}</Reveal>
     </>}
+    </Reveal>
   </section>;
 }
 
@@ -320,7 +323,7 @@ function DiagnosticExport({ account }: { account: string }) {
       <div class="adm-sub-title">Diagnostic report</div>
       <Button size="sm" disabled={busy} onClick={() => void save()}>{busy ? "Preparing report…" : "Save diagnostic report"}</Button>
     </div>
-    {status && <p role={status.error ? "alert" : "status"}>{status.message}</p>}
+    <Reveal shows={status?.message ?? ""}>{status && <p role={status.error ? "alert" : "status"}>{status.message}</p>}</Reveal>
   </div>;
 }
 

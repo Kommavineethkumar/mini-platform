@@ -37,6 +37,19 @@ describe("palette ranking", () => {
     expect(rankItems(items, "theme")[0]!.id).toBe("s2");
     expect(rankItems(items, "tmsn").map((x) => x.id)).toContain("a1");
   });
+  it("does not find a word's letters scattered over a sentence, but forgives a slip in a title", () => {
+    const moldable = it_("m", "app", "Moldable", "Make a system explainable: inspect live objects through their own small views");
+    expect(scoreItem(moldable, "terminal")).toBe(0);
+    expect(scoreItem(moldable, "inspect")).toBeGreaterThan(0);
+    expect(rankItems(items, "trminal").map((x) => x.id)).toContain("p1");
+    expect(scoreItem(it_("l", "action", "Let agents only read this page"), "terminal")).toBe(0);
+  });
+  it("the beginning of an app's name opens it from the second letter, ahead of actions and commands that mention it", () => {
+    const withCmd = [...items, it_("app:dev.mini.terminal", "app", "Terminal"), it_("command:x", "view", "Terminal mode")];
+    const first = (q: string) => pinCommandTitleMatch(groupByKind(rankItems(withCmd, q)), q).flatMap((g) => g.items)[0]?.id;
+    expect(first("te")).toBe("app:dev.mini.terminal");
+    expect(first("ter")).toBe("app:dev.mini.terminal");
+  });
   it("is case and accent insensitive", () => {
     expect(rankItems(items, "TERMINAL")[0]!.id).toBe("p1");
     expect(scoreItem(it_("x", "app", "Café"), "cafe")).toBeGreaterThan(0);

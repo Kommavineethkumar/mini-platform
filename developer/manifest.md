@@ -476,6 +476,7 @@ The box for a `json` setting and the range beside a number (`2 to 60`) show once
 | `action?` | `string` | Run this own action headless; `data` is its input (renamed by `map`). |
 | `view?` | `string` | Or open this own view with `params: {intent, data}`. |
 | `map?` | `Record<string, unknown>` | Input key → "$.path" into data, a template "{$.title}\n{$.url}", or a literal. |
+| `result?` | `{ view: string; params?: Record<string, unknown>; }` | Only with action: which own view shows what the action made. `params` values are "$.path" or templates into the action's OUTPUT. After a send the shell then offers "Open". |
 | `schemes?` | `string[]` | Only for data with a url: the URL schemes taken (["file"]). Empty: any. |
 | `types?` | `string[]` |  |
 | `extensions?` | `string[]` |  |
@@ -488,7 +489,7 @@ The box for a `json` setting and the range beside a number (`2 to 60`) show once
 ]
 ```
 
-Each intent points at exactly one of your own **actions** (run headless; the intent data is the action's input, reshaped with `map`) or your own **views** (opened with `params: {intent, data}`). Delivery goes through the dispatcher **as the sending app**, so your rules and approvals apply. The standard intents and their data are in [Integrating with Mini](integrating.md#intents-send-to).
+Each intent points at exactly one of your own **actions** (run headless; the intent data is the action's input, reshaped with `map`) or your own **views** (opened with `params: {intent, data}`). Delivery goes through the dispatcher **as the sending app**, so your rules and approvals apply. With an action, `result` names the view that shows what it made (`{"view": "main", "params": {"noteId": "$.id"}}`, read from the action's output), so Mini can offer **Open** after the send. The standard intents and their data are in [Integrating with Mini](integrating.md#intents-send-to).
 
 ## skills
 

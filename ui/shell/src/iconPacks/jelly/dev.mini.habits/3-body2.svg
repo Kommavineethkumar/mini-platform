@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Habits, layer 3</title>
+<defs>
+  <linearGradient id="habits-body2-3" gradientUnits="userSpaceOnUse" x1="6" y1="18" x2="30" y2="46">
+    <stop offset="0" stop-color="#43C251"/>
+    <stop offset="1" stop-color="#00791D"/>
+  </linearGradient>
+</defs>
+<path d="M34 46V40C34 27 25 18 11 18H6Q3 18 3 21V23C3 37 13 46 27 46Z" fill="url(#habits-body2-3)"/>
+</svg>

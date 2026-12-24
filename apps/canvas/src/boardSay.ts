@@ -3,6 +3,7 @@
 // wording is tested without a board. What App says (`said`) goes through the same line; the newer of the two is shown.
 import type { Doc, ShapeId } from "./model";
 import { kindName } from "./kinds";
+import type { OrderSide } from "./stacking";
 
 /** "Rectangle added. Undo takes it back." for one shape, "3 shapes added. Undo takes them back." for more. */
 export function addedWords(kinds: readonly (string | undefined)[]): string {
@@ -38,7 +39,10 @@ export function movedWords(names: readonly string[], at?: { x: number; y: number
   return `${whichWords(names)} moved${names.length === 1 && at ? ` to X ${Math.round(at.x)}, Y ${Math.round(at.y)}` : ""}.`;
 }
 
-export const orderWords = (names: readonly string[], side: "front" | "back"): string => `${whichWords(names)} ${side === "front" ? "brought to the front" : "sent to the back"}.`;
+const ORDERED: Record<OrderSide, string> = { front: "brought to the front", back: "sent to the back", forward: "brought forward", backward: "sent backward" };
+export const orderWords = (names: readonly string[], side: OrderSide): string => `${whichWords(names)} ${ORDERED[side]}.`;
+/** A step with nothing left to pass. */
+export const orderedOut = (names: readonly string[], side: "forward" | "backward"): string => `${whichWords(names)} ${names.length === 1 ? "is" : "are"} already at the ${side === "forward" ? "front" : "back"}.`;
 
 /** What Undo or Redo changed on the board: "Undone. Rectangle: First step is back.", "Redone. 3 shapes changed." */
 export function travelWords(dir: "undo" | "redo", before: Doc, after: Doc, name: (id: ShapeId, doc: Doc) => string): string {

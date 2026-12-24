@@ -10,6 +10,7 @@ import { clock } from "../core/format";
 import type { Instance } from "../core/types";
 import type { Store, WState } from "../store";
 import { modal, useStore } from "./ctx";
+import { TeamLinksView } from "./TeamLinks";
 import { buildBriefing, type AppSource, type BriefingInput, type SectionState } from "../core/briefing";
 import { audience, redact } from "./Redacted";
 import { NEEDS_YOU_LABEL, dashboardMayAllow, needsYouOffers } from "../core/needsYouOffers";
@@ -21,6 +22,7 @@ export function BuiltinView({ inst, state, id, preview }: { inst: Instance; stat
     case "needs-you": return <NeedsYou inst={inst} state={state} preview={preview} />;
     case "activity": return <Activity state={state} />;
     case "links": return <Links inst={inst} />;
+    case "team-links": return <TeamLinksView state={state} preview={preview} />;
     case "clock": return <ClockView />;
     case "summary": return <Summary state={state} />;
     default: return <EmptyPanel size="compact" fill icon={null} title="This built-in widget is not available in this version." />;
@@ -235,7 +237,7 @@ function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; pre
 }
 
 /** Marks a scrolling list whose rows continue below (or above), so the widget can fade that edge. */
-function useScrollCue<T extends HTMLElement>(deps: unknown[]) {
+export function useScrollCue<T extends HTMLElement>(deps: unknown[]) {
   const ref = useRef<T>(null);
   useEffect(() => {
     const el = ref.current; if (!el) return;
@@ -278,7 +280,7 @@ function Activity({ state }: { state: WState }) {
   );
 }
 
-export async function openLink(store: Store, l: QuickLink) {
+export async function openLink(store: Store, l: Partial<QuickLink>) {
   if (l.url) {
     let url: URL;
     try { url = new URL(l.url); } catch { store.say("That link is not a valid web address."); return; }
@@ -295,20 +297,24 @@ export async function openLink(store: Store, l: QuickLink) {
 
 function Links({ inst }: { inst: Instance }) {
   const store = useStore();
-  const links = (Array.isArray(inst.input?.links) ? inst.input!.links : []) as QuickLink[];
+  const links = (Array.isArray(inst.input?.links) ? inst.input.links : []) as QuickLink[];
+  const scroller = useScrollCue<HTMLDivElement>([links.length]);
+  const own = !store.fixed.value && !!store.doc.value?.items.some((i) => i.id === inst.id);
   if (!links.length) {
-    const own = !store.fixed.value && !!store.doc.value?.items.some((i) => i.id === inst.id);
     return <EmptyPanel size="compact" fill icon="link" title="No links yet." body="Add links to the apps and sites you use most."
       actions={own ? <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => { modal.value = { t: "settings", instance: inst }; }}>Add links</Button> : undefined} />;
   }
   return (
-    <div class="links" role="list">
+    <div class="links dash-scroll" ref={scroller}>
+      <div class="lk-all" role="list">
       {links.map((l) => (
         <button type="button" role="listitem" class="lk" onClick={() => openLink(store, l)} title={l.url ?? `${l.app}${l.view ? ` · ${l.view}` : ""}`}>
           <span class="lk-ic"><Icon name={l.icon && l.icon.length < 20 ? l.icon : l.url ? "globe" : "box"} size={15} /></span>
           <span class="lk-t">{l.title}</span>
         </button>
       ))}
+      </div>
+      {own && <button type="button" class="lk lk-add" aria-label="Add a link" title="Add a link" aria-haspopup="dialog" onClick={() => { modal.value = { t: "settings", instance: inst, add: true }; }}><Icon name="plus" size={14} /></button>}
     </div>
   );
 }
