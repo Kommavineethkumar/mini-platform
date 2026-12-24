@@ -6,7 +6,7 @@ import { type CostFields, costFrom, personIn, type Place, shareRest } from "./co
 import { CURRENCIES, currencyOf } from "./currencies";
 import { type Cost, effectsOf, NOTE_MAX, type Split, worthOf } from "./group";
 import { decimalsToShow, digitsOf, example } from "./money";
-import { Reveal } from "./motion";
+import { Reveal, useSaid } from "./motion";
 import { type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled, within } from "./shared";
 import type { CostStart } from "./trip";
 import { costSentence, questionWords } from "./words";
@@ -76,10 +76,14 @@ export function CostForm({ desk, group: g, entry, start, onSave, onDelete, onClo
   };
   const sentence = problem?.help ?? (cost ? costSentence(cost, group, desk.say) : amount.trim() && "help" in tried ? tried.help : "");
 
+  const said = useSaid(problem ? "" : sentence);
+
   return (
     <Dialog title={entry ? "Edit cost" : "Add a cost"} sub={g.name} width={480} onClose={onClose} footer={
       <>
-        <p id="cost-says" class="sentence" data-problem={problem ? "" : undefined} role={problem ? "alert" : "status"}>{sentence}</p>
+        <p id="cost-says" class="sentence" data-problem={problem ? "" : undefined}>{sentence}</p>
+        <p class="sr-only" role="status">{said}</p>
+        <p class="sr-only" role="alert">{problem && problem.at !== "all" ? problem.help : ""}</p>
         {onDelete && <Button kind="ghost" class="to-start" icon="trash" onClick={onDelete}>Delete</Button>}
         <Button onClick={onClose}>Cancel</Button>
         <BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{entry ? "Save" : "Add cost"}</BusyButton>
@@ -96,7 +100,7 @@ export function CostForm({ desk, group: g, entry, start, onSave, onDelete, onClo
         </div>
         <fieldset class="part-field" data-at="paid">
           <legend class="lbl">Paid by</legend>
-          <ChipGroup label="Paid by">
+          <ChipGroup>
             {group.people.map((p) => <Chip key={p.id} pressed={payer === p.id} onClick={() => change(() => setPayer(p.id))}>{p.name}</Chip>)}
             <Chip pressed={payer === SEVERAL} onClick={() => change(() => setPayer(SEVERAL))}>Several people</Chip>
           </ChipGroup>
@@ -111,7 +115,7 @@ export function CostForm({ desk, group: g, entry, start, onSave, onDelete, onClo
           <legend class="lbl">Split between</legend>
           <Segmented kind="choice" label="How to split" value={split} items={SPLIT_NAMES} onChange={(v) => change(() => setSplit(v))} />
           <Reveal shows={split}>{split === "equally" ? (
-            <ChipGroup label="Split between">
+            <ChipGroup>
               {group.people.map((p) => (
                 <Chip key={p.id} pressed={among.has(p.id)} onClick={() => change(() => setAmong(new Set(group.people.map((x) => x.id).filter((id) => (id === p.id ? !among.has(id) : among.has(id))))))}>{p.name}</Chip>
               ))}

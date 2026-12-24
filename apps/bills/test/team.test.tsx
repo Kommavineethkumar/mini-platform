@@ -120,6 +120,9 @@ describe("before it renews", () => {
     await press("Studio");
     expect(group("Decide soon")).toContain("Keep or cancel Hosting");
     expect(group("Running")).toContain("Asha looks after it");
+    // To a screen reader: dates in full, and lists that keep their role.
+    expect(buttons().map(nameOf).find((n) => n.startsWith("Keep or cancel Hosting"))).toMatch(/\. Renews 10 January for /);
+    expect([...root.querySelectorAll("ul")].map((l) => l.getAttribute("role"))).toEqual(["list", "list"]);
     await press("Keep Hosting");
     expect(values()["s:1"]?.plan).toEqual({ say: "keep", for: "2027-01-10", name: "Ben" });
     expect(group("Decide soon")).toBe("");
