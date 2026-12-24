@@ -101,7 +101,7 @@ export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenM
                         return (
                           <li key={m.id} data-flip-key={flipKey(m.id)}>
                             <button type="button" class="month-ev ov possible" data-event={m.question} tabIndex={tabIndex} title={`${rangeLabel(m.start, m.end, hour12)} · ${m.title} · ${m.said}`} onClick={() => onOpenMark?.(m.question)}>
-                              <Icon name="cal" size={11} /><span class="when">{clock(m.start, hour12)}</span><span class="t">{m.title}?</span><span class="sr-only">, {m.spoken}</span>
+                              <Icon name="cal" size={12} /><span class="when">{clock(m.start, hour12)}</span><span class="t">{m.title}?</span><span class="sr-only">, {m.spoken}</span>
                             </button>
                           </li>
                         );
@@ -111,7 +111,7 @@ export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenM
                         return (
                           <li key={it.id} data-flip-key={flipKey(it.id)}>
                             <button type="button" class={`month-ev ov ${it.source}`} data-event={it.id} tabIndex={tabIndex} title={`${it.title} · Open in ${OVERLAY_APP[it.source]}`} onClick={() => onOpenItem(it)}>
-                              <Icon name={OVERLAY_ICON[it.source]} size={11} /><span class="t">{it.title}</span>
+                              <Icon name={OVERLAY_ICON[it.source]} size={12} /><span class="t">{it.title}</span>
                             </button>
                           </li>
                         );
@@ -126,12 +126,12 @@ export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenM
                         <li key={o.id} data-flip-key={flipKey(o.id)}>
                           <button type="button" class={`month-ev ${v.kind} ${statusOf(v, now)}${cant ? " cant" : ""}`} data-event={o.eventId} tabIndex={tabIndex} title={`${time ? `${time} · ` : ""}${v.title}${leading ? ` · ${YOU_LEAD}` : ""}${cant ? ` · ${CANT}` : ""}${asks && who ? ` · ${askWords(who)}` : ""}`} onClick={() => onOpen(o)}>
                             {/* Most events are meetings: only the other kinds spend some of the title's room on their icon. */}
-                            {v.kind !== "meeting" && <Icon name={KIND_ICON[v.kind]} size={11} />}<span class="sr-only">{KIND_LABEL[v.kind]}, </span>
+                            {v.kind !== "meeting" && <Icon name={KIND_ICON[v.kind]} size={12} />}<span class="sr-only">{KIND_LABEL[v.kind]}, </span>
                             {time && <span class="when">{time}</span>}<span class="t">{v.title}</span>
-                            {o.repeating && <><span class="again" aria-hidden="true"><Icon name="sync" size={10} /></span><span class="sr-only">, {repeatSaid(v)?.toLowerCase()}</span></>}
+                            {o.repeating && <><span class="again" aria-hidden="true"><Icon name="sync" size={12} /></span><span class="sr-only">, {repeatSaid(v)?.toLowerCase()}</span></>}
                             {leading && <span class="sr-only">, you lead this one</span>}
                             {cant && <span class="sr-only">, {CANT.toLowerCase()}</span>}
-                            {asks && who && <><Icon name="mail" size={10} /><span class="sr-only">, {askSaid(who)}</span></>}
+                            {asks && who && <><Icon name="mail" size={12} /><span class="sr-only">, {askSaid(who)}</span></>}
                           </button>
                         </li>
                       );

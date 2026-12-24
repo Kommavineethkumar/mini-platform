@@ -113,7 +113,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .start-typed { flex: 1 1 300px; min-width: 0; max-width: 460px; }
 .schedule-app .start-said { display: flex; align-items: baseline; gap: var(--sp-1); margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .schedule-app .start-said:empty { display: none; }
-.schedule-app .start-said svg { flex: none; align-self: center; }
+.schedule-app .start-said svg { flex: none; align-self: flex-start; margin-top: var(--icon-top-12); }
 .schedule-app .start-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-height: var(--hit); }
 .schedule-app .week-blocks { flex: none; padding: var(--sp-25) var(--sp-35); border-bottom: 1px solid var(--hair); background: var(--raised); }
 .schedule-app .week-blocks h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
@@ -501,7 +501,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Empty, it stays in the page so that what appears in it is announced; it only gives its gap back. */
 .event-form .suit-clash:empty { margin-bottom: calc(-1 * var(--sp-15)); }
 .event-form .suit-clash p { display: flex; align-items: baseline; gap: var(--sp-15); margin: 0; color: var(--warn-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.event-form .suit-clash svg { flex: none; align-self: center; }
+.event-form .suit-clash svg { flex: none; align-self: flex-start; margin-top: var(--icon-top-12); }
 .event-form .suit-slots { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
 .event-form .suit-slots .btn { font-variant-numeric: tabular-nums; }
 .event-form .suit-by { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
@@ -572,7 +572,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .type-line .type-said:empty { margin-top: calc(-1 * var(--sp-25)); }
 .type-line .type-said p { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-1); margin: 0; overflow-wrap: anywhere; }
 .type-line .type-said p:has(> svg) { flex-wrap: nowrap; }
-.type-line .type-said svg { flex: none; align-self: center; }
+.type-line .type-said p > svg { flex: none; align-self: flex-start; margin-top: var(--icon-top-12); }
 .type-line .type-said strong { min-width: 0; color: var(--ink); font-weight: var(--fw-semibold); }
 
 /* ---------------------------------------------------------------- how full each day is (Labs: labsDayLoad), in Week's day heads */
@@ -683,7 +683,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .which-line { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-15) var(--sp-35); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); }
 .schedule-app .which-line ul { flex: 1; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; margin: 0; padding: 0; list-style: none; }
 .schedule-app .which-line li { display: flex; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; }
-.mini-dialog .which-clash svg { flex: none; align-self: center; }
+.mini-dialog .which-clash svg { flex: none; align-self: flex-start; margin-top: var(--icon-top-12); }
 .schedule-app .which-line li > svg { flex: none; color: var(--muted); }
 .schedule-app .which-line .btn { flex: none; }
 /* A long title is cut after two lines; the whole of it stands in the question. */
@@ -756,7 +756,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .fit-sub { display: flex; flex-direction: column; gap: 1px; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .schedule-app .fit-late { color: var(--warn-ink); }
 .schedule-app .fit-aside { display: flex; align-items: baseline; gap: var(--sp-1); }
-.schedule-app :is(.fit-aside, .fit-warn, .fit-short) svg { flex: none; align-self: center; }
+.schedule-app :is(.fit-aside, .fit-warn, .fit-short p) > svg { flex: none; align-self: flex-start; margin-top: var(--icon-top-12); }
 .schedule-app .fit-due { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .schedule-app .fit-times { display: flex; flex-direction: column; gap: var(--sp-05); margin: var(--sp-1) 0 0 var(--sp-6); }
 .schedule-app .fit-time { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--sp-2); padding: 0 0 0 var(--sp-2); border: 1px dashed var(--accent); border-radius: var(--r-sm); font-size: var(--fs-sm); }
@@ -765,7 +765,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .fit-warn { flex: 1 0 100%; display: flex; gap: var(--sp-1); padding-bottom: var(--sp-1); color: var(--warn-ink); overflow-wrap: anywhere; }
 .schedule-app .fit-short { align-items: flex-start; gap: var(--sp-1); color: var(--ink2); font-size: var(--fs-sm); }
 .schedule-app .fit-short p { display: flex; gap: var(--sp-1); }
-.schedule-app .fit-short p svg { align-self: flex-start; margin-top: var(--sp-05); }
 .fit-none { margin: 0; padding: var(--sp-15) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
 .schedule-app .fit-slipped { padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); }
 .schedule-app .fit-slipped h3 { margin-bottom: var(--sp-05); color: var(--ink); }

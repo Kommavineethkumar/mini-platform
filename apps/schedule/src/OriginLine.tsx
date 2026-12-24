@@ -20,7 +20,7 @@ export function OriginLine({ origin, apps, beside, shared, onOpen, onRemove }: {
   return (
     <div class="origin-line">
       {how
-        ? <button type="button" class="origin-open" title={how === "back" ? `Open in ${name}` : "Open the page"} onClick={() => onOpen(origin)}>{words}<Icon name="right" size={11} /></button>
+        ? <button type="button" class="origin-open" title={how === "back" ? `Open in ${name}` : "Open the page"} onClick={() => onOpen(origin)}>{words}<Icon name="right" size={12} /></button>
         : <span class="origin-open still">{words}</span>}
       {onRemove && <IconButton icon="x" size={12} label="Leave out where it came from" onClick={onRemove} />}
       {shared && <p class="when-said">Only you see this line.</p>}
