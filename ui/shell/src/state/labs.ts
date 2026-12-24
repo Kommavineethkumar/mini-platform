@@ -4389,8 +4389,10 @@ export const LABS: readonly Lab[] = [
     where: "Browser menu: \"Use part of this page…\"",
     switch: { kind: "core", key: "labs.pieces" },
     place: BROWSER_APP,
+  },
   // Make an app from this (frame/makeApp.ts; sdk/js/src/makeApp.ts; apps/builder/src/core/seed.ts; docs/design/cross-app-flow.md).
   // One switch for every app that offers it: the shell tells each app, and only while Builder is here.
+  {
     id: "makeapp",
     name: "Make an app from this",
     sentence: "A note, a table, a task, an event, a file or a web page can become an app. Builder opens with what is in it and words to start from, and makes nothing until you press Make it. The app keeps a way back to where it came from. What you see on the card goes to the AI model you connected when you press Make it.",
