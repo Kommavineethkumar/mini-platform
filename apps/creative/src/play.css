@@ -8,7 +8,7 @@
 .creative-app .play-float-run { position: relative; display: grid; place-items: center; animation: play-rise calc(var(--dur-loop) * 1.1) var(--ease-exit, ease-out) both; }
 .creative-app .play-float-mark { font-size: var(--fs-head); line-height: var(--lh-flat, 1); filter: drop-shadow(0 2px 6px color-mix(in oklab, var(--peer, var(--accent)) 35%, transparent)); } /* style-ok: a soft glow in the person's own colour under the mark */
 .creative-app .play-float-who { padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--peer, var(--accent)); color: var(--on-peer, var(--on-accent, var(--ground))); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-tight); animation: play-who calc(var(--dur-loop) * 1.1) var(--ease) both; }
-.creative-app .play-combo { position: absolute; inset-inline-start: 72%; top: -6%; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--ink); color: var(--ground); font-size: var(--fs-micro); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; animation: play-combo var(--dur-slow) var(--ease-pop, var(--ease)) both; }
+.creative-app .play-combo { position: absolute; inset-inline-start: 72%; top: -6%; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--ink); color: var(--ground-solid); font-size: var(--fs-micro); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; animation: play-combo var(--dur-slow) var(--ease-pop, var(--ease)) both; }
 
 /* Each reaction moves its own way: a nod, a clap, a slow warm float, a wobble, a pause and a tilt. */
 .creative-app .play-float[data-kind="agree"] .play-float-mark { animation: play-nod calc(var(--dur-loop) * 1.1) var(--ease-in-out) both; }

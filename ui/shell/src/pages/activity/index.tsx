@@ -4,7 +4,7 @@
 // comes from a kept formatter (`fullTime`), and the search reads each event's words once (`applyFilter`).
 // Round two hundred and ninety-five: new events are merged into the events the page holds (`mergeEvents`), so none it showed leaves
 // the list until the page is opened again.
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { memo } from "preact/compat";
 import type { ActionInfo, ActivityEvent } from "@mini/types";
@@ -28,8 +28,9 @@ import { activityTick } from "../../state";
 import { AppIcon, Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import "../common/techDetails.css";
+import "./activity.css";
 import { whyFailed } from "./whyFailed";
-import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, busiestWeekday, callLineShown, eventDetailShown, exportPayload, externalAgents, gapFilled, headGapFrom, heatDays, heatTitles, isNewer, kindLabel, mergeEvents, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
+import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, busiestWeekday, callLineShown, eventDetailShown, exportPayload, externalAgents, gapFilled, headGapFrom, heatDays, heatTitles, isNewer, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
 
 const ACTIVITY_CHUNK_SIZE = 60;
 
@@ -157,6 +158,7 @@ export function ActivityPage(props: PageProps) {
   const lineOf = (e: ActivityEvent) => eventLine(e, names, (id) => workspaceName(tree.data ?? undefined, id));
   const rows = useMemo(() => applyFilter(all, { actor, app, q, range }), [all, actor, app, q, range]);
   const sum = useMemo(() => summarize(stats.data, all), [stats.data, all]);
+  const top = useMemo(() => mostActive(all, range), [all, range]);
   const grid = useMemo(() => heatDays(stats.data?.days ?? []), [stats.data?.days]);
   const gridTitles = useMemo(() => heatTitles(stats.data?.days ?? []), [stats.data?.days]);
   const busy = useMemo(() => busiestWeekday(stats.data?.days ?? []), [stats.data?.days]);
@@ -213,14 +215,30 @@ export function ActivityPage(props: PageProps) {
             {/* Newest weeks last: where the card is narrower than the grid, the oldest weeks are the ones cut, never this week. */}
             <div style={{ marginTop: "var(--sp-3)", overflow: "hidden", ...(grid.length ? { display: "flex", justifyContent: "flex-end" } : {}) }}>{grid.length ? <HeatGrid days={grid} titles={gridTitles} /> : stats.loading ? <Loading rows={1} /> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing to show yet.</span>}</div>
           </div>
+          {/* Counted from the events loaded below, in the time range picked there; a press narrows the list to that app, another lets go. */}
           <div class="card" style={{ padding: "var(--sp-4)" }}>
-            <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Your decisions</div>
-            <div style={{ marginTop: "var(--sp-2)" }}><Stat n={total} label={`${sum.allowed} allowed · ${sum.denied} not allowed`} /></div>
-            <div style={{ marginTop: "var(--sp-35)" }}>{total ? <SegBar parts={[[sum.allowed, "var(--ink)"], [sum.denied, "var(--hair2)"]]} /> : <SegBar parts={[[1, "var(--hair2)"]]} />}</div>
+            <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Most active apps</div>
+            {top.length ? <ul class="act-top" aria-label="Most active apps">
+              {top.map((t) => <li key={t.appId}>
+                <button type="button" aria-pressed={app === t.appId} aria-label={`${names[t.appId] ?? t.appId}, ${plural(t.count, "event")}`} title={app === t.appId ? "Show every app again" : "Show only this app below"} onClick={() => setApp(app === t.appId ? "" : t.appId)}>
+                  <AppIcon appId={t.appId} name={names[t.appId] ?? t.appId} size={18} />
+                  <span class="name">{names[t.appId] ?? t.appId}</span>
+                  <span class="count num">{t.count.toLocaleString()}</span>
+                  <span class="bar" aria-hidden="true" style={{ "--share": `${Math.round(t.share * 100)}%` } as JSX.CSSProperties} />
+                </button>
+              </li>)}
+            </ul> : <p class="muted" style={{ margin: "var(--sp-2) 0 0", fontSize: "var(--fs-sm)" }}>No app did anything in this time.</p>}
           </div>
-          <div class="card" style={{ padding: "var(--sp-4)" }}>
-            <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Agent runs</div>
-            <div style={{ marginTop: "var(--sp-2)" }}><Stat n={sum.runs} label="In the list below" /></div>
+          <div class="card act-pair" style={{ padding: "var(--sp-4)" }}>
+            <div>
+              <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Your decisions</div>
+              <div style={{ marginTop: "var(--sp-2)" }}><Stat n={total} label={total ? `${sum.allowed} allowed · ${sum.denied} not allowed` : "Requests you answer are counted here"} /></div>
+              {total > 0 && <div style={{ marginTop: "var(--sp-25)" }}><SegBar parts={[[sum.allowed, "var(--ink)"], [sum.denied, "var(--hair2)"]]} /></div>}
+            </div>
+            <div>
+              <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Agent runs</div>
+              <div style={{ marginTop: "var(--sp-2)" }}><Stat n={sum.runs} label="In the list below" /></div>
+            </div>
           </div>
         </div>}
 

@@ -82,6 +82,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app.home .no-match, .creative-app.home > .mini-empty { margin-inline: var(--sp-3); }
 /* On a window wider than the column, the column sits in the middle rather than leaving one wide empty side. */
 .creative-app.home .new, .creative-app.home .sessions, .creative-app.home .no-match, .creative-app.home > .mini-empty { margin-inline: max(var(--sp-3), calc((100% - var(--home-measure)) / 2)); }
+/* The search and the Schedule's tickets start where the form and the rows do, instead of at the window's edge. */
+.creative-app.home .session-search { margin-inline-start: max(var(--sp-3), calc((100% - var(--home-measure)) / 2)); }
+.creative-app.home .live-ahead { margin-inline: max(var(--sp-3), calc((100% - var(--home-measure)) / 2)); }
 .creative-app .new { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-25); margin: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
 .creative-app .new > :first-child { flex: 1 1 220px; min-width: 0; }
 /* The kind of a new session: one row of four choices under the title, a sliding indicator behind the chosen one, its one-line hint below. */
@@ -136,7 +139,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .sessions ul { display: flex; flex-direction: column; gap: var(--sp-15); }
 .creative-app .session-row { display: flex; align-items: center; gap: var(--sp-15); padding-inline-end: var(--sp-15); border: 1px solid var(--hair); border-inline-start: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
 .creative-app .session-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; border-radius: var(--c-row-r, var(--r-sm)); }
-.creative-app .session-open:hover { background: var(--row, var(--sel)); }
+.creative-app .session-open:hover { background: var(--sel); }
 .creative-app .session-open:focus-visible, .creative-app .vote:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .creative-app .session-title { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 .creative-app .session-title .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -785,7 +788,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Start a session about this (handoff.ts, StartOffer.tsx): a sheet that says where it came from in words and with the source
    app's icon, then the title, the kind and the starting cards, each ticked so the person can leave any out. */
 .creative-offer .offer { display: flex; flex-direction: column; gap: var(--sp-3); }
-.creative-offer .offer-from { display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-panel); background: var(--wash); color: var(--muted); font-size: var(--fs-sm); }
+.creative-offer .offer-from { display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-md); background: var(--wash); color: var(--muted); font-size: var(--fs-sm); }
 .creative-offer .offer-from-text { flex: 1; min-width: 0; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-offer .offer-kind { display: flex; flex-direction: column; gap: var(--sp-1); }
 .creative-offer .offer-label { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }

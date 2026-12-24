@@ -282,6 +282,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* Focusable so the keyboard can scroll them; the ring sits inside, where their own clipping cannot cut it. */
 .text-preview:focus-visible, .csv-wrap:focus-visible, .diff-panel pre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .csv-wrap table { border-collapse: collapse; width: 100%; font-size: var(--fs-sm); }
+/* Centred, the line stood over the middle of the whole table: out of sight when the table is wider than the pane. */
+.csv-wrap caption { padding: 0 var(--sp-2) var(--sp-2); color: var(--muted); text-align: left; }
 .csv-wrap th, .csv-wrap td { border-bottom: 1px solid var(--hair); padding: var(--sp-15) var(--sp-2); text-align: left; vertical-align: top; }
 .csv-wrap th { position: sticky; top: 0; background: var(--wash); color: var(--ink); font-weight: var(--fw-semibold); }
 
@@ -299,6 +301,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   background: var(--c-card-c, var(--raised));
   box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
 }
+/* The card opens its checkpoint: it answers the pointer as a row does. Trash's cards open nothing, and stay still. */
+.checkpoint-card:has(> button.checkpoint-main:hover) { background-image: linear-gradient(var(--hover), var(--hover)); }
 .checkpoint-card.inspected { box-shadow: 0 0 0 var(--bw-md) var(--ink); }
 /* Restore shows on the card in use (hover, focus, inspected); it stays in the tab order and clickable at rest. */
 .checkpoint-card .checkpoint-restore { opacity: 0; transition: opacity var(--dur-fast); }

@@ -32,7 +32,7 @@ describe("manifest", () => {
   it("is valid and declares the Remote contract", () => {
     expect(checkManifest(manifest)).toEqual([]);
     expect(validateSurfaces(manifest as never, manifest.capabilities.map((c) => c.id))).toBeNull();
-    expect(manifest).toMatchObject({ id: "dev.mini.remote", name: "Remote", version: "1.1.0", category: "productivity", entry: { ui: "ui/index.html", worker: "worker.js" }, roles: ["desktop", "server"] });
+    expect(manifest).toMatchObject({ id: "dev.mini.remote", name: "Remote", version: "1.2.0", category: "productivity", entry: { ui: "ui/index.html", worker: "worker.js" }, roles: ["desktop", "server"] });
     expect(manifest.views[0]).toMatchObject({ id: "main", keepAlive: true, default: "dock", slots: ["dock", "pane", "full-page", "sidebar-panel", "window"] });
     expect(manifest.capabilities.map((c) => c.id).sort()).toEqual(["actions.invoke", "activity.read", "notify", "shell.views", "storage.kv"]);
     const fx = Object.fromEntries(manifest.actions.map((a) => [a.id, [a.handler, a.sideEffect]]));
@@ -120,6 +120,13 @@ describe("action layout", () => {
     const l = categorizeActions(TERMINAL, {});
     expect(l.topbar.map((t) => [t.topbar.id, !!t.topbar.hidden])).toEqual([["tab", false], ["clear", true]]);
     expect(l.quick).toEqual([]);
+  });
+
+  it("asks first for an action made for an agent, and runs one the app describes at once", () => {
+    const act = (id: string, previewed?: boolean) => ({ id, title: id, sideEffect: "local" as const, handler: "worker" as const, input: { type: "object", properties: { triggerId: { type: "string" } } }, ...(previewed === undefined ? {} : { previewed }) });
+    const l = categorizeActions({ ...NOTES, topbarActions: [], actions: [act("fire", false), act("stop", true), act("older.host")] }, {});
+    expect(l.inputs.map((a) => a.id)).toEqual(["fire"]);
+    expect(l.quick.map((a) => a.id)).toEqual(["stop", "older.host"]);
   });
 
   it("sets actions that only read apart, unless they are pinned", () => {

@@ -179,7 +179,7 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .row-bar { flex-basis: 100%; height: 2px; margin: 0 8px 4px 34px; border-radius: 1px; background: var(--hair2); overflow: hidden; }
 .row-bar i { display: block; height: 100%; background: var(--ink2); transition: width 240ms cubic-bezier(.2, .8, .2, 1); }
 .act { min-height: 24px; padding: 0 10px; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--fill2); box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair)); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: 500; cursor: pointer; }
-.act:hover { background: var(--hover); }
+.act:hover { background: var(--sel-strong); }
 .act:disabled { opacity: var(--op-disabled); pointer-events: none; }
 .x, .row-more { width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); display: grid; place-items: center; background: transparent; color: var(--muted); cursor: pointer; }
 .x:hover, .row-more:hover { background: var(--hover); color: var(--ink); }
@@ -192,9 +192,11 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .dock .row:hover .act-more:disabled, .dock .row:focus-within .act-more:disabled { opacity: var(--op-disabled); }
 .row-rest { flex-shrink: 0; display: block; width: 100%; border: 0; background: transparent; padding: 6px 10px 6px 34px; text-align: left; font: inherit; font-size: var(--fs-sm); color: var(--muted); border-radius: var(--c-row-r, var(--r-md)); cursor: pointer; } /* style-ok: the left padding lines the text up with the row titles past their icon */
 .row-rest:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
-.row-body { flex-basis: 100%; padding: 0 8px 4px 34px; font-size: var(--fs-sm); color: var(--muted); }
+.row-body { flex-basis: 100%; padding: 0 8px 4px 34px; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 .row-kv { flex-basis: 100%; display: flex; justify-content: space-between; gap: 12px; padding: 0 8px 2px 34px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.row-kv span { min-width: 0; overflow-wrap: anywhere; }
 .row-kv span:first-child { color: var(--muted); }
+.row-kv span:last-child { text-align: end; }
 
 :root[data-motion="reduced"] :is(.card, .d-rec, .d-line.ind i) { animation: none; }
 :root[data-motion="reduced"] :is(.d-line i, .row-bar i, .dock .row, .dock .row :is(.act-more, .x, .row-more)) { transition: none; }
@@ -222,9 +224,4 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
   .d-line, .row-bar { background: GrayText; }
   .vi-btn { border: 1px solid ButtonText; }
   .vi-btn[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
-}
-
-/* Under a look these buttons rest on --fill2, a stronger tint than --hover, so their hover read as a fade; hover takes the stronger --sel-strong tint instead. */
-@media not ((forced-colors: active) or (prefers-contrast: more)) {
-  :where(:root[data-look]:not([data-contrast="more"])) .act:hover { background: var(--sel-strong); }
 }
