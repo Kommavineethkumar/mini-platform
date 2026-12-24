@@ -9,7 +9,7 @@ import { PLACEMENT_LABEL, type MiniEvent, type WidgetState } from "@mini/types";
 import { api, explain, HostError } from "../api/client";
 import { sameContext } from "./contextSwitch";
 import { GLANCE_WIDGETS_MAX } from "./glanceModel";
-import { addMenubarWidget, hasMenubarWidget, menubarPrefs, menubarWidgetsFull, saveMenubar } from "./menubarPrefs";
+import { addMenubarWidget, hasMenubarWidget, menubarPrefs, menubarChoices, menubarWidgetsFull, saveMenubar } from "./menubarPrefs";
 import { activeWorkspaceId, apps, appById, boot, contexts, eventTaps, openView, readSetting, failToast, toast } from "./store";
 import {
   addSidebarWidget, addTopbarWidget, instanceKey, moveSidebarWidget, parseSidebarWidgets, parseTopbarWidgets, removeSidebarWidget, serializeSidebarWidgets, setSidebarWidgetStyle,
@@ -291,7 +291,7 @@ export async function placeWidget(r: PlaceRequest): Promise<string> {
   if (!r.widget.placements.includes(need)) throw new Error(`${r.widget.title} cannot be placed in the ${need === "dashboard" ? "Dashboard" : PLACEMENT_LABEL[need].toLowerCase()}.`);
   if (r.target === "menubar") {
     const ref = { app: r.widget.appId, widget: r.widget.widget };
-    if (!hasMenubarWidget(menubarPrefs.value, ref) && menubarWidgetsFull(menubarPrefs.value)) throw new Error(`The menu bar holds at most ${GLANCE_WIDGETS_MAX} widgets.`);
+    if (!hasMenubarWidget(menubarChoices.value, ref) && menubarWidgetsFull(menubarChoices.value)) throw new Error(`The menu bar holds at most ${GLANCE_WIDGETS_MAX} widgets.`);
     await saveMenubar(addMenubarWidget(menubarPrefs.value, ref));
     return `${r.widget.title} added to the menu bar`;
   }

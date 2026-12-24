@@ -280,6 +280,24 @@ describe("the menu bar popover", () => {
     expect(send).toHaveBeenLastCalledWith({ kind: "open", target: { appId: "dev.mini.notes" } });
   });
 
+  it("says a running focus session once: its row on home, its line where there is no row", async () => {
+    const entry = { key: "dev.mini.focus/@island", appId: "dev.mini.focus", appName: "Focus", title: "Focus · 25m left", actions: [] };
+    const row = { appId: "dev.mini.focus", widget: "active", title: "Focus", text: "12 min left" };
+    const counts = { requests: 0, urgent: 0, activities: 1 };
+    await show(model({ ...ASK, activities: [entry], widgets: [row], counts }));
+    expect(root.querySelector("[aria-label='Working now']")).toBeNull();
+    expect(root.querySelector("[aria-label='Status']")?.textContent).toBe("Focus12 min left");
+    expect(root.querySelector(".mb-line")?.textContent).toBe("1 running");
+    expect(root.querySelector("[aria-label='Try one of these']")).toBeNull();
+    await tap(named("Control panel"));
+    expect(text()).toContain("Focus · 25m left");
+    await tap(named("Back"));
+    // Without the row, or once the session has ended, its own line is what there is.
+    await show(model({ ...ASK, activities: [entry], counts }));
+    expect(text()).toContain("Focus · 25m left");
+    await show(model({ ...ASK, activities: [{ ...entry, title: "Focus block complete", ended: true }], widgets: [row], counts }));
+    expect(text()).toContain("Focus block complete");
+  });
 
   it("announces a request that arrives while it is open, once", async () => {
     const live = () => root.querySelector("[aria-live=polite]")?.textContent;
