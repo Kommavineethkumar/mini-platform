@@ -32,6 +32,8 @@ export interface SharedChat {
   v: 1; id: string; title: string; note?: string; by: Person;
   /** When it was first shared, and when its copy last changed. */
   at: number; updatedAt: number;
+  /** When it stops being shared by itself. Without one it stays until its owner stops it. */
+  until?: number;
   version: number; turns: number; size: number; sha256: string; pieces: number; copy: string;
 }
 /** One message of a copy: what the person wrote, or what the Agent answered. */
@@ -211,12 +213,13 @@ export async function joinPieces(chat: Pick<SharedChat, "pieces" | "size" | "sha
 /** Nothing when `value` is a shared chat this app can show, otherwise what is wrong (for the SDK, never for the screen). */
 export function checkChat(id: string, value: unknown): string | null {
   if (!isRecord(value) || value.v !== 1) return "not a shared chat";
-  if (!only(value, ["v", "id", "title", "note", "by", "at", "updatedAt", "version", "turns", "size", "sha256", "pieces", "copy"])) return "unknown field";
+  if (!only(value, ["v", "id", "title", "note", "by", "at", "updatedAt", "until", "version", "turns", "size", "sha256", "pieces", "copy"])) return "unknown field";
   if (!TOKEN.test(id) || value.id !== id) return "wrong id";
   if (typeof value.title !== "string" || !value.title || cleanLine(value.title, NAME_MAX) !== value.title) return "title not allowed";
   if (value.note !== undefined && (typeof value.note !== "string" || !value.note || cleanLine(value.note, NOTE_MAX) !== value.note)) return "note not allowed";
   if (!isPerson(value.by)) return "no sharer";
   if (!whole(value.at, 1, LATEST) || !whole(value.updatedAt, value.at, LATEST)) return "time not allowed";
+  if (value.until !== undefined && !whole(value.until, value.updatedAt + 1, LATEST)) return "end not allowed";
   if (!whole(value.version, 1, 1_000_000)) return "version not allowed";
   if (!whole(value.turns, 1, MAX_TURNS)) return "number of messages not allowed";
   if (!whole(value.size, 1, MAX_COPY_BYTES)) return "size not allowed";
@@ -233,13 +236,16 @@ export const checkPiece = (id: string, value: unknown): string | null =>
 /** When Mini received a row. The writer's own clock can be wrong, or set ahead to hold the first place. */
 const stampOf = (said: number, row: Row) => row.at > 0 && !row.pending ? row.at : said;
 
-/** The list to show, newest first. A row whose words name someone other than the person who wrote it is left out. */
-export function chatRows(rows: readonly Row[]): SharedChat[] {
+/** Its time is over, whether or not its owner's device has taken it down yet. */
+export const isOver = (chat: Pick<SharedChat, "until">, now: number): boolean => chat.until !== undefined && chat.until <= now;
+
+/** The list to show, newest first. A row whose words name someone other than the person who wrote it is left out, and so is one whose time is over. */
+export function chatRows(rows: readonly Row[], now = Date.now()): SharedChat[] {
   const out: SharedChat[] = [];
   for (const row of rows) {
     if (checkChat(row.id, row.value) !== null) continue;
     const chat = row.value as SharedChat;
-    if (chat.by.id !== row.by) continue;
+    if (chat.by.id !== row.by || isOver(chat, now)) continue;
     const updatedAt = stampOf(chat.updatedAt, row);
     out.push({ ...chat, updatedAt, at: chat.version === 1 ? updatedAt : Math.min(chat.at, updatedAt) });
   }
