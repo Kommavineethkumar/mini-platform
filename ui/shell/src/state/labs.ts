@@ -374,7 +374,6 @@ export type LabId =
   | "pdfpages"
   | "fillsign"
   | "collectpage";
- "foldercheckpoint" | "comparesourcesprintnote";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
