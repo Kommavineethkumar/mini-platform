@@ -25,7 +25,7 @@ import { wireProjectMoves } from "./projectMoves";
 /** The command the apps listen for (ui/kit/src/projectHere.ts `PROJECT_COMMAND`). */
 export const PROJECT_COMMAND = "labs.project";
 const DASHBOARD_APP = "dev.mini.dashboard";
-const TOLD: ReadonlySet<string> = new Set([BROWSER_APP, "dev.mini.notes", "dev.mini.builder", "dev.mini.creative", "dev.mini.editor", "dev.mini.reader", "dev.mini.teamboard", FILES_APP, SCHEDULE_APPDASHBOARD_APP]);
+const TOLD: ReadonlySet<string> = new Set([BROWSER_APP, "dev.mini.notes", "dev.mini.builder", "dev.mini.creative", "dev.mini.editor", "dev.mini.reader", "dev.mini.teamboard", FILES_APP, SCHEDULE_APP, DASHBOARD_APP]);
 
 /** The project's lasting id: a team's project keeps the team's own, before and after the person puts the first thing in it. */
 export const projectKey = (p: Pick<Project, "id" | "team">): string => (p.team ? teamId(p.team) : p.id);
