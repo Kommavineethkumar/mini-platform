@@ -2,7 +2,7 @@
 // workspace nothing is opened.
 import type { CollabScope } from "@mini/sdk";
 import { useEffect, useMemo, useRef } from "preact/hooks";
-import { nameTaken, newChore, parseNote, parsePast, problem, putOffTo, withFields, type ChoreFields, type PutOffBy } from "./core";
+import { nameTaken, newChore, parseLater, parseNote, parsePast, problem, putOffTo, withFields, type ChoreFields, type PutOffBy } from "./core";
 import {
   checkRoom, doneId, doneOps, entryProblem, factsId, factsOf, goneOps, keyOf, myName, readShared, ROOM, thanksId, turnId,
   type FactsValue, type Person, type SharedChore, type SharedEntry, type SharedOp, type SharedValue, type TurnValue,
@@ -27,7 +27,7 @@ export interface Shared {
   /** `past`: what comes along of a chore that was a person's own. */
   add(fields: ChoreFields & { lastDone?: unknown }, past?: { days: readonly string[]; putOff?: string }): Promise<{ id: string; name: string; back: Back }>;
   edit(c: SharedChore, fields: ChoreFields): Promise<Back>;
-  putOff(c: SharedChore, by: PutOffBy | null): Promise<Back>;
+  putOff(c: SharedChore, by: PutOffBy | { to: string } | null): Promise<Back>;
   done(c: SharedChore, day?: string, note?: string): Promise<Back>;
   /** Changes, or with no `to` removes, a time this person did it. */
   changeDone(c: SharedChore, day: string, to: { day: string; note: string } | null): Promise<Back>;
@@ -112,7 +112,10 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
       taken(next.name, c.chore.id);
       return change(c.chore.id, ({ log, putOff, gone: g }) => ({ ...factsOf(next), log, ...(putOff ? { putOff } : {}), ...(g ? { gone: g } : {}) }));
     },
-    putOff: (c, by) => change(c.chore.id, ({ putOff: _was, ...f }) => (by ? { ...f, putOff: { to: putOffTo(c.row, by, today), from: c.round || null } } : f)),
+    putOff: async (c, by) => {
+      const to = by && (typeof by === "string" ? putOffTo(c.row, by, today) : parseLater(c.chore, by.to, today));
+      return change(c.chore.id, ({ putOff: _was, ...f }) => (to ? { ...f, putOff: { to, from: c.round || null } } : f));
+    },
     done: async (c, day = today, words = "") => {
       const note = parseNote(words), on = parsePast(day, today), id = doneId(c.chore.id, on, me.id), was = now(id);
       await run(doneOps(entries, c.chore.id, on, me, note || noteOf(c, on)));

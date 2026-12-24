@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -870,6 +870,106 @@
       "handler": "worker"
     },
     {
+      "id": "trips.next.v1",
+      "title": "Read the next trip",
+      "description": "Gives the trip that is on or comes next as text: its plan from today on, and what is still to pack. Booking codes, phone numbers, addresses and the notes of bookings are never in it. With no trip ahead, count is 0. Use this for a note or a summary of the next trip; for all of it use trips.get.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "1, or 0 when no trip is on or coming"
+          },
+          "trip": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "“now”, “ahead”, “open” (no dates yet) or “past”",
+                "enum": [
+                  "now",
+                  "ahead",
+                  "open",
+                  "past"
+                ]
+              },
+              "when": {
+                "type": "string",
+                "description": "In words, like “In 9 days”, “Day 3 of 8” or “Some time in May”"
+              },
+              "dates": {
+                "type": "string",
+                "description": "Like “14 to 21 May”"
+              },
+              "from": {
+                "type": "string",
+                "description": "First day, YYYY-MM-DD"
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, YYYY-MM-DD"
+              },
+              "days": {
+                "type": "integer",
+                "description": "How many days it has"
+              },
+              "places": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "status",
+              "when"
+            ]
+          },
+          "daysLeft": {
+            "type": "integer",
+            "description": "Days from today to its last day. Left out when it has no dates"
+          },
+          "text": {
+            "type": "string",
+            "description": "Like “Tuscany, in 9 days, 14 to 21 May. 3 of 12 packed.”"
+          },
+          "plan": {
+            "type": "string",
+            "description": "The plan day by day, then the ideas, as lists"
+          },
+          "packing": {
+            "type": "string",
+            "description": "What is not packed yet, as a list with boxes"
+          },
+          "toPack": {
+            "type": "integer",
+            "description": "How many things are not packed yet"
+          }
+        },
+        "required": [
+          "count",
+          "text",
+          "plan",
+          "packing",
+          "toPack"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "trips.add.v1",
       "title": "Add a trip",
       "description": "Adds a trip with a name and, when known, its first and last day. It books nothing. Use this when the person is going somewhere and wants to plan it.",
@@ -1040,7 +1140,7 @@
     {
       "id": "trips.update.v1",
       "title": "Change a trip",
-      "description": "Changes a trip's name, dates, places or note. What you leave out stays as it is; an empty text takes it away. New dates move nothing on the plan: what no longer fits is kept under “outside”.",
+      "description": "Changes a trip's name, dates, places or note. What you leave out stays as it is; an empty text takes it away. New dates move nothing on the plan, and what no longer fits is kept under “outside”, unless movePlan is true.",
       "input": {
         "type": "object",
         "properties": {
@@ -1074,6 +1174,10 @@
           "note": {
             "type": "string",
             "maxLength": 2000
+          },
+          "movePlan": {
+            "type": "boolean",
+            "description": "True to move everything on the plan by as many days as the first day moves. Bookings keep their dates"
           }
         },
         "required": [

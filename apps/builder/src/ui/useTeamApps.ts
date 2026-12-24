@@ -54,6 +54,8 @@ export interface TeamAppsUi {
   fresh: (key: string) => number;
   /** What happened to a teammate's app since the person last opened it: answers to their comments, and another version. */
   since: (key: string) => Since;
+  /** The person has not opened this version of a teammate's app on this device. */
+  unopened: (app: TeamApp) => boolean;
   read: (key: string) => void;
 }
 
@@ -116,5 +118,5 @@ export function useTeamApps(host: TeamHost, open: string | undefined, viewing: s
     setSeen(next);
     void host.teamSeen?.set(next).catch(() => { /* shown as new once more the next time */ });
   }, [host, team, seen]);
-  return { team, ...(card ? { card } : {}), comments, answers, suggested, ...(news ? { news } : {}), fresh, since, read };
+  return { team, ...(card ? { card } : {}), comments, answers, suggested, ...(news ? { news } : {}), fresh, since, unopened: (a) => a.at > (seen[a.key] ?? 0), read };
 }

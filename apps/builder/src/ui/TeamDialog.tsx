@@ -3,6 +3,7 @@
 import { ago, Banner, Button, Dialog, Field, Radio, TextArea } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { MAX_CHANGED, MAX_QUESTION, type TeamAnswer, type TeamApp, type TeamComment } from "../core/teamApps";
+import { names } from "../core/teamAsks";
 import { TeamAnswers, TeamComments } from "./TeamComments";
 import { TeamSuggested } from "./TeamSuggested";
 import "./TeamApps.css";
@@ -22,8 +23,10 @@ export interface TeamDialogProps {
   answers: readonly TeamAnswer[];
   /** The versions of it that teammates suggest. */
   suggested: readonly TeamApp[];
-  /** This app is a copy of a teammate's, which is shown here: it can be suggested for that one. `note` is what was asked for since. */
-  origin?: { app: TeamApp; note: string };
+  /** This app is a copy of a teammate's, which is shown here: it can be suggested for that one. `note` is what was asked for since; `behind` the version of it that this copy has, when the teammate shows a newer one. */
+  origin?: { app: TeamApp; note: string; behind?: number };
+  /** The teammates who asked for this app and wait for it (core/teamAsks.ts). */
+  waiting?: readonly string[];
   /** False for someone who may only look: everything can be read and nothing changed. */
   canWrite: boolean;
   /** A change is being made: the version on screen is about to be another one, so nothing is shown until it is done. */
@@ -38,7 +41,7 @@ export interface TeamDialogProps {
   onClose: () => void;
 }
 
-export function TeamDialog({ name, team, number, shown, behind, since = "", comments, answers, suggested, origin, canWrite, busy: making, onShow, onTry, onStop, onChange, onDone, onReply, onClose }: TeamDialogProps) {
+export function TeamDialog({ name, team, number, shown, behind, since = "", comments, answers, suggested, origin, waiting = [], canWrite, busy: making, onShow, onTry, onStop, onChange, onDone, onReply, onClose }: TeamDialogProps) {
   // Suggested or shown: chosen before the first time, and kept while the team has it.
   const [suggest, setSuggest] = useState(Boolean(origin));
   const forApp = shown ? Boolean(shown.of) : suggest && Boolean(origin);
@@ -64,6 +67,9 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", comm
     <Field label={forApp ? "What did you change? (optional)" : "What do you want to know? (optional)"} value={question} onInput={(v) => setQuestion(v.slice(0, MAX_QUESTION))} autoFocus={!shown}
       placeholder={forApp ? "For example: the list is easier to read" : "For example: is the first screen clear?"} onEnter={() => { if (!busy && !making && canWrite) void show(); }} />
   );
+  const newer = origin?.behind !== undefined && (
+    <div class="bd-team-newer"><p class="muted small">{maker} shows version {origin.app.number} of {origin.app.name}. Your copy has version {origin.behind}.</p><Button size="sm" onClick={() => onTry(origin.app)}>See version {origin.app.number}</Button></div>
+  );
   const problem = error && <Banner tone="warn" role="alert" title={error} />;
   if (!shown) {
     return (
@@ -71,6 +77,8 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", comm
         footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || making || !canWrite} onClick={() => void show()}>{forApp ? "Suggest it" : "Show it"}</Button></>}>
         <div class="bd-team-dialog">
           {problem}
+          {newer}
+          {waiting.length > 0 && !forApp && <p>{names(waiting)} asked for this app. {waiting.length === 1 ? "They find" : "They all find"} it with what they asked for.</p>}
           {origin && (
             <div class="bd-team-how" role="radiogroup" aria-label="How the team gets it">
               <Radio name="bd-team-how" checked={suggest} onChange={() => setSuggest(true)} label={`Suggest it to ${maker}`} sub={`As a version of ${origin.app.name}`} />
@@ -106,6 +114,7 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", comm
       )}>
       <div class="bd-team-dialog">
         {problem}
+        {newer}
         {shown.used && <p>{maker} used it as version {shown.used.number} of {origin?.app.name ?? "their app"}.</p>}
         <TeamSuggested versions={suggested} onTry={onTry} />
         <TeamAnswers answers={answers} version={shown.version} />

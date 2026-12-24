@@ -4,7 +4,7 @@
 //
 // Two kinds of room. `team-apps` holds a small card for each app shown, the comments on it and what its maker has done about them. The
 // app's page can be larger than one entry of a room, so each app has a room of its own with the page in pieces; the card says how many
-// there are and what they add up to, so a half-written page is never shown.
+// there are and what they add up to, so a half-written page is never shown. The apps that someone asks for are there too (teamAsks.ts).
 //
 // Everything read here was written by someone else: each entry is checked, one that is not under its writer's own name is left out,
 // and a page only ever runs in Builder's sealed preview.
@@ -15,7 +15,9 @@ import type { AppHeader } from "./app/format";
 import { MAX_SOURCE_BYTES, reviveHeader, snapshotSha } from "./app/history";
 import { sanitize } from "./app/sanitize";
 import { readIcon } from "./draw/iconArt";
+import { type AskValue, type MakeValue, readAskEntry, type TeamAsks, teamAsks, type WantValue } from "./teamAsks";
 import { readBase, type TeamBase } from "./teamBase";
+import { isRecord, line, newId, ownerOf, words } from "./teamText";
 
 export const APPS_ROOM = "team-apps";
 /** The most that a comment and a question to the team may say, in characters. */
@@ -80,7 +82,7 @@ export interface TeamPage { header: AppHeader; html: string }
 /** An app on its way to the team. */
 export interface Showing { projectId: string; name: string; about: string; number: number; mark?: AppMark; question?: string; changed?: string; of?: TeamBase; page: TeamPage }
 
-export interface TeamApps {
+export interface TeamApps extends TeamAsks {
   /** The workspace or project, by its name. */
   name: string;
   canWrite(): boolean;
@@ -119,22 +121,11 @@ interface CommentValue { v: 1; app: string; text: string; by: string; number: nu
 interface DoneValue { v: 1; app: string }
 interface AnswerValue { v: 1; app: string; good: boolean; by: string; number: number; version: string }
 interface UsedValue { v: 1; app: string; number: number; version: string; both?: true }
-type Value = CardValue | CommentValue | DoneValue | AnswerValue | UsedValue;
+type Value = CardValue | CommentValue | DoneValue | AnswerValue | UsedValue | AskValue | WantValue | MakeValue;
 interface Piece { v: 1; t: string }
 
 const SHA = /^[0-9a-f]{64}$/;
 const COMMENT_ID = /^say~[a-z0-9]{1,40}~[^~]{1,80}$/;
-const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
-/** Someone's words on one line, with nothing in them that a screen cannot show. */
-const line = (v: unknown, most: number): string => (typeof v === "string" ? cut(v.replace(/[\p{Cc}\u2028\u2029\s]+/gu, " ").trim(), most) : "");
-/** Someone's words, with their own line breaks. */
-const words = (v: unknown, most: number): string =>
-  typeof v === "string" ? cut(v.replace(/\r\n?/g, "\n").replace(/[^\P{Cc}\n]+/gu, " ").replace(/\n{3,}/g, "\n\n").trim(), most) : "";
-/** At most `most` characters, never half of one. */
-const cut = (text: string, most: number): string => (text.length <= most ? text : text.slice(0, /[\uD800-\uDBFF]/.test(text.charAt(most - 1)) ? most - 1 : most).trimEnd());
-
-/** Whose entry an id says it is: every id ends with the account that wrote it. */
-const ownerOf = (id: string): string => id.slice(id.lastIndexOf("~") + 1);
 const slug = (projectId: string): string => projectId.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "app";
 const pageRoom = (key: string): string => `team-app-${slug(key.split("~")[1] ?? "")}`;
 
@@ -174,7 +165,7 @@ const readAnswer = (raw: unknown): AnswerValue | undefined =>
 const readUsed = (raw: unknown): UsedValue | undefined =>
   isRecord(raw) && raw.v === 1 && typeof raw.app === "string" && typeof raw.version === "string" && SHA.test(raw.version) ? { v: 1, app: raw.app, number: readNumber(raw.number), version: raw.version, ...(raw.both === true ? { both: true as const } : {}) } : undefined;
 const readAny = (id: string, raw: unknown): Value | undefined =>
-  id.startsWith("app~") ? readCard(raw) : id.startsWith("say~") ? readComment(raw) : id.startsWith("done~") ? readDone(raw) : id.startsWith("answer~") ? readAnswer(raw) : id.startsWith("used~") ? readUsed(raw) : undefined;
+  id.startsWith("app~") ? readCard(raw) : id.startsWith("say~") ? readComment(raw) : id.startsWith("done~") ? readDone(raw) : id.startsWith("answer~") ? readAnswer(raw) : id.startsWith("used~") ? readUsed(raw) : readAskEntry(id, raw);
 
 /** The page as it travels, in pieces small enough for one entry each. No piece ends in the middle of a character: a half one cannot be stored. */
 export function pagePieces(page: TeamPage): string[] {
@@ -222,8 +213,7 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
   const write = async (app: Pick<TeamApp, "key" | "number" | "version">, text: string, about: Pick<CommentValue, "part" | "to">) => {
     const value: CommentValue = { v: 1, app: app.key, text: words(text, MAX_COMMENT), by: called, number: app.number, version: app.version, ...about };
     if (!value.text) return;
-    const id = [...globalThis.crypto.getRandomValues(new Uint8Array(9))].map((b) => b.toString(36).padStart(2, "0")).join("");
-    await run(() => room.update(`say~${id}~${me}`, value));
+    await run(() => room.update(`say~${newId()}~${me}`, value));
   };
   const usedId = (key: string, of: TeamBase) => `used~${key}~${ownerOf(of.app)}`;
   const list = () => cards().flatMap((e): TeamApp[] => {
@@ -240,6 +230,7 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
   }).sort((a, b) => b.at - a.at || a.name.localeCompare(b.name));
 
   return {
+    ...teamAsks({ room, me, called, keyOf, list, run }),
     name: scope.label.project || scope.label.workspace,
     canWrite: () => room.capabilities.canWrite && room.status !== "closed" && room.status !== "access-removed",
     ready: () => room.status !== "loading",
