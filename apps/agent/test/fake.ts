@@ -1,3 +1,4 @@
+import { OPEN_ITEMS } from "../src/core/unresolved";
 import { MemoryKv } from "../src/core/store";
 import type { ActionInfo, AgentEvent, AgentPlatform, AskQuestion, AskResult, BudgetQuestion, CompleteRequest, InvokeExtra, InvokeResponse, Mode, ModelChunk, RunContext, SkillBody, SkillInfo, WaitResult } from "../src/core/types";
 
@@ -127,3 +128,17 @@ export const opts = (o: Partial<import("../src/core/types").RunOptions> = {}) =>
 
 /** The loop's own tools (todo, ask_user, delegate) are always offered; tests about Mini actions look past them. */
 export const notOwn = (name: string) => !["todo", "ask_user", "delegate", "bash_background", "task_output", "task_wait", "task_kill", "agent_status", "agent_cancel", "agent_send", "agent_wait"].includes(name);
+
+/**
+ * For a script that says nothing of the reminder Mini sends when a reply ends with open items on the checklist
+ * (core/unresolved.ts): the model answers it with one word more, and the script and `requests` stay as they are.
+ */
+export function answersReminder<T extends FakePlatform>(p: T): T {
+  const complete = p.complete.bind(p);
+  p.complete = async function* (req: CompleteRequest) {
+    if (!JSON.stringify(req.messages.slice(-1)).includes(OPEN_ITEMS)) { yield* complete(req); return; }
+    yield text("Done.");
+    yield done();
+  };
+  return p;
+}
