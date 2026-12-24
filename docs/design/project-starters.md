@@ -46,3 +46,42 @@ A new set is one more entry in `STARTER_SETS`. Keep it small: at most eight task
 read well with any name in `{name}`.
 
 `starters.e2e.test.ts` starts a project as one person and reads it as another, on a Portal of its own.
+
+## A team's own sets
+
+"Save this as a set…" in the command bar, or at the end of the list of sets in a place that is in use, keeps the shape of a workspace
+or project for the next one (`frame/KeepShapeDialog.tsx`). Everyone in the workspace can start from it: it is in the same list, with
+who saved it, and goes through the same preview.
+
+* **What is kept.** A task's title and its day. A note's title, its headings and its checklist lines, unticked. An event's title, kind,
+  length, time and how it repeats. The names of frames on the canvas, as empty columns. Everything else stays: descriptions, comments,
+  who did what, the rest of what was written, who was invited, join links. A set goes to the whole workspace while a project may not be
+  open to all of it, so the dialog lists every line it keeps and each item can be left out.
+* **Days** are counted from the day the project led up to, which starts out as the last day anything was due. A weekly series keeps
+  its weekday.
+* **The name** gives way: wherever the project's name stands as a word of its own, the next one's will. The dialog marks each place.
+* **How much.** Forty tasks, six notes, twelve events and six frames in a set, and twelve sets in a workspace. The dialog says what
+  does not fit. Notes from the team shelf come first, since a set's tasks link to its first note.
+* **Where.** One entry `set-…` for each in the workspace's core room `starters`, beside the entry that says who started the workspace.
+  Whoever may add to the workspace may save one and take one out, with "Undo". It is read as someone else's word: what is not right
+  is left out.
+
+What is kept is decided in `state/shapeOf.ts` (pure), read and written in `state/savedSets.ts`.
+
+## The welcome for someone new
+
+A person who has just been added to a workspace or project gets one card on Home there (`frame/NewHereCard.tsx`). It is not the
+product tour (`state/welcomeTour.ts`), which shows Mini itself.
+
+* **What it says.** The place and what it is for, who started it and with which set. Up to six people: who leads it first, then who is
+  here now, then who looks after it. Up to three things: a task that is already theirs, then what the team keeps on its shelf, then a
+  task nobody has. The first of them is marked "Start here" and has the button. Opening it moves the mark to the next, and after the
+  last the card goes. With nothing to open it offers to go to what a teammate has open.
+* **Who gets it.** Mini keeps, on this computer and for each account, which places the person knows. The first time it looks, somebody
+  who joined the organisation in the last two weeks is new in all of them, and everybody else in none. A place added later is new.
+  Whoever made the place is not welcomed to it, nor is somebody alone in it.
+* **How long.** Until "Got it", or three days from when it first showed. The page's other suggestions wait while it is up.
+* **It only reads.** Nothing is written for the team, so nobody can see who has or has not looked. It is held back while Mini is
+  locked or the person is presenting. A read that fails shows nothing, and it is tried again when Home next comes up.
+
+The rules are in `state/newHere.ts` (pure), what is read and kept in `state/newHereStore.ts`.

@@ -18,6 +18,18 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-trip-head > .ib:first-child { margin-inline-start: calc(-1 * var(--sp-15)); }
 .tr-trip-head p { padding-top: var(--sp-05); overflow-wrap: anywhere; }
 
+/* A shared trip: with whom, and who is going. */
+.tr-team { display: flex; flex-direction: column; gap: var(--sp-15); padding-top: var(--sp-1); }
+.tr-shared { display: flex; align-items: baseline; gap: var(--sp-1); }
+.tr-shared > svg { flex: none; align-self: center; }
+.tr-shared > span { min-width: 0; overflow-wrap: anywhere; }
+.trips .tr-going { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.trips .tr-going > p { padding: 0; }
+.tr-faces { display: inline-flex; gap: var(--sp-1); }
+.tr-faces > span { display: inline-flex; }
+.tr-by { display: inline-flex; }
+.tr-menu { display: inline-flex; align-items: center; gap: var(--sp-1); }
+
 /* ---------------------------------------------------------------- the trips */
 .tr-main { display: flex; flex-direction: column; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
 .tr-main > button { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: default; border-radius: var(--c-card-r, var(--r-xl)); transition: background-color var(--dur-fast) var(--ease); }

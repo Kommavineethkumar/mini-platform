@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.32.0",
+  "version": "1.34.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2015,6 +2015,24 @@
           "title": {
             "type": "string",
             "maxLength": 120
+          },
+          "moment": {
+            "type": "object",
+            "description": "Labs (Live board). Go on from this moment of one of its tasks instead (agent.run.moments.v1): the new chat knows what this one knew then, and starts with the board as it was.",
+            "properties": {
+              "task": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "id": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "task",
+              "id"
+            ]
           }
         },
         "required": [
@@ -2205,8 +2223,8 @@
     },
     {
       "id": "agent.run.tune.v1",
-      "title": "Set how the agent's run remembers and gets help",
-      "description": "Labs (Live board). Sets one thing about a running task on a chat's own board: the percent of its memory at which it compacts, compacting now, the lines that the last compaction kept, how many helpers work at once, a helper put on a card (it only looks things up and reports), or a helper sent away. The run takes it at its next step. Only the person and Canvas may ask.",
+      "title": "Set how the agent's run remembers, gets help and where it stops",
+      "description": "Labs (Live board). Sets one thing about a task on a chat's own board: the percent of its memory at which it compacts, compacting now, the lines that the last compaction kept, how many helpers work at once, a helper put on a card (it only looks things up and reports), a helper sent away, a stop point on a cable where the run waits for the person, or the amount it may cost before it asks. The run takes it at its next step. Only the person and Canvas may ask.",
       "input": {
         "type": "object",
         "properties": {
@@ -2313,6 +2331,42 @@
             "type": "string",
             "maxLength": 100,
             "description": "A helper's id."
+          },
+          "gate": {
+            "type": "object",
+            "description": "A stop point on the cable between two cards, put there or taken off. It stays with the chat until the person lets a run past it, and may also be set once a task has ended, for the next one.",
+            "properties": {
+              "from": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "to": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The card behind it, as the person sees it."
+              },
+              "on": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "on"
+            ]
+          },
+          "spendAt": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.05,
+            "maximum": 1000,
+            "description": "USD that one task may cost before it asks. null: no limit. It stays with the chat."
           }
         },
         "required": [
@@ -2333,6 +2387,10 @@
           },
           "reason": {
             "type": "string"
+          },
+          "next": {
+            "type": "boolean",
+            "description": "The task had ended: this holds for the chat's next one."
           }
         },
         "required": [
@@ -2340,6 +2398,65 @@
         ]
       },
       "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.run.moments.v1",
+      "title": "List the moments of a chat's board",
+      "description": "Labs (Live board). What the tasks of a chat were doing when, for the history of its own board, and from which of these moments another way can be tried. Only the person and Canvas may ask.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "conversationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversationId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "moments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "task": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "open": {
+                  "type": "boolean",
+                  "description": "Another way can be tried from here."
+                }
+              },
+              "required": [
+                "id",
+                "task",
+                "at",
+                "text",
+                "open"
+              ]
+            }
+          }
+        },
+        "required": [
+          "moments"
+        ]
+      },
+      "sideEffect": "none",
       "handler": "worker"
     },
     {
