@@ -61,7 +61,7 @@ In the Browser's own storage: sealed on this device, for each workspace apart. A
 1. `pageWordsLab.ts` is the small part that is always there. `pageWords.ts` loads with the switch.
 2. The page in front is asked one thing first (`core/pageWords.page.js`): yes or no to what is on the list above, and whether it was scrolled. Never what it says or what is typed. Most pages that may not be kept are not even asked: their address says enough (`core/pageWordsKeep.ts`).
 3. Then its text is read, the way Reader and Look again do, and kept (`core/pageWordsStore.ts`). The tab, its page, its load and the switch are checked again after every step.
-4. A search loads the lists of words, not the texts, and looks through them in memory (`core/pageWords.ts`). Only the best pages' texts are then read for their sentences. 5,000 pages of 900 words take 30 to 60 ms on a shared 4-core machine. The words leave memory when History closes.
+4. A search loads the lists of words, not the texts, and looks through them in memory (`core/pageWords.ts`). Only the best pages' texts are then read for their sentences. 5,000 pages of 900 words take 30 to 60 ms of one processor. The words are brought in when History opens and leave memory when it closes; a search that has to wait for them says so.
 5. A press opens the page through the same script that opens an answer's source at its passage (`passageOpen.ts`).
 
 ## What reads the kept words
@@ -71,6 +71,7 @@ Only the Browser's own page, to draw them on the person's screen: History, Site 
 ## What it can't do yet
 
 - **Pages signed in to before the switch was on** are not known as such. The page's own signs (a way to sign out) are what keeps them out.
+- **An older copy.** One copy of a page is kept, the last one read. Opening a page for a sentence it no longer says keeps the old copy; reading the page again another time replaces it.
 - **Text that comes in later.** A page is read once a visit. What a long page loads after that is not found.
 - **Pages in Reader's own view, PDFs and frames of other sites** are not read.
 - **Irregular plurals and other languages' endings.** "Mice" does not find "mouse". The start of a word helps.
