@@ -6,7 +6,7 @@ import { fullDate } from "./days";
 import { Figures } from "./motion";
 import { capital } from "./outlook";
 import { sayPrice } from "./Price";
-import { changeText, howOften, isLong, looksAfter, type Row, stateText } from "./teamSubs";
+import { howOften, isLong, looksAfter, type Row, stateText } from "./teamSubs";
 import type { TeamSubs } from "./useTeamSubs";
 
 const MENU = 230;
@@ -38,7 +38,7 @@ export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled,
   return (
     <div ref={page} class="bi-page">
       <div class="bi-top">
-        <p class="bi-price-now"><b class="num"><Figures text={capital(price(sub.amount))} /></b> <span class="muted">{[howOften(sub), changeText(row, sayPrice)].filter(Boolean).join(", ")}</span></p>
+        <p class="bi-price-now"><b class="num"><Figures text={capital(price(sub.amount))} /></b> <span class="muted">{howOften(sub)}</span></p>
         <p>{stateText(row, today)}</p>
       </div>
       {can && <div class="bi-acts">

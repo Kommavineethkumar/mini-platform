@@ -75,7 +75,7 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
       <li key={r.key} class="bi-decide" data-id={r.key} data-flip-key={r.key}>
         <ListRow size="lg" wrap selected={r.key === openKey} data-col="open" onClick={() => onOpen(r.key)}
           title={r.where === "cancel" ? (r.by < today ? `Cancel ${name}: the last day was ${dateText(r.by, today)}` : `Cancel ${name} ${byText(r.by, today)}`) : `Keep or cancel ${name} ${byText(r.by, today)}`}
-          sub={line([`Renews ${dateText(r.renewal, today)} for ${sayPrice(r.sub.amount, r.sub.currency, r.sub.varies)}${changeText(r, sayPrice) && `, ${changeText(r, sayPrice)}`}`, keeperText(r.sub, me), usersText(r.users)])} />
+          sub={line([`Renews ${dateText(r.renewal, today)} for ${sayPrice(r.sub.amount, r.sub.currency, r.sub.varies)}${rise(r) && `, ${rise(r)}`}`, keeperText(r.sub, me), usersText(r.users)])} />
         {mine && <span class="bi-decide-acts" data-col="act">{r.where === "cancel" ? <Button size="sm" label={`${name} is cancelled`} onClick={() => onCancelled(r)}>It is cancelled</Button> : <>
           <Button size="sm" label={`Keep ${name}`} onClick={() => onKeep(r)}>Keep it</Button>
           <Button size="sm" label={`Plan to cancel ${name}`} onClick={() => onPlan(r)}>Plan to cancel</Button></>}</span>}

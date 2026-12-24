@@ -21,6 +21,7 @@ const LONG_DAYS = 60;
 /** How many earlier prices are kept, and for how long after a change the list says so. */
 const PAST_MAX = 10;
 const NEW_PRICE_DAYS = 60;
+const YEAR_DAYS = 366;
 
 export interface Person { id: string; name: string }
 /** `for`: the renewal it was decided for. A later one is decided anew; a plan to cancel stays until it is done or taken back. */
@@ -204,8 +205,8 @@ export function changeText({ sub, past }: Pick<Row, "sub" | "past">, say: (amoun
   const [last] = past;
   return !last || sub.varies ? "" : `${last.currency !== sub.currency || last.amount === sub.amount ? "changed" : last.amount < sub.amount ? "up" : "down"} from ${say(last.amount, last.currency)}`;
 }
-/** It changed lately enough to be news in the list. */
-export const newPrice = ({ past }: Pick<Row, "past">, today: string): boolean => !!past[0] && daysBetween(past[0].until, today) <= NEW_PRICE_DAYS;
+/** It changed lately enough to be news in the list; one that has to be decided about says it for a year, as most were last paid at the old price. */
+export const newPrice = ({ past, where }: Pick<Row, "past" | "where">, today: string): boolean => !!past[0] && daysBetween(past[0].until, today) <= (where === "running" ? NEW_PRICE_DAYS : YEAR_DAYS);
 export const byText = (by: string, today: string): string => (by === today ? "today" : `by ${dateText(by, today)}`);
 
 export interface YearSum { currency: string; amount: number; about: boolean }

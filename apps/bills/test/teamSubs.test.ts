@@ -108,7 +108,9 @@ describe("what it cost before", () => {
     const rows = rowsOf(entries, TODAY);
     expect(rows.map((r) => r.past)).toEqual([past]);
     expect(leftOver(entries, "u1")).toEqual(["p:9"]);
-    expect(rows.map((r) => [changeText(r, say), newPrice(r, TODAY), newPrice(r, "2026-07-31")])).toEqual([["up from INR 15000", false, true]]);
+    expect(rows.map((r) => changeText(r, say))).toEqual(["up from INR 15000"]);
+    // News for two months, and for a year where it has to be decided about.
+    expect([newPrice({ past, where: "running" }, "2026-07-31"), newPrice({ past, where: "running" }, TODAY), newPrice({ past, where: "decide" }, TODAY), newPrice({ past, where: "decide" }, "2027-07-01"), newPrice({ past: [], where: "decide" }, TODAY)]).toEqual([true, false, true, false, false]);
     expect(changeText({ sub: sub({ amount: 100 }), past }, say)).toBe("down from INR 15000");
     expect(changeText({ sub: sub({ currency: "USD" }), past }, say)).toBe("changed from INR 15000");
     expect(changeText(row(), say)).toBe("");
