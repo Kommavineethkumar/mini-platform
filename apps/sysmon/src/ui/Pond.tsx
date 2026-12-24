@@ -72,7 +72,7 @@ function PondList({ pond, open, onOpen }: { pond: Pond; open: string | null; onO
           <div class="pond-list-h">
             <b>{c.name}</b>
             {c.heavy && <span class="pond-flag">Heavy</span>}
-            <button type="button" class="btn sm ghost" aria-expanded={open === c.id} aria-controls="pond-detail" aria-label={`Numbers for ${c.name}`} onClick={() => onOpen(c.id)}>Numbers</button>
+            <button type="button" class="btn sm ghost" data-id={c.id} aria-expanded={open === c.id} aria-controls="pond-detail" aria-label={`Numbers for ${c.name}`} onClick={() => onOpen(c.id)}>Numbers</button>
           </div>
           <p class="pond-list-s">{c.sentence}</p>
         </li>
@@ -127,6 +127,8 @@ export function PondSection({ snap, hist, view, nameOf, onNumbers }: { snap: Met
   }, [disappeared]);
   const said = pointed ? pond.creatures.find((c) => c.id === pointed) ?? null : null;
   const culprit = pond.heavy[0] ?? null;
+  // Show and Close go once pressed: focus goes to the part they are about, whose button opens and closes its numbers.
+  const toPart = (id: string) => document.querySelector<HTMLElement>(`.pond-card button[data-id="${CSS.escape(id)}"], .pond-list button[data-id="${CSS.escape(id)}"]`)?.focus();
   // Pond or List, picked in the header: the one that takes the other's place settles there.
   const picture = useRef<HTMLElement>(null);
   useSettle(picture, view, SETTLE_SM);
@@ -138,7 +140,7 @@ export function PondSection({ snap, hist, view, nameOf, onNumbers }: { snap: Met
         <p class="pond-lead-t">{pond.lead}</p>
         {pond.basis && <p class="muted t-meta">{pond.basis}</p>}
         {culprit && opened?.id !== culprit.id && (
-          <div class="row-gap"><button type="button" class="btn sm" onClick={() => setOpen(culprit.id)}>Show {culprit.name}</button></div>
+          <div class="row-gap"><button type="button" class="btn sm" onClick={() => { setOpen(culprit.id); toPart(culprit.id); }}>Show {culprit.name}</button></div>
         )}
         {/* Announced only when which parts are heavy changes, not on every reading. */}
         <span class="sr-only" role="status">{pond.heavy.length ? `Heavy: ${pond.heavy.map((c) => c.name).join(", ")}.` : ""}</span>
@@ -156,7 +158,7 @@ export function PondSection({ snap, hist, view, nameOf, onNumbers }: { snap: Met
         <section ref={picture} class="card" aria-label="List"><PondList pond={pond} open={open} onOpen={toggle} /></section>
       )}
 
-      {opened && <CreatureDetail key={opened.id} c={opened} group={snap.groups.find((g) => g.id === opened.id)} onNumbers={() => onNumbers(opened.id)} onClose={() => setOpen(null)} />}
+      {opened && <CreatureDetail key={opened.id} c={opened} group={snap.groups.find((g) => g.id === opened.id)} onNumbers={() => onNumbers(opened.id)} onClose={() => { setOpen(null); toPart(opened.id); }} />}
     </>
   );
 }

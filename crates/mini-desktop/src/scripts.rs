@@ -318,6 +318,12 @@ pub fn runtime_sent_script(msg: &Value) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.runtimeSent && window.__MINI_SHELL__.runtimeSent({})", js_json(msg))
 }
 
+/// A Browser tab this window holds was pressed in another window's sidebar (`runtime.showTab`):
+/// `window.__MINI_SHELL__.runtimeShowTab({id})`.
+pub fn runtime_show_tab_script(msg: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.runtimeShowTab && window.__MINI_SHELL__.runtimeShowTab({})", js_json(msg))
+}
+
 /// Another window asked for everything this one holds (`runtime.pull`): `window.__MINI_SHELL__.runtimeSendAll({to, edge})`.
 /// The shell then sends its views with the normal `runtime.send`.
 pub fn runtime_send_all_script(msg: &Value) -> String {
@@ -1143,7 +1149,9 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         let p = runtime_send_all_script(&json!({"to": "main", "edge": "auto", "note": odd}));
         assert!(p.contains("runtimeSendAll({") && p.contains("\"to\":\"main\""));
         // the separators older engines reject in literals are escaped, exactly as `js_json` does everywhere
-        for script in [m, a, s, p] {
+        let t = runtime_show_tab_script(&json!({"id": odd}));
+        assert!(t.starts_with("window.__MINI_SHELL__ && window.__MINI_SHELL__.runtimeShowTab && window.__MINI_SHELL__.runtimeShowTab({"), "{t}");
+        for script in [m, a, s, p, t] {
             assert!(!script.contains('\u{2028}') && !script.contains('\u{2029}'), "{script}");
             assert!(script.contains("a\\u2028b\\u2029c"), "{script}");
         }

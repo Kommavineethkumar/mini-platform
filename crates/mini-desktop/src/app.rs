@@ -1128,6 +1128,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                                 crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), true);
                             }
                         }
+                        // A tab pressed in one window's sidebar whose page another window holds: that window puts it in front.
+                        ShellIpc::RuntimeShowTab { window_id, id } => {
+                            if window_id != win && check_move(native.window_environment(&win), native.window_environment(&window_id)) == Move::Allowed {
+                                native.run_in_shell_of(&window_id, &scripts::runtime_show_tab_script(&json!({ "id": id })));
+                            }
+                        }
                         // "Attach here": the other window sends everything it holds with the normal send protocol.
                         ShellIpc::RuntimePull { window_id, edge } => match check_move(native.window_environment(&window_id), native.window_environment(&win)) {
                             Move::Allowed if window_id != win => {

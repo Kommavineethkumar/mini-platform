@@ -325,7 +325,8 @@ describe("Settings › Labs", () => {
 
   it("shows only the switches that are on, and keeps one in sight after it is turned off", async () => {
     await mount();
-    const on = LABS.filter((l) => l.defaultOn).map((l) => labRowId(l.id));
+    // An app's own switch counts only while that app is here to hold it.
+    const on = LABS.filter((l) => l.defaultOn && (l.switch.kind === "core" || perApp[l.switch.app])).map((l) => labRowId(l.id));
     expect(chip("Turned on").querySelector(".mini-chip-n")?.textContent).toBe(String(on.length));
     act(() => chip("Turned on").click());
     await settle();
