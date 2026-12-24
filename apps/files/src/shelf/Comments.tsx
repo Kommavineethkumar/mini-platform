@@ -3,7 +3,7 @@
 import { Button, IconButton, Spinner, TextArea, useCollabRoom } from "@mini/kit";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { relativeTime } from "../core";
-import { focusFell } from "../focus";
+import { focusFell, useFocusBack } from "../focus";
 import { shelfWords } from "./jobs";
 import type { Gather } from "./gather";
 import { useRoom } from "./rooms";
@@ -16,6 +16,8 @@ export function Comments({ file, scopeKey, me, mayWrite, talk, now }: { file: Sh
   const rows = useMemo(() => commentRows(live.entries), [live.entries]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLFormElement>(null);
+  useFocusBack(busy, () => box.current?.querySelector("textarea")); // Add comment stays off until there are words again
   const [error, setError] = useState("");
   const [undo, setUndo] = useState<Comment>();
   const list = useRef<HTMLUListElement>(null);
@@ -62,7 +64,7 @@ export function Comments({ file, scopeKey, me, mayWrite, talk, now }: { file: Sh
     {undo && <p class="shelf-quiet" role="status">Comment deleted. <button type="button" class="shelf-link" disabled={busy || !online} onClick={() => void putBack()}>Undo</button></p>}
     {error && <p class="error-note" role="alert">{error}</p>}
     {old && text.trim() && <div class="shelf-unsent"><p class="shelf-quiet">You started a comment here. It was not sent. Copy it into the discussion if you still want to say it.</p><p class="shelf-words">{text.trim()}</p></div>}
-    {talk === "no" && mayWrite.role && me && !failed && <form class="shelf-add" onSubmit={(e) => { e.preventDefault(); void add(); }}
+    {talk === "no" && mayWrite.role && me && !failed && <form ref={box} class="shelf-add" onSubmit={(e) => { e.preventDefault(); void add(); }}
       onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); void add(); } }}>
       <TextArea ariaLabel="Add a comment" placeholder="Add a comment" rows={2} value={text} maxLength={COMMENT_MAX} onInput={setText} disabled={full}
         hint={full ? "This file has as many comments as it can hold." : clean.length > COMMENT_MAX - 200 ? `${plural(COMMENT_MAX - clean.length, "character")} left` : undefined} />

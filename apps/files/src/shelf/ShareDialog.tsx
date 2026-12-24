@@ -3,6 +3,7 @@
 import { Banner, Button, Dialog, Field, Icon, ProgressLine } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { formatBytes } from "../core";
+import { useFocusBack } from "../focus";
 import { ShelfProblem } from "./copy";
 import { type Facts, lookAt, readOwn } from "./disk";
 import { type Bytes, shelfWords } from "./jobs";
@@ -67,6 +68,8 @@ export function ShareDialog({ path, words, workspace, team, wait, draft, onShelf
 
   const ready = typeof facts === "object";
   const sending = part !== undefined;
+  const [saving, setSaving] = useState(false);
+  useFocusBack(sending || saving);
   const go = async () => {
     if (!ready || sending || wait || misnamed) return;
     const mine = new AbortController();
@@ -88,7 +91,6 @@ export function ShareDialog({ path, words, workspace, team, wait, draft, onShelf
   };
 
   // Whatever stands in the way, the words need not be fetched again.
-  const [saving, setSaving] = useState(false);
   const keep = words?.save && bytes && !sending && (typeof facts === "string" || wait || error) ? words.save : undefined;
   const save = async () => {
     if (!keep || !bytes || saving || !name) return;
