@@ -26,10 +26,10 @@ const onStored: Services["onStored"] = (fn) => {
   return () => { for (const off of offs) off(); };
 };
 
-/** The rows of the open notebook pages; none where the shell has no sidebar. */
-function pageRows(store: Services["store"]): OpenPages | undefined {
+/** The rows of what is open here; none where the shell has no sidebar. */
+function openRows(store: Services["store"], ws: Services["workspace"]): OpenPages | undefined {
   try {
-    const pages = new OpenPages({ sidebar: mini.sidebar, instance: mini.view.instance }, store);
+    const pages = new OpenPages({ sidebar: mini.sidebar, instance: mini.view.instance }, store, ws);
     mini.on("lifecycle", ({ state }) => pages.lifecycle(state));
     return pages;
   } catch { return undefined; }
@@ -96,5 +96,5 @@ export async function makeServices(): Promise<Services> {
   // know it leaves it out, and the note is a plain one).
   const keepInNotes = async (markdown: string) =>
     (await mini.intents.send({ intent: "create.note", data: { text: markdown, kind: "notebook" } })).ok === true;
-  return { session, store, workspace: ws, copy, loadSample: () => loadSamplePages(store), listActions, keepInNotes, folder, openPages: pageRows(store), team, onStored };
+  return { session, store, workspace: ws, copy, loadSample: () => loadSamplePages(store), listActions, keepInNotes, folder, openPages: openRows(store, ws), team, onStored };
 }

@@ -50,7 +50,7 @@ export interface Services {
    * Moldable's page in the Library. Absent where Mini sends no word.
    */
   folder?: FolderAccess;
-  /** The notebook pages open in Mini's sidebar (openPages.ts). Absent where there is no sidebar. */
+  /** The pages, code files and script open in Mini's sidebar (openPages.ts). Absent where there is no sidebar. */
   openPages?: OpenPages;
   /** The notebook pages a team shares (teamBook.ts). Absent outside Mini. */
   team?: TeamAccess;

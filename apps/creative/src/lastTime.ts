@@ -1,0 +1,115 @@
+// Carry on from last time: a team meets again, and what it agreed last time is still to do. When a session starts on an empty
+// board, Creative looks for the last one of the same kind here that has ended: one with the same title, else the newest. Its
+// open actions (`toDo`, recapNote.ts: a meeting's Actions lane, or a card labelled Action that is not in Done) are offered in one
+// line, "Last time, on 17 December: 3 actions" (LastTimeLine.tsx).
+//
+// Brought in, each is a card of the new session, in the lane it was in, with its label, the name of the person who wrote it and
+// "From 17 December". Votes and their order stay behind. One entry at a fixed id (`LAST_ID`) is written with the cards, all of
+// them only if nothing is there yet, so however many people press, they come once. The old session's cards then say which
+// session took them up, and are not offered to another one after that.
+//
+// The old session is read with presence off, so nobody is shown in it. One that cannot be read offers nothing.
+import { feedbackNoteId, LIVE_KEY, livePhase, parseLiveState, type CollabRoom, type MiniCollab } from "@mini/sdk";
+import { boardOf, fold, KIND_LABEL, lastDay, LAST_ID, roomOf, SESSION_ID, sessionProblem, validItem, type Card, type Entry, type Item, type Kind, type LastMark, type Opening, type Person, type SessionInfo } from "./model";
+import { toDo } from "./recapNote";
+import { roomSettled } from "./trail";
+
+/** How many earlier sessions are looked at for one that has ended, and how many actions come at most. */
+export const LAST_LIMITS = { sessions: 4, cards: 40 } as const;
+
+type Rooms = Pick<MiniCollab, "room">;
+export interface Earlier { session: string; info: SessionInfo }
+/** The actions one earlier session still has: the day it was held, and its cards as they are there. */
+export interface LastTime { session: string; title: string; at: number; cards: { id: string; card: Card }[] }
+
+const heldAt = (s: { starts?: number; at: number }): number => s.starts ?? s.at;
+
+/** The earlier sessions of this kind to look at, in order: those with the same title first, then the rest, newest first in both. */
+export function earlierSessions(sessions: Iterable<{ id: string; value: SessionInfo }>, opening: Opening, kind: Kind, now = Date.now()): Earlier[] {
+  const all = [...sessions].filter((e) => SESSION_ID.test(e.id) && sessionProblem(e.value) === null);
+  const mine = all.find((e) => e.id === opening.session)?.value;
+  const when = opening.starts ?? (mine ? heldAt(mine) : now), title = fold(opening.title);
+  return all.filter((e) => e.id !== opening.session && e.value.kind === kind && heldAt(e.value) < when)
+    .map((e) => ({ session: e.id, info: e.value, same: fold(e.value.title) === title ? 1 : 0 }))
+    .sort((a, b) => b.same - a.same || heldAt(b.info) - heldAt(a.info) || (a.session < b.session ? -1 : 1))
+    .slice(0, LAST_LIMITS.sessions).map(({ session, info }) => ({ session, info }));
+}
+
+/** The actions in a session's entries that are still to do and that no other session listed here has taken up. */
+export function openActions(entries: readonly Entry<Item>[], kind: Kind, into: string, listed: (session: string) => boolean): LastTime["cards"] {
+  return boardOf(entries, kind, "").lanes.flatMap(({ lane, cards }) => cards
+    .filter((c) => toDo(lane, c) && !c.card.changed && !(c.card.taken && c.card.taken.session !== into && listed(c.card.taken.session)))
+    .map((c) => ({ id: c.id, card: { ...c.card, lane: lane.id } }))).slice(0, LAST_LIMITS.cards);
+}
+
+/** Look at `earlier` in order for the last session that was held and has ended, and read what it left to do; null when nothing. */
+export async function readLastTime(collab: Rooms, scope: string, earlier: readonly Earlier[], into: string, listed: (session: string) => boolean, now = Date.now()): Promise<LastTime | null> {
+  for (const { session, info } of earlier) {
+    let room: CollabRoom<Item, unknown> | null = null;
+    try {
+      room = await collab.room<Item, unknown>(roomOf(session), { validate: validItem, presenceMs: 0 });
+      await roomSettled(room);
+      if (room.status !== "live" || room.scope.key !== scope || !room.capabilities.canRead) return null;
+      const live = parseLiveState(room.arrangement()[LIVE_KEY]), phase = livePhase(live);
+      if (phase === "live" || (phase === "idle" && !(info.ends !== undefined && info.ends <= now))) continue;
+      const entries = room.entries();
+      // Planned, but nobody came: not the last time.
+      if (!entries.some((e) => e.value.t === "card")) continue;
+      const cards = openActions(entries, info.kind, into, listed);
+      return cards.length ? { session, title: info.title, at: live?.startedAt ?? heldAt(info), cards } : null;
+    } catch { return null; } finally { room?.close(); }
+  }
+  return null;
+}
+
+const actionCount = (n: number): string => (n === 1 ? "1 action" : `${n} actions`);
+/** "Last time, on 17 December: 3 actions", with the session's name when it is another one's (never one it was given by itself). */
+export function lastTimeText(l: LastTime, title: string, now = Date.now()): string {
+  const given = Object.values(KIND_LABEL).some((k) => l.title.startsWith(`${k} · `));
+  return `Last time, on ${lastDay(l.at, now)}${given || fold(l.title) === fold(title) ? "" : ` (${l.title})`}: ${actionCount(l.cards.length)}`;
+}
+/** What everyone in the session hears once the actions are there. */
+export const broughtText = (m: Pick<LastMark, "at" | "cards">): string => `${actionCount(m.cards)} from ${lastDay(m.at)} brought in.`;
+export const addedText = (n: number): string => `${actionCount(n)} added`;
+
+/** The cards to write, each at an id made from where it was, so the same action is the same card whoever presses. */
+export function broughtCards(l: LastTime, me: Person, at: number): { id: string; card: Card }[] {
+  return l.cards.map(({ id, card: c }, i) => ({
+    id: `l:${feedbackNoteId("creative-last", l.session, id)}`,
+    // One that came along before keeps the day it was first agreed.
+    card: { t: "card", text: c.text, lane: c.lane, by: c.by ?? me, at: at + i, ...(c.label ? { label: c.label } : {}), ...(c.about ? { about: c.about } : {}), last: { at: c.last?.at ?? l.at } },
+  }));
+}
+
+/** What was brought in here, or null. */
+export function lastMarkOf(entries: Iterable<Entry<Item> & { pending?: boolean }>): (LastMark & { pending: boolean }) | null {
+  for (const e of entries) if (e.id === LAST_ID && e.value.t === "last") return { ...e.value, pending: e.pending === true };
+  return null;
+}
+
+/**
+ * Say on the old session's cards that `into` took them up, or (`on` false) that it did not after all. The actions are in the new
+ * session either way, so a card that cannot be marked is left as it is.
+ */
+export async function markTaken(collab: Rooms, scope: string, session: string, ids: readonly string[], into: string, on: boolean): Promise<void> {
+  let room: CollabRoom<Item, unknown> | null = null;
+  try {
+    room = await collab.room<Item, unknown>(roomOf(session), { validate: validItem, presenceMs: 0 });
+    await roomSettled(room);
+    if (room.status !== "live" || room.scope.key !== scope || room.readOnly) return;
+    for (const id of ids) {
+      const c = room.get(id)?.value;
+      if (c?.t !== "card" || (c.taken?.session === into) === on) continue;
+      await room.patch(id, { taken: on ? { session: into } : null }, c).catch(() => undefined);
+    }
+  } catch { /* the old session is gone or out of reach */ } finally { room?.close(); }
+}
+
+const noKey = (session: string) => `creative.last.${session}`;
+/** Whether this person put the line away for this session, on this device. */
+export function putAway(session: string): boolean {
+  try { return localStorage.getItem(noKey(session)) === "no"; } catch { return false; }
+}
+export function putAwayNow(session: string): void {
+  try { localStorage.setItem(noKey(session), "no"); } catch { /* no storage: gone for this visit */ }
+}

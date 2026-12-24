@@ -1156,7 +1156,7 @@ function StudioPanels({ c, s, conv, tab, onTab, reload }: { c: Controller; s: Ui
   const panel = (t: BotStudioTab) => ({ role: "tabpanel" as const, class: "bs-panel", "aria-label": STUDIO_TABS.find((x) => x.value === t)!.label, hidden: tab !== t, "data-tab": t, ref: (el: HTMLDivElement | null) => { panels.current[t] = el; } });
   return (
     <>
-      <div class="bs-tabs"><Tabs label={`${conv.title}: Bot Studio sections`} items={items} value={tab} onChange={onTab} /></div>
+      <div class="bs-tabs"><Tabs label={`${conv.title}: settings sections`} items={items} value={tab} onChange={onTab} /></div>
       <div {...panel("overview")}><ProfileTab c={c} s={s} conv={conv} onDirty={mark("overview")} /></div>
       <div {...panel("builder")}><BuilderTab c={c} s={s} conv={conv} onSaved={reload} onDirty={mark("builder")} /></div>
       <div {...panel("triggers")}>{has("triggers") && <TriggersTab c={c} s={s} conv={conv} onChanged={reload} onDirty={mark("triggers")} />}</div>
@@ -1228,7 +1228,7 @@ export function BotSettingsSheet({ c, s, conv, onClose }: { c: Controller; s: Ui
   const [botId, setBotId] = useState<string | undefined>(conv.id);
   const [tab, setTab] = useState<BotStudioTab>("builder");
   return (
-    <Sheet title="Bot settings" sub={`Bot Studio · ${conv.title}`} label="Bot settings" width={STUDIO_WIDTH} onClose={onClose} scrim footer={<Button onClick={onClose}>Close</Button>}>
+    <Sheet title="Bot settings" sub={conv.title} label="Bot settings" width={STUDIO_WIDTH} onClose={onClose} scrim footer={<Button onClick={onClose}>Close</Button>}>
       <BotStudioShell c={c} s={s} botId={botId} tab={tab} given={conv} onSelect={(id) => { setBotId(id); if (id) setTab("overview"); }} onTab={setTab} />
     </Sheet>
   );
@@ -1256,7 +1256,7 @@ export function BotStudioModal({ c, s }: { c: Controller; s: UiState }) {
   const close = () => c.closeBotStudio();
   const title = s.convs.find((x) => x.id === s.studioBotId)?.title;
   return (
-    <Sheet title="Bot Studio" sub={title ?? "A new bot"} label="Bot Studio" width={STUDIO_WIDTH} onClose={close} scrim footer={<Button onClick={close}>Close</Button>}>
+    <Sheet title={s.studioBotId ? "Bot settings" : "Bots"} sub={title ?? "A new bot"} label={s.studioBotId ? "Bot settings" : "Bots"} width={STUDIO_WIDTH} onClose={close} scrim footer={<Button onClick={close}>Close</Button>}>
       <BotStudioShell c={c} s={s} botId={s.studioBotId} tab={s.studioTab} onSelect={(id) => c.openBotStudio(id)} onTab={(t) => c.set({ studioTab: t })} />
     </Sheet>
   );
