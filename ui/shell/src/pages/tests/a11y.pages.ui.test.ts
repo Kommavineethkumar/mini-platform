@@ -83,12 +83,13 @@ describe("Activity", () => {
   const ev = (i: number): ActivityEvent => ({ id: `ev_${i}`, at: Date.now() - i * 1000, actor: { kind: "user" }, kind: "action.invoke", appId: "dev.mini.notes", action: "notes.create.v1", summary: i % 2 ? `Made note ${i}` : `Opened board ${i}`, result: "ok", detail: {} }) as unknown as ActivityEvent;
   it("names its table and says how many events a search leaves", async () => {
     vi.spyOn(api, "activity").mockResolvedValue([ev(1), ev(2), ev(3)]);
-    vi.spyOn(api, "activityStats").mockResolvedValue({ days: [], totals: {} });
+    vi.spyOn(api, "activityStats").mockResolvedValue({ days: [{ date: "2026-05-04", count: 2 }, { date: "2026-05-05", count: 9 }], totals: {} });
     vi.spyOn(api, "agents").mockResolvedValue([]);
     show(h(ActivityPage, props()));
     await flush();
     expect(root.querySelector("table")?.getAttribute("aria-label")).toBe("Events");
     expect(statuses()).toEqual([]);
+    expect(root.querySelector('[role="img"][aria-label^="Activity per day"]')?.getAttribute("aria-label")).toMatch(/^Activity per day, most on .*2026: 9 actions$/);
     type(must(root.querySelector<HTMLInputElement>('input[placeholder="Search activity"]')), "board");
     await wait(SAID_AFTER_MS + 60);
     expect(statuses()).toEqual(["1 event matches"]);
@@ -136,6 +137,9 @@ it("Widget gallery gives each card a heading, says a preview is a sample, and sa
   await flush();
   expect(headings()).toEqual(expect.arrayContaining(["h2 All widgets", "h3 Needs you"]));
   expect(must(root.querySelector(".wg-stage")).getAttribute("role")).toBe("img");
+  // Picking a value is a radio group, not tabs that promise a panel.
+  expect([...root.querySelectorAll('[role="radiogroup"]')].map((g) => `${g.getAttribute("aria-label")}: ${g.querySelector('[aria-checked="true"]')?.textContent}`)).toEqual(expect.arrayContaining(["Where a widget can go: All", "Preview Needs you as: Glass"]));
+  expect(root.querySelector('[role="tab"]')).toBeNull();
   expect(must(root.querySelector(".wg-stage")).getAttribute("aria-label")).toMatch(/^Preview of Needs you with sample content, /);
   type(must(root.querySelector<HTMLInputElement>('input[placeholder="Search widgets"]')), "needs");
   await wait(SAID_AFTER_MS + 60);
