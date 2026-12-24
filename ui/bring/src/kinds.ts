@@ -1,5 +1,5 @@
-// What a file from another tool is, told by what is in it and only then by its name, and which app takes it in. For the page "Bring
-// your things" in the shell. Pure: text goes in, one answer comes out. Opening files, folders and ZIPs is look.ts.
+// What a file from another tool is, told by what is in it and only then by its name, and which app takes it in. For the shell's
+// "Bring something in". Pure: text goes in, one answer comes out. Opening files, folders and ZIPs is look.ts.
 //
 // This decides where a file is sent, never what is read from it: the app reads the file again with its own reader, shows its own
 // preview and leaves out what it cannot use. So a wrong guess costs a press, and when the content does not settle it the answer says
@@ -103,9 +103,12 @@ function kindOfJson(v: unknown, name: string): Kind | null {
 const DATE = ["date", "transactiondate", "txndate", "postingdate", "posteddate", "bookingdate", "completeddate", "starteddate", "valuedate", "buchungstag", "datum", "fecha", "data", "datadellatransazione", "dateoperation"];
 const MONEY = ["amount", "amountspent", "transactionamount", "txnamount", "debit", "credit", "debitamount", "creditamount", "withdrawal", "withdrawals", "withdrawalamt", "deposit", "deposits", "depositamt", "paidout", "paidin", "moneyout", "moneyin", "betrag", "importe", "montant", "importo", "soll", "haben"];
 
+/** What a column of passwords is called. */
+const PASSWORD_KEYS = new Set(["password", "login_password", "pass", "passwd", "pwd", "passphrase", "passwords", "passwort", "kennwort", "mot de passe", "contraseña", "senha", "wachtwoord", "hasło", "пароль", "密码", "パスワード"].map(columnKey));
+
 /** The first row that looks like the names of columns. Banks and spreadsheets put a title or an address above it. */
 function headerOf(rows: readonly string[][]): { keys: string[]; at: number } {
-  const known = new Set([...DATE, ...MONEY, "name", "title", "summary", "subject", "password", "front", "term", "question", "firstname", "givenname", "content", "habit", "item", "task", "fullname"]);
+  const known = new Set([...DATE, ...MONEY, ...PASSWORD_KEYS, "name", "title", "summary", "subject", "password", "front", "term", "question", "firstname", "givenname", "content", "habit", "item", "task", "fullname"]);
   const at = rows.slice(0, 25).findIndex((r) => r.length > 1 && r.some((c) => known.has(columnKey(c))));
   const row = at < 0 ? rows[0] ?? [] : rows[at] ?? [];
   return { keys: row.slice(0, 300).map(columnKey), at: Math.max(0, at) };
@@ -119,8 +122,11 @@ function kindOfTable(rows: string[][]): Kind | null {
   const starts = (...names: string[]): boolean => keys.some((k) => names.some((x) => k.startsWith(x)));
   const rowsOf = (one: string, many?: string): { amount: string } => ({ amount: word(n, one, many) });
 
-  // Passwords first: such a file is never described by anything else in it.
-  if (any("password", "loginpassword", "passwort", "motdepasse") && any("url", "loginuri", "website", "websiteurl", "urls", "uri", "site", "username", "loginusername", "user", "login", "loginname", "title", "name", "account", "email")) return passwords(n);
+  // Passwords first: such a file is never described by anything else in it, and one Vault cannot read goes to no other app.
+  if (keys.some((k) => PASSWORD_KEYS.has(k))) {
+    if (any("password", "loginpassword") && any("url", "loginuri", "website", "urls", "uri", "site", "username", "loginusername", "user", "login", "loginname", "title", "name", "account", "email")) return passwords(n);
+    return { ...stuck("Passwords", "Vault can’t read this list. Export the passwords as CSV from the app they are in, then bring that file."), secret: true };
+  }
 
   // Mini's own files next, then tools by columns that only they have.
   if (all("title", "status", "boardtask")) return kind("Tasks from Board", "board", rowsOf("task"));
@@ -193,7 +199,7 @@ export function kindOfText(path: string, text: string, whole = true): Kind {
   }
   if (/^\s*<(!doctype html|html|\?xml|head|body|meta)/i.test(start) || ends(name, "html", "htm")) {
     if (/application\/ld\+json/i.test(text) && /"@type"\s*:\s*(\[[^\]]*)?"Recipe"/.test(text)) return kind("Recipe page", ["cookbook", "notes"], { together: RECIPES_TOGETHER });
-    if (!start.includes("<?xml") || start.includes("<html")) return kind("Web page", "notes", { together: NOTES_TOGETHER });
+    if (!start.includes("<?xml") || start.includes("<html")) return kind("Web page", "notes", { sure: false, together: NOTES_TOGETHER });
     return kind("Data file", "files", { sure: false, together: OTHER_TOGETHER });
   }
   if (/^#(separator|html|deck|notetype|tags)( column)?:/im.test(head.slice(0, 200))) return kind("Anki deck", "flashcards", whole ? { amount: word(text.split(/\r\n?|\n/).filter((l) => l.trim() && !l.startsWith("#")).length, "card") } : {});

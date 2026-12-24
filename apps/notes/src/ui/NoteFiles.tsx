@@ -5,6 +5,7 @@ import { useBrought } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { saveZip } from "@mini/bring/save";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import type { ComponentChildren, ComponentType } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, explain } from "../api";
@@ -107,8 +108,8 @@ export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared
       setOpen({ Window: m.default, workspace: ws, ...(brought ? { brought } : {}) });
     } catch { mini.ui.toastError("The import window did not open. Try again."); }
   };
-  useBrought(mini.files?.onBrought, (files) => {
-    if (!canImport) return { ok: false, reason: "Notes can’t import into this shared space. Open your own notes first, then try again." };
+  useBrought((take) => onBroughtFiles(mini, take), (files) => {
+    if (!canImport) return "Notes can’t import into this shared space. Open your own notes first, then try again.";
     void pick(files);
   });
   const onAdded: ImportNotesProps["onAdded"] = (r) => {

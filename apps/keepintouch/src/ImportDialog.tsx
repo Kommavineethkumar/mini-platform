@@ -27,7 +27,7 @@ function readFile(text: string, today: string, names: ReadonlySet<string>, dayFi
 const usual = (r: Read): Set<number> => new Set(r.people.filter((p) => p.birthday && !p.here).map((p) => p.key));
 const has = (p: Contact): string => [p.birthday && fullDate(p.birthday), p.phone && "phone", p.email && "email", p.address && "address"].filter(Boolean).join(", ");
 
-interface ImportDialogProps { names: ReadonlySet<string>; circles: readonly string[]; today: string; onAdd: (people: Contact[], step: (done: number) => void) => Promise<void>; /** A file that was chosen already, on Mini's page "Bring your things". */ brought?: BroughtFile[] | undefined; onClose: () => void }
+interface ImportDialogProps { names: ReadonlySet<string>; circles: readonly string[]; today: string; onAdd: (people: Contact[], step: (done: number) => void) => Promise<void>; /** A file chosen already, in Mini's "Bring something in". */ brought?: BroughtFile[] | undefined; onClose: () => void }
 export function ImportDialog({ names, circles, today, onAdd, brought, onClose }: ImportDialogProps) {
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
   const [read, setRead] = useState<Read | null>(null);

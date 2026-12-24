@@ -15,7 +15,7 @@ const column = { display: "flex", flexDirection: "column", gap: "var(--sp-25)" }
 /** The host found the restore too large to keep a way back (`mini_store::restore_undo`). */
 const tooLarge = (e: unknown) => ((e as { detail?: { reason?: string } } | undefined)?.detail?.reason === "no_way_back");
 
-export function RestoreDialog({ onClose, onDone, given }: { onClose: () => void; onDone: (msg: string) => void; /** A file chosen on "Bring your things". */ given?: File }) {
+export function RestoreDialog({ onClose, onDone, given }: { onClose: () => void; onDone: (msg: string) => void; /** A file chosen in "Bring something in". */ given?: File }) {
   const [file, setFile] = useState<{ name: string; b64: string } | undefined>();
   const [info, setInfo] = useState<BackupInfo | undefined>();
   const [typed, setTyped] = useState("");

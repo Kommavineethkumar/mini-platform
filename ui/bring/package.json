@@ -10,6 +10,7 @@
     ".": "./src/index.ts",
     "./brought": "./src/brought.ts",
     "./csv": "./src/csv.ts",
+    "./folder": "./src/folder.ts",
     "./kinds": "./src/kinds.ts",
     "./look": "./src/look.ts",
     "./ics": "./src/ics.ts",

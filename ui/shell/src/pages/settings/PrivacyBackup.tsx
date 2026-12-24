@@ -29,7 +29,7 @@ export function BackupSection() {
   const start = (what: "make" | "restore" | "undo") => { setDone(undefined); setOpen(what); };
   const finish = (message: string) => { setOpen(undefined); setDone(message); void st.reload(); };
   const undo = st.data?.undo;
-  // A backup brought to "Bring your things" opens here.
+  // A backup from "Bring something in" opens here.
   const [given, setGiven] = useState<File | undefined>();
   const waiting = broughtBackup.value;
   useEffect(() => { const file = waiting && takeBackup(); if (file) { setGiven(file); start("restore"); } }, [waiting]);

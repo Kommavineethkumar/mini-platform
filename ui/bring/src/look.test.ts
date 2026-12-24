@@ -25,11 +25,6 @@ describe("loose files and folders", () => {
     expect(says(l)).toEqual(["Vault: Notes in Markdown, 2 notes -> notes/cookbook", "c.txt: Text -> notes/files"]);
     expect(await given(l.things[0])).toEqual(["Vault/a.md", "Vault/sub/b.md", "Vault/pic.png"]);
   });
-  it("says it when a pile is more than Files takes", async () => {
-    const l = await lookAt(Array.from({ length: 101 }, (_, i) => file(`p/${i}.jpg`)));
-    expect(says(l)).toEqual(["p: Pictures, 101 pictures -> nobody"]);
-    expect(l.things[0]?.kind.note).toContain("100 at a time");
-  });
   it("looks at so many files and says what stayed out", async () => {
     const l = await lookAt(Array.from({ length: LOOK_LIMITS.files + 2 }, (_, i) => file(`n/${i}.md`)));
     expect(l.things).toHaveLength(1);

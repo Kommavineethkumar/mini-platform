@@ -1,4 +1,4 @@
-// Everything a person chose or dropped for the page "Bring your things", as a short list of things: which app takes each, and the
+// Everything a person chose or dropped in the shell's "Bring something in", as a short list of things: which app takes each, and the
 // files to hand it. Files are only looked at (kinds.ts says what each is); nothing is kept, sent or changed. Runs in a window, as
 // unpacking needs it. A ZIP is opened again when it is handed over, so what is unpacked is not held while the list is on screen.
 import type { BroughtFile } from "./drop";
@@ -22,8 +22,6 @@ export const LOOK_LIMITS = {
 const SAME_AFTER = 3;
 /** One PDF opens in Reader. A pile of them goes to Files. */
 const PDFS_APART = 8;
-/** What Files adds at a time (apps/files/src/add/addFiles.ts). */
-const FILES_AT_ONCE = 100;
 
 export interface Thing {
   key: string;
@@ -112,10 +110,9 @@ function group(told: readonly Told[]): Group[] {
   if (notes && pictures && notes.pieces.length * 2 >= pictures.pieces.length) { notes.pieces.push(...pictures.pieces); return finish(out.filter((g) => g !== pictures)); }
   return finish(out);
 }
-/** What fits nowhere by itself comes last, and says when it is more than Files takes. */
+/** What no app takes comes last. */
 function finish(groups: Group[]): Group[] {
   const rest = (g: Group): boolean => g.kind.together === OTHER_TOGETHER || g.kind.together === PICTURES_TOGETHER;
-  for (const g of groups) if (g.kind.to[0] === "files" && g.pieces.length > FILES_AT_ONCE) g.kind = { ...g.kind, to: [], note: `Files takes ${FILES_AT_ONCE} at a time. Choose the ones you need, or put the folder in your workspace folder yourself.` };
   return [...groups.filter((g) => !rest(g)), ...groups.filter(rest)];
 }
 

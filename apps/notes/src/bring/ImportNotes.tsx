@@ -17,7 +17,7 @@ const SAMPLE = 5, LEFT_SHOWN = 100;
 export interface ImportNotesProps {
   /** The workspace the window was opened in: nothing is written to another one. */
   workspace: string | undefined;
-  /** Files that were chosen already, on Mini's page "Bring your things". */
+  /** Files chosen already, in Mini's "Bring something in". */
   brought?: BroughtFile[];
   onAdded: (added: Added) => void;
   onTakeBack: (last: LastImport) => void;

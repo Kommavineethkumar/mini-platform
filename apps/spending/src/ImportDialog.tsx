@@ -17,7 +17,7 @@ async function textOf(file: File): Promise<string> {
   try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return new TextDecoder("windows-1252").decode(bytes); }
 }
 
-export function ImportDialog({ desk, brought, onClose }: { desk: Desk; /** A file that was chosen already, on Mini's page "Bring your things". */ brought?: BroughtFile[] | undefined; onClose: () => void }) {
+export function ImportDialog({ desk, brought, onClose }: { desk: Desk; /** A file chosen already, in Mini's "Bring something in". */ brought?: BroughtFile[] | undefined; onClose: () => void }) {
   const { money, today, setup } = desk;
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
   const [choices, setChoices] = useState<FileChoices>({});

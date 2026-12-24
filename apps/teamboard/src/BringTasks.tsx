@@ -3,6 +3,7 @@
 import type { ComponentType } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { useBrought } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { saveCsv } from "@mini/bring/save";
@@ -30,7 +31,7 @@ export function BringTasks({ open, onOpen, onClose, onChanged, ...p }: BringTask
   const [Window, setWindow] = useState<ComponentType<BringDialogProps> | null>(null);
   const [back, setBack] = useState<string>();
   const [brought, setBrought] = useState<BroughtFile[] | undefined>();
-  useBrought(mini.files?.onBrought, (files) => { setBack(undefined); setBrought(files); onOpen(); });
+  useBrought((take) => onBroughtFiles(mini, take), (files) => { setBack(undefined); setBrought(files); onOpen(); });
   const store = useMemo(() => viewStore(p.workspace), [p.workspace]);
   /** The import the toast's Undo takes back: the last one, while this board is open. */
   const last = useRef<string>();
@@ -64,7 +65,7 @@ export function BringTasks({ open, onOpen, onClose, onChanged, ...p }: BringTask
 
 /** Stands in on a board the person can only look at: files brought to it are turned away in words. */
 export function NoImport() {
-  useBrought(mini.files?.onBrought, () => ({ ok: false, reason: "You can only look at this board. Open a board you can add to, then try again." }));
+  useBrought((take) => onBroughtFiles(mini, take), () => "You can only look at this board. Open a board you can add to, then try again.");
   return null;
 }
 

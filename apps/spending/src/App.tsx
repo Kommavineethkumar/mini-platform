@@ -3,6 +3,7 @@
 import { useBrought } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { Button, Chip, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, Skeleton, ToastStack, useKeepFocus } from "@mini/kit";
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -79,8 +80,13 @@ export function App() {
   const [searching, setSearching] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [brought, setBrought] = useState<BroughtFile[] | undefined>();
-  useBrought(mini.files?.onBrought, (files) => { setBrought(files); setPanel("import"); });
   const [editing, setEditing] = useState<EntryOut | null>(null);
+  useBrought((take) => onBroughtFiles(mini, take), (files) => {
+    if (!setup) return false;
+    if (editing || (panel && panel !== "import")) return "Finish or close what is open in Spending first.";
+    setBrought(files);
+    setPanel("import");
+  });
   const [asked, setAsked] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [told, setTold] = useState<Told | null>(null);

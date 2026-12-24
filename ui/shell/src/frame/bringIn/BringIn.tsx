@@ -11,6 +11,9 @@ import { bytes } from "../../pages/common/format";
 import { isPersonalWorkspaceId } from "@mini/types/workspace";
 import { activeWorkspaceId, appById, contexts, newWorkspaceOpen, openCore, refreshApps, toast } from "../../state/store";
 import { workspaceEdit } from "../../state/workspaceEdit";
+import { broughtBackup } from "../../state/broughtBackup";
+import type { Taker } from "@mini/bring/kinds";
+import { refusalWords } from "@mini/bring/text";
 import { addBookmarks, addNotes, handToApp, hasFolder, keepCopy, type Outcome } from "./carry";
 import { APP, needsOf, type AppKey, type Needs, type Place } from "./places";
 import { addToBringIn, closeBringIn, dropRow, openBringIn, placeOf, readDropped, rows, setRow, type Row } from "./store";
@@ -18,10 +21,12 @@ import "./bringIn.css";
 
 const files = (k: number) => `${k} ${k === 1 ? "file" : "files"}`;
 /** The app takes the file itself and shows its own next step, so it has to be in front: one at a time. */
-const needsLook = (p: Place) => p.id === "hand" || p.id === "package" || p.id === "workspace";
+const needsLook = (p: Place) => p.id === "hand" || p.id === "package" || p.id === "workspace" || p.id === "restore";
+
+interface Other { pick: number; words: string }
 
 export function BringInSheet() {
-  const picker = useRef<HTMLInputElement>(null);
+  const picker = useRef<HTMLInputElement>(null), folderPicker = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [folder, setFolder] = useState<boolean | null>(null);
@@ -36,8 +41,8 @@ export function BringInSheet() {
   useEffect(() => { let live = true; void hasFolder().then((x) => { if (live) setFolder(x); }); return () => { live = false; }; }, [writer, spot, activeWorkspaceId.value]);
 
   const needs = (r: Row): Needs => needsOf(placeOf(r), has);
-  /** The other place it could go: not offered when it would only lead to something else to set up first. */
-  const otherOf = (r: Row): Place | undefined => { const p = r.words?.places[r.pick === 0 ? 1 : 0]; return p?.instead && !needsOf(p, has) ? p : undefined; };
+  /** The other places it could go: not offered when one would only lead to something else to set up first. */
+  const othersOf = (r: Row): Other[] => (r.words?.places ?? []).flatMap((p, pick) => (pick !== r.pick && p.instead && !needsOf(p, has) ? [{ pick, words: p.instead }] : []));
   const ready = list.filter((r) => r.state === "ready" && placeOf(r) && !needs(r));
   const held = list.filter((r) => r.state === "ready" && needs(r));
   const quiet = ready.filter((r) => !needsLook(placeOf(r) as Place));
@@ -64,18 +69,31 @@ export function BringInSheet() {
     if (now?.state === "done") { closeBringIn(); now.open?.go(); toast(now.note ?? "Done", { icon: "check", private: true, ...(now.undo ? { action: "Undo", undo: true, onAction: now.undo } : {}) }); }
   };
 
+  /** The files are unpacked only now, for the app that takes them. */
+  const takeTo = async (r: Row, app: AppKey): Promise<Outcome> => {
+    if (!r.give) return r.file ? handToApp(app, r.file) : { ok: false, note: "The file is gone. Choose it again." };
+    try { return await handToApp(app, await r.give(app as Taker)); } catch (e) { return { ok: false, note: refusalWords(e) }; }
+  };
+
   /** The app shows what it found and asks; the sheet steps aside, and offers the rest from a notice. */
   const runLook = async (r: Row) => {
     const p = placeOf(r);
     if (p?.id === "workspace") { closeBringIn(rows.peek().length > 1); dropRow(r.id); newWorkspaceOpen.value = true; return; }
-    if (!r.file || !p) return;
+    if (p?.id === "restore") {
+      broughtBackup.value = r.file ?? null;
+      dropRow(r.id);
+      closeBringIn(rows.peek().length > 0);
+      openCore("settings", "privacy");
+      return;
+    }
+    if ((!r.file && !r.give) || !p) return;
     setRow(r.id, { state: "working" });
-    if (p.id === "package") {
+    if (p.id === "package" && r.file) {
       try { const got = await readPackage(r.file); setFlow({ source: { kind: "bytes", base64: got.base64 }, name: got.preview.name, row: r.id }); }
       catch (e) { setRow(r.id, { state: "failed", note: e instanceof PackageError ? e.message : "Mini could not read that file." }); }
       return;
     }
-    const o = await handToApp(p.app as AppKey, r.file);
+    const o = await takeTo(r, p.app as AppKey);
     land(r, o);
     if (!o.ok) return;
     dropRow(r.id);
@@ -146,16 +164,20 @@ export function BringInSheet() {
       <div class="bi" data-over={over ? "" : undefined} data-testid="bring-in" onDragOver={dragOver} onDragLeave={dragLeave} onDrop={drop}>
         <input ref={picker} type="file" multiple hidden tabIndex={-1} aria-hidden="true" data-bring-in-files
           onChange={(e) => { const el = e.currentTarget, got = Array.from(el.files ?? []); el.value = ""; if (got.length) addToBringIn({ files: got, folders: [] }); }} />
+        <input ref={folderPicker} type="file" hidden tabIndex={-1} aria-hidden="true" {...{ webkitdirectory: true }} data-bring-in-folder
+          onChange={(e) => { const el = e.currentTarget, got = Array.from(el.files ?? [], (f) => ({ file: f, path: f.webkitRelativePath || f.name })); el.value = "";
+            if (got[0]) addToBringIn({ files: [], folders: [{ name: got[0].path.split("/")[0] ?? "Folder", inside: async () => got }] }); }} />
         {!list.length ? (
           <div class="bi-zone">
             <Icon name="download" size={20} />
-            <span class="bi-zone-t">{over ? "Let go to bring it in" : "Drop files here"}</span>
-            <span class="bi-zone-s">PDFs, notes, calendars, tables, pictures, bookmarks, or passwords from a browser</span>
+            <span class="bi-zone-t">{over ? "Let go to bring it in" : "Drop files or a folder here"}</span>
+            <span class="bi-zone-s">PDFs, notes, tasks, calendars, contacts, tables, pictures, bookmarks or passwords. An export from another app can stay a ZIP file.</span>
+            <LinkButton onClick={() => folderPicker.current?.click()}>Choose a folder</LinkButton>
           </div>
         ) : (
           // biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets.
           <ul class="bi-list" role="list" aria-label="Files">
-            {list.map((r) => <FileRow key={r.id} r={r} need={r.state === "ready" ? needs(r) : null} other={otherOf(r)} busy={busy} adding={adding} solo={list.length === 1}
+            {list.map((r) => <FileRow key={r.id} r={r} need={r.state === "ready" ? needs(r) : null} others={othersOf(r)} busy={busy} adding={adding} solo={list.length === 1}
               look={looks.includes(r) && quiet.length === 0 && looks[0] !== r ? () => void go(r) : undefined} onAdd={(k) => void addApp(k)} onFolder={chooseFolder} />)}
           </ul>
         )}
@@ -174,7 +196,7 @@ function said(list: readonly Row[], busy: boolean): string {
   return list.length === 1 && list[0] ? `${list[0].name}: ${list[0].words?.what ?? ""}. ${placeOf(list[0])?.will ?? ""}` : `${files(list.length)} looked at`;
 }
 
-function FileRow({ r, need, other, busy, adding, solo, look, onAdd, onFolder }: { r: Row; need: Needs; other?: Place; busy: boolean; adding: AppKey | null; solo: boolean; look?: () => void; onAdd: (k: AppKey) => void; onFolder: () => void }) {
+function FileRow({ r, need, others, busy, adding, solo, look, onAdd, onFolder }: { r: Row; need: Needs; others: Other[]; busy: boolean; adding: AppKey | null; solo: boolean; look?: () => void; onAdd: (k: AppKey) => void; onFolder: () => void }) {
   const p = placeOf(r);
   const app = p?.app ? APP[p.app] : undefined;
   const settled = r.state === "done" || r.state === "failed";
@@ -188,16 +210,16 @@ function FileRow({ r, need, other, busy, adding, solo, look, onAdd, onFolder }: 
           {r.state === "looking" ? "Looking at it…" : settled ? r.note : r.state === "working" ? "Working on it…"
             : <>{p ? <b>{r.words?.what}. </b> : r.words?.what}{need ? ("app" in need ? `It goes to ${APP[need.app].name}, which is not added yet.` : "It goes in this workspace's folder, and you have not chosen one yet.") : p?.will}</>}
         </span>
-        {r.state === "ready" && !busy && (other || need || look) && <span class="bi-acts">
+        {r.state === "ready" && !busy && (others.length > 0 || need || look) && <span class="bi-acts">
           {need && !solo && ("app" in need ? <LinkButton onClick={() => onAdd(need.app)}>{adding === need.app ? "Opening…" : `Add ${APP[need.app].name}`}</LinkButton> : <LinkButton onClick={onFolder}>Choose a folder</LinkButton>)}
           {look && p && <LinkButton onClick={look}>{p.verb}</LinkButton>}
-          {other && <LinkButton onClick={() => setRow(r.id, { pick: r.pick === 0 ? 1 : 0 })}>{other.instead}</LinkButton>}
+          {others.map((o) => <LinkButton key={o.pick} onClick={() => setRow(r.id, { pick: o.pick })}>{o.words}</LinkButton>)}
         </span>}
         {r.state === "done" && (r.open || r.undo) && <span class="bi-acts">
           {r.open && <LinkButton onClick={() => { closeBringIn(); r.open?.go(); }}>{r.open.label}</LinkButton>}
           {r.undo && <LinkButton onClick={() => { r.undo?.(); dropRow(r.id); }}>Undo</LinkButton>}
         </span>}
-        {r.state === "failed" && r.file && <span class="bi-acts"><LinkButton onClick={() => setRow(r.id, { state: "ready", note: undefined })}>Try again</LinkButton></span>}
+        {r.state === "failed" && (r.file || r.give) && <span class="bi-acts"><LinkButton onClick={() => setRow(r.id, { state: "ready", note: undefined })}>Try again</LinkButton></span>}
       </div>
       {!settled && r.state !== "working" && <IconButton icon="x" size={13} label={`Leave out ${r.name}`} disabled={busy} onClick={() => dropRow(r.id)} />}
     </li>

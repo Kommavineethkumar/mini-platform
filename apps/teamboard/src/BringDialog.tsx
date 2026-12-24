@@ -37,7 +37,7 @@ export interface BringDialogProps {
   isTied: (task: string) => boolean;
   /** Tasks came or went. With `undo` they can be taken back. */
   onDone: (message: string, undo?: string) => void;
-  /** A file that was chosen already, on Mini's page "Bring your things". */
+  /** A file chosen already, in Mini's "Bring something in". */
   brought?: BroughtFile[] | undefined;
   /** Opened to take this import back. */
   takeBackId?: string | undefined;

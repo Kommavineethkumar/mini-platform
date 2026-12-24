@@ -330,14 +330,14 @@ function PrivateNote() {
   );
 }
 
-/** A file on its way from "Bring your things" to the Bookmarks page. */
+/** A file on its way from "Bring something in" to the Bookmarks page. */
 export const broughtBookmarks = signal<File | null>(null);
 
 /**
  * "Import bookmarks or tabs…": pick an exported bookmarks file (Safari, Chrome, Arc, Edge, Firefox), see its folders and untick
  * any to leave out (ImportPreview.tsx, flow ONB-18), then merge in what is ticked. Read here as text; nothing is sent.
  */
-export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookmarks or tabs…", takesBrought }: { /** The one that reads a file from "Bring your things". */ takesBrought?: boolean; size?: "" | "sm"; kind?: "" | "ghost" | "primary"; label?: string }) {
+export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookmarks or tabs…", takesBrought }: { /** The one that reads a file from "Bring something in". */ takesBrought?: boolean; size?: "" | "sm"; kind?: "" | "ghost" | "primary"; label?: string }) {
   const input = useRef<HTMLInputElement>(null);
   type Pick = { workspace: string | undefined };
   const activePick = useRef<Pick>();
@@ -395,7 +395,7 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
     if (!file || activePick.current) { if (file && previewing.current) el.value = ""; return; }
     void readPick(file, () => { el.value = ""; });
   };
-  // A file brought to Mini's page "Bring your things" is read here as one chosen with this button.
+  // A file brought to Mini's page "Bring something in" is read here as one chosen with this button.
   const waiting = takesBrought ? broughtBookmarks.value : null;
   useEffect(() => {
     if (!waiting || activePick.current) return;

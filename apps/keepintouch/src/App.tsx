@@ -1,6 +1,7 @@
 import { useBrought } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { Avatar, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Sheet, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -56,7 +57,12 @@ export function App() {
   const [reminder, setReminder] = useReminder();
   const [openId, setOpenId] = useState<string | null>(() => personOf(mini.view?.params));
   const [dialog, setDialog] = useState<Open | null>(null);
-  useBrought(mini.files?.onBrought, (files) => setDialog({ kind: "import", brought: files }));
+  useBrought((take) => onBroughtFiles(mini, take), (files) => {
+    // Who is here already is part of the review, and something half written stays.
+    if (!home) return false;
+    if (dialog && dialog.kind !== "import") return "Finish or close what is open in Keep in touch first.";
+    setDialog({ kind: "import", brought: files });
+  });
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   const [held, setHeld] = useState<Held>(new Map());

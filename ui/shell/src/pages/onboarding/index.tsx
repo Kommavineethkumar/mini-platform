@@ -16,6 +16,7 @@ import { goalMissing, type AccountNode, type CatalogEntry, type StartGoal } from
 import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type EnvProvider, type InstallReview, type ProviderDiscovery } from "../../api/client";
 import { apps as appsSignal, clearSetupDraft, contexts as contextsSignal, patchSetupDraft, refreshApps, refreshContexts, switchContext } from "../../state";
 import { loadContext, onboarded, relaySessionId } from "../../state/store";
+import { openBringIn } from "../../frame/bringIn/store";
 import { labFifteen, labMoving } from "../../state/labSignals";
 import { applyFifteen, clearPending, planContext, readPending, savePending } from "../../state/fifteenStore";
 import { keptChoices, planFifteen, type ChoiceId, type FifteenAnswers } from "../../state/fifteen";
@@ -1498,6 +1499,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
       {/* With no app there is nothing for "Start using Mini" to open, so the one place to get an app is a click away. */}
       {!busy && apps.length === 0 && <Button size="sm" icon="grid" onClick={() => { finish(); c.navigate("library"); }}>Open Library</Button>}
       {(!busy || goals.length > 0) && !relaySessionId.value && <Button size="sm" icon="link" onClick={() => { finish(); c.navigate("relay"); }}>Set up remote access</Button>}
+      {!busy && apps.length > 0 && <Button size="sm" icon="download" onClick={() => { finish(); openBringIn(); }}>Bring things from other apps</Button>}
       {!busy && labMoving.value && apps.some((a) => a.id === "dev.mini.browser") && <Button size="sm" icon="box" onClick={() => { finish(); c.navigate("moving"); }}>Move in from another browser</Button>}
     </div>
   );

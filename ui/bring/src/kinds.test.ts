@@ -44,6 +44,12 @@ describe("tables", () => {
     expect(JSON.stringify(k)).not.toMatch(/zebra|hunter2|ann/i);
     expect(k.note).toContain("Anyone who opens this file can read the passwords in it");
   });
+  it("a list of passwords Vault cannot read goes nowhere", () => {
+    for (const header of ["who,pwd", "Titel,Benutzername,Passwort", "サイト,パスワード"]) {
+      const k = kindOfText("team.csv", csv(header, "a,b,c"));
+      expect([k.what, k.to, k.secret], header).toEqual(["Passwords", [], true]);
+    }
+  });
   it("a table with prototype names for columns is a table", () => {
     expect(kindOfText("x.csv", csv("__proto__,constructor", "a,b")).what).toBe("Table");
   });
@@ -79,7 +85,7 @@ describe("other text", () => {
     expect(says(kindOfText("x.html", '<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<DL><DT><A HREF="https://a.example">A</A></DL>'))).toBe("Browser bookmarks, 1 bookmark -> browser");
     expect(says(kindOfText("x.enex", '<?xml version="1.0"?>\n<!DOCTYPE en-export SYSTEM "x">\n<en-export><note></note><note></note></en-export>'))).toBe("Evernote notebook, 2 notes -> notes");
     expect(says(kindOfText("p.html", '<html><script type="application/ld+json">{"@type": "Recipe"}</script></html>'))).toBe("Recipe page -> cookbook/notes");
-    expect(says(kindOfText("p.html", "<html><p>Hi</p></html>"))).toBe("Web page -> notes");
+    expect(says(kindOfText("p.html", "<html><p>Hi</p></html>"))).toBe("Web page -> notes ?");
     expect(says(kindOfText("n.md", "# Hi"))).toBe("Notes in Markdown -> notes/cookbook");
     expect(says(kindOfText("n.txt", "Dear diary,\nit rained."))).toBe("Text -> notes/files");
     expect(says(kindOfText("anki.txt", "#separator:tab\n#html:true\nhola\thello\n"))).toBe("Anki deck, 1 card -> flashcards");

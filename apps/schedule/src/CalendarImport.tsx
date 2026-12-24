@@ -1,5 +1,6 @@
 // The import window as App opens it: which room the events go to, the record of the last import, and its way back, both from
 // the message right after it and from the window later (docs/design/bring-and-keep.md).
+import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { type MutableRef, useEffect, useRef, useState } from "preact/hooks";
 import { eventsSaid } from "./calendarFile";
@@ -15,8 +16,8 @@ const SAVE_EVERY = 250;
 
 export interface CalendarImportProps<R extends ImportRoom> {
   open: boolean;
-  /** A file brought to Schedule from elsewhere in Mini: read as soon as the window is open. */
-  file?: File | null;
+  /** Files brought to Schedule from elsewhere in Mini: read as soon as the window is open. */
+  files?: BroughtFile[] | null;
   onClose: () => void;
   /** Where an import goes here: this person's Only me events, their own personal schedule, or nowhere. Never a shared one. */
   to: "private" | "own" | null;
@@ -98,7 +99,7 @@ export function CalendarImport<R extends ImportRoom>(o: CalendarImportProps<R>) 
   // The room it was opened for went away (another workspace, a closed schedule): the window goes with it.
   const showing = o.open && target && here(target) ? target : null;
   return showing && (
-    <ImportDialog file={o.file ?? null} host={o.host} existing={(id) => showing.room.get(id)?.value} held={o.held(showing.private)} onlyMe={showing.private} othersSeeBusy={o.othersSeeBusy}
+    <ImportDialog files={o.files ?? null} host={o.host} existing={(id) => showing.room.get(id)?.value} held={o.held(showing.private)} onlyMe={showing.private} othersSeeBusy={o.othersSeeBusy}
       last={last} onAdd={(events, from, left, onProgress) => add(showing, events, from, left, onProgress)} onTakeBack={() => void takeBack()} onClose={close} />
   );
 }

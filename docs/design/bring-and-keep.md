@@ -23,25 +23,29 @@ Mini. The shared parts are in `ui/bring` (`@mini/bring`).
 * Text that a spreadsheet would run as a formula is kept as text (`toCsv`), and read back as it was (`unguard`).
 * A file with secrets in it asks first and says whether the file is encrypted.
 
-## Bring your things
+## Bring something in
 
-The page `bring` (Settings, General; "bring" or "import" in the launcher; the last step of setup) takes any pile of files, folders and
-ZIPs and says which app each is for. It opens that app's import window with the files in it and adds nothing itself.
+One sheet in the shell (`ui/shell/src/frame/bringIn/`) takes any files, folders and ZIPs, says what each thing is and which app takes
+it, and opens that app's own import window with it. Ways in: "Bring something in" in the command bar, a drop on an empty pane, Settings,
+General, and the last step of setup. It is on for everyone and not a lab: nobody sees it until they look for it, and every step after it is an
+app's own import.
 
-* **It is on for everyone and not a lab.** It shows nowhere until a person looks for it, it changes nothing, and every step after it is
-  an app's own import window. Moving day (labs) is the browser's own boxes and stays beside it.
 * **A new kind of file** goes in `ui/bring/src/kinds.ts`, told by what is in it and then by its name, with a made-up file in
-  `kinds.test.ts`. When the content does not settle it, say `sure: false` and name the likely apps. ZIPs and folders are `look.ts`.
-* **A new app that takes files** goes in `APPS` there, calls `useBrought` and gives its import window the files (`useGiven`, or
-  `brought` on `ImportWindow`). CONTRACT § 5, "Files the person brings".
-* A Google Takeout holds several things: each is a line of its own, and each app gets only its part, unpacked.
+  `kinds.test.ts`. When the content does not settle it, say `sure: false` and name the likely apps: the sheet then says it is not sure and puts
+  the choice that changes nothing first. ZIPs and folders are `look.ts`.
+* **A new app that takes files** calls `useBrought` with `onBroughtFiles`, gives its import window the files (`useGiven`, or `brought` on
+  `ImportWindow`), and is added to `HANDS` in `frame/bringIn/things.ts` and `APP` in `places.ts`. It says "not yet" while its data is read, and why
+  not when something half written is open. CONTRACT § 5, `file.bring`.
+* A Google Takeout holds several things: each is a row of its own, and each app gets only its part, unpacked.
+* Of a password file the sheet says how many entries it has and that anyone who opens it can read them. It goes to Vault or nowhere.
+* An app that is not here is named, and is added only on the person's press, through its usual review.
 
 ## Shared parts
 
 | Need | Use |
 | --- | --- |
 | Choose or drop files and folders | `BringFiles` (`drop.tsx`) |
-| Files handed over from "Bring your things" | `useBrought`, `useGiven` (`brought.ts`) |
+| Files handed over by Mini | `useBrought`, `useGiven` (`brought.ts`) |
 | What a file is and who takes it | `kindOfText`, `kindOfName`, `kindOfBytes` (`kinds.ts`), `lookAt` (`look.ts`) |
 | Bytes and text with a size limit, old encodings | `readBytes`, `readText`, `decodeText` |
 | Why a file was refused, in words | `FileRefusal`, `refusalWords` |

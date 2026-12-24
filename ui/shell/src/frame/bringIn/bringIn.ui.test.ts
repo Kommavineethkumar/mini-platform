@@ -15,6 +15,8 @@ vi.mock("./carry", () => carry);
 import type { ShellApp } from "../../api/client";
 import { apps, toasts } from "../../state/store";
 import { PALETTE_COMMANDS } from "../commands";
+import { zipFile } from "@mini/bring/zip";
+import { broughtBackup } from "../../state/broughtBackup";
 import { BringInMount } from "./Mount";
 import { bringInOpen, closeBringIn, openBringIn, rows } from "./store";
 
@@ -95,6 +97,66 @@ describe("the sheet", () => {
     await says("Named like a PDF");
     await says("This file is empty");
     expect(button("Close")).toBeDefined();
+  });
+});
+
+describe("exports from other apps", () => {
+  const TRELLO = () => file("board.json", JSON.stringify({ cards: [{}, {}], lists: [] }));
+  const ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+  const handed = () => (carry.handToApp.mock.calls[0]?.[1] as { path: string }[]).map((f) => f.path);
+  beforeEach(() => { apps.value = ["notes", "vault", "files", "teamboard", "schedule"].map(app); carry.handToApp.mockResolvedValue({ ok: true, note: "" }); carry.hasFolder.mockResolvedValue(true); });
+
+  it("knows a Trello board and hands it to Board's own import", async () => {
+    openBringIn({ files: [TRELLO()] });
+    await says("Trello board, 2 cards. Board shows what it found and asks before it adds anything.");
+    press("Continue in Board");
+    await vi.waitFor(() => expect(carry.handToApp).toHaveBeenCalledExactlyOnceWith("board", expect.any(Array)));
+    expect(handed()).toEqual(["board.json"]);
+    expect(carry.keepCopy).not.toHaveBeenCalled();
+  });
+  it("lists each thing in a Google Takeout, gives each app its part, and leaves the rest where it is", async () => {
+    openBringIn({ files: [new File([zipFile([
+      ["Takeout/Keep/a.json", JSON.stringify({ textContent: "Milk", isTrashed: false })], ["Takeout/Tasks/Tasks.json", JSON.stringify({ kind: "tasks#taskLists", items: [{ title: "Home", items: [{ title: "a" }] }] })],
+      ["Takeout/Calendar/Home.ics", ics], ["Takeout/Mail/All.mbox", "\u0000"],
+    ])], "takeout.zip")] });
+    await says("Google Tasks, 1 task");
+    expect(rows.value.map((r) => r.words?.what)).toEqual(["Google Keep notes", "Google Tasks, 1 task", "Google Calendar, 1 event", "Other files. No app here takes these, so they stay where they are."]);
+    press("Continue in Notes");
+    await vi.waitFor(() => expect(carry.handToApp).toHaveBeenCalledOnce());
+    expect(carry.handToApp.mock.calls[0]?.[0]).toBe("notes");
+    expect(handed()).toEqual(["Takeout/Keep/a.json"]);
+    await vi.waitFor(() => expect(toasts.value.at(-1)?.text).toBe("2 files still to bring in"));
+  });
+  it("brings a folder of notes in as one, and keeps a project a workspace", async () => {
+    const inside = (names: string[]) => async () => names.map((path) => ({ file: file(path.replace(/^.*\//, ""), "x"), path }));
+    openBringIn({ folders: [{ name: "Vault", inside: inside(["Vault/a.md", "Vault/b.md"]) }, { name: "app", inside: inside(["app/README.md", "app/a.ts", "app/b.ts", "app/c.ts"]) }] });
+    await says("Notes in Markdown, 2 notes");
+    await says("Make the folder a workspace");
+    await vi.waitFor(() => expect(rows.value.map((r) => r.words?.places[0]?.id)).toEqual(["hand", "workspace"]));
+  });
+  it("gives a pile of files a row for each thing, not for each file", async () => {
+    openBringIn({ files: Array.from({ length: 60 }, (_, i) => file(`${i}.md`, "x")) });
+    await says("Notes in Markdown, 60 notes");
+    expect(rows.value).toHaveLength(1);
+  });
+  it("a list of passwords Vault cannot read is offered to no app", async () => {
+    openBringIn({ files: [file("team.csv", "who,pwd\nrosa,INVENTED\n")] });
+    await says("Vault can’t read this list");
+    expect(button("Close")).toBeDefined();
+    expect(document.body.innerHTML).not.toContain("INVENTED");
+  });
+  it("says why a ZIP cannot be opened, and can still keep it", async () => {
+    openBringIn({ files: [file("bad.zip", "PK\u0003\u0004 not really a ZIP file at all")] });
+    await says("This file is damaged, so it could not be opened.");
+    expect(button("Keep it")).toBeDefined();
+  });
+  it("takes a backup of Mini to Settings", async () => {
+    openBringIn({ files: [file("mini-backup-2026-12-24.minibackup", "MINIBACKUP")] });
+    await says("Backup of Mini. Settings opens it");
+    press("Continue in Settings");
+    await vi.waitFor(() => expect(broughtBackup.value?.name).toBe("mini-backup-2026-12-24.minibackup"));
+    expect(bringInOpen.value).toBe(false);
+    broughtBackup.value = null;
   });
 });
 

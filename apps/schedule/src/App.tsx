@@ -6,7 +6,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
-import { onBroughtFile } from "@mini/sdk/broughtFile";
+import { type BroughtFile, onBroughtFiles } from "@mini/sdk/broughtFile";
 import { Banner, Button, Kbd, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, useCollabRoom, useListMotion, useSettle } from "@mini/kit";
 import { EventDialog, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
 import { openLinksAsGroup } from "./openLinks";
@@ -892,11 +892,11 @@ export function App() {
     bindCreator((input) => (creator.current ? creator.current(input) : Promise.resolve(null)));
     return () => bindCreator(null);
   }, []);
-  // A calendar file the person brought into Mini and chose Schedule for: the same review as "Import a calendar file".
-  const [brought, setBrought] = useState<File | null>(null);
-  const takeBrought = useRef<(file: File) => unknown>(() => false);
+  // Calendar files the person brought into Mini and chose Schedule for: the same review as "Import a calendar file".
+  const [brought, setBrought] = useState<BroughtFile[] | null>(null);
+  const takeBrought = useRef<(files: BroughtFile[]) => unknown>(() => false);
   takeBrought.current = () => false;
-  useEffect(() => onBroughtFile(mini, (file) => takeBrought.current(file)), []);
+  useEffect(() => onBroughtFiles(mini, (files) => takeBrought.current(files)), []);
   // An app takes back the event it just added (askedEvent.ts): bound the same way.
   const undoer = useRef<((input: unknown, app: string) => Promise<UndoAnswer | null>) | null>(null);
   undoer.current = null;
@@ -1756,11 +1756,11 @@ export function App() {
   // in a shared schedule the events become Only me events, in a personal one they join the schedule (already theirs alone).
   const importTo: "private" | "own" | null = privateRoom !== null ? (ps.readOnly ? null : "private") : scope.kind === "personal" && !rs.readOnly ? "own" : null;
   const canExport = stored.length > 0;
-  takeBrought.current = (file) => {
+  takeBrought.current = (files) => {
     // Not while the schedule is still being read: what is in it already is left out of the review.
     if ((privateRoom !== null ? ps : rs).status === "loading") return false;
     if (importTo === null) return "You can look at this schedule, not add to it.";
-    setBrought(file);
+    setBrought(files);
     setMoving("import");
   };
   const exportEvents = (fromToday: boolean) => {
@@ -2231,7 +2231,7 @@ export function App() {
           answers={replies.state === "off" ? "none" : replies.state === "failed" ? "missing" : replies.state === "opening" ? "opening" : "read"}
           declined={(o) => whoOf(o)?.mine?.answer === "no"} offline={rs.status === "offline"} now={now} hour12={hour12} onClose={() => setWentOpen(false)} />
       )}
-      <CalendarImport open={moving === "import"} file={brought} onClose={() => { setMoving(null); setBrought(null); }} to={importTo} roomFor={roomFor} host={me} othersSeeBusy={busyShown} back={importBack}
+      <CalendarImport open={moving === "import"} files={brought} onClose={() => { setMoving(null); setBrought(null); }} to={importTo} roomFor={roomFor} host={me} othersSeeBusy={busyShown} back={importBack}
         held={(isPrivate) => (isPrivate ? ps : rs).entries.length} explain={explain} say={(text, wrong) => { setNotice(wrong ? text : null); setInfo(wrong ? null : text); }} />
       {moving === "export" && <ExportDialog all={stored.length} coming={stored.filter((s) => !isPast(s.value, todayStart)).length} onExport={exportEvents} onClose={() => setMoving(null)} />}
       {open?.mode === "line" && labs.typeEvent && (

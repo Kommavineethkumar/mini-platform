@@ -1,7 +1,7 @@
-// Files the person handed this app from Mini's page "Bring your things" (`mini.files`, docs/CONTRACT.md § 5). An app opens its import
-// window with them, as if they had been chosen there:
+// Files the person brought into Mini and chose this app for (`onBroughtFiles` in @mini/sdk/broughtFile, docs/CONTRACT.md § 5
+// `file.bring`). An app opens its import window with them, as if they had been chosen there:
 //
-//   useBrought(mini.files?.onBrought, (files) => { setImporting(files); });
+//   useBrought((take) => onBroughtFiles(mini, take), (files) => { setImporting(files); });
 //   …
 //   <ImportWindow brought={importing} … />
 import { useEffect, useRef } from "preact/hooks";
@@ -9,11 +9,11 @@ import type { BroughtFile } from "./drop";
 
 type Take = (files: BroughtFile[]) => unknown;
 
-/** `take` may answer `{ ok: false, reason }` in plain words, which Mini shows. The newest `take` is the one that is called. */
-export function useBrought(listen: ((take: Take) => () => void) | undefined, take: Take): void {
+/** `take` gives back `false` while it is not ready, or a sentence that says why not, which Mini shows. The newest one is called. */
+export function useBrought(listen: (take: Take) => () => void, take: Take): void {
   const now = useRef(take);
   now.current = take;
-  useEffect(() => listen?.((files) => now.current(files)), []);
+  useEffect(() => listen((files) => now.current(files)), []);
 }
 
 /** In an import window: chooses the files it was opened with, once for each time some are handed over. */

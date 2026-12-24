@@ -1,4 +1,4 @@
-// A backup the person brought (pages/bring), on its way to Settings, Restore from a backup. Kept in memory and taken once.
+// A backup the person brought ("Bring something in", frame/bringIn/), on its way to Settings, Restore from a backup. Kept in memory and taken once.
 import { signal } from "@preact/signals";
 
 export const broughtBackup = signal<File | null>(null);
