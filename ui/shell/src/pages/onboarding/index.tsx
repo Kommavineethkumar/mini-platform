@@ -992,7 +992,7 @@ function Account(c: Ctx & { /** The invite link that opened Mini. */ arrived?: s
   const [byHand, setByHand] = useState(false);
   // "I have an invite": the invite is read first, and the full form is one press away.
   const short = c.short === true && !byHand && !labDoor.value;
-  const pasteInvite = <PasteInvite version={() => conn.editVersion.current} onPaste={(text) => { const p = parseInvite(text); if (p) conn.set({ invite: text, ...(p.portalUrl ? { portal: p.portalUrl } : {}) }); return !!p; }} />;
+  const pasteInvite = <PasteInvite version={() => conn.editVersion.current} onPaste={(text) => { const p = parseInvite(text); if (p) conn.set({ invite: text.trim().replace(/\s+/g, " "), ...(p.portalUrl ? { portal: p.portalUrl } : {}) }); return !!p; }} />;
   const working = busyAfter && <p role="status">{opening ? "Opening your team workspace…" : "Checking your team workspace…"}</p>;
   const join = useJoinInvite({
     conn, busy: busyAfter, arrived: c.arrived, onBack: back, paste: pasteInvite, progress: <>{working}<ErrorNote error={problem} /></>,

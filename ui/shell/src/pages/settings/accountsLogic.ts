@@ -4,10 +4,29 @@ import { PERSONAL_ACCOUNT_ID } from "@mini/types/workspace";
 
 export interface InviteParts { portalUrl?: string; token: string }
 
-/** Accept a bare token, an https invite link (?token=...), or a mini:// link (?portal=...&token=...). */
+/** Accept a bare token, an https invite link (?token=...), a mini:// link (?portal=...&token=...), or the whole message one came in. */
 export function parseInvite(input: string): InviteParts | undefined {
   const s = input.trim();
   if (!s) return undefined;
+  return /\s/.test(s) ? parseMessage(s) : parseOne(s);
+}
+
+/** The first link in a message that is an invite. Without one, a code (a long word with letters and digits, which no plain word is)
+    and the address written beside it. */
+function parseMessage(s: string): InviteParts | undefined {
+  const words = s.split(/\s+/).map((w) => w.replace(/^[<("'“‘[]+|[>)"'”’\].,;:!?]+$/g, "")).filter(Boolean);
+  const links = words.filter((w) => /^[a-z][a-z0-9+.-]*:\/\//i.test(w));
+  for (const w of links) {
+    const found = parseOne(w);
+    // A link to a place on some page (`#pricing`) reads as one too.
+    if (found && /^[A-Za-z0-9_\-.~]+$/.test(found.token)) return found;
+  }
+  const codes = [...new Set(words.filter((w) => /^[A-Za-z0-9_-]{32,}$/.test(w) && /\d/.test(w) && /[A-Za-z]/.test(w)))];
+  const portalUrl = links.map((w) => (/^https?:/i.test(w) ? normalisePortalUrl(w) : undefined)).find(Boolean);
+  return codes.length === 1 ? { ...(portalUrl ? { portalUrl } : {}), token: codes[0] } : undefined;
+}
+
+function parseOne(s: string): InviteParts | undefined {
   if (/^[A-Za-z0-9_\-.~]{16,}$/.test(s) && !s.includes("://")) return { token: s };
   try {
     const u = new URL(s);

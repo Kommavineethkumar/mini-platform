@@ -82,6 +82,20 @@ describe("accounts", () => {
     expect(parseInvite("")).toBeUndefined();
     expect(parseInvite("not a link")).toBeUndefined();
   });
+  it("finds the invite in the whole message it came in", () => {
+    const link = { portalUrl: "https://acme.mini.host", token: "abc123def456ghi789" };
+    expect(parseInvite("Join Acme in Mini: https://acme.mini.host/join?token=abc123def456ghi789\n\nThe link is only for you.")).toEqual(link);
+    // In brackets, at the end of a sentence, and after another link.
+    expect(parseInvite("See https://acme.example/about#team, then come in (https://acme.mini.host/join?token=abc123def456ghi789).")).toEqual(link);
+    // Where the portal gives only a code, with the address or without it, on lines of its own or all on one.
+    const code = "uFfR0iiafluubZjR_3Y_P6t5qYJfUPpoQtbKt-vfDC4";
+    expect(parseInvite(`Join Acme in Mini.\n\nPortal address: https://portal.acme.test\nInvite code: ${code}\n\nThe code is only for you.`)).toEqual({ portalUrl: "https://portal.acme.test", token: code });
+    expect(parseInvite(`Your code is ${code}.`)).toEqual({ token: code });
+    // Nothing is guessed from words alone, or when two could be meant.
+    expect(parseInvite("Come and join us, internationalisation2026 is what we do")).toBeUndefined();
+    expect(parseInvite(`${code} or ${code}2`)).toBeUndefined();
+    expect(parseInvite("Read https://acme.example/pricing#plans first")).toBeUndefined();
+  });
   it("normalises portal addresses", () => {
     expect(normalisePortalUrl("acme.mini.host")).toBe("https://acme.mini.host");
     expect(normalisePortalUrl("localhost:7420")).toBe("http://localhost:7420");
