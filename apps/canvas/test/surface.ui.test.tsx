@@ -46,6 +46,7 @@ import { useBoardSurface } from "../../teamboard/src/BoardSurface";
 import { personalKey } from "../../teamboard/src/personal";
 import { emptyBook, notTaken, placeToOpen, putOn, taken, viewsFor } from "../../../ui/shell/src/state/oneSurface";
 import { viewParamsCommand } from "../../../ui/shell/src/state/viewParams";
+import { leave } from "./leave";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -188,7 +189,7 @@ describe("One surface in Canvas", () => {
     await act(async () => { field.value = "Plan\ntyped on the canvas"; field.dispatchEvent(new Event("input", { bubbles: true })); });
     await tick();
     expect(sent("surface.edit")).toEqual([]);
-    await act(async () => { field.dispatchEvent(new FocusEvent("blur")); });
+    await act(async () => { leave(field); });
     await tick(80);
     expect(sent("surface.edit")).toEqual([{ id: "obj_abcd1", text: "Plan\ntyped on the canvas" }]);
   });
@@ -376,7 +377,7 @@ describe("One surface in Canvas", () => {
       expect(await stickies()).toEqual(before);
       expect(sent("surface.edit")).toEqual([]);
       // A fresh explicit click when the editor has been deliberately finished still selects that exact sticky.
-      await act(() => { field.dispatchEvent(new FocusEvent("blur")); });
+      await act(() => { leave(field); });
       await tick(80);
       expect(button("Open on Personal board")).toBeNull();
       await openLinked();
