@@ -2,6 +2,7 @@
 import { Banner, Button, Dialog, Field, Icon, ProgressLine } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { formatBytes } from "../core";
+import { useFocusBack } from "../focus";
 import { ShelfProblem } from "./copy";
 import { type Facts, lookAt, readOwn } from "./disk";
 import { type Bytes, shelfWords } from "./jobs";
@@ -39,6 +40,7 @@ export function ShareDialog({ path, workspace, team, wait, draft, onShelf, reque
 
   const ready = typeof facts === "object";
   const sending = part !== undefined;
+  useFocusBack(sending);
   const go = async () => {
     if (!ready || sending || wait) return;
     const mine = new AbortController();

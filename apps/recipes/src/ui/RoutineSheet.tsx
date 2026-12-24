@@ -14,6 +14,7 @@ import { startWords } from "../routineWords";
 import { useHeld } from "./drafts";
 import { OnlyMe } from "./OnlyMe";
 import { BurstLine, EventInputs, type WhenKind, WhenSwitch } from "./EventWhen";
+import { useFocusBack } from "./focus";
 import { AppTiles, type CatalogueStatus, EventTrigger, RunResult } from "./parts";
 import type { RoutineStart } from "../offer";
 import { RunBeside } from "./Runners";
@@ -60,6 +61,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, team, recip
   const setValues = (next: Record<string, string>) => { currentValues.current = next; paintValues(next); };
   const [busy, setBusy] = useState<"save" | "remove" | null>(null);
   const mutating = useRef(false);
+  useFocusBack(busy !== null);
   const { active, close } = useActiveSheet(onClose);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<Routine | undefined>(routine);
