@@ -26,6 +26,7 @@ import { canRestore, clearRoutes, movesOnRemoval, restoreProvider, routesLost, v
 import { VOICE_APP_ID } from "./voiceModel";
 import { keyWhen, takesKey } from "./providerKey";
 import { QuotaMeters } from "./QuotaMeters";
+import { RunCostsGroup } from "./RunCosts";
 import { needsQuotaRefresh, quotaExpired, quotaReading, quotaText } from "./quotaMeter";
 
 
@@ -165,6 +166,8 @@ export function Models(props: PageProps) {
         ))}
         <ErrorNote error={route.error ?? routing.error} />
       </SettingGroup>}
+
+      <RunCostsGroup />
 
       {/* Simple first: which assistant runs the chats and the assistants on this computer are for people who use more than
           Mini's own. Open by itself once an assistant is registered or one is being set up. */}
