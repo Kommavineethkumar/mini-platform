@@ -1084,8 +1084,8 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
       <LookAgainForget />
       {/* Said at once, drawn once it takes a moment: a line that came and went would push the list down and up again. */}
       {busy && !restoring && <p role="status" class={slowDelete ? undefined : "sr-only"}>Deleting history…</p>}
-      {done && (!busy || restoring) && <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
-        {restoring ? "Restoring history…" : done.text}
+      {done && (!busy || restoring) && <p role="status" class="said">
+        <span>{restoring ? "Restoring history…" : done.text}</span>
         {done.undo && <Button size="sm" kind="ghost" busy={restoring} onClick={(e) => void undo(done, e)}>Undo</Button>}
       </p>}
       {deleteProblem && <p role="alert">Browser couldn’t confirm the deletion. Reopen History to check what remains before retrying.</p>}
@@ -1618,8 +1618,8 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   };
   /** What the last change did, with its Undo. */
   const receipt = (key: string, text: string, undo: () => void) => (
-    <p role="status" data-flip-key={`said:${key}`} style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
-      {text}
+    <p role="status" class="said" data-flip-key={`said:${key}`}>
+      <span>{text}</span>
       <Button size="sm" kind="ghost" onClick={undo}>Undo</Button>
     </p>
   );
@@ -1675,7 +1675,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
             )}
           </div>
           {openProblem && <p role="alert">{openProblem}</p>}
-          {groupOpened && <p role="status">{groupOpened}</p>}
+          {groupOpened && <p role="status" class="said">{groupOpened}</p>}
           {menuRow && <PageRowMenu menu={rowMenu} label="Bookmark actions" url={menuRow.url} ways={ways}>
             {onEdit && <MenuItem icon="edit" onClick={rowMenu.pick(() => onEdit(menuRow))}>Edit bookmark…</MenuItem>}
           </PageRowMenu>}

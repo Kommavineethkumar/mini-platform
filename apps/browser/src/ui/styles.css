@@ -325,6 +325,12 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .hist-row .lnk .ho { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 /* The words that were searched for, where they appear in a row. */
 mark.found { background: color-mix(in srgb, var(--accent) 18%, transparent); color: inherit; border-radius: var(--r-2xs); }
+/* What the last change did, with its Undo: a quiet line on the rows' own height and inset, so the list only steps down by one row. */
+.said { display: flex; align-items: center; gap: var(--sp-2); min-height: 34px; margin: 0; padding: 0 var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.said > span { min-width: 0; overflow-wrap: anywhere; }
+.said > .btn { flex: none; }
+/* A line under New folder: small, and lined up with the words in the rows above it. */
+.bm-folders p[role] { margin: var(--sp-15) 0 0; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
 .hist-found { color: var(--muted); font-size: var(--fs-sm); }
 /* A day in History: a quiet heading with air above it, that stays in sight while its own pages scroll past. */
 .start-sec { position: sticky; top: 0; z-index: 1; /* style-ok: over the rows of its own list only */ padding: var(--sp-3) var(--sp-2) var(--sp-15); background: var(--ground); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
