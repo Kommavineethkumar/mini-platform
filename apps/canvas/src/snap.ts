@@ -351,16 +351,25 @@ export interface Snapper {
   end(): void;
 }
 
+/** The same move for a copy in hand (Alt, leaveCopy.ts): it lines up with the shapes it was copied from as with any neighbour. */
+export function withOriginal(m: MoveSnap): MoveSnap {
+  const { box: b } = m, xs = new Map<number, SnapLine>(), ys = new Map<number, SnapLine>();
+  for (const l of [...m.xs, ...[b.x, b.x + b.w / 2, b.x + b.w].map((at) => ({ at, lo: b.y, hi: b.y + b.h }))]) addLine(xs, l.at, l.lo, l.hi);
+  for (const l of [...m.ys, ...[b.y, b.y + b.h / 2, b.y + b.h].map((at) => ({ at, lo: b.x, hi: b.x + b.w }))]) addLine(ys, l.at, l.lo, l.hi);
+  return { ...m, xs: sorted(xs), ys: sorted(ys), ...(m.others ? { others: [...m.others, b] } : {}) };
+}
+
 const NO_GUIDES: readonly Guide[] = [];
 
 export function createSnapper(grid = GRID, gaps: () => boolean = () => false): Snapper {
-  let move: MoveSnap | null | undefined, resize: ResizeSnap | null | undefined;
+  let move: MoveSnap | null | undefined, copied: MoveSnap | null = null, resize: ResizeSnap | null | undefined;
   let guides = NO_GUIDES;
   const keep = (s: Snapped) => { guides = s.guides.length ? s.guides : NO_GUIDES; return { dx: s.dx, dy: s.dy }; };
   return {
     bind: (layout, zoom, mode) => ({
-      move(ids, dx, dy) {
+      move(ids, dx, dy, copy) {
         if (move === undefined) move = beginMove(layout, ids, grid, gaps());
+        if (copy && move) { copied ??= withOriginal(move); return keep(snapMove(copied, dx, dy, zoom, mode)); }
         return move ? keep(snapMove(move, dx, dy, zoom, mode)) : { dx, dy };
       },
       resize(id, handle, dx, dy) {
@@ -369,6 +378,6 @@ export function createSnapper(grid = GRID, gaps: () => boolean = () => false): S
       },
     }),
     guides: () => guides,
-    end() { move = undefined; resize = undefined; guides = NO_GUIDES; },
+    end() { move = undefined; copied = null; resize = undefined; guides = NO_GUIDES; },
   };
 }

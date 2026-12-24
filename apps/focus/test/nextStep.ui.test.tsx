@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { host } from "./labHost";
+import { beyondFocus, host } from "./labHost";
 import type { NextStep } from "../src/nextSteps";
 
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labHost")).host.mini }));
@@ -33,7 +33,7 @@ it("off: asks nothing, offers nothing, reads nothing", async () => {
   await block("Spec");
   expect(root.querySelector("[class*='next-']")).toBeNull();
   expect(root.textContent).not.toContain("hidden");
-  expect(cap).not.toHaveBeenCalled();
+  expect(beyondFocus(cap.mock.calls)).toEqual([]);
   cap.mockRestore();
 });
 

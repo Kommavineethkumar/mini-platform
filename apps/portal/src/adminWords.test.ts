@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { auditAbout, auditWords, healthWords, monthWords, osName, plainCount, plainSize, whenWords } from "./adminWords";
+import { auditAbout, auditWords, byDay, dayWords, healthWords, monthWords, osName, plainCount, plainSize, timeWords, whenWords } from "./adminWords";
 import type { AuditRow } from "./types";
 
 const row = (o: Partial<AuditRow>): AuditRow => ({ id: "a1", actorKind: "user", action: "task.create", targetKind: "task", targetId: "tsk_01a2", detail: {}, at: 0, ...o });
@@ -51,4 +51,23 @@ it("writes systems, months, health and sizes the way people do", () => {
   expect(plainCount("1 stream(s) open; one fell behind.")).toBe("1 stream open; one fell behind.");
   expect(plainSize("3 files, 1049 bytes unpacked")).toBe("3 files, 1.0 KB unpacked");
   expect(plainSize("1 file, 80 bytes unpacked")).toBe("1 file, 80 bytes unpacked");
+});
+
+describe("the days of the activity log", () => {
+  const now = new Date(2026, 11, 24, 10, 0).getTime();
+  const at = (day: number, hour: number) => new Date(2026, 11, day, hour, 5).getTime();
+  it("names a day the way a person would", () => {
+    expect(dayWords(at(24, 0), now, "en-US")).toBe("Today");
+    expect(dayWords(at(23, 23), now, "en-US")).toBe("Yesterday");
+    expect(dayWords(at(21, 9), now, "en-US")).toBe("Monday, December 21");
+    expect(dayWords(new Date(2025, 11, 24).getTime(), now, "en-US")).toBe("Wednesday, December 24, 2025");
+  });
+  it("groups events by the day on this clock, not by 24 hours, in their order", () => {
+    const rows = [{ id: "a", at: at(24, 8) }, { id: "b", at: at(24, 0) }, { id: "c", at: at(23, 23) }, { id: "d", at: at(21, 9) }];
+    expect(byDay(rows).map((d) => d.rows.map((r) => r.id))).toEqual([["a", "b"], ["c"], ["d"]]);
+  });
+  it("says how long ago for today and the time of day under any other heading", () => {
+    expect(timeWords(now - 5 * 60_000, now)).toBe("5 min ago");
+    expect(timeWords(at(23, 23), now)).toMatch(/11:05|23:05/);
+  });
 });

@@ -103,6 +103,7 @@ import { waitingHere } from "../sitesWait";
 import { startSitesWait } from "../sitesWaitLive";
 import { SiteWaitCard } from "./SiteWaitCard";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
+import { focusPageSearch } from "./pageSearch";
 import { useRecentTabs } from "./useRecentTabs";
 import { LoginOfferChip, LoginOfferPanel } from "./LoginOffer";
 import { VAULT_LOOKING, VAULT_WAITING, vaultGlance, vaultRefusal } from "../core/loginOffer";
@@ -1011,7 +1012,9 @@ export function Main() {
   }
 
   function openFind() {
-    if (!web || !findIsCurrent()) return;
+    // History, Bookmarks, Extensions and the new tab page have a search of their own: Find goes to it.
+    if (!web) { focusPageSearch(); return; }
+    if (!findIsCurrent()) return;
     if (findView === "opening" || (findInReader && !readerFinder.peek())) {
       quietToast("Reader is still opening. Try Find again when it’s ready.");
       return;
@@ -1711,7 +1714,7 @@ export function Main() {
       {profileDialog?.kind === "clear" && <LazyClearProfileDialog profileKey={profileDialog.key} onClose={() => setProfileDialog(null)} />}
       {profileDialog?.kind === "ask" && <LazyLinkAskDialog ask={profileDialog.ask} url={profileDialog.url} openedBy={profileDialog.openedBy} onClose={() => setProfileDialog(null)} />}
       {packetChecksOpen && !packetOpen && !packetRevision && <LazyPacketSendChecks onClose={() => setPacketChecksOpen(false)} />}
-      {bookmarkAsk && <BookmarkDialog title={bookmarkAsk.title} folders={bookmarks.value.folders} onSave={(c) => saveBookmark(bookmarkAsk, c)} onClose={() => setBookmarkAsk(null)}
+      {bookmarkAsk && <BookmarkDialog title={bookmarkAsk.title} url={bookmarkAsk.url} folders={bookmarks.value.folders} onSave={(c) => saveBookmark(bookmarkAsk, c)} onClose={() => setBookmarkAsk(null)}
         editing={bookmarkAsk.edit ? { folder: bookmarkAsk.edit.bookmark.folder, onRemove: () => removeBookmarkAsked(bookmarkAsk) } : undefined} />}
       {(packetOpen || packetRevision) && <LazyPacketDialog key={packetRevision?.snapshotId ?? "new-packet"} revisionLink={packetRevision ?? undefined}
         excerptOf={(id) => readerExcerpt(id, 1200)} onClose={() => { setPacketOpen(false); incomingPacketRevision.value = null; }} />}

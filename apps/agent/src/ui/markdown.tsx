@@ -6,7 +6,9 @@ import type { ComponentChildren, JSX } from "preact";
 import { Fragment } from "preact";
 import { memo } from "preact/compat";
 import { useEffect, useMemo, useRef } from "preact/hooks";
+import { ENV_FENCE, parseEnvProposal } from "@mini/types/projectEnv";
 import { AnswerLink } from "./AnswerLink";
+import { EnvironmentCard } from "./EnvironmentCard";
 import { copyText } from "./copy";
 import { CodeCallOpen } from "./copyCall";
 import { looksLikeMath, mathNodes } from "./mathText";
@@ -420,6 +422,9 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       while (i < lines.length && !closes(lines[i], fence[1])) body.push(lines[i++]);
       i++;
       const code = body.join("\n");
+      // An environment proposed for a project (Labs): drawn as what it would set, once it is whole. Anything else stays code.
+      const proposal = lang === ENV_FENCE ? parseEnvProposal(code) : null;
+      if (proposal) { blocks.push(<EnvironmentCard key={k++} proposal={proposal} />); continue; }
       blocks.push(
         // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
         <div key={k++} class="md-pre-wrap" role="group" aria-label={lang ? `${lang.slice(0, 24)} code` : "Code"}>

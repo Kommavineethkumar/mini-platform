@@ -78,6 +78,19 @@ describe("how many, and in what order", () => {
     expect(names()).toEqual(["Calendar", "Notes", "Timer", "Weather"]);
     expect(localStorage.getItem("mini.library.sort")).toBe("name");
   });
+
+  it("shows one app to a line when asked, keeps the same apps and keys, and goes back to cards", async () => {
+    await show();
+    const before = names();
+    const press = (label: string) => act(() => { root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)?.click(); });
+    press("Show as a list");
+    expect(root.querySelector('.lib-grid[role="list"]')?.classList.contains("is-list")).toBe(true);
+    expect(names()).toEqual(before);
+    expect(root.querySelectorAll('.lib-open[tabindex="0"]')).toHaveLength(1);
+    expect(localStorage.getItem("mini.library.view")).toBe("list");
+    press("Show as cards");
+    expect(root.querySelector(".is-list")).toBeNull();
+  });
 });
 
 describe("nothing found", () => {

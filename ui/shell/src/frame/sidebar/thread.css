@@ -120,6 +120,7 @@
 .th-ghead { width: 100%; min-height: max(30px, var(--hit-sm, 24px)); display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-4) var(--sp-05) var(--sp-35); border: 0; background: transparent; color: var(--sb-label); font-size: var(--fs-body); font-weight: var(--fw-semibold); text-align: left; }
 .th-ghead .nm { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .th-ghead > svg { color: var(--sb-label3); transition: transform var(--dur-base) var(--ease); }
+.th-ghead:hover > svg { color: var(--sb-label); }
 .th-group[data-open] > .th-ghead > svg { transform: rotate(90deg); }
 .th-dot { width: 8px; height: 8px; border-radius: var(--r-round); flex: none; background: var(--c, var(--sb-label3)); }
 .th-gname { flex: 0 1 auto; min-width: 0; max-width: 9ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-right: var(--sp-15); color: var(--sb-label3); font-size: var(--fs-meta); }

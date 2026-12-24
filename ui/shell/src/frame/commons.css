@@ -14,13 +14,16 @@
   min-height: var(--seg-h); padding: 0 var(--sp-25); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: transparent; color: var(--ink2);
   font: inherit; font-size: var(--fs-sm); cursor: default;
 }
+.cm-seg-btn:hover { color: var(--ink); background: var(--hover); }
 .cm-seg-btn[aria-pressed="true"] { background: var(--c-thumb-c, var(--raised)); color: var(--ink); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
 .cm-seg-btn:focus-visible, .cm-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .cm-btn {
   display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--c-btn-r, var(--r-md));
   background: var(--c-btn-c, var(--raised)); color: var(--ink); box-shadow: var(--c-btn-sh, var(--pill-shadow)); font: inherit; font-size: var(--fs-sm); cursor: default;
 }
+.cm-btn:hover { box-shadow: var(--c-btn-hov-sh, var(--hover-shadow)); }
 .cm-btn.primary { background: var(--accent-fill); color: var(--on-accent); }
+.cm-btn.primary:hover { filter: brightness(1.07); }
 .cm-who { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); margin: 0; font-size: var(--fs-meta); color: var(--ink2); }
 .cm-who-word { color: var(--muted); }
 .cm-chip {

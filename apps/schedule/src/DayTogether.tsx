@@ -8,6 +8,8 @@ import { DAY_MINUTES, KIND_ICON, KIND_LABEL, MINUTE, atMinute, clock, layoutDay,
 import { planColumn, spanIn } from "./secondClock";
 import { ClockHead, ZoneHours, type SecondClock } from "./SecondClockView";
 import type { OnlyMeRead } from "./shareFree";
+import { samePerson } from "./freeTime";
+import { askSaid, askWords, type Turnout } from "./replies";
 import { HOUR_PX } from "./WeekGrid";
 
 const HOURS = Array.from({ length: 23 }, (_, h) => h + 1);
@@ -32,12 +34,14 @@ export interface DayTogetherProps {
   /** This person can add an event somewhere here. */
   canCreate: boolean;
   secondClock: SecondClock | undefined;
+  /** Who is coming to an event of a shared schedule. */
+  turnout?: ((o: Occurrence) => Turnout | undefined) | undefined;
   onOpen: (o: Occurrence) => void;
   /** Starts a new event at that time, with these people on it. */
   onCreate: (span: Span, people: Person[]) => void;
 }
 
-export function DayTogether({ day, stored, entries, faint, me, allMine, read, onlyMe, offline, now, hour12, canCreate, secondClock, onOpen, onCreate }: DayTogetherProps) {
+export function DayTogether({ day, stored, entries, faint, me, allMine, read, onlyMe, offline, now, hour12, canCreate, secondClock, turnout, onOpen, onCreate }: DayTogetherProps) {
   const [limit, setLimit] = useState(COLUMNS);
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
   const box = useRef<HTMLElement>(null);
@@ -76,13 +80,19 @@ export function DayTogether({ day, stored, entries, faint, me, allMine, read, on
     const status = statusOf(v, now);
     const height = Math.max(px(b.to - b.from), 22);
     const time = rangeLabel(v.start, v.end, hour12);
+    const who = turnout?.(occ);
+    const answer = (c.me ? who?.mine : who?.people.find((p) => samePerson(p.person, c.person)))?.answer;
+    // Coming is what being on the event already says.
+    const said = answer === "no" ? "Can’t come" : answer === "maybe" ? "Maybe" : null;
+    const asks = c.me && !!who?.asks && status !== "past";
     return (
-      <li key={occ.id} class={`ev ${occ.private ? "together-busy" : v.kind} ${status} ${height < 40 ? "xs" : height < 72 ? "sm" : "md"}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}${faint(occ) ? " faint" : ""}`}
+      <li key={occ.id} class={`ev ${occ.private ? "together-busy" : v.kind} ${status} ${height < 40 ? "xs" : height < 72 ? "sm" : "md"}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}${answer === "no" ? " cant" : ""}${faint(occ) ? " faint" : ""}`}
         style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%` }}>
         <button type="button" class="ev-body" title={`${title}, ${time}`} onClick={() => onOpen(occ)}
-          aria-label={[title, occ.private ? "an Only me event" : KIND_LABEL[v.kind], time, status === "live" ? "happening now" : "", zone ? spanIn(v, zone, hour12) : "", c.me ? "on your day" : `on ${c.person.name}’s day`].filter(Boolean).join(", ")}>
-          <span class="ev-title"><Icon name={occ.private ? "lock" : KIND_ICON[v.kind]} size={12} /><span class="t">{title}</span></span>
-          <span class="ev-time">{time}</span>
+          aria-label={[title, occ.private ? "an Only me event" : KIND_LABEL[v.kind], time, status === "live" ? "happening now" : "", zone ? spanIn(v, zone, hour12) : "", said?.toLowerCase(), asks && who ? askSaid(who) : "", c.me ? "on your day" : `on ${c.person.name}’s day`].filter(Boolean).join(", ")}>
+          <span class="ev-title"><Icon name={occ.private ? "lock" : KIND_ICON[v.kind]} size={12} /><span class="t">{title}</span>
+            {asks && who && <span class="marks ask-mark" aria-hidden="true" title={askWords(who)}><Icon name="mail" size={11} /></span>}</span>
+          <span class="ev-time">{time}{said ? ` · ${said}` : ""}</span>
         </button>
       </li>
     );
