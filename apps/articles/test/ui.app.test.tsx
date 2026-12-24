@@ -202,6 +202,13 @@ it("goes where a link points", async () => {
   host.now.go({ page: "bread" });
   await settle();
   expect(document.querySelector(".pane h1")?.textContent).toBe("Bread for people who are busy until Thursday");
+  // The links that Mini's Agent gives in an answer; one that names nothing here goes nowhere.
+  const names = () => document.querySelector(".pane h1")?.textContent;
+  for (const [key, title] of [["post:slowcompiler:names", "Naming is a cache too"], ["saved:bread", "Naming is a cache too"], ["page:bread", "Bread for people who are busy until Thursday"]] as const) {
+    host.now.openItem(key);
+    await settle();
+    expect([key, names()]).toEqual([key, title]);
+  }
 });
 
 it("keeps kept posts and saved pages open without a connection", async () => {

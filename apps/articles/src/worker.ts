@@ -2,25 +2,29 @@
 // the widget, the hourly check and the Browser's "Save to read later" all go through these actions; storage is `storage.kv` (core/store.ts).
 //
 // Who may call (`allowed`): the person, Articles' own code, and for finding, following and saving also the Browser, which offers them on
-// the page in front of you. Notes may read what they saved and highlighted (`allowedKept`, core/kept.ts). No agent, inside Mini or
-// outside it, may use or read any of this yet: what a person reads is theirs, and whether an agent may see it is a question for them.
+// the page in front of you. Notes may read what they saved and highlighted (`allowedKept`, core/kept.ts).
+//
+// What a person reads is theirs, so agents are refused, with one exception that the person can switch off (`agentLooks`): Mini's own Agent
+// may look (`agentAsks`, core/look.ts) when the person asks it something in a chat. Never by itself, for a bot or a routine, and never
+// an agent from outside. It changes nothing by looking, and every other action stays closed to it.
 import { isNotesActor, keptLimit, parseKeptItemInput, parseKeptSubject, type KeptActions, type KeptItemActions } from "@mini/sdk/kept";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
-import { isNew } from "./core/cadence";
 import { addWord, removeWord, shownPost, wordsSeen } from "./core/chosenStore";
 import { fetchPage, fetchPicture } from "./core/fetchPage";
 import { findFeeds } from "./core/find";
 import { addHighlight, changeHighlight, markedArticles, removeHighlight, restoreHighlight, sweepHighlights } from "./core/keptHighlights";
 import { askedOf, keptAbout, keptItem, keptList } from "./core/kept";
+import { look, lookRead } from "./core/look";
 import { fail } from "./core/net";
+import { newPosts } from "./core/newPosts";
 import { refresh } from "./core/refresh";
 import { dropAuto, fetchMissing, waits, finishPage, getPage, putPage, putPicture, listPages, readTo, removePage, restorePage } from "./core/saved";
 import { catchUp, getReady, search } from "./core/search";
 import { keptLines, writeLine } from "./core/short";
 import { follow, restoreSite, syncSchedule, unfollow, updateSite } from "./core/sites";
-import { change, chosenNow, eachPosts, followedBy, FRESH, get, postsOf, publicPage, publicSite, siteList, sweep, syncFresh, type FreshSite, type StoredPage, type StoredPost } from "./core/store";
-import { ARTICLES_APP, BROWSER_APP, KEYS, LIMITS, type Actions, type Post, type PostBody, type SavedPage } from "./core/types";
+import { change, chosenNow, followedBy, FRESH, get, postsOf, publicPage, publicSite, siteList, sweep, syncFresh, type FreshSite, type StoredPage, type StoredPost } from "./core/store";
+import { AGENT_APP, ARTICLES_APP, BROWSER_APP, KEYS, type Actions, type PostBody, type SavedPage } from "./core/types";
 import { newWidget } from "./core/widgets";
 import { findScreen, foundPages, LAUNCHER_ROWS, newScreen, savedScreen } from "./launcherScreen";
 import { undoFollow, undoHighlight, undoRemove, undoUnfollow, undoWord, undoWordGone } from "./undo";
@@ -32,7 +36,8 @@ type All = { [K in keyof Actions]: Actions[K] } & KeptActions<"articles"> & Kept
   "articles.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
 };
 
-export const NO_AGENTS = "Only you can use Articles. Agents cannot read or change it yet.";
+export const NO_AGENTS = "Only you can do this in Articles. Mini's Agent can look for a post or page when you ask it something, and agents can do nothing else here.";
+export const ONLY_THE_AGENT = "Only Mini's Agent looks in Articles this way, when you ask it something in a chat. Open Articles to look yourself.";
 export const NOT_THIS_APP = "Only you can use Articles. Other apps cannot read or change it.";
 
 /** Refuses every caller but the person and Articles itself, and with `browser` the Browser. */
@@ -45,6 +50,21 @@ function allowed(ctx: WorkerCtx, browser = false): void {
 /** The same callers, and Notes acting for the person with no agent run behind it. */
 function allowedKept(ctx: WorkerCtx): void {
   if (!isNotesActor(ctx.actor as { kind?: string; appId?: string }, ctx.task)) allowed(ctx);
+}
+export const NOT_ASKED = "Mini's Agent looks in Articles only when you ask it something in a chat. Bots, routines and helpers cannot look here.";
+export const SWITCHED_OFF = "Looking in Articles is switched off for Mini's Agent. You can switch it on in Articles' settings.";
+
+/**
+ * Refuses everyone but Mini's own Agent, in the person's chat, answering what they just asked: the checks of People's `agentAsks`
+ * (apps/people/src/access.ts). The host says who is calling and in which run. `unattended` is filled in by the Agent's loop and never by
+ * the model (apps/agent/src/core/asked.ts): only `false` will do, and a kind of run that does not say it is refused.
+ */
+function agentAsks(ctx: WorkerCtx, input: { unattended?: boolean } | undefined): void {
+  const a = ctx.actor;
+  if (a.kind === "app" || a.kind === "system") throw fail("forbidden", NOT_THIS_APP);
+  if (a.kind !== "agent" || a.appId !== AGENT_APP || !a.runId || ctx.task !== a.runId) throw fail("forbidden", ONLY_THE_AGENT);
+  if (input?.unattended !== false) throw fail("forbidden", NOT_ASKED);
+  if (ctx.settings?.agentLooks !== true) throw fail("forbidden", SWITCHED_OFF);
 }
 const isBrowser = (ctx: WorkerCtx): boolean => ctx.actor.kind === "app" && ctx.actor.appId === BROWSER_APP;
 
@@ -79,20 +99,6 @@ async function searchSaved(ctx: WorkerCtx, query: string, ms = LAUNCHER_MS, show
   const { found } = await search(ctx, { query }, { until: Date.now() + ms, pages: true, shown });
   const values = found.length ? (await ctx.cap<{ values?: Record<string, StoredPage> }>("storage.kv", "getMany", { keys: found.map((f) => KEYS.saved(f.id)) }))?.values ?? {} : {};
   return found.flatMap((f) => { const page = values[KEYS.saved(f.id)]; return page ? [{ page: publicPage(page), ...(f.line ? { line: f.line } : {}) }] : []; });
-}
-
-/** Everything under New now, newest first, with the posts in `keep` though they were read; and what the person's words kept out of it. */
-async function newPosts(ctx: WorkerCtx, siteIds: string[], keep: ReadonlySet<string> = new Set()): Promise<{ posts: Post[]; left: Post[] }> {
-  const now = Date.now(), posts: Post[] = [], left: Post[] = [], chosen = await chosenNow(ctx);
-  await eachPosts(ctx, siteIds, (_id, list) => {
-    for (const p of list) {
-      const post = shownPost(p, chosen, now);
-      if (post.left) left.push(post);
-      else if (isNew(p, now) || (keep.has(p.id) && p.readAt !== undefined)) posts.push(post);
-    }
-  });
-  const newest = (a: Post, b: Post) => b.at - a.at;
-  return { posts: posts.sort(newest), left: left.sort(newest).slice(0, LIMITS.left) };
 }
 
 export default defineWorker<All>({
@@ -316,6 +322,16 @@ export default defineWorker<All>({
   async "articles.search.ready.v1"(_input, ctx) {
     allowed(ctx);
     return { left: !(await getReady(ctx, Date.now() + READY_MS)) };
+  },
+
+  async "articles.look.v1"(input, ctx) {
+    agentAsks(ctx, input);
+    return look(ctx, input);
+  },
+
+  async "articles.look.read.v1"(input, ctx) {
+    agentAsks(ctx, input);
+    return lookRead(ctx, input);
   },
 
   async "articles.highlights.list.v1"(_input, ctx) {

@@ -20,7 +20,7 @@ import { MoreMenu } from "./Menu";
 import { placeOfTitle, type From } from "./motion";
 import { Fewer } from "./Fewer";
 import { inOrder, NewTab } from "./NewTab";
-import { keyOf, placeOf, type Reading, type Tab } from "./params";
+import { keyOf, ofItem, placeOf, type Reading, type Tab } from "./params";
 import { SavedTab } from "./SavedTab";
 import { SearchBar, SearchResults } from "./Search";
 import { keepSearchable, readingOf, SearchRun, useSearchRun } from "./searchRun";
@@ -211,6 +211,7 @@ export function App() {
     void store.load().then(() => store.look(true, settled));
     const off = [
       mini.onViewParams((p) => go(p)),
+      mini.shared.onOpen((key) => go(ofItem(key))),
       mini.on("visibility", (on) => { if (on) { void store.back(settled); void store.renewMarked(); } }),
     ];
     const ready = keepSearchable();

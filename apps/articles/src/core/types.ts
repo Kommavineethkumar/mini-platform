@@ -8,6 +8,7 @@ import type { HighlightColor, MarkedArticle } from "./highlights";
 
 export const ARTICLES_APP = "dev.mini.articles";
 export const BROWSER_APP = "dev.mini.browser";
+export const AGENT_APP = "dev.mini.agent";
 
 /** A run of text inside a block. `a` is an absolute http(s) address, already checked. */
 export interface Span { text: string; b?: true; i?: true; code?: true; a?: string }
@@ -234,6 +235,32 @@ export const KEYS = {
   caught: "caught",
 } as const;
 
+// ------------------------------------------------------------------ for Mini's Agent (core/look.ts)
+
+/** The marks both answers carry: strangers' words, about what the person reads. */
+interface Looked { private: true; untrusted: { /** Whose words they are: the site, or Articles for rows of several. */ source: string } }
+/** `unattended`: the Agent's loop says who the run is working for. Only `false` is answered: the person asked, in a chat. */
+interface Asked { unattended?: boolean }
+export interface LookRow {
+  /** "post:<site>:<post>" or "page:<page>". */
+  id: string;
+  title: string;
+  site: string;
+  /** YYYY-MM-DD: when a post came out, or a page was saved. */
+  date: string;
+  url?: string;
+  /** Opens it in Articles. */
+  link: string;
+  /** Where the words stand, or its first lines. */
+  line?: string;
+  saved?: true;
+  firstLinesOnly?: true;
+}
+/** `more`: there are more than were asked for. `incomplete`: time ran out before everything was looked through. */
+export interface Look extends Looked { where: "new" | "saved" | "all"; items: LookRow[]; more?: true; incomplete?: true; note?: string }
+/** `next`: what to give as `from` for the rest. */
+export interface LookText extends Looked, Omit<LookRow, "line"> { author?: string; text: string; next?: number }
+
 // ------------------------------------------------------------------ actions (all `handler: "worker"`)
 
 export interface Actions {
@@ -288,6 +315,9 @@ export interface Actions {
   "articles.search.v1": { input: { query: string; more?: SearchMore }; output: { found: Found[]; more?: SearchMore; looking?: true; over?: true; short?: true } };
   /** Makes what is kept quick to search, a little in each call. `left`: there is more to do. Searching works without it, only slower. */
   "articles.search.ready.v1": { input: Record<string, never>; output: { left: boolean } };
+  /** For Mini's Agent, when the person asked it something: what is new, what is saved, or where words stand. Reads only. */
+  "articles.look.v1": { input: { query?: string; where?: Look["where"]; limit?: number } & Asked; output: Look };
+  "articles.look.read.v1": { input: { id: string; from?: number } & Asked; output: LookText };
   /** Every article with highlights, the one marked last first. */
   "articles.highlights.list.v1": { input: Record<string, never>; output: { articles: MarkedArticle[] } };
   /** `instead`: highlights it lies over, whose place and notes it takes. */
