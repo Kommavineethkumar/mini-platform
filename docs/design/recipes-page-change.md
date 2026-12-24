@@ -15,7 +15,8 @@ and what keeps it from going round. No lab: it is one more event in the list eve
 3. "Try it" shows what the recipe would do with that page, step by step. It only reads.
 4. Save. Each run says "Because a page you watch changed: Flights to Goa".
 
-From a watch, any screen may open Recipes with the page already chosen, and the person picks the recipe there:
+**Or from the watch.** In the Browser's Watched pages, a page's menu has "When it changes, do…" where Recipes is installed. It opens Recipes
+with the page already chosen, the [ready-made ones](#ready-made-ones) on top and the person's other recipes below. Any screen may do the same:
 `open.view` of `dev.mini.recipes`, `main`, params `{ routine: { event: "browser.page.changed", watch: { id, title } } }`. Nothing is kept
 until they press Save. With `recipeId` too, that recipe's sheet opens filled in.
 
@@ -57,6 +58,28 @@ Each is one line of at most 200 characters. The page may not have one (`maybe`):
   would put them in an address, a file's path, an id, a person or a column is refused (`aimsProblem`).
 * **"Try it"** shows the recipe with what the page last said, or with an example when it has not changed yet, and says which.
 
+## Ready-made ones
+
+`apps/recipes/src/ready/pages.ts`, shown by `ui/PagePicks.tsx` above the other recipes when one is chosen for a page:
+
+| Title | What it does | Action |
+| --- | --- | --- |
+| Write it in a note | A line on top of the note "Page changes", one note for all pages: the day, the page as a link, what is new | `notes.append.v1` |
+| Add a to-do | "Look at Flights to Goa: ₹3,900" in the To-dos note, due on the day that the news names | `notes.todo.add.v1` |
+| Make a task on Board | The same as a task, with the news and the address in its notes. Everyone in the workspace sees it, and it says so | `teamboard.task.create.v1` |
+| Put its day in Schedule | The day that the news names, as a whole day for the person alone. No day: nothing. A day that Schedule does not take is passed over | `schedule.event.create.v1` |
+
+* **What it would write is said before it is chosen.** The line under each is made from the recipe's own step with what the page last said
+  (`pickLine`), or with an example, and the sheet says which.
+* **The words are ticked by Recipes here, not by the link that opened it,** and the sheet says that they are the page's own. Nothing is kept
+  or runs until Save; then the recipe is the person's own, to change as they like, and a second page uses the same one.
+* **An app that is not here** has its row, with the way to get it. If it goes away later, the run says which app is missing.
+* One that does this for the page already says so, and opens that routine.
+* **Quiet hours and Do Not Disturb** hold back notices, and these runs give none unless something needs the person. So the line is written at
+  night too, and nothing rings.
+* **Many pages at once** each get their line in the one note. Notes keeps two that add in the same moment from making two notes or writing
+  over each other (`idTogether` and `swapNote` in its worker).
+
 ## Who counts
 
 An event starts a routine only for what the person did. A page changes by itself, on a clock. What the person did is to ask for
@@ -92,9 +115,9 @@ Even its name is. `KnownEvent.outside` marks such an event:
 ## Tests
 
 `apps/recipes/test/page-change.test.ts` (the rules above, one by one), `page-words.test.ts` (what changed, with hostile words),
+`page-picks.test.ts` (the ready-made ones, against the apps' manifests; hostile words, no day, a missing app, twelve pages at once),
 `page-change.ui.test.tsx` (the sheet), `apps/browser/src/watch/recipes.test.ts` (what is sent, and to whom the list goes).
 
 ## Not done, and known
 
 * The day is read from English month names and from `2027-03-12`. A page in another language gives no day, and the recipe leaves that step out.
-* Tapping through to "Run a recipe when it changes" belongs on the watch's own screen, which is made elsewhere; the params are above.
