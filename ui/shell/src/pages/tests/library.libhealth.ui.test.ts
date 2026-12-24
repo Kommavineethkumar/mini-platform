@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Flows LIB-10, LIB-24 and LIB-27 in the Library. An app on probation shows "Updated, trying it out" with the time left; Roll back
 // (labs.librollback) asks first and puts the earlier version back. Each card names its source, and every source that offers it.
-// While a source is offline the sources list says where each stands, and a saved app shows as Offline in place of Get.
+// While a source is offline the sources list says where each stands, and a saved app shows as Offline in place of Install.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -150,10 +150,10 @@ describe("sources on the card (LIB-24) and saved apps (LIB-27)", () => {
     expect([...card("Focus").querySelectorAll(".lib-src")].map((s) => s.textContent)).toEqual(["Portal"]);
   });
 
-  it("shows a saved app as Offline, with no Get", () => {
+  it("shows a saved app as Offline, with no Install", () => {
     mountGrid([entry("focus", "Focus", "portal:acc1", { savedAt: NOW })]);
     expect(card("Focus").textContent).toContain("Offline");
-    expect([...card("Focus").querySelectorAll("button")].some((b) => b.getAttribute("aria-label") === "Get Focus")).toBe(false);
+    expect([...card("Focus").querySelectorAll("button")].some((b) => b.getAttribute("aria-label") === "Install Focus")).toBe(false);
   });
 });
 
