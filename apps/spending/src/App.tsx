@@ -1,7 +1,8 @@
 // The app's one screen: the entry line, a month (its numbers and its entries), and search in place of the month. App holds
 // what is on screen; every change goes through the worker's actions, and what the worker answers is what is shown.
 import { mini } from "@mini/sdk";
-import { Button, Chip, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, Skeleton, ToastStack } from "@mini/kit";
+import { Button, Chip, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, Skeleton, ToastStack, useKeepFocus } from "@mini/kit";
+import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type EntryOut, type MonthOut, nameOf } from "./answers";
 import { MONTH_MAX } from "./book";
@@ -54,6 +55,13 @@ function useToday(): string {
     return () => { clearTimeout(timer); off(); };
   }, []);
   return today;
+}
+
+/** What stands under the entry line. A button that goes or turns off (a month with none before it, "This month") hands the keyboard to the
+ *  nearest one left. A part of its own, so that `box` is there from its first render. */
+function Under({ box, children }: { box: RefObject<HTMLDivElement>; children: ComponentChildren }) {
+  useKeepFocus(box);
+  return <div ref={box}>{children}</div>;
 }
 
 export function App() {
@@ -191,7 +199,7 @@ export function App() {
       <h1 class="sr-only">Spending</h1>
       <EntryLine desk={desk} text={text} setText={setText} inputRef={line} shown={month} showMonth={showMonth} onAdded={setNewest} />
       <ErrorNote error={error} />
-      <div ref={whole}>
+      <Under box={whole}>
       {searching ? <SearchView desk={desk} version={version} onClose={closeSearch} /> : blank ? (
         <EmptyPanel level={2} icon="note" title="Write down what you spend" body="Type an amount and what it was for, then press Enter."
           actions={starters(setup.currency.code).map((s) => <Chip key={s} onClick={() => { setText(s); line.current?.focus(); }}>{s}</Chip>)}>
@@ -220,7 +228,7 @@ export function App() {
           </div>
         </>
       )}
-      </div>
+      </Under>
 
       {menu && (
         <Popover label="More" x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)}>

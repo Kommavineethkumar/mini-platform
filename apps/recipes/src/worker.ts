@@ -14,6 +14,7 @@ import {
   undoCreate,
   undoDelete,
   undoPause,
+  undoSkip,
   undoRecipeDeleted,
   undoRecipeReplaced,
   undoRecipeSaved,
@@ -23,7 +24,7 @@ import {
 } from "./undo";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { EVENT_KEY, type SentEvent, eventStarts, takeEvent, waitingEvent } from "./eventStart";
-import { answersFromEvent, eventCooldown, fillFor, needsEvent, startsItself } from "./events";
+import { answersFromEvent, eventCooldown, fillFor, knownEvent, needsEvent, startsItself } from "./events";
 import {
   BOT_TRIGGER,
   BUILTIN,
@@ -97,11 +98,13 @@ import {
   validateRecipe,
 } from "./core";
 import { inputsShape, type LastAnswers } from "./lastAnswers";
-import { recipesScreen, routinesScreen } from "./launcherScreen";
+import { findAnswer } from "./find";
+import { offerRecipe } from "./offer";
+import { hereScreen, recipesScreen, routinesScreen } from "./launcherScreen";
 import { labOn } from "./labs";
 import type { ListedAction } from "./practice";
 import { NOT_HERE, RETRY_WAITS, RUN_LIMIT_MS, failNote, failRule, goesOn, missingNotes, refused, roomFor, worthRetry } from "./stepFail";
-import { nextRunOf } from "./skip";
+import { SKIP_MAX_DAYS, nextRunOf, skipping } from "./skip";
 import { EACH_ASKS, NOTHING_TO_DO, eachAsks, needOf, needsRun } from "./stepEach";
 import { gateStep } from "./stepGate";
 import { activityOfRun, showRun } from "./runActivity";
@@ -109,6 +112,7 @@ import { type EachOutput, runEach } from "./runEach";
 import { fitInput, schemaOf } from "./fitInput";
 import { textList } from "./textList";
 import { watchAsSaved, watchSaid } from "./watchPage";
+import { plainWhy } from "./whyFailed";
 import { textJoin, textLines } from "./textParts";
 import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
 import { ONLY_YOU, checkUndoCaller, undoRun, undoTarget } from "./runUndo";
@@ -598,6 +602,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, sen
   }
   if (manual) out = { ...out, via: "manual" };
   if (event) out = { ...out, event: event.event };
+  out = { ...out, summary: plainWhy(out.summary) };
   const watch = watchSaid(out);
   if (watch) out = { ...out, summary: watch.summary };
   await remember(ctx, KEY.history + id, out);
@@ -1160,7 +1165,7 @@ async function notify(ctx: WorkerCtx, how: Routine["notify"], rec: RunRecord, la
   const ok = rec.status === "ok" || rec.status === "handoff";
   // A run that went on without a step, as it was told to, did finish.
   const finished = ok || (rec.status === "partial" && !runFailed(rec) && rec.steps.some((s) => s.passedOver || s.times));
-  const text = finished ? `${label}: ${rec.summary}` : `${label} did not finish: ${rec.summary}`;
+  const text = finished ? `${label}: ${rec.summary}` : `${label} did not finish: ${rec.summary.replace(/^Failed: /, "")}`;
   try {
     // Its button opens the routine's history at this run ("What this run did", ui/RunDid.tsx).
     const see = rec.routineId && rec.status !== "skipped" ? { action: "See the run", view: { viewId: "main", params: { tab: "routines", routineId: rec.routineId, runId: rec.id } } } : {};
@@ -1188,6 +1193,17 @@ export default defineWorker<RecipesActions>({
     const q = (input?.q ?? "").trim().toLowerCase();
     if (q) list = list.filter((r) => `${r.title} ${r.description}`.toLowerCase().includes(q));
     return { recipes: list };
+  },
+
+  /** The ready-made recipes that do what is asked for (find.ts), and one of them filled in for the person to open (offer.ts). Both only read. */
+  async "recipes.find.v1"(input, ctx) {
+    return findAnswer(await allRecipes(ctx), input);
+  },
+  async "recipes.offer.v1"(input, ctx) {
+    const id = String(input?.recipeId ?? "").trim();
+    const recipe = id ? await findRecipe(ctx, id) : undefined;
+    if (!recipe) throw Object.assign(new Error(`There is no recipe “${id.slice(0, 80)}”. Take the id from recipes.find.v1.`), { code: "not_found" });
+    return offerRecipe(recipe, input);
   },
 
   async "recipes.save.v1"(input, ctx) {
@@ -1445,12 +1461,14 @@ export default defineWorker<RecipesActions>({
   async "recipes.trigger.event.v1"(input, ctx) {
     const event = typeof input?.event === "string" ? input.event.trim() : "";
     if (!event) throw new Error("An event is required.");
-    const from = senderOf(ctx), by = callerOf(ctx);
+    // Mini itself says what a teammate did: the quote names them, and the run counts as an app's firing, not the person's press.
+    const known = ctx.actor.kind === "user" ? knownEvent(event) : undefined;
+    const from = known?.from ?? senderOf(ctx), by: Creator = known?.from ? `app:${known.appId}` : callerOf(ctx);
     const records: RunRecord[] = [];
     // A recipe's own step reaches here as Recipes: it never starts a routine, so routines cannot start each other in a circle.
     // A known event counts only from the app it is about (or the person, or an agent they allow).
     if (!eventStarts(event, ctx.actor)) return { records, started: 0 };
-    let started = 0;
+    let started = 0, busy = 0;
     for (const routine of await listRoutinesOnly(ctx)) {
       if (!routine.enabled || routine.triggerOnEvent !== event || (input.conversationId && routine.heartbeat?.conversationId !== input.conversationId)) continue;
       const key = `event-cooldown:${routine.id}`;
@@ -1476,9 +1494,10 @@ export default defineWorker<RecipesActions>({
       const sent: SentEvent = { event, payload: input.payload ?? {}, from, by, at: now };
       const did = await startForEvent(ctx, routine.id, sent);
       if (did === "started") started += 1;
-      else if (did !== "busy") { records.push(did); started += 1; }
+      else if (did === "busy") busy += 1;
+      else { records.push(did); started += 1; }
     }
-    return { records, started };
+    return { records, started, ...(busy ? { busy } : {}) };
   },
 
   async "recipes.routine.fire.v1"(input, ctx) {
@@ -1613,6 +1632,29 @@ export default defineWorker<RecipesActions>({
     return { routine: next, ...(undo ? { undo } : {}) };
   },
 
+  /**
+   * Leave out the next run (or, with `until`, every one due before that time), or stop leaving runs out. The routine goes on by itself
+   * after it: only its own record changes, as on its page (skip.ts), so an interval keeps its rhythm.
+   */
+  async "recipes.routine.skip.v1"(input, ctx) {
+    const r = await findRoutine(ctx, input?.id), now = Date.now();
+    unchangedSince(input?.expectedRoutine, r);
+    if (!r.enabled) throw Object.assign(new Error("This routine is paused, so it has no runs to skip."), { code: "conflict" });
+    const { skipUntil: _was, ...rest } = r, was = skipping(r, now);
+    let until: number | undefined;
+    if (input?.skip !== false) {
+      if (input?.until !== undefined && !(typeof input.until === "number" && input.until > now && input.until <= now + SKIP_MAX_DAYS * 86_400_000)) throw Object.assign(new Error('"until" must be a time from now to a year ahead, in milliseconds.'), { code: "invalid_input" });
+      const host = (await hostEntries(ctx)).get(r.id), told = nextRunOf({ ...r, ...(host ? { host } : {}) }, now);
+      // A host that has not planned the next one yet (a run is on) says one that is past: then it is reckoned from the schedule.
+      const next = told !== undefined && told > now ? told : nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0];
+      if (input?.until === undefined && next === undefined) throw Object.assign(new Error("When this routine runs next is not known, so there is nothing to skip."), { code: "conflict" });
+      until = input?.until ?? (next === undefined ? undefined : next + 1);
+    }
+    const next: Routine = { ...rest, ...(until === undefined ? {} : { skipUntil: until }), updatedAt: Math.max(now, (r.updatedAt ?? 0) + 1) };
+    await saveRoutine(ctx, next);
+    return { routine: next, undo: undoSkip(next, was) };
+  },
+
   /** Run now. The host's scheduler does it, so a run that is still going is skipped and failures are counted like scheduled ones. */
   async "recipes.routine.run.v1"(input, ctx) {
     const r = await findRoutine(ctx, input?.id);
@@ -1687,8 +1729,11 @@ export default defineWorker<RecipesActions>({
     return nextRoutinesWidget(routines, (id) => titles.get(id), input);
   },
 
-  async "recipes.launcher.recipes.v1"(_input, ctx) {
-    return recipesScreen(await allRecipes(ctx));
+  async "recipes.launcher.recipes.v1"(input, ctx) {
+    // Labs, "Recipes for the app you're in": the launcher names the app that is in front. Off, `app` is not looked at.
+    if (typeof input?.app !== "string" || !input.app || !labOn(ctx.settings, "labsRecipesHere")) return recipesScreen(await allRecipes(ctx));
+    const [recipes, actions, recent] = await Promise.all([allRecipes(ctx), hostActions(ctx), kv.get<unknown>(ctx, KEY.recent)]);
+    return hereScreen({ recipes, actions, recent }, input.app, { all: input.all === true, query: typeof input.query === "string" ? input.query : "" });
   },
 
   async "recipes.launcher.routines.v1"(_input, ctx) {

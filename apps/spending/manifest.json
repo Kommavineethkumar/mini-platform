@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.spending",
   "name": "Spending",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -345,6 +345,10 @@
           "more": {
             "type": "integer",
             "description": "Entries left out by limit."
+          },
+          "text": {
+            "type": "string",
+            "description": "The total, how it compares and each category in words, to keep in a note. No single entries. Empty for a month without any"
           }
         },
         "required": [
@@ -358,7 +362,8 @@
           "compared",
           "byCategory",
           "entries",
-          "more"
+          "more",
+          "text"
         ]
       },
       "sideEffect": "none",
@@ -1566,9 +1571,40 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "spending.launcher.find.v1",
+      "title": "Find spending in the launcher",
+      "description": "Entries that have the words, as a screen of Mini's launcher. To read them, use spending.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "What the person typed."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ],
+        "additionalProperties": true
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "launcher": {
+    "search": {
+      "action": "spending.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "add",
@@ -1611,7 +1647,7 @@
   "widgets": [
     {
       "id": "month",
-      "title": "This month's spending",
+      "title": "Spent this month",
       "description": "The month's total, what is left of your limit and the largest categories",
       "action": "spending.widget.month.v1",
       "sizes": [

@@ -6,10 +6,12 @@ import { AppIcon, Avatar, Button, Icon, ago } from "@mini/kit";
 import { api } from "../api/client";
 import { teamPlace } from "../state/homeTeamStore";
 import type { Thing } from "../state/newHere";
-import { gotIt, joinThem, lookIfNew, newHere, openThing } from "../state/newHereStore";
+import { gotIt, helloCame, joinThem, lookIfNew, newHere, openThing } from "../state/newHereStore";
 import { STARTER_APPS } from "../state/starterApps";
-import { placeName } from "../state/starters";
-import { connection } from "../state/store";
+import { openStory, placeName } from "../state/starters";
+import { connection, eventTaps } from "../state/store";
+import { aboutWords, topicsOf } from "../state/whoToAsk";
+import { asks, lookAsk, openAsk } from "../state/whoToAskStore";
 import { focusFrontView } from "./focusReturn";
 import { keepHomeFocus } from "./NextThingCard";
 import "./newHere.css";
@@ -18,8 +20,11 @@ import "./newHere.css";
 export function NewHereCard({ quiet }: { quiet: boolean }) {
   const place = teamPlace(), online = connection.value === "online", it = newHere.value;
   useEffect(() => { void lookIfNew(); }, [place, online]);
+  useEffect(() => { eventTaps.add(helloCame); return () => { eventTaps.delete(helloCame); }; }, []);
+  const up = !!it;
+  useEffect(() => { if (up) void lookAsk(); }, [up, place, online]);
   if (!it || quiet) return null;
-  const { scope, started, people, things, first, join } = it;
+  const { scope, started, people, words, things, first, join, past } = it;
   const open = (t: Thing) => { if (openThing(t)) focusFrontView(); };
   return (
     <section class="new-here" aria-labelledby="new-here-title">
@@ -28,13 +33,17 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
         {it.description || (scope.kind === "project" ? `A project in ${scope.label.workspace}` : `A workspace at ${scope.label.org ?? "your organisation"}`)}
         {started && <span>{started.by.name} started it with “{started.name}” {ago(started.at)}.</span>}
       </p>
+      {words.length > 0 && <ul class="new-here-words" aria-label="From your teammates">{words.map((w) => <li key={w.key}>{w.words}<small>{w.by}</small></li>)}</ul>}
       <ul class="new-here-people" aria-label="Who is here">
-        {people.shown.map((p) => (
-          <li key={p.id}>
-            <Avatar name={p.name} size={28} />
-            <span class="new-here-who"><span>{p.name}</span>{(p.here || p.word) && <small data-here={p.here ? "" : undefined}>{p.here ? "Here now" : p.word}</small>}</span>
-          </li>
-        ))}
+        {people.shown.map((p) => {
+          const about = aboutWords(topicsOf(asks.value, p.id));
+          return (
+            <li key={p.id}>
+              <Avatar name={p.name} size={28} />
+              <span class="new-here-who"><span>{p.name}</span>{(p.here || (p.word && !about)) && <small data-here={p.here ? "" : undefined}>{p.here ? "Here now" : p.word}</small>}{about && <small>Ask about {about}</small>}</span>
+            </li>
+          );
+        })}
         {people.more > 0 && <li class="new-here-more">and {people.more} more</li>}
       </ul>
       {things.length > 0 && (
@@ -42,7 +51,7 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
           {things.map((t) => (
             <li key={t.key}>
               <button type="button" class="home-row" onClick={() => open(t)}>
-                <span class="home-row-icon">{t.kind === "task" ? <AppIcon src={api.iconUrl(STARTER_APPS.task.id)} size={18} fallback="check" /> : <Icon name="bookmark" size={18} />}</span>
+                <span class="home-row-icon">{t.kind === "task" ? <AppIcon src={api.iconUrl(STARTER_APPS.task.id)} size={18} fallback="check" /> : t.kind === "hello" ? <AppIcon src={api.iconUrl(STARTER_APPS.event.id)} size={18} fallback="calendar" /> : <Icon name="bookmark" size={18} />}</span>
                 <span class="home-row-text"><span class="home-row-title">{t.title}</span><span class="home-row-sub">{t.sub}</span></span>
                 {t === first && <span class="new-here-first">Start here</span>}
               </button>
@@ -53,6 +62,8 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
       <div class="new-here-acts">
         {first && <Button size="sm" kind="primary" onClick={() => open(first)}>{first.kind === "task" ? "Open the first task" : "Read what the team keeps"}</Button>}
         {join && <Button size="sm" kind="primary" onClick={() => { if (joinThem(join.id)) focusFrontView(); }}>See what {join.name} has open</Button>}
+        {past && <Button size="sm" onClick={() => openStory(scope)}>Read the story so far</Button>}
+        {asks.value.length > 0 && <Button size="sm" onClick={() => openAsk(scope)}>See who to ask</Button>}
         <Button size="sm" kind="ghost" onClick={() => { gotIt(); keepHomeFocus(); }}>Got it</Button>
       </div>
     </section>

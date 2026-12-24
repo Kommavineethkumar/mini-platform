@@ -32,7 +32,7 @@ import { sayBookmarkRemoved, watchBookmarkPutBack } from "../bookmarkActions";
 import { canCloseDuplicateTabs, canCloseUnpinned, closeDuplicatesWithUndo, closeTabWithUndo, closeUnpinnedWithUndo } from "../closeUndo";
 import { PALETTE_ACTION_IDS, runPaletteAction } from "../paletteActions";
 import { startReadPages } from "../agentReadPages";
-import { learnMinutes, markTabRead, saveTabForLater, startReadLater, waitingRow } from "../readLater";
+import { laterReading, learnArticle, markTabRead, saveTabForLater, startReadLater, waitingRow } from "../readLater";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { cancelDownload, downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, uid, wakeSnoozed } from "../state";
@@ -73,7 +73,9 @@ import { useBarFill, type FillBarLike } from "./barFill";
 import { activeLoad, activeShellPage, type ShellPage } from "../pageSelectors";
 import { incomingPacketRevision } from "../packetRevisionLink";
 import { walkthroughOn } from "./walkthroughState";
-import { askTeamPage, canAskTeamPage, startTeamPages, teamAsk, teamNoteFor } from "../teamPages";
+import { startTeamGroups, teamGroupAsk } from "../teamGroups";
+import { startTeamPassages, teamLineFor, teamPassageAsk } from "../teamPassages";
+import { askTeamPage, canAskTeamPage, startTeamPages, teamAsk } from "../teamPages";
 import { lazyModule } from "./lazy";
 
 /** Find belongs to one document, including when a reload keeps both the tab ID and the URL. */
@@ -96,6 +98,8 @@ const LazyExtensionsPage = lazyModule(() => import("./ExtensionsPage").then((m) 
 const LazyComparePages = lazyModule(() => import("./ComparePages").then((m) => m.ComparePages));
 const LazyReadLaterPage = lazyModule(() => import("./ReadLater").then((m) => m.ReadLaterPage));
 const LazyTeamPageDialog = lazyModule(() => import("./TeamPageDialog").then((m) => m.TeamPageDialog));
+const LazyTeamPassageDialog = lazyModule(() => import("./TeamPassageDialog").then((m) => m.TeamPassageDialog));
+const LazyTeamGroupDialog = lazyModule(() => import("./TeamGroupDialog").then((m) => m.TeamGroupDialog));
 const LazyTeamPageNote = lazyModule(() => import("./TeamPageNote").then((m) => m.TeamPageNote));
 const LazyReaderView = lazyModule(() => import("./Reader").then((m) => m.ReaderView));
 const LazyTypesetView = lazyModule(() => import("./Typeset").then((m) => m.TypesetView));
@@ -213,6 +217,8 @@ function findViewOf(reader: ReaderState | undefined, rewriteFront: boolean, type
   if (reader.state === "loading") return "opening";
   return rewriteFront ? "rewrite" : typeset ? "typeset" : "reader";
 }
+/** The tab shows a saved copy on the Read later page: an article of Reader's, with Reader's own finder. */
+const savedCopyOpen = (t: Tab | null | undefined): boolean => !!t && internalPage(t.url) === "readlater" && !!laterReading.value[t.id];
 const runningDownloads = computed(() => inProgress(downloads.value));
 const activeReader = computed(() => { const t = activeTab.value; return t ? readerFor(t.id) : undefined; });
 const activeBlocked = computed(() => { const t = activeTab.value; return t ? blockedTabs.value[t.id] : undefined; });
@@ -477,7 +483,7 @@ export function Main() {
   const rewriting = readerRewrite(tab, rd);
   const rewriteFront = !!rewriting?.front;
   const web = !!tab && isWebUrl(tab.url);
-  const teamNote = teamNoteFor(tab);
+  const teamNote = teamLineFor(tab);
   useEffect(() => { if (menu?.kind === "more" && tab) void articleMenuOpened(tab.id); }, [menu?.kind, tab?.id]);
   // One answer for every place that offers Agent storage (this menu, the page menu, the toolbar menu): the view has a site to show.
   const agentStorageSite = agentSiteOf(tab).kind === "site";
@@ -636,6 +642,8 @@ export function Main() {
     stops.push(startReadPages());
     stops.push(startReadLater());
     stops.push(startTeamPages());
+    stops.push(startTeamGroups());
+    stops.push(startTeamPassages());
     stops.push(startSiteSearches());
     // The shell's top band draws this view's bar (docs/design/browser-chrome-in-topbar.md): it says when, and sends its presses here.
     const offHosted = mini.handle("toolbar.hosted", async (a: { on?: boolean; tabs?: boolean }) => {
@@ -1080,7 +1088,7 @@ export function Main() {
         return;
       }
       setReader(t.id, { state: "ready", article, source: request.source, position: { top: 0 } });
-      learnMinutes(t, article.minutes);
+      learnArticle(t, article);
     } catch (e) {
       if (readerFor(t.id) !== request) return;
       setReader(t.id, null);
@@ -1090,7 +1098,8 @@ export function Main() {
 
   function openFind() {
     // History, Bookmarks, Extensions and the new tab page have a search of their own: Find goes to it.
-    if (!web) { focusPageSearch(); return; }
+    // A saved copy open on the Read later page is an article, and brings Reader's own finder.
+    if (!web && !savedCopyOpen(tab)) { focusPageSearch(); return; }
     if (!findIsCurrent()) return;
     if (findView === "opening" || (findInReader && !readerFinder.peek())) {
       quietToast("Reader is still opening. Try Find again when it’s ready.");
@@ -1124,7 +1133,7 @@ export function Main() {
   const findComposing = useRef(false);
   const findTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const findPage = findDocument(tab, info);
-  const findView = findViewOf(rd, rewriteFront, settings.value.labsTypeset);
+  const findView = savedCopyOpen(tab) ? "reader" : findViewOf(rd, rewriteFront, settings.value.labsTypeset);
   const findInReader = findView === "reader" || findView === "typeset"; // both views bring their own finder
   const findTarget = useRef({ id: tab?.id, page: findPage, view: findView });
   const showFind = find.open && findTarget.current.page === findPage && findTarget.current.view === findView;
@@ -1132,6 +1141,7 @@ export function Main() {
     const current = activeTab.peek();
     if (!current || current.id !== tab?.id || findDocument(current, pages.peek()[current.id]) !== findPage) return false;
     const currentReader = readerFor(current.id);
+    if (savedCopyOpen(current)) return findView === "reader";
     return findViewOf(currentReader, !!readerRewrite(current, currentReader)?.front, settings.peek().labsTypeset) === findView;
   }
   function typeFind(text: string, composing = findComposing.current) {
@@ -1746,7 +1756,7 @@ export function Main() {
       {fileAsk && fileAsk.kind === "file" && <FileBar key={fileAsk.requestId} prompt={fileAsk} host={tabHost} anchored={!perm} tab={tab ?? undefined} evalPage={tab ? (script) => evalIn(tab.id, script) : undefined} anchorPage={tab ? (a) => anchorIn(tab.id, a) : undefined} />}
 
       {/* A teammate put this page on the team reading list. It gives way to anything the page itself is waiting on. */}
-      {teamNote && !showFind && !askAccess[0] && !perm && !fileAsk && changePanel.value !== tab?.id && <LazyTeamPageNote key={teamNote.id} row={teamNote} onDone={() => focusSurface(info?.wvId)} />}
+      {teamNote && !showFind && !askAccess[0] && !perm && !fileAsk && changePanel.value !== tab?.id && <LazyTeamPageNote key={`${tab?.id} ${teamNote.id}`} row={teamNote} tabId={tab?.id ?? ""} onDone={() => focusSurface(info?.wvId)} />}
       {guideOn.value && guideBegun.value && <LazyGuideBar />}
       <div class={`br-card ${tab?.peek ? "br-peek" : ""} ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : tab?.agent ? "agent-held" : ""}`} data-mini-region="off">
         {tab?.peek && <PeekBar tab={tab} />}
@@ -1778,9 +1788,10 @@ export function Main() {
             onOpenBackground={(u, after) => openTab(u, { after: after ?? tab?.id, activate: false })} onOpenBeside={beside} onEdit={editBookmarkAsked}
             onOpenGroup={tab?.private ? undefined : (name, urls) => openFolderAsGroup({ name, urls, viewerId: tab?.id })}
             onOpenAtChange={(u) => void openNewTabAtChange(u, tab?.profile, () => openTab(u, { after: tab?.id })).catch(toastErr)} />}
-          {internal === "readlater" && <LazyReadLaterPage viewerId={tab?.id} onOpen={(x) => void openTab(x.url, { after: tab?.id, profile: x.profile ?? null }).catch(toastErr)}
+          {internal === "readlater" && <LazyReadLaterPage viewerId={tab?.id} viewerPrivate={!!tab?.private} onOpen={(x) => void openTab(x.url, { after: tab?.id, profile: x.profile ?? null }).catch(toastErr)}
             onOpenBackground={(x) => void openTab(x.url, { after: tab?.id, activate: false, profile: x.profile ?? null }).catch(toastErr)} onOpenBeside={beside}
-            onOpenTeam={(u, behind) => void openTab(u, { after: tab?.id, activate: !behind }).catch(toastErr)} />}
+            onOpenTeam={(u, behind) => void openTab(u, { after: tab?.id, activate: !behind }).catch(toastErr)}
+            reader={{ prefs, onPrefs: setPrefs, gather: settings.value.labsGathered && !tab?.private }} />}
           {internal === "extensions" && <LazyExtensionsPage />}
           {internal === "compare" && tab && <LazyComparePages key={tab.id} tab={tab} />}
           {/* Gathered highlights (Labs): marking passages in Reader, never on a private tab. Nothing changes with the switch off. */}
@@ -1886,6 +1897,8 @@ export function Main() {
       {bookmarkAsk && <BookmarkDialog title={bookmarkAsk.title} url={bookmarkAsk.url} folders={bookmarks.value.folders} onSave={(c) => saveBookmark(bookmarkAsk, c)} onClose={() => setBookmarkAsk(null)}
         editing={bookmarkAsk.edit ? { folder: bookmarkAsk.edit.bookmark.folder, onRemove: () => removeBookmarkAsked(bookmarkAsk) } : undefined} />}
       {teamAsk.value && <LazyTeamPageDialog />}
+      {teamPassageAsk.value && <LazyTeamPassageDialog />}
+      {teamGroupAsk.value && <LazyTeamGroupDialog />}
       {(packetOpen || packetRevision) && <LazyPacketDialog key={packetRevision?.snapshotId ?? "new-packet"} revisionLink={packetRevision ?? undefined}
         excerptOf={(id) => readerExcerpt(id, 1200)} onClose={() => { setPacketOpen(false); incomingPacketRevision.value = null; }} />}
       {walkthroughOpen && !walkthroughOn() && <LazyWalkthroughDialog onClose={() => setWalkthroughOpen(false)} />}

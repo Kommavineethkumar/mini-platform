@@ -13,10 +13,13 @@ import {
 import { takeDigest } from "./sayland";
 import { takeHandDigest } from "./remotehand";
 import { takeRunCardDigest } from "./runcard";
+import { takeToPhone } from "./tophone";
 import { takePadDigest } from "./phonepad";
+import { takeTeamDigest } from "./teamcard";
 
 export const AGENT_APP_ID = "dev.mini.agent";
 export const TERMINAL_APP_ID = "dev.mini.terminal";
+export const FILES_APP_ID = "dev.mini.files";
 
 export const PREFS_KEY = "remote.prefs";
 export const RELAY_PREFS_KEY = "remote.prefs.relay";
@@ -54,6 +57,21 @@ export function fmtCountdown(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
+}
+
+export const REMINDER_SET = "platform.reminder.set.v1";
+/** The lengths a phone offers for a timer, in minutes. */
+export const TIMER_MINUTES = [5, 10, 15, 25, 45, 60] as const;
+export const timerLength = (minutes: number): string => (minutes % 60 ? `${minutes} min` : `${minutes / 60} h`);
+/** A timer is a reminder that comes once. One with no name says what it was when it ends, as one set in Mini's search bar does. */
+export function timerInput(minutes: number, name: string, now = Date.now()): { text: string; at: string } {
+  const text = [...name.replace(/\s+/g, " ").trim()].slice(0, 80).join("");
+  return { text: text || `${minutes % 60 ? `${minutes}-minute` : `${minutes / 60}-hour`} timer is up`, at: new Date(now + minutes * 60_000).toISOString() };
+}
+
+/** What the phone's first screen lists as running: everything live on the computer, less the Agent's runs when each has its own card. */
+export function runningNow(s: RemoteSnapshot, runCards: boolean): RemoteLiveActivity[] {
+  return s.shell.activities.filter((a) => !(runCards && a.appId === AGENT_APP_ID && a.kind === "agent"));
 }
 
 /** Inline SVG as an `<img>` source. Never inserted as markup, so it cannot run script; null when it is not plausibly an SVG. */
@@ -94,7 +112,9 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
   const hand = takeHandDigest(said.rest);
   const cards = takeRunCardDigest(hand.rest);
   const pad = takePadDigest(cards.rest);
-  const status = { rest: pad.rest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest };
+  const team = takeTeamDigest(pad.rest);
+  const held = takeToPhone(team.rest);
+  const status = { rest: held.rest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest };
   const relayRaw = isObj(s.relayShell) ? s.relayShell : null;
   const relayShell = relayRaw && typeof relayRaw.relaySession === "string" && relayRaw.relaySession
     ? {
@@ -130,7 +150,9 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
     sayland: status.sayland,
     remotehand: status.digest,
     runcard: status.runcard,
+    tophone: status.tophone,
     phonepad: status.phonepad,
+    team: status.team,
   };
 }
 
@@ -180,8 +202,10 @@ export interface Target {
   source: FollowSource;
 }
 
-/** Controllable apps: everything except Remote itself. */
-export const controllableApps = (s: RemoteSnapshot) => s.apps.filter((a) => a.id !== REMOTE_APP_ID);
+/** Something to control: a screen, an action or a setting. A theme has none of them. */
+const hasControls = (a: RemoteAppDescriptor) => !!(a.views?.length || a.actions?.length || a.topbarActions?.length || a.widgets?.length || a.settingsSchema?.length);
+/** Controllable apps: everything with something to control, except Remote itself. */
+export const controllableApps = (s: RemoteSnapshot) => s.apps.filter((a) => a.id !== REMOTE_APP_ID && hasControls(a));
 
 /**
  * Which app the Touch Bar controls. A locked app wins while it is installed. Otherwise the chosen shell's
@@ -606,12 +630,13 @@ export function shortcutsWidget(pins: Pins, summary: RemoteSummary | null, now =
     for (const id of ids) {
       if (items.length >= 12) break;
       items.push({
-        id: `${appId}/${id}`, title: clip(summary?.titles[`${appId}/${id}`] ?? prettyAction(id), 60), subtitle: summary?.appNames[appId] ?? appId,
+        id: `${appId}/${id}`, title: clip(summary?.titles[`${appId}/${id}`] ?? prettyAction(id), 60), ...(summary?.appNames[appId] ? { subtitle: summary.appNames[appId] } : {}),
         icon: "star", action: { id, label: "Run" },
       });
     }
   }
-  const glance = needs > 0 ? { text: clip(`${needs} need${needs === 1 ? "s" : ""} you`, STATUS_MAX_CHARS), icon: "bell", tint: "warn" as const } : { text: "Remote", icon: "keyboard" };
+  const pinned = items.length - (needs > 0 ? 1 : 0);
+  const glance = needs > 0 ? { text: clip(`${needs} need${needs === 1 ? "s" : ""} you`, STATUS_MAX_CHARS), icon: "bell", tint: "warn" as const } : { text: pinned ? `${pinned} shortcut${pinned === 1 ? "" : "s"}` : "No shortcuts", icon: "keyboard" };
   if (!items.length) {
     return {
       kind: "empty" as const, title: "Remote shortcuts", updatedAt: now, glance,
@@ -620,7 +645,7 @@ export function shortcutsWidget(pins: Pins, summary: RemoteSummary | null, now =
   }
   return {
     kind: "list" as const, title: "Remote shortcuts",
-    subtitle: summary?.focusedAppName ? `${summary.followActive ? "Following" : "Pinned to"} ${summary.focusedAppName}` : undefined,
+    value: items.length, unit: items.length === 1 ? "shortcut" : "shortcuts",
     items, updatedAt: now, glance,
   };
 }

@@ -2,9 +2,9 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.dashboard",
   "name": "Dashboard",
-  "version": "1.17.0",
+  "version": "1.19.1",
   "publisher": { "id": "mini", "name": "Mini" },
-  "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today, keep a list of links together, count down to shared dates, put up a notice for everyone and ask a quick question with answers to choose from.",
+  "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today, keep a list of links together, count down to shared dates, move a few goals on together, put up a notice for everyone and ask a quick question with answers to choose from.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
@@ -56,6 +56,15 @@
       "handler": "worker"
     },
     {
+      "id": "dashboard.tile.remove.v1",
+      "title": "Take back added Dashboard tiles",
+      "description": "Removes tiles that \"Add a tile to the Dashboard\" put there, by the ids it answered. Tiles the person added on the Dashboard itself are never removed. The person can put them back with Undo on the Dashboard.",
+      "input": { "type": "object", "properties": { "ids": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "type": "string" }, "description": "The ids that adding the tiles answered" } }, "required": ["ids"] },
+      "output": { "type": "object", "properties": { "queued": { "type": "boolean" } }, "required": ["queued"] },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "dashboard.widget.activity.v1",
       "title": "Recent activity widget",
       "description": "The latest things that happened in Mini, as a widget.",
@@ -98,9 +107,9 @@
   ],
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your dashboard layout and your own widgets" },
-    { "id": "actions.invoke", "reason": "Read what your apps' widgets show by running their read-only actions" },
+    { "id": "actions.invoke", "reason": "Read what your apps' widgets show by running their read-only actions, and do what you press on them, like marking a task done or moving it to another day" },
     { "id": "activity.read", "reason": "Show recent activity on your dashboard" },
-    { "id": "shell.views", "reason": "Open an app's view when you click a widget, and hand questions to the Agent" }
+    { "id": "shell.views", "reason": "Open an app's view when you click a widget, and hand questions to the Agent, and open Check-ins or Schedule from Wrap up the day" }
   ],
   "widgets": [
     {
@@ -113,7 +122,7 @@
       "refreshSec": 30,
       "placements": ["sidebar"],
       "privacy": "private",
-      "preview": { "kind": "list", "title": "Recent activity", "items": [{ "title": "Notes created a note", "icon": "history" }, { "title": "Agent finished a task", "icon": "history" }, { "title": "Terminal started a session", "icon": "history" }] }
+      "preview": { "kind": "list", "title": "Recent activity", "value": 3, "unit": "latest", "items": [{ "title": "Notes created a note", "icon": "history" }, { "title": "Agent finished a task", "icon": "history" }, { "title": "Terminal started a session", "icon": "history" }] }
     }
   ],
   "settings": [
@@ -128,7 +137,7 @@
       "key": "labsWrapup",
       "type": "boolean",
       "title": "Labs: Wrap up the day",
-      "description": "From 4 PM until midnight, a card at the top of the Dashboard shows what your apps recorded as finished today, what is still open, and what comes first on Schedule tomorrow, with one line you can write for tomorrow. You can change the hour on the card. In a team workspace, focus blocks are left out, and the first event can be one you are not on. Not shown on a dashboard your organization sets. Off by default; also in Settings › Labs.",
+      "description": "From 4 PM until midnight, a card at the top of the Dashboard lists what got done today, from your Board, Focus, Notes and the Agent, to read or copy. Your tasks that were for today and are still open go to the next working day in one press, or next week, or stay, or are marked done, with Undo; your team sees new due dates. From the card you can also plan a task again when its time today has passed, and start today's check-in. It shows what comes first on Schedule tomorrow, with one line you can write for the next day. In the morning one line says what came along. You can change the hour on the card. In a team workspace, focus blocks are left out, and the first event can be one you are not on. Not shown on a dashboard your organization sets. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
