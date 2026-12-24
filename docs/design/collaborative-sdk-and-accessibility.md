@@ -394,7 +394,7 @@ interface InitInfo { /* … */ collab?: CollabScope }
 | shell → app | `collab.scope` | `{scope: CollabScope}` | On context switch, role change, personal/team toggle. SDK emits `access` on every open room, or closes rooms whose `scope.key` changed. |
 | app → shell (request) | `collab.scope.get` | `{}` → reply `{scope}` | For SDKs whose `init` had no `collab`. |
 | app ↔ shell | `collab.local` | `{room, scopeKey, payload: WireLocal}` | § 4.3 relay. |
-| app → shell | `collab.status` | `{room, peers: {id,name,role,hue,editing?}[], status, readOnly}` | Feeds the shell pill; throttled to 2/s by the SDK. |
+| app → shell | `collab.status` | `{room, peers: {id,name,role,hue,editing?}[], status, readOnly, waiting?}` | Feeds the shell pill; throttled to 2/s by the SDK. |
 | app → shell | `collab.mode` | `{mode: "personal" \| "team"}` | App asks to switch its view to the personal copy; shell answers with `collab.scope`. |
 | app → shell | `announce` | `{text, priority?: "polite" \| "assertive"}` | Lets a sandboxed app speak through the shell's live region (§ 6.3). ≤ 200 chars, rate-limited 1 per 500 ms per frame. |
 | shell → app | `arrange` | `{action: ArrangeAction, slot, rect}` | Informs the app after a move so it can restore inner focus. |

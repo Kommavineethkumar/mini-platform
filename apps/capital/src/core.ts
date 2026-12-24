@@ -1,6 +1,16 @@
 /** Pure domain logic. Imported rows keep all original fields, including fields Capital does not understand. */
 export const categories = ["Learning", "Artifact Creation", "Opportunity Development", "Automation & Leverage", "Work & Domain Depth", "Reflection & Optimization"] as const;
 export type Category = typeof categories[number];
+/** What a person reads for each. The names above are what is kept, exported and given by agents, so those never change. */
+const CATEGORY_NAMES: Record<string, string> = {
+  Learning: "Learning", "Artifact Creation": "Making things", "Opportunity Development": "Finding new work",
+  "Automation & Leverage": "Saving time later", "Work & Domain Depth": "Main work", "Reflection & Optimization": "Thinking and improving",
+} satisfies Record<Category, string>;
+/** A category as it shows on screen; one from an old backup that Capital does not know shows as it is. */
+export const categoryName = (category: unknown): string => {
+  const kept = typeof category === "string" ? category : "";
+  return Object.hasOwn(CATEGORY_NAMES, kept) ? CATEGORY_NAMES[kept] ?? kept : kept;
+};
 export type Row = Record<string, unknown> & { id: string };
 /** Run one of Capital's actions and read the lists again: whether it worked. With `note`, a change that can be taken back says so with Undo. */
 export type Act = (action: string, input: object, note?: string) => Promise<boolean>;
@@ -110,12 +120,12 @@ export function weeklyAnalytics(hours: Row[], today: string): Weekly {
         ? "Choose one thing you can finish in the next hour."
         : strongest === "Learning" && outputCount < count * .45
           ? "End your next hour of learning with something you can keep: a note, a try-out or an explanation."
-          : `You spent the most hours on ${strongest.toLowerCase()}. Your next one could go there too.`;
+          : `You spent the most hours on ${categoryName(strongest).toLowerCase()}. Your next one could go there too.`;
   return { count, categoryCounts, averageValue: scored ? sum / scored : null, outputCount, interruptions, modes, timeBands, days, recommendation };
 }
 
 /** Whether that advice only names the most frequent category: it steps back when the person has said where they want their hours to go. */
-export const namesFrequent = (recommendation: string): boolean => recommendation.startsWith("Consider ");
+export const namesFrequent = (recommendation: string): boolean => recommendation.startsWith("You spent the most hours on ");
 
 /** RFC 4180-style quoting; include every field in the original backup rows. */
 export function hoursCsv(hours: Row[]): string {
@@ -147,13 +157,20 @@ export function closeHourFromParams(params: unknown): string | undefined {
 }
 
 /** One row Capital is opened at, and the section that lists it. */
-export interface ShownRow { list: "Backlog" | "Agent queue"; id: string }
+export interface ShownRow { list: "Today" | "Backlog" | "Agent queue"; id: string }
 /** `{ backlogId }` or `{ taskId }` in the view params: Mini's launcher found that row and opens Capital at it. */
 export function rowFromParams(params: unknown): ShownRow | undefined {
   if (!params || typeof params !== "object") return undefined;
   const { backlogId, taskId } = params as { backlogId?: unknown; taskId?: unknown };
   if (typeof backlogId === "string" && backlogId) return { list: "Backlog", id: backlogId };
   return typeof taskId === "string" && taskId ? { list: "Agent queue", id: taskId } : undefined;
+}
+
+/** The hour of today a widget's row names, or the section it belongs to. */
+export function placeFromParams(params: unknown): { hourId?: string; section?: string } {
+  if (!params || typeof params !== "object") return {};
+  const { hourId, section } = params as { hourId?: unknown; section?: unknown };
+  return { ...(typeof hourId === "string" && hourId ? { hourId } : {}), ...(typeof section === "string" && section ? { section } : {}) };
 }
 
 /** What a person reads when a call fails: the message itself, never an `Error: ` string. */

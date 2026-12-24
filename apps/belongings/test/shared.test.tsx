@@ -542,6 +542,21 @@ describe("asking for it back", () => {
     expect(text()).toContain("Asha asks for it back by 31 Dec. You said that it will be.");
     expect(has("Stop asking")).toBe(false);
   });
+  it("leaves a teammate's ask as it is, and comes back with the thing", async () => {
+    const theirs = recall({ ...cleo, by: "2026-12-26" });
+    for (const [i, name] of ["Drill", "Lamp"].entries()) team.put("me", `i:${i}`, out(name));
+    await mount();
+    await press("Studio"); await press("Drill"); await press("Ask for it back"); await press("Pick all 2");
+    await does(() => { team.put("u3", "b:1", theirs); });
+    await press("Ask for 2 things");
+    expect(team.values()).toMatchObject({ "b:0": recall(), "b:1": theirs });
+    await press("Undo");
+    expect(team.values()).not.toHaveProperty("b:0"); expect(team.values()["b:1"]).toEqual(theirs);
+    await press("LLamp"); await press("More for Lamp"); await press("Stop sharing");
+    expect(team.values()).not.toHaveProperty("b:1");
+    await press("Undo");
+    expect(team.values()["b:1"]).toEqual(theirs);
+  });
   it("is in the menu for a manager, who can still wait for the thing, and offered to nobody else", async () => {
     team.put("u1", "i:1", out("Drill", cleo, asha));
     await mount();

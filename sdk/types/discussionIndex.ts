@@ -22,6 +22,8 @@ export interface Decision {
   at: number;
   /** The agent that marked it for them. */
   via?: string;
+  /** The decision this one took the place of. What that one had replaced is not kept. */
+  was?: Omit<Decision, "was">;
 }
 /** The most decisions one item keeps, so that its entry stays small. */
 export const DECISIONS_MAX = 5;
@@ -64,13 +66,17 @@ const cleanName = (v: unknown): string => parseSharedItem({ key: "n", title: v }
 export const viaName = (v: unknown): string | undefined => parseSharedItem({ key: "n", title: v })?.title.slice(0, NAME_MAX);
 export const actor = (id: unknown, name: unknown): Actor | null => (typeof id === "string" && ID.test(id) ? { id, name: cleanName(name) } : null);
 
+function parseDecision(d: unknown): Omit<Decision, "was"> | null {
+  if (!isObj(d) || typeof d.id !== "string" || !ID.test(d.id)) return null;
+  const seq = count(d.seq), text = parseSharedItem({ key: "n", title: d.text })?.title, by = actor(d.by, d.byName), at = time(d.at), via = viaName(d.via);
+  return seq && text && by && at !== null ? { id: d.id, seq, text, by, at, ...(via ? { via } : {}) } : null;
+}
 /** The decisions in an entry: each one whole or not at all, a message once, newest first. */
 function parseDecided(raw: unknown): Decision[] {
   const out = new Map<string, Decision>();
-  for (const d of Array.isArray(raw) ? raw.slice(0, DECISIONS_MAX * 4) : []) {
-    if (!isObj(d) || typeof d.id !== "string" || !ID.test(d.id) || out.has(d.id)) continue;
-    const seq = count(d.seq), text = parseSharedItem({ key: "n", title: d.text })?.title, by = actor(d.by, d.byName), at = time(d.at), via = viaName(d.via);
-    if (seq && text && by && at !== null) out.set(d.id, { id: d.id, seq, text, by, at, ...(via ? { via } : {}) });
+  for (const v of Array.isArray(raw) ? raw.slice(0, DECISIONS_MAX * 4) : []) {
+    const d = parseDecision(v), was = d && isObj(v) ? parseDecision(v.was) : null;
+    if (d && !out.has(d.id)) out.set(d.id, { ...d, ...(was && was.id !== d.id ? { was } : {}) });
   }
   return newestFirst([...out.values()]).slice(0, DECISIONS_MAX);
 }
@@ -100,6 +106,8 @@ export function parseEntry(e: Pick<CoreEntry, "id" | "value" | "seq">): Discussi
   };
 }
 
+const decisionValue = (d: Omit<Decision, "was">): Record<string, unknown> => ({ id: d.id, seq: d.seq, text: d.text, by: d.by.id, byName: d.by.name, at: d.at, ...(d.via ? { via: d.via } : {}) });
+
 /** The entry as it is written: flat, one version. */
 export function entryValue(e: DiscussionEntry): Record<string, unknown> {
   return {
@@ -108,7 +116,7 @@ export function entryValue(e: DiscussionEntry): Record<string, unknown> {
     ...(e.resolved ? { resolved: { by: e.resolved.by.id, byName: e.resolved.by.name, at: e.resolved.at, ...(e.resolved.via ? { via: e.resolved.via } : {}) } } : {}),
     ...(e.with ? { with: { to: e.with.to.id, toName: e.with.to.name, by: e.with.by.id, byName: e.with.by.name, at: e.with.at, ...(e.with.via ? { via: e.with.via } : {}) } } : {}),
     ...(e.done ? { done: { by: e.done.by.id, byName: e.done.by.name, from: e.done.from.id, fromName: e.done.from.name, at: e.done.at, ...(e.done.via ? { via: e.done.via } : {}) } } : {}),
-    ...(e.decided?.length ? { decided: e.decided.map((d) => ({ id: d.id, seq: d.seq, text: d.text, by: d.by.id, byName: d.by.name, at: d.at, ...(d.via ? { via: d.via } : {}) })) } : {}),
+    ...(e.decided?.length ? { decided: e.decided.map((d) => ({ ...decisionValue(d), ...(d.was ? { was: decisionValue(d.was) } : {}) })) } : {}),
   };
 }
 
@@ -123,12 +131,16 @@ export type DiscussionChange =
   | { kind: "hand"; seq: number; at: number; by: Actor; to: Actor; via?: string }
   /** It is with nobody any more. Said by whoever had it (`by`), they are done with it; by anybody else, or by nobody, it was taken back. */
   | { kind: "done"; by?: Actor; at?: number; via?: string }
-  /** A message is what was decided, or is so no more. */
-  | { kind: "decide"; decision: Decision }
-  | { kind: "undecide"; id: string };
+  /** A message is what was decided, in place of the decision `instead` when that one still stands. */
+  | { kind: "decide"; decision: Decision; instead?: string }
+  /** A message is so no more. `back`: the decision it had taken the place of, which stands again. */
+  | { kind: "undecide"; id: string; back?: Decision };
 
-/** One more decision does not fit. One that is there already does. */
-export const decisionsFull = (e: Pick<DiscussionEntry, "decided"> | null, id: string): boolean => (e?.decided?.length ?? 0) >= DECISIONS_MAX && !e?.decided?.some((d) => d.id === id);
+/** One more decision does not fit. One that is there already does, and so does one in the place of another. */
+export const decisionsFull = (e: Pick<DiscussionEntry, "decided"> | null, id: string, instead?: string): boolean =>
+  (e?.decided?.length ?? 0) >= DECISIONS_MAX && !e?.decided?.some((d) => d.id === id || d.id === instead);
+
+const alone = ({ was: _, ...d }: Decision): Omit<Decision, "was"> => d;
 
 /**
  * The entry after a change. A change is put on whatever the newest entry says, so two people writing at once keep both: the
@@ -153,9 +165,16 @@ export function applyChange(current: DiscussionEntry | null, base: { app: string
   }
   if (c.kind === "hand") delete next.done;
   if (c.kind === "hand") next.with = { to: c.to, by: c.by, at: c.at, ...(c.via ? { via: c.via } : {}) };
-  const was = from.decided ?? [];
-  if (c.kind === "decide" && !decisionsFull(from, c.decision.id) && !was.some((d) => d.id === c.decision.id)) next.decided = newestFirst([...was, c.decision]);
-  if (c.kind === "undecide" && was.some((d) => d.id === c.id)) next.decided = was.filter((d) => d.id !== c.id);
+  const had = from.decided ?? [];
+  if (c.kind === "decide" && !decisionsFull(from, c.decision.id, c.instead) && !had.some((d) => d.id === c.decision.id)) {
+    const old = had.find((d) => d.id === c.instead);
+    next.decided = newestFirst([...had.filter((d) => d !== old), old ? { ...c.decision, was: alone(old) } : c.decision]);
+  }
+  if (c.kind === "undecide") {
+    // A decision whose message is gone is no earlier one of another either.
+    const left = had.filter((d) => d.id !== c.id).map((d) => (d.was?.id === c.id ? alone(d) : d));
+    next.decided = c.back && left.length < had.length && !left.some((d) => d.id === c.back?.id) ? newestFirst([...left, c.back]) : left;
+  }
   if (!next.decided?.length) delete next.decided;
   return next;
 }
