@@ -268,10 +268,10 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
           <Note icon="warn"><strong>Import not confirmed.</strong> The project may already be in {unconfirmedDestination}.
             Check Projects in that workspace before importing again.</Note>
         </div>}
-        <FilePicker label="Project file (.miniproject.json)" accept=".json,application/json" disabled={editingBlocked} onFiles={(fs) => void pick(fs[0])} />
+        <FilePicker label="Project file (.miniproject.json)" invalid={!!fileErr} describedBy="project-file-e" accept=".json,application/json" disabled={editingBlocked} onFiles={(fs) => void pick(fs[0])} />
         {reading && <p role="status">Reading the selected project file…</p>}
         {bundle && <span class="muted">Selected file: {fileName}</span>}
-        {fileErr && <div role="alert" style={{ color: "var(--danger-ink)" }}>{fileErr}</div>}
+        {fileErr && <div id="project-file-e" role="alert" style={{ color: "var(--danger-ink)" }}>{fileErr}</div>}
         {bundle && (
           <>
             <Section title={`From: ${bundle.manifest.source.projectName}`} sub={countsText(bundle.manifest.counts)}>{null}</Section>

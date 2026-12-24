@@ -1,13 +1,13 @@
 // Identity-provider group onboarding on the Organisation page: map provider groups to workspace roles, preview what a
 // provisioning snapshot would change (including who loses access), then apply it. An older portal answers 404 and the
 // section says so instead of offering controls that cannot work.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, Pill, Section, Select, TextArea } from "@mini/kit";
 import * as api from "../portal";
 import { mini, toPortalError } from "../host";
-import { Async, EmptyState, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
+import { Async, EmptyState, Note, SaidWith, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
-import { mappingErrors, parseSnapshot, planSummary, type IdpChange, type IdpMapping, type IdpPlan } from "../governance";
+import { mappingProblem, parseSnapshot, planSummary, type IdpChange, type IdpMapping, type IdpPlan } from "../governance";
 import { WS_ROLES } from "../perms";
 import { bare } from "../util";
 import { Reveal, Rows } from "../moves";
@@ -152,7 +152,8 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace, onInUs
   useEffect(() => { setRows((saved ?? []).map(newRow)); resetReview(); }, [res.data]);
   const wsIds = workspaces.map((w) => w.id);
   const mappings = rows.map(row => row.mapping);
-  const error = mappingErrors(mappings, wsIds);
+  const wrong = mappingProblem(mappings, wsIds), error = wrong?.problem ?? null;
+  const errId = useId();
   const set = (id: number, patch: Partial<IdpMapping>) => {
     resetReview();
     setRows(current => current.map(row => row.id === id ? { ...row, mapping: { ...row.mapping, ...patch } } : row));
@@ -281,23 +282,27 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace, onInUs
             <Reveal shows={rows.length ? "rows" : "none"}>
             {rows.length === 0 && <EmptyState icon="users" title="No groups mapped" sub="Add a row to start." />}
             {rows.length > 0 && <Rows as="div" class="portal-view" keys={rows.map((r) => String(r.id))}>
-            {rows.map(({ id, mapping: r }) => (
-              <div key={id} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end", flexWrap: "wrap" }}>
-                <input class="inp mono" aria-label="Provider group" placeholder="eng" disabled={!editable} value={r.group} onInput={(e) => set(id, { group: (e.target as HTMLInputElement).value })} />
-                <Select label="Workspace" value={r.workspaceId} disabled={!editable} onChange={(v) => set(id, { workspaceId: v })} options={[{ value: "", label: "Choose…" }, ...workspaces.map((w) => ({ value: w.id, label: w.name }))]} />
-                <Select label="Role" value={r.role} disabled={!editable} onChange={(v) => set(id, { role: v })} options={WS_ROLES.map((x) => ({ value: x, label: x }))} />
+            {rows.map(({ id, mapping: r }, i) => {
+              const bad = wrong?.index === i ? wrong.field : undefined;
+              return (
+              <fieldset key={id} aria-label={`Mapping ${i + 1}`} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: "flex", gap: "var(--sp-2)", alignItems: "flex-end", flexWrap: "wrap" }}>
+                <input class="inp mono" aria-label="Provider group" aria-invalid={bad === "group" || undefined} aria-describedby={bad === "group" ? errId : undefined} placeholder="eng" disabled={!editable} value={r.group} onInput={(e) => set(id, { group: (e.target as HTMLInputElement).value })} />
+                <SaidWith ids={bad === "workspaceId" ? errId : ""}><Select label="Workspace" invalid={bad === "workspaceId"} value={r.workspaceId} disabled={!editable} onChange={(v) => set(id, { workspaceId: v })} options={[{ value: "", label: "Choose…" }, ...workspaces.map((w) => ({ value: w.id, label: w.name }))]} /></SaidWith>
+                <Select label="Role" invalid={bad === "role"} value={r.role} disabled={!editable} onChange={(v) => set(id, { role: v })} options={WS_ROLES.map((x) => ({ value: x, label: x }))} />
                 {editable && <Button size="sm" kind="ghost" onClick={() => remove(id)}>Remove</Button>}
-              </div>
-            ))}
+              </fieldset>
+              );
+            })}
             </Rows>}
             </Reveal>
             {editable && (
               <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                 <Button size="sm" onClick={() => { resetReview(); const row = newRow({ ...BLANK }); setRows(current => [...current, row]); }}>Add mapping</Button>
-                <Button size="sm" disabled={busy || !!error || JSON.stringify(mappings) === JSON.stringify(saved)} onClick={save}>Save mappings</Button>
+                <Button size="sm" disabled={busy || !!error || JSON.stringify(mappings) === JSON.stringify(saved)} describedBy={error && rows.length > 0 ? errId : undefined} onClick={save}>Save mappings</Button>
               </div>
             )}
-            {error && rows.length > 0 && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+            {/* Not an alert: it names the group being typed, so it would be read out again for every key. The field and Save carry it. */}
+            {error && rows.length > 0 && <div id={errId} class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
             {editable && saved.length > 0 && (
               <>
                 <TextArea label="Provider snapshot" rows={5} mono value={text} onInput={(v) => { latestText.current = v; resetReview(); setText(v); }} hint="Paste the groups and member IDs your provider returned. Leave missing groups out. An empty list means the provider confirmed that group has no members. Preview changes nothing." />
