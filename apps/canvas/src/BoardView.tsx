@@ -1163,7 +1163,7 @@ class LayerRow extends Component<LayerRowProps> {
   override render({ id, shape, name, on, depth }: LayerRowProps) {
     return (
       <li style={{ paddingLeft: 8 + depth * 12 }}>
-        <button type="button" data-layer-id={id} aria-pressed={on} title={name.slice(name.indexOf(": ") + (name.includes(": ") ? 2 : 1))} onClick={(e) => this.props.pick(id, e.shiftKey)}>
+        <button type="button" data-layer-id={id} aria-pressed={on} title={name.includes(": ") ? name.slice(name.indexOf(": ") + 2) : undefined} onClick={(e) => this.props.pick(id, e.shiftKey)}>
           <ToolIcon tool={shape.kind} /><LayerName name={name} wire={shape.kind === "connector" && !shape.text} />
         </button>
       </li>
