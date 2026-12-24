@@ -16,7 +16,7 @@ import { changeWords, diffValues } from "./runDiff";
 import { eachLong, whenWords } from "./stepEach";
 import { type AnswerValue, type Offer, type Suggestion, type SuggestionValue, answerId, asOpened, authorOf, hasChanges, isRecord, noteToSend, personName, readAnswer, readSuggestion, sameContent, sorted, spent, suggestId, suggestionList } from "./suggestions";
 import { ANSWER_MOST, type AskValue, QUESTION_MOST, type ReplyValue, type TeamAsk, asWritten, askId, askList, askerOf, cleanQuestion, readAsk, readReply, replyId } from "./teamAsks";
-import { type Cover, type CoverOffer, type CoverValue, type CoversValue, type OfferValue, type Times, coverId, coverList, coversId, offerId, offerList, readCover, readCovers, readOffer, spentCover } from "./teamCover";
+import { type Cover, type CoverOffer, type CoverValue, type CoverWord, type CoversValue, type OfferValue, type Times, coverId, coverList, coversId, coversValue, offerId, offerList, readCover, readCovers, readOffer, spentCover } from "./teamCover";
 import { type RunsValue, type TeamRunner, readRuns, runnerList, runsId } from "./teamRuns";
 import { type NewResult, type ResultValue, type TeamResult, cleanLine, cleanText, readResult, resultId, resultList, secretIn } from "./teamResults";
 
@@ -80,6 +80,8 @@ export interface TeamRecipes {
   stopCover(c: Cover): Promise<void>;
   /** Say yes to an ask. Rejects when somebody else was first, or it is gone. */
   coverFor(c: Cover): Promise<void>;
+  /** Tell how this person's own cover stands, as its yes said it would. */
+  tellCover(c: Cover, word: CoverWord): Promise<void>;
   stopCovering(c: Pick<Cover, "item" | "person">): Promise<void>;
   /** What people ask the team, newest first, each with its answers. */
   asks(): TeamAsk[];
@@ -285,11 +287,17 @@ export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">
       // This person too, in another window: a second yes would turn a second routine on.
       if (cur.who) throw new Error(cur.who.mine ? `You cover for ${c.by} already.` : `${cur.who.by} said yes first, so nothing was turned on here.`);
       // Over an answer to an earlier ask, or over none: of two people at once the portal takes only the first.
-      try { await now(id, { v: 1, kind: "covers", by, to: c.id }, room.get(id)?.seq ?? 0); }
+      try { await now(id, coversValue(by, c.id, { on: true }), room.get(id)?.seq ?? 0); }
       catch (e) { const who = still(c)?.who; throw who && !who.mine ? new Error(`${who.by} said yes first, so nothing was turned on here.`) : e; }
       if (!still(c)?.who?.mine) throw new Error(`${c.by} does not ask for cover any more, so nothing was turned on.`);
       onRecipe(id, "covers for a teammate", c.item);
       await tidy();
+    },
+    async tellCover(c, word) {
+      const id = coversId(c.item, c.person), cur = still(c);
+      if (!cur?.who?.mine) throw new Error(`You do not cover for ${c.by} any more.`);
+      await now(id, coversValue(by, c.id, word), room.get(id)?.seq ?? 0);
+      if (!word.on) await tidy();
     },
     stopCovering: (c) => gone(coversId(c.item, c.person)),
     asks: () => askList(room.entries(), me),
