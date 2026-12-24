@@ -97,6 +97,10 @@ function cardsOf(h: Pick<SentIn, "title" | "text">): { title: string; cards: { t
     since = cards.length;
     pages.push(page);
   }
+  // The PDF Reader closes with "[Its title, p. 1]", for words pasted elsewhere. Here the sheet and the card's button say it.
+  const cite = h.title && `[${h.title}]`, end = cards.at(-1);
+  if (cite && end?.text === cite && cards.length > 1) cards.pop();
+  else if (cite && end?.text.endsWith(`\n${cite}`)) end.text = end.text.slice(0, -cite.length).trimEnd();
   // Words that only say their title are still a card.
   if (!cards.length && o.title) cards.push({ text: o.title });
   const [only, second] = pages;

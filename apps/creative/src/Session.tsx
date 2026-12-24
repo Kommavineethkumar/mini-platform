@@ -190,6 +190,7 @@ import { useFirstField } from "./firstField";
 import { isGuest } from "./door";
 import { openSourceOf, SourceChip, Sources, useCardSources } from "./SourceChip";
 import { useCardsSent, type CardsSent } from "./cardsSent";
+import { keysMark } from "./keysMark";
 import type { NewCard } from "./arrivals";
 import type { CardSource } from "./cardSource";
 import { sortTogetherLab, type HandPeer } from "./hands";
@@ -2464,6 +2465,9 @@ function untouched(r: Pick<Room<Item>, "entries" | "get">, made: readonly Brough
   }
   return { ops, ids, kept };
 }
+
+/** Where the session came from, without the name when the title over it is the same. */
+const originWords = (o: { from: string; text: string }, title: string): string => (o.text === `From ${o.from}: ${title}` ? `From ${o.from}` : o.text);
 
 export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, template, onTemplated, trail, unsent, unsaved, sessions = NO_SESSIONS, note, onward, onNext, land, onLanded, sent: cardsSent, onSent, onDoing, onCards, onDoor, remix, onAway }: SessionProps) {
   const { room: openRoom, error } = useRoom<Item>(roomOf(opening.session), validItem);
@@ -5099,7 +5103,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         {marksOn && <SessionMark session={opening.session} kind={kind} cards={rs.status === "loading" ? 0 : board.cards} when={markWhen(opening, Date.now(), onNow(opening, Date.now()))} size="head" />}
         <div class="heading">
           <SessionTitleM title={opening.title} rename={rs.readOnly ? undefined : renameTo} onError={renameFailed} save={room ? saveState : null} />
-          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}{/* Someone who can only look is told so in words, where the board says what it is. */}{room && rs.readOnly && rs.status !== "loading" && <span class="view-only"> · View only</span>}{origin && !trail && <span class="origin"> · {origin.text}</span>}{originBack && !trail && <Button kind="ghost" size="sm" class="origin-back" onClick={() => { void openSource(originBack.app, originBack.params); }}>{`Open in ${APP_NAME[originBack.app]}`}</Button>}{onTasks && <OnTasksChip on={onTasks} />}</p>
+          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}{/* Someone who can only look is told so in words, where the board says what it is. */}{room && rs.readOnly && rs.status !== "loading" && <span class="view-only"> · View only</span>}{origin && !trail && <span class="origin"> · {originWords(origin, opening.title)}</span>}{originBack && !trail && <Button kind="ghost" size="sm" class="origin-back" onClick={() => { void openSource(originBack.app, originBack.params); }}>{`Open in ${APP_NAME[originBack.app]}`}</Button>}{onTasks && <OnTasksChip on={onTasks} />}</p>
           {remixOn && remix && <RemixLine source={{ session: opening.session, title: opening.title, kind }} board={board} votesShown={!veiled} loaded={loaded} hooks={remix} />}
           {(!!trail?.length || !!where.chip) && (
             <div class="session-trail">
@@ -5267,7 +5271,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {error ? <ErrorNote error={error} /> : undoShown && undoOffer ? (
         <UndoNotice text={undoOffer.text} said={undoOffer.said} onUndo={undoRemoval} onDismiss={dropUndo} hold={holdUndo} />
       ) : notice?.tone === "error" || (notice && !offlineLine) ? (
-        <NoticeSlot class="creative-error-slot"><Banner class="creative-notice" tone={notice.tone === "error" ? "danger" : "ok"} role={notice.tone === "error" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner></NoticeSlot>
+        <NoticeSlot class="creative-error-slot creative-said-slot"><Banner class="creative-notice" tone={notice.tone === "error" ? "danger" : "ok"} role={notice.tone === "error" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner></NoticeSlot>
       ) : offlineLine ? (
         <NoticeSlot class="creative-offline-slot"><Banner class="creative-notice creative-offline" tone="info" icon="cloudoff" toneLabel="" role="status">{rs.readOnly ? OFFLINE_VIEW_TEXT : OFFLINE_TEXT}</Banner></NoticeSlot>
       ) : doneCards && !doneAway && !showDraft && !catchUpShown && !last.offer && (
@@ -5412,7 +5416,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           <InkScope on={inkOn} room={signalRoom} live={live} me={me} readonly={rs.readOnly} entries={rs.entries} lanes={inkLanes}>
           {/* Zoom and board map (Labs, BoardZoom.tsx): with it on and the lanes side by side, the board zooms and pans as one plane. */}
           <BoardZoom on={boardMapOn && !narrow && !loading} live={live} board={board} onSay={setSaid}>
-          <div class={`lanes${narrow ? " one" : ""}${most !== undefined ? " lit" : ""}${dimmed ? " dim-cold" : ""}`} ref={lanesRef} onFocusIn={onLanesFocus} data-enter={narrow && enterFrom ? enterFrom : undefined}
+          <div class={`lanes${narrow ? " one" : ""}${most !== undefined ? " lit" : ""}${dimmed ? " dim-cold" : ""}`} ref={lanesRef} {...keysMark} onFocusIn={onLanesFocus} data-enter={narrow && enterFrom ? enterFrom : undefined}
             onAnimationEnd={(e) => { if (e.animationName === "creative-lane-in" && (e.target as Element).parentElement === e.currentTarget) setEnterFrom(null); }}
             aria-busy={loading ? "true" : undefined}>
             {loading ? slowLoad && <BoardSkeleton /> : lanesFound.map((l, i) => (

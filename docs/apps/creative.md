@@ -195,7 +195,8 @@ Articles, Notes, Agent, Board and Files, with `sendToSession` in the SDK), and `
 - **What came.** `From Board: In review`, with `Open` when the thing it came from can be opened again. Under it, the cards as small
   paper cards, each ticked so any can be left out (`Leave all out` and `Take all` once there are more than four). Words sent with
   `Send to…` become cards: one for each list item and each paragraph, without the marks of Markdown, an item that was ticked as
-  `Done: …`. A heading over them is the title, not a card; a `Source:` line that names a page says where the words came from. A page
+  `Done: …`. A heading over them is the title, not a card; a `Source:` line that names a page says where the words came from, and the
+  line in brackets that the PDF Reader closes with is left out. A page
   is one card: its title, else its site, and the start of its own words; its address is the button on the card's foot, not words on
   it. Anything but a web page's address is refused in words. At most 40 cards come at a time, and the sheet says how many more did
   not fit and how many are cut short.

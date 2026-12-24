@@ -33,7 +33,7 @@ export interface StartOfferProps {
   seeds?: readonly SeedCard[];
 }
 
-const willBeAdded = (n: number, all: number): string => (n !== all ? `${n} of ${all} cards will be added.` : all === 1 ? "1 card will be added." : `All ${all} cards will be added.`);
+const willBeAdded = (n: number, all: number): string => (n !== all ? `${n} of ${all} cards will be added.` : all === 1 ? "1 card will be added." : all === 2 ? "Both cards will be added." : `All ${all} cards will be added.`);
 
 /** One list of starting cards, each ticked so the person can leave any out. `paper`: drawn as small paper cards, for cards on their
  *  way to a board (AddToSession.tsx); `under`: a quiet line under a card's words. */
