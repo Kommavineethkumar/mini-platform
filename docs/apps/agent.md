@@ -53,6 +53,17 @@ Under a finished answer, `Made or changed` shows a chip for each thing the run m
 
 The code is `apps/agent/src/core/madeThings.ts` (which action opens where) and `src/ui/MadeRow.tsx`; the tests are `test/made-things.test.ts` and `test/made-row.test.tsx`.
 
+## Asking in another project
+
+`Ask in another project…` in the `⋯` menu (or right-click) of a message of your own turns the menu into a list of your other projects and workspaces: the projects of this workspace first, then the workspace itself, then the others with theirs. With more than eight there is a field to find one. A press goes there and opens the Agent with your words in the message box of a new chat, with `New chat in Garden` over it. Nothing is sent: you read it and press Send.
+
+- **What goes along** is your words, up to 20,000 characters, and a web page you had attached, as its title and address only, without anything in the address that signs you in. Notes, tasks, events, files, other chats, memory and what a page said stay, and the list says `Attached items stay here.` Nothing the Agent answered goes, so an answer has no such row.
+- **The chat there** is kept in the project you picked, as `Use this project` keeps one, and has a draft of its own: a message waiting in the new chat's box there is still there. The words arrive once; a reload does not bring them back.
+- **There is no row** when you have no other place, in a bot's, mail's or task's chat, in a Room, for a message you did not send yourself, and in a chat with a run that used a private tab, ran Incognito or was kept in a Room.
+- **A place that is gone** by the time you press: Mini says so for a workspace and nothing opens; for a project it opens the project's workspace, and the chat says that the project is not there any more.
+
+The code is `apps/agent/src/core/askElsewhere.ts` and `src/ui/AskElsewhere.tsx`; the tests are `test/ask-elsewhere.test.ts` and `test/ask-elsewhere.ui.test.tsx`.
+
 ## Sending an answer on
 
 `Send to…` in an answer's `⋯` menu turns the menu into a small panel with every place the answer can go. With words selected in the answer, the panel says `The part you selected` and the rows send just that part. When nothing but another app is left, the menu has `Send to another app…` instead of the panel.
