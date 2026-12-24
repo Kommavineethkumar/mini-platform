@@ -82,7 +82,6 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   focusframe: "Fade everything except one frame.",
   dotvote: "Vote on notes with dots, hidden until you show the result.",
   tidyup: "Arrange a loose selection into a neat grid.",
-  boardfind: "Search the notes on a board and move between the matches.",
   listnotes: "Paste a list and each line becomes a sticky note.",
   outandback: "Keep a board as a note, a table, a picture or slides, and bring both up to date later.",
   speakernotes: "Write notes for each slide and read them while you present.",
@@ -378,6 +377,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   recipeideas: "Offers a recipe for things you do again and again.",
   pagewatch: "Checks a web page at times you choose and tells you what changed.",
   recipewhen: "Run a recipe when a file arrives, an event is near or a download ends.",
+  readinside: "Let a recipe read a PDF or Word file, and file invoices by sender.",
   recipefile: "Save a recipe as a file, or check and add one you were sent.",
   stepfails: "Choose if a recipe stops, tries again or carries on when a step fails.",
   routineweek: "See when your routines run over the next seven days.",
@@ -485,6 +485,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   printnote: "Prints the open note, or saves it as a PDF, on a clean page.",
   teamnote: "One note a day that everyone in the team writes in.",
   // Files
+  copyacross: "Copies a file or folder to another workspace, and says what stays behind.",
   foldercheckpoint: "Keeps a copy of a folder, so you can see what changed and put it back.",
 };
 

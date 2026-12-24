@@ -1,6 +1,7 @@
 // Starting a place with a set, in the command bar: the dialog at any time (Home offers it only while the place is empty), and for a
 // day the way back. commands.ts lists these with the other rows and hands names starting `starter.` to `runStarterCommand`.
 import { abouts, openTeam, teamScope } from "../state/aboutStore";
+import { openCanDo } from "../state/canDoStore";
 import { canGetReady, openComing } from "../state/comingStore";
 import { canGoAway, openAway } from "../state/coverStore";
 import { openHelp } from "../state/firstDayStore";
@@ -34,15 +35,15 @@ function seeFront(): void {
 }
 
 /** Always a command, so a person can give it a key of their own in Settings. */
-<<<<<<< shell/guests
 export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getReady: () => { paletteOpen.value = false; openComing(); }, teamApps: () => { paletteOpen.value = false; void addTeamApps(); }, kickOff: () => { paletteOpen.value = false; openKick(); }, wrapUp: () => { paletteOpen.value = false; openWrap(); }, handWork: () => { paletteOpen.value = false; openHand(); }, goAway: () => { paletteOpen.value = false; openAway(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); }, whoToAsk: () => { paletteOpen.value = false; openAsk(); }, whoCanSee: () => { paletteOpen.value = false; seeFront(); }, guestAccess: () => { paletteOpen.value = false; openGuests(); }, teamWords: () => { paletteOpen.value = false; openWords(); }, meetTeam: () => { paletteOpen.value = false; openTeam(); }, goals: () => { paletteOpen.value = false; openGoals(); }, introduceMe: () => { paletteOpen.value = false; openTeam({ write: true }); } };
-=======
-export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getReady: () => { paletteOpen.value = false; openComing(); }, teamApps: () => { paletteOpen.value = false; void addTeamApps(); }, kickOff: () => { paletteOpen.value = false; openKick(); }, wrapUp: () => { paletteOpen.value = false; openWrap(); }, handWork: () => { paletteOpen.value = false; openHand(); }, goAway: () => { paletteOpen.value = false; openAway(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); }, whoToAsk: () => { paletteOpen.value = false; openAsk(); }, whoCanSee: () => { paletteOpen.value = false; seeFront(); }, teamWords: () => { paletteOpen.value = false; openWords(); }, meetTeam: () => { paletteOpen.value = false; openTeam(); }, goals: () => { paletteOpen.value = false; openGoals(); }, introduceMe: () => { paletteOpen.value = false; openTeam({ write: true }); } };
 STARTER_COMMANDS.invitePeople = () => { paletteOpen.value = false; openInvite(); };
->>>>>>> origin/main
+STARTER_COMMANDS.canDo = () => { paletteOpen.value = false; openCanDo(); };
 export const STARTER_PALETTE_COMMANDS: Row[] = [{
   name: "invitePeople", title: "Invite people…", sub: "Bring teammates into this workspace. The Portal sends the invites",
   keywords: ["invite", "add", "people", "person", "teammate", "member", "team", "join", "share", "workspace", "email", "bring"], icon: "users", available: () => canInvite.value,
+}, {
+  name: "canDo", title: "What your team can do here…", sub: "The everyday things a team does in Mini, each one press away",
+  keywords: ["what", "can", "do", "team", "help", "guide", "how", "together", "collaborate", "collaboration", "features", "learn", "start", "new"], icon: "users", available: () => sharedPlace.value != null,
 }, {
   name: "startWithSet", title: "Start with a set…", sub: "The first items for this workspace or project",
   keywords: ["start", "set", "starter", "template", "project", "launch", "weekly", "begin", "first", "new"], icon: "plus", available: () => canStart.value,

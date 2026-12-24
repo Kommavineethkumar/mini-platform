@@ -22,6 +22,9 @@ export const MISSING = [
 
 /** Files that may name one: the file, then the names. */
 export const ALLOWED = {
+  // Both are handed another way in a worker, before they come to these (ui/filetext/src/headless.ts).
+  "ui/filetext/src/office.ts": ["DOMParser"],
+  "ui/filetext/src/zip.ts": ["ReadableStream"],
   // They ask first (`typeof performance`) and have another way.
   "apps/moldable/src/core/clock.ts": ["performance"],
   "ui/tables/src/file/plain.ts": ["performance"],

@@ -1871,8 +1871,8 @@ const SETTLED: &str = "settled";
 const HANDED: [&str; 2] = ["Handed over to", "Giving this back."];
 /// The note that asks whoever has the task to give it back.
 const ASKED_BACK: &str = "Can I have this back?";
-/// Notes that ask something of whoever has the task: to give it back, or to change what was not approved.
-const WANTED: [&str; 2] = [ASKED_BACK, "Sent back."];
+/// Notes that ask something of whoever has the task: to give it back, or to change what was not approved or is not finished yet.
+const WANTED: [&str; 3] = [ASKED_BACK, "Sent back.", "Not finished yet."];
 /// The note that asks somebody to look at work that stays with the person who did it.
 const TO_REVIEW: [&str; 1] = ["Ready for review."];
 /// SQL for a notification of a "Ready for review.": the index `org_notifications_look` is of these.
@@ -5643,7 +5643,7 @@ impl SqliteTx<'_> {
     /// A task changed hands or was finished: what gave it to somebody it no longer waits on (its assignment, and the hand-over
     /// notes of `ui/briefs/src/handover.ts` that name them) is read and `settled`. Assigning it again starts a new row.
     pub fn notifications_settle(&mut self, task: &str, assignee: Option<&Address>, done: bool) -> MiniResult<()> {
-        let (theirs, review) = (note_to_reader(&[HANDED, WANTED].concat()), note_to_reader(&TO_REVIEW));
+        let (theirs, review) = (note_to_reader(&[&HANDED[..], &WANTED].concat()), note_to_reader(&TO_REVIEW));
         self.exec(
             &format!(
                 "UPDATE org_notifications SET read_at = COALESCE(read_at, ?4), state = '{SETTLED}' WHERE task_id = ?1 AND state IS NULL AND ( \
@@ -5687,11 +5687,16 @@ impl SqliteTx<'_> {
         )?;
         Ok(())
     }
-    /// `user` sent the work back, or said that it looks good: what asked them to look at it is read.
-    pub fn notifications_reviewed(&mut self, task: &str, user: &str) -> MiniResult<()> {
+    /// `user` sent the work back, or said that it looks good: what asked them to look at it is read, up to the time of the request
+    /// they answered where they answered one.
+    pub fn notifications_reviewed(&mut self, task: &str, user: &str, upto: Option<i64>) -> MiniResult<()> {
         self.exec(
-            &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND {}", note_to_reader(&TO_REVIEW)),
-            params![task, user, mini_contract::now_ms()],
+            &format!(
+                "UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND {} \
+                 AND (?4 IS NULL OR comment_id IN (SELECT id FROM task_comments WHERE task_id = ?1 AND created_at <= ?4))",
+                note_to_reader(&TO_REVIEW)
+            ),
+            params![task, user, mini_contract::now_ms(), upto],
         )?;
         Ok(())
     }

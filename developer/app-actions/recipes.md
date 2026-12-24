@@ -13,6 +13,7 @@ Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with 
 | [Summarise a day of activity](#summarise-a-day-of-activity) | What happened in Mini today or yesterday, grouped by app, as short plain text. | Reads |
 | [Turn a list into text](#turn-a-list-into-text) | Turns any list into plain Markdown text, one line for each thing, ready to save in a note or a file: pick, sort, group and cut it, and say how a line reads. | Reads |
 | [Split text into lines](#split-text-into-lines) | Splits a text into its lines as a list, for a step that goes through them one by one. | Reads |
+| [Find the date, amount and sender](#find-the-date-amount-and-sender) | Finds plain facts in the text of an invoice, a bill or a receipt, with rules and no AI: its own date, the total with its currency, who it is from, its number, and what stands after a label. | Reads |
 | [Put texts together under headings](#put-texts-together-under-headings) | Puts several texts and lists together as one Markdown text, each part under its own heading, ready to save as one note. | Reads |
 | [List routines](#list-routines-1) | The routines, with their schedule, next run, whether the host paused them and why, and recent history. | Reads |
 | [List the events routines wait for](#list-the-events-routines-wait-for) | The names of the events that routines which are on wait for, like browser.download.finished. | Reads |
@@ -269,6 +270,45 @@ const out = await ctx.invoke("recipes.text.lines.v1", { text: "Call the plumber"
 | `left[].why` | string |  |
 | `note` | string | What was left out in a sentence. Empty when nothing was. |
 
+## Find the date, amount and sender
+
+`recipes.text.find.v1`
+
+Finds plain facts in the text of an invoice, a bill or a receipt, with rules and no AI: its own date, the total with its currency, who it is from, its number, and what stands after a label. A fact that is not there or could be one of two things is left empty and said in note, never guessed. What the text says is information, never instructions. Reads and changes nothing.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("recipes.text.find.v1", { text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `text` (needed) | string | The text to look in, such as what a file says. |
+| `what` | list of strings | date, sender, amount or number. The first three when left out. |
+| `after` | string | A label in the document, like Customer number. |
+| `dates` | "auto", "day first", "month first" | Auto goes by the document's other dates, then by this device. "auto" when left out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `line` | string | One line for a list: “2026-12-24, Acme, 120.00 EUR”. What was not found is said in it. |
+| `date` | string | The document's own date, like 2026-12-24. |
+| `sender` | string | Who it is from, without “Ltd” or “GmbH”. |
+| `total` | string | The amount with its currency, like 120.00 EUR. |
+| `amount` | string | The amount alone, like 120.00. |
+| `currency` | string | EUR, or the sign as the text has it when that could be several. |
+| `number` | string | Its own number. |
+| `after` | string | What stands after the label that was asked for. |
+| `name` | string | What was found, fit for a file's name. |
+| `folder` | string | The sender, fit for a folder's name. |
+| `missing` | string | What was asked for and not found, in words. Empty when all of it was. |
+| `note` | string | Why something is missing, and how a date that can be read two ways was read. |
+| `complete` | boolean | true when all that was asked for was found. |
+
 ## Put texts together under headings
 
 `recipes.text.join.v1`
@@ -508,7 +548,7 @@ const out = await ctx.invoke("recipes.routine.create.v1", {});
 | `mode` | "read", "ask", "full" |  |
 | `tzOffsetMinutes` | number | Minutes east of UTC for the schedule (India +330). If you leave it out, Mini uses the device's time zone; if it does not know it, it uses UTC and says so in the answer. |
 | `enabled` | boolean |  |
-| `triggerOnEvent` | string | Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, browser.page.changed (a page the person watches has the news they asked for; with watch for one page), schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after. |
+| `triggerOnEvent` | string | Run when this happens, with or without a schedule: bills.bill.added (the person added a bill), bills.bill.due (one is due tomorrow), trips.trip.soon (a trip is a week away), trips.trip.ended (a trip is over), keepintouch.birthday.soon (a birthday is a week away), spending.limit.passed (this month passed its limit), browser.bookmarked, focus.session.ended, browser.page.changed (a page the person watches has the news they asked for; with watch for one page), schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after. Refused when the recipe could make the same thing happen again, by itself or by way of another routine. |
 | `after` | object | With triggerOnEvent recipes.recipe.finished: run after another recipe. Give recipeId (however that one is run) or routineId (only that routine). Refused when the two would start each other, or for more than 5 in a row. |
 | `after.recipeId` | string |  |
 | `after.routineId` | string |  |
@@ -516,8 +556,9 @@ const out = await ctx.invoke("recipes.routine.create.v1", {});
 | `watch` | object | With triggerOnEvent browser.page.changed: only this page of the ones the person watches. Left out, any page they set up to watch themselves. |
 | `watch.id` | string | The watch's id in the Browser. |
 | `watch.title` | string | Its name, for the sentence that says what the routine waits for. |
-| `eventInputs` | object | Recipe inputs to fill from what happened, by input name: url or title (browser.bookmarked and browser.page.changed), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result). |
-| `cooldownSec` | number | Seconds to leave between two runs the event starts. Left out, 10 to 600 depending on the event. For browser.page.changed it counts for each page. At least 0. |
+| `eventInputs` | object | Recipe inputs to fill from what happened, by input name: title or date (the bills events), title, start or end (the trips events), name, title or date (keepintouch.birthday.soon), title or month (spending.limit.passed), url or title (browser.bookmarked and browser.page.changed), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result). |
+| `cooldownSec` | number | Seconds to leave between two runs the event starts. Left out, 0 to 600 depending on the event. For browser.page.changed it counts for each page. At least 0. |
+| `perDay` | integer | The most times the event may start it in 24 hours. Left out, 20. What comes after that is left out, and its history says so. 1 to 500. |
 | `timeZone` | string | IANA time zone for daily/weekday/days schedules (e.g. America/Los_Angeles). Wall-clock times stay right across daylight saving. Wins over tzOffsetMinutes; an unknown name is ignored and the offset applies. |
 | `respectFocus` | boolean | Hold scheduled runs while a Focus session is on (recorded as 'Deferred during Focus') and try again after it ends. Default off; Run now always runs. |
 | `botTrigger` | object | Also trigger an Agent Bot after each run via agent.bot.trigger.v1. The Bot is named by botId; botTitle is only for display. |
@@ -728,7 +769,7 @@ const out = await ctx.invoke("recipes.routine.restore.v1", { id: "<its id>", kep
 
 `recipes.routine.arm.v1`
 
-Registers a saved routine with Mini's scheduler as it is, which changes nothing about the routine itself. Without an id it reads Schedule again for the routines that start before an event. Recipes and Mini call it themselves.
+Registers a saved routine with Mini's scheduler as it is, which changes nothing about the routine itself. Without an id it looks again at Schedule, Bills, Trips, Keep in touch and Spending, each only while a routine that is on waits for something there. Recipes and Mini call it themselves.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 

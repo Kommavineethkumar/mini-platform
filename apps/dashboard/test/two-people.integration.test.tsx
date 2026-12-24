@@ -815,3 +815,49 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("since you last looked: Ben comes back a
     expect(again.root.querySelector('[data-testid="since"]')).toBeNull();
   } finally { for (const p of pages) p.leave(); await t.end(); }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("the team's week: three people turn their cards and read the same next week, it changes as it is changed, and nobody can tell who looks", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [DASH, SCHEDULE] });
+  const pages: { leave(): void }[] = [];
+  const now = new Date(), day = (n: number) => { const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7) + n, 12); return { at: d.getTime(), text: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }; };
+  const open = async (who: string) => {
+    const m = await t.of(who).mini(DASH), p = await page(m); pages.push(p);
+    const button = (name: string) => [...(p.card()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === name);
+    return { m, p, title: () => p.card()?.querySelector("h2")?.textContent, press: async (name: string) => { (await until(name, () => button(name))).click(); },
+      on: (n: number) => [...(p.card()?.querySelectorAll(".wk-day") ?? [])].find((d) => d.querySelector("time")?.getAttribute("datetime") === day(n).text)?.querySelector(".wk-what")?.textContent ?? "" };
+  };
+  try {
+    sessionStorage.clear();
+    const [asha, ben] = [t.of("Asha"), t.of("Ben")], people = [{ id: asha.id, name: "Asha" }, { id: ben.id, name: "Ben" }];
+    // Next Monday the duty goes from Asha to Ben; next Tuesday has a date, an event with the team and one that is only Asha's.
+    const ma = await asha.mini(DASH), zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const [turns, dates] = await Promise.all([ma.collab.room<Record<string, unknown>>("duties", { presenceMs: 0 }), ma.collab.room<Record<string, unknown>>("dates", { presenceMs: 0 })]);
+    await turns.update("duty.d", { title: "Support", people, every: "week", start: day(0).text, zone, name: "Asha" });
+    await dates.update("date.x", { title: "Launch", day: day(8).text, name: "Asha" });
+    const sched = await asha.mini(SCHEDULE), event = (title: string) => ({ title, kind: "review", start: day(8).at, end: day(8).at + 30 * 60_000, host: { id: asha.id, name: "Asha" }, attendees: [] });
+    const [shared, own] = await Promise.all([sched.collab.room("schedule"), sched.collab.room("schedule-private", { scope: "personal" })]);
+    await shared.update("evt1", event("Design review")); await own.update("evt2", event("Dentist"));
+
+    // The three are open before anybody turns a card: what is remembered is of one window, and here they share it.
+    const a = await open("Asha"); await until("her duty", () => a.p.text().includes("Your turn: Support"));
+    const b = await open("Ben"); await until("his card", () => b.p.text().includes("Support: Asha"));
+    const v = await open("Vic"); await until("Vic's card", () => v.p.text().includes("Support: Asha"));
+    for (const x of [a, b, v]) { await x.press("This week"); await until("this week", () => x.title() === "Team this week"); await x.press("Next week"); await until("next week", () => x.title() === "Team next week"); }
+    await until("whose turn it is", () => a.on(7) === "Support: Ben" && b.on(7) === "Support: you" && v.on(7) === "Support: Ben");
+    await until("the shared event, for Asha", () => a.on(8) === "Launch · 1 shared event");
+    for (const x of [a, b, v]) { await until("the date", () => x.on(8).startsWith("Launch")); expect(x.p.text()).not.toMatch(/Dentist|private/i); }
+
+    // Ben moves the date and Asha takes his turn: every open week says so at once.
+    const his = await b.m.collab.room<Record<string, unknown>>("dates", { presenceMs: 0 });
+    await until("the date reached him", () => his.get("date.x"));
+    await his.update("date.x", { title: "Launch", day: day(10).text, name: "Ben", did: "changed" });
+    await turns.update("turns.d", { turns: { [day(7).text]: { to: people[0], every: "week" } }, name: "Asha" });
+    await until("the same for all", () => [a, b, v].every((x) => x.on(10) === "Launch" && !x.on(8).includes("Launch") && x.on(7) === "Nothing to show"));
+
+    // Turning the card is written nowhere, and one press brings today back.
+    expect([...turns.entries(), ...dates.entries()].map((e) => e.id).sort()).toEqual(["date.x", "duty.d", "turns.d"]);
+    await v.press("Today");
+    await until("today again", () => v.title() === "Team today" && v.p.text().includes("Support: Asha"));
+    expect([a.title(), b.title()]).toEqual(["Team next week", "Team next week"]);
+  } finally { sessionStorage.clear(); for (const p of pages) p.leave(); await t.end(); }
+}, 90_000);

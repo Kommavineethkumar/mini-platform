@@ -5,7 +5,7 @@
 // Every use of a name, or the places it may be defined: where it is defined first, then each file, with the chosen place shown
 // beside the list. The file being edited is not moved until one is gone to, so Escape has nothing to undo.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, EmptyPanel, Icon, IconButton, Kbd, Spinner, formatShortcut, useFocusScope } from "@mini/kit";
+import { Button, Checkbox, EmptyPanel, Icon, IconButton, Kbd, Spinner, formatShortcut, useFocusScope, useExit } from "@mini/kit";
 import { FileName } from "../fileName";
 import { Marked } from "../FindInFiles";
 import { fileIcon } from "../fileIcon";
@@ -38,6 +38,7 @@ export function UsesPanel({ panel, names, front }: { panel: Extract<Panel, { kin
   const list = useRef<HTMLDivElement>(null), root = useRef<HTMLDivElement>(null), id = useId();
   useFocusScope(root, { trap: true, autofocus: false, restore: false });
   useGiveBack(root);
+  useExit(root);
   useLayoutEffect(() => { list.current?.focus({ preventScroll: true }); }, []);
   useLayoutEffect(() => { if (i + 40 > room) setRoom(i + STEP); list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [i, room]);
 

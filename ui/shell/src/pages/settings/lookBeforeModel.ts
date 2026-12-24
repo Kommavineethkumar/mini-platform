@@ -1,25 +1,26 @@
 // Settings › Appearance: what the look was when the page was opened, so a choice can be compared with it and put back one row at a time.
 // Every row applies at once, so there is nothing to save here: this only remembers.
 import { fontOptions, getTextFont, getTextSize, setTextFont, setTextSize, TEXT_SIZES, type TextFont, type TextSize } from "@mini/kit";
-import { ACCENTS, DENSITIES, accentPref, densityPref, setAccent, setDensity, type Accent, type Density } from "../../state/appearance";
+import { ACCENTS, DENSITIES, accentPref, densityPref, setAccent, setDensity, setIconPack, type Accent, type Density } from "../../state/appearance";
 import { lookPref, setLook, type Look } from "../../state/glass";
+import { ICON_PACKS, iconPack, type IconPack } from "../../state/iconPacks";
 import { sidebarCollapsed, sidebarHidden, themePref, type ThemePref } from "../../state/store";
 import { packById, setThemePack, themePackPref } from "../../state/themePack";
 import { switchTheme } from "../../state/themeWipeShell";
 
 export interface LookNow {
-  look: Look; theme: ThemePref; pack: string | null; accent: Accent; font: TextFont; density: Density; textSize: TextSize;
+  look: Look; theme: ThemePref; pack: string | null; accent: Accent; font: TextFont; density: Density; textSize: TextSize; icons: IconPack;
   /** Choosing a pack also sets the sidebar, once; putting the pack back puts that back too. */
   collapsed: boolean; hidden: boolean;
 }
 
 /** The look as it is set now. Read while drawing, it follows every change; the font and size are passed in, as they are no signals. */
 export const lookNow = (font: TextFont = getTextFont(), textSize: TextSize = getTextSize()): LookNow => ({
-  look: lookPref.value, theme: themePref.value, pack: themePackPref.value, accent: accentPref.value, font, density: densityPref.value, textSize,
+  look: lookPref.value, theme: themePref.value, pack: themePackPref.value, accent: accentPref.value, font, density: densityPref.value, textSize, icons: iconPack.value,
   collapsed: sidebarCollapsed.value, hidden: sidebarHidden.value,
 });
 
-export type LookField = "look" | "theme" | "pack" | "accent" | "font" | "density" | "textSize";
+export type LookField = "look" | "theme" | "pack" | "accent" | "font" | "density" | "textSize" | "icons";
 const of = <T extends { id: string; label: string }>(list: readonly T[], id: string) => list.find((x) => x.id === id)?.label ?? id;
 
 interface Row { field: LookField; /** The row's id on the page. */ id: string; title: string; text: (v: LookNow) => string; put: (v: LookNow) => void }
@@ -31,6 +32,7 @@ const ROWS: readonly Row[] = [
     put: (v) => { setThemePack(packById(v.pack) ? v.pack : null); sidebarHidden.value = v.hidden; sidebarCollapsed.value = v.collapsed; } },
   { field: "textSize", id: "text-size", title: "Text size", text: (v) => of(TEXT_SIZES, v.textSize), put: (v) => setTextSize(v.textSize) },
   { field: "font", id: "font", title: "Font", text: (v) => fontOptions(v.font).find((o) => o.value === v.font)?.label.replace(" (Default)", "") ?? v.font, put: (v) => setTextFont(v.font) },
+  { field: "icons", id: "icon-pack", title: "App icons", text: (v) => ICON_PACKS.find((p) => p.id === v.icons)?.name ?? v.icons, put: (v) => setIconPack(v.icons) },
   { field: "density", id: "density", title: "Density", text: (v) => of(DENSITIES, v.density), put: (v) => setDensity(v.density) },
 ];
 

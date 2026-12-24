@@ -2,9 +2,9 @@
 // gesture at a time (move, resize or draw a new event); while it lasts the grid shows the result, and only letting
 // go writes it. Everything a drag does is also on the keyboard: the arrows go from event to
 // event (up and down in a day, left and right to the next day with one), Enter opens, Alt+arrows move, Alt+Shift+arrows resize.
-import type { Ref } from "preact";
+import type { ComponentChildren, Ref } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { formatShortcut, Icon, listStep, RollingNumber, useListMotion, useSettle } from "@mini/kit";
+import { formatShortcut, Icon, listStep, RollingNumber, useListMotion, useSettle, useMakesRoom } from "@mini/kit";
 import {
   DAY_MINUTES, KIND_ICON, KIND_LABEL, MINUTE, addDays, atMinute, clock, dayKey, daysBetween, layoutDay, minuteOfDay, moved, rangeLabel, repeatSaid, resized, snap,
   startOfDay, statusOf, type Block, type Entry, type Occurrence, type ScheduleEvent, type Span,
@@ -24,6 +24,8 @@ import { restOf, usualOf, type WorkHours } from "./workHours";
 import { REPLACED, countedKeys, placeSig } from "./gridMotion";
 import type { TimeMark } from "./whichTime";
 import { AwayBlock, ClashMark, type OpenAway } from "./AwayEvents";
+import { KeptBand } from "./KeptView";
+import { daySaid as keptSaid, keptOn, type KeptSpan } from "./kept";
 import { awayOnDay, type AwayItem } from "./otherPlaces";
 import { CANT, askSaid, askWords, hasOthers, type Turnout } from "./replies";
 import { YOU_LEAD } from "./turns";
@@ -92,6 +94,10 @@ export interface WeekGridProps {
   planned?: readonly Ghost[] | undefined;
   /** This person leads it (turns.ts). */
   leads?: ((o: Occurrence) => boolean) | undefined;
+  /** Who is away on these days (AwayView.tsx), under the day heads. */
+  whoIsAway?: ComponentChildren;
+  /** The times the team keeps free of meetings (kept.ts), behind the events. */
+  kept?: readonly KeptSpan[];
   /** The whole grid, for the settle when another view takes its place. */
   rootRef?: Ref<HTMLDivElement>;
   /** The search in the header: what it leaves is another set of events, not a changed one. */
@@ -124,7 +130,7 @@ function Load({ of: load }: { of: DayLoad | undefined }) {
   );
 }
 
-export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, hours, turnout, leads, rootRef, search = "", ghosts, planned, onLeaveOut, taskSaid }: WeekGridProps) {
+export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, hours, turnout, leads, whoIsAway, kept = [], rootRef, search = "", ghosts, planned, onLeaveOut, taskSaid }: WeekGridProps) {
   const entries = useMemo(() => (ghosts?.length ? [...events, ...ghosts] : events), [events, ghosts]);
   const proposed = useMemo(() => new Set(ghosts?.map((g) => g.id)), [ghosts]);
   /** How many events a day's column holds: what is only proposed is not one. */
@@ -287,6 +293,12 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
   // After the list's own settle, so it takes its place: the lines of the grid stay, so they dim and never go blank.
   useSettle(columns, daysShown, REPLACED);
   useSettle(head, daysShown, REPLACED);
+  // Other apps' dates over the grid (a to-do from Notes, a task that is due): asked for or put away in Show, the first one opens
+  // the line for them and the hours slide down for it; the ones beside it stay where they are.
+  const allDayRoom = useRef<HTMLDivElement>(null);
+  const allDayKeys = allDay.flatMap((x, i) => x.map((it) => `${days[i]}/${it.id}`));
+  useListMotion(allDayRoom, allDayKeys, { view: daysShown, selector: ".allday-cell > button.ov-chip" });
+  useMakesRoom(allDayRoom, anyAllDay ? "days" : "");
   const flipKey = countedKeys();
 
   // The grid is one Tab stop: the event last focused, else what is on now or next today, else the first shown.
@@ -528,9 +540,10 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
     `${it.title}, from ${overlayApp(it)}${it.detail ? `, ${it.detail}` : ""}, ${when}, not an event of this schedule. Opens in ${overlayApp(it)}`;
 
   /** A column in words: the date, whether it is today, and how many events are on it, which the header row only draws. */
+  const keptDays = useMemo(() => days.map((d) => keptOn(kept, d)), [days, kept]);
   const columnLabel = (d: number, i: number) => {
     const n = counted(layouts[i]) + wholeOn(i);
-    return `${dayLabel(d)}${d === today ? ", today" : ""}${n > 0 ? `, ${n} ${n === 1 ? "event" : "events"}` : ""}`;
+    return `${dayLabel(d)}${d === today ? ", today" : ""}${n > 0 ? `, ${n} ${n === 1 ? "event" : "events"}` : ""}${keptDays[i]?.length ? `, ${keptSaid(keptDays[i] ?? [], hour12)}` : ""}`;
   };
 
   return (
@@ -551,7 +564,8 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
         ))}
       </div>
       {loads?.said && <p class="load-said">{loads.said}</p>}
-      {anyAllDay && (
+      {whoIsAway}
+      <div ref={allDayRoom}>{anyAllDay && (
         <div class="grid-allday" role="group" aria-label={bars.length > 0 ? "All day" : "All day, from other apps"}>
           <div class="gutter"><span class="allday-label">All day</span></div>
           <div class="allday-days" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
@@ -572,7 +586,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
           ))}
           </div>
         </div>
-      )}
+      )}</div>
       {other && plan && plan.own.length > 0 && (
         <p class="clock-shift">Clocks change this week. On {listWords(plan.own.map((o) => dayName(o.day)))}, the times in {other.name} are written in the day itself.</p>
       )}
@@ -602,6 +616,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
               >
                 {hours && restOf(hours, new Date(d).getDay()).map((r) => <div key={`rest/${r.from}`} class="rest" style={{ top: px(r.from), height: px(r.to - r.from) }} aria-hidden="true" />)}
                 {plan && <ZoneHours own labels={plan.own.find((o) => o.day === d)?.labels ?? []} hourPx={HOUR_PX} />}
+                {keptDays[i]?.map((s) => <KeptBand key={`${s.time.id}${s.start}`} span={s} top={px(minuteOfDay(s.start))} height={px((s.end === addDays(d, 1) ? DAY_MINUTES : minuteOfDay(s.end)) - minuteOfDay(s.start))} />)}
                 {(layouts[i] ?? []).map((b) => block(b, d))}
                 {planned?.filter((g) => startOfDay(g.start) === d).map((g) => (
                   <div key={g.id} class="ev ghost" style={{ top: px(minuteOfDay(g.start)), height: px((g.end - g.start) / MINUTE), left: 0, width: "100%" }}>

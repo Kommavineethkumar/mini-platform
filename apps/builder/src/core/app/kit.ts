@@ -20,7 +20,7 @@
 // tokens.css reaches into a generated app through them.
 // Pure: no DOM, no Preact.
 
-import { BLOCK_NEEDS, BLOCK_PARTS, BLOCKS } from "./blocks";
+import { BLOCK_NEEDS, BLOCK_PARTS, BLOCKS, COMPOSED } from "./blocks";
 import { attrsOf, readStyle, styleElements } from "./look";
 import { namesIn } from "./scope";
 
@@ -440,7 +440,7 @@ export function helpersFor(script: string): string {
 
 /** The blocks (blocks.ts) `script` calls and does not declare itself, with the pieces they share: what preview.ts `appPage` adds to the page. */
 export function blocksFor(script: string): string {
-  return sources(script, BLOCKS, { ...BLOCK_PARTS, ...BLOCKS }, BLOCK_NEEDS)
+  return sources(script, { ...BLOCKS, ...COMPOSED }, { ...BLOCK_PARTS, ...BLOCKS, ...COMPOSED }, BLOCK_NEEDS)
     .map((source) => source.replace(/\n +/g, "\n"))
     .join("\n");
 }
