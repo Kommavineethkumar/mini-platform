@@ -25,6 +25,7 @@
 // must not reference anything outside its own body: constants come in through `config`.
 
 import { jobBootSource } from "./jobs";
+import { toolBootSource } from "./tools";
 import { type AppSurfaces, surfaceBootSource } from "./surfaces";
 import { RECORD_PREFIX, type RecordStore } from "./records";
 import { PREVIEW_NOTES } from "./uses";
@@ -81,8 +82,8 @@ interface BootConfig {
 export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables">, html = ""): string {
   const config: BootConfig = { prefix: KV_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, flushMs: FLUSH_MS, batch: BATCH_MAX, notes: PREVIEW_NOTES };
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
-  // so does one with scheduled jobs (jobs.ts, read from `html`).
-  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)});\n${reachBootSource()}${surfaceBootSource(surfaces)}${jobBootSource(html)}`;
+  // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`).
+  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)});\n${reachBootSource()}${surfaceBootSource(surfaces)}${toolBootSource(html)}${jobBootSource(html)}`;
 }
 
 type Listener = EventListenerOrEventListenerObject;

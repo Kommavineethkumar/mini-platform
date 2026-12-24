@@ -88,6 +88,10 @@ const ID_RE = /^[a-z][a-z0-9-]{0,23}$/;
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
 export const isJobType = (type: string): boolean => type.trim().toLowerCase() === JOB_TYPE;
+/** The `type` of a tool's script block (tools.ts): code the app offers Mini's Agent and other apps. */
+export const TOOL_TYPE = "text/mini-tool";
+/** A block of the app's own code that runs without a page: a job or a tool. The readers of what an app uses take both. */
+export const isPagelessType = (type: string): boolean => isJobType(type) || type.trim().toLowerCase() === TOOL_TYPE;
 
 /** `mon wed`, `weekdays` or `weekend` as day numbers; null when a word is not a day. */
 function readDays(text: string): number[] | null {
@@ -115,17 +119,17 @@ function readEvery(text: string): number | null {
 }
 
 /** What a job's code cannot use, because no page is there when it runs. */
-const NOT_THERE: ReadonlyArray<readonly [RegExp, string]> = [
+export const NOT_THERE: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![\w$.])(?:document|window|self|globalThis|navigator|parent|top)\s*[.[]/, "the page (document, window)"],
   [/(?<![\w$.])(?:sessionStorage|indexedDB)(?![\w$])/, "any storage but localStorage"],
   [/(?<![\w$.])(?:setInterval|requestAnimationFrame|alert|confirm|prompt)\s*\(/, "setInterval or a dialog"],
-  [/(?<![\w$.])mini\s*\.\s*(?:inbox|runJob|onJobRun|fs|net|model|activity)(?![\w$])/, "any mini call but mini.table, mini.fetch, mini.ask, mini.use and mini.notify"],
+  [/(?<![\w$.])mini\s*\.\s*(?:inbox|runJob|onJobRun|tool|fs|net|model|activity)(?![\w$])/, "any mini call but mini.table, mini.fetch, mini.ask, mini.use and mini.notify"],
   [/(?<![\w$.])(?:new\s+)?Intl\s*\.\s*(?:RelativeTimeFormat|ListFormat|PluralRules|Segmenter|DisplayNames)|\b(?:dateStyle|timeStyle)\s*:/, 'dateStyle, timeStyle or Intl.RelativeTimeFormat (name the parts instead, like { weekday: "long", month: "short", day: "numeric" })'],
   [/(?<![\w$.])(?:import|export)(?=[\s({*])/, "import or export"],
 ];
 
 /** The script with its comments and string text blanked, so a word in a sentence is not taken for code. */
-function codeOnly(script: string): string {
+export function codeOnly(script: string): string {
   return script.replace(/\/\*[\s\S]*?\*\/|(?<![:\\])\/\/[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, (m) => (m.startsWith("/") ? m.replace(/[^\n]/g, " ") : `${m[0]}${m.slice(1, -1).replace(/[^\n]/g, " ")}${m[0]}`));
 }
 
@@ -183,11 +187,11 @@ export function readJobs(html: string): { jobs: AppJob[]; problems: JobProblem[]
 /** The jobs that can run. */
 export const jobsOf = (html: string): AppJob[] => readJobs(html).jobs;
 
-/** Every job block's script, for the readers that work out what an app uses. A block that cannot run counts too. */
-export function jobScripts(html: string): { body: string; at: number }[] {
+/** Every job's and tool's script, for the readers that work out what an app uses. A block that cannot run counts too. */
+export function pagelessScripts(html: string): { body: string; at: number }[] {
   const out: { body: string; at: number }[] = [];
   for (const m of html.matchAll(SCRIPT_RE)) {
-    if (isJobType(attrsOf(m[1] ?? "").get("type") ?? "")) out.push({ body: m[2] ?? "", at: (m.index ?? 0) + m[0].indexOf(">") + 1 });
+    if (isPagelessType(attrsOf(m[1] ?? "").get("type") ?? "")) out.push({ body: m[2] ?? "", at: (m.index ?? 0) + m[0].indexOf(">") + 1 });
   }
   return out;
 }
@@ -464,10 +468,10 @@ export function jobTables(tables: TableSpec[], tools: ReturnType<typeof recordTo
   return { table, changes: () => Array.from(changed.values()) };
 }
 
-const KIT_LIMITS = { runs: JOB_LIMITS.runs, text: JOB_LIMITS.text, notes: JOB_LIMITS.notes };
+export const KIT_LIMITS = { runs: JOB_LIMITS.runs, text: JOB_LIMITS.text, notes: JOB_LIMITS.notes };
 
 /** A job's script as a function expression. Strict in both places, and without the names only a page has. */
-const jobFunction = (body: string): string => `async function(localStorage,mini,document,window,self,parent,top,sessionStorage){"use strict";${body}\n}`;
+export const jobFunction = (body: string, first = ""): string => `async function(${first}localStorage,mini,document,window,self,parent,top,sessionStorage){"use strict";${body}\n}`;
 
 // ---- the worker -----------------------------------------------------------------------------------------------------
 
@@ -486,16 +490,16 @@ interface JobWorkerConfig {
 }
 
 /** What `jobTables` needs, passed in only when a job uses the app's tables. */
-interface TableKit {
+export interface TableKit {
   tools: ReturnType<typeof recordTools>;
   over: typeof jobTables;
   store: typeof kvRecordStore;
 }
 const tablesFor = (jobs: readonly AppJob[], html: string): TableSpec[] => (jobs.some((j) => TABLE_USE.test(j.body)) ? tablesOf(html) : []);
-const tableKitSource = (tables: readonly TableSpec[]): string =>
+export const tableKitSource = (tables: readonly TableSpec[]): string =>
   tables.length === 0 ? "null" : `{tools:(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}),over:(${jobTables.toString()}),store:(${kvRecordStore.toString()})}`;
 
-interface WorkerCtx {
+export interface WorkerCtx {
   cap(capability: string, op: string, args?: Record<string, unknown>): Promise<unknown>;
   invoke(action: string, input?: unknown): Promise<unknown>;
 }
@@ -507,64 +511,66 @@ export function jobWorkerSource(ns: string, name: string, html: string, ls: stri
   const tables = tablesFor(jobs, html);
   const config: JobWorkerConfig = { tables, records: RECORD_PREFIX, rows: RECORD_LIMITS.rows, name, ls, prefix: JOB_PREFIX, offPrefix: JOB_OFF_PREFIX, atPrefix: JOB_AT_PREFIX, sites, jobs: jobs.map((j) => ({ id: j.id, action: jobActionId(ns, j.id), when: j.when })) };
   const bodies = jobs.map((j) => `${JSON.stringify(j.id)}:${jobFunction(j.body)}`).join(",\n");
-  return `(${jobWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),{${bodies}},${tableKitSource(tables)})`;
+  return `(${jobWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),{${bodies}},${tableKitSource(tables)},(${pagelessMini.toString()}))`;
+}
+
+/**
+ * `mini` for code that runs with no page: the calls the page has (reach.ts, crossApp.ts), over the worker's own context. The
+ * host checks the manifest's sites, actions and permissions again on every one. `own` is what the caller adds (`table`,
+ * `notify`), `later` what it says after a website could not be reached. Serialised into worker.js.
+ */
+export function pagelessMini(cfg: { name: string; sites: readonly string[] }, ctx: WorkerCtx, own: Record<string, unknown>, later = "") {
+  return Object.freeze({
+    ...own,
+    ask: async (question: unknown, more?: { system?: unknown; maxTokens?: unknown }) => {
+      const prompt = typeof question === "string" ? question.trim() : "";
+      if (!prompt) throw new Error("mini.ask needs a question in words.");
+      const system = typeof more?.system === "string" ? more.system.trim() : "";
+      const res = (await ctx.cap("model", "complete", {
+        ...(system ? { system: system.slice(0, 4000) } : {}),
+        messages: [{ role: "user", content: prompt.slice(0, 12000) }],
+        maxTokens: typeof more?.maxTokens === "number" && more.maxTokens >= 1 ? Math.min(Math.floor(more.maxTokens), 1024) : 1024,
+        stream: false,
+      })) as { text?: unknown } | null;
+      const text = typeof res?.text === "string" ? res.text.trim() : "";
+      if (!text) throw new Error("The AI model gave no answer.");
+      return text;
+    },
+    fetch: async (address: unknown, init?: { method?: unknown; headers?: unknown; body?: unknown }) => {
+      const url = String(address);
+      const site = /^https:\/\/([A-Za-z0-9.-]+)(?=[/?#]|$)/.exec(url)?.[1]?.toLowerCase();
+      if (!site || !cfg.sites.includes(site)) throw new Error(`This app may not reach ${site ?? "that address"}.`);
+      const headers: Record<string, string> = {};
+      for (const [k, v] of Object.entries((init?.headers ?? {}) as Record<string, unknown>).slice(0, 32)) if (typeof v === "string" || typeof v === "number") headers[k] = String(v);
+      let body: string | undefined;
+      if (init?.body !== undefined && init.body !== null) {
+        body = typeof init.body === "string" ? init.body : JSON.stringify(init.body);
+        if (typeof init.body !== "string" && !Object.keys(headers).some((k) => k.toLowerCase() === "content-type")) headers["Content-Type"] = "application/json";
+      }
+      const res = (await ctx.cap("net.fetch", "request", { method: String(init?.method ?? "GET").toUpperCase(), url, headers, ...(body === undefined ? {} : { body }) }).catch((err: unknown) => {
+        // A person reads this (on the panel, in Settings, from the Agent), so not the network library's own words.
+        throw /could not reach|timed? ?out|connect/i.test(String(err instanceof Error ? err.message : err)) ? new Error(`Could not reach ${site}.${later}`) : err;
+      })) as { status?: unknown; headers?: unknown; body?: unknown } | null;
+      const status = typeof res?.status === "number" ? res.status : 0;
+      const text = typeof res?.body === "string" ? res.body : "";
+      const got: Record<string, string> = {};
+      for (const [k, v] of Object.entries((res?.headers ?? {}) as Record<string, unknown>)) if (typeof v === "string") got[k.toLowerCase()] = v;
+      return Object.freeze({
+        ok: status >= 200 && status < 300,
+        status,
+        url,
+        headers: Object.freeze({ get: (name: unknown) => got[String(name).toLowerCase()] ?? null }),
+        text: async () => text,
+        json: async () => JSON.parse(text) as unknown,
+      });
+    },
+    use: async (action: unknown, input?: unknown) => ctx.invoke(String(action), input ?? {}),
+  });
 }
 
 /** Serialised into worker.js: runs in QuickJS with no window, where `ctx` is the only way out. */
-export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobKit>, bodies: Record<string, JobFn>, records: TableKit | null) {
+export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobKit>, bodies: Record<string, JobFn>, records: TableKit | null, miniFor: typeof pagelessMini) {
   const table: Record<string, (input: unknown, ctx: WorkerCtx) => Promise<unknown>> = {};
-
-  // The same calls the page has (reach.ts, crossApp.ts), over the worker's own context. The host checks the manifest's
-  // sites, actions and permissions again on every one.
-  const miniOver = (ctx: WorkerCtx, table: unknown, notify: unknown, due: number) =>
-    Object.freeze({
-      ...(table ? { table } : {}),
-      notify,
-      due: new Date(due),
-      ask: async (question: unknown, more?: { system?: unknown; maxTokens?: unknown }) => {
-        const prompt = typeof question === "string" ? question.trim() : "";
-        if (!prompt) throw new Error("mini.ask needs a question in words.");
-        const system = typeof more?.system === "string" ? more.system.trim() : "";
-        const res = (await ctx.cap("model", "complete", {
-          ...(system ? { system: system.slice(0, 4000) } : {}),
-          messages: [{ role: "user", content: prompt.slice(0, 12000) }],
-          maxTokens: typeof more?.maxTokens === "number" && more.maxTokens >= 1 ? Math.min(Math.floor(more.maxTokens), 1024) : 1024,
-          stream: false,
-        })) as { text?: unknown } | null;
-        const text = typeof res?.text === "string" ? res.text.trim() : "";
-        if (!text) throw new Error("The AI model gave no answer.");
-        return text;
-      },
-      fetch: async (address: unknown, init?: { method?: unknown; headers?: unknown; body?: unknown }) => {
-        const url = String(address);
-        const site = /^https:\/\/([A-Za-z0-9.-]+)(?=[/?#]|$)/.exec(url)?.[1]?.toLowerCase();
-        if (!site || !cfg.sites.includes(site)) throw new Error(`This app may not reach ${site ?? "that address"}.`);
-        const headers: Record<string, string> = {};
-        for (const [k, v] of Object.entries((init?.headers ?? {}) as Record<string, unknown>).slice(0, 32)) if (typeof v === "string" || typeof v === "number") headers[k] = String(v);
-        let body: string | undefined;
-        if (init?.body !== undefined && init.body !== null) {
-          body = typeof init.body === "string" ? init.body : JSON.stringify(init.body);
-          if (typeof init.body !== "string" && !Object.keys(headers).some((k) => k.toLowerCase() === "content-type")) headers["Content-Type"] = "application/json";
-        }
-        const res = (await ctx.cap("net.fetch", "request", { method: String(init?.method ?? "GET").toUpperCase(), url, headers, ...(body === undefined ? {} : { body }) }).catch((err: unknown) => {
-          // The person reads this on the panel and in Settings, so not the network library's own words.
-          throw /could not reach|timed? ?out|connect/i.test(String(err instanceof Error ? err.message : err)) ? new Error(`Could not reach ${site}. It tries again at its next time.`) : err;
-        })) as { status?: unknown; headers?: unknown; body?: unknown } | null;
-        const status = typeof res?.status === "number" ? res.status : 0;
-        const text = typeof res?.body === "string" ? res.body : "";
-        const got: Record<string, string> = {};
-        for (const [k, v] of Object.entries((res?.headers ?? {}) as Record<string, unknown>)) if (typeof v === "string") got[k.toLowerCase()] = v;
-        return Object.freeze({
-          ok: status >= 200 && status < 300,
-          status,
-          url,
-          headers: Object.freeze({ get: (name: unknown) => got[String(name).toLowerCase()] ?? null }),
-          text: async () => text,
-          json: async () => JSON.parse(text) as unknown,
-        });
-      },
-      use: async (action: unknown, input?: unknown) => ctx.invoke(String(action), input ?? {}),
-    });
 
   for (const job of cfg.jobs) {
     const key = cfg.prefix + job.id;
@@ -603,7 +609,7 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
       const box = kit.noteBox();
       const due = missed ?? (why ? kit.lastDue(when, now) : null) ?? now;
       try {
-        const text = kit.clean(await (bodies[job.id] as JobFn)(over.storage, miniOver(ctx, tables?.table, box.notify, due)));
+        const text = kit.clean(await (bodies[job.id] as JobFn)(over.storage, miniFor(cfg, ctx, { ...(tables ? { table: tables.table } : {}), notify: box.notify, due: new Date(due) }, " It tries again at its next time.")));
         // Everyone's Mini runs this at its own time: each would add its own copy, and a worker cannot reach the workspace.
         if (shared && tables?.changes().length) throw new Error(kit.sharedText(cfg.name));
         const changes = over.changes();
