@@ -93,6 +93,9 @@ contract's (`developer/actions-and-agents.md`): the Agent looks things up freely
 another app reads a list only when its manifest names that action and the person allowed it. An app that uses only its own
 storage installs without a permission review, so Builder says what the Agent can do with its records before "Add to my Mini".
 
+Every record comes with `createdAt` and `updatedAt`, and the list action's output says the table in words (`x-record`): Recipes starts on them
+([recipes-made-apps.md](recipes-made-apps.md)).
+
 Because records change from outside the page, an app works out totals from the records and never stores one beside them.
 
 Spreadsheets in and out, and a copy of everything: `builder-app-import.md`.
