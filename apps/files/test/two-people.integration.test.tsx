@@ -203,7 +203,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("words from another app become a file on
   /** This person's `mini`, with the two things only a window has: words sent to a view, and an agent's question to it. */
   const windowed = async (who: string) => {
     const m = await t.of(who).mini(APP, { labsShelf: true }), hears = new Set<(intent: unknown) => void>(), answers = new Map<string, (input: unknown, ctx: unknown) => Promise<unknown>>();
-    const own = { on: (event: string, cb: (v: never) => void) => event === "intent" ? (hears.add(cb as never), () => { hears.delete(cb as never); }) : m.on(event, cb as never),
+    const own = { on: (event: string, cb: (v: never) => void) => { if (event !== "intent") return m.on(event, cb as never); hears.add(cb as never); return () => { hears.delete(cb as never); }; },
       handle: (id: string, fn: never) => { answers.set(id, fn); return m.handle(id, fn); } };
     const mini = new Proxy(m, { get: (of, key) => Reflect.get(key in own ? own : of, key) as unknown });
     return { mini, send: (data: unknown) => { for (const cb of [...hears]) cb({ intent: "share.text", from: "dev.mini.notes", data }); }, ask: (id: string, input: unknown = {}) => answers.get(id)?.(input, { context: m.context, actor: { kind: "agent" } }) };
