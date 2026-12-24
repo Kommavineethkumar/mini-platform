@@ -39,7 +39,7 @@ import { useSecondClock } from "./SecondClockView";
 import { DayTogether } from "./DayTogether";
 import { GoToDate } from "./GoToDate";
 import { SameTimeLine } from "./SameTimeLine";
-import { sameTime } from "./sameTime";
+import { sameEvent, sameTime } from "./sameTime";
 import { FitLine, FitPanel, PANEL_NARROW, TaskBlockMore, fitLineSays } from "./FitPanel";
 import { write, type Written } from "./fitWrites";
 import { RestLine, RestPanel, toRow } from "./RestPanel";
@@ -184,7 +184,7 @@ import { bindSaver, saveDay, type SaveAnswer } from "./daySave";
 import { bindFreer, type Freer } from "./freeForApp";
 import { chatReadsPrivate } from "./agentEvents";
 import { bindCreator, bindUndoer, createAsked, NOT_YOURS, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
-import { beforeStore, bindChanger, changeAsked, putBackAsked, removeAsked, type Changer } from "./askedChange";
+import { beforeStore, bindChanger, changeAsked, planWayBack, putBackAsked, removeAsked, type Changer } from "./askedChange";
 import { aboutSaid, aboutThing, TERMINAL_APP, boardTaskOf, dayAsked, iconFor, kindSaid, planAsked, planDraft, taskPlace, todosOf, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
 import { useLastLive } from "./lastLive";
@@ -2292,7 +2292,7 @@ export function App() {
       taking: (range) => expandEvents(stored, range).filter((o) => dateWhose.allMine || o.private || takesTimeOf(o, me, me)),
     });
     if (written.length) fitWritten.current(written, said);
-    return answer;
+    return written.length ? { ...answer, ...await planWayBack(written, BEFORE) } : answer;
   };
   freer.current = () => (planWhere && (planWhere === "private" ? ps : rs).status === "loading" ? null
     : { room: planWhere ? roomFor(planWhere === "private") : null, place: scope.key });
@@ -2709,7 +2709,7 @@ export function App() {
   ) : busy.shared.length > 0 ? (value) => (busyOf(busy.shared, value.attendees).length > 0 ? <BusyThen value={value} shared={busy.shared} me={me} now={now} /> : null) : undefined;
   // What the person already has at the time the form says. "Find a time" says it for everyone on the event, this person included.
   const alongsideFor = (id: string): EventDialogProps["alongside"] => !eventsRead ? undefined : (value, onPick) => (labs.findTime && value.attendees.length > 0 ? null
-    : <SameTimeLine found={sameTime({ stored, except: id, me, allMine: scope.kind === "personal", span: value, now, declined: (o) => whoOf(o)?.mine?.answer === "no" })} hour12={hour12} onPick={onPick} />);
+    : <SameTimeLine found={sameTime({ stored, except: id, me, allMine: scope.kind === "personal", span: value, now, declined: (o) => whoOf(o)?.mine?.answer === "no" })} itself={sameEvent({ stored, except: id, span: value }, value.title)} hour12={hour12} onPick={onPick} />);
   // Whoever is on it and said that they are away that day comes first. `at`: the date of a series that is open, which is not its first.
   const today = dayKey(now), awayAhead = teamAway.all.filter((a) => a.to >= today);
   const finderFor = (id: string, at?: Span, folded = false): EventDialogProps["finder"] => {
@@ -3035,9 +3035,9 @@ export function App() {
                 <div class="card-foot">
                   {status === "live" ? <Pill kind="ok" dot>Live now · {timeLeft(v.end - now)}</Pill>
                     : <Pill kind="warn">Starts in {Math.max(1, Math.ceil((v.start - now) / MINUTE))} min</Pill>}
+                  {status !== "upcoming" && lateOf(o)}
                   {stripActs(o)}
                 </div>
-                {status !== "upcoming" && lateOf(o)}
                 {on}
                 {prep && <GetReady key={String(labs.bring)} title={v.title} ready={prep.ready} all={prep.all} last={prep.before} onOpenEvent={() => openOccurrence(o)} current={() => roomFor(o.private) !== null}
                   load={(again) => { if (labs.bring) bring.load(bringTo(o.eventId, o.private, o.repeating, o.day).event, again); }}

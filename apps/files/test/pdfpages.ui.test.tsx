@@ -270,6 +270,7 @@ it("says why a file can't be opened, and asks before changes are lost", async ()
   await press(button("Leave page 1 out"));
   await press(sheet()?.querySelector<HTMLButtonElement>(".dh button")); await settle();
   expect(sheet()?.textContent).toContain("Close without saving?");
+  expect(document.activeElement?.textContent).toBe("Keep arranging");
   await press(button("Keep arranging"));
   expect(words()).toBe("two three four");
   await press(sheet()?.querySelector<HTMLButtonElement>(".dh button"));

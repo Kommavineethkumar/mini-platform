@@ -36,7 +36,7 @@ export function SettingsDialog({ instance, add }: { instance: Instance; /** Quic
   const built = useMemo(() => buildInput(fields, raw), [fields, raw]);
   const name = store.titleOf({ ...instance, title: undefined });
   const save = () => {
-    if (Object.keys(built.errors).length) return;
+    if (Object.keys(built.errors).length) { setTried(true); return; }
     const wrong = spec?.settings === "links" ? Object.keys(done.errors)[0] : undefined;
     if (wrong) { setTried(true); focusAddress(wrong); return; }
     const input = spec?.settings === "links" ? { ...instance.input, links: done.links } : fields.length ? built.value : instance.input;
@@ -49,9 +49,9 @@ export function SettingsDialog({ instance, add }: { instance: Instance; /** Quic
   };
   return (
     <Dialog title={`${name} settings`} width={spec?.settings === "links" ? 640 : 460} typed={[title, raw, links.filter((l) => l.title.trim() || l.url !== "")]} onClose={() => (modal.value = null)}
-      footer={<><Button onClick={() => (modal.value = null)}>Cancel</Button><Button kind="primary" disabled={Object.keys(built.errors).length > 0} onClick={save}>Save</Button></>}>
+      footer={<><Button onClick={() => (modal.value = null)}>Cancel</Button><Button kind="primary" onClick={save}>Save</Button></>}>
       <Field label="Title on the dashboard" value={title} placeholder={name} onInput={setTitle} />
-      {spec?.settings === "links" ? <LinksEditor links={links} errors={tried ? done.errors : {}} onChange={setLinks} onEnter={save} /> : <SchemaForm fields={fields} raw={raw} errors={built.errors} onChange={setRaw} />}
+      {spec?.settings === "links" ? <LinksEditor links={links} errors={tried ? done.errors : {}} onChange={setLinks} onEnter={save} /> : <SchemaForm fields={fields} raw={raw} errors={built.errors} tried={tried} onChange={setRaw} />}
     </Dialog>
   );
 }

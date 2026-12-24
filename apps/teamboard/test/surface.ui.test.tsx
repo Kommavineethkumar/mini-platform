@@ -82,7 +82,7 @@ async function openSheet() {
   await tick();
 }
 
-describe("One surface on the Team board", () => {
+describe("One surface in Board", () => {
   beforeEach(() => {
     sdk.kv.clear(); sdk.posted.length = 0; vi.clearAllMocks();
     sdk.kv.set(KEY, { v: 1, seq: 1, createdAt: 1, tasks: [card()], comments: [] } satisfies PersonalState);

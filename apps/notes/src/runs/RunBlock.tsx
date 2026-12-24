@@ -76,10 +76,10 @@ function actionWords(action: string): string {
   return `${app.charAt(0).toUpperCase()}${app.slice(1)} · ${name || action}`;
 }
 
-const modeName = (mode: RecipeNoteDraft["mode"]): string => (mode === "read" ? "Read" : mode === "full" ? "Full" : "Ask");
+const modeName = (mode: RecipeNoteDraft["mode"]): string => (mode === "read" ? "Look only" : mode === "full" ? "Run every step" : "Make changes in Mini");
 
 /** A problem's words, with what the engine put between backticks drawn as code (still plain text, never markup). */
-const withCode = (s: string) => s.split("`").map((part, i, all) => (i % 2 && i < all.length - 1 ? <code key={i}>{part}</code> : i % 2 ? `\`${part}` : part));
+const withCode = (s: string) => s.split(/(?<!`)`(?!`)/).map((part, i, all) => (i % 2 && i < all.length - 1 ? <code key={i}>{part}</code> : i % 2 ? `\`${part}` : part));
 
 const SHOW_RUNS = 5;
 
@@ -375,7 +375,7 @@ function RecipeParts({ recipe, inputValue, setValue, stepOf, busy }: {
             <li class="run-step tone-muted">
               <span class="run-num" aria-hidden="true">{recipe.steps.length + 1}</span>
               <div class="run-step-body">
-                <div class="run-step-top"><strong>Ask the Agent</strong><span class="run-kind">Agent · {modeName(recipe.mode)} mode</span></div>
+                <div class="run-step-top"><strong>Ask the Agent</strong><span class="run-kind">Agent · {modeName(recipe.mode)}</span></div>
                 <span class="run-state">{recipe.prompt.split("\n")[0]}</span>
               </div>
             </li>
@@ -384,7 +384,7 @@ function RecipeParts({ recipe, inputValue, setValue, stepOf, busy }: {
       )}
       {!recipe.steps.length && recipe.prompt && (
         <ol class="run-steps" aria-label="Steps">
-          <li class="run-step tone-muted"><span class="run-num" aria-hidden="true">1</span><div class="run-step-body"><div class="run-step-top"><strong>Ask the Agent</strong><span class="run-kind">Agent · {modeName(recipe.mode)} mode</span></div><span class="run-state">{recipe.prompt.split("\n")[0]}</span></div></li>
+          <li class="run-step tone-muted"><span class="run-num" aria-hidden="true">1</span><div class="run-step-body"><div class="run-step-top"><strong>Ask the Agent</strong><span class="run-kind">Agent · {modeName(recipe.mode)}</span></div><span class="run-state">{recipe.prompt.split("\n")[0]}</span></div></li>
         </ol>
       )}
     </>

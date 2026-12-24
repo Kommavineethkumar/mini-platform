@@ -259,7 +259,7 @@ export function blockedMessage(consumed: ConsumedContext): string {
   const p = consumed.blocked?.problems ?? [];
   const what = (r: ContextProblem) => ({ changed: "changed", missing: "is no longer available", denied: "can no longer be read", scope_changed: "", destination_changed: "" })[r];
   if (p.some((x) => x.reason === "scope_changed")) return "The chat moved to another workspace or project after the context was reviewed. Review it again before running.";
-  if (p.some((x) => x.reason === "destination_changed")) return "The model or provider changed after the context was reviewed. Review it again before running.";
+  if (p.some((x) => x.reason === "destination_changed")) return "The model or AI service changed after the context was reviewed. Review it again before running.";
   const lines = p.map((x) => `${x.label ?? x.id.split(":").slice(2).join(":")} ${what(x.reason)}`);
   return `Context changed since it was reviewed, so the run did not start: ${lines.join("; ")}. Review it again, or remove those items.`;
 }

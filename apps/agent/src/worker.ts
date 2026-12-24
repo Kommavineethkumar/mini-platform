@@ -2826,7 +2826,7 @@ export default {
     if (!r.ok) {
       if (r.reason === "not_found") throw notFound("That chat does not exist.", { conversation: conversationId });
       if (r.reason === "item_not_found") throw notFound("That chat has no such item.", { conversation: conversationId, item: input.itemId });
-      throw invalid(r.reason === "compacted" ? "That part of the chat was summarized when its context filled up; fork from a later message." : `The chat cannot be forked (${r.reason}).`);
+      throw invalid(r.reason === "compacted" ? "That part of the chat was summarised when its context filled up; fork from a later message." : `The chat cannot be forked (${r.reason}).`);
     }
     return { conversationId: r.conversation.id, title: r.conversation.title, forkOf: r.forkOf, items: r.conversation.items.length };
   },

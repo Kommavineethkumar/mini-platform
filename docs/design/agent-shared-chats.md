@@ -48,6 +48,14 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
   touch another person's. It is a note between people: no one's agent starts, and nothing is allowed that wasn't before.
   In the owner's own chat, the checklist over the message box shows it too: "Ben is on this", then "Ben did this". Beside that,
   "Tell my agent" puts a line about it in the owner's message box, so the agent leaves that part alone or goes on from it once they send it.
+- **Asking someone for a part**: the chat's owner presses "Ask someone…" under a line that nobody has and picks a teammate. The list is the
+  portal's own, read when the dialog opens, without people who can only look; two people with one name show their address there, which goes
+  nowhere else. The one who is asked finds "Asha mentioned you in steps for Ben" in Mini's inbox, a line on the page a new chat starts on, and
+  "Asha asks you to do this" under the line, with "I'll do this" and "I can't". Saying that they can't tells the owner, who then asks someone
+  else or clears it. Anyone else can still take the line on. The ask is over once someone has the line, or when an update has it done, gone
+  or worded another way. Only the owner's word counts as an ask, only the asked person can say no for themselves, and nobody's agent starts.
+  The checklist or plan in the owner's own chat says it too: "You asked Ben", or "Ben can't do this" with a way to ask someone else. A chat
+  with a line this person has says "You are on 1 step" on the list, and an update that has that line done, gone or reworded ends it.
 - **“Ben shared …”** comes up in the message box of a new chat while its first message is typed, when a teammate already shared a chat about
   the same thing. A press opens that chat; what was typed stays. **Add to this chat** attaches it, and nothing is sent until the person
   sends it. It goes by the names of the shared chats: two words or more must match, and most of the name. What is typed stays on the
@@ -87,7 +95,7 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
   inbox, also while their Agent is closed. A new name or note alone tells nobody. The switch says that people in the workspace can see who
   follows, and the sharer's dialog names the followers before the press that tells them. The notice is read once the chat was opened.
 - **Someone whose Agent is closed** finds it in Mini's inbox when a teammate suggests a message for their chat, finishes a part of its checklist,
-  says an answer in it isn't right, or answers their question: "Ben mentioned you in chats shared by Asha". A press opens that chat or
+  can't take on a part they were asked for, says an answer in it isn't right, or answers their question: "Ben mentioned you in chats shared by Asha". A press opens that chat or
   question. The dialog says so before the press that sends it. It is read in the inbox once it is dealt with in the Agent.
 A personal workspace has no teammates, so none of it is there. People who can only look see the list and read the chats.
 
@@ -174,6 +182,7 @@ screen in front of its owner, a chat someone follows while it is still marked Ne
 | `chat-now` | the shared chat's id: `id, by, at, is` (`working`, `waiting` or `finished`) |
 | `chat-next` | the later shared chat's id: `id, after, by, at` |
 | `chat-parts` | the shared chat's id and a mark of the line: `id, by, at, is` (on it or done); never the line's words |
+| `chat-wants` | the same mark as in `chat-parts`: `id, by, at, is` (asked, with `to`, or no); never the line's words |
 | `chat-checks` | `c<token>`: `id, chat, on` (a mark of the answer, never its words), `by, at, is` (right or wrong)`, text?, tip?` (the suggestion it made) |
 | `chat-top` | the shared chat's id: `id, by, at` |
 | `chat-watch` | the shared chat's id and a mark of the person who follows it: `id, by, at` |

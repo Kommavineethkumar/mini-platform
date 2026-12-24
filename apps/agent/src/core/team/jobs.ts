@@ -13,6 +13,7 @@ import { checkPart, type Part, partId, partsIn, staleParts } from "./parts";
 import { checkPrompt, mayRemove, MAX_PROMPTS, PROMPT_CHARS, PROMPT_NAME_CHARS, promptsOf, type TeamPrompt } from "./prompts";
 import { checkTop, MAX_TOP, staleTop, type Top, topOf } from "./top";
 import { answerId, checkTip, staleTips, type Tip, TIP_CHARS, tipsOf, type Used, WAITING_EACH } from "./tips";
+import { checkWant, staleWants, type Want, wantId } from "./wants";
 import { checkWatch, staleWatches, type Watch, watchesIn, watchId } from "./watch";
 
 /** The list's room: the parts of it used here. */
@@ -365,6 +366,39 @@ export async function sweepParts(desk: Desk, room: ListRoom): Promise<void> {
   if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
   const old = staleParts(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id).slice(0, 50);
   if (old.length) await room.batch(old.map((id) => ({ op: "del" as const, id }))).catch(() => {});
+}
+
+// ------------------------------------------------------------------ asking someone to take a part on
+
+/** Ask a teammate to take a line of the person's own shared chat on. Whoever was asked before, or can't, makes way. */
+export async function askMate(desk: Desk, room: ListRoom, chatId: string, text: string, to: Person): Promise<void> {
+  must(desk);
+  must(desk, room);
+  if (listed(desk, chatId).by.id !== desk.me.id) throw new ShareProblem("Only the person who shared this chat can ask someone.");
+  if (to.id === desk.me.id) throw new ShareProblem("Pick a teammate to ask.");
+  const id = wantId(chatId, text), row = room.get(id), value: Want = { v: 1, id, by: { id: desk.me.id, name: desk.me.name }, at: nowOf(desk), is: "asked", to };
+  await (row ? change(desk, { op: "set", id, value, ifSeq: row.seq ?? 0 }, room) : add(room, id, value, "new"));
+}
+/** The one who is asked says that they can't, in their own name. */
+export async function cantDo(desk: Desk, room: ListRoom, want: Want): Promise<void> {
+  must(desk);
+  must(desk, room);
+  const row = room.get(want.id), now = row && checkWant(want.id, row.value) === null ? row.value as Want : undefined;
+  if (!row || now?.is !== "asked" || now.to.id !== desk.me.id || row.by !== want.by.id) throw new ShareProblem("You are no longer asked to do this.");
+  await change(desk, { op: "set", id: want.id, value: { v: 1, id: want.id, by: { id: desk.me.id, name: desk.me.name }, at: nowOf(desk), is: "no" } satisfies Want, ifSeq: row.seq ?? 0 }, room);
+}
+/** The chat's owner asks nobody any more, or has seen who can't. */
+export async function dropWant(desk: Desk, room: ListRoom, want: Want): Promise<void> {
+  must(desk);
+  must(desk, room);
+  if (listed(desk, want.id.slice(0, want.id.indexOf("-"))).by.id !== desk.me.id) throw new ShareProblem("Only the person who shared this chat can change this.");
+  const row = room.get(want.id);
+  // Something else was said since this was on the screen: that is still to be seen.
+  if (row && row.by === want.by.id) await change(desk, { op: "del", id: want.id, ifSeq: row.seq ?? 0 }, room);
+}
+export async function sweepWants(desk: Desk, room: ListRoom): Promise<void> {
+  if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
+  await hush(room, staleWants(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id)).catch(() => {});
 }
 
 // ------------------------------------------------------------------ what teammates say about an answer

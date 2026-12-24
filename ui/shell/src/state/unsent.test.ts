@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ContextsTree } from "@mini/types";
 import { resetCollab, setAppCollabMode } from "./collabScope";
 import { apps, contexts, toasts } from "./store";
-import { afterReport, backWords, closedWords, noteUnsent, parseUnsent, unsentClosed, wireUnsent, type Unsent } from "./unsent";
+import { MESSAGES, afterReport, backWords, closedWords, noteUnsent, parseUnsent, unsentClosed, wireUnsent, type Unsent } from "./unsent";
 
 const open = vi.hoisted(() => ({ apps: new Set<string>(), launched: [] as string[] }));
 vi.mock("../frame/bridge", async (orig) => ({ ...(await orig<object>()), framesOf: (id: string) => (open.apps.has(id) ? [{}] : []) }));
@@ -74,6 +74,18 @@ describe("what is said", () => {
     open.apps.clear();
     unsentClosed(CHORES, TEAM); vi.advanceTimersByTime(2000);
     expect(said()).toEqual([closedWords(2, "Chores")]);
+  });
+  it("calls messages by their name, and changes when both wait", () => {
+    noteUnsent(CHORES, TEAM, offline(1, MESSAGES));
+    unsentClosed(CHORES, TEAM); vi.advanceTimersByTime(2000);
+    expect(said()).toEqual(["1 message in Chores is not sent yet. It goes out when Chores is open and you are online."]);
+    toasts.value = [];
+    stop = wireUnsent(); vi.advanceTimersByTime(10_000);
+    expect(said()).toEqual(["1 message in Chores waits to be sent. Open Chores to send it."]);
+    toasts.value = [];
+    noteUnsent(CHORES, TEAM, offline(2));
+    unsentClosed(CHORES, TEAM); vi.advanceTimersByTime(2000);
+    expect(said()).toEqual([closedWords(3, "Chores")]);
   });
   it("says nothing when all was sent before closing", () => {
     noteUnsent(CHORES, TEAM, offline(2)); noteUnsent(CHORES, TEAM, live());

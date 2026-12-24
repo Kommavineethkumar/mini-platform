@@ -1220,7 +1220,7 @@ export class AgentStore {
     const open = unresolvedRequests.filter((r) => !resolved.has(r));
     if (open.length) {
       throw Object.assign(
-        new Error(`The run stopped while ${open.length === 1 ? "an action was" : `${open.length} actions were`} waiting for approval (${open.join(", ")}). Someone may still approve ${open.length === 1 ? "it" : "them"} and the host run the action. Answer or withdraw each request on the host, then confirm each one here.`),
+        new Error(`The run stopped while ${open.length === 1 ? "an action was" : `${open.length} actions were`} waiting for approval (${open.join(", ")}). Someone may still approve ${open.length === 1 ? "it" : "them"} and the action run. Answer or withdraw each one in Requests, then confirm each one here.`),
         { code: "conflict", detail: { reason: "unresolved_requests", ...detail, openRequests: open } },
       );
     }

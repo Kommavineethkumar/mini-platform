@@ -73,7 +73,7 @@ import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, Shell
 import type { SwipeDir } from "./swipes";
 import type { PhonePad } from "./phonePad";
 import type { KnownWord } from "./wordMarks";
-import type { SharedAsk, SharedInfo, SharedItem, ShownItem } from "./sharedItem";
+import type { SharedAsk, SharedInfo, SharedItem, SharedTo, ShownItem } from "./sharedItem";
 import type { PickedItem } from "./sharedPick";
 import type { PagesInto, RowsInto } from "./pageDrop";
 import type { CarriedFile, FilesInto } from "./fileDrop";
@@ -96,7 +96,7 @@ export type Slot = "full-page" | "pane" | "dock" | "sidebar-panel" | "topbar-isl
 export type SideEffect = "none" | "local" | "external" | "destructive";
 export type Handler = "worker" | "ui";
 
-export interface ViewDef { id: string; title: string; slots: Slot[]; default?: Slot; /** Never discard this view's frame while hidden (CONTRACT § 5, "Frame lifecycle"). */ keepAlive?: boolean; /** A `mini://open` link clicked outside Mini may open this view (CONTRACT § 5, "Links from outside Mini"). Off when absent. */ outsideLinks?: boolean; /** Not offered on its own in the command palette: a view that only makes sense opened by an app with params. It still opens through `openView`, intents and links. Off when absent. */ unlisted?: boolean }
+export interface ViewDef { id: string; title: string; slots: Slot[]; default?: Slot; /** Never discard this view's frame while hidden (CONTRACT § 5, "Frame lifecycle"). */ keepAlive?: boolean; /** A `mini://open` link clicked outside Mini may open this view (CONTRACT § 5, "Links from outside Mini"). Off when absent. */ outsideLinks?: boolean; /** Not offered on its own in the command bar: a view that only makes sense opened by an app with params. It still opens through `openView`, intents and links. Off when absent. */ unlisted?: boolean }
 export interface ActionDef {
   id: string; title: string; description?: string;
   input?: unknown; output?: unknown;
@@ -1181,7 +1181,7 @@ export type BridgeMessage =
   // Shared items (CONTRACT § 5, "Shared items"): app → shell, which item this view shows (`null`: none) and "open its discussion" or
   // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. `shared.did` (app → shell) says the person changed the item on show, or the `item` it names, with a few words or none; `whole`: that item is the whole workspace's, also when the view works in a project. `shared.gone` (app → shell) says the person took back an item of theirs: it is no longer shared. An older shell ignores what an app sends.
   | { mini: 1; type: "shared.show"; item: ShownItem | null }
-  | { mini: 1; type: "shared.ask"; act: SharedAsk }
+  | { mini: 1; type: "shared.ask"; act: SharedAsk; to?: SharedTo }
   | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
   | { mini: 1; type: "shared.did"; words?: string; item?: SharedItem; whole?: true }
   | { mini: 1; type: "shared.gone"; key: string }
@@ -1411,8 +1411,9 @@ export type BridgeMessage =
   | { mini: 1; type: "toolbar.state"; state: ToolbarState | null }
   // `toolbar.page` (`focus`): a menu, a dialog or Find closed, so the page this view shows gets the keyboard back; `button`: the band
   // button that was pressed by key to open it does. `shown`: a page came up, which gets it only when no control has it.
+  // `leave`: a menu of the app opens over the page (a right-click in it), so the app gets the keyboard from the page.
   | { mini: 1; type: "toolbar.omnibox"; op: "focus" }
-  | { mini: 1; type: "toolbar.page"; op: "focus" | "button" | "shown" }
+  | { mini: 1; type: "toolbar.page"; op: "focus" | "button" | "shown" | "leave" }
   // App → shell: a context menu at `x`,`y` (iframe coordinates, default 24,24). With an `id` the shell answers `commandResult {re: id, output: {selected: <item id> | null}}`.
   | { mini: 1; type: "contextMenu"; id?: string; items: { id?: string; label?: string; icon?: string; danger?: boolean; disabled?: boolean; separator?: boolean }[]; x?: number; y?: number }
   // Intents (CONTRACT § 3.8): the shell shows its chooser and answers with intent.result. `place` (Living seams, labs) is where in

@@ -1650,7 +1650,7 @@
     {
       "id": "recipes.routine.create.v1",
       "title": "Create a routine",
-      "description": "Makes a routine: something that runs by itself. Use this when the person wants something done on a schedule or when something happens; to change one that is there use recipes.routine.update.v1. Give a recipeId to run a recipe, or a conversationId and prompt to continue a chat. Give exactly one of every, daily, monthly, weeks, once or cron, or triggerOnEvent alone for one that runs only when something happens. One made by the agent starts in Ask mode at most.",
+      "description": "Makes a routine: something that runs by itself. Use this when the person wants something done on a schedule or when something happens; to change one that is there use recipes.routine.update.v1. Give a recipeId to run a recipe, or a conversationId and prompt to continue a chat. Give exactly one of every, daily, monthly, weeks, once or cron, or triggerOnEvent alone for one that runs only when something happens. One made by the agent never starts with \"Run every step\" (mode full).",
       "input": {
         "type": "object",
         "properties": {
@@ -2927,7 +2927,7 @@
     {
       "id": "recipes.launcher.search.v1",
       "title": "Find a recipe by what is typed",
-      "description": "What is typed in Mini's launcher, as recipes with their details filled in and commands for routines. To find a recipe, use recipes.find.v1.",
+      "description": "What is typed in Mini's command bar, as recipes with their details filled in and commands for routines. To find a recipe, use recipes.find.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -2956,8 +2956,8 @@
     },
     {
       "id": "recipes.launcher.recipes.v1",
-      "title": "Search recipes in the launcher",
-      "description": "The recipes as a screen of Mini's launcher. To read them, use recipes.list.v1.",
+      "title": "Search recipes in the command bar",
+      "description": "The recipes as a screen of Mini's command bar. To read them, use recipes.list.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -2991,8 +2991,8 @@
     },
     {
       "id": "recipes.launcher.routines.v1",
-      "title": "Show routines in the launcher",
-      "description": "The routines as a screen of Mini's launcher. To read them, use recipes.routine.list.v1.",
+      "title": "Show routines in the command bar",
+      "description": "The routines as a screen of Mini's command bar. To read them, use recipes.routine.list.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -3455,63 +3455,63 @@
       "key": "labsRoutineWeek",
       "type": "boolean",
       "title": "Labs: Your week of routines",
-      "description": "A List and Week switch in Routines. Week shows the next seven days with each routine at its time, what ran earlier today and how it ended, and says when several start together. It only shows; nothing is moved. Off by default; also in Settings › Labs.",
+      "description": "A List and Week switch in Routines. Week shows the next seven days with each routine at its time, what ran earlier today and how it ended, and says when several start together. It only shows; nothing is moved. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsRunDetail",
       "type": "boolean",
       "title": "Labs: What this run found",
-      "description": "A run in a routine's history opens to show what each step returned, in readable form, and what is different from the last good run before it. Only what the history already keeps. Off by default; also in Settings › Labs.",
+      "description": "A run in a routine's history opens to show what each step returned, in readable form, and what is different from the last good run before it. Only what the history already keeps. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsRecipeFile",
       "type": "boolean",
       "title": "Labs: Share a recipe as a file",
-      "description": "Save a recipe as a file from its More menu, and open one from More in Recipes or by dropping it there. A file is shown step by step before anything is saved: what each step can do, which apps it needs and what the agent is asked. It never runs by itself. Off by default; also in Settings › Labs.",
+      "description": "Save a recipe as a file from its More menu, and open one from More in Recipes or by dropping it there. A file is shown step by step before anything is saved: what each step can do, which apps it needs and what the agent is asked. It never runs by itself. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsStepRetry",
       "type": "boolean",
       "title": "Labs: When a step fails",
-      "description": "Each step in a recipe's editor gets a choice for when it fails: stop, try again, or carry on without it. Only steps Mini has checked just read can be tried again, because repeating a change could do it twice. A run says what happened. Off by default; also in Settings › Labs.",
+      "description": "Each step in a recipe's editor gets a choice for when it fails: stop, try again, or carry on without it. Only steps Mini has checked just read can be tried again, because repeating a change could do it twice. A run says what happened. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsRecipeIdeas",
       "type": "boolean",
       "title": "Labs: Ideas from what you repeat",
-      "description": "Recipes looks at the names of the actions you did yourself in the last two weeks, on this device, and offers up to three you repeat as a recipe to look at. It never uses what an agent or a routine did, and saves or runs nothing by itself. Off by default; also in Settings › Labs.",
+      "description": "Recipes looks at the names of the actions you did yourself in the last two weeks, on this device, and offers up to three you repeat as a recipe to look at. It never uses what an agent or a routine did, and saves or runs nothing by itself. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsPageWatch",
       "type": "boolean",
       "title": "Labs: Check a web page by itself",
-      "description": "“Watch a web page” can be made a routine, so it opens the page at the times you choose and tells you what changed. It opens the page in a tab of its own in Browser, which has to be open. With this off, the recipe still checks a page when you press Run, and a routine you already made keeps running. Off by default; also in Settings › Labs.",
+      "description": "“Watch a web page” can be made a routine, so it opens the page at the times you choose and tells you what changed. It opens the page in a tab of its own in Browser, which has to be open. With this off, the recipe still checks a page when you press Run, and a routine you already made keeps running. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsWhen",
       "type": "boolean",
       "title": "Labs: Start a recipe from a file, an event or a download",
-      "description": "Besides what happens in an app, a routine can start when a file arrives in a folder, before an event on your Schedule or when a download finishes. Try it first to see what would have started it, and every run says why it started. It works while Mini is open. Turned off, the routines you made keep working. Off by default; also in Settings › Labs.",
+      "description": "Besides what happens in an app, a routine can start when a file arrives in a folder, before an event on your Schedule or when a download finishes. Try it first to see what would have started it, and every run says why it started. It works while Mini is open. Turned off, the routines you made keep working. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsReadInside",
       "type": "boolean",
       "title": "Labs: Let a recipe read what a document says",
-      "description": "A recipe can read a PDF, Word, Excel or PowerPoint file and find the date, the sender and the total on an invoice, with no AI. Ready-made ones file invoices by sender, keep a list of bills, or have the agent summarise each document. To start one when a file arrives, turn on “Start a recipe from a file, an event or a download” too. Only recipes you run read documents. Turned off, the ones you made keep working. Off by default; also in Settings › Labs.",
+      "description": "A recipe can read a PDF, Word, Excel or PowerPoint file and find the date, the sender and the total on an invoice, with no AI. Ready-made ones file invoices by sender, keep a list of bills, or have the agent summarise each document. To start one when a file arrives, turn on “Start a recipe from a file, an event or a download” too. Only recipes you run read documents. Turned off, the ones you made keep working. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsRecipesHere",
       "type": "boolean",
       "title": "Labs: Recipes for the app you're in",
-      "description": "Search Mini from an app such as Browser or Notes and it offers Recipes for that app: yours and ready-made ones whose steps use it, those you ran last first. Picking one opens it as usual; looking runs nothing. Off by default; also in Settings › Labs.",
+      "description": "Search Mini from an app such as Browser or Notes and it offers Recipes for that app: yours and ready-made ones whose steps use it, those you ran last first. Picking one opens it as usual; looking runs nothing. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     }
   ],

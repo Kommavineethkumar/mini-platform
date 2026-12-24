@@ -50,7 +50,7 @@ Placements: `sidebar-footer` is drawn today; `topbar` is accepted and will be dr
 
 ## A page in Settings
 
-A `settings-page` surface names a view. Mini draws that view inside the Settings layout, in a frame with a token claimed for the surface; the view is told its slot is `settings-page`, so it can drop its own header and any sidebar rows. Without `section`, the page gets an entry under "Apps" in the Settings navigation. With `section: "diagnostics"`, it takes the place of the built-in doorway in Settings, Diagnostics (the logs and the verbose-logs switch stay below your page).
+A `settings-page` surface names a view. Mini draws that view inside the Settings layout, in a frame with a token claimed for the surface; the view is told its slot is `settings-page`, so it can drop its own header and any sidebar rows. Without `section`, the page gets an entry under "Apps" in the Settings navigation. With `section: "diagnostics"`, it takes the place of the built-in doorway in Settings › Advanced › Diagnostics (the logs and the verbose-logs switch stay below your page).
 
 ## What a surface may use
 

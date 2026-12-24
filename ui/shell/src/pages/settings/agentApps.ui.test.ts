@@ -79,7 +79,7 @@ describe("apps agents may use", () => {
     const d = readDenial({ code: "denied_by_rule", message: "Agents may only read Notes (Settings › Agent), so notes.create.v1 was not run.", detail: { reason: "app_limit", limit: "read", app: "Notes" } });
     const w = denialWords(d!);
     expect(w.happened).toBe("Agents may only read Notes. You chose that.");
-    expect(w.open).toEqual({ label: "Open Agent and access" });
+    expect(w.open).toEqual({ label: "Open agent access" });
     expect(w.details).toBe("Blocked action: notes.create.v1");
   });
 });

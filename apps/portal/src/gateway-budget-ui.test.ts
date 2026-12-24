@@ -439,7 +439,7 @@ it("does not show a delayed Gateway comparison beside a changed run draft", asyn
   expect(fx.request.mock.calls.filter(([, , url]) => url === path).map(x => x[3]?.runId)).toEqual(["pending-run", "latest-run"]);
 });
 
-it("does not show a Gateway save from the previous organization", async () => {
+it("does not show a Gateway save from the previous organisation", async () => {
   const original = need(fx.request.getMockImplementation(), "Gateway mock");
   let finish = () => {};
   const held = new Promise<void>(resolve => { finish = resolve; });

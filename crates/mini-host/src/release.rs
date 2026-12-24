@@ -56,7 +56,7 @@ pub fn gate(state: &HostState, via: &str, actor: &Actor, def: &ActionDef, target
     }
     match mode(state, via).as_str() {
         "deny" => Ok(Verdict::Deny(
-            MiniError::new(ErrorCode::DeniedByRule, format!("Mini does not hand your private content to {} (Settings, Privacy and data).", via_label(via)))
+            MiniError::new(ErrorCode::DeniedByRule, format!("Mini does not hand your private content to {} (Settings › Privacy and security › Privacy and data).", via_label(via)))
                 .with_detail(json!({ "policy": format!("privacy.release.{via}"), "via": via })),
         )),
         "allow" => Ok(verdict),

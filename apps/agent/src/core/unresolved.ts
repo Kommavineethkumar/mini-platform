@@ -227,7 +227,7 @@ export function stuckNote(reason: string, title: (action: string) => string | un
   return `Stopped: ${why}${answered ? "" : " Tell me how you want to proceed."}`;
 }
 
-const INTENT = /^(?:ok(?:ay)?[,.]?\s+|sure[,.]?\s+|now\s+|first[,.]?\s+|next[,.]?\s+)*(?:let me|i['’]ll|i will|i am going to|i['’]m going to|i['’]m now going to|i need to|i['’]ll now)\b/i;
+const INTENT = /^(?:ok(?:ay)?[,.]?\s+|sure[,.]?\s+|now\s+|first[,.]?\s+|next[,.]?\s+)*(?:let me|i['’]ll|i will|i am going to|i['’]m going to|i['’]m now going to|i need to|i['’]ll now)\b(?!\s+(?:not|never|no longer|always)\b)/i;
 const TO_THE_PERSON = /^(?:let me know|i['’]ll (?:be|wait|need)|i will (?:be|wait|need))\b/i;
 
 /**
@@ -290,6 +290,6 @@ export function overclaimNote(steps: readonly Step[]): string {
  * (ui/halted.ts) tells the three apart by these exact sentences: a request still open, an approval the host said it had not
  * run, and one it did not say about.
  */
-export const STOP_WAITING = "Stopped while waiting for approval: unless the host withdraws the request, someone may still approve it and the action run.";
-export const STOP_APPROVED_NOT_RUN = "Stopped after it was approved, before it ran: the host had not run it, and Mini did not.";
-export const STOP_APPROVED_UNKNOWN = "Stopped after it was approved: the host did not say whether it ran, so it may have. Check it on the host before running it again.";
+export const STOP_WAITING = "Stopped while waiting for approval: unless the request is withdrawn, someone may still approve it and the action run.";
+export const STOP_APPROVED_NOT_RUN = "Stopped after it was approved, before it ran. Mini did not run it.";
+export const STOP_APPROVED_UNKNOWN = "Stopped after it was approved. Mini could not tell whether it ran, so it may have. Check before running it again.";

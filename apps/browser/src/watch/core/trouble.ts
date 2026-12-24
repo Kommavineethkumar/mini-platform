@@ -45,7 +45,7 @@ const WORDS: Record<ProblemCode, Words> = {
   table_gone: ["The table is not on the page", "The page opens, but the table that Mini keeps up to date is not there.", "Open the page to see what became of it. If it looks different now, set the table up again from there.", "open"],
   not_public: ["This page is not on the public web", "This address is not on the public web.", "Mini checks only public pages by itself. Open this one to look for yourself.", "open"],
   never_kept: ["This page leads to a site Mini never keeps", "The page is on a site whose pages Mini never keeps, or leads to one.", LOOK, "open"],
-  blocked: ["Your organization does not allow this page", "Your organization’s rules do not let Mini open this page.", "If you need it, ask your organization."],
+  blocked: ["Your organisation does not allow this page", "Your organisation’s rules do not let Mini open this page.", "If you need it, ask your organisation."],
   not_allowed: ["Mini may not open pages by itself", "The Browser is not allowed to read web pages in the background.", "Allow it in the Browser’s permissions, and checks go on.", "settings"],
   mini_error: ["Mini could not read the page", "Something went wrong in Mini while it read the page.", "Mini keeps trying. Open the page to look for yourself.", "open"],
   no_model: ["Mini needs an AI service for this", "Mini needs an AI service to understand what to look for.", "Choose one in Settings, or put the exact words to look for in quotes.", "model"],

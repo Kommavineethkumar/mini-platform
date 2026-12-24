@@ -49,6 +49,8 @@ describe("what leads", () => {
     ["tms", "Open a terminal session"], ["fullscreen", "Hide side panels"], ["color", "Theme strength: Low"], ["colour", "Theme strength: Low"],
     ["organization", "Settings · Accounts › Accounts and organisations"], ["organisation", "Settings · Accounts › Accounts and organisations"], ["to-dos", "List open to-dos"], ["todos", "List open to-dos"],
     ["shortcts", "Change keyboard shortcuts…"], ["notifcation", "Settings · Notifications"], ["bookmark", "Search bookmarks and history"], ["cafés", null], ["nótes", "Notes"],
+    // the names of the two rows it took in
+    ["add dates from this page", "Add from this page…"], ["add a booking to trips", "Add from this page…"], ["add dates", "Add from this page…"],
   ])("%s has %s in it", (q, title) => { if (title) expect(titles(q)).toContain(title); else expect(titles(q)).toEqual([]); });
 
   it("of two apps that begin alike, the one used most, whatever the length of its name", () => {
@@ -62,7 +64,7 @@ describe("what leads", () => {
 describe("what is not listed", () => {
   it.each([
     ["budget", ["Hand several sub-tasks to fresh agents", "Bot fleet widget", "Session Digest", "Read or update bot state", "Drafts widget"]],
-    ["lunch", ["Export a note as a file", "Read the launcher", "Snapshot the page", "Open app…"]],
+    ["lunch", ["Export a note as a file", "Read the command bar", "Snapshot the page", "Open app…"]],
     ["terminal", ["Set a reminder", "Recipes", "Add an event to my schedule", "Running sessions widget"]],
     ["pdf", ["Type into a terminal session", "Save a login"]],
     ["theme", ["Update a team board task", "Look at a drawing"]],

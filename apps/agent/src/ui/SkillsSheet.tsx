@@ -7,7 +7,7 @@
 import { Button, Checkbox, Empty, ErrorNote, Field, Sheet, Spinner, useFieldId, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { offSkills, waitingSkills } from "../core/skillChoices";
-import { editOrigin, sourceLabel, usable } from "../core/skills";
+import { OWN_SKILLS_SOURCE, editOrigin, sourceLabel, usable } from "../core/skills";
 import { runbookWords } from "../core/skillSteps";
 import type { Controller, UiState } from "./controller";
 import { dragHasFiles } from "./images";
@@ -21,6 +21,7 @@ import type { SkillAddState, SkillEditState } from "./uiState";
 const FIRST_ROWS = 8;
 const TITLE_CUT = 40;
 
+/** A skill's name as words: "draft-reply" reads "Draft reply". What is typed after "/" stands beside it. */
 const oneLine = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
@@ -241,6 +242,8 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
     else if (now.read) c.skillKeep.close();
     else c.closeSkills();
   };
+  // An app by its own name, where the list of actions knows it.
+  const appNamed = (source: string) => (source.startsWith("app:") ? s.actions?.find((a) => a.appId === source.slice(4))?.appName : undefined);
   const busy = !!sheet.trying || sheet.edit?.phase === "saving" || sheet.reset?.phase === "working" || sheet.add?.phase === "saving" || sheet.remove?.phase === "working" || !!sheet.read?.working;
   const footer = sheet.canEdit && !sheet.add ? (
     <>
@@ -287,9 +290,9 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
               <li key={k.id} data-flip-key={k.id}>
                 <div class="skill-row">
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div class="skill-name">{skillWords(k.name)}</div>
+                    <div><span class="skill-name">{skillWords(k.name)}</span> <span class="muted skill-cmd">/{k.name}</span></div>
                     {k.description && <div class="muted skill-says">{oneLine(k.description, 200)}</div>}
-                    <div class="muted skill-from">/{k.name} · From {sourceLabel(k.source, k.scope)}</div>
+                    {k.source !== OWN_SKILLS_SOURCE && <div class="muted skill-from">From {appNamed(k.source) ?? sourceLabel(k.source, k.scope)}</div>}
                   </div>
                   <Button size="sm" label={`Try /${k.name}`} disabled={busy} onClick={() => void c.trySkill(k.name)}>{sheet.trying === k.name ? "Trying…" : "Try"}</Button>
                   {!editing && !resetting && <SkillMore c={c} skill={k} {...(origin ? { origin } : {})} disabled={busy} />}

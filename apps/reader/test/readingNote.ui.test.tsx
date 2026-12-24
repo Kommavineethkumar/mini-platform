@@ -41,6 +41,14 @@ it("names the note, and that it is shared, for words of the PDF and nothing else
   expect(sdk.from?.({ editable: true })).toBeNull();
   expect(rows.add?.words).toBe("Add to “Harbour” (shared)");
 });
+it("says which PDF and page the words are from, also for one picked from the computer", async () => {
+  await mount({ path: "", title: "Tides", page: 2 });
+  chosen = { text: "6.4 metres", from: 2, source: "Tides, p. 2" };
+  expect(sdk.from?.({ editable: false })).toEqual({ title: "Tides, p. 2" });
+  expect(sdk.from?.({ editable: true })).toBeNull();
+  chosen = null;
+  expect(sdk.from?.({ editable: false })).toBeNull();
+});
 it("asks for a menu that is open on selected words", async () => {
   menu = true; await mount(DOC);
   expect(rows.add?.words).toBe("Add to “Harbour” (shared)");

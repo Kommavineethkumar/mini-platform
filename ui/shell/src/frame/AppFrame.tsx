@@ -754,7 +754,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (!hid && wantsWords.peek() && wordsFor()) openWord({ word: msg.word });
           break;
         case "shared.ask": // a hidden view opens nothing
-          if (!hid) askShared(it.id, msg.act);
+          if (!hid) askShared(it.id, msg.act, msg.to);
           break;
         case "shared.open": {
           if (hid) break;

@@ -112,7 +112,9 @@ export async function prepareDocument(input: unknown, r: Reader, o: { said: stri
   if (typed.length) return mend("These figures are typed into the text, so nobody could see where they come from:", `- ${typed.slice(0, 12).join(", ")}\nMake each one a fact ({{name}}), or leave it out. Figures the person wrote themselves may stay.`);
   const { worked, troubles } = workOut(ask.facts, await answersFor(ask.facts, r), { tz: r.tz, strict: true });
   if (troubles.length) return mend("These facts could not be had:", troubles.map((t) => `- ${t.name}: ${t.why}`).join("\n"));
-  const { body, sources, written } = fill(ask.text, ask.facts, worked, tellOf(r));
+  // The title is put above the text, so a text that starts with it again loses that line.
+  const first = /^\s*#{1,2}[ \t]+(.+?)[ \t]*(?:\r?\n)+/.exec(ask.text), text = !ask.id && first?.[1] === ask.title ? ask.text.slice(first[0].length) : ask.text;
+  const { body, sources, written } = fill(text, ask.facts, worked, tellOf(r));
   const end = sources.length ? `\n\n${sources.join("\n")}` : "";
   const save: Prepared["save"] = ask.id
     ? { action: NOTE_APPEND, input: { id: ask.id, text: `${body}${end}`, ...(ask.heading ? { heading: ask.heading } : {}) } }

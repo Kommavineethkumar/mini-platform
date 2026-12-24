@@ -5,7 +5,7 @@
 // reaches the app, as `{ sharedItem: key }`: never other view params, which no app wrote for a stranger (state/openLink.ts).
 import { computed, signal, untracked } from "@preact/signals";
 import type { CollabScope, Context } from "@mini/types";
-import { NO_SHARED_INFO, SHARED_PARAM, parseSharedKey, type SharedAsk, type SharedInfo, type ShownItem } from "@mini/types/sharedItem";
+import { NO_SHARED_INFO, SHARED_PARAM, parseSharedKey, type SharedAsk, type SharedInfo, type SharedTo, type ShownItem } from "@mini/types/sharedItem";
 import type { Moment } from "@mini/types/teamRules";
 import { appCollabMode, frameCollabScopes } from "./collabScope";
 import { CORE } from "./layout";
@@ -71,10 +71,10 @@ export const sharedInfoOf = (v: Pick<SharedView, "scope" | "appId" | "key">): Sh
   sharedInfos.value.get(sharedRef(v.scope.key, v.appId, v.key)) ?? NO_SHARED_INFO;
 
 /** An app's `shared.ask`: who draws the discussion and the hand-over listens here. */
-export const sharedAsked = signal<{ view: SharedView; act: SharedAsk } | null>(null);
-export function askShared(itemId: string, act: SharedAsk): void {
+export const sharedAsked = signal<{ view: SharedView; act: SharedAsk; to?: SharedTo } | null>(null);
+export function askShared(itemId: string, act: SharedAsk, to?: SharedTo): void {
   const view = sharedViews.peek().get(itemId);
-  if (view && sharedInfoOf(view).available) sharedAsked.value = { view, act };
+  if (view && sharedInfoOf(view).available) sharedAsked.value = { view, act, ...(to ? { to } : {}) };
 }
 
 /** An item somebody did something to. */

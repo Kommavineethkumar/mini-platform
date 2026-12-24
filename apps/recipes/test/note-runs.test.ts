@@ -60,7 +60,7 @@ describe("recipes.note.run.v1", () => {
     const { ctx, invoked } = fakeCtx({ actor: NOTES_APP, actions: ACTIONS, invoke: () => ({}) });
     const out = await run({ text: "# Mail\n## Steps\n1. Send: `mail.send.v1` {\"to\": \"a@b.c\"}" }, ctx);
     expect(invoked).toEqual([]);
-    expect(out.steps[0]).toMatchObject({ status: "skipped", error: "external steps need Full mode" });
+    expect(out.steps[0]).toMatchObject({ status: "skipped", error: "a step that sends something out needs “Run every step”" });
     expect(out.status).toBe("partial");
   });
 

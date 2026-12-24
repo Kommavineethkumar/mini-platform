@@ -95,7 +95,7 @@ describe("the engine pack's card", () => {
     expect(c.querySelector("[data-engine-reason]")).toBeNull();
     expect(c.querySelector(".lib-tags")?.textContent).toContain("Engine pack");
     expect(c.textContent).not.toMatch(/\bGet\b/);
-    act(() => button("Set up Chromium · developer preview in Settings, Browser engine").click());
+    act(() => button("Set up Chromium · developer preview in Settings › Advanced › Browser engine").click());
     expect(calls).toEqual([`get ${ID}`]);
     // An ordinary app keeps its Install.
     expect(card("Notes").querySelector('[aria-label="Install Notes"]')).not.toBeNull();
@@ -118,14 +118,14 @@ describe("the Library with an engine pack", () => {
     return navigate;
   };
 
-  it("sends Set up to Settings › Browser engine, and installs nothing", async () => {
+  it("sends Set up to Settings › Advanced › Browser engine, and installs nothing", async () => {
     vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries: [chromium(), app("Notes")], uncheckedUpdates: [] });
     const engines = vi.spyOn(api, "engines").mockResolvedValue([row()]);
     const install = vi.spyOn(api, "install").mockRejectedValue(new Error("No installation expected"));
     const navigate = await show({ tab: "apps" });
     expect(engines).toHaveBeenCalled();
     await vi.waitFor(() => expect(card("Chromium · developer preview").querySelector("[data-engine-size]")?.textContent).toBe("Browser engine · Download 194 MB"));
-    await act(async () => button("Set up Chromium · developer preview in Settings, Browser engine").click());
+    await act(async () => button("Set up Chromium · developer preview in Settings › Advanced › Browser engine").click());
     expect(navigate).toHaveBeenCalledWith("settings", { section: "engine" });
     expect(install).not.toHaveBeenCalled();
   });
@@ -162,7 +162,7 @@ describe("the Library with an engine pack", () => {
     expect(appRead).not.toHaveBeenCalled();
   });
 
-  it("goes back to Settings › Browser engine once that install is done", async () => {
+  it("goes back to Settings › Advanced › Browser engine once that install is done", async () => {
     vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries: [chromium()], uncheckedUpdates: [] });
     vi.spyOn(api, "engines").mockResolvedValue([row()]);
     vi.spyOn(api, "app").mockRejectedValue(new Error("Not installed"));
