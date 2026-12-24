@@ -56,6 +56,15 @@ export function summarize(stats: Stats | undefined, events: readonly ActivityEve
   return { actions, allowed, denied, runs };
 }
 
+/**
+ * A read made in the person's own name that went through: what the search bar asks each app while they type, a list a page
+ * loads. It changed nothing and nobody pressed it, and one search leaves a dozen, so the list folds these away until asked.
+ * A read that failed or was refused stays, and so does every read an agent or an app made.
+ */
+export function isLookUp(e: ActivityEvent): boolean {
+  return e.kind === "action.invoke" && e.actor.kind === "user" && e.result === "ok" && (e.detail as { sideEffect?: unknown } | undefined)?.sideEffect === "none";
+}
+
 /** The apps with the most events in the range, busiest first, with each one's share of the busiest (0 to 1). */
 export function mostActive(events: readonly ActivityEvent[], range: RangeKey, max = 4, now = Date.now()): { appId: string; count: number; share: number }[] {
   const since = sinceFor(range, now);
