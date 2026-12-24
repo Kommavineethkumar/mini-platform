@@ -4,7 +4,7 @@ import { costNote, costTip } from "../core/pricing";
 // re-exported here so older imports keep working.
 import { Banner, Button, Condensed, Empty, ErrorNote, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, useZoomLevel } from "@mini/kit";
 import { replyForZoom } from "./zoomModel";
-import { createContext, type ComponentChildren, type JSX } from "preact";
+import { createContext, type ComponentChildren, type JSX, type RefObject } from "preact";
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { useLook } from "./look";
 import { runFoldsWork } from "../core/chat-mode";
@@ -30,6 +30,7 @@ import { AgentTime, AgentViewContext, familyRootId } from "./agents/view";
 import { answeredLine, childAskLine, childRequests, heldStep, isApprovedLine, shownRunStatus, stepHeldOnPerson, withoutHeldStep, type ChildRequest } from "./childRequests";
 import { DiffView } from "./DiffView";
 import { NumbersMasked, childMasked, linesMasked, shownMasked, stepTitleMasked, titleMasked, valueMasked } from "./numbersShown";
+import { justSent, useActedSettle } from "./motion";
 import { HaltedCard } from "./HaltedCard";
 import { bringLabel, crossingLabel, customsChipText, sendBackLabel } from "../core/memory/customs";
 import { isHallway, roomOfContext } from "../core/memory/rooms";
@@ -753,6 +754,8 @@ export const namedMasked = (step: Step): Step => ({ ...step, title: stepTitleMas
 
 export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; compact?: boolean; c?: Controller; trace?: boolean; mark?: TrustMark; runId?: string }) {
   const [open, setOpen] = useState(false);
+  // Read once, as the row is first drawn: a step that began this moment fades in; one read back, or let go on after a wait, does not.
+  const [began] = useState(() => step.status === "running" && justSent(step.startedAt));
   const detailId = useId();
   // The run the row belongs to (the block's, or a sub-agent's on its card), so a jump to this step finds it (`stepJump.ts`).
   const listedIn = useContext(ReplayRunContext);
@@ -810,7 +813,7 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
   }
   return (
     <>
-      <button type="button" class={`step ${shownStatus}`} data-family={family} data-held={held ? "" : undefined} data-step-run={stepRun} data-step-id={stepRun ? step.id : undefined} aria-expanded={hasDetail ? open : undefined} aria-controls={hasDetail && open ? detailId : undefined} onClick={() => hasDetail && setOpen(!open)}>
+      <button type="button" class={`step ${shownStatus}`} data-began={began ? "" : undefined} data-family={family} data-held={held ? "" : undefined} data-step-run={stepRun} data-step-id={stepRun ? step.id : undefined} aria-expanded={hasDetail ? open : undefined} aria-controls={hasDetail && open ? detailId : undefined} onClick={() => hasDetail && setOpen(!open)}>
         <StepIcon s={shownStatus} step={step} c={c} small={compact} />
         <span class="t" title={`${title}${!compact && said && step.status === "ok" ? ` · ${said}` : ""}${address ? `\n${address}` : ""}`}>{title}{!compact && said && step.status === "ok" && <span class="muted"> · {said}</span>}</span>
         {!compact && step.simulated && <Pill kind="warn">Simulated</Pill>}
@@ -926,7 +929,7 @@ export function headFamilies(steps: readonly Step[]): string {
   return parts.flatMap((p) => (/^\d+ reads?$/.test(p) && reads ? reads.split(", ").map(looked) : [p.replace(/^(\d+) other$/, (_, n: string) => `${n} other step${n === "1" ? "" : "s"}`)])).join(" · ");
 }
 
-export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; groups?: StepGroup[]; run: Run; c: Controller; compact?: boolean }) {
+export function StepsBlock({ steps, groups, run, c, compact, root }: { steps: Step[]; groups?: StepGroup[]; run: Run; c: Controller; compact?: boolean; root?: RefObject<HTMLDivElement> }) {
   // Open while the run works: reads fold into their own batches, so what is left on show is what matters (edits, commands,
   // requests, sub-agents). Once the run ended the block folds to its head, unless a step still waits on the person or was
   // stopped at customs. A click folds or opens it, and that choice wins.
@@ -942,6 +945,8 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
   const attention = steps.some((s) => s.status === "waiting" || !!s.customs);
   const open = compact || (chosen ?? (zoomLevel === "full" && !folded && (!ended || attention)));
   const listId = useId();
+  const list = useRef<HTMLDivElement>(null);
+  useActedSettle(list, open);
   // A jump to one of these steps (a Stain copy's row, `stepJump.ts`) while the block is folded: open it, then show the step.
   const [reveal, setReveal] = useState<StepAt | undefined>(undefined);
   useEffect(() => {
@@ -977,7 +982,7 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
   // and the full output viewer it opens. The steps, what they send and what is stored are unchanged.
   return (
     <NumbersMasked.Provider value={true}>
-    <div class="steps steps-chat" role="group" aria-label={`${steps.length} step${steps.length === 1 ? "" : "s"}`}>
+    <div ref={root} class="steps steps-chat" role="group" aria-label={`${steps.length} step${steps.length === 1 ? "" : "s"}`}>
       {!compact && (
         <div class="steps-head">
           <button type="button" class="steps-toggle" aria-expanded={open} aria-controls={open ? listId : undefined} onClick={() => setChosen(!open)}>
@@ -998,7 +1003,7 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
         </div>
       )}
       {open
-        ? <div class="steps-list" id={listId}><ReplayRunContext.Provider value={run.id}><HeadCounts.Provider value={!compact && !!fan}><StepList steps={steps} groups={groups} c={c} compact={compact} marks={marks} /></HeadCounts.Provider></ReplayRunContext.Provider></div>
+        ? <div ref={list} class="steps-list" id={listId}><ReplayRunContext.Provider value={run.id}><HeadCounts.Provider value={!compact && !!fan}><StepList steps={steps} groups={groups} c={c} compact={compact} marks={marks} /></HeadCounts.Provider></ReplayRunContext.Provider></div>
         // Closed, a picture the agent made still shows: it is the result, not a detail.
         : steps.filter((s) => s.status === "ok" && isImage(s.output)).map((s) => <div key={s.id} class="step-detail"><ResultView value={s.output} /></div>)}
     </div>
@@ -1274,6 +1279,9 @@ function OwnAskCard({ step, run, c, by }: { step: Step; run: Run; c: Controller;
  */
 function HeldStepsBlock({ steps, groups, run, c, compact, asking, below, now }: { steps: Step[]; groups?: StepGroup[]; run: Run; c: Controller; compact?: boolean; asking: boolean; below: readonly ChildRequest[]; now: number }) {
   const shown = asking ? withoutHeldStep(steps, run, now) : steps;
+  // The card answered, its step takes its place: it settles in there, as the answer under it does.
+  const block = useRef<HTMLDivElement>(null);
+  useActedSettle(block, shown.length > 0);
   const kept = new Set(shown.map((x) => x.id));
   const shownGroups = groups && shown.length !== steps.length
     ? groups.flatMap((g): StepGroup[] => {
@@ -1284,7 +1292,7 @@ function HeldStepsBlock({ steps, groups, run, c, compact, asking, below, now }: 
     : groups;
   if (!shown.length) return null;
   const ids = below.length ? new Set(below.flatMap((r) => (r.viaStepId ? [r.viaStepId] : []))) : NO_STEPS;
-  return <CardBelow.Provider value={ids}><StepsBlock steps={shown} groups={shownGroups} run={run} c={c} compact={compact} /></CardBelow.Provider>;
+  return <CardBelow.Provider value={ids}><StepsBlock root={block} steps={shown} groups={shownGroups} run={run} c={c} compact={compact} /></CardBelow.Provider>;
 }
 
 /**
@@ -1292,13 +1300,17 @@ function HeldStepsBlock({ steps, groups, run, c, compact, asking, below, now }: 
  * row fold into one disclosure ("Approved 3 actions") that keeps every line, so the trail of who allowed what stays one click away.
  */
 function AnsweredLines({ lines }: { lines: readonly string[] }) {
+  // The answer just given settles in where its card was; lines read back with the chat are simply there.
+  const said = useRef<HTMLElement | null>(null);
+  const hold = (el: HTMLElement | null) => { said.current = el; };
+  useActedSettle(said, lines.length);
   if (!lines.length) return null;
-  const line = (t: string, i: number, own = false) => <div key={i} class={own ? "ask-answered" : "ask-answered ask-fold-line"} title={t}>{t}</div>;
+  const line = (t: string, i: number, own = false) => <div key={i} {...(own ? { ref: hold } : {})} class={own ? "ask-answered" : "ask-answered ask-fold-line"} title={t}>{t}</div>;
   if (lines.length === 1) return line(lines[0] ?? "", 0, true);
   // "Approved" only when every line is one; a refusal or an answer in the row makes it requests answered.
   const head = lines.every(isApprovedLine) ? `Approved ${lines.length} actions` : `${lines.length} requests answered`;
   return (
-    <details class="ask-fold">
+    <details ref={hold} class="ask-fold">
       <summary class="ask-answered ask-fold-head">{head}</summary>
       {lines.map((t, i) => line(t, i))}
     </details>

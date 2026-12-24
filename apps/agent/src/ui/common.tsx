@@ -1,9 +1,10 @@
 // Small shared pieces of the Agent UI with no other UI imports: the state hook, opening views, formatting, the checklist.
 // `parts.tsx`, `Composer.tsx` and `AskCard.tsx` build on these (and `parts.tsx` re-exports them for older imports).
 import { Icon, Pill } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ChangeSet } from "../core/change-set";
 import type { Conversation, Step, TodoItem, TodoStatus } from "../core/types";
+import { newlyDone } from "./motion";
 import type { Controller, UiState } from "./controller";
 import { tookWords } from "./agents/family";
 import type { PlanActual, PlanRow } from "./planActualModel";
@@ -263,11 +264,18 @@ export function todoSummary(p: TodoProgress): string {
 export function TodoList({ items, expanded, folded, plan }: { items: TodoItem[]; expanded?: boolean; folded?: boolean; plan?: PlanActual | null }) {
   const [chosen, setChosen] = useState<boolean | undefined>(undefined);
   const open = chosen ?? !folded;
+  // An item done while the list is on screen: its tick pops in its own box. Ticks that were already there do not.
+  const before = useRef<Map<string, string>>();
+  const ticked = useRef(new Set<string>());
+  const now = new Map(items.map((i, n) => [i.id ?? `${n}:${i.text}`, i.status as string]));
+  for (const k of newlyDone(before.current, now)) ticked.current.add(k);
+  for (const k of ticked.current) if (now.get(k) !== "done") ticked.current.delete(k);
+  useLayoutEffect(() => { before.current = now; });
   if (!items.length) return null;
   const p = todoProgress(items);
   return (
     <section class={`todo${expanded ? " expanded" : ""}`} aria-label="Task checklist">
-      <button type="button" class="todo-head" aria-expanded={open} onClick={() => setChosen(!open)}>
+      <button type="button" class="todo-head" aria-expanded={open} onClick={() => { ticked.current.clear(); setChosen(!open); }}>
         <Icon name="check" size={12} />
         <b>Checklist</b>
         <span class="muted">{p.done} of {p.total} done</span>
@@ -279,7 +287,7 @@ export function TodoList({ items, expanded, folded, plan }: { items: TodoItem[];
       {open && (
         <ul>
           {items.map((i, n) => (
-            <li key={i.id ?? n} class={i.status} data-status={i.status}>
+            <li key={i.id ?? n} class={i.status} data-status={i.status} data-ticked={ticked.current.has(i.id ?? `${n}:${i.text}`) ? "" : undefined}>
               <span class="box" aria-hidden="true">{i.status === "done" ? <Icon name="check" size={10} /> : i.status === "in_progress" ? <span class="dot" /> : i.status === "blocked" ? <Icon name="warn" size={10} /> : null}</span>
               <span class="todo-main">
                 <span class="t">{i.text}</span>
