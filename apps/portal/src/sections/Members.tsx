@@ -7,7 +7,7 @@ import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, roleChangeReview, type OrgRole 
 import { useSession, type Session } from "../session";
 import { bare, fmtDate, inviteWhen, parseEmails, plural, restoreRefusal, workspaceDisplayNames } from "../util";
 import { mini, plainText, toPortalError } from "../host";
-import { MemberPage } from "./MemberPage";
+import { MemberPage, RoleSelect } from "./MemberPage";
 import { OffboardSheet } from "./Offboarding";
 import { MemberPasswordResetDialog, canResetPasswords } from "./MemberPasswordReset";
 import { AccessReviews } from "./AccessReviews";
@@ -161,11 +161,13 @@ export function Members() {
     if (next === m.role) return;
     // Every change asks first and says what the new role lets them do (PTL-26). The portal still refuses a last owner.
     if (!(await confirmMember(m, { ...roleChangeReview(memberLabel(m), m.role, next), confirmLabel: "Change role", danger: false }))) return;
-    await wrap(() => run({ done: `${m.name} is now ${ROLE_LABEL[next as OrgRole] ?? next}` }, () => api.setMemberRole(org, m.userId, next), refresh));
+    const saved = await wrap(() => run({ done: `${m.name} is now ${ROLE_LABEL[next as OrgRole] ?? next}` }, () => api.setMemberRole(org, m.userId, next), refresh));
+    // A list filtered by role may no longer hold them: their open page keeps what was just saved.
+    if (saved) setOpened((o) => (o?.userId === m.userId ? { ...o, role: next } : o));
   };
 
   const roleCell = (m: Member) => manage && m.status === "active" && m.userId !== s.me.user.id
-    ? <Select ariaLabel={`Role for ${memberLabel(m)}`} width={118} value={m.role as string} disabled={busy} options={ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} onChange={(r) => changeRole(m, r)} />
+    ? <RoleSelect label={`Role for ${memberLabel(m)}`} width={118} value={m.role as string} disabled={busy} onChange={(r) => changeRole(m, r)} />
     : <span>{ROLE_LABEL[m.role as OrgRole] ?? m.role}{m.userId === s.me.user.id ? <span class="muted"> · you</span> : ""}</span>;
   const removeNow = async (m: Member) => {
     if (!(await confirmMember(m, { title: `Remove ${memberLabel(m)} now?`, body: "They lose access straight away. For 30 days you can restore them from Removed people under More actions. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
@@ -320,7 +322,9 @@ export function Members() {
       </Panel>
 
       {inviting && manage && <InviteDialog key={JSON.stringify([s.account, s.org.id, s.me.user.id])} onClose={() => setInviting(false)} onSent={() => { pickTab("invited"); void refresh(); }} />}
-      {opened && <MemberPage key={opened.userId} org={org} member={opened} onClose={() => setOpened(null)} onSaved={async () => { await Promise.all([list.reload(), s.reloadPeople()]); }} />}
+      {opened && <MemberPage key={opened.userId} org={org} member={opened} onClose={() => setOpened(null)} onSaved={async () => { await Promise.all([list.reload(), s.reloadPeople()]); }}
+        manage={manage ? { rowOf: (id) => rows.find((m) => m.userId === id), selfId: s.me.user.id, busy,
+          onRole: changeRole, onOffboard: (m) => { setOpened(null); setOffboard(m); }, onDevices: () => { setOpened(null); s.go("devices"); } } : undefined} />}
       {offboard && <OffboardSheet member={offboard} onClose={() => setOffboard(null)} onDone={refresh} />}
       {resetting && <MemberPasswordResetDialog org={org} member={resetting} onClose={() => setResetting(null)} />}
     </Page>
