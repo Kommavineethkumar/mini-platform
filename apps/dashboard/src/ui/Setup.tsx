@@ -31,8 +31,10 @@ export function PulseStrip({ store }: { store: Store }) {
   const editing = store.editing.value;
   // While the first card asks what to do first, how much was done is not worth a word yet.
   const first = !!store.setup.value && !store.setup.value.dismissed;
+  // Recent activity on the dashboard already lists what was done, by name: a bare count above the greeting adds nothing.
+  const listed = doc.items.some((i) => i.ref.t === "builtin" && i.ref.id === "activity");
   const metrics = pulseMetrics(doc, store.pulse.value, store.minute.value)
-    .filter((m) => typeof m.value === "number" && m.value > 0 && (editing || (m.id !== "widgets" && !(first && m.id === "activity"))));
+    .filter((m) => typeof m.value === "number" && m.value > 0 && (editing || (m.id !== "widgets" && !((first || listed) && m.id === "activity"))));
   if (!metrics.length) return null;
   return (
     <div class="pulse" role="group" aria-label="Workspace pulse" data-mini-region="pulse" data-mini-region-label="Workspace pulse">
