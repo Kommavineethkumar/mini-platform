@@ -1,4 +1,4 @@
-// First-run strip above the editor. It never blocks: each step ticks itself by watching what happens in the Playground.
+// First-run strip above the editor: what Moldable is for, then one step at a time. It never blocks: each step ticks itself by watching what happens in the Playground.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
 import type { Services } from "../services";
@@ -38,15 +38,18 @@ export function Coach({ services: { session, store }, ran, running, onAddView, o
     setDismissed(true); void store.set("coach", { dismissed: true });
   };
   const steps: [string, string | null][] = [
-    ["Run and inspect it. The result opens in the Inspector.", null],
-    ["Add a view. A view is a custom tab for a kind of object.", "Add a view"],
-    ["Run and inspect again. A new tab appears, selected.", null],
+    ["Press Run and inspect. The orders in this script open beside it as a table.", null],
+    ["Add a view, a tab of your own for this kind of data, then press Run and inspect.", "Add a view"],
+    ["Press Run and inspect again. Your new tab is open.", null],
   ];
+  const now = done.indexOf(false);
   return (
     <aside class="mo-coach" aria-label="Getting started">
+      <h2 class="mo-coach-t">Look at data with small scripts</h2>
+      <p class="mo-note">For people who write a little JavaScript. Run a script and see what comes out as tables, lists and charts.</p>
       <ol>
         {steps.map(([text, action], i) => (
-          <li aria-current={done.indexOf(false) === i ? "step" : undefined} class={done[i] ? "done" : undefined}>
+          <li hidden={!done[i] && i !== now} aria-current={now === i ? "step" : undefined} class={done[i] ? "done" : undefined}>
             {done[i] ? <Icon name="check" size={13} /> : <span class="mo-todo" aria-hidden="true" />}
             <span>{text}{done[i] && <span class="mo-sr"> (done)</span>}</span>
             {action && !done[i] && <Button size="sm" onClick={onAddView}>{action}</Button>}
