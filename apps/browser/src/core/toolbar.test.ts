@@ -5,7 +5,7 @@ import { parseToolbarState } from "@mini/types/toolbar";
 import { addressSuggestions, enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
-import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { COLLECT_ITEM, COLLECTIONS_ITEM, EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
 // The keys a tooltip names, as this platform calls them.
@@ -281,11 +281,19 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, agentStorage: undefined })).not.toContain("menu:agentStorage");
   });
   it("stays inside what the shell accepts, with every optional entry on", () => {
-    const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", lassoRegion: true, markPage: true, makeGuide: true, collect: true, liveCard: true, tables: true, teamPage: true, pick: "Pick this page", comparePages: true, detailsRow: "Fill in your details…", print: "Print…", translate: true, darkPage: true, followSite: true, siteSearch: "Add this site’s search…", canCloseDuplicates: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
+    const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", lassoRegion: true, markPage: true, makeGuide: true, collect: true, addCard: true, liveCard: true, tables: true, teamPage: true, pick: "Pick this page", comparePages: true, detailsRow: "Fill in your details…", print: "Print…", translate: true, darkPage: true, followSite: true, siteSearch: "Add this site’s search…", canCloseDuplicates: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
     expect(full.length).toBeLessThanOrEqual(TOOLBAR_LIMITS.menu);
     // The shell cuts from the end: the rows that close tabs are still there.
     expect(full.slice(-3).map((x) => x.id)).toEqual(["menu:closeUnpinned", "menu:closeDuplicates", "menu:closePrivate"]);
     expect(full.some((x) => x.id === "menu:agentStorage")).toBe(true);
+    // No title is left over rows that went.
+    expect(full.some((x) => x.id === "t2")).toBe(full.some((x) => x.id.startsWith("unsnooze:")));
+  });
+  it("lists Collections everywhere and the row that adds a page only where its page may go on one", () => {
+    expect(ids(base)).toContain(COLLECTIONS_ITEM);
+    expect(ids(base)).not.toContain(COLLECT_ITEM);
+    expect(ids({ ...base, addCard: true })).toContain(COLLECT_ITEM);
+    expect(ids({ ...base, addCard: true, web: false })).not.toContain(COLLECT_ITEM);
   });
   it("entries have unique ids", () => {
     const m = ids({ ...base, snoozed: [{ id: "t9", title: "x", until: "y" }], hasPrivateTabs: true });

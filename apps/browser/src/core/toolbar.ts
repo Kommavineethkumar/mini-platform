@@ -293,7 +293,8 @@ function fitMenu(m: ToolbarMenuEntry[]): ToolbarMenuEntry[] {
   if (m.length <= TOOLBAR_LIMITS.menu) return m;
   const plain = m.filter((e) => !HEADINGS.has(e));
   for (let k = plain.length - 1; k >= 0 && plain.length > TOOLBAR_LIMITS.menu; k--) if (plain[k]?.id.startsWith("unsnooze:")) plain.splice(k, 1);
-  return plain;
+  // With none of them left, their title has nothing under it.
+  return plain.some((e) => e.id.startsWith("unsnooze:")) ? plain : plain.filter((e) => e.id !== "t2" && e.id !== "s4");
 }
 
 export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
