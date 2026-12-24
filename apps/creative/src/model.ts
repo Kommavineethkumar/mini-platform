@@ -6,6 +6,7 @@
 
 import { answerInPlace, answerProblem, type Answer } from "./answerItems";
 import { cardTaskId, cardTaskProblem, CARD_TASK_PREFIX, type CardTask } from "./cardTaskItems";
+import { planId, planProblem, PLAN_PREFIX, type PlanItem } from "./planItems";
 import { byPlace } from "./places";
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
 import { ROUND_ID, roundProblem, type Round } from "./round";
@@ -244,7 +245,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | LastMark;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | PlanItem | LastMark;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -296,6 +297,8 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "answer") return x.changed === undefined || x.changed === null || isChangedMark(x.changed) ? answerProblem(x) : "The answer's Builder mark cannot be read.";
   // The task a card became (cardTasks.ts).
   if (x.t === "task") return cardTaskProblem(x);
+  // An event on the Schedule that the session or a card led to (plans.ts).
+  if (x.t === "plan") return planProblem(x);
   // Writing round (Labs; round.ts): when it starts and ends, and who started it.
   if (x.t === "round") return roundProblem(x);
   // Session helper (Labs; helperItems.ts): the helper being in the session, and its notes. Both name the person they came from.
@@ -415,6 +418,10 @@ export const validEntry = (id: string, value: unknown): string | null => {
   // A card's task lives at the one place that card has for it, and that place holds nothing else.
   if (((value as { t?: unknown }).t === "task") !== id.startsWith(CARD_TASK_PREFIX)) return id.startsWith(CARD_TASK_PREFIX) ? "This place holds the task a card became." : "A card's task has its own place in a session.";
   if ((value as { t?: unknown }).t === "task" && id !== cardTaskId((value as CardTask).card)) return "A card's task has its own place in a session.";
+  // So does an event it led to, at the place of that event.
+  const plan = (value as { t?: unknown }).t === "plan";
+  if (plan !== id.startsWith(PLAN_PREFIX)) return plan ? "A planned event has its own place in a session." : "This place holds a planned event.";
+  if (plan && id !== planId((value as PlanItem).event)) return "A planned event has its own place in a session.";
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;
@@ -532,17 +539,22 @@ export interface Board { lanes: LaneView[]; cards: number; votes: number }
 const boardCache = new WeakMap<object, Map<string, Board>>();
 const votesByCardCache = new WeakMap<object, Map<string, string[]>>();
 
-/** What goes with each card when it is deleted: its votes, its reactions, its answers, its place in a stack and its stack's name, by entry id. */
+/** The card an entry goes with when that card is deleted: a vote's, a reaction's, an answer's, its task's, its planned event's, its place in a stack's and its stack's name's. */
+const goesWith = (v: Item): string | undefined =>
+  v.t === "vote" || v.t === "react" || v.t === "stack" || v.t === "stackname" || v.t === "answer" || v.t === "task" || v.t === "plan" ? v.card : undefined;
+
+/** What goes with each card when it is deleted, by entry id. */
 function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]> {
   let idx = votesByCardCache.get(entries);
   if (idx) return idx;
   idx = new Map();
   for (const e of entries) {
-    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer" || e.value.t === "task") {
-      let list = idx.get(e.value.card);
+    const card = goesWith(e.value);
+    if (card !== undefined) {
+      let list = idx.get(card);
       if (!list) {
         list = [];
-        idx.set(e.value.card, list);
+        idx.set(card, list);
       }
       list.push(e.id);
     }
@@ -778,11 +790,11 @@ export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "
   const ops: { op: "del"; id: string }[] = [{ op: "del", id: card }];
   if (Array.isArray(entries)) {
     const votes = indexVotesByCard(entries).get(card);
-    // Its votes, its answers, the link to its task, its reactions and its place in a stack (Labs) go with it, and come back with its Undo.
+    // Its votes, its answers, the link to its task, its planned event, its reactions and its place in a stack (Labs) go with it, and come back with its Undo.
     if (votes) for (const id of votes) ops.push({ op: "del", id });
     return ops;
   }
-  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer" || e.value.t === "task") && e.value.card === card) ops.push({ op: "del", id: e.id });
+  for (const e of entries) if (goesWith(e.value) === card) ops.push({ op: "del", id: e.id });
   return ops;
 }
 
@@ -867,10 +879,11 @@ export function recapDay(at: number, locale?: string): string {
 
 /**
  * The recap as a clean Markdown outline, to paste into a note or a message: the title, the kind and the day, then each
- * lane with its cards and their votes. Within a lane the cards go by votes, so what the room chose reads first.
+ * lane with its cards and their votes. Within a lane the cards go by votes, so what the room chose reads first. `next`: when the
+ * session's follow-up is (plans.ts), said once in the head.
  */
-export function recapText(title: string, kind: Kind, board: Board, day: string, answers = NO_ANSWERS, tasks = NO_TASKS): string {
-  const head = [KIND_LABEL[kind], day.trim(), tallyOf(board) || "No cards"].filter((s) => s !== "").join(" · ");
+export function recapText(title: string, kind: Kind, board: Board, day: string, answers = NO_ANSWERS, tasks = NO_TASKS, next = ""): string {
+  const head = [KIND_LABEL[kind], day.trim(), tallyOf(board) || "No cards", next].filter((s) => s !== "").join(" · ");
   const out = [`# ${oneLine(title, LIMITS.title)}`, "", head];
   // A lane with nothing in it is left out: a heading over nothing says little in a note.
   for (const { lane, cards } of board.lanes) if (cards.length > 0) out.push("", ...laneLines(lane, cards, answers, tasks));
