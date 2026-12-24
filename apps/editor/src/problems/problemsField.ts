@@ -128,13 +128,22 @@ function card(p: Problem, list: readonly Problem[], cb: ProblemsCallbacks, view:
   });
   return el;
 }
-const tip = (p: Problem, list: readonly Problem[], cb: ProblemsCallbacks, keys: boolean): Tooltip => ({
-  pos: keys ? placeOf(p) : p.from, ...(keys ? {} : { end: p.to }), above: false, strictSide: false, arrow: false, create: (view) => ({ dom: card(p, list, cb, view, keys) }),
+/** The open sentence's card, kept while it is the same problem: a program says its list again and again, and the card must not blink or lose the focus. */
+const cards = new WeakMap<Problem, Tooltip>();
+const openTip = (p: Problem, list: readonly Problem[]): Tooltip => {
+  let t = cards.get(p);
+  if (!t) { t = tip(p, list, true); cards.set(p, t); }
+  return t;
+};
+/** What each view's Editor does with a press; given with every list, since the field below is one for all of them. */
+const calls = new WeakMap<EditorView, ProblemsCallbacks>();
+const tip = (p: Problem, list: readonly Problem[], keys: boolean): Tooltip => ({
+  pos: keys ? placeOf(p) : p.from, ...(keys ? {} : { end: p.to }), above: false, strictSide: false, arrow: false, create: (view) => { const cb = calls.get(view); return { dom: cb ? card(p, list, cb, view, keys) : document.createElement("div") }; },
 });
 const spoken = (p: Problem, cb: ProblemsCallbacks): string => (p.program
   ? `${p.grade === "warning" ? "Warning. " : ""}${p.exact ? p.words.replaceAll("`", "") : p.words} ${cb.buttonsKey} goes to what you can do.` : p.words);
 
-const fieldOf = (cb: ProblemsCallbacks) => StateField.define<Shown>({
+const field = StateField.define<Shown>({
   create: () => ({ list: [], moved: null, marks: Decoration.none, open: null }),
   update(value, tr) {
     let { list, moved, marks, open } = value;
@@ -158,11 +167,10 @@ const fieldOf = (cb: ProblemsCallbacks) => StateField.define<Shown>({
   },
   provide: (f) => [
     EditorView.decorations.from(f, (v) => v.marks),
-    showTooltip.compute([f], (state) => { const v = state.field(f); return v.open ? tip(v.open, listNow(v), cb, true) : null; }),
+    showTooltip.compute([f], (state) => { const v = state.field(f); return v.open ? openTip(v.open, listNow(v)) : null; }),
   ],
 });
-let field: StateField<Shown> | undefined;
-const shown = (state: EditorState): Shown | undefined => (field ? state.field(field, false) : undefined);
+const shown = (state: EditorState): Shown | undefined => state.field(field, false);
 
 /** Goes from the text to the buttons of the open sentence. */
 const toButtons = (view: EditorView): boolean => {
@@ -190,17 +198,15 @@ function repair(view: EditorView, cb: ProblemsCallbacks): boolean {
 }
 
 const extension = (cb: ProblemsCallbacks): Extension => {
-  field ??= fieldOf(cb);
-  const f = field;
   return [
-    f,
+    field,
     hoverTooltip((view, pos) => {
-      const s = view.state.field(f, false);
+      const s = shown(view.state);
       if (!s) return null;
       const list = listNow(s), at = list.filter((x) => pos >= x.from && pos <= x.to);
       // The most serious, and of two as serious the smaller one.
       const p = at.sort((a, b) => ORDER[a.grade ?? "error"] - ORDER[b.grade ?? "error"] || a.to - a.from - (b.to - b.from))[0];
-      return p && p !== s.open ? tip(p, list, cb, false) : null;
+      return p && p !== s.open ? tip(p, list, false) : null;
     }, { hideOnChange: true }),
     Prec.high(keymap.of([
       { key: "Escape", run: (v) => { if (!shown(v.state)?.open) return false; v.dispatch({ effects: opened.of(null) }); return true; } },
@@ -208,13 +214,14 @@ const extension = (cb: ProblemsCallbacks): Extension => {
       { key: "Alt-Enter", run: (v) => !!shown(v.state)?.open && toButtons(v) },
       { key: "F8", run: () => { cb.onStep(1); return true; }, shift: () => { cb.onStep(-1); return true; } },
     ])),
-    EditorView.updateListener.of((u) => { const now = u.state.field(f, false)?.open ?? null; if (now !== (u.startState.field(f, false)?.open ?? null)) cb.onShow(now ? spoken(now, cb) : null); }),
+    EditorView.updateListener.of((u) => { const now = shown(u.state)?.open ?? null; if (now !== (shown(u.startState)?.open ?? null)) cb.onShow(now ? spoken(now, cb) : null); }),
   ];
 };
 const ORDER: Record<Grade, number> = { error: 0, warning: 1, hint: 2 };
 
 /** Mark `list` in the text, or (null) take all of this out of the buffer. */
 export function showProblems(view: EditorView, list: readonly Problem[] | null, cb: ProblemsCallbacks): void {
+  calls.set(view, cb);
   const now = shown(view.state);
   if (!list) { if (now) view.dispatch({ effects: problemsSlot.reconfigure([]) }); return; }
   if (!now) view.dispatch({ effects: problemsSlot.reconfigure(extension(cb)) });

@@ -30,6 +30,7 @@ import { SessionStore, toSession } from "./session";
 import { type RecentFile, RecentStore } from "./recent";
 import { WelcomeFiles } from "./WelcomeFiles";
 import { copyText } from "./clipboard";
+import { useCodeHelp } from "./code/useCodeHelp";
 import { ChangeCount, ChangesCard } from "./changes/ChangesCard";
 import { useChanges } from "./changes/useChanges";
 import { countSelection, linesLabel, selectionLabel, type SelectionCount } from "./counts";
@@ -306,8 +307,6 @@ export function App() {
   /** See what you changed (Labs, ./changes): the text each open file started from, and the marks where it differs now. */
   const textShows = useRef(false);
   const changes = useChanges(view, activeRef, active, textShows);
-  /** Say what is wrong in this file (Labs, ./problems): for the kinds of file it can be sure of, the one in front. */
-  const problems = useProblems(view, activeRef, active, tabs.find((t) => t.path === active && t.kind === "text")?.name);
   /** Living seams (labs): this frame's session ids for files, so a copy's place names its file without its path (seams.ts). */
   const fileRefs = useRef(new FileRefs());
   /** Living seams (labs): what landed here from another pane and what was lifted out of here, followed through this pane's edits (seams.ts). */
@@ -335,6 +334,15 @@ export function App() {
   const takenRef = useRef<string[]>([]);
   const setTaken = useCallback((next: string[]) => { takenRef.current = next; paintTaken(next); }, []);
   const folderGone = taken.includes(FOLDER_CAP);
+  /** Code help (Labs, ./code): a language program for the file in front, once the person said yes for this folder. */
+  const codeTab = mode === "diff" ? undefined : tabs.find((t) => t.path === active && t.kind === "text" && !t.draft && !t.unavailable);
+  const code = useCodeHelp({
+    view, active: activeRef, front: codeTab?.path ?? null, tabs, taken: folderGone, workspace: () => wsRef.current,
+    docOf: (p) => stateOf(p)?.doc, savedOf: (p) => saved.current.get(p), onLink: (url) => openLink(url),
+    onAsk: (_kind, intent, prompt, title) => { void sendAsk(intent, prompt, title); },
+  });
+  /** Say what is wrong in this file (Labs, ./problems): for the kinds of file it can be sure of, the one in front; and what Code help found in it. */
+  const problems = useProblems(view, activeRef, active, tabs.find((t) => t.path === active && t.kind === "text")?.name, code.problems);
   const folderTaken = (): boolean => takenRef.current.includes(FOLDER_CAP);
   /**
    * Counts each time the folder was taken back or put back. A read begun under one count (Quick Open's index, Find in Files, a
@@ -410,6 +418,7 @@ export function App() {
       gridLink.changed();
       beside.edited();
       two.edited();
+      code.edited();
       problems.edited();
     },
     onSelection: (v: EditorView) => {
@@ -1753,13 +1762,12 @@ export function App() {
   const openLink = (url: string, row?: string) => { void mini.intents.send({ intent: "open.url", data: row ? { url, kinFrom: row } : { url } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {}); };
 
   /** Without an app that takes `ask.agent`: run the agent directly and show its answer here. */
-  const askDirect = async (kind: AskKind, s: CodeSelection, why: string, current: () => boolean) => {
+  const askDirect = async (title: string, prompt: string, why: string, current: () => boolean) => {
     if (!current()) return;
-    const title = `${ASK_KINDS.find((k) => k.kind === kind)!.label} ${lineRange(s.startLine, s.endLine)} of ${basename(s.path)}`;
     setAnswer({ title });
     void LazyMarkdown.preload().catch(() => {});
     try {
-      const out = await mini.call<{ text?: string }>("agent.ask.v1", { prompt: askPrompt(kind, s) });
+      const out = await mini.call<{ text?: string }>("agent.ask.v1", { prompt });
       if (current()) setAnswer({ title, text: out?.text?.trim() || "The agent finished without an answer." });
     } catch {
       if (!current()) return;
@@ -1768,20 +1776,25 @@ export function App() {
     }
   };
 
+  /** Hand `intent` to the Agent, prefilled and not sent; where no app takes it, `prompt` says the same. */
+  const sendAsk = async (intent: { intent: string; data: unknown }, prompt: string, title: string) => {
+    const seq = contextSeq.current, mine = ++askSeq.current;
+    const current = () => live(seq) && askSeq.current === mine;
+    try {
+      const r = await mini.intents.send(intent);
+      if (!current()) return;
+      if (r.ok || r.status !== "error") { if (r.status === "denied" && r.error) mini.ui.toastError(r.error.message); return; }
+      await askDirect(title, prompt, r.error?.message ?? "No app took the request.", current);
+    } catch (e) { await askDirect(title, prompt, explain(e), current); }
+  };
+
   const ask = async (kind: AskKind) => {
     setAskMenu(null);
     const v = view.current, t = tabsRef.current.find((x) => x.path === activeRef.current);
     if (!v || !t || t.kind !== "text") return;
     const s = selectionOf(v.state, t.path, extname(t.name) || undefined);
     if (!s) { mini.ui.toast("Select the code to ask about first."); return; }
-    const seq = contextSeq.current, mine = ++askSeq.current;
-    const current = () => live(seq) && askSeq.current === mine;
-    try {
-      const r = await mini.intents.send(askIntent(kind, s));
-      if (!current()) return;
-      if (r.ok || r.status !== "error") { if (r.status === "denied" && r.error) mini.ui.toastError(r.error.message); return; }
-      await askDirect(kind, s, r.error?.message ?? "No app took the request.", current);
-    } catch (e) { await askDirect(kind, s, explain(e), current); }
+    await sendAsk(askIntent(kind, s), askPrompt(kind, s), `${ASK_KINDS.find((k) => k.kind === kind)?.label} ${lineRange(s.startLine, s.endLine)} of ${basename(s.path)}`);
   };
 
   /** What the window-level handlers call: always the functions of the latest render. */
@@ -2031,6 +2044,7 @@ export function App() {
       openTabs.flush(); // its open tabs too, still addressed to it (expectedWorkspace) before wsRef moves on
       restoring.current = true; // the cleared tab list below belongs to no workspace: keep it from overwriting either one
       restoreOwed.current = false; owedDrafts.current = []; // what a failed editor load left waiting belonged to the workspace being left
+      code.leave();
       contextSeq.current++;
       setDraftProblems(new Map());
       const nextWs = ctx?.workspace ?? mini.context.workspace;
@@ -2116,7 +2130,8 @@ export function App() {
     let timer: number | undefined, listingMoved = false;
     liveWatches.current = watchFolders(
       (folder, cb) => mini.fs.watch(toHostPath(folder), cb),
-      (_folder, changes) => {
+      (folder, changes) => {
+        code.watched(folder, changes);
         // One save can fire a burst of events (and one agent turn many saves): settle, then look once.
         listingMoved ||= changes.some((c) => c.kind !== "modified");
         window.clearTimeout(timer);
@@ -2371,6 +2386,8 @@ export function App() {
   if (tab?.sourceUrl) notices.push(<Banner key="source" class="ed-ext" layout="bleed" role="note" icon="link">Source: <bdi>{tab.sourceUrl}</bdi></Banner>);
   const noTable = grid.reason(tab);
   if (noTable && showEditor) notices.push(<Banner key="table" class="ed-ext" layout="bleed" role="note" icon="info">{noTable}</Banner>);
+  // Code help (labs): its question waits behind anything the file itself has to say.
+  if (code.ui && code.question && showEditor) { const { CodeQuestion } = code.ui; notices.push(<CodeQuestion key="code" question={code.question} onAnswer={(yes) => { void code.engine?.answer(yes); view.current?.focus(); }} />); }
   // Stain (labs): one calm line, last of all, and not while a review is open over the file.
   if (stainHere && !review) notices.push(
     <p key="stain" class="ed-stain-here" role="note" title={isMd ? "The Agent wrote these here from web pages. Switch to Preview to see each one." : "The Agent wrote these here from web pages."}>{stainHere}</p>,
@@ -2533,7 +2550,7 @@ export function App() {
 
         {/* Not a live region: the line and column change with every key, and a save says its own words. */}
         <div class="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
-          {showEditor ? <><CursorPos tracker={cursor} /><span class="sb lang" title={platformKind() === "windows" ? `UTF-8, ${crlf.current.has(tab.path) ? "Windows (CRLF)" : "Unix (LF)"} line endings` : "UTF-8"}>{kindLabel(tab.name, tab.lang)}</span><ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
+          {showEditor ? <><CursorPos tracker={cursor} /><span class="sb lang" title={platformKind() === "windows" ? `UTF-8, ${crlf.current.has(tab.path) ? "Windows (CRLF)" : "Unix (LF)"} line endings` : "UTF-8"}>{kindLabel(tab.name, tab.lang)}</span><ProblemCount problems={problems} onGo={() => problems.step(1)} />{code.ui && code.engine && <code.ui.CodeStatusButton engine={code.engine} />}<ChangeCount changes={changes} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
           <span class="grow" />
           {tab && isText && (dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
         </div>
@@ -2557,6 +2574,7 @@ export function App() {
             onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.toggleTabOut(v); } }}>Tab leaves code</MenuItem>}
           {showEditor && isText && canFormat(tab.lang) && <MenuItem shortcut={formatShortcut("Shift+Alt+F")} onClick={() => { setMoreMenu(null); formatDocument(); }}>Format document</MenuItem>}
           {showEditor && problems.on && problems.told.now().count > 0 && <MenuItem icon="warn" shortcut={formatShortcut("F8")} onClick={() => { setMoreMenu(null); problems.step(1); }}>Next problem</MenuItem>}
+          {showEditor && code.off && <MenuItem icon="code" onClick={() => { setMoreMenu(null); void code.engine?.askAgain(); }}>Turn on code help</MenuItem>}
           {lines.on && showEditor && isText && <MenuItem onClick={() => { setMoreMenu(null); lines.show(); }}>Sort and tidy lines</MenuItem>}
           {showEditor && changes.on && changes.count.now() > 0 && <>
             <MenuItem shortcut={formatShortcut("Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(1); }}>Next change</MenuItem>
