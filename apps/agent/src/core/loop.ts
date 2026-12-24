@@ -3722,7 +3722,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       try {
         childJobs.start(async (bind, lifetime) => {
           try {
-            const out = await together.run(() => withBudget(tu, undefined, (tokenBudget) => runSubAgent(tu, {
+            const out = await together.run(async () => h.away ? { type: "tool_result" as const, toolUseId: tu.id, content: "The person sent this helper away before it started." } : withBudget(tu, undefined, (tokenBudget) => runSubAgent(tu, {
               virtual: "delegate", action: "agent.delegate.v1", title: `Helper · ${h.title}`.slice(0, 80), text: helperTask(run, h),
               stepInput: { task: h.text ?? `Look into "${h.title}"`, mode: c.mode, maxSteps: c.maxSteps, ...(tokenBudget ? { tokenBudget } : {}) },
               mode: c.mode, maxSteps: c.maxSteps, model: c.model, thinking: c.thinking, research: false, tokenBudget, allowed: allowedActions,

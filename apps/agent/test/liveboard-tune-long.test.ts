@@ -149,6 +149,21 @@ describe("helpers over time", () => {
     expect(await most(1, { mode: "always" }, fan, true)).toBe(1);
     expect(await most(2, { mode: "always" }, fan, true)).toBe(2);
   });
+  it("one that waits behind the agent's own and is sent away never starts", async () => {
+    const h = new Host(async (i, x) => {
+      if (i === 0) { await x.leave({ id: "n", atOnce: 1 }); return read(0); }
+      if (i === 1) return [tool("own", "delegate", { task: "CHILD slow", mode: "async" }), done("tool_use")];
+      if (i === 2) await x.leave(put("a"));
+      if (i === 4) await x.leave({ id: "z", away: "a" });
+      return i < 6 ? read(i) : [text("Done."), done()];
+    });
+    const complete = h.complete.bind(h);
+    let own = 0;
+    h.complete = async function* (req) { if (!JSON.stringify(req.messages[0]).includes("CHILD")) { yield* complete(req); return; } own++; await wait(250); yield text("Fine."); yield done(); };
+    await runTurn(h, { text: "Move the orders", options: live() });
+    expect(own).toBe(1);
+    expect(h.helpers.n).toBe(0);
+  });
   it("and does not hold with the lab off", async () => {
     expect(await most(1, undefined, fan)).toBe(3);
     expect(await most(1, undefined, singles)).toBe(await most(undefined, undefined, singles));
