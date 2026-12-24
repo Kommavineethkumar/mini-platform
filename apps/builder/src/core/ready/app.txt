@@ -28,7 +28,7 @@ const asDate = (date) => new Date(`${date}T12:00`);
 const daysTo = (date) => Math.round((asDate(date) - asDate(today())) / 86400000);
 function dateWords(date) {
   if (!date) return "";
-  const year = date.slice(0, 4) === today().slice(0, 4) ? undefined : "numeric";
+  const year = Math.abs(daysTo(date)) < 180 ? undefined : "numeric";
   return asDate(date).toLocaleDateString(undefined, { day: "numeric", month: "short", year });
 }
 /** "Today", "Tomorrow", "Friday", or the date when it is further away. */
@@ -258,9 +258,11 @@ function drawRecord() {
   $("record-quick").replaceChildren(...Object.entries(about.quick || {}).map(([field, options]) => {
     const select = make("select", "field", ...options.map((x) => new Option(x, x)));
     select.value = r[field];
+    select.title = capital(field);
+    select.setAttribute("aria-label", capital(field));
     select.dataset.key = `quick ${field}`;
     select.addEventListener("change", () => change(table, id, { [field]: select.value }));
-    return make("label", "label", capital(field), select);
+    return select;
   }));
   $("record-figures").replaceChildren(...(about.figures ? about.figures(r).map(figure) : []));
   const facts = about.facts(r).filter(([, value]) => value);
@@ -270,10 +272,10 @@ function drawRecord() {
     ...texts.map(([words, text]) => make("div", "", make("h2", "small", words), make("p", "long", text))),
   );
   $("record-facts").hidden = facts.length + texts.length === 0;
-  $("record-lists").replaceChildren(...(about.lists || []).filter((l) => !l.notes).map((l) => {
+  $("record-lists").replaceChildren(...(about.lists || []).filter((l) => !l.notes).map((l, i) => {
     const all = linked(l.table, l.by, id).sort(l.sort);
     const words = WORDS[l.table];
-    const add = button(`Add ${words.one}`, "", () => edit(l.table, null, { [l.by]: id }));
+    const add = button(`Add ${words.one}`, i ? "" : "primary", () => edit(l.table, null, { [l.by]: id }));
     add.dataset.key = `add ${l.table}`;
     return make("section", "panel", make("div", "toolbar", make("h2", "grow", capital(words.many)), add), ...(all.length ? list(l.table, all, { from: table }) : [make("p", "sub", l.empty)]));
   }));
@@ -372,7 +374,7 @@ function draw() {
   $("headline").textContent = headline();
   $("add").hidden = !!page;
   $("add").textContent = `New ${WORDS[v.table].one}`;
-  $("examples").hidden = !rows(MAIN).some((r) => r.demo);
+  $("examples").hidden = !!page || !rows(MAIN).some((r) => r.demo);
   for (const tab of document.querySelectorAll("[data-view]")) tab.setAttribute("aria-selected", String(tab.dataset.view === view));
   for (const section of document.querySelectorAll("[data-tab]")) section.hidden = !!page || section.dataset.tab !== view;
   $("record").hidden = !page;

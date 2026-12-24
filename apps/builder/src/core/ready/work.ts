@@ -15,7 +15,7 @@ const tracker: ReadySpec = {
   main: "projects",
   views: {
     board: { kind: "board", label: "Board", about: "every project by its status; drag one to move it", table: "projects", by: "status", sort: js('byDate("due")'),
-      sub: js('(r) => line(r.owner, r.due && nearWords(r.due), tasksLeft(r))'), empty: ["No projects yet", "Add your first project, then give it tasks."] },
+      sub: js("(r) => line(r.owner, r.due && nearWords(r.due))"), empty: ["No projects yet", "Add your first project, then give it tasks."] },
     projects: { kind: "list", label: "Projects", about: "all projects, with search and filters by owner and status", table: "projects",
       search: js("(r) => [r.name, r.owner, r.notes]"), filters: { Owner: js("(r) => r.owner"), Status: js("(r) => r.status") }, order: { Status: ["Planned", "In progress", "Waiting", "Done"] },
       sort: js('(a, b) => (a.status === "Done") - (b.status === "Done") || byDate("due")(a, b)'), empty: ["No projects yet", "Add your first project, then give it tasks."] },
@@ -31,7 +31,7 @@ const tracker: ReadySpec = {
     projects: { sub: js('(r) => r.status !== "Done" && r.due && daysTo(r.due) < 0 ? `Was due ${dateWords(r.due)}` : ""'), quick: ["status"], facts: ["owner", "due"], texts: ["notes"],
       lists: [{ table: "tasks", by: "project", sort: js('(a, b) => a.done - b.done || byDate("due")(a, b)'), empty: "No tasks yet. Add the first thing to do." }] },
   },
-  tones: { Done: "calm", Planned: "calm", Waiting: "hot" },
+  tones: { Done: "calm", Planned: "calm", Waiting: "wait" },
   headline: js(`() => {
   const open = rows("projects").filter((p) => p.status !== "Done").length;
   const due = rows("tasks").filter(isDue).length;
@@ -101,7 +101,7 @@ const desk: ReadySpec = {
     requests: { sub: js("(r) => `Added ${dateWords(dayOf(new Date(r.createdAt)))}`"), quick: ["status", "urgency"], facts: ["askedBy", "takenBy", "due"], texts: ["details"],
       lists: [{ table: "notes", by: "request", sort: js('newestFirst("date")'), notes: true }] },
   },
-  tones: { New: "hot", Done: "calm", Waiting: "calm" },
+  tones: { New: "hot", Done: "calm", Waiting: "wait" },
   headline: js(`() => {
   const open = rows("requests").filter(isOpen);
   const free = open.filter((r) => !r.takenBy).length;

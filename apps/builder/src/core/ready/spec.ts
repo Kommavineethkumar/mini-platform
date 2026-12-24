@@ -101,8 +101,8 @@ export interface ReadySpec {
   views: Readonly<Record<string, ReadyView>>;
   show: Readonly<Record<string, ReadyShow>>;
   pages: Readonly<Record<string, ReadyPage>>;
-  /** Words that are not in the accent: "hot" needs attention, "calm" is over. */
-  tones?: Readonly<Record<string, "hot" | "calm">>;
+  /** Words that are not in the accent: "hot" needs attention, "wait" is held up, "calm" is over. */
+  tones?: Readonly<Record<string, "hot" | "wait" | "calm">>;
   /** The line under the app's name. */
   headline: Js;
   /** Script of its own: what this app works out. */

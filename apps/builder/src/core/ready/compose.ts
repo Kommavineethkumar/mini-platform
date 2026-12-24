@@ -70,12 +70,12 @@ function viewMarkup(name: string, v: ReadyView, first: boolean, many: boolean): 
       '      <button class="button primary">Add</button>',
       "    </form>",
     ] : []),
-    ...(v.whose ? [`    <label class="toolbar whose">Whose list is this?<select class="field" id="${name}-whose" aria-label="Your name"></select></label>`] : []),
+    ...(v.whose ? [`    <label class="toolbar">Whose list is this?<select class="field" id="${name}-whose" aria-label="Your name"></select></label>`] : []),
     `    <div class="toolbar bar" id="${name}-bar">`,
     `      <input class="field grow" type="search" aria-label="Search" placeholder="Search">`,
     ...Object.keys(v.filters ?? {}).map((f) => `      <select class="field" aria-label="${text(f)}"></select>`),
     "    </div>",
-    `    <div class="panel" id="${name}-list"></div>`,
+    `    <div class="panel rows" id="${name}-list"></div>`,
     ...(v.sweep ? [`    <button class="button" type="button" id="${name}-sweep">${text(v.sweep)}</button>`] : []),
     empty,
     `    <p class="panel none" id="${name}-none" hidden>Nothing fits that. <button class="button" type="button" id="${name}-clear">Show all</button></p>`,
@@ -102,15 +102,17 @@ const CSS = `
 .hot { color: var(--danger); }
 .tag { white-space: nowrap; }
 .tag.hot { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.tag.wait { background: none; box-shadow: inset 0 0 0 1px var(--border); color: var(--text); }
 .tag.calm { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--muted); }
 .tick-box { position: relative; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; margin-inline: -5px -3px; cursor: pointer; }
 .tick { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-.part + .part { margin-top: 18px; }
-.part-name { display: flex; align-items: baseline; gap: 8px; padding-bottom: 4px; font-size: 13px; }
+.rows { padding-block: 6px; }
+.part-name { display: flex; align-items: baseline; gap: 8px; padding: 14px 0 2px; font-size: 13px; }
 
 /* What stands above a list. */
 section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.bar select, .whose select { width: auto; max-width: 100%; }
+select.field { padding-inline-end: 32px; appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%); background-position: right 17px center, right 12px center; background-size: 5px 5px; background-repeat: no-repeat; }
+.toolbar select.field { width: auto; max-width: 100%; }
 .none { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted); }
 .examples { padding: 10px 14px; border-radius: 10px; background: var(--accent-soft); font-size: 13px; }
 [data-mini-team]:empty { display: none; }
@@ -119,10 +121,7 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1
 #record { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap, 20px); }
 #back { justify-self: start; margin-inline-start: -10px; }
 #record-name { font-size: 22px; overflow-wrap: anywhere; }
-#record-quick, #record-quick:empty + *, .figures { min-width: 0; }
-#record-quick { display: flex; flex-wrap: wrap; gap: 12px; }
 #record-quick:empty, #record-figures:empty, #record-lists:empty { display: none; }
-#record-quick .field { width: auto; min-width: 150px; }
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .record-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: var(--gap, 20px); align-items: start; }
 .record-body > *, #record-lists { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
@@ -143,9 +142,9 @@ const RECORD = `
     <button class="button quiet" type="button" id="back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"></path></svg><span id="back-to">Back</span></button>
     <header class="toolbar">
       <div class="grow"><h2 id="record-name"></h2><p class="sub" id="record-sub"></p></div>
+      <div class="toolbar" id="record-quick"></div>
       <button class="button" type="button" id="record-edit">Edit</button>
     </header>
-    <div id="record-quick"></div>
     <div class="figures" id="record-figures"></div>
     <div class="record-body">
       <div class="panel" id="record-facts"></div>
@@ -218,16 +217,16 @@ function website(url) {
     `const TABLES = {\n${Object.keys(spec.tables).map((t) => `  ${t}: mini.table(${JSON.stringify(t)}),\n`).join("")}};`,
     `const MAIN = ${JSON.stringify(spec.main)};`,
     part("One and many of each, and the field that names it.", "WORDS", Object.fromEntries(Object.entries(spec.tables).map(([t, d]) => [t, { one: d.one, many: d.many, title: d.title }]))),
+    ...(spec.helpers ? [`// What this app works out.\n${spec.helpers.js.trim()}`] : []),
+    ...(website ? [website] : []),
     part("How a record looks in a list: its second line, its label, the date it is due, and what ticking it changes.", "SHOW", spec.show),
-    part('Labels that are not in the accent: "hot" needs attention, "calm" is over.', "TONES", spec.tones ?? {}),
+    part('Labels that are not in the accent: "hot" needs attention, "wait" is held up, "calm" is over.', "TONES", spec.tones ?? {}),
     part("The views, in the order of their tabs.", "VIEWS", views),
     part("The page a record opens on. A table that is not here opens in the form.", "PAGES", pages),
     part("What a new record starts with, what cannot be right, and what else changes with a change, by table.", "FRESH", spec.fresh ?? {}),
     `const CHECK = ${print(spec.check ?? {})};`,
     `const AFTER = ${print(spec.after ?? {})};`,
     ...(quick ? [part("The record a typed line becomes.", "QUICK", quick.makes)] : []),
-    ...(spec.helpers ? ["// ---- What this app works out ------------------------------------------------------------", spec.helpers.js.trim()] : []),
-    ...(website ? [website] : []),
     `/** The line under the app's name. */\nconst headline = ${spec.headline.js.trim()};`,
     `/** What the widget shows, from the person's own records: own("${spec.main}"). */\nconst widget = ${spec.widget.js.trim()};`,
     ...(spec.reminders ? [`/** What to be reminded of: the day, when that was last changed, and the words. */\nconst reminders = ${spec.reminders.js.trim()};`] : []),
@@ -258,6 +257,12 @@ function tablesBlock(spec: ReadySpec): string {
   const all = Object.entries(spec.tables).map(([name, { fields, ...said }]) =>
     `  ${JSON.stringify(name)}: { ${Object.entries(said).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(", ")},\n    "fields": { ${Object.entries(fields).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(", ")} } }`);
   return `<script type="application/json" ${TABLES_ATTR}>\n{\n${all.join(",\n")}\n}\n</script>`;
+}
+
+/** The script: small parts first, since the app's own words use them, then what the app keeps, its examples, and what draws it. */
+function scriptOf(spec: ReadySpec, tables: readonly TableSpec[], uses: ReadonlySet<string>): string {
+  const [parts, rest] = partsOf(script, uses).split("\n// ---- Records ") as [string, string];
+  return [parts, config(spec, tables, TABLES_ATTR), `// ---- Records ${rest}`.replace("// ---- Views -", `${examples(spec)}\n\n// ---- Views -`)].map((t) => t.trim()).join("\n\n");
 }
 
 /** A whole app from a spec: its page, cleaned as every made app's page is, and its header. */
@@ -292,9 +297,7 @@ ${partsOf(RECORD.slice(1), uses)}
 ${EDITOR.slice(1)}
 ${block}
 <script>
-${config(spec, tables, TABLES_ATTR)}
-
-${partsOf(script, uses).replace("// ---- Views -", `${examples(spec)}\n\n// ---- Views -`).trim()}
+${scriptOf(spec, tables, uses)}
 </script>
 </body>
 </html>`;
