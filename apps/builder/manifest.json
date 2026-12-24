@@ -591,6 +591,7 @@
   },
   "intents": [
     { "intent": "builder.fanout", "title": "Fan out in Builder", "view": "main" },
+    { "intent": "make.app", "title": "Make an app from this", "view": "main" },
     { "intent": "builder.suggest", "title": "Suggest a change in Builder", "view": "main" }
   ],
   "roles": ["desktop", "server"],
