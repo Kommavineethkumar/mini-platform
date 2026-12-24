@@ -179,22 +179,22 @@ describe("STA-08: blocked by an organisation's policy or the agent's mode", () =
 
   it("Read mode you chose opens your own mode setting, and only shows it", () => {
     const w = denialWords({ kind: "mode", action: "notes.delete.v1" }, { mode: "read", orgPolicy: { org: null, role: null, policy: {} } });
-    expect(w.happened).toBe("The agent is in Read mode, which you chose in Agent and access, so the agent looked but did not do this.");
-    expect(w.open).toEqual({ label: "Open the agent’s mode", to: { section: "agent", row: "agent-mode" } });
+    expect(w.happened).toBe("The agent may only look, which you chose in Settings › Agent › Access, so the agent looked but did not do this.");
+    expect(w.open).toEqual({ label: "See what it may do", to: { section: "agent", row: "agent-mode" } });
     expect(denialTarget(w.open)).toEqual({ section: "agent", row: "agent-mode" });
     expect(w.again).toBeUndefined();
   });
 
   it("a task that ran in Read says so with no button; an organisation that keeps the agent to Read is named", () => {
     const task = denialWords({ kind: "mode" }, { mode: "ask", orgPolicy: { org: null, role: null, policy: {} } });
-    expect(task.happened).toBe("This task ran in Read mode, so the agent looked but did not do this.");
+    expect(task.happened).toBe("This task was set to only look, so the agent looked but did not do this.");
     expect(task.open).toBeUndefined();
     const kept = denialWords({ kind: "mode" }, { mode: "full", orgPolicy: org({ allowFull: false, allowAsk: false }), orgNameOf: acme });
     expect(kept.happened).toBe("Acme lets the agent only read here, so the agent looked but did not do this. This is Acme’s policy for Agent, modes.");
     expect(kept.todo).toBe("If you think it’s wrong, ask Acme.");
     expect(kept.open).toBeUndefined();
     // Until the policy is read, it claims neither.
-    expect(denialWords({ kind: "mode" }, { mode: "ask" }).happened).toBe("The agent was in Read mode, so the agent looked but did not do this.");
+    expect(denialWords({ kind: "mode" }, { mode: "ask" }).happened).toBe("The agent was set to only look, so the agent looked but did not do this.");
   });
 
   it("keepsToRead follows the host's limit_mode", () => {

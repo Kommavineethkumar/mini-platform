@@ -83,9 +83,9 @@ describe("the error card", () => {
     setKindFixRunner((f) => { ran.push(f); });
     await mount(h(ErrorState, { error: humanError(readOnly), cause: readOnly, onRetry: () => {} }));
     expect(root.querySelector("[data-denial]")?.getAttribute("data-denial")).toBe("mode");
-    expect(fact(1)).toBe("The agent is in Read mode, which you chose in Agent and access, so the agent looked but did not do this.");
-    expect(buttons()).toEqual(["Open the agent’s mode"]);
-    act(() => { button("Open the agent’s mode").click(); });
+    expect(fact(1)).toBe("The agent may only look, which you chose in Settings › Agent › Access, so the agent looked but did not do this.");
+    expect(buttons()).toEqual(["See what it may do"]);
+    act(() => { button("See what it may do").click(); });
     expect(ran).toEqual([{ id: "settings", label: "", section: "agent", row: "agent-mode" }]);
     expect(save).not.toHaveBeenCalled();
   });
@@ -108,7 +108,7 @@ describe("the error card", () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({ "agent.mode": "ask" });
     setKindFixRunner(() => {});
     await mount(h(ErrorState, { error: humanError(readOnly), cause: readOnly }));
-    expect(fact(1)).toBe("This task ran in Read mode, so the agent looked but did not do this.");
+    expect(fact(1)).toBe("This task was set to only look, so the agent looked but did not do this.");
     expect(buttons()).toEqual([]);
   });
 
