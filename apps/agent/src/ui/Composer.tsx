@@ -137,6 +137,9 @@ const DEFAULT_PERMISSION: Mode = "ask";
 /** The Mode menu's row for carrying the request out, among the single choices: "Work" there is the preset above it. */
 const ACT_ROW = "Do it";
 
+export const PLAN_FIRST_LABEL = "Plan before big jobs";
+export const PLAN_FIRST_SUB = "You see the steps first. Small requests go straight ahead";
+
 const RESEARCH_SUB = "Read more sources, cite them, allow more steps";
 
 /** What a new conversation's message box asks in Act mode (the empty-thread hero): the question a first-time person answers. */
@@ -179,6 +182,7 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
   }, [more]);
   // Outside the hero, Research and Ensemble live in this menu; the button's name says when either is on.
   const extras = hero ? "" : `${s.research ? ", Research on" : ""}${s.ensemble ? `, ${ENSEMBLE_LABEL} on` : ""}`;
+  const planFirst = c.planFirst?.();
   // A chat's setup (core/setups.ts) is named first: it holds limits the other words cannot show.
   const setup = s.conv?.bot ? undefined : s.setup?.name;
   const row = (checked: boolean, onPick: () => void, label: string, sub: string, icon?: string) => (
@@ -195,6 +199,12 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
       {open && (
         <Menu label="Mode" opener={opener} onClose={() => setOpen(false)}>
           {CHAT_MODES.map((m) => row(words.preset === m, () => c.setChatMode(m), CHAT_MODE_INFO[m].label, CHAT_MODE_INFO[m].sub, CHAT_MODE_INFO[m].icon))}
+          {planFirst !== undefined && !moreOpen && (
+            <button type="button" role="menuitemcheckbox" aria-checked={planFirst} class="mrow" onClick={() => void c.setPlanFirst(!planFirst)}>
+              <span class="l"><Icon name="list" size={12} />{PLAN_FIRST_LABEL}<span style={{ flex: 1 }} />{planFirst && <Icon name="check" size={13} />}</span>
+              <span class="s">{PLAN_FIRST_SUB}</span>
+            </button>
+          )}
           {!moreOpen && (
             <button type="button" role="menuitem" class="mrow" aria-expanded={false} onClick={openMore}>
               <span class="l"><Icon name="more" size={14} />More ways to work…</span>

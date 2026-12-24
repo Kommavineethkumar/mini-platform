@@ -1347,12 +1347,38 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 /* The card draws its own edge (PlanReviewCards.tsx), as the goal and the step graph beside it do: a shadow and a ring too made three lines. */
 .plan-card, .review-card { box-shadow: var(--c-card-sh, none); }
 .plan-steps, .review-findings { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-15); }
-.plan-step { display: flex; align-items: flex-start; gap: var(--sp-2); line-height: 1.45; }
+.plan-head { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
+.plan-head > svg { flex: none; margin-top: var(--sp-05); }
+.plan-title { flex: 1; min-width: 0; font-weight: 650; font-size: var(--fs-body); overflow-wrap: anywhere; }
+.plan-summary { line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.plan-note { margin: 0; font-size: var(--fs-meta); color: var(--muted); overflow-wrap: anywhere; }
+.plan-progress { display: flex; align-items: center; gap: var(--sp-25); }
+.plan-progress > :first-child { flex: 1; min-width: 0; }
+.plan-step { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; line-height: 1.45; }
+.plan-step-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); overflow-wrap: anywhere; }
+.plan-n { flex: none; width: var(--sp-4); text-align: right; color: var(--muted); }
+.plan-mark { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 14px; height: 14px; margin-top: var(--sp-05); border: 1.5px solid var(--muted); border-radius: var(--r-xs); color: var(--ink2); }
+.plan-mark.done { border-color: var(--ok-ink); background: var(--ok-wash); color: var(--ok-ink); }
+.plan-mark.in_progress { border-color: var(--agent); }
+.plan-mark.partly, .plan-mark.not_done { border-color: var(--warn-ink); color: var(--warn-ink); }
+.plan-mark > i { width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); }
+.plan-mark.partly > i { background: var(--warn-ink); }
+.plan-doubt { display: flex; gap: var(--sp-15); font-size: var(--fs-meta); color: var(--warn-ink); }
+.plan-doubt > svg, .plan-risks > svg { flex: none; margin-top: var(--sp-05); }
+.plan-details ul, .plan-risks ul { margin: var(--sp-05) 0 0; padding-left: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-05); overflow-wrap: anywhere; }
+.plan-details { font-size: var(--fs-meta); color: var(--muted); }
+.plan-details ul { padding: 0; list-style: none; }
+.plan-details .plan-file { margin-right: var(--sp-15); }
+.plan-past { margin: var(--sp-1) 0; font-size: var(--fs-meta); color: var(--muted); }
+.plan-edit { display: flex; flex-direction: column; gap: var(--sp-2); }
+.plan-edit .plan-n { margin-top: var(--sp-15); }
+.plan-edit textarea { flex: 1; min-width: 0; height: auto; min-height: var(--hit, 30px); padding-block: var(--sp-1); line-height: var(--lh); resize: none; field-sizing: content; }
+.plan-gap { flex: 1; }
 .plan-file, .review-loc { font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); overflow-wrap: anywhere; }
-.plan-risks { padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--warn-wash); color: var(--warn-ink); }
-.plan-risks-toggle { align-self: flex-start; border: 0; background: transparent; padding: 0; color: var(--muted); font: inherit; font-size: var(--fs-meta); }
+.plan-risks { display: flex; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--warn-wash); color: var(--warn-ink); }
 .plan-acts { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
-.plan-revise { width: 100%; }
+.plan-revise { display: flex; align-items: center; gap: var(--sp-15); width: 100%; flex-wrap: wrap; }
+.plan-revise > .inp { flex: 1 1 200px; min-width: 0; }
 .review-counts { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; font-size: var(--fs-meta); color: var(--muted); }
 .review-finding { padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); border-left: 2px solid var(--hair2); line-height: 1.45; }
 .review-finding.high, .review-finding.critical, .review-finding.bug { border-left-color: var(--danger); background: var(--danger-wash); }
@@ -1362,7 +1388,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .term-view { background: var(--term-bg); color: var(--term-ink); box-shadow: inset 0 0 0 1px var(--hair); }
 .read-view, .mcp-view { background: var(--wash); color: var(--ink2); }
 .steps-toggle { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; border: 0; background: transparent; padding: var(--sp-05) var(--sp-1); min-height: var(--hit-sm, 24px); border-radius: var(--c-btn-r, var(--r-sm)); color: inherit; font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
-.steps-toggle:hover, .plan-risks-toggle:hover, .diff-more:hover { color: var(--ink); }
+.steps-toggle:hover, .diff-more:hover { color: var(--ink); }
 .steps-toggle:hover { background: var(--hover); box-shadow: var(--c-btn-hov-sh, none); }
 .subagent-card { padding: var(--sp-2) var(--sp-25); font-size: var(--fs-sm); box-shadow: var(--c-card-sh, var(--card-shadow)), inset 2px 0 0 var(--agent-line); }
 /* A sub-agent step in the chat is not a card: an indented group under its row with one hairline at its start, agent
@@ -1523,7 +1549,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 
 /* focus rings: the kit's one ring colour, so a segmented control sits beside kit buttons without a second look */
 .ag-filter-bar button:focus-visible, .ag-turn-actions button:focus-visible, .ag-plus-menu button:focus-visible, .ag-mention-menu button:focus-visible,
-.ag-queue-chip button:focus-visible, .ag-palette-item:focus-visible, .diff-more:focus-visible, .plan-risks-toggle:focus-visible, .steps-toggle:focus-visible,
+.ag-queue-chip button:focus-visible, .ag-palette-item:focus-visible, .diff-more:focus-visible, .steps-toggle:focus-visible,
 .bot-create-template:focus-visible, .bots-template:focus-visible, .bots-card-open:focus-visible, .bot-advanced-summary:focus-visible, .bs-bot:focus-visible, .bs-tpl:focus-visible, .bs-day:focus-visible, .bs-table-wrap:focus-visible, .bs-state-json:focus-visible, .diff-scroll:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .bs-bot:focus-visible { outline-offset: -2px; } /* inside the row: the list scrolls, and cut an outside ring on three sides */
 .ag-palette-input:focus-visible { box-shadow: inset 0 -2px 0 var(--focus-ring); }

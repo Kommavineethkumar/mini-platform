@@ -50,7 +50,8 @@ import { StepCallLine } from "./copyCall";
 import { imageFromOutput } from "./images";
 import { Markdown } from "./markdown";
 import { AgentSaid, Noticed } from "./Noticed";
-import { PlanCard, ReviewCard, type ReviewFixOutcome } from "./PlanReviewCards";
+import { PlanCard, type PlanActions } from "./PlanCard";
+import { ReviewCard, type ReviewFixOutcome } from "./PlanReviewCards";
 import { exploreCounts, familySummary, groupSegments, groupSteps, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
 import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
 import { useFlowedText } from "./flow";
@@ -1081,8 +1082,8 @@ function carriedAttachments(run: Run, c: Controller): boolean {
 /** What the thread can do with a run's plan and review, and with the run itself. Each is optional: without it, nothing is offered. */
 export interface RunHooks {
   shareAnswer?: boolean;
-  onApprovePlan?: (run: Run, mode?: Mode) => boolean | Promise<boolean>;
-  onRevisePlan?: (run: Run, feedback: string) => boolean | Promise<boolean>;
+  /** What can be done with the plan of the chat's last run. */
+  plan?: PlanActions;
   onApplyFix?: (run: Run, prompt: string) => ReviewFixOutcome | Promise<ReviewFixOutcome>;
   /** The ⋯ menu under a finished run (Save to Notes, Fork from here; the copy icon is beside it), given the run and its reply as text. */
   menu?: (run: Run, reply: string) => ComponentChildren;
@@ -1314,7 +1315,23 @@ function AnsweredLines({ lines }: { lines: readonly string[] }) {
   );
 }
 
-export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, menu, next, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
+/**
+ * A run's plan. One that was only shown follows the chat's own copy while the person changes it; once it was started, sent
+ * back or replaced, the later card has the news and this one is a line that opens.
+ */
+function RunPlan({ run, c, live, actions }: { run: Run; c: Controller; live: boolean; actions?: PlanActions }) {
+  const kept = run.plan!;
+  const st = c.state as Controller["state"] | undefined;
+  const chat = st?.conv?.id === run.conversationId ? st.conv : undefined;
+  const now = chat?.activePlan?.id === kept.id ? chat.activePlan : undefined;
+  const asNow = now && (kept.status === "draft" || now.status === "dropped") ? now : kept;
+  const card = <PlanCard plan={asNow} busy={live} noAsk={st?.mode === "full"} {...(actions ? { actions } : {})} />;
+  if (kept.status !== "draft" || !chat || (now?.status === "draft" && chat.lastRunId === run.id)) return card;
+  const what = now?.status === "dropped" ? "Plan not used" : now && now.status !== "draft" && now.status !== "revised" ? "Plan started" : "Earlier plan";
+  return <details class="ag-fold plan-past"><summary>{what}: {kept.title}</summary>{card}</details>;
+}
+
+export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, menu, next, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
   const groups = groupSegments(run);
   const live = isLiveRun(run);
   const lastIsText = groups.length > 0 && groups[groups.length - 1].kind === "text";
@@ -1363,9 +1380,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
         ),
       )}
       <RecipeOffers run={run} c={c} />
-      {!compact && run.plan && (
-        <PlanCard key={run.plan.id} plan={run.plan} busy={live} onApprovePlan={onApprovePlan && ((mode) => onApprovePlan(run, mode))} onRevisePlan={onRevisePlan && ((feedback) => onRevisePlan(run, feedback))} />
-      )}
+      {!compact && run.plan && <RunPlan run={run} c={c} live={live} actions={planActions} />}
       {!compact && run.review && <ReviewCard review={run.review} busy={live} onApplyFix={onApplyFix && ((prompt) => onApplyFix(run, prompt))} />}
       {heldElse.map((r) => <ChildAskCard key={`${r.run.id}:${r.step.id}`} req={r} c={c} />)}
       {status === "running" && !lastIsText && (
