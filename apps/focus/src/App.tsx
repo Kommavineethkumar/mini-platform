@@ -566,7 +566,7 @@ export function App() {
     setDrafts(currentDrafts.current);
     setHanded(patch.title);
     toStart.current = true;
-    setAnnouncement(active ? `${patch.title} is ready for your next block.` : `${patch.title} is the intention. ${patch.until ? `The block would end at ${timeOfDay(patch.until.at)}.` : "Press Start when you are ready."}`);
+    setAnnouncement(active ? `${patch.title} is ready for your next block.` : `${patch.title} is set for this block. ${patch.until ? `The block would end at ${timeOfDay(patch.until.at)}.` : "Press Start when you are ready."}`);
   };
   const takeTask = useRef<(params: unknown) => void>(() => {});
   takeTask.current = (params) => {
@@ -986,8 +986,8 @@ export function App() {
         : breakUntil !== undefined ? <BreakDial until={breakUntil} minutes={breakLength} onEnd={() => endBreak("Break is over. Ready for the next block.")} />
         : <Dial state="idle" fraction={Math.min(1, dialMinutes / 60)} time={clock(dialMinutes * 60)} caption={!composing ? "Next block" : minutesPlanned !== null && until ? `Until ${timeOfDay(until.at)}` : preset?.title || "Ready"} set />}</div>
       {composing && <label class="intention">
-        <span class="sr-only">Intention (optional)</span>
-        <input ref={intentionInput} value={title} placeholder="Task or intention (optional)" readOnly={starting}
+        <span class="sr-only">What will you work on? (optional)</span>
+        <input ref={intentionInput} value={title} placeholder="What will you work on? (optional)" readOnly={starting}
           onInput={e => retitle(e.currentTarget.value)}
           onCompositionStart={() => {
             if (draftWorkspace === workspace.current && draftWorkspace === mini.context?.workspace) composingIntentionAt.current = generation.current;
@@ -1017,12 +1017,12 @@ export function App() {
           onStart={b => startFor(b, answer => plan.started(answer, b.id))} />
       </>}
       {stepOffered && state && planned.settled && (now.step || !nextStep.offer) && <NextStepCard key={draftWorkspace} lab={nextStep} disabled={starting}
-        onUse={step => { intend({ title: step }); intentionInput.current?.focus(); setAnnouncement(`${step} is the intention. ${planning ? "Press Add to plan to line it up." : "Press Start when you are ready."}`); }} />}
+        onUse={step => { intend({ title: step }); intentionInput.current?.focus(); setAnnouncement(`${step} is set for this block. ${planning ? "Press Add to plan to line it up." : "Press Start when you are ready."}`); }} />}
       {tasksLab && state && composing && planned.settled && <FocusTasks key={draftWorkspace} folded={now.tasks === "folded"} pickedId={taskLink.fromPick(title.trim())?.taskId} disabled={starting} hidden={t => t.id === taskLink.finished?.taskId || planned.has(t)} changed={tasksMoved}
-        onPick={(task, place) => { taskLink.pick(task, place); intend({ title: task.title }); setAnnouncement(`${task.title} is the intention. ${planning ? "Press Add to plan to line it up." : "Press Start when you are ready."}`); }} />}
+        onPick={(task, place) => { taskLink.pick(task, place); intend({ title: task.title }); setAnnouncement(`${task.title} is set for this block. ${planning ? "Press Add to plan to line it up." : "Press Start when you are ready."}`); }} />}
       {goalAt === "under" && goalView}
       {composing && <details class="custom" open={customOpen} onToggle={e => setCustomOpen((e.currentTarget as HTMLDetailsElement).open)}>
-        <summary><Icon name="plus" size={12} />Custom preset</summary>
+        <summary><Icon name="plus" size={12} />Add or remove a length</summary>
         <div class="custom-row">
           <label>Name<input ref={presetNameInput} aria-invalid={!!presetError && !presetTitle.trim()} aria-describedby={presetError ? "preset-error" : undefined} value={presetTitle} readOnly={savingPreset}
             onInput={e => { setPresetError(""); updateDraft({ presetTitle: e.currentTarget.value }); }}

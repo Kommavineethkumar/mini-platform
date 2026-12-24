@@ -1,5 +1,7 @@
 import { mini } from "@mini/sdk";
+import { sourceView } from "@mini/sdk/source";
 import type { Pair } from "./decks";
+import type { SourceRef } from "./source";
 import type { Actions, Undo } from "./worker";
 
 const actions = mini.typed<Actions>();
@@ -7,6 +9,11 @@ export const call = actions.call;
 
 /** An error as a sentence for the person. */
 export const words = (e: unknown): string => (e instanceof Error && e.message ? e.message : "That did not work. Try again.");
+
+/** Opens where a card is from, at its words: the note, the page in the Browser, the PDF in the Reader. */
+export function openSource(s: SourceRef, tell: (text: string) => void): void {
+  try { mini.ui.openView(sourceView(s)); } catch (e) { tell(words(e)); }
+}
 
 export async function copyText(text: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(text); return true; } catch { return false; }

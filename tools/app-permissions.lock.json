@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.77.0",
+    "version": "1.81.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -46,7 +46,7 @@
     }
   },
   "dev.mini.articles": {
-    "version": "0.5.0",
+    "version": "0.6.1",
     "permissions": {
       "condense": {},
       "net.fetch": {
@@ -68,7 +68,7 @@
     }
   },
   "dev.mini.bills": {
-    "version": "0.25.0",
+    "version": "0.26.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -91,7 +91,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.71.1",
+    "version": "1.75.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -138,7 +138,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.29.0",
+    "version": "0.29.1",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -185,7 +185,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.25.0",
+    "version": "0.27.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -225,7 +225,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.31.0",
+    "version": "1.31.1",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -266,7 +266,7 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.24.0",
+    "version": "1.26.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -297,18 +297,25 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.21.0",
+    "version": "0.22.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
-          "schedule.event.create.v1"
+          "schedule.event.create.v1",
+          "schedule.event.undo.v1",
+          "schedule.time.open.v1",
+          "schedule.about.list.v1",
+          "focus.session.start.v1",
+          "notes.get.v1",
+          "reader.text.v1"
         ]
       },
+      "shell.views": {},
       "storage.kv": {}
     }
   },
   "dev.mini.focus": {
-    "version": "0.28.0",
+    "version": "0.30.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -366,7 +373,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.60.1",
+    "version": "1.63.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -479,7 +486,7 @@
     }
   },
   "dev.mini.portal": {
-    "version": "0.28.0",
+    "version": "0.29.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -490,7 +497,7 @@
     }
   },
   "dev.mini.reader": {
-    "version": "1.22.0",
+    "version": "1.22.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -543,7 +550,7 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.31.0",
+    "version": "1.31.1",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -564,7 +571,7 @@
     }
   },
   "dev.mini.remote": {
-    "version": "1.24.0",
+    "version": "1.25.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -574,7 +581,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.70.0",
+    "version": "0.74.1",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -584,7 +591,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.19.0",
+    "version": "0.20.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -619,7 +626,7 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.11.0",
+    "version": "0.12.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -641,7 +648,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.41.1",
+    "version": "1.42.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -719,11 +726,14 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.21.0",
+    "version": "0.22.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
           "schedule.event.create.v1",
+          "schedule.event.change.v1",
+          "schedule.event.remove.v1",
+          "schedule.origin.events.v1",
           "schedule.about.list.v1",
           "sharedcosts.groups.list.v1",
           "sharedcosts.costs.list.v1"
