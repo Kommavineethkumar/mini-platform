@@ -343,7 +343,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       brief = planned.brief;
     } else if (app && !small) {
       brief = storedBrief(app);
-      if (planning && brief && isLargeChange(splitPointed(ask).said)) changePlan = await planChange(request, brief);
+      if (planning && brief && isLargeChange(splitPointed(ask).said, current)) changePlan = await planChange(request, brief);
     }
     // The style: a new app takes its brief's STYLE line (the default without one). An edit keeps the style its app was
     // made with, unless a large change's plan picks another; an app made before styles keeps none. Code writes it.

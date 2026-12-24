@@ -67,6 +67,11 @@ short planning turn when the app has a stored brief. The planner is given that b
 (CHANGE / DATA / DOES / DONE WHEN, under 150 words), which is sent under the change and kept on the turn, so it is
 part of the stored brief from then on. Small changes, and apps with no stored brief, skip it.
 
+A short change is planned too when it reaches records already saved: it changes several at once ("tick several and change
+them"), or it renames or takes out something the app keeps, which the app's own tables, fields and choice words say
+("rename phones to mobile"). The same words about a button, a heading or a colour stay small. To rename a word of a choice
+field, the planner and the editor are told to keep the old word last in its list and rewrite the saved records once.
+
 ## Examples by use case
 
 The build request carries one worked page structure for the brief's STYLE layout (`look.ts` `frameFor`) and the kit's
