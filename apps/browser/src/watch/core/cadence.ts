@@ -79,14 +79,16 @@ export function mended(w: Watch, now: number): Watch {
 /**
  * After a failed one: sooner than usual at first, since most failures pass, then further and further apart, up to a day (or the
  * watch's own pace when that is slower). `retryAfter` (ms) is what the site asked for. One that will not pass by itself is looked at
- * once more, to be sure (`n`: times in a row for this same reason), and then once a day.
+ * once more, to be sure (`n`: times in a row for this same reason), and then once a day. A site that gives no answer at all is asked at
+ * the watch's own pace for a day first: with one watched page nobody can tell a dead site from a lost connection, and a long evening
+ * without one must not cost the next day's checks.
  */
 export function nextAfterFail(w: Pick<Watch, "every" | "at">, fails: number, p: ProblemCode, now: number, retryAfter = 0, n = fails): number {
   const usual = w.every * MINUTE;
   if (p === "no_connection") return now + 15 * MINUTE;
   if (p === "blocked") return now + HOUR; // asks the policy, not the site
   const wait = lasting(p) ? (n < 2 ? (p === "human_check" ? HOUR : 20 * MINUTE) : Math.max(usual, DAY)) : p === "slow_down" ? Math.max(usual, HOUR) * 2 ** Math.min(fails - 1, 4)
-    : fails <= 2 ? Math.min(usual, fails * 20 * MINUTE) : usual * 2 ** Math.min(fails - 2, 6);
+    : fails <= 2 ? Math.min(usual, fails * 20 * MINUTE) : usual * 2 ** Math.min(Math.max(0, fails - 2 - (p === "offline" || p === "no_site" ? Math.ceil(DAY / usual) : 0)), 6);
   return now + Math.max(Math.min(wait, Math.max(DAY, usual)), Math.min(retryAfter, 7 * DAY));
 }
 

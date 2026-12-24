@@ -80,9 +80,10 @@ const clock = (at: number, now: number): string => {
 export const overdue = (w: Pick<Watch, "every" | "updatedAt" | "lastOkAt">, now: number): boolean => now - Math.max(w.lastOkAt ?? 0, w.updatedAt) > (2 * w.every + 15) * MINUTE;
 
 /** Why a check that is due has to wait (core/backgroundLimits.ts `Hold`). */
-export type Waits = "paused" | "saving" | "memory" | "open" | "data" | "busy";
+export type Waits = "paused" | "offline" | "saving" | "memory" | "open" | "data" | "busy";
 const WAITS: Record<Waits, string> = {
   paused: "Background work is paused.",
+  offline: "Checks go on when this computer is online again.",
   saving: "Checks wait while the computer saves its battery.",
   memory: "Checks wait until the computer has more free memory.",
   open: "Another page is being checked first.",
