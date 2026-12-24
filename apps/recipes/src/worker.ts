@@ -114,11 +114,12 @@ import { offerRecipe } from "./offer";
 import { hereScreen, recipesScreen, routinesScreen } from "./launcherScreen";
 import { labOn } from "./labs";
 import type { ListedAction } from "./practice";
-import { NOT_HERE, RETRY_WAITS, RUN_LIMIT_MS, failNote, failRule, goesOn, missingNotes, refused, roomFor, worthRetry } from "./stepFail";
+import { RETRY_WAITS, RUN_LIMIT_MS, failNote, failRule, goesOn, missingNotes, refused, roomFor, worthRetry } from "./stepFail";
 import { type Clock, SKIP_MAX_DAYS, nextRunOf, skipping } from "./skip";
 import { todayWords } from "./away";
 import { CHAT_BUSY, RAN_ALREADY, WHEN_NEEDED, tellAsked, tellAtFirst, tells } from "./tellWhen";
 import { isOnce, onceDone, onceMissedWords, onceOver, overProblem } from "./once";
+import { namedSteps } from "./resultWords";
 import { EACH_ASKS, NOTHING_TO_DO, eachAsks, needOf, needsRun } from "./stepEach";
 import { gateStep } from "./stepGate";
 import { activityOfRun, showRun } from "./runActivity";
@@ -130,11 +131,11 @@ import { fitInput, schemaOf } from "./fitInput";
 import { maskSecrets } from "./readable";
 import { textList } from "./textList";
 import { watchAsSaved, watchSaid } from "./watchPage";
-import { diskWhy, plainWhy } from "./whyFailed";
+import { diskWhy, notHere, plainWhy } from "./whyFailed";
 import { textJoin, textLines } from "./textParts";
 import { madeBefore, notSeen, withRest } from "./eachRest";
 import { SHOWING, isShowing } from "./showing";
-import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
+import { RUN_UNDO, knownRead, lettingGo, withHints, withoutHint } from "./runHints";
 import { ONLY_YOU, checkUndoCaller, claim, undoRun, undoTarget } from "./runUndo";
 import { ONE_WIDGET, oneRecipeWidget, recipeChoices } from "./oneRecipe";
 import { type RunningMark, DRAFT_ROW, recipeEntries } from "./sidebar";
@@ -1143,12 +1144,14 @@ async function hostActions(ctx: WorkerCtx): Promise<(ListedAction & { sideEffect
 const errCode = (e: unknown) => (e as { code?: string })?.code ?? "";
 const errText = (e: unknown) => maskSecrets(diskWhy(((e as { message?: string })?.message ?? String(e)).slice(0, 2000))).slice(0, 500);
 
-async function activityDigest(input: { day?: string; tzOffsetMinutes?: number } | undefined, ctx: WorkerCtx) {
+async function activityDigest(input: { day?: string; tzOffsetMinutes?: number } | undefined, ctx: WorkerCtx, runTz?: number) {
   const day = input?.day === "today" ? "today" : "yesterday";
-  const { tz } = await tzFor(ctx, input?.tzOffsetMinutes);
+  // In a run, the day is the one the run itself goes by.
+  const tz = typeof input?.tzOffsetMinutes === "number" ? (await tzFor(ctx, input.tzOffsetMinutes)).tz : runTz ?? (await tzFor(ctx, undefined)).tz;
   const [from, to] = dayRange(day, Date.now(), tz);
   const r = await ctx.cap<{ items?: ActivityRow[] }>("activity.read", "list", { since: from, before: to, limit: 500 });
-  return digestActivity(r?.items ?? [], from, to, tz);
+  const reads = new Set((await hostActions(ctx).catch(() => [])).filter((a) => a.sideEffect === "none").map((a) => a.id));
+  return digestActivity(r?.items ?? [], from, to, tz, (action) => reads.has(action) || knownRead(action));
 }
 
 /** The time zone for a call: the one given, else the device's that a view recorded, else UTC (flagged). */
@@ -1379,9 +1382,9 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     const side = own ? own.side : sides!.get(step.action);
     if (!own && !side) {
       if (step.onFail === "carry" && recipe.builtin) {
-        steps.push({ ...base, status: "skipped", quiet: true, error: NOT_HERE, ms: 0 });
+        steps.push({ ...base, status: "skipped", quiet: true, error: notHere(step.action), ms: 0 });
         quiet.add(index);
-        reasons.set(index, NOT_HERE);
+        reasons.set(index, notHere(step.action));
         done.push({ error: "skipped" });
         continue;
       }
@@ -1589,7 +1592,9 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   out.durationMs = (from?.worked ?? 0) + Date.now() - began;
   out.summary = out.error && status !== "ok" ? out.error : summarizeRun(status, steps, recipe);
   // Every step that would have changed something had nothing to do, and that is all there is to say.
-  if (status === "ok" && idle !== undefined && !changed && !recipe.prompt.trim()) out.summary = `${NOTHING_TO_DO}: ${idle}`;
+  if (status === "ok" && idle !== undefined && !changed && !recipe.prompt.trim()) out.summary = namedSteps(`${NOTHING_TO_DO}: ${idle}`, recipe.steps);
+  // Which app is missing, and not the name of its action.
+  out.summary = plainWhy(out.summary);
   out.summary = watchSaid(out)?.summary ?? out.summary;
   if (stopped) out.summary = `Stopped. ${out.summary}`;
   return out;
