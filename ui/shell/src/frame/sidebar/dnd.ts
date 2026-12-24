@@ -21,6 +21,7 @@ import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { toolbarStates } from "../../state/toolbar";
 import { handPages, pageTakers, pagesOfDrag, pointInView, TAKE_WORDS } from "../../state/pageTakers";
 import { clearPicked, dropPicksOutside, pickedRows } from "../../state/makeStack";
+import { keepable, keepOnHome } from "../../state/homeKeptStore";
 import { sidebarCommand } from "./commands";
 import { pickedWith } from "./pickedActs";
 import { runRowAction } from "./placeUndo";
@@ -489,18 +490,23 @@ const takeItem = (key: string | null): ViewItem | null => {
   const l = layout.value, n = key.slice("take:".length);
   return (n === "dock" ? dockOf(l) : columnSlots(l, l.mode)[Number(n)]) ?? null;
 };
+/** "Kept on Home" on the home page (frame/HomeKept.tsx): it lies under the slots, and there is only one while a row that may be kept is dragged. */
+export const KEEP_KEY = "keep-home";
 const APP_DRAG = `${SIDEBAR_DRAG}app:`;
 
 const sidebarRight = () => document.querySelector(".sidebar:not(.sheet)")?.getBoundingClientRect().right ?? 0;
 const outsideWindow = (x: number, y: number) => x <= 0 || y <= 0 || x >= window.innerWidth - 1 || y >= window.innerHeight - 1;
 function slotUnder(x: number, y: number): string | null {
-  const hit = document.elementsFromPoint?.(x, y).find((n) => { const k = (n as HTMLElement).dataset?.drop ?? ""; return PANE_KEY.test(k) || TAKE_KEY.test(k); }) as HTMLElement | undefined;
+  const all = document.elementsFromPoint?.(x, y);
+  if (sbDrag.peek() && all?.some((n) => (n as HTMLElement).dataset?.drop === KEEP_KEY)) return KEEP_KEY;
+  const hit = all?.find((n) => { const k = (n as HTMLElement).dataset?.drop ?? ""; return PANE_KEY.test(k) || TAKE_KEY.test(k); }) as HTMLElement | undefined;
   return hit?.dataset.drop ?? (outsideWindow(x, y) ? "tear" : null);
 }
 
 /** What a slot key means, in words (the ghost's hint and the announcement). */
 export function paneDropHint(key: string | null, cols: readonly string[] = []): string {
   if (!key) return "Drag onto the workspace";
+  if (key === KEEP_KEY) return "Keep on Home";
   if (TAKE_KEY.test(key)) { const into = pageTakers.value.get(takeItem(key)?.id ?? ""); return into ? TAKE_WORDS[into] : "Drag onto the workspace"; }
   const [kind, n] = key.split(":");
   const i = Number(n);
@@ -640,10 +646,12 @@ function rowDrop(ev: DragEvent) {
   // The last dragover may describe a different slot. Check before endDrag removes the zones.
   const drop = k && ev.clientX > sidebarRight() - 8 && slotUnder(ev.clientX, ev.clientY) === k;
   // Read before endDrag forgets what was dragged.
+  const keep = drop && k === KEEP_KEY ? keepable(sbDragAll.peek()) : [];
   const into = drop ? takeItem(k) : null, pages = into ? pagesOfDrag(tabDrag.peek(), sbDragAll.peek()) : [];
   ev.preventDefault();
   endDrag();
-  if (into) void handPages(into, pages, { source: d.entry?.ownerInstance, at: pointInView(into.id, ev.clientX, ev.clientY) });
+  if (keep.length) keepOnHome(keep);
+  else if (into) void handPages(into, pages, { source: d.entry?.ownerInstance, at: pointInView(into.id, ev.clientX, ev.clientY) });
   else if (drop) placeExternal(d, k);
 }
 function watchRowDrag(on: boolean) {

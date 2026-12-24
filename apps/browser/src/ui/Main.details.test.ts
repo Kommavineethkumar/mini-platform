@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { openMenuGroup } from "../test-support/moreMenu";
 
 const openList = vi.fn(async (_at: { tabId: string }) => {});
 vi.mock("../details", () => ({ startDetails: vi.fn(), stopDetails: vi.fn(async () => {}), openList }));
@@ -28,9 +29,10 @@ const open = async (url: string, extra: { private?: boolean; agent?: boolean } =
 const turn = (on: boolean) => act(async () => { settings.value = { ...settings.value, labsDetails: on }; await settle(); });
 const pressBand = (id: string) => act(async () => { await handlers.get("toolbar.item")?.({ id }); await settle(); });
 const row = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent === label);
-const more = async () => {
+const more = async (group = true) => {
   await act(async () => { (document.querySelector('.br-bar button[aria-label="More"]') as HTMLElement).click(); await settle(); });
   await act(async () => { row("More…")?.click(); await settle(); });
+  if (group) await openMenuGroup("More for this page");
 };
 
 beforeEach(async () => {
@@ -69,7 +71,7 @@ it("shows the chip for the tab that asked, and the row opens the list, a private
 
 it("where there is no page to fill the row opens the details themselves, and an agent's tab is never filled", async () => {
   await turn(true);
-  await open("mini://newtab"); await more();
+  await open("mini://newtab"); await more(false);
   await act(async () => { row("Your details…")?.click(); await settle(); });
   expect(detailsDialog.value).toEqual({});
   await open("https://shop.example/agent", { agent: true });

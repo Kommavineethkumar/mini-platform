@@ -3,6 +3,7 @@
 import { BusyButton, Button, Dialog, Disclosure, ErrorNote, LinkButton, Segmented, Select } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
+import { useGiven } from "./brought";
 import { BringFiles, type BroughtFile } from "./drop";
 import type { Found } from "./found";
 import "./importWindow.css";
@@ -38,6 +39,8 @@ export interface ImportWindowProps<F, C extends object, P extends Found> {
   onTakeBack?: () => void;
   explain: (e: unknown) => string;
   onClose: () => void;
+  /** Files chosen already, in Mini's "Bring something in" (`useBrought`). */
+  brought?: BroughtFile[] | undefined;
 }
 
 export function ImportWindow<F, C extends object, P extends Found>(p: ImportWindowProps<F, C, P>) {
@@ -77,6 +80,7 @@ export function ImportWindow<F, C extends object, P extends Found>(p: ImportWind
       if (mine === asked.current) setError(words(e));
     }
   }
+  useGiven(p.brought, choose);
   async function run(): Promise<void> {
     if (!file) return;
     setBusy(true);
