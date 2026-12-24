@@ -1,0 +1,93 @@
+// @vitest-environment happy-dom
+// Two people who fill a deck together and one who may only look, with a real Portal and a real Mini each: what each does in
+// Flashcards, and what the others then have. Skipped without MINI_E2E_BINARY (tools/e2e/two-people.ts says how to run it).
+import type { Mini } from "@mini/sdk";
+import { expect, it, vi } from "vitest";
+import { team, until } from "../../../tools/e2e/two-people";
+import type { Actions } from "../src/worker";
+
+const APP = "dev.mini.flashcards";
+
+/** Flashcards's own page, on this person's `mini`. Every page has its own copy of the app. */
+async function openCards(mini: Mini) {
+  vi.resetModules();
+  vi.doMock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini }));
+  const [{ App }, { h, render }] = await Promise.all([import("../src/App"), import("preact")]);
+  const root = document.createElement("div");
+  document.body.append(root);
+  render(h(App, {}), root);
+  const nameOf = (b: Element) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim();
+  const button = (name: string, scope: ParentNode = root) => [...scope.querySelectorAll<HTMLButtonElement>("button")].find((b) => nameOf(b) === name) ?? [...scope.querySelectorAll<HTMLButtonElement>("button")].find((b) => nameOf(b).startsWith(name));
+  // A menu and a dialog are drawn on the document, and only one page has one open at a time here.
+  const press = async (name: string, scope?: ParentNode) => (await until(`the button ${name}`, () => button(name, scope))).click();
+  return {
+    root, button, press, menu: (name: string) => press(name, document.body),
+    confirm: async (name: string) => { const d = await until("the dialog", () => document.querySelector("[role=dialog]")); await press(name, d); await until("the dialog closed", () => !document.querySelector("[role=dialog]")).catch(() => { throw new Error(`It stays open: ${document.querySelector("[role=dialog]")?.textContent}`); }); },
+    says: (words: string) => until(`“${words}”`, () => root.textContent?.includes(words)).catch((e) => { throw new Error(`${(e as Error).message}\n${root.textContent}`); }),
+    close: () => { render(null, root); root.remove(); },
+  };
+}
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("fill a deck together in a team workspace, each with reviews of their own", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
+  try {
+    const act = <K extends keyof Actions & string>(who: string, action: K, input: Actions[K]["input"]) => t.of(who).action(action, input) as Promise<Actions[K]["output"]>;
+    const cards = async (who: string) => (await act(who, "flashcards.deck.get.v1", { deck: "Spanish" })).cards;
+    const has = (who: string, words: string[]) => until(`${who} to have ${words}`, async () => JSON.stringify((await cards(who)).map((c) => c.front).sort()) === JSON.stringify([...words].sort()));
+    const pairs = (words: string[]) => words.map((w) => ({ front: w, back: `${w} back` }));
+    // More than one write's worth of cards, so the parts are tried too.
+    const many = Array.from({ length: 260 }, (_, i) => `w${i}`), rest = many.slice(200);
+    await act("Asha", "flashcards.cards.add.v1", { deck: "Spanish", cards: pairs(many.slice(0, 200)) });
+    await act("Asha", "flashcards.cards.add.v1", { deck: "Spanish", cards: pairs(rest) });
+    await act("Asha", "flashcards.cards.add.v1", { deck: "Private", cards: pairs(["secret"]) });
+    const open = async (who: string) => { const mini = await t.of(who).mini(APP); return { mini, ...(await openCards(mini)) }; };
+    const asha = await open("Asha"), ben = await open("Ben"), vic = await open("Vic");
+    const list = await vic.mini.collab.room<{ name: string; cards: number }>("decks", { presenceMs: 0 });
+
+    await asha.press("Spanish"); await asha.press("More"); await asha.menu("Share with ");
+    await until("the dialog", () => document.querySelector("[role=dialog]")?.textContent?.includes("Share Spanish with"));
+    expect(list.entries()).toEqual([]);
+    await asha.confirm("Share deck");
+    await ben.says("260 cards · Shared by Asha"); await vic.says("260 cards · Shared by Asha");
+    const id = list.entries()[0]?.id.slice(2) ?? "";
+    const room = await vic.mini.collab.room(`deck-${id}`, { presenceMs: 0 });
+
+    await ben.press("Add Spanish to my decks"); await vic.press("Add Spanish to my decks");
+    await has("Ben", many); await has("Vic", many);
+    expect((await cards("Ben")).map((c) => c.front)).toEqual(many);
+    await vic.says("You can look there, so what you change stays in your copy.");
+
+    // Ben learns a card and adds another. Asha has the new one, and her own reviews.
+    const w0 = (await cards("Ben")).find((c) => c.front === "w0")?.id ?? "";
+    await ben.mini.call("flashcards.review.answer.v1", { deck: (await act("Ben", "flashcards.deck.get.v1", { deck: "Spanish" })).deck.id, card: w0, answer: "easy", reps: 0 });
+    await act("Ben", "flashcards.cards.add.v1", { deck: "Spanish", cards: pairs(["tres"]) });
+    await has("Asha", [...many, "tres"]); await has("Vic", [...many, "tres"]);
+    expect((await cards("Asha")).find((c) => c.front === "w0")?.plan.k).toBe("new");
+
+    // Asha changes the card Ben has learned: his says the new thing, and he still knows it.
+    const hers = (await cards("Asha")).find((c) => c.front === "w0")?.id ?? "";
+    await act("Asha", "flashcards.cards.update.v1", { deck: "Spanish", card: hers, front: "w0, too" });
+    await has("Ben", [...many.slice(1), "w0, too", "tres"]);
+    expect((await cards("Ben")).find((c) => c.front === "w0, too")?.plan.k).not.toBe("new");
+
+    // Both change it while neither page is open: one of the two stands, for everyone.
+    asha.close(); ben.close();
+    await act("Asha", "flashcards.cards.update.v1", { deck: "Spanish", card: hers, front: "from Asha" });
+    await act("Ben", "flashcards.cards.update.v1", { deck: "Spanish", card: w0, front: "from Ben" });
+    const a2 = await openCards(asha.mini);
+    await until("Asha's words", () => room.entries().some((e) => JSON.stringify(e.value).includes("from Asha")));
+    const b2 = await openCards(ben.mini);
+    await has("Ben", [...many.slice(1), "from Asha", "tres"]); await has("Vic", [...many.slice(1), "from Asha", "tres"]);
+
+    // What is in the rooms: the words of this deck, and nothing of the other one or of anyone's reviews.
+    expect(JSON.stringify([...room.entries(), ...list.entries()].map((e) => e.value))).not.toMatch(/secret|Private|plan|paused|reps/);
+
+    // Asha stops sharing: the rooms are empty, and everyone keeps the cards.
+    await a2.press("Spanish"); await a2.press("More"); await a2.menu("Stop sharing"); await a2.confirm("Stop sharing");
+    await until("empty rooms", () => room.entries().length === 0 && list.entries().length === 0);
+    await b2.says("Spanish is no longer shared with"); await vic.says("Spanish is no longer shared with");
+    for (const who of ["Asha", "Ben", "Vic"]) expect(await cards(who), who).toHaveLength(261);
+    room.close(); list.close();
+    for (const p of [a2, b2, vic]) p.close();
+  } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
+}, 90_000);
