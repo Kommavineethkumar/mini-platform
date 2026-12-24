@@ -2,10 +2,40 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { collabScopeKey } from "@mini/types";
 import { type Context, type Draft, type Health, personal, readiness, type Signoff } from "./core";
 import { board, guardedInvoke, makeDraft, milestones, post, signs, updates, type Client } from "./service";
-import { approveRun, listCheckIds, listChecks, loadCheck, loadRuns, previewCheck, removeCheck, runCheck, saveCheckFromPreview, setPaused, type CheckEnv } from "./projectcheck-service";
-import type { CheckFilters } from "./projectcheck";
+import { approveRun, checkKv, listCheckIds, listChecks, previewCheck, removeCheck, runCheck, runsKv, saveCheckFromPreview, setPaused, type CheckEnv } from "./projectcheck-service";
+import type { CheckFilters, CheckRun, ProjectCheck } from "./projectcheck";
 import { asSignoffs, checklistOf, linePrefix, ROOM, signProblem, type SignEntry, type SignValue } from "./signoffs";
 import { type CheckinWidget, type Release, type Weekly, checkIsHere, checkinWidget } from "./widget";
+
+/** Batch KV reads via `storage.kv/getMany` (chunked at 500 keys), falling back to `get` on test doubles without `getMany`. */
+async function readKvMany(ctx: WorkerCtx, keys: readonly string[]): Promise<Map<string, unknown>> {
+  const out = new Map<string, unknown>();
+  if (!keys.length) return out;
+  const unique = keys.length === 1 ? keys : [...new Set(keys)];
+  const getOne = async (key: string) => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value;
+  for (let i = 0; i < unique.length; i += 500) {
+    const slice = unique.slice(i, i + 500);
+    if (slice.length === 1) {
+      out.set(slice[0]!, await getOne(slice[0]!));
+      continue;
+    }
+    let values: Record<string, unknown> | undefined;
+    try {
+      const r = await ctx.cap<{ values?: Record<string, unknown> }>("storage.kv", "getMany", { keys: slice });
+      if (r && typeof r === "object" && r.values && typeof r.values === "object") values = r.values;
+    } catch {
+      values = undefined;
+    }
+    if (values) {
+      for (const k of slice) out.set(k, Object.hasOwn(values, k) ? values[k] : undefined);
+    } else {
+      const fallback = await Promise.all(slice.map(getOne));
+      for (let j = 0; j < slice.length; j++) out.set(slice[j]!, fallback[j]);
+    }
+  }
+  return out;
+}
+
 export function clientFor(ctx: WorkerCtx): Client {
   return {
     history: (op, args) => ctx.cap("storage.kv", op, args),
@@ -35,15 +65,21 @@ const READ_CAP = 200;
 async function sharedCopy(ctx: WorkerCtx, c: Context, milestone: string): Promise<Signoff[] | null> {
   if (!c.account) return null;
   const prefix = `collab/v1/t/${collabScopeKey(c.project ? "project" : "workspace", { account: c.account, ...(c.org ? { orgId: c.org } : {}), workspaceId: c.workspace, ...(c.project ? { projectId: c.project } : {}) })}/${ROOM}`;
-  const get = async (key: string) => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value;
   const keys = (await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: `${prefix}/` }))?.keys ?? [];
-  if (!keys.includes(`${prefix}/meta`) || await get(`${prefix}/access-removed`) === true) return null;
+  if (!keys.includes(`${prefix}/meta`)) return null;
   const at = `${prefix}/e/`, line = linePrefix(milestone), wanted = keys.filter(k => k.startsWith(`${at}${line}`) || k.startsWith(`${at}s:${line}`));
   if (wanted.length > READ_CAP) return null;
-  const entries = (await Promise.all(wanted.map(async (k): Promise<SignEntry[]> => {
-    const id = k.slice(at.length), r = await get(k) as { value?: unknown; by?: unknown; seq?: unknown; at?: unknown; tomb?: unknown } | null | undefined;
-    return r && r.tomb !== true && typeof r.by === "string" && typeof r.seq === "number" && typeof r.at === "number" && !signProblem(id, r.value) ? [{ id, value: r.value as SignValue, by: r.by, seq: r.seq, at: r.at }] : [];
-  }))).flat();
+  const accessKey = `${prefix}/access-removed`;
+  const values = await readKvMany(ctx, [accessKey, ...wanted]);
+  if (values.get(accessKey) === true) return null;
+  const entries: SignEntry[] = [];
+  for (const k of wanted) {
+    const id = k.slice(at.length);
+    const r = values.get(k) as { value?: unknown; by?: unknown; seq?: unknown; at?: unknown; tomb?: unknown } | null | undefined;
+    if (r && r.tomb !== true && typeof r.by === "string" && typeof r.seq === "number" && typeof r.at === "number" && !signProblem(id, r.value)) {
+      entries.push({ id, value: r.value as SignValue, by: r.by, seq: r.seq, at: r.at });
+    }
+  }
   return asSignoffs(checklistOf(entries, milestone, "", () => undefined, Date.now()).lines);
 }
 type ScheduleIn = { weekday: number; time: string; timeZone: string; filters?: Partial<CheckFilters>; title?: string };
@@ -74,11 +110,23 @@ async function releaseOf(ctx: WorkerCtx, client: Client, c: Context): Promise<Re
   return { id: next.id, title: next.title, words };
 }
 /** The saved weekly checks of this place with their runs, read as they are: nothing is written down or scheduled from a widget. */
-async function weeklyHere(client: Client, c: Context): Promise<Weekly[]> {
+async function weeklyHere(ctx: WorkerCtx, client: Client, c: Context): Promise<Weekly[]> {
   try {
     const env: CheckEnv = { client, now: () => Date.now() };
-    const all = await Promise.all((await listCheckIds(env)).slice(0, 20).map(async (id) => ({ check: await loadCheck(env, id), runs: await loadRuns(env, id) })));
-    return all.flatMap(({ check, runs }) => (check && checkIsHere(check, c) ? [{ check, runs }] : []));
+    const ids = (await listCheckIds(env)).slice(0, 20);
+    if (!ids.length) return [];
+    const keys: string[] = [];
+    for (const id of ids) keys.push(checkKv(id), runsKv(id));
+    const values = await readKvMany(ctx, keys);
+    const out: Weekly[] = [];
+    for (const id of ids) {
+      const check = (values.get(checkKv(id)) as ProjectCheck | null | undefined) ?? null;
+      if (check && checkIsHere(check, c)) {
+        const runs = (values.get(runsKv(id)) as CheckRun[] | null | undefined) ?? [];
+        out.push({ check, runs });
+      }
+    }
+    return out;
   } catch { return []; }
 }
 export default defineWorker<Actions>({
@@ -94,7 +142,7 @@ export default defineWorker<Actions>({
   async "checkin.post.v1"(input, ctx) { return { update: await post(clientFor(ctx), ctx.context as Context, { done: input.done ?? "", next: input.next ?? "", blockers: input.blockers ?? "", health: input.health }) }; },
   async "checkin.widget.latest.v1"(_input, ctx) {
     const c = ctx.context as Context, client = clientFor(ctx), shared = !personal(c) && !!c.project;
-    const [feed, release, weekly] = await Promise.all([updates(client, c), releaseOf(ctx, client, c), weeklyHere(client, c)]);
+    const [feed, release, weekly] = await Promise.all([updates(client, c), releaseOf(ctx, client, c), weeklyHere(ctx, client, c)]);
     return checkinWidget({ feed, shared, weekly, release, now: Date.now() });
   },
 });

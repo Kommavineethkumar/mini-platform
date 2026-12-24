@@ -59,11 +59,16 @@ export class EventsSocket implements EventBus {
   subscribe(type: string, cb: (e: MiniEvent) => void): () => void {
     let set = this.subs.get(type);
     if (!set) this.subs.set(type, (set = new Set()));
-    set.add(cb);
-    this.count++;
+    if (!set.has(cb)) {
+      set.add(cb);
+      this.count++;
+    }
     this.open();
     return () => {
-      if (set!.delete(cb)) this.count--;
+      if (set!.delete(cb)) {
+        this.count--;
+        if (set!.size === 0 && this.subs.get(type) === set) this.subs.delete(type);
+      }
       if (this.count === 0) this.close();
     };
   }

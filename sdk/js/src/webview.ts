@@ -163,11 +163,37 @@ export function makeWebview(d: WebviewDeps) {
     let offRo: (() => void) | undefined;
     // Keep the native view glued to the container: resize/scroll of the container and shell-reported moves of the iframe.
     if (opts.container && !opts.bounds) {
-      const sync = () => { void boundsOf(opts.container).then((b) => d.cap("host.webview", "setBounds", { id, bounds: b })).catch(() => {}); };
+      let last: Bounds | null = null;
+      let pendingFrame: number | null = null;
+      let disposed = false;
+      const flushBounds = () => {
+        pendingFrame = null;
+        if (disposed) return;
+        void boundsOf(opts.container).then((b) => {
+          if (disposed) return;
+          if (last && last.x === b.x && last.y === b.y && last.w === b.w && last.h === b.h) return;
+          last = b;
+          return d.cap("host.webview", "setBounds", { id, bounds: b });
+        }).catch(() => {});
+      };
+      const sync = () => {
+        if (disposed) return;
+        if (typeof requestAnimationFrame === "function") {
+          if (pendingFrame === null) pendingFrame = requestAnimationFrame(flushBounds);
+        } else {
+          flushBounds();
+        }
+      };
       const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(sync) : null;
       ro?.observe(opts.container);
       const offRect = d.onRect(sync);
-      offRo = () => { ro?.disconnect(); offRect(); };
+      offRo = () => {
+        disposed = true;
+        if (pendingFrame !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(pendingFrame);
+        pendingFrame = null;
+        ro?.disconnect();
+        offRect();
+      };
     }
     return nativeWebview(id, created, offRo);
   }

@@ -2861,13 +2861,13 @@ const DASHBOARD_APP: &str = "dev.mini.dashboard";
 /// start (the shell treats `home` as "open nothing extra"); `person`, absent, or no org leaves the choice alone.
 pub fn start_page(s: &S, saved: Option<&str>) -> (String, bool) {
     let dash = format!("app:{DASHBOARD_APP}");
-    let dash_on = apps::find_app(s, DASHBOARD_APP).ok().flatten().is_some_and(|a| a.enabled);
+    let dash_on = apps::find_app_arc(s, DASHBOARD_APP).ok().flatten().is_some_and(|a| a.enabled);
     let mine = match saved {
         Some(v) => v.to_string(),
         None if dash_on => dash.clone(),
         None => "home".to_string(),
     };
-    let org = s.current_context().ok().map(|c| crate::policy::effective(s, &c));
+    let org = s.current_context().ok().map(|c| crate::policy::effective_arc(s, &c));
     match org.as_ref().and_then(|e| e.area("dashboard")).and_then(|d| d.get("startPage")).and_then(|v| v.as_str()) {
         Some("dashboard") if dash_on => (dash, true),
         Some("newtab") => (if mine == dash { "home".to_string() } else { mine }, true),

@@ -32,13 +32,16 @@ impl Store {
         if !protect::kv_sealed(namespace) {
             return Ok(json.to_string());
         }
-        self.protection.seal("kv", &kv_aad(namespace, key), json)
+        let keys = [namespace, key];
+        let aad = mini_seal::AadRef::new("kv", "kv", "value", &keys);
+        self.protection.seal_ref("kv", aad, json)
     }
 
     /// Unseal and parse a stored kv value; the plaintext JSON is wiped once parsed.
     pub(crate) fn kv_value(&self, namespace: &str, key: &str, stored: &str) -> MiniResult<Value> {
-        self.protection
-            .open_with("kv", &kv_aad(namespace, key), stored, from_json)
+        let keys = [namespace, key];
+        let aad = mini_seal::AadRef::new("kv", "kv", "value", &keys);
+        self.protection.open_with_ref("kv", aad, stored, from_json)
     }
 
     /// Unseal and parse a stored kv value using a pre-fetched [`protect::BatchOpener`].
@@ -50,7 +53,9 @@ impl Store {
         key: &str,
         stored: &str,
     ) -> MiniResult<Value> {
-        opener.open_with(&kv_aad(namespace, key), stored, from_json)
+        let keys = [namespace, key];
+        let aad = mini_seal::AadRef::new("kv", "kv", "value", &keys);
+        opener.open_with_ref(aad, stored, from_json)
     }
 
     /// Compare a stored kv value against `expected`, short-circuiting without parsing JSON when a
@@ -69,7 +74,9 @@ impl Store {
             (None, Some(_)) => Ok(false),
             (Some(_), None) => Ok(false),
             (Some(s), Some(exp)) => {
-                opener.open_with(&kv_aad(namespace, key), s, |plain| {
+                let keys = [namespace, key];
+                let aad = mini_seal::AadRef::new("kv", "kv", "value", &keys);
+                opener.open_with_ref(aad, s, |plain| {
                     if expected_json.is_some_and(|ej| ej == plain) {
                         return Ok(true);
                     }
@@ -100,8 +107,9 @@ impl Store {
         if matches!(class, mini_seal::Classification::Damaged) {
             return Err(MiniError::internal("a stored value is damaged"));
         }
-        let aad = kv_aad(namespace, key);
-        self.protection.open_with("kv", &aad, stored, |plain| {
+        let keys = [namespace, key];
+        let aad = mini_seal::AadRef::new("kv", "kv", "value", &keys);
+        self.protection.open_with_ref("kv", aad, stored, |plain| {
             let keep = match class {
                 mini_seal::Classification::Sealed { kid, .. } => {
                     self.protection.active_kid("kv") == Some(kid.0)
@@ -111,15 +119,30 @@ impl Store {
             if keep {
                 Ok(Cow::Borrowed(stored))
             } else {
-                self.protection.seal("kv", &aad, plain).map(Cow::Owned)
+                self.protection.seal_ref("kv", aad, plain).map(Cow::Owned)
             }
         })
     }
 
     /// Unseal and parse a stored request; the plaintext JSON is wiped once parsed.
     pub(crate) fn request_value(&self, id: &str, stored: &str) -> MiniResult<ApprovalRequest> {
+        let keys = [id];
+        let aad = mini_seal::AadRef::new("requests", "requests", "json", &keys);
         self.protection
-            .open_with("requests", &req_aad(id), stored, from_json)
+            .open_with_ref("requests", aad, stored, from_json)
+    }
+
+    /// Batch variant of [`Self::request_value`] using a hoisted [`protect::BatchOpener`].
+    #[inline]
+    pub(crate) fn request_value_with(
+        &self,
+        opener: &protect::BatchOpener,
+        id: &str,
+        stored: &str,
+    ) -> MiniResult<ApprovalRequest> {
+        let keys = [id];
+        let aad = mini_seal::AadRef::new("requests", "requests", "json", &keys);
+        opener.open_with_ref(aad, stored, from_json)
     }
 
     /// `(summary, json)` as stored. While locked an audit row is still written, with its structure
@@ -129,12 +152,11 @@ impl Store {
             return Ok((e.summary.clone(), to_json(e)?));
         }
         if self.protection.is_ready() {
-            let s =
-                self.protection
-                    .seal("activity", &activity_aad(&e.id, "summary"), &e.summary)?;
-            let j = self
-                .protection
-                .seal("activity", &activity_aad(&e.id, "json"), &to_json(e)?)?;
+            let keys = [e.id.as_str()];
+            let s_aad = mini_seal::AadRef::new("activity", "activity", "summary", &keys);
+            let j_aad = mini_seal::AadRef::new("activity", "activity", "json", &keys);
+            let s = self.protection.seal_ref("activity", s_aad, &e.summary)?;
+            let j = self.protection.seal_ref("activity", j_aad, &to_json(e)?)?;
             return Ok((s, j));
         }
         let mut red = e.clone();
@@ -202,14 +224,23 @@ impl Store {
     pub fn checkpoint(&self) -> MiniResult<()> {
         let conn = self.conn();
         let _readers = self.readers.as_ref().map(|r| r.drain());
-        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
-            .map_err(db_err)
+        let res = conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+            .map_err(db_err);
+        if let Some(p) = &self.wal_shm {
+            p.invalidate_and_remap();
+        }
+        res
     }
 
     pub fn vacuum(&self) -> MiniResult<()> {
         let conn = self.conn();
         let _readers = self.readers.as_ref().map(|r| r.drain());
-        conn.execute_batch("VACUUM").map_err(db_err)
+        let res = conn.execute_batch("VACUUM").map_err(db_err);
+        if let Some(p) = &self.wal_shm {
+            p.invalidate_and_remap();
+        }
+        res
     }
 
     // ------------------------------------------------------------ retention deletes
@@ -259,7 +290,11 @@ impl Store {
             let n = {
                 let conn = self.conn();
                 let mut st = conn.prepare_cached(&sql).map_err(db_err)?;
-                st.execute(args).map_err(db_err)?
+                let n = st.execute(args).map_err(db_err)?;
+                if table == "kv" && n > 0 {
+                    self.kv_cache.clear_all();
+                }
+                n
             };
             total += n;
             if n < DELETE_BATCH {

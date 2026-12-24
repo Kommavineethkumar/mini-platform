@@ -43,13 +43,24 @@ export class HostClient {
     };
   }
 
-  /** Low-level request: returns the Response even for non-2xx (the caller decides). Network failures become MiniApiError. */
-  async raw(method: string, path: string, body?: unknown, init: RequestInit = {}): Promise<Response> {
+  /** Close opportunistic relay transport and listeners. */
+  dispose(): void { this.relay.dispose(); }
+
+  private sendRaw(method: string, path: string, body: unknown, init: RequestInit = {}, preSerializedJson?: string): Promise<Response> {
     const headers = this.baseHeaders(init.headers);
+    if (preSerializedJson !== undefined) {
+      headers["Content-Type"] = "application/json";
+      return this.send(path, { ...init, method, headers, body: preSerializedJson });
+    }
     // A `FormData`, `Blob`, bytes or `URLSearchParams` body goes as it is (fetch sets the content type, with the multipart boundary); anything else is JSON.
     const rawBody = isRawBody(body);
     if (body !== undefined && !rawBody) headers["Content-Type"] = "application/json";
     return this.send(path, { ...init, method, headers, body: body === undefined ? undefined : rawBody ? (body as BodyInit) : JSON.stringify(body) });
+  }
+
+  /** Low-level request: returns the Response even for non-2xx (the caller decides). Network failures become MiniApiError. */
+  async raw(method: string, path: string, body?: unknown, init: RequestInit = {}): Promise<Response> {
+    return this.sendRaw(method, path, body, init);
   }
 
   /** `fetch` against the host with the app token added: the escape hatch for responses that are not JSON (downloads, streams, multipart). `path` is a host path such as `/api/v1/status`; a full URL is refused, so the token never leaves the host. */
@@ -72,7 +83,7 @@ export class HostClient {
 
   /** JSON request. Throws MiniApiError for any non-2xx response. */
   async request<T = unknown>(method: string, path: string, body?: unknown, init?: RequestInit): Promise<T> {
-    const r = await this.relay.requestJson(method, path, body, init, () => this.raw(method, path, body, init));
+    const r = await this.relay.requestJson(method, path, body, init, (preJson) => this.sendRaw(method, path, body, init, preJson));
     if (r.kind === "json") {
       if (!r.ok) throw errorFrom(r.status, "", r.body, null);
       return r.body as T;
@@ -82,7 +93,7 @@ export class HostClient {
 
   /** JSON request returning status + parsed body even for non-2xx responses (used by `invoke` for 200/202/403). */
   async requestJsonStatus(method: string, path: string, body?: unknown, init?: RequestInit): Promise<{ status: number; statusText: string; data: unknown }> {
-    const r = await this.relay.requestJson(method, path, body, init, () => this.raw(method, path, body, init));
+    const r = await this.relay.requestJson(method, path, body, init, (preJson) => this.sendRaw(method, path, body, init, preJson));
     if (r.kind === "json") {
       return { status: r.status, statusText: "", data: r.body };
     }

@@ -3,7 +3,7 @@ import { Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButt
 import { mini, type VaultItemMeta } from "@mini/sdk";
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { alphabets, entropy, filterItems, noMatchTitle, siteUrl, generatePassphrase, generatePassword, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
+import { alphabets, countFilterChips, entropy, filterItems, noMatchTitle, siteUrl, generatePassphrase, generatePassword, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
 import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
 import { SORTS, changedAgo, changedAt, sortItems, type Sort } from "./age";
 import { changeFromParams, saveTarget, savedId, type ChangeParams } from "./changeCore";
@@ -36,7 +36,13 @@ const groupOrder: Group[] = ["lower", "upper", "digits", "symbols"];
 const MENU_WIDTH = 220;
 /** "Bank", "Bank and Mail", "Bank, Mail and 3 more": the other logins by name, never by id. */
 function reuseNames(ids: string[], items: Item[]): string {
-  const names = ids.map(id => items.find(item => item.id === id)?.name).filter((name): name is string => !!name);
+  const byId = new Map<string, string>();
+  for (let i = 0; i < items.length; i++) byId.set(items[i]!.id, items[i]!.name);
+  const names: string[] = [];
+  for (let i = 0; i < ids.length; i++) {
+    const name = byId.get(ids[i]!);
+    if (name) names.push(name);
+  }
   const shown = names.slice(0, 2);
   const more = names.length - shown.length;
   return more > 0 ? `${shown.join(", ")} and ${more} more` : shown.join(" and ");
@@ -708,7 +714,7 @@ export function App() {
   const hasItems = vault.status === "unlocked" && vault.items.length > 0;
   const chips = visibleFilters(vault.items, filter);
   // Each chip says how many items it would show for the words in the search, so a search shows where its matches are.
-  const chipCounts = useMemo(() => Object.fromEntries(chips.map(value => [value, filterItems(vault.items, query, value).length])) as Partial<Record<Filter, number>>, [vault.items, query, chips.join()]);
+  const chipCounts = useMemo(() => countFilterChips(vault.items, query, chips), [vault.items, query, chips.join()]);
 
   // What a search or filter found, said once the typing rests.
   const found = !hasItems || (!query.trim() && filter === "all") ? "" : items.length ? `${items.length} of ${vault.items.length} ${vault.items.length === 1 ? "item" : "items"} shown.` : "No items match.";

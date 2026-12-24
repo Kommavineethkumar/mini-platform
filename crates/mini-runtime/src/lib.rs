@@ -46,6 +46,7 @@ static PRELUDE_BYTECODE: OnceLock<Vec<u8>> = OnceLock::new();
 static INTL_BYTECODE: OnceLock<Vec<u8>> = OnceLock::new();
 const MAX_POOLED_RUNTIMES_PER_THREAD: usize = 4;
 const MAX_CACHED_BYTECODE: usize = 256;
+const MAX_CACHED_BYTECODE_BYTES: usize = 32 * 1024 * 1024;
 const IDLE_RUNTIME_TRIM_SECS: u64 = 30;
 const GC_THRESHOLD_BYTES: usize = 2 * 1024 * 1024;
 
@@ -138,9 +139,9 @@ pub struct QuickJsExecutor {
 struct Inner {
     limits: Limits,
     pool: OnceLock<Vec<PoolThread>>,
-    cache: std::sync::RwLock<HashMap<String, CacheEntry>>,
-    /// Verified canonical worker paths keyed by `"dir\0rel"` to avoid 2× `canonicalize()` per call.
-    path_cache: std::sync::RwLock<HashMap<(PathBuf, String), PathBuf>>,
+    cache: std::sync::RwLock<HashMap<CacheMapKey, CacheEntry>>,
+    /// Verified canonical worker paths keyed by `(dir, rel)` with zero-alloc borrowed lookups to avoid 2× `canonicalize()` per call.
+    path_cache: std::sync::RwLock<HashMap<PathCacheKey, PathBuf>>,
     /// Calls in flight: `(call id, app id, cancel token)`, so `stop(app)` can cancel them immediately.
     running: Mutex<Vec<(u64, String, Arc<CancelToken>)>>,
     next_call: AtomicUsize,
@@ -277,13 +278,106 @@ struct CacheEntry {
     last_used_ms: std::sync::atomic::AtomicU64,
 }
 
-#[inline]
-fn cache_map_key(app_id: &str, rel_worker: &str) -> String {
-    let mut k = String::with_capacity(app_id.len() + 1 + rel_worker.len());
-    k.push_str(app_id);
-    k.push('\0');
-    k.push_str(rel_worker);
-    k
+#[derive(Clone, PartialEq, Eq)]
+struct CacheMapKey(String, String);
+
+trait CacheMapKeyLike {
+    fn parts(&self) -> (&str, &str);
+}
+
+impl CacheMapKeyLike for CacheMapKey {
+    #[inline]
+    fn parts(&self) -> (&str, &str) {
+        (self.0.as_str(), self.1.as_str())
+    }
+}
+
+impl CacheMapKeyLike for (&str, &str) {
+    #[inline]
+    fn parts(&self) -> (&str, &str) {
+        (self.0, self.1)
+    }
+}
+
+impl<'a> std::borrow::Borrow<dyn CacheMapKeyLike + 'a> for CacheMapKey {
+    #[inline]
+    fn borrow(&self) -> &(dyn CacheMapKeyLike + 'a) {
+        self
+    }
+}
+
+impl PartialEq for dyn CacheMapKeyLike + '_ {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.parts() == other.parts()
+    }
+}
+
+impl Eq for dyn CacheMapKeyLike + '_ {}
+
+impl std::hash::Hash for dyn CacheMapKeyLike + '_ {
+    #[inline]
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.parts().hash(state);
+    }
+}
+
+impl std::hash::Hash for CacheMapKey {
+    #[inline]
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.parts().hash(state);
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct PathCacheKey(PathBuf, String);
+
+trait PathCacheKeyLike {
+    fn parts(&self) -> (&Path, &str);
+}
+
+impl PathCacheKeyLike for PathCacheKey {
+    #[inline]
+    fn parts(&self) -> (&Path, &str) {
+        (self.0.as_path(), self.1.as_str())
+    }
+}
+
+impl PathCacheKeyLike for (&Path, &str) {
+    #[inline]
+    fn parts(&self) -> (&Path, &str) {
+        (self.0, self.1)
+    }
+}
+
+impl<'a> std::borrow::Borrow<dyn PathCacheKeyLike + 'a> for PathCacheKey {
+    #[inline]
+    fn borrow(&self) -> &(dyn PathCacheKeyLike + 'a) {
+        self
+    }
+}
+
+impl PartialEq for dyn PathCacheKeyLike + '_ {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.parts() == other.parts()
+    }
+}
+
+impl Eq for dyn PathCacheKeyLike + '_ {}
+
+impl std::hash::Hash for dyn PathCacheKeyLike + '_ {
+    #[inline]
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.parts().hash(state);
+    }
+}
+
+impl std::hash::Hash for PathCacheKey {
+    #[inline]
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.parts().hash(state);
+    }
 }
 
 #[inline]
@@ -399,12 +493,11 @@ impl QuickJsExecutor {
 
     /// Drop cached bytecode for an app (e.g. on uninstall or update). Versions are also checked on every call.
     pub fn invalidate(&self, app_id: &str) {
-        let prefix = format!("{app_id}\0");
         self.inner
             .cache
             .write()
             .unwrap_or_else(|e| e.into_inner())
-            .retain(|k, _| !k.starts_with(&prefix));
+            .retain(|k, _| k.0 != app_id);
         self.inner
             .path_cache
             .write()
@@ -523,7 +616,7 @@ impl Inner {
         }
     }
 
-    /// Zero-stat lookup for immutable installed packages (`source != "dev"` and non-empty `sha256`).
+    /// Zero-stat, zero-alloc lookup for immutable installed packages (`source != "dev"` and non-empty `sha256`).
     fn lookup_immutable(
         &self,
         app_id: &str,
@@ -533,9 +626,9 @@ impl Inner {
     ) -> Option<Arc<Vec<u8>>> {
         let now = now_u64();
         let idle_ms = self.limits.idle_ms;
-        let key = cache_map_key(app_id, rel_worker);
+        let query = (app_id, rel_worker);
         let c = self.cache.read().unwrap_or_else(|e| e.into_inner());
-        match c.get(&key) {
+        match c.get(&query as &dyn CacheMapKeyLike) {
             Some(e)
                 if now.saturating_sub(e.last_used_ms.load(Ordering::Relaxed)) < idle_ms
                     && e.key.version == version
@@ -551,10 +644,10 @@ impl Inner {
     fn lookup(&self, app_id: &str, rel_worker: &str, key: &CacheKey) -> Option<Arc<Vec<u8>>> {
         let now = now_u64();
         let idle_ms = self.limits.idle_ms;
-        let map_key = cache_map_key(app_id, rel_worker);
+        let query = (app_id, rel_worker);
         let stale = {
             let c = self.cache.read().unwrap_or_else(|e| e.into_inner());
-            match c.get(&map_key) {
+            match c.get(&query as &dyn CacheMapKeyLike) {
                 Some(e)
                     if &e.key == key
                         && now.saturating_sub(e.last_used_ms.load(Ordering::Relaxed)) < idle_ms =>
@@ -570,26 +663,38 @@ impl Inner {
             self.cache
                 .write()
                 .unwrap_or_else(|e| e.into_inner())
-                .remove(&map_key);
+                .remove(&query as &dyn CacheMapKeyLike);
         }
         None
     }
 
     fn store_bytecode(&self, app_id: String, rel_worker: String, key: CacheKey, bc: Vec<u8>) {
         let now = now_u64();
-        let map_key = cache_map_key(&app_id, &rel_worker);
+        let incoming_bytes = bc.len();
+        let map_key = CacheMapKey(app_id, rel_worker);
         let mut c = self.cache.write().unwrap_or_else(|e| e.into_inner());
-        if c.len() >= MAX_CACHED_BYTECODE && !c.contains_key(&map_key) {
-            // Evict expired entries first, then the single oldest entry.
+        // Drop an existing copy of this key first so count and byte totals reflect the replacement accurately.
+        c.remove(&map_key);
+        let total_bytes: usize = c.values().map(|e| e.bytecode.len()).sum();
+        if c.len() >= MAX_CACHED_BYTECODE
+            || total_bytes.saturating_add(incoming_bytes) > MAX_CACHED_BYTECODE_BYTES
+        {
             let idle_ms = self.limits.idle_ms;
             c.retain(|_, e| now.saturating_sub(e.last_used_ms.load(Ordering::Relaxed)) < idle_ms);
-            if c.len() >= MAX_CACHED_BYTECODE {
-                if let Some(oldest) = c
+            let mut cur_bytes: usize = c.values().map(|e| e.bytecode.len()).sum();
+            while !c.is_empty()
+                && (c.len() >= MAX_CACHED_BYTECODE
+                    || cur_bytes.saturating_add(incoming_bytes) > MAX_CACHED_BYTECODE_BYTES)
+            {
+                let Some(oldest) = c
                     .iter()
                     .min_by_key(|(_, e)| e.last_used_ms.load(Ordering::Relaxed))
                     .map(|(k, _)| k.clone())
-                {
-                    c.remove(&oldest);
+                else {
+                    break;
+                };
+                if let Some(removed) = c.remove(&oldest) {
+                    cur_bytes = cur_bytes.saturating_sub(removed.bytecode.len());
                 }
             }
         }
@@ -626,13 +731,13 @@ impl Inner {
                 "entry.worker must be a relative path inside the package",
             ));
         }
-        let cache_key = (app.dir.clone(), rel.to_string());
         if app.source != "dev" {
+            let query = (app.dir.as_path(), rel);
             if let Some(p) = self
                 .path_cache
                 .read()
                 .unwrap_or_else(|e| e.into_inner())
-                .get(&cache_key)
+                .get(&query as &dyn PathCacheKeyLike)
             {
                 return Ok(p.clone());
             }
@@ -653,7 +758,7 @@ impl Inner {
             if map.len() > 256 {
                 map.clear();
             }
-            map.insert(cache_key, full.clone());
+            map.insert(PathCacheKey(app.dir.clone(), rel.to_string()), full.clone());
         }
         Ok(full)
     }

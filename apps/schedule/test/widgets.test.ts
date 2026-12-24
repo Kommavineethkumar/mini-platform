@@ -307,7 +307,12 @@ describe("the widget action", () => {
   const ctx = (settings: Record<string, unknown>, events: Record<string, unknown>) => ({
     context: { workspace: "local:home" },
     settings,
-    cap: async (_c: string, op: string, args: { key?: string }) => op === "list" ? { keys: Object.keys(events) } : { value: events[args.key ?? ""] },
+    cap: async (_c: string, op: string, args: { key?: string; keys?: string[] }) =>
+      op === "list"
+        ? { keys: Object.keys(events) }
+        : op === "getMany"
+          ? { values: Object.fromEntries((args.keys ?? []).filter((k) => k in events).map((k) => [k, events[k]])) }
+          : { value: events[args.key ?? ""] },
     invoke: async () => undefined,
     log: () => {},
   });
@@ -336,10 +341,13 @@ describe("the widget action", () => {
       expect(shown.items?.map(item => [item.title, item.private]), "the widget must use the exact current team room").toEqual([
         ["Current team review", false], ["Only me reminder", true],
       ]);
-      expect(cap.mock.calls.filter((_call) => _call[1] === "get").map(([, , { key }]) => key).sort()).toEqual([
+      const readKeys = cap.mock.calls.flatMap(([, op, args]) =>
+        op === "get" ? [args.key] : op === "getMany" ? (args.keys ?? []) : [],
+      );
+      expect(readKeys.sort()).toEqual([
         `${ONLY_ME}/e/reminder`, `${prefix("acc", "org")}/e/review`,
       ].sort());
-      expect(cap.mock.calls.every(([, op]) => op === "list" || op === "get")).toBe(true);
+      expect(cap.mock.calls.every(([, op]) => op === "list" || op === "get" || op === "getMany")).toBe(true);
     } finally { now.mockRestore(); }
   });
 

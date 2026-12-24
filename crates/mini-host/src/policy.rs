@@ -445,12 +445,45 @@ pub fn high_risk(eff: &Effective, actor: &Actor, id: &str, input: &Value) -> Opt
         return None;
     }
     let rules = eff.area("agent")?.get("highRisk")?.as_array()?;
-    let hay = crate::dispatch::canonical_json(input).to_ascii_lowercase();
+    if rules.is_empty() {
+        return None;
+    }
+    // Lazily serialize `input` only when a rule's action pattern + role match AND extra keyword words exist.
+    let mut hay: Option<String> = None;
     for r in rules {
-        if !mini_contract::policy_rule_matches(r, eff.role.as_deref(), id, &hay) {
+        let Some(spec) = r["action"].as_str() else {
+            continue;
+        };
+        let mut words = spec.split_whitespace();
+        let Some(pat) = words.next() else {
+            continue;
+        };
+        let has_extra_words = words.next().is_some();
+        let hay_str = if has_extra_words {
+            // Fast check role and pattern before serializing the input payload.
+            if !mini_contract::policy_applies_to(
+                r["appliesTo"].as_str().unwrap_or("Everyone"),
+                eff.role.as_deref(),
+            ) {
+                continue;
+            }
+            if !pat.as_bytes().contains(&b'*') && !pat.as_bytes().contains(&b'?') {
+                let id_ok = id == pat
+                    || (id.len() > pat.len()
+                        && id.starts_with(pat)
+                        && id.as_bytes()[pat.len()] == b'.');
+                if !id_ok {
+                    continue;
+                }
+            }
+            hay.get_or_insert_with(|| crate::dispatch::canonical_json(input).to_ascii_lowercase())
+                .as_str()
+        } else {
+            ""
+        };
+        if !mini_contract::policy_rule_matches(r, eff.role.as_deref(), id, hay_str) {
             continue;
         }
-        let spec = r["action"].as_str().unwrap_or_default();
         let decision = match r["decision"].as_str() {
             Some("blocked") => RiskDecision::Blocked,
             Some("member") => RiskDecision::Member,
@@ -477,14 +510,15 @@ pub fn stain_rule(eff: &Effective) -> RiskDecision {
         Value::Object(m) => (m.get("decision").and_then(Value::as_str).unwrap_or(""), Some(m)),
         _ => return RiskDecision::Member,
     };
-    match decision.trim().to_ascii_lowercase().as_str() {
-        "blocked" => RiskDecision::Blocked,
-        "admin" => {
-            let route_to = obj.and_then(|m| m.get("routeTo")).and_then(Value::as_str).filter(|r| *r == "admins").unwrap_or("approvers");
-            let sla_minutes = obj.and_then(|m| m.get("slaMinutes")).and_then(Value::as_i64).filter(|n| *n > 0).unwrap_or(30);
-            RiskDecision::Admin { route_to: route_to.into(), sla_minutes }
-        }
-        _ => RiskDecision::Member,
+    let d = decision.trim();
+    if d.eq_ignore_ascii_case("blocked") {
+        RiskDecision::Blocked
+    } else if d.eq_ignore_ascii_case("admin") {
+        let route_to = obj.and_then(|m| m.get("routeTo")).and_then(Value::as_str).filter(|r| *r == "admins").unwrap_or("approvers");
+        let sla_minutes = obj.and_then(|m| m.get("slaMinutes")).and_then(Value::as_i64).filter(|n| *n > 0).unwrap_or(30);
+        RiskDecision::Admin { route_to: route_to.into(), sla_minutes }
+    } else {
+        RiskDecision::Member
     }
 }
 

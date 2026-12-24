@@ -1198,17 +1198,27 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     if (isRecord(receipt) && receipt.k === "queue-result") {
       if (receipt.session === session || !Array.isArray(receipt.ids) || !Array.isArray(receipt.applied) || !Array.isArray(receipt.rejected)) return;
       const drafts = new Map([...shownDrafts.values()].map((draft) => [draft.stored.id, draft]));
+      const appliedByIdx = new Map<number, Record<string, unknown>>();
+      for (let k = 0; k < receipt.applied.length; k++) {
+        const value = receipt.applied[k];
+        if (isRecord(value) && typeof value.i === "number" && num(value.seq) && !appliedByIdx.has(value.i)) appliedByIdx.set(value.i, value);
+      }
+      const rejectedByIdx = new Map<number, Record<string, unknown>>();
+      for (let k = 0; k < receipt.rejected.length; k++) {
+        const value = receipt.rejected[k];
+        if (isRecord(value) && typeof value.i === "number" && typeof value.code === "string" && !rejectedByIdx.has(value.i)) rejectedByIdx.set(value.i, value);
+      }
       for (const [i, id] of receipt.ids.entries()) {
         if (typeof id !== "string") continue;
         const draft = drafts.get(id), writing = persisting.get(id);
         if (!draft && !writing) continue;
-        const a = receipt.applied.find((value) => isRecord(value) && value.i === i && num(value.seq));
-        const r = receipt.rejected.find((value) => isRecord(value) && value.i === i && typeof value.code === "string");
+        const a = appliedByIdx.get(i);
+        const r = rejectedByIdx.get(i);
         if (!a && !r) continue;
         const result: CollabSendResult = differentGeneration(receipt)
           ? { head, applied: [], rejected: [{ i: 0, code: "room_changed" }] }
           : { head: num(receipt.head) ? receipt.head : head,
-          applied: a ? [{ ...a, i: 0 }] : [], rejected: r ? [{ ...r, i: 0 }] : [],
+          applied: a ? [{ ...a, i: 0 } as CollabSendResult["applied"][number]] : [], rejected: r ? [{ ...r, i: 0 } as CollabSendResult["rejected"][number]] : [],
         };
         if (writing) writing.result = result;
         else if (draft) {
@@ -1443,7 +1453,8 @@ const newSession = (): string => {
   return `s_${c?.randomUUID ? c.randomUUID().replace(/-/g, "").slice(0, 12) : Math.random().toString(36).slice(2, 14)}`;
 };
 const hueOf = (id: string): number => { let h = 0; for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0; return h % 8; };
-const byteLength = (s: string): number => new TextEncoder().encode(s).length;
+const COLLAB_ENCODER = new TextEncoder();
+const byteLength = (s: string): number => COLLAB_ENCODER.encode(s).length;
 
 function permissionError(action: "write" | "arrange", scope: CollabScope): CollabPermissionError {
   const where = scope.label.project || scope.label.workspace || "this workspace";
@@ -1838,27 +1849,27 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   function settle(ops: WireOp[], res: CollabSendResult): (CollabError | null)[] {
 
     const errors: (CollabError | null)[] = ops.map(() => null);
-    const applied = new Map(res.applied.map((a) => [a.i, a.seq]));
+    const applied = new Map(res.applied.map((a) => [a.i, a]));
     const rejected = new Map(res.rejected.map((r) => [r.i, r]));
     const stale: string[] = [];
     ops.forEach((op, i) => {
       const k = opKey(op);
       const isMine = pending.get(k) === op;
-      const seq = applied.get(i);
-      if (seq !== undefined) {
+      const accepted = applied.get(i);
+      if (accepted !== undefined) {
+        const seq = accepted.seq;
         op.seq = seq;
-        const accepted = res.applied.find(a => a.i === i);
         if (op.op === "set") acked.set(k, { value: op.value, n: ++acks });
         // A removed entry is compared at 0 from then on (`liveSeq`), so a write read over my remove expects 0.
-        fate.set(op, accepted?.value !== undefined ? {} : { seq: op.op === "del" ? 0 : seq });
-        if (op.op === "set" && accepted?.value !== undefined) op.value = accepted.value;
+        fate.set(op, accepted.value !== undefined ? {} : { seq: op.op === "del" ? 0 : seq });
+        if (op.op === "set" && accepted.value !== undefined) op.value = accepted.value;
         // A later edit of this key made while this one was in flight waits in the queue on this one's base: move it on.
         const next = pending.get(k);
         if (next && next !== op) rebase(next);
         const won = applyOp(doc, op, me);
         // An exact set also changes visible metadata from tentative to a confirmed sequence even when its value is identical.
         // Merged writes retain the older notification behavior; this matters for strict reviewed changes.
-        if (isMine) { pending.delete(k); if (!won || accepted?.value !== undefined || (opts.notifySetConfirmation && op.op === "set" && op.base === undefined)) stale.push(k); }
+        if (isMine) { pending.delete(k); if (!won || accepted.value !== undefined || (opts.notifySetConfirmation && op.op === "set" && op.base === undefined)) stale.push(k); }
         return;
       }
       const r = rejected.get(i);

@@ -47,11 +47,38 @@ fn kind_of(ft: std::fs::FileType) -> &'static str {
 }
 
 fn credential_path(path: &std::path::Path) -> bool {
-    let parts: Vec<String> = path.components().filter_map(|c| c.as_os_str().to_str()).map(|s| s.to_ascii_lowercase()).collect();
-    let blocked_dirs = [".ssh", ".aws", ".azure", ".gnupg", ".kube"];
-    if parts.iter().any(|p| blocked_dirs.contains(&p.as_str())) { return true; }
-    if parts.iter().any(|p| matches!(p.as_str(), ".netrc" | ".npmrc" | ".pypirc" | ".git-credentials")) { return true; }
-    parts.windows(2).any(|w| matches!((w[0].as_str(), w[1].as_str()), (".config", "gcloud" | "gh" | "azure") | (".docker", "config.json")))
+    let mut prev: Option<&str> = None;
+    for comp in path.components() {
+        let Some(p) = comp.as_os_str().to_str() else {
+            continue;
+        };
+        if p.eq_ignore_ascii_case(".ssh")
+            || p.eq_ignore_ascii_case(".aws")
+            || p.eq_ignore_ascii_case(".azure")
+            || p.eq_ignore_ascii_case(".gnupg")
+            || p.eq_ignore_ascii_case(".kube")
+            || p.eq_ignore_ascii_case(".netrc")
+            || p.eq_ignore_ascii_case(".npmrc")
+            || p.eq_ignore_ascii_case(".pypirc")
+            || p.eq_ignore_ascii_case(".git-credentials")
+        {
+            return true;
+        }
+        if let Some(parent) = prev {
+            if parent.eq_ignore_ascii_case(".config")
+                && (p.eq_ignore_ascii_case("gcloud")
+                    || p.eq_ignore_ascii_case("gh")
+                    || p.eq_ignore_ascii_case("azure"))
+            {
+                return true;
+            }
+            if parent.eq_ignore_ascii_case(".docker") && p.eq_ignore_ascii_case("config.json") {
+                return true;
+            }
+        }
+        prev = Some(p);
+    }
+    false
 }
 
 /// The bytes to write: UTF-8 content is borrowed straight from the request (no copy of up to 10 MB),

@@ -11,6 +11,7 @@ mod kv_cache;
 pub mod protect;
 mod restore;
 mod app_update;
+mod wal_shm;
 pub use app_update::PROBATION_NS;
 mod sealed;
 pub use docs_index::{DocsBuild, DocsFallback, DocsPrewarm, DocsSearch, NOTE_PREFIX};
@@ -59,17 +60,38 @@ pub fn place_covers(bound_kind: &str, bound: &str, call: CallPlace<'_>) -> bool 
     }
 }
 
-/// `path` is `folder` or inside it, by whole segments. A path with a `..` segment is never inside anything.
-pub fn path_within(folder: &str, path: &str) -> bool {
-    let climbs = |p: &str| p.split(['/', '\\']).any(|seg| seg == "..");
-    if climbs(folder) || climbs(path) {
+#[inline]
+fn has_dotdot_segment(s: &str) -> bool {
+    if !s.contains("..") {
         return false;
     }
-    if path == folder {
-        return true;
+    let b = s.as_bytes();
+    let len = b.len();
+    let mut i = 0;
+    while i + 1 < len {
+        if b[i] == b'.' && b[i + 1] == b'.' {
+            let left_ok = i == 0 || b[i - 1] == b'/' || b[i - 1] == b'\\';
+            let right_ok = i + 2 == len || b[i + 2] == b'/' || b[i + 2] == b'\\';
+            if left_ok && right_ok {
+                return true;
+            }
+        }
+        i += 1;
     }
+    false
+}
+
+/// `path` is `folder` or inside it, by whole segments. A path with a `..` segment is never inside anything.
+#[inline]
+pub fn path_within(folder: &str, path: &str) -> bool {
     let base = folder.trim_end_matches('/');
-    path.starts_with(base) && path.as_bytes().get(base.len()) == Some(&b'/')
+    let prefix_ok = path == folder
+        || (path.len() > base.len()
+            && path.as_bytes()[base.len()] == b'/'
+            && path.starts_with(base));
+    // Whenever `prefix_ok` holds, every non-empty segment of `folder` appears with identical
+    // segment boundaries in `path`, so scanning `path` once rejects `..` in either argument.
+    prefix_ok && !has_dotdot_segment(path)
 }
 
 fn workspace_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<LocalWorkspace> {
@@ -693,6 +715,7 @@ pub struct Store {
     conn: Mutex<Connection>,
     readers: Option<ReaderPool>,
     path: Option<PathBuf>,
+    wal_shm: Option<wal_shm::WalShmProbe>,
     protection: Protection,
     /// Bumped after every token deletion or external agent status change; see [`Store::token_revision`].
     token_revision: AtomicU64,
@@ -750,6 +773,7 @@ impl Store {
             .map(|n| n.get().clamp(4, READER_POOL_MAX))
             .unwrap_or(4);
         store.readers = Some(ReaderPool::open(path, pool_max)?);
+        store.wal_shm = Some(wal_shm::WalShmProbe::new(path));
         Ok(store)
     }
 
@@ -758,6 +782,7 @@ impl Store {
             conn: Mutex::new(conn),
             readers: None,
             path,
+            wal_shm: None,
             protection: Protection::off(),
             token_revision: AtomicU64::new(0),
             app_revision: AtomicU64::new(0),
@@ -837,17 +862,43 @@ impl Store {
             .and_then(|mut st| st.query_row([], |r| r.get::<_, i64>(0)))
             .ok()
     }
+    /// Strictly non-blocking freshness check safe to run on async runtime threads (no SQLite calls, no writer lock).
+    #[inline]
+    fn kv_cache_fresh_nonblocking(&self) -> bool {
+        if self.path.is_none() {
+            return true;
+        }
+        if let Some(probe) = &self.wal_shm {
+            if let Some(hdr) = probe.read_hdr() {
+                return probe.matches_verified(&hdr);
+            }
+        }
+        false
+    }
     /// Whether the kv cache may answer (and be filled by) the read that is about to run: true once it has been
-    /// checked against commits by other connections. False while the writer is busy, because waiting for it would put
-    /// readers behind writers; the caller then reads the database through the pool.
+    /// checked against commits by other connections. Uses the lock-free WAL `-shm` header probe when unchanged
+    /// (~15 ns, even while a writer holds `self.conn` mid-transaction), falling back to `PRAGMA data_version`
+    /// whenever the `-shm` header moves.
+    #[inline]
     fn kv_cache_fresh(&self) -> bool {
         // An in-memory store has one connection, so nobody else can write to it.
         if self.path.is_none() {
             return true;
         }
+        let shm_before = self.wal_shm.as_ref().and_then(|p| p.read_hdr());
+        if let (Some(probe), Some(hdr)) = (&self.wal_shm, &shm_before) {
+            if probe.matches_verified(hdr) {
+                return true;
+            }
+        }
         match self.try_external_data_version() {
             Some(version) => {
                 self.kv_cache.observe_external(version);
+                if let (Some(probe), Some(before)) = (&self.wal_shm, shm_before) {
+                    if probe.read_hdr() == Some(before) {
+                        probe.store_verified(&before);
+                    }
+                }
                 true
             }
             None => false,
@@ -2100,7 +2151,14 @@ impl Store {
             let rows = st.query_map(params![task, kind, limit.min(10_000) as i64], |r| Ok((r.get(0)?, r.get(1)?))).map_err(db_err)?;
             rows.collect::<Result<_, _>>().map_err(db_err)?
         };
-        raw.into_iter().map(|(id, js)| self.protection.open_with("activity", &activity_aad(&id, "json"), &js, from_json)).collect()
+        let opener = self.protection.batch_opener("activity");
+        raw.into_iter()
+            .map(|(id, js)| {
+                let keys = [id.as_str()];
+                let aad = mini_seal::AadRef::new("activity", "activity", "json", &keys);
+                opener.open_with_ref(aad, &js, from_json)
+            })
+            .collect()
     }
 
     /// Replace all rules from one source (e.g. `org:<id>` after a policy sync).
@@ -2295,8 +2353,9 @@ impl Store {
             }
         };
         drop(conn);
+        let opener = self.protection.batch_opener("requests");
         rows.iter()
-            .map(|(id, s)| self.request_value(id, s))
+            .map(|(id, s)| self.request_value_with(&opener, id, s))
             .collect()
     }
 
@@ -2848,14 +2907,12 @@ impl Store {
                             .map_err(db_err)?;
                         rows.collect::<Result<_, _>>().map_err(db_err)?
                     };
+                    let opener = self.protection.batch_opener("activity");
                     for id in hit_ids {
                         if let Some(js) = fetched.get(&id) {
-                            let ev: ActivityEvent = self.protection.open_with(
-                                "activity",
-                                &activity_aad(&id, "json"),
-                                js,
-                                from_json,
-                            )?;
+                            let keys = [id.as_str()];
+                            let aad = mini_seal::AadRef::new("activity", "activity", "json", &keys);
+                            let ev: ActivityEvent = opener.open_with_ref(aad, js, from_json)?;
                             out.push(ev);
                             if out.len() >= limit {
                                 return Ok(out);
@@ -2864,14 +2921,12 @@ impl Store {
                     }
                 }
             } else {
+                let opener = self.protection.batch_opener("activity");
                 for (id, _at, _kind, _action, _summary, js) in raw {
                     let Some(js) = js else { continue };
-                    let ev: ActivityEvent = self.protection.open_with(
-                        "activity",
-                        &activity_aad(&id, "json"),
-                        &js,
-                        from_json,
-                    )?;
+                    let keys = [id.as_str()];
+                    let aad = mini_seal::AadRef::new("activity", "activity", "json", &keys);
+                    let ev: ActivityEvent = opener.open_with_ref(aad, &js, from_json)?;
                     out.push(ev);
                     if out.len() >= limit {
                         return Ok(out);
@@ -2918,6 +2973,36 @@ impl Store {
     }
 
     // ------------------------------------------------------------ kv
+
+    /// Strictly non-blocking cache probe for `kv_get_arc`. Returns `Some(result)` only when the
+    /// lock-free WAL `-shm` probe (or in-memory store) proves no external commits occurred and the
+    /// key is present (or negatively cached) in memory. Safe to call directly on async runtime threads.
+    #[inline]
+    pub fn try_kv_get_cached(&self, namespace: &str, key: &str) -> Option<Option<Arc<Value>>> {
+        if !self.kv_cache_fresh_nonblocking() {
+            return None;
+        }
+        let prot_epoch = self.protection.lifecycle_epoch();
+        self.kv_cache.get(prot_epoch, namespace, key)
+    }
+
+    /// Strictly non-blocking cache probe for `kv_get_many`. Returns `Some(map)` only when the
+    /// cache is verified fresh without blocking and every requested key is resolved in memory.
+    #[inline]
+    pub fn try_kv_get_many_cached(
+        &self,
+        namespace: &str,
+        keys: &[&str],
+    ) -> Option<serde_json::Map<String, Value>> {
+        if keys.is_empty() {
+            return Some(serde_json::Map::new());
+        }
+        if !self.kv_cache_fresh_nonblocking() {
+            return None;
+        }
+        let prot_epoch = self.protection.lifecycle_epoch();
+        self.kv_cache.get_many_all_cached(prot_epoch, namespace, keys)
+    }
 
     /// Zero-clone cached KV read: returns an `Arc<Value>` from the sharded in-memory read-through cache when warm,
     /// falling back to SQLite (and populating the cache with a lock-free write-sequence guard) on miss.
@@ -3138,8 +3223,10 @@ impl Store {
             let _guard = self.kv_write_guard(epoch)?;
             st.execute(params![namespace, key, stored, now_ms()])
                 .map_err(db_err)?;
+            // Invalidate before releasing `conn` so no reader can observe the committed `-shm`
+            // header and advance `verified_hdr` while the old value is still cached.
+            self.kv_cache.invalidate_key(namespace, key);
         }
-        self.kv_cache.invalidate_key(namespace, key);
         self.docs_touch(namespace, key, false);
         self.note_kv_mutation(namespace, true);
         Ok(())
@@ -3174,9 +3261,10 @@ impl Store {
                 }
             }
             self.kv_commit(tx, epoch)?;
+            self.kv_cache
+                .invalidate_keys(namespace, entries.iter().map(|(k, _)| k.as_str()));
         }
         for (k, _) in entries {
-            self.kv_cache.invalidate_key(namespace, k);
             self.docs_touch(namespace, k, false);
         }
         self.note_kv_mutation(namespace, true);
@@ -3203,11 +3291,14 @@ impl Store {
                 }
             }
             tx.commit().map_err(db_err)?;
+            if count > 0 {
+                self.kv_cache
+                    .invalidate_keys(namespace, keys.iter().map(String::as_str));
+            }
             count
         };
         if deleted > 0 {
             for k in keys {
-                self.kv_cache.invalidate_key(namespace, k);
                 self.docs_touch(namespace, k, true);
             }
             self.note_kv_mutation(namespace, false);
@@ -3241,10 +3332,13 @@ impl Store {
         value_json: Option<&str>,
     ) -> MiniResult<bool> {
         const SELECT: &str = "SELECT value FROM kv WHERE namespace = ?1 AND key = ?2";
-        let epoch = value_json.and_then(|_| self.kv_write_epoch(namespace));
-        let sealed_new = value_json
-            .map(|json| self.kv_seal(namespace, key, json))
-            .transpose()?;
+        // Verify lock state upfront so a locked store fails identically whether the key matches or not,
+        // while deferring XChaCha20-Poly1305 encryption until `expected` actually matches.
+        if value_json.is_some() && protect::kv_sealed(namespace) {
+            let _ = self.protection.sealer("kv")?;
+        }
+        let mut epoch: Option<u64> = None;
+        let mut sealed_new: Option<Option<String>> = None;
         let opener = self.protection.batch_opener("kv");
         let matches = |stored: Option<&str>| -> MiniResult<bool> {
             self.kv_matches_expected(&opener, namespace, key, stored, expected, expected_json)
@@ -3261,6 +3355,14 @@ impl Store {
             };
             if !matches(seen.as_deref())? {
                 return Ok(false);
+            }
+            if sealed_new.is_none() {
+                epoch = value_json.and_then(|_| self.kv_write_epoch(namespace));
+                sealed_new = Some(
+                    value_json
+                        .map(|json| self.kv_seal(namespace, key, json))
+                        .transpose()?,
+                );
             }
             let mut conn = self.conn();
             let tx = conn
@@ -3281,7 +3383,7 @@ impl Store {
                     return Ok(false);
                 }
             }
-            match &sealed_new {
+            match sealed_new.as_ref().and_then(Option::as_ref) {
                 Some(stored) => tx
                     .prepare_cached("INSERT INTO kv (namespace, key, value, updated_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(namespace, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
                     .map_err(db_err)?
@@ -3290,9 +3392,9 @@ impl Store {
             }
             .map_err(db_err)?;
             self.kv_commit(tx, epoch)?;
+            self.kv_cache.invalidate_key(namespace, key);
             break;
         }
-        self.kv_cache.invalidate_key(namespace, key);
         self.docs_touch(namespace, key, value_json.is_none());
         self.note_kv_mutation(namespace, false);
         Ok(true)
@@ -3437,17 +3539,24 @@ impl Store {
                 }
             }
             self.kv_commit(tx, epoch)?;
+            if !entries.is_empty() || !delete_keys.is_empty() {
+                self.kv_cache.invalidate_keys(
+                    namespace,
+                    entries
+                        .iter()
+                        .map(|(k, _)| k.as_str())
+                        .chain(delete_keys.iter().map(String::as_str)),
+                );
+            }
             break;
         }
         if entries.is_empty() && delete_keys.is_empty() {
             return Ok(true);
         }
         for (key, _) in entries {
-            self.kv_cache.invalidate_key(namespace, key);
             self.docs_touch(namespace, key, false);
         }
         for key in delete_keys {
-            self.kv_cache.invalidate_key(namespace, key);
             self.docs_touch(namespace, key, true);
         }
         self.note_kv_mutation(namespace, false);
@@ -3460,10 +3569,13 @@ impl Store {
             let mut st = conn
                 .prepare_cached("DELETE FROM kv WHERE namespace = ?1 AND key = ?2")
                 .map_err(db_err)?;
-            st.execute([namespace, key]).map_err(db_err)?
+            let n = st.execute([namespace, key]).map_err(db_err)?;
+            if n > 0 {
+                self.kv_cache.invalidate_key(namespace, key);
+            }
+            n
         };
         if n > 0 {
-            self.kv_cache.invalidate_key(namespace, key);
             self.docs_touch(namespace, key, true);
             self.note_kv_mutation(namespace, false);
         }
@@ -3530,7 +3642,7 @@ impl Store {
     pub fn kv_delete_namespace_prefix(&self, namespace_prefix: &str) -> MiniResult<usize> {
         let n = {
             let conn = self.conn();
-            if namespace_prefix.is_empty() {
+            let n = if namespace_prefix.is_empty() {
                 conn.execute("DELETE FROM kv", [])
             } else if let Some(upper) = next_prefix(namespace_prefix) {
                 conn.execute(
@@ -3540,7 +3652,11 @@ impl Store {
             } else {
                 conn.execute("DELETE FROM kv WHERE namespace >= ?1", [namespace_prefix])
             }
-            .map_err(db_err)?
+            .map_err(db_err)?;
+            if n > 0 {
+                self.kv_cache.invalidate_namespace_prefix(namespace_prefix);
+            }
+            n
         };
         if n > 0 {
             self.docs_clear_prefix(namespace_prefix);
@@ -3648,6 +3764,7 @@ impl Store {
                 }
             }
             self.kv_commit(tx, guarded.then_some(epoch))?;
+            self.kv_cache.invalidate_namespace_prefix(namespace_prefix);
         }
         self.docs_clear_prefix(namespace_prefix);
         self.note_kv_prefix_mutation(namespace_prefix);
@@ -5468,5 +5585,133 @@ mod tests {
             )
             .unwrap();
         assert_eq!(stored, "{");
+    }
+
+    #[test]
+    fn wal_shm_probe_coherence_across_external_writes_checkpoint_vacuum_and_write_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("mini.db");
+        let s = Store::open(&db).unwrap();
+        let ns = "app:dev.mini.notes:local:home";
+        s.kv_set(ns, "k1", &json!({"v": 1})).unwrap();
+        s.kv_set(ns, "k2", &json!({"v": 2})).unwrap();
+        // Prime cache + verify WAL -shm header
+        assert_eq!(s.kv_get(ns, "k1").unwrap(), Some(json!({"v": 1})));
+        assert_eq!(s.kv_get(ns, "k2").unwrap(), Some(json!({"v": 2})));
+        // Non-blocking probes must hit immediately on warm file-backed DB.
+        assert_eq!(
+            s.try_kv_get_cached(ns, "k1").and_then(|o| o.map(|a| (*a).clone())),
+            Some(json!({"v": 1}))
+        );
+        let many = s.try_kv_get_many_cached(ns, &["k1", "k2"]).unwrap();
+        assert_eq!(many.get("k1"), Some(&json!({"v": 1})));
+        assert_eq!(many.get("k2"), Some(&json!({"v": 2})));
+        // Non-blocking probe still hits while writer holds `self.conn` before commit.
+        {
+            let _writer_guard = s.conn();
+            assert_eq!(
+                s.try_kv_get_cached(ns, "k1").and_then(|o| o.map(|a| (*a).clone())),
+                Some(json!({"v": 1}))
+            );
+        }
+        // External connection commits a write: cache must invalidate immediately without stale reads!
+        let ext = Connection::open(&db).unwrap();
+        ext.execute(
+            "UPDATE kv SET value = ?1 WHERE namespace = ?2 AND key = ?3",
+            params![r#"{"v":99}"#, ns, "k1"],
+        )
+        .unwrap();
+        assert!(s.try_kv_get_cached(ns, "k1").is_none());
+        assert_eq!(s.kv_get(ns, "k1").unwrap(), Some(json!({"v": 99})));
+        assert_eq!(
+            s.try_kv_get_cached(ns, "k1").and_then(|o| o.map(|a| (*a).clone())),
+            Some(json!({"v": 99}))
+        );
+        // External write interleaved right before our own unrelated write must still invalidate `k1`.
+        ext.execute(
+            "UPDATE kv SET value = ?1 WHERE namespace = ?2 AND key = ?3",
+            params![r#"{"v":100}"#, ns, "k1"],
+        )
+        .unwrap();
+        s.kv_set(ns, "k2", &json!({"v": 3})).unwrap();
+        assert_eq!(s.kv_get(ns, "k1").unwrap(), Some(json!({"v": 100})));
+        assert_eq!(s.kv_get(ns, "k2").unwrap(), Some(json!({"v": 3})));
+        drop(ext);
+        // Checkpoint and VACUUM must keep subsequent cached reads and external writes coherent.
+        s.checkpoint().unwrap();
+        assert_eq!(s.kv_get(ns, "k1").unwrap(), Some(json!({"v": 100})));
+        s.vacuum().unwrap();
+        assert_eq!(s.kv_get(ns, "k1").unwrap(), Some(json!({"v": 100})));
+        assert_eq!(
+            s.try_kv_get_cached(ns, "k1").and_then(|o| o.map(|a| (*a).clone())),
+            Some(json!({"v": 100}))
+        );
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_store_kv_and_path() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(&dir.path().join("mini.db")).unwrap();
+        let val = json!({ "id": "k_0", "title": "Bench item", "tags": ["a", "b"], "n": 42 });
+        let keys: Vec<String> = (0..50).map(|i| format!("k_{i:03}")).collect();
+        let key_refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+        for k in &keys {
+            s.kv_set("app:dev.mini.notes:local:home", k, &val).unwrap();
+        }
+        // Prime cache
+        let _ = s.kv_get_arc("app:dev.mini.notes:local:home", "k_000").unwrap();
+        let _ = s.kv_get_many("app:dev.mini.notes:local:home", &keys).unwrap();
+
+        let bench = |name: &str, iters: u64, mut f: Box<dyn FnMut()>| {
+            for _ in 0..iters.min(200) {
+                f();
+            }
+            let t0 = Instant::now();
+            for _ in 0..iters {
+                f();
+            }
+            let ns = t0.elapsed().as_nanos() as f64 / iters as f64;
+            println!("BENCH {name:<36} {ns:>10.1} ns/op ({iters} iters)");
+        };
+
+        bench("store::kv_get_arc_hot_file", 200_000, Box::new(|| {
+            black_box(s.kv_get_arc("app:dev.mini.notes:local:home", "k_000").unwrap());
+        }));
+        bench("store::try_kv_get_cached_hot_file", 200_000, Box::new(|| {
+            black_box(s.try_kv_get_cached("app:dev.mini.notes:local:home", "k_000"));
+        }));
+        bench("store::kv_get_hot_file", 100_000, Box::new(|| {
+            black_box(s.kv_get("app:dev.mini.notes:local:home", "k_000").unwrap());
+        }));
+        bench("store::kv_get_many_50_hot_file", 10_000, Box::new(|| {
+            black_box(s.kv_get_many("app:dev.mini.notes:local:home", &keys).unwrap());
+        }));
+        bench("store::try_kv_get_many_50_cached", 10_000, Box::new(|| {
+            black_box(s.try_kv_get_many_cached("app:dev.mini.notes:local:home", &key_refs));
+        }));
+        // Simulate active writer holding `self.conn` while a reader calls `kv_get_arc`:
+        // With lock-free WAL -shm probe, this stays in the ~50 ns cache fast path!
+        {
+            let _writer_guard = s.conn();
+            bench("store::kv_get_arc_under_write_lock", 100_000, Box::new(|| {
+                black_box(s.kv_get_arc("app:dev.mini.notes:local:home", "k_000").unwrap());
+            }));
+        }
+        bench("store::path_within_hit", 500_000, Box::new(|| {
+            black_box(path_within(
+                black_box("/home/user/workspace/project"),
+                black_box("/home/user/workspace/project/src/deep/file.rs"),
+            ));
+        }));
+        bench("store::path_within_miss", 500_000, Box::new(|| {
+            black_box(path_within(
+                black_box("/home/user/workspace/project"),
+                black_box("/home/user/workspace/project_other/src/file.rs"),
+            ));
+        }));
     }
 }

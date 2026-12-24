@@ -2756,6 +2756,7 @@ dependencies = [
 name = "mini-store"
 version = "0.1.1-beta.2"
 dependencies = [
+ "libc",
  "mini-contract",
  "mini-seal",
  "rusqlite",

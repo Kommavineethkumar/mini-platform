@@ -295,8 +295,30 @@ const PLAIN_LINE_MAX = 4_000;
 /** One Markdown line as a person reads it: its words without the marks (`#`, `-`, `[ ]`, `>`, `|`, `**`, a link's address). */
 export function plainLine(line: string): string {
   let s = line.trim();
-  if (s.length > PLAIN_LINE_MAX) return s.replace(/\s+/g, " ");
-  if (!s || DRAWN_LINE.test(s)) return "";
+  const len = s.length;
+  if (!len) return "";
+  if (len > PLAIN_LINE_MAX) return s.replace(/\s+/g, " ");
+  // Zero-regex fast path: plain ASCII text without leading block markers, inline markdown chars, or whitespace runs.
+  const c0 = s.charCodeAt(0);
+  if (c0 !== 62 /* > */ && c0 !== 35 /* # */ && c0 !== 45 /* - */ && c0 !== 43 /* + */ && c0 !== 61 /* = */ && c0 !== 58 /* : */) {
+    let clean = true;
+    let prevSpace = false;
+    for (let i = 0; i < len; i++) {
+      const c = s.charCodeAt(i);
+      if (c === 32) {
+        if (prevSpace) { clean = false; break; }
+        prevSpace = true;
+        continue;
+      }
+      prevSpace = false;
+      if (c < 33 || c >= 127 || c === 42 /* * */ || c === 95 /* _ */ || c === 126 /* ~ */ || c === 96 /* ` */ || c === 91 /* [ */ || c === 124 /* | */) {
+        clean = false;
+        break;
+      }
+    }
+    if (clean) return s;
+  }
+  if (DRAWN_LINE.test(s)) return "";
   s = s.replace(/^(?:>[ \t]*)+/, "").replace(/^#{1,6}[ \t]+/, "").replace(/^[-*+][ \t]+/, "").replace(/^(\d+[.)][ \t]+)?\[[ xX]\](?:[ \t]+|$)/, "$1");
   if (s.startsWith("|")) s = s.split("|").map((c) => c.trim()).filter(Boolean).join(", ");
   return s
@@ -445,20 +467,174 @@ export async function flushPending(save: () => Promise<boolean>, hasPending: () 
   return true;
 }
 
+function hasInlineMd(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c === 42 /* * */ || c === 95 /* _ */ || c === 126 /* ~ */ || c === 96 /* ` */ || c === 91 /* [ */) return true;
+  }
+  return false;
+}
+
+function isSubseq(hay: string, needle: string): boolean {
+  let j = 0;
+  const nlen = needle.length;
+  for (let i = 0; i < hay.length && j < nlen; i++) {
+    if (hay.charCodeAt(i) === needle.charCodeAt(j)) j++;
+  }
+  return j === nlen;
+}
+
 /** A short excerpt around the first matching word, without Markdown marks. */
 export function snippetFor(text: string, ws: string[], radius = 48): string {
-  const flat = text.split("\n").map(plainLine).filter(Boolean).join(" ");
-  const low = flat.toLowerCase();
-  let at = -1;
-  for (const w of ws) { const i = low.indexOf(w); if (i >= 0 && (at < 0 || i < at)) at = i; }
-  if (at < 0) return flat.slice(0, radius * 2);
-  const from = Math.max(0, at - radius);
-  const to = Math.min(flat.length, at + radius + (ws[0]?.length ?? 0));
-  return `${from > 0 ? "…" : ""}${flat.slice(from, to)}${to < flat.length ? "…" : ""}`;
+  const fallbackLimit = Math.max(0, radius * 2);
+  if (!ws.length) {
+    let out = "";
+    for (let pos = 0; pos <= text.length;) {
+      const nl = text.indexOf("\n", pos);
+      const end = nl < 0 ? text.length : nl;
+      const p = plainLine(text.slice(pos, end));
+      if (p) {
+        out = out ? `${out} ${p}` : p;
+        if (out.length >= fallbackLimit) return out.slice(0, fallbackLimit);
+      }
+      if (nl < 0) break;
+      pos = nl + 1;
+    }
+    return out.slice(0, fallbackLimit);
+  }
+  // Phrases containing spaces or commas can span line joins or table cells; fall back to full flatten.
+  let multiOrComma = false;
+  for (let i = 0; i < ws.length; i++) {
+    const w = ws[i]!;
+    if (!w || w.indexOf(" ") >= 0 || w.indexOf(",") >= 0) { multiOrComma = true; break; }
+  }
+  if (multiOrComma) {
+    const flat = text.split("\n").map(plainLine).filter(Boolean).join(" ");
+    const low = flat.toLowerCase();
+    let at = -1;
+    for (const w of ws) { const i = low.indexOf(w); if (i >= 0 && (at < 0 || i < at)) at = i; }
+    if (at < 0) return flat.slice(0, fallbackLimit);
+    const from = Math.max(0, at - radius);
+    const to = Math.min(flat.length, at + radius + (ws[0]?.length ?? 0));
+    return `${from > 0 ? "…" : ""}${flat.slice(from, to)}${to < flat.length ? "…" : ""}`;
+  }
+
+  // Lazy scan: locate the first line whose plain text contains any query word, then flatten only the local window.
+  const len = text.length;
+  let hitStart = -1;
+  let hitEnd = -1;
+  let hitPlain = "";
+  let hitAt = -1;
+  for (let pos = 0; pos <= len;) {
+    const nl = text.indexOf("\n", pos);
+    const end = nl < 0 ? len : nl;
+    const raw = text.slice(pos, end);
+    if (raw.length > 0) {
+      const lowRaw = raw.toLowerCase();
+      let candidate = false;
+      for (let i = 0; i < ws.length; i++) {
+        if (lowRaw.indexOf(ws[i]!) >= 0) { candidate = true; break; }
+      }
+      if (!candidate && hasInlineMd(raw)) {
+        for (let i = 0; i < ws.length; i++) {
+          if (isSubseq(lowRaw, ws[i]!)) { candidate = true; break; }
+        }
+      }
+      if (candidate) {
+        const plain = plainLine(raw);
+        if (plain) {
+          const lowPlain = plain.toLowerCase();
+          let best = -1;
+          for (let i = 0; i < ws.length; i++) {
+            const idx = lowPlain.indexOf(ws[i]!);
+            if (idx >= 0 && (best < 0 || idx < best)) best = idx;
+          }
+          if (best >= 0) {
+            hitStart = pos;
+            hitEnd = end;
+            hitPlain = plain;
+            hitAt = best;
+            break;
+          }
+        }
+      }
+    }
+    if (nl < 0) break;
+    pos = nl + 1;
+  }
+
+  if (hitAt < 0) {
+    let out = "";
+    for (let pos = 0; pos <= len;) {
+      const nl = text.indexOf("\n", pos);
+      const end = nl < 0 ? len : nl;
+      const p = plainLine(text.slice(pos, end));
+      if (p) {
+        out = out ? `${out} ${p}` : p;
+        if (out.length >= fallbackLimit) return out.slice(0, fallbackLimit);
+      }
+      if (nl < 0) break;
+      pos = nl + 1;
+    }
+    return out.slice(0, fallbackLimit);
+  }
+
+  const beforeParts: string[] = [];
+  let beforeLen = 0;
+  let pEnd = hitStart - 1;
+  while (pEnd >= 0 && beforeLen + hitAt <= radius) {
+    const prevNl = pEnd > 0 ? text.lastIndexOf("\n", pEnd - 1) : -1;
+    const pStart = prevNl + 1;
+    const p = plainLine(text.slice(pStart, pEnd));
+    if (p) {
+      beforeParts.push(p);
+      beforeLen += p.length + 1;
+    }
+    pEnd = prevNl;
+  }
+
+  const needAfter = radius + (ws[0]?.length ?? 0);
+  const afterParts: string[] = [];
+  let afterLen = hitPlain.length - hitAt;
+  let nextPos = hitEnd < len ? hitEnd + 1 : len + 1;
+  while (nextPos <= len && afterLen <= needAfter) {
+    const nl = text.indexOf("\n", nextPos);
+    const end = nl < 0 ? len : nl;
+    const p = plainLine(text.slice(nextPos, end));
+    if (p) {
+      afterParts.push(p);
+      afterLen += p.length + 1;
+    }
+    if (nl < 0) break;
+    nextPos = nl + 1;
+  }
+
+  let win = hitPlain;
+  if (beforeParts.length) {
+    beforeParts.reverse();
+    win = `${beforeParts.join(" ")} ${win}`;
+  }
+  if (afterParts.length) {
+    win = `${win} ${afterParts.join(" ")}`;
+  }
+  const winAt = beforeLen + hitAt;
+  const from = Math.max(0, winAt - radius);
+  const to = Math.min(win.length, winAt + needAfter);
+  return `${from > 0 ? "…" : ""}${win.slice(from, to)}${to < win.length ? "…" : ""}`;
+}
+
+const noteSearchCache = new WeakMap<Note, { text: string; lower: string; titleLower: string }>();
+
+function loweredNote(note: Note): { lower: string; titleLower: string } {
+  const hit = noteSearchCache.get(note);
+  if (hit && hit.text === note.text) return hit;
+  const entry = { text: note.text, lower: note.text.toLowerCase(), titleLower: titleOf(note.text).toLowerCase() };
+  noteSearchCache.set(note, entry);
+  return entry;
 }
 
 function scoreNote(note: Note, terms: readonly string[]): number | undefined {
-  const body = note.text.toLowerCase();
+  const { lower: body, titleLower: title } = loweredNote(note);
   let score = note.pinned ? 2 : 0;
   for (let i = 0; i < terms.length; i++) {
     const term = terms[i]!;
@@ -473,7 +649,6 @@ function scoreNote(note: Note, terms: readonly string[]): number | undefined {
     if (count === 0) return undefined;
     score += count;
   }
-  const title = titleOf(note.text).toLowerCase();
   for (let i = 0; i < terms.length; i++) {
     const term = terms[i]!;
     if (title.includes(term)) score += 10;
@@ -583,6 +758,7 @@ export const MAX_CITES = 3;
  * another note in `among` (as `findNoteByTitle` does), each once, at most `MAX_CITES`. Ids only.
  */
 export function citesOf(note: Pick<Note, "id" | "text">, among: Note[]): { rel: "cites"; id: string }[] {
+  if (note.text.indexOf("[[") < 0) return [];
   const out: { rel: "cites"; id: string }[] = [];
   for (const t of extractWikiLinks(note.text)) {
     const to = findNoteByTitle(among, t);
@@ -976,19 +1152,29 @@ export function extractWikiLinks(markdown: string): string[] {
   return [...seen.values()];
 }
 
+const noteTitleIndexCache = new WeakMap<readonly Note[], { len: number; byTitle: Map<string, Note> }>();
+
+function titleIndexOf(notes: readonly Note[]): Map<string, Note> {
+  const cached = noteTitleIndexCache.get(notes);
+  if (cached && cached.len === notes.length) return cached.byTitle;
+  const byTitle = new Map<string, Note>();
+  for (let i = 0; i < notes.length; i++) {
+    const n = notes[i]!;
+    if (isTrashed(n)) continue;
+    const key = titleOf(n.text).trim().toLowerCase();
+    if (!key) continue;
+    const prev = byTitle.get(key);
+    if (!prev || n.updatedAt > prev.updatedAt) byTitle.set(key, n);
+  }
+  noteTitleIndexCache.set(notes, { len: notes.length, byTitle });
+  return byTitle;
+}
+
 /** The note a `[[Title]]` points at: the one whose title matches (case-insensitively); the most recently edited when several do. */
 export function findNoteByTitle<T extends Note>(notes: T[], title: string): T | undefined {
   const needle = title.trim().toLowerCase();
   if (!needle) return undefined;
-  let best: T | undefined;
-  for (let i = 0; i < notes.length; i++) {
-    const n = notes[i]!;
-    if (isTrashed(n)) continue;
-    if (titleOf(n.text).trim().toLowerCase() === needle) {
-      if (!best || n.updatedAt > best.updatedAt) best = n;
-    }
-  }
-  return best;
+  return titleIndexOf(notes).get(needle) as T | undefined;
 }
 
 /** "Linked from": the other notes that mention this note's title in a `[[…]]`, most recently edited first. */
@@ -1000,7 +1186,7 @@ export function backlinksFor<T extends Note>(note: Pick<Note, "id" | "text">, no
   for (let i = 0; i < notes.length; i++) {
     const n = notes[i]!;
     if (n.id === note.id || isTrashed(n) || n.text.indexOf("[[") < 0) continue;
-    if (n.text.toLowerCase().indexOf(needle) < 0) continue;
+    if (loweredNote(n).lower.indexOf(needle) < 0) continue;
     if (extractWikiLinks(n.text).some((l) => l.trim().toLowerCase() === needle)) out.push(n);
   }
   return out.sort((a, b) => b.updatedAt - a.updatedAt);

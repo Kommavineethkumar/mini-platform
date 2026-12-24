@@ -92,19 +92,50 @@ async function tell(ctx: WorkerCtx, told: Told, due: Due[], now: number, me: rea
 /** A time offered as open has to have looked at everything, so far more entries are read for it than a widget needs. */
 const ALL_CAP = 2000;
 
+/** Batch KV reads via `storage.kv/getMany` (chunked at 500 keys), falling back to `get` on older hosts/test doubles. */
+async function readKvMany(ctx: WorkerCtx, keys: readonly string[]): Promise<Map<string, unknown>> {
+  const out = new Map<string, unknown>();
+  if (keys.length === 0) return out;
+  const unique = keys.length === 1 ? keys : [...new Set(keys)];
+  for (let i = 0; i < unique.length; i += 500) {
+    const slice = unique.slice(i, i + 500);
+    if (slice.length === 1) {
+      out.set(slice[0]!, await readKv(ctx, slice[0]!));
+      continue;
+    }
+    let values: Record<string, unknown> | undefined;
+    try {
+      const r = await ctx.cap<{ values?: Record<string, unknown> }>("storage.kv", "getMany", { keys: slice });
+      if (r && typeof r === "object" && r.values && typeof r.values === "object") values = r.values;
+    } catch {
+      values = undefined;
+    }
+    if (values) {
+      for (const k of slice) out.set(k, Object.hasOwn(values, k) ? values[k] : null);
+    } else {
+      const fallback = await Promise.all(slice.map((k) => readKv(ctx, k)));
+      for (let j = 0; j < slice.length; j++) out.set(slice[j]!, fallback[j] ?? null);
+    }
+  }
+  return out;
+}
+
 /** The events in the rooms this person reads (or only their own), and whether a room held more entries than were read (`capped`). */
 async function readEvents(ctx: WorkerCtx, { cap = READ_CAP, own = false } = {}): Promise<{ events: Stored[]; capped: boolean; keys: string[] }> {
   const listed = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: "collab/v1/" });
   const keys = listed?.keys ?? [];
   const rooms = scheduleRooms(keys, ctx.context).slice(0, 3).filter((r) => !own || r.private);
   let capped = false;
-  const perRoom = await Promise.all(rooms.map(async (room) => {
+  const perRoomKeys = rooms.map((room) => {
     const all = keys.filter((k) => k.startsWith(`${room.prefix}/e/`));
     if (all.length > cap) capped = true;
-    const read = await Promise.all(all.slice(0, cap).map(async (k) => ({ id: k.slice(room.prefix.length + 3), record: (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: k }))?.value ?? null })));
-    return storedEvents(read, room.private);
-  }));
-  return { events: perRoom.flat(), capped, keys };
+    return { room, wanted: all.slice(0, cap) };
+  });
+  const allWanted = perRoomKeys.flatMap((r) => r.wanted);
+  const values = await readKvMany(ctx, allWanted);
+  const events = perRoomKeys.flatMap(({ room, wanted }) =>
+    storedEvents(wanted.map((k) => ({ id: k.slice(room.prefix.length + 3), record: values.get(k) ?? null })), room.private));
+  return { events, capped, keys };
 }
 
 /** What people answered to these events, from this device's copies; nothing when there is no copy, or more than one refresh reads. */
@@ -112,17 +143,39 @@ async function readAnswers(ctx: WorkerCtx, keys: string[], events: Stored[], eve
   const rooms = scheduleRooms(keys, ctx.context);
   const prefix = repliesRoom(keys, rooms), times = whichRoom(keys, rooms);
   if ((!prefix && !times) || eventIds.length === 0) return undefined;
-  const entriesOf = async (room: string | null, starts: (id: string) => string) => {
-    const wanted = room ? keys.filter((k) => eventIds.some((id) => k.startsWith(`${room}/e/${starts(id)}`))) : [];
-    if (!room || wanted.length > READ_CAP) return room ? null : [];
-    const read = await Promise.all(wanted.map(async (k) => ({ id: k.slice(room.length + 3), record: await readKv(ctx, k) as { value?: unknown; by?: unknown; seq?: unknown; tomb?: unknown } | null | undefined })));
-    return read.flatMap(({ id, record: r }) =>
-      r && r.tomb !== true && typeof r.by === "string" && typeof r.seq === "number" ? [{ id, value: r.value, by: r.by, seq: r.seq }] : []);
+  const wantedIdSet = new Set(eventIds);
+  const entriesOf = async (room: string | null, mode: "reply" | "time") => {
+    if (!room) return [];
+    const base = `${room}/e/`;
+    const wanted: string[] = [];
+    for (const k of keys) {
+      if (!k.startsWith(base)) continue;
+      const tail = k.slice(base.length);
+      if (mode === "reply") {
+        const tilde = tail.indexOf("~");
+        if (tilde > 0 && wantedIdSet.has(tail.slice(0, tilde))) wanted.push(k);
+      } else if (tail.startsWith("a~")) {
+        const tilde = tail.indexOf("~", 2);
+        if (tilde > 2 && wantedIdSet.has(tail.slice(2, tilde))) wanted.push(k);
+      }
+    }
+    if (wanted.length > READ_CAP) return null;
+    const values = await readKvMany(ctx, wanted);
+    const out: { id: string; value: unknown; by: string; seq: number }[] = [];
+    for (const k of wanted) {
+      const r = values.get(k) as { value?: unknown; by?: unknown; seq?: unknown; tomb?: unknown } | null | undefined;
+      if (r && r.tomb !== true && typeof r.by === "string" && typeof r.seq === "number") {
+        out.push({ id: k.slice(base.length), value: r.value, by: r.by, seq: r.seq });
+      }
+    }
+    return out;
   };
-  const [replies, before] = await Promise.all([entriesOf(prefix, (id) => `${id}~`), entriesOf(times, (id) => `a~${id}~`)]);
+  const [replies, before] = await Promise.all([entriesOf(prefix, "reply"), entriesOf(times, "time")]);
   if (!replies || !before) return undefined;
+  const sharedById = new Map<string, Stored["value"]>();
+  for (const s of events) if (!s.private && !sharedById.has(s.id)) sharedById.set(s.id, s.value);
   // What someone said of the time before it was an event counts until they answer the event itself.
-  const out = carried(readTimeAnswers(before), (id) => events.find((s) => !s.private && s.id === id)?.value);
+  const out = carried(readTimeAnswers(before), (id) => sharedById.get(id));
   for (const [id, said] of readReplies(replies)) out.set(id, [...(out.get(id) ?? []), ...said]);
   return prefix || out.size > 0 ? out : undefined;
 }
@@ -140,9 +193,10 @@ async function readOthersBusy(ctx: WorkerCtx, keys: string[], events: Stored[], 
   const prefix = busyRoom(keys, scheduleRooms(keys, ctx.context));
   const wanted = prefix ? keys.filter((k) => k.startsWith(`${prefix}/e/`)).slice(0, READ_CAP) : [];
   if (!prefix || wanted.length === 0) return [];
-  const [device, told, ...read] = await Promise.all([readKv(ctx, BUSY_DEVICE_KEY), readMe(ctx), ...wanted.map((k) => readKv(ctx, k))]);
-  const entries = wanted.flatMap((k, i): BusyEntry[] => {
-    const r = read[i] as { value?: unknown; by?: unknown; at?: unknown; tomb?: unknown } | null | undefined;
+  const [values, told] = await Promise.all([readKvMany(ctx, [BUSY_DEVICE_KEY, ...wanted]), readMe(ctx)]);
+  const device = values.get(BUSY_DEVICE_KEY) ?? null;
+  const entries = wanted.flatMap((k): BusyEntry[] => {
+    const r = values.get(k) as { value?: unknown; by?: unknown; at?: unknown; tomb?: unknown } | null | undefined;
     return r && r.tomb !== true && typeof r.by === "string" ? [{ id: k.slice(prefix.length + 3), value: r.value, by: r.by, ...(typeof r.at === "number" ? { at: r.at } : {}) }] : [];
   });
   // Who this person is: whoever this computer shares as, and the ids kept for reminders.

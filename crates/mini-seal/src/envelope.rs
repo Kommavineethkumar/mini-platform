@@ -16,14 +16,14 @@
 //! same associated data, so they convert into each other without re-encrypting.
 
 use crate::error::{Result, SealError};
-use crate::util::{b64, unb64};
+use crate::util::{b64, unb64, valid_b64_decoded_len};
 
 pub const MAGIC: [u8; 2] = *b"MS";
 pub const VERSION: u8 = 1;
 pub const TEXT_PREFIX: &str = "mini-seal:";
 pub const NONCE_LEN: usize = 24;
 pub const TAG_LEN: usize = 16;
-const HEADER_LEN: usize = 7;
+pub(crate) const HEADER_LEN: usize = 7;
 
 /// Identifies a data key within a store. Starts at 1; rotation adds 1.
 #[derive(
@@ -70,7 +70,8 @@ impl Envelope {
         out
     }
 
-    pub fn from_bytes(b: &[u8]) -> Result<Self> {
+    /// Borrowed binary header parser for zero-copy `open_bytes`.
+    pub(crate) fn parse_bytes_parts(b: &[u8]) -> Result<(u8, KeyId, [u8; NONCE_LEN], &[u8])> {
         if b.len() < 2 || b[..2] != MAGIC {
             return Err(SealError::NotSealed);
         }
@@ -87,11 +88,16 @@ impl Envelope {
         let kid = KeyId(u32::from_be_bytes([b[3], b[4], b[5], b[6]]));
         let mut nonce = [0u8; NONCE_LEN];
         nonce.copy_from_slice(&b[HEADER_LEN..HEADER_LEN + NONCE_LEN]);
+        Ok((version, kid, nonce, &b[HEADER_LEN + NONCE_LEN..]))
+    }
+
+    pub fn from_bytes(b: &[u8]) -> Result<Self> {
+        let (version, kid, nonce, body) = Self::parse_bytes_parts(b)?;
         Ok(Self {
             version,
             kid,
             nonce,
-            body: b[HEADER_LEN + NONCE_LEN..].to_vec(),
+            body: body.to_vec(),
         })
     }
 
@@ -145,31 +151,34 @@ impl Envelope {
     }
 }
 
-/// Classify a stored string without decrypting it.
+/// Classify a stored string without decrypting or allocating.
 pub fn classify_text(s: &str) -> Classification {
-    if !s.starts_with(TEXT_PREFIX) {
+    let Some(rest) = s.strip_prefix(TEXT_PREFIX) else {
         return Classification::Plain;
-    }
-    match Envelope::from_text(s) {
-        Ok(e) => Classification::Sealed {
-            version: e.version,
-            kid: e.kid,
-        },
+    };
+    let mut it = rest.splitn(3, ':');
+    let (Some(v), Some(k), Some(p)) = (it.next(), it.next(), it.next()) else {
+        return Classification::Damaged;
+    };
+    let Ok(version) = v.parse::<u8>() else {
+        return Classification::Damaged;
+    };
+    let Ok(kid) = k.parse::<u32>() else {
+        return Classification::Damaged;
+    };
+    if version != VERSION {
         // A well-formed header with a version we do not know is still "sealed" (by a newer Mini).
-        Err(SealError::UnsupportedVersion { found }) => {
-            let kid = s[TEXT_PREFIX.len()..]
-                .split(':')
-                .nth(1)
-                .and_then(|k| k.parse().ok());
-            match kid {
-                Some(k) => Classification::Sealed {
-                    version: found,
-                    kid: KeyId(k),
-                },
-                None => Classification::Damaged,
-            }
-        }
-        Err(_) => Classification::Damaged,
+        return Classification::Sealed {
+            version,
+            kid: KeyId(kid),
+        };
+    }
+    match valid_b64_decoded_len(p) {
+        Some(n) if n >= NONCE_LEN + TAG_LEN => Classification::Sealed {
+            version,
+            kid: KeyId(kid),
+        },
+        _ => Classification::Damaged,
     }
 }
 

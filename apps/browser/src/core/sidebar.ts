@@ -507,7 +507,9 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
   const tidyReady = h.tidyReady && !t.private && !t.agent;
   const closeGroup = offersCloseGroup(t, h.closeGroups);
   const reopenGroup = t.private ? "" : h.reopenGroup;
-  const copyRows = copyRowsOf(t, h.copy);
+  const copyAllowed = !t.private && !t.agent;
+  const copyAll = copyAllowed && h.copy.all;
+  const copyGroup = copyAllowed && !!t.group && h.copy.groups.has(t.group);
   const siteMute = h.siteMuted ? h.siteMuted(t) : undefined;
   const media = h.media ? h.media[tid] : undefined;
 
@@ -553,8 +555,8 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     prev.tidyReady === tidyReady &&
     prev.closeGroup === closeGroup &&
     prev.reopenGroup === reopenGroup &&
-    prev.copyAll === copyRows.all &&
-    prev.copyGroup === copyRows.group &&
+    prev.copyAll === copyAll &&
+    prev.copyGroup === copyGroup &&
     prev.siteMute === siteMute &&
     prev.media === media
   ) {
@@ -562,13 +564,14 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     return prev.entry;
   }
 
+  const copyRows: CopyLinkRows = { all: copyAll, group: copyGroup };
   const entry = tabToEntry(t, s, index, h.env, needTabMap ? { tabs: tabMap, groups: ix.groups } : ix, copyRows);
   tabEntryCache.set(t, {
     index, active, isStateActive, loading, audible, sharing, asking, mute, ownerInstance, ownerEngine,
     group: g, groupsRef: h.groupsRef, parent, openerPrivate: opener?.private,
     originalId: original?.id, originalPrivate: original?.private,
     iconsRef: h.icons, icon, enginesList: h.enginesList, enginesCurrent: h.enginesCurrent, enginesRules: h.enginesRules, effectiveEngine,
-    inspect, reopenAll, tidyReady, closeGroup, reopenGroup, copyAll: copyRows.all, copyGroup: copyRows.group, siteMute, media, entry, thumb: undefined, withThumb: undefined,
+    inspect, reopenAll, tidyReady, closeGroup, reopenGroup, copyAll, copyGroup, siteMute, media, entry, thumb: undefined, withThumb: undefined,
   });
   return entry;
 }

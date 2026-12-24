@@ -58,13 +58,13 @@ impl HostEnv for HostEnvImpl {
             }
             return self.state.team_folder(&context.workspace).ok().flatten().map(PathBuf::from);
         }
-        let ws = self.state.store.workspace_get(&context.workspace).ok().flatten()?;
+        let ws = self.state.cached_workspace(&context.workspace).ok().flatten()?;
         ws.folder.map(PathBuf::from)
     }
 
     fn personal_workspace_unbound(&self, context: &Context) -> bool {
         mini_contract::is_personal_workspace_id(&context.workspace)
-            && matches!(self.state.store.workspace_get(&context.workspace), Ok(Some(ws)) if ws.folder.is_none())
+            && matches!(self.state.cached_workspace(&context.workspace), Ok(Some(ws)) if ws.folder.is_none())
     }
 
     fn emit(&self, event: Event) {
@@ -86,6 +86,21 @@ impl HostEnv for HostEnvImpl {
 
     fn kv_get_many(&self, namespace: &str, keys: &[String]) -> MiniResult<std::collections::HashMap<String, Value>> {
         self.state.store.kv_get_many(namespace, keys)
+    }
+
+    fn try_kv_get_cached(&self, namespace: &str, key: &str) -> Option<Option<Value>> {
+        self.state
+            .store
+            .try_kv_get_cached(namespace, key)
+            .map(|opt| opt.map(|arc| (*arc).clone()))
+    }
+
+    fn try_kv_get_many_cached(
+        &self,
+        namespace: &str,
+        keys: &[&str],
+    ) -> Option<serde_json::Map<String, Value>> {
+        self.state.store.try_kv_get_many_cached(namespace, keys)
     }
 
     fn kv_get_prefix(&self, namespace: &str, prefix: &str) -> MiniResult<Vec<(String, Value)>> {
@@ -245,9 +260,9 @@ impl HostEnv for HostEnvImpl {
     }
 
     fn app_settings(&self, app_id: &str, context: &Context) -> MiniResult<Value> {
-        let app = match apps::visible_app(&self.state, context, app_id)? {
+        let app = match apps::visible_app_arc(&self.state, context, app_id)? {
             Some(a) => a,
-            None => match apps::find_app(&self.state, app_id)? {
+            None => match apps::find_app_arc(&self.state, app_id)? {
                 Some(a) => a,
                 None => return Ok(Value::Null),
             },
@@ -257,7 +272,8 @@ impl HostEnv for HostEnvImpl {
 
     fn org_policy(&self, context: &Context) -> Value {
         // The published areas, plus the gateway providers of the org's portal gateway when it is on (`ModelCap` merges them).
-        crate::portal_gateway::augment(&self.state, context, crate::policy::areas_value(&crate::policy::effective(&self.state, context)))
+        let eff = crate::policy::effective_arc(&self.state, context);
+        crate::portal_gateway::augment(&self.state, context, crate::policy::areas_value(&eff))
     }
 
     fn widget_push(&self, app_id: &str, context: &Context, widget: &str, input: &Value, data: Value) -> MiniResult<Value> {
