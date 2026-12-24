@@ -172,6 +172,12 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
   async function runCap(app, capability, op, a) {
     const decl = app.manifest.capabilities.find((c) => c.id === capability);
     if (!decl) throw new CapError(403, "capability_not_declared", `${app.manifest.id} did not declare ${capability}`);
+    // The guarded ops (crates/mini-caps/src/kv.rs) are the plain ones, refused when the workspace they name is not the open one.
+    if (capability === "storage.kv" && op.endsWith("Guarded")) {
+      if (a.expectedWorkspace === undefined) throw invalid("storage.kv requires expectedWorkspace");
+      if (a.expectedWorkspace !== DEV_WORKSPACE) throw invalid("storage.kv workspace changed; retry in the original workspace");
+      op = op.slice(0, -"Guarded".length);
+    }
     switch (`${capability}/${op}`) {
       case "storage.kv/get": { const m = kv.get(app.manifest.id); return { value: m.has(a.key) ? m.get(a.key) : null }; }
       case "storage.kv/set": kv.get(app.manifest.id).set(a.key, JSON.parse(JSON.stringify(a.value))); return {};

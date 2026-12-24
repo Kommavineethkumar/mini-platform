@@ -37,6 +37,7 @@ import type { Todos } from "../todos/useTodos";
 import { SourceBar } from "../sources/SourceBar";
 import { useSourcesPanel } from "../sources/useSourcesPanel";
 import { TableBar } from "../tables/TableBar";
+import { useTemplates } from "../templates/useTemplates";
 import type { NoteSaveFailureCard } from "../saveFailure";
 import type { NoteHistory } from "./NoteHistory";
 import { HistoryPanel } from "./NoteHistory";
@@ -169,6 +170,7 @@ export function NoteEditor({
   const boardSend = useBoardSend({ sel, draft, count: actionItems.length, readOnly, workspace, flush, tick: tickTodo });
   const followUp = useFollowUp({ sel, draft, createdAt: current?.createdAt, readOnly, startFrom });
   const cited = useSourcesPanel({ sel, draft, text: previewDraft, taRef, previewRef, composition, fixed: locked || readOnly || !!conflict, previewing: !!previewing, onInput, onOpen: openCited });
+  const templates = useTemplates({ refs: { selRef, taRef, workspace }, sel, current, draft, text: previewDraft, notes, personal: !room && !team, readOnly, blocked: locked || readOnly || !!conflict || !!previewing, writing: writable && showWrite && !previewing, visit: shown.current.visit, startFrom, onInput, menu: { startKind, onImport: files.pick } });
   const runRecipe = useRecipeThis(current, draftTitle, !!room || (team && !personalCopy));
   return (
     <section ref={editor} class="editor" aria-label={sel.kind === "trash" ? "Deleted note" : "Note editor"} data-mini-region="editor" data-mini-region-label="Note editor">
@@ -195,7 +197,7 @@ export function NoteEditor({
               body={readOnly ? "Notes in this space are view only." : notes?.length ? "Open a note from the sidebar, or start from a template." : "Write in Markdown, or start from a template."}
               actions={!readOnly && (<>
                 <Button kind="primary" icon="plus" onClick={() => void startNew()}>New note<Kbd>{formatShortcut("Mod+N")}</Kbd></Button>
-                <StartFromMenu startFrom={startFrom} startKind={startKind} onImport={files.pick} />
+                <StartFromMenu startFrom={startFrom} startKind={startKind} onImport={files.pick} templates={templates.menu} />
               </>)} />
           )}
         </div>
@@ -215,7 +217,7 @@ export function NoteEditor({
                 <Icon name="history" size={13} /><span class="hist-label">History</span>
               </button>
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
-                surface={surface} copy={copy} files={files} find={find?.start} onShareBrief={onShareBrief} onPublish={onPublish} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} onRunRecipe={runRecipe} onSources={cited.start} />
+                surface={surface} copy={copy} files={files} find={find?.start} onShareBrief={onShareBrief} onPublish={onPublish} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} onRunRecipe={runRecipe} onSources={cited.start} onTemplate={previewing ? undefined : templates.make} />
               {followUp.sheet}
               {boardSend.sheet}
               {cited.sheet}
@@ -274,8 +276,10 @@ export function NoteEditor({
                   <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={openCited} readOnly={locked || readOnly} stain={stainMarks?.length ? stainMarks : undefined} />
                 </div>
               )}
+              {templates.line}
               <OutlineColumn outline={outline} />
             </div>
+            {templates.blanks}
             </>
           )}
           {!previewing && backlinks.length > 0 && (
@@ -285,6 +289,7 @@ export function NoteEditor({
             </nav>
           )}
           {related && !previewing && sel.kind === "note" && <RelatedNotes id={sel.id} text={previewDraft} draft={draft} notes={notes} taRef={taRef} composition={composition} fixed={locked || readOnly || !!conflict} onInput={onInput} openNote={openNote} />}
+          {!previewing && templates.offer}
           {failCard && (
             <div class="notes-save-fail" data-failure={failCard.kind}>
               <ErrorCard title={failCard.title} happened={failCard.happened} safe={failCard.safe} todo={failCard.todo}
@@ -312,6 +317,7 @@ export function NoteEditor({
           </div>
         </>
       )}
+      {templates.sheets}
     </section>
   );
 }
