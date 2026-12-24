@@ -3,6 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { PROMPTS_ROOM, type TeamPrompt } from "../src/core/team/prompts";
 import { CHATS_ROOM, type SharedChat } from "../src/core/team/shared";
 import type { Conversation, ConvItem, Run } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
@@ -314,6 +315,120 @@ describe("suggesting a message", () => {
     await agent(cy, PLAN, RUNS);
     await settle();
     expect(cy.opened).toEqual([]);
+  });
+});
+
+describe("team prompts", () => {
+  const box = () => document.querySelector<HTMLTextAreaElement>("#ag-input");
+  const prompts = () => team.held(PROMPTS_ROOM).map((e) => e.value as TeamPrompt);
+  const inForm = async (name: string, text: string) => {
+    await until(() => dialog()?.querySelector("textarea"));
+    await type(dialog()?.querySelector("input"), name);
+    await type(dialog()?.querySelector("textarea") as never, text);
+  };
+  const slashRows = () => [...document.querySelectorAll("[role=option]")].map((e) => e.textContent ?? "");
+  const key = async (name: string) => { await act(() => { box()?.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })); }); await settle(2); };
+  async function amyKeeps(name = "Weekly update", text = "Write a weekly update.\nKeep it to five lines.") {
+    await pickMore("Team prompts");
+    await until(() => button("Share a prompt", dialog())?.disabled === false);
+    await press("Share a prompt", dialog());
+    await inForm(name, text);
+    await until(() => button("Share prompt", dialog())?.disabled === false);
+    await press("Share prompt", dialog());
+    await until(() => dialog()?.querySelectorAll(".tc-tip").length);
+  }
+
+  it("lets Ben find one with /, and puts it in his message box without sending it", async () => {
+    const amy = await agent(team.person("usr_amy", "Amy"));
+    await amyKeeps();
+    expect(amy.toast).toHaveBeenCalledWith("Shared “Weekly update” with Design");
+    await amy.hide();
+    const who = team.person("usr_ben", "Ben"), ben = await agent(who);
+    const send = vi.spyOn(ben.c, "send");
+    expect(who.opened).toEqual([]);
+    await type(box() as never, "/week");
+    await until(() => slashRows().some((r) => r.includes("weekly-update") && r.includes("Amy: Write a weekly update.")));
+    await key("Enter");
+    await until(() => box()?.value === "Write a weekly update.\nKeep it to five lines.");
+    // The whole name typed, and with more after it, are the same: read first, then sent.
+    await type(box() as never, "/weekly-update");
+    await until(() => slashRows().length === 1);
+    await key("Enter");
+    await until(() => box()?.value === "Write a weekly update.\nKeep it to five lines.");
+    await type(box() as never, "/weekly-update for the design team");
+    await settle();
+    await key("Enter");
+    await until(() => box()?.value === "Write a weekly update.\nKeep it to five lines.\n\nfor the design team");
+    expect(send).not.toHaveBeenCalled();
+    expect(ben.c.state.conv).toBeUndefined();
+  });
+
+  it("is changed by the one who shared it, and taken down by them or an admin", async () => {
+    const amy = await agent(team.person("usr_amy", "Amy"));
+    await amyKeeps();
+    await press("Change Weekly update", dialog());
+    await inForm("Friday update", "Write it on Friday.");
+    await press("Save changes", dialog());
+    await until(() => prompts()[0]?.name === "Friday update");
+    expect(prompts()).toHaveLength(1);
+    await amy.hide();
+    const ben = await agent(team.person("usr_ben", "Ben"));
+    await pickMore("Team prompts");
+    await until(() => button("Use Friday update", dialog()));
+    expect(button("Change Friday update", dialog())).toBeUndefined();
+    expect(button("Remove Friday update", dialog())).toBeUndefined();
+    await type(box() as never, "Hello.");
+    await press("Use Friday update", dialog());
+    await until(() => !dialog() && box()?.value === "Hello.\n\nWrite it on Friday.");
+    await ben.hide();
+    await agent(team.person("usr_cy", "Cy", "admin"));
+    await pickMore("Team prompts");
+    await until(() => button("Remove Friday update", dialog()));
+    expect(button("Change Friday update", dialog())).toBeUndefined();
+    await press("Remove Friday update", dialog());
+    expect(prompts()).toHaveLength(1);
+    await press("Remove for everyone", dialog());
+    await until(() => prompts().length === 0);
+    await until(() => dialog()?.textContent?.includes("No team prompts yet"));
+  });
+
+  it("starts from a message of hers, shows what goes, and keeps a password back", async () => {
+    await agent(team.person("usr_amy", "Amy"), chatOf([said("u1", "Compare three venues for the launch, cheapest first"), answered("i1", "r1")]), RUNS);
+    await act(async () => { document.querySelector<HTMLElement>(".ag-msg-more button")?.click(); });
+    const share = () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.startsWith("Share as a prompt…"));
+    await until(share);
+    await act(async () => { share()?.click(); });
+    await until(() => dialog()?.querySelector("textarea"));
+    expect(dialog()?.querySelector("textarea")?.value).toBe("Compare three venues for the launch, cheapest first");
+    expect(dialog()?.querySelector("input")?.value).toBe("Compare three venues for the");
+    expect(prompts()).toEqual([]);
+    await inForm("Venues", "Log in with password: hunter2-Long-Secret-99 and compare");
+    await until(() => button("Share prompt", dialog())?.disabled === false);
+    await press("Share prompt", dialog());
+    await until(() => dialog()?.textContent?.includes("password or key"));
+    expect(prompts()).toEqual([]);
+    await inForm("Venues", "Compare three venues");
+    await press("Share prompt", dialog());
+    await until(() => !dialog());
+    expect(prompts()).toMatchObject([{ name: "Venues", text: "Compare three venues", by: { id: "usr_amy" } }]);
+  });
+
+  it("is read by a viewer, and is not there in a personal workspace", async () => {
+    const amy = await agent(team.person("usr_amy", "Amy"));
+    await amyKeeps();
+    await amy.hide();
+    const who = team.person("usr_vic", "Vic", "viewer"), vic = await agent(who, PLAN, RUNS);
+    await pickMore("Team prompts");
+    await until(() => button("Use Weekly update", dialog()));
+    expect(button("Share a prompt", dialog())).toBeUndefined();
+    await press("Close", dialog());
+    await act(() => { who.move({ kind: "personal", key: "personal:ws_1" }); });
+    who.opened.length = 0;
+    await type(box() as never, "/week");
+    await settle();
+    expect(slashRows().some((r) => r.includes("weekly-update"))).toBe(false);
+    expect(who.opened).toEqual([]);
+    await vic.hide();
   });
 });
 
