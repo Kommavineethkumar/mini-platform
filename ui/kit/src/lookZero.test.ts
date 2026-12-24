@@ -172,6 +172,9 @@ const ADDED_RULES: readonly string[] = [
   ".versions-text{margin: 0;padding: var(--sp-2) var(--sp-3);border: 1px solid var(--hair);border-radius: var(--r-md);color: var(--ink);white-space: pre-wrap;overflow-wrap: anywhere;max-height: 12em;overflow: auto;}",
   // Pour's open sheet lies over the app and under its dialogs (pour.css).
   ".pour-dock:is([data-open], [data-thirsty]){z-index: calc(var(--z-dialog-scrim) - 1);}",
+  // A Trail chip darkens under the pointer, from its own fill (trail.css).
+  "button.mini-trail-chip:not([data-here]):hover{background: color-mix(in srgb, var(--fill2), var(--ink) 8%);}",
+  "button.mini-trail-chip:not([data-here]):active{background: color-mix(in srgb, var(--fill2), var(--ink) 14%);}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
