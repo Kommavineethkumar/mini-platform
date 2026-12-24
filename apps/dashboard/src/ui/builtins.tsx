@@ -6,6 +6,7 @@ import { Button, Chip, EmptyPanel, Icon, LinkButton, Pill, Stat, ago } from "@mi
 import type { RequestsResult, ActivityRow, AppSummary } from "../client";
 import { activityBy, activityTitle, asDashError } from "../client";
 import type { QuickLink } from "../core/builtins";
+import { canSaveNote, NOTES_APP, saveNote } from "../core/noteFromBox";
 import { clock } from "../core/format";
 import type { Instance } from "../core/types";
 import type { Store, WState } from "../store";
@@ -97,6 +98,39 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
     active.current = true;
     return () => { active.current = false; window.clearTimeout(timer.current); };
   }, []);
+  // Save as note: asked for once something stands in the box, so an untouched Dashboard asks nothing.
+  const [noteOk, setNoteOk] = useState(false), [saved, setSaved] = useState<string>();
+  const box = useRef<HTMLInputElement>(null);
+  const written = !!text.trim();
+  useEffect(() => {
+    if (!written || preview) return;
+    let on = true;
+    void canSaveNote(store.host).then((ok) => { if (on) setNoteOk(ok); });
+    return () => { on = false; };
+  }, [written, preview, store]);
+  const keepNote = async () => {
+    const words = box.current?.value ?? "";
+    if (!words.trim() || preview || sending.current) return;
+    sending.current = true;
+    setBusy(true);
+    window.clearTimeout(timer.current);
+    setSaved(undefined);
+    setStatus("Saving to Notes…");
+    try {
+      // The words stay in the box until Notes has them, so a refusal loses nothing.
+      const id = await saveNote(store.host, words.trim(), store.workspace());
+      if (!active.current) return;
+      if (box.current?.value === words) setText("");
+      setSaved(id);
+      setStatus("Saved to Notes.");
+      box.current?.focus();
+    } catch (e) {
+      if (active.current) setStatus(asDashError(e).message);
+    } finally {
+      sending.current = false;
+      if (active.current) { setBusy(false); timer.current = window.setTimeout(() => { setStatus(null); setSaved(undefined); }, 8000); }
+    }
+  };
   const send = async (prompt: string, typed = false) => {
     const p = prompt.trim();
     if (!p || preview || sending.current) return;
@@ -106,6 +140,7 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
     const sentEdit = edit.current;
     const restore = () => { if (typed && edit.current === sentEdit) setText(prompt); };
     if (typed) setText("");
+    setSaved(undefined);
     setStatus("Asking the Agent…");
     try {
       const how = await store.host.askAgent(p);
@@ -136,7 +171,7 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
         const field = e.currentTarget.elements.namedItem("question");
         if (field instanceof HTMLInputElement) void send(field.value, true);
       }}>
-        <input name="question" class="c-in" value={text} placeholder="Ask the agent anything…" aria-label="Ask the agent anything" onInput={(e) => { edit.current++; setText(e.currentTarget.value); }}
+        <input ref={box} name="question" class="c-in" value={text} placeholder="Ask the agent anything…" aria-label="Ask the agent anything" onInput={(e) => { edit.current++; setText(e.currentTarget.value); }}
           onKeyDown={(e) => {
             // A restored draft still needs a fresh Enter, not the repeat of the first press.
             if (e.key === "Enter" && e.repeat && !e.isComposing && e.keyCode !== 229) e.preventDefault();
@@ -146,7 +181,9 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
             {SUGGESTIONS.map((s) => <Chip key={s} disabled={preview || busy} onClick={() => void send(s)}>{s}</Chip>)}
           </div>
           <span class="g-status" role="status" aria-live="polite">{status}</span>
+          {saved && <LinkButton size="inline" label="Open the note" onClick={() => store.open({ app: NOTES_APP, view: "main", params: { noteId: saved } })}>Open</LinkButton>}
           <span class="c-spacer" />
+          {written && noteOk && <Button size="sm" kind="ghost" class="c-note" icon="note" title="Keep this in Notes, without asking the Agent" disabled={busy} onClick={() => void keepNote()}>Save as note</Button>}
           <button type="submit" class="c-send" aria-label="Send to the agent" disabled={preview || busy || !text.trim()}><Icon name="send" size={14} /></button>
         </div>
       </form>

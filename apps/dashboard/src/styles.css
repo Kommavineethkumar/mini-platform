@@ -55,8 +55,6 @@ body { overflow: hidden; background: var(--ground); }
 .grid.noanim .w { transition: none !important; }
 .grid.editing .w { --exit: on; --exit-scale: var(--motion-pop); }
 .w > .wg { flex: 1; }
-/* A medium list shares its width with the count beside it: a long name takes a second line there instead of being cut to a few letters. */
-.w[data-size="m"] .wv-main .wv-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 /* the built-ins' container queries measure the card's body, as they measured the old .wb */
 .w .wg-body { container-type: size; }
 .w[data-size="l"], .w[data-size="xl"] { border-radius: 24px; }
@@ -183,6 +181,7 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .c-send { width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--c-btn-r, 7px); background: var(--ink-fill); color: var(--on-ink); display: inline-flex; align-items: center; justify-content: center; flex: none; transition: opacity var(--dash-hover) ease, background-color var(--dash-hover) ease; }
 .c-send:hover:not(:disabled) { opacity: 0.9; }
 .c-send:disabled { background: var(--fill2); color: var(--faint); }
+.c-note { margin-inline-start: auto; } .c-note + .c-send { margin-inline-start: 0; }
 .g-status { font-size: var(--fs-sm); color: var(--muted); }
 
 /* One row across the grid holds the box with its suggestions on one line: the third waits for a wider one. */
@@ -399,7 +398,6 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .cat-grab { position: relative; display: grid; place-items: center; padding: var(--sp-3) var(--sp-15); border-radius: 13px; background: var(--dash-canvas); box-shadow: inset 0 0 0 .5px var(--hair); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 /* No sample to draw (Catalog.tsx): the name itself is what is dragged. */
 .cat-plain { display: block; padding: 0; border-radius: var(--r-sm); background: none; box-shadow: none; }
-.cat-plain .cat-na { position: static; display: inline-block; margin-top: var(--sp-15); }
 .cat-card[data-ok="no"] .cat-grab { opacity: .72; }
 .cat-card[data-ok="no"] .cat-grab { cursor: default; }
 /* A card's size picker and Sidebar wait until the card is hovered or focused; on touch they always show. */
@@ -412,6 +410,7 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .cat-desc p { margin: 0; }
 .cat-desc-ic { width: 40px; height: 40px; border-radius: var(--c-tile-r, var(--r-xl)); display: grid; place-items: center; background: var(--wg-chip); box-shadow: var(--wg-pane-rim); color: var(--wg-ink-2); }
 .cat-na { position: absolute; left: 10px; bottom: 8px; padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--pill-shadow); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
+.cat-plain .cat-na { position: static; display: inline-block; margin-top: var(--sp-15); }
 .cat-meta { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .cat-ic { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: var(--c-tile-r, 7px); background: var(--fill2); color: var(--muted); overflow: hidden; }
 .cat-tx { min-width: 0; display: flex; flex-direction: column; }
@@ -552,6 +551,8 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .lc .wv { --wv-ink: var(--ink); --wv-ink-2: var(--muted); --wv-hair: var(--hair); }
 .lc .wv-main, .lc .td, .lc .dash-scroll { overflow: visible; -webkit-mask-image: none; mask-image: none; }
 .lc .wv-title, .lc .wv-sub, .lc .wv-when, .lc .wv-cap, .lc .wv-badge, .lc .li-tx > span, .lc .td-item-t, .lc .wv-table :is(th, td) { white-space: normal; overflow: visible; overflow-wrap: anywhere; -webkit-line-clamp: none; }
+/* A medium list shares its width with the count beside it: a long name takes a second line there instead of being cut to a few letters. */
+.w[data-size="m"] .wv-main .wv-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 .lc .wv-when { display: inline; }
 .lc .wv-table-wrap { overflow: auto visible; }
 .lc .wv-table:not(.wv) { font-size: var(--fs-body); }
