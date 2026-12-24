@@ -19,7 +19,7 @@ vi.mock("../mini", () => ({ mini: { ui: { toastError: vi.fn() }, intents: { send
 vi.mock("../state", () => ({ tabs, uid: (p: string) => `${p}-${++n}` }));
 vi.mock("../pages", () => ({ evalIn: async () => ({ text: "Paid", rows: [], label: "Status", mark: null }) }));
 vi.mock("../elementPop", () => ({ pickElement }));
-vi.mock("../siteCards", () => ({ siteCards, siteCardsOn, readPage, copyPage, saveSiteCard, setReadyCard, removeSiteCard: vi.fn(async () => true), loadSiteCards: async () => {}, mayHaveCard: () => true }));
+vi.mock("../siteCards", () => ({ cardShown: signal(false), siteCards, siteCardsOn, readPage, copyPage, saveSiteCard, setReadyCard, removeSiteCard: vi.fn(async () => true), loadSiteCards: async () => {}, mayHaveCard: () => true }));
 const { SiteCardDialog } = await import("./SiteCardDialog");
 const { cardDraft, closeCardDraft, openCardDraft } = await import("../siteCardEdit");
 

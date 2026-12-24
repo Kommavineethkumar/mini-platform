@@ -33,7 +33,7 @@ export interface CardPart {
 }
 /** The pages a card is for: one site, and `path` with `*` for one whole step of the address ("/orders/*"); no path is the whole site. */
 export interface CardMatch { host: string; path?: string }
-export interface SiteCard { schema: typeof SITE_CARD_SCHEMA; id: string; name: string; match: CardMatch; parts: CardPart[]; at: number; /** The parts are shown as the page draws them, not only as facts. */ look?: "page" }
+export interface SiteCard { schema: typeof SITE_CARD_SCHEMA; id: string; name: string; match: CardMatch; parts: CardPart[]; at: number; /** The parts are shown as the page draws them, not only as facts. */ look?: "page"; /** It came in a file, so someone else may have made it. */ from?: "file" }
 
 export const READY_KINDS = ["unread", "pull", "video", "price", "article"] as const;
 export type ReadyKind = (typeof READY_KINDS)[number];
@@ -149,7 +149,7 @@ export function cardOf(v: unknown): SiteCard | null {
   if (!match || !name || !v.parts.length || v.parts.length > MAX_PARTS) return null;
   const parts = v.parts.map(partOf);
   if (parts.some((p) => !p) || new Set(parts.map((p) => p?.id)).size !== parts.length) return null;
-  return { schema: SITE_CARD_SCHEMA, id: v.id, name, match, parts: parts as CardPart[], at: typeof v.at === "number" && Number.isFinite(v.at) ? v.at : 0, ...(v.look === "page" ? { look: "page" as const } : {}) };
+  return { schema: SITE_CARD_SCHEMA, id: v.id, name, match, parts: parts as CardPart[], at: typeof v.at === "number" && Number.isFinite(v.at) ? v.at : 0, ...(v.look === "page" ? { look: "page" as const } : {}), ...(v.from === "file" ? { from: "file" as const } : {}) };
 }
 /** What is kept, read back: good cards only. */
 export function parseSiteCards(raw: unknown): SiteCards {
