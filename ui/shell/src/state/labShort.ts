@@ -174,6 +174,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   attention: "Tabs that wait for you move to the top of the list.",
   cuesheet: "Plan a meeting as steps, and move from one to the next.",
   closedtabs: "Lists tabs you closed today in the sidebar. A paired device can read the list too.",
+  filedrag: "Drop a file from Files on a note, a chat or an editor that is open beside it.",
   sitecards: "Rest on a website's tab to see what matters on its page. You choose what it shows.",
   projects: "Group pages, notes and chats into projects, and see one at a time in the sidebar.",
   tabcards: "Rest the pointer on a tab to see a small card about it.",

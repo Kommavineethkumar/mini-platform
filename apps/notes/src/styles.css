@@ -232,6 +232,8 @@ body { overflow: hidden; background: var(--ground); }
 .notes .md-wiki { text-decoration: underline; text-underline-offset: 2px; }
 /* A button, as a tag is, so the kit's hover for a link never reached it. */
 .notes .md-wiki:hover { color: color-mix(in srgb, var(--link) 80%, var(--ink)); }
+.notes .md-file { display: inline-flex; align-items: baseline; gap: var(--sp-1); }
+.notes .md-file svg { flex: none; align-self: center; }
 .notes .md-wiki.missing { color: var(--muted); text-decoration-style: dashed; }
 .notes .md-wiki.missing:hover { color: var(--ink); }
 .notes .md-tag { background: var(--fill2); color: var(--ink2); border-radius: var(--r-pill); padding: 0 7px; font-size: calc(12.5px * var(--text-scale)); }

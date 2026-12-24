@@ -34,7 +34,7 @@ const KNOWN = {
   "layoutEdit.ready": true, "layoutEdit.selected": true, "layoutEdit.change": true, "layoutEdit.changes": true, "layoutEdit.regions": true, "layoutEdit.key": true,
   "layoutEdit.sites": true, "layoutEdit.sitesWanted": true, "layoutEdit.siteRevert": true, "layoutEdit.siteEdit": true, "layoutEdit.page": true,
   "overlay.rects": true, "overlay.live": true, "webview.bounds": true, "webview.bounds.clear": true,
-  "beside.list": true, "beside.list.result": true, "beside.note": true, "pages.into": true,
+  "beside.list": true, "beside.list.result": true, "beside.note": true, "pages.into": true, "files.into": true, "files.carry": true, "files.offer": true, "files.offer.result": true,
 } satisfies Record<BridgeMessage["type"], true>;
 const known = (t: string) => t in KNOWN;
 

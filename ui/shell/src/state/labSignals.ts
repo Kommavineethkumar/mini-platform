@@ -178,6 +178,8 @@ export const labProjects = signal(false);
 export const labTabCards = signal(false);
 /** Live cards for websites (labs.sitecards): resting on a web tab shows a card of facts from its open page, made by the person or ready-made (frame/sidebar/siteCard.tsx; docs/design/live-cards.md). Off: no page is read for a card. */
 export const labSiteCards = signal(false);
+/** Drag a file into another app (labs.filedrag): what is dragged out of Files may be dropped on another open pane that takes it (state/fileCarry.ts). Off: a file moves within Files only. */
+export const labFileDrag = signal(false);
 /** Molt (labs.molt): an open app that gets a new version changes in place, under a ripple, without a blank pane. */
 export const labMolt = signal(false);
 /** Unfold (labs.unfold): Mini opens with its glass flower rising to the middle of the screen and unfolding into the window (state/unfold.ts, frame/unfold.css). */

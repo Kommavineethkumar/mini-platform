@@ -251,7 +251,7 @@ export function useNotePictures(o: NotePicturesOptions): NotePictures {
 }
 
 /** The place between two lines of the text box nearest to `y` in the window. */
-function placeAt(ta: HTMLTextAreaElement, y: number): number {
+export function placeAt(ta: HTMLTextAreaElement, y: number): number {
   const text = ta.value, lines = text.split("\n").length, down = y - ta.getBoundingClientRect().top + ta.scrollTop;
   let line = 0, past = lines;
   while (past - line > 1) { const mid = (line + past) >> 1; if (caretTop(ta, lineStart(text, mid)) <= down) line = mid; else past = mid; }
@@ -260,7 +260,7 @@ function placeAt(ta: HTMLTextAreaElement, y: number): number {
 }
 
 /** The start of the first block of the preview whose middle is under `y`, or the end of the text. */
-function blockAt(preview: HTMLElement | null, text: string, y: number): number {
+export function blockAt(preview: HTMLElement | null, text: string, y: number): number {
   for (const b of preview?.querySelectorAll<HTMLElement>(".md > [data-block-line], .md > .md-list > li:first-child") ?? []) {
     const r = b.getBoundingClientRect();
     if ((r.top + r.bottom) / 2 > y) return lineStart(text, Number(b.dataset.blockLine));

@@ -1,0 +1,67 @@
+// A file carried over from Files into a note (Labs, core switch `labs.filedrag`): how the note keeps it, and where it goes. Pure.
+// A picture is written as a pasted one is, by the path it has already, so there is no second copy. Any other file is an ordinary
+// Markdown link, `[Budget.xlsx](Reports/Budget.xlsx)`: its name and its place in the workspace, readable in any other program.
+import type { CarriedFile } from "@mini/sdk/fileDrop";
+import { carriedPath } from "@mini/sdk/fileDrop";
+import type { Edit } from "../insert/rules";
+import { pictureLink, pictureName, picturePath, placePictures } from "../pictures/model";
+
+/** The Markdown for a file. A colon in the first name would read as a web address: "./" in front says it is a place. */
+export function fileLink({ path, name }: Pick<CarriedFile, "path" | "name">): string {
+  const said = name.replace(/([\\[\]])/g, "").trim() || "File";
+  const at = path.replace(/[\s%()<>[\]#?"`|]/g, (c) => (c === "(" ? "%28" : c === ")" ? "%29" : encodeURIComponent(c)));
+  return `[${said}](${/^[^/]*:/.test(at) ? "./" : ""}${at})`;
+}
+
+/** The workspace path a link's address names, or null for a web address, a place outside the workspace and a hidden file. */
+export function linkedFile(url: unknown): string | null {
+  if (typeof url !== "string" || url.startsWith("#") || (!url.startsWith("./") && /^[^/]*:/.test(url))) return null;
+  let path: string;
+  try { path = decodeURIComponent(url).replace(/^\.\//, ""); } catch { return null; }
+  return carriedPath(path) && path.split("/").every((p) => !p.startsWith(".")) ? path : null;
+}
+
+/** The edit that puts `files` at `at`: pictures side by side, then the other files, one to a line. `pictures`: notes show pictures (Labs, Pictures in notes). */
+export function placeFiles(text: string, at: number, files: readonly CarriedFile[], pictures: boolean): Edit {
+  const shown = pictures ? files.filter((f) => f.kind === "picture" && picturePath(f.path)) : [], rest = files.filter((f) => !shown.includes(f));
+  const pics = shown.map((f) => pictureLink(pictureName(f.path), f.path)), links = rest.map(fileLink);
+  const inLine = placePictures(text, at, [...pics, ...links]);
+  // In a line of a list, a quote or a table they stay in that line.
+  if (!inLine.insert.includes("\n")) return inLine;
+  const list = links.length > 1 ? links.map((l) => `- ${l}`) : links;
+  return placePictures(text, at, pics.length && list.length ? [...pics, "", ...list] : [...pics, ...list]);
+}
+
+/** What the toast says once they are in. */
+export const addedWords = (files: readonly CarriedFile[]): string =>
+  files.length > 1 ? `${files.length} files added to this note` : files[0]?.kind === "picture" ? "Picture added to this note" : "File added to this note";
+
+/** Why the open note cannot take files now, in the words Mini shows, or null when it can. */
+export function fileRefusal(s: { trash: boolean; open: boolean; shared: boolean; readOnly: boolean; conflict: boolean; locked: boolean; full: string | null }): string | null {
+  if (s.trash) return "This note is in Trash. Restore it, then add the file.";
+  if (!s.open) return "Open a note first, then add the file.";
+  // The link would tell everyone where the file is on this person's computer, and open nothing on theirs.
+  if (s.shared) return "Other people read this note, so your file was not added to it.";
+  if (s.readOnly) return "This note is view only, so the file was not added.";
+  if (s.conflict) return "This note has two versions. Choose one, then add the file.";
+  if (s.locked) return "This note is being deleted, so the file was not added.";
+  return s.full;
+}
+
+const LINK = /(!?)\[([^\]\n]*)\]\(([^)\s]+)\)/g;
+/**
+ * The text for other people to read (a page for the organisation, a brief, a board): a link to a file is its name alone, since where a
+ * file is on this computer is the person's own business. A picture out of the Pictures folder goes on as it did. Lines keep their numbers.
+ */
+export function withoutFilePlaces(text: string): string {
+  if (!text.includes("](")) return text;
+  let fence = "";
+  return text.split("\n").map((line) => {
+    const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (mark && (!fence || mark.startsWith(fence))) { fence = fence ? "" : mark; return line; }
+    return fence ? line : line.replace(LINK, (all, picture: string, label: string, url: string) => {
+      const path = picture ? picturePath(url) : linkedFile(url);
+      return path && !(picture && path.startsWith("Pictures/")) ? label.trim() || pictureName(path) : all;
+    });
+  }).join("\n");
+}

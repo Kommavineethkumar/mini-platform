@@ -22,6 +22,7 @@ import { makeBar, type MiniBar } from "./barPreview";
 import { listenHand } from "./hand";
 import { makeDuplicate } from "./viewDuplicate";
 import { makePages } from "./pages";
+import { makeFiles } from "./fileDrop";
 import { makePhone } from "./phone";
 import { makeShared } from "./shared";
 import { sharedKeyOf } from "@mini/types/sharedItem";
@@ -1008,6 +1009,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       layoutEdit?.announce();
       shared.connected();
       pages.connected();
+      files.connected();
       phone.connected();
       announceMode(); // a consumer that subscribed or left while the handshake was in flight
       for (const fn of awaitingInit.splice(0)) if (applyListeners.has(fn)) deliverInit(fn);
@@ -1163,6 +1165,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const b = bridge ?? (() => { throw notReady(); })();
     return (await b.request(type, payload, timeoutMs)) as Record<string, unknown>;
   };
+  const files = makeFiles({ post: (type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; }, request: requestShell, handle: (name, fn) => mini.handle(name, fn) });
   const intents = makeIntents(requestShell, () => state?.view.params, () => seam.placeNow());
   const addOns = makeAddOns(requestShell);
 
@@ -1371,6 +1374,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     shared: shared.api,
     /** Browser tabs dropped on this view: `mini.pages.into("note")` says what is shown takes them, `mini.pages.onTake(({ pages, at }) => …)` puts them there. CONTRACT § 5, "Pages dropped on a view". */
     pages: pages.api,
+    /** Files the person drags out of Files onto this view (Labs): `mini.files.take({ says: "note", accept, onFiles })`. CONTRACT § 5, "Files dropped on a view". */
+    files: files.api,
     /** A few buttons, and words only the person sees, on their paired phone while this view presents: `mini.phone.show({ title, step, back, next, notes })`. CONTRACT § 5, "A pad on the phone". */
     phone: phone.api,
     /** One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". */

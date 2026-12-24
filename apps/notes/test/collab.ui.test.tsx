@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   /** What this device's storage holds, and the view's listeners (the last one of each). */
   stored: new Map<string, unknown>(), on: new Map<string, (value: unknown) => void>(),
   toastError: vi.fn(),
+  /** What Notes does with files carried over from Files, while it takes them. */
+  files: undefined as import("@mini/sdk/fileDrop").TakeFiles | undefined,
   openView: vi.fn(),
   sidebar: new Map<string, (value: { id: string; action: string }) => Promise<unknown>>(),
   /** What Notes named as the item it shows, newest last; and how Mini hands it a teammate's key. */
@@ -35,6 +37,7 @@ vi.mock("@mini/sdk", async (actual) => ({
       return () => { mocks.sidebar.delete(name); };
     } },
     ui: { setTitle: vi.fn(), toast: mocks.toast, toastError: mocks.toastError, openView: mocks.openView },
+    files: { take: (how: import("@mini/sdk/fileDrop").TakeFiles) => { mocks.files = how; return () => { mocks.files = undefined; }; } },
     shared: {
       show: (item: unknown) => { mocks.shared.shown.push(item); },
       onOpen: (cb: (key: string) => unknown) => {
@@ -939,6 +942,24 @@ describe("A note's kind in a team workspace", () => {
     expect(must(kindButton()).textContent).toBe("Notebook");
     expect(net.log.length).toBe(sent);
     expect(asha.get("n_a")?.value.kind).toBe("clip");
+  });
+
+  it("a file dropped on a team note is refused in words and its place never reaches the team; a personal copy takes it", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Release plan"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    const drop = async () => { let out: unknown; await act(async () => { out = await mocks.files?.onFiles({ files: [{ path: "HR/Salaries.xlsx", name: "Salaries.xlsx", kind: "file" }] }); }); await tick(); return out; };
+    const sent = net.log.length;
+    expect(await drop()).toEqual({ ok: false, reason: "Other people read this note, so your file was not added to it." });
+    expect(textarea().value).toBe("Release plan");
+    await click(host.querySelector(".collab-pill"));
+    await click(byText("Switch to my personal copy"));
+    await click(host.querySelector(".item"));
+    expect(await drop()).toEqual({ ok: true });
+    expect(textarea().value).toContain("[Salaries.xlsx](HR/Salaries.xlsx)");
+    await vi.waitFor(() => expect(net.log.length).toBe(sent));
+    expect(JSON.stringify(net.log)).not.toContain("Salaries");
   });
 });
 

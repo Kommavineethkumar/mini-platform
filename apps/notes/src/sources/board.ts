@@ -2,6 +2,7 @@
 // stickies in Canvas, a group for each heading. A quote goes with the page or PDF it came from; anything else can open the note
 // again. This is a copy of the words: "Also on…" (Labs, One surface) is what keeps a whole note the same in two places.
 import { boardHandoff, boardLeftOut, boardQuote, boardSections, mini, parseSource, putOnBoard, type BoardNote, type BoardPutInput, type SourceRef } from "@mini/sdk";
+import { withoutFilePlaces } from "../files/model";
 import { atQuote, citesOf, readSource, sourceAtLine } from "./parse";
 
 const MARKED = /^\s{0,3}(?:>|[-*+]\s|\d{1,9}[.)]\s|\||```|~~~)/;
@@ -11,7 +12,7 @@ const ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?/;
 
 /** The note's own text with its title taken off, line for line: the title names the board already. A list or a quote is no title. */
 function body(text: string): string[] {
-  const lines = text.split("\n"), first = lines.findIndex((l) => l.trim());
+  const lines = withoutFilePlaces(text).split("\n"), first = lines.findIndex((l) => l.trim());
   if (first >= 0 && !MARKED.test(lines[first] ?? "")) lines[first] = "";
   return lines;
 }

@@ -96,6 +96,8 @@ export interface NoteEditorProps {
   openWebLink: (url: string) => boolean; openLinkInWrite: (e: MouseEvent) => void;
   /** Open where a quote came from (sources/): the Browser at the passage, the Reader at the page. */
   openCited: (source: SourceRef) => void;
+  /** Open a file the note links to (files/, Labs). */
+  openFile?: (path: string) => void;
   backlinks: { id: string; title: string }[]; openNote: (id: string) => Promise<boolean>;
   /** Read the notes list again, after notes were made or removed from here. */
   refresh: () => void;
@@ -142,7 +144,7 @@ export function NoteEditor({
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
   back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, onAddToTask, copy, files,
   surface, baton, history, actionItems, handOff, changeTicked, tickTodo, onConnections, taskTitleCopy, sharedChanges, dayStrip, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
-  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, found, onFoundOver, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, refresh, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
+  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, openFile, found, onFoundOver, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, refresh, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
   const { selRef, taRef, previewRef, readOnlyRef, deletingRef, workspace, pending, timer } = refs;
   const { historyOpen, previewing, toggleHistory } = history;
@@ -303,7 +305,7 @@ export function NoteEditor({
               {showWrite && <SourceBar taRef={taRef} text={draft} noteId={sel.kind === "note" ? sel.id : null} onOpen={openCited} />}
               {showPreview && (
                 <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
-                  <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={openCited} readOnly={locked || readOnly} stain={stainMarks?.length ? stainMarks : undefined} pictures={pictures.draw} folds={folds.view} />
+                  <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={openCited} onFile={openFile} readOnly={locked || readOnly} stain={stainMarks?.length ? stainMarks : undefined} pictures={pictures.draw} folds={folds.view} />
                 </div>
               )}
               {templates.line}

@@ -335,6 +335,40 @@ session never goes into another session's app; a session it does not know gets a
 give, `doing` says "Waiting for a yes in Builder". A turn that was going when Builder closed or loaded again is published once as
 `stopped`, 15 seconds after it was last seen going, so the session does not wait on it.
 
+## Taking files dropped on your app
+
+A person can drag files out of Files and drop them on another app that is open beside it (Labs, "Drag a file into another app"). To
+take them, say so while what your view shows can hold a file, and stop when it cannot. That is all: Mini draws the drop area, says
+in its own words what will happen, offers the same row in Files' menu for people without a mouse, and calls you once, on the drop.
+
+```tsx
+useEffect(() => {
+  if (!board) return;                                        // nothing open: the pointer says no by itself
+  return mini.files.take({
+    says: "board",                                           // "Add to this board"
+    accept: ["picture", ".csv"],                             // left out: any file, no folder
+    onFiles: ({ files, at }) => {                            // [{ path: "Trip/sea.png", name: "sea.png", kind: "picture" }]
+      if (shared) return { ok: false, reason: "Other people see this board, so your file was not added to it." };
+      place(files, at);                                      // `at`: where they were let go, in your view; none from the menu
+      return { ok: true };
+    },
+  });
+}, [board?.id]);
+```
+
+* **You get a path, not the file.** Read it with what your app may read already (`host.fs` with `${workspace}`, or `files.picture.read.v1`
+  for a picture), when you need it. Do not ask for a new capability for this, and do not copy a file that is in the workspace already:
+  keep its path. An app that cannot read the workspace folder answers with a plain sentence.
+* **A path is the person's own business.** It must never reach a shared board, a shared note or a room. Refuse in one sentence, or keep
+  the name alone. `linkedFile` and `withoutFilePlaces` in `apps/notes/src/files/model.ts` show both ways.
+* **Offer Undo** for what you added, and say what you did; the shell only speaks for you when you answer `{ ok: false, reason }`.
+* **An app that opens files** with an `open.file` intent in its manifest gets "Open here" with no code at all.
+* `says` can be "note", "message", "board", "card", "event" or "here". A new kind of place is a new word in `sdk/types/fileDrop.ts`
+  and its label in `ui/shell/src/state/fileCarry.ts`, so that every app says the same thing in the same way.
+* Try it in a test without a drag: keep what you pass to `mini.files.take` and call its `onFiles` (`apps/notes/test/file-drop.ui.test.tsx`).
+
+The wire is CONTRACT § 5, "Files dropped on a view".
+
 ## Adding an integration
 
 1. Write the interface down: state shape (snapshot, small), calls, signal if any, features. Put the pure parsing in `@mini/sdk` so provider, consumer and tests import one copy.

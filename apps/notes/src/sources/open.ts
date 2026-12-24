@@ -7,12 +7,12 @@ import { openFromNote } from "../kinLinks";
 /** The little this needs of `mini`, so a test can stand in for the shell. */
 export interface OpenHost {
   apps(): Promise<unknown>;
-  openView(o: ReturnType<typeof sourceView>): void;
+  openView(o: { app: string; view: string; params: Record<string, unknown> }): void;
   openPlain(url: string): void;
   say(message: string): void;
 }
 
-const host: OpenHost = {
+export const openHost: OpenHost = {
   apps: () => mini.request("GET", "/api/v1/apps?context=current"),
   openView: (o) => mini.ui.openView(o),
   openPlain: (url) => { window.open(url, "_blank", "noopener,noreferrer"); },
@@ -20,7 +20,7 @@ const host: OpenHost = {
 };
 
 /** Whether app `id` can be opened here: "yes" too when the list cannot be read, so the open is tried. */
-async function appState(id: string, h: OpenHost): Promise<"yes" | "missing" | "off"> {
+export async function appState(id: string, h: OpenHost): Promise<"yes" | "missing" | "off"> {
   try {
     const list = await h.apps();
     if (!Array.isArray(list)) return "yes";
@@ -33,7 +33,7 @@ async function appState(id: string, h: OpenHost): Promise<"yes" | "missing" | "o
  * Open `source`. `row` is the note's own row in Mini's sidebar while Kin is on (kinLinks.ts): a page then opens naming it, so
  * its tab reads "Opened from" the note; with no words to look for it goes the way every other link of the note does.
  */
-export async function openSource(source: SourceRef, row?: string, h: OpenHost = host): Promise<void> {
+export async function openSource(source: SourceRef, row?: string, h: OpenHost = openHost): Promise<void> {
   if (source.kind === "page" && row && !source.quote) return openFromNote(source.url, row);
   const view = sourceView(source), state = await appState(view.app, h);
   if (state === "yes") {

@@ -38,6 +38,7 @@ import { SlideControls } from "./TabletRooms";
 import { layoutMode, modeInfo, setLayoutMode } from "../state/layoutMode";
 import { surfaceAppFor, type LayoutMode } from "../state/layoutModeModel";
 import { tabDrag, setTabDrag } from "../state/tabDrag";
+import { FileDropAreas } from "./FileDrop";
 import { tabDropRequest, type TabDropTarget } from "../state/tabDrop";
 import { handPages, pageTakers, pagesOfDrag, pointInView, TAKE_ICON, TAKE_WORDS } from "../state/pageTakers";
 import type { PagesInto } from "@mini/types/pageDrop";
@@ -1010,6 +1011,9 @@ export function Panes() {
       })}
 
       {tabDrag.value && !extOn && takes(dock) && <div class="tab-drop-panel" style={dockStyle}><PageDropZone item={dock} /></div>}
+
+      {/* A file dragged out of Files (labs.filedrag): an area over each pane that takes it. */}
+      <FileDropAreas styleOf={(id) => (dock?.id === id ? dockStyle : place(slotIndex.get(id) ?? 0))} />
 
       <SnapTicks />
 

@@ -21,6 +21,7 @@ import { watchKinMoved } from "./ui/kinMovedHeard";
 import { offerWhereFrom } from "./ui/whereFromAsk";
 import { answerSeams, placeChatSeams, watchSeams } from "./seams";
 import { watchPageDrops } from "./ui/pageDrop";
+import { watchFileDrops } from "./ui/fileDrop";
 import { watchPointParts } from "./pointParts";
 import { answerDuplicates } from "./duplicate";
 import { watchCopyCall } from "./ui/copyCall";
@@ -175,6 +176,8 @@ async function boot() {
   offerWhereFrom(mini);
   // A Browser tab dropped on the chat waits on the message as a chip, as its "@" pick does. Nothing is sent.
   watchPageDrops(c, mini.pages);
+  // So does a file dragged out of Files, as a file picked by its path does.
+  watchFileDrops(c, mini.files);
   // ⌘K palette, ⌘/ shortcuts, ⌘I inspector, ⌘⇧B Bot Studio, ⌘⇧M memory, ⌘. stop. All need ⌘ or Ctrl, so typing is never taken.
   installShortcuts(c);
   // Opened by another view with a prompt or context (Browser "Ask the agent", Terminal hand-off, the palette): start a fresh chat for it.

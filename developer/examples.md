@@ -133,12 +133,12 @@ Publishing the pinned notes is a courtesy to the person, so a failure is logged 
 ### 6. Autosave and being a good frame
 
 ```ts file=../apps/notes/src/App.tsx lines=80-85
+const sameReadingVisit = (a: NoteReading, b: NoteReading) => a.room === b.room && a.id === b.id && a.scope === b.scope &&
+  a.actor === b.actor && a.epoch === b.epoch && a.navigation === b.navigation;
+const readingContextKey = () => {
+  const c = mini.context;
   return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]);
 };
-
-const UNDO = "Undo";
-/** How soon a note is saved once a teammate's edit was laid into it. */
-const MERGED_SAVE_MS = 400;
 ```
 
 The editor saves 700 ms after typing stops. When the view is hidden or the workspace changes it **flushes at once**, so switching away never loses text; when it becomes visible again it reloads, because an action may have changed the data in the meantime. It also opens the note named by `mini.view.params` when it is opened from the sidebar or a Dashboard card.
@@ -146,8 +146,8 @@ The editor saves 700 ms after typing stops. When the view is hidden or the works
 The same component reacts to the workspace changing and to visibility:
 
 ```ts file=../apps/notes/src/App.tsx lines=93-94
-  let inWord = false;
-  for (let i = 0; i < t.length; i++) {
+const sortSetting = (): "recent" | "title" => (mini.settings.sort === "title" ? "title" : "recent");
+const UNICODE_WS = /\s/;
 ```
 
 ### 7. Errors in plain words

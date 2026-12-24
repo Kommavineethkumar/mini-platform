@@ -1638,6 +1638,25 @@ mini.pages.onTake(({ pages, at }) => { put(pages, at); return { ok: true }; });
 * **From the sidebar** a dragged tab can also take the pane's place, as before: "Replace Notes" keeps the middle and the lower part of the pane, and the area is above it.
 * **Living seams** (labs) records it as a crossing, kind "drop", content "link".
 
+### Files dropped on a view
+
+Added 2026-12-24, additive. Labs: core setting `labs.filedrag`, off by default; with it off the shell ignores all of this. A person drags one or several files out of Files and drops them on another open pane. App frames cannot read a drag that began in another frame, so the shell carries it: one drop area over each pane that takes the files, in Mini's own words, and the same without a mouse as "Add to an open app…" in the file's More menu. Types and checks: `sdk/types/fileDrop.ts`, shared by the SDK and the shell. State: `ui/shell/src/state/fileCarry.ts`. How an app takes files: [INTEGRATION.md](INTEGRATION.md), "Taking files dropped on your app".
+
+```ts
+const stop = mini.files.take({ says: "note", accept: ["picture", "file"], onFiles: ({ files, at }) => { put(files, at); return { ok: true }; } });
+stop();                                                     // what this view shows takes no files any more
+```
+
+* **`files.into {into: "note" | "message" | "board" | "card" | "event" | "here" | null, accept?}`** (app → shell). `into` only picks the words ("Add to this note", "Attach to your message", "Add to this board", "Add to this card", "Add to this event", "Open here"); no text of the app's is drawn. `accept`: "picture", "file", "folder" and endings such as ".csv", at most 60; left out, any file and no folder. A drop holding anything the view does not take is not offered to it at all. The shell keeps it for the view and drops it with the view's document.
+* **`files.take`** (shell → app `command`; only the shell sends it, no manifest declares it, so the host never routes it). `args: {files: [{path, name, kind}], at?: {x, y}}`, 1 to 20 files. `path` is relative to the workspace folder, never from the top of the disk and with no way out of the folder; `name` is its last part; `kind` is "picture", "file" or "folder". Sent once, to that one view, on the person's drop or press in the menu. `at` is the point in the view's own CSS pixels; the menu gives none.
+* **The answer**: `{ok: true}` or `{ok: false, reason}`, read as for `pages.take`. The app says itself what it did, with its own Undo.
+* **A path is not access.** Nothing is granted with it. An app that wants what is in the file reads it with a capability or an action it already has, under the person's rules, and answers in plain words when it has none.
+* **Who is offered it.** Panes on screen whose frame works in the same workspace and project as the Files pane, and no other. Another app never hears that something is being dragged. A path must not go from there to anything other people read (a shared board, a shared note, a room).
+* **An app that opens this kind of file** by its manifest (an `open.file` intent that opens a view: Editor, Tables, Reader) needs no code: a single file dropped on its pane opens there as `{intent: "open.file", data: {path, mime?}}`.
+* **`files.carry {files | null}`** and **`files.offer {id, files, at?}`** (Files → shell). The shell reads them from Files' own frames only, by the frame that sent them; from any other app they do nothing. The first says what the person picked up, or `null` when they let go. The second is answered with `files.offer.result {re, any}`, whether any open pane takes them, not which; with `at` the shell also shows its menu of those panes there. The drag's own data holds only a mark, so a page or an app it passes over reads nothing.
+* **`command labs.filedrag {on}`** (shell → Files and Notes) says whether the lab is on. Files hears it again when a pane begins or stops taking files, to ask once more.
+* **Living seams** (labs) records a drop as a crossing, kind "drop", content "file".
+
 ### Duplicating what a pane shows (Passing paper, labs)
 
 With Passing paper on (core setting `labs.paper`, off by default), the person may pass a pane to another Room or window on this device as a Copy. Today's Copy carries the owner's view params, so a Copy of a note opens the same note. An app may make a real duplicate instead. Types and checks: `sdk/types/viewDuplicate.ts`, shared by the SDK and the shell.
