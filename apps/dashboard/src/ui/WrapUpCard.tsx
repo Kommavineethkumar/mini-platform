@@ -39,6 +39,7 @@ export function WrapUpCard({ store, setupOn }: { store: Store; setupOn: boolean 
   const carried = morning?.ids.length ? morning : null;
   const holds = open || !!carried;
   useEffect(() => { wrapOpen.value = holds; return () => { wrapOpen.value = false; }; }, [holds]);
+  useEffect(() => { wrap.rescope(); }, [scope, wrap]);
   useEffect(() => { if (open) void wrap.read(); }, [open, now, scope, wrap]);
   useEffect(() => { if (carried) { void wrap.readMorning(); wrap.showedMorning(carried.days); } }, [!!carried, now, wrap]);
   // Done and Open again replace the button that was pressed: the keyboard stays at the one that took its place.
@@ -116,8 +117,10 @@ function Card({ store, wrap, now, from, onDone }: { store: Store; wrap: WrapUp; 
   return (
     <section class="wu-card" aria-labelledby="wu-title" data-testid="wrapup" data-rest={w && !w.settle.length ? "" : undefined}>
       <div class="wu-head">
-        <h2 class="wu-title" id="wu-title">Wrap up the day</h2>
-        <span class="wu-date">{new Date(now).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</span>
+        <div class="wu-names">
+          <h2 class="wu-title" id="wu-title">Wrap up the day</h2>
+          <span class="wu-date">{new Date(now).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</span>
+        </div>
         {wrap.busy.value && input && <span class="wu-busy" role="status"><Spinner size={10} /><span class="sr">Checking again</span></span>}
         <IconButton icon="more" label="More for Wrap up the day" haspopup="menu" expanded={!!menu} onClick={(e) => setMenu(menu ? null : under(e, MENU_WIDTH))} />
         {menu && (

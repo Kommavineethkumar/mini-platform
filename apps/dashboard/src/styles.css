@@ -538,9 +538,10 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .wu-card::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: radial-gradient(75% 130% at 100% 0, color-mix(in srgb, var(--warn) 13%, transparent), transparent 72%); transition: opacity var(--dur-slow) var(--ease); }
 .wu-card > * { position: relative; }
 .wu-card[data-rest]::before { opacity: .4; }
-.wu-head { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--sp-2); }
+.wu-head { display: flex; align-items: center; gap: var(--sp-2); }
+.wu-names { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); }
 .wu-title { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
-.wu-date { margin-inline-end: auto; font-size: var(--fs-sm); color: var(--muted); }
+.wu-date { font-size: var(--fs-sm); color: var(--muted); }
 .wu-busy { display: inline-flex; color: var(--muted); }
 .wu-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: var(--sp-5) var(--sp-8); }
 .wu-part { position: relative; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
@@ -569,7 +570,7 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .wu-pick { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); padding: 0 var(--sp-15) 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-sm); transition: background-color var(--dur-fast) var(--ease); }
 .wu-pick > svg { color: var(--faint); }
 .wu-row[data-choice="leave"] .wu-pick, .wu-row[data-choice="done"] .wu-pick { color: var(--muted); }
-.wu-settle { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-top: var(--sp-2); min-height: var(--hit); }
+.wu-settle { align-self: stretch; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-top: var(--sp-2); min-height: var(--hit); }
 .wu-hint { flex: 1 1 180px; min-width: 0; font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); }
 .wu-said { display: flex; align-items: flex-start; gap: var(--sp-2); margin-top: var(--sp-1); font-size: var(--fs-body); line-height: 18px; animation: mini-fade var(--dur-slow) var(--ease) both; }
 .wu-said[data-plain] { font-size: var(--fs-sm); color: var(--muted); }

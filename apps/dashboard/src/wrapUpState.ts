@@ -28,6 +28,8 @@ export interface Running { what: "settle" | "undo"; at: number; of: number; aski
 export interface Told { text: string; notes: string[] }
 type Answers = Omit<WrapInput, "carried" | "seenOpen" | "team">;
 
+const keyFor = (): string => { const project = mini.context?.project; return project ? `${CARRY_KEY}:${project}` : CARRY_KEY; };
+
 export class WrapUp {
   /** Null until read for this workspace, so the card never flashes in and out. */
   readonly record = signal<WrapRecord | null>(null);
@@ -45,6 +47,8 @@ export class WrapUp {
   readonly ticked = signal<(WrapNote & { at: number }) | null>(null);
   private ws: string;
   private scope: string;
+  /** What was settled is kept for each board: a project's, or the workspace's own. */
+  private carryKey = keyFor();
   private readAt = -Infinity;
   private morningAt = -Infinity;
   private seq = 0;
@@ -62,18 +66,19 @@ export class WrapUp {
   constructor(private store: Store, private now: () => number = Date.now) {
     this.ws = store.docWorkspace;
     this.scope = store.boardScope();
-    const get = (key: string) => Promise.resolve().then(() => store.kv.get(key, this.ws)).catch(() => null);
-    void Promise.all([get(WRAP_KEY), get(CARRY_KEY)]).then(([r, c]) => {
+    const get = (key: string) => this.get(key);
+    void Promise.all([get(WRAP_KEY), get(this.carryKey)]).then(([r, c]) => {
       if (this.gone) return;
       this.carried.value = parseCarried(c, dayOf(this.now()));
       this.record.value = parseRecord(r ?? emptyRecord());
     });
     // Another window of the Dashboard wrote: what is kept is shown here too, unless something typed here still waits to be saved.
     this.off = mini.on("storage.changed", (e) => {
-      if (e.appId !== DASHBOARD_APP || e.workspace !== this.ws || (e.key !== WRAP_KEY && e.key !== CARRY_KEY)) return;
-      if (e.key === CARRY_KEY ? this.kept > 0 : this.timer) return;
+      if (e.appId !== DASHBOARD_APP || e.workspace !== this.ws || (e.key !== WRAP_KEY && e.key !== this.carryKey)) return;
+      const waits = () => (e.key === WRAP_KEY ? !!this.timer : this.kept > 0 || e.key !== this.carryKey);
+      if (waits()) return;
       void get(e.key).then((v) => {
-        if (this.gone || (e.key === CARRY_KEY ? this.kept > 0 : this.timer)) return;
+        if (this.gone || waits()) return;
         if (e.key === WRAP_KEY) {
           const next = parseRecord(v);
           if (JSON.stringify(next) !== JSON.stringify(this.record.peek())) { this.record.value = next; this.outside.value++; }
@@ -85,6 +90,19 @@ export class WrapUp {
         if (this.input.peek()) void this.read(true);
       });
     }) ?? (() => {});
+  }
+
+  private get(key: string): Promise<unknown> { return Promise.resolve().then(() => this.store.kv.get(key, this.ws)).catch(() => null); }
+  /** Another project's board is on screen: nothing of the one before stands for it. */
+  rescope(): void {
+    if (this.gone || this.store.boardScope() === this.scope) return;
+    this.scope = this.store.boardScope();
+    this.seq++; this.readAt = -Infinity; this.morningAt = -Infinity;
+    this.input.value = null; this.told.value = null; this.morningBoard.value = null; this.open = { day: "", ids: new Set() };
+    const key = keyFor();
+    if (key === this.carryKey) return;
+    this.carryKey = key; this.carried.value = [];
+    void this.get(key).then((c) => { if (!this.gone && key === this.carryKey && !this.carried.peek().length) this.carried.value = parseCarried(c, dayOf(this.now())); });
   }
 
   // ---------------------------------------------------------------- the line, the hour, folded or not
@@ -133,10 +151,7 @@ export class WrapUp {
   async read(force = false): Promise<void> {
     const store = this.store, now = this.now();
     if (this.gone || store.hidden) return;
-    if (store.boardScope() !== this.scope) {
-      // Another project's board: nothing of the one before stands for it.
-      this.scope = store.boardScope(); this.input.value = null; this.told.value = null; this.open = { day: "", ids: new Set() }; force = true;
-    }
+    this.rescope();
     if (!force && now - this.readAt < READ_AGAIN_MS) return;
     const seq = ++this.seq, day = dayOf(now), tomorrow = dayAfter(now);
     this.readAt = now; this.busy.value = true;
@@ -194,12 +209,12 @@ export class WrapUp {
 
   // ---------------------------------------------------------------- settling the day
   /** Written one after another over what is stored by then, so that two windows add up. */
-  private keep(day: string, edit: (d: CarriedDay) => CarriedDay): void {
+  private keep(day: string, edit: (d: CarriedDay) => CarriedDay, key = this.carryKey): void {
     const today = dayOf(this.now());
-    this.carried.value = withDay(this.carried.peek(), day, edit);
+    if (key === this.carryKey) this.carried.value = withDay(this.carried.peek(), day, edit);
     this.kept++;
     this.keeping = this.keeping.then(async () => {
-      await this.store.kv.set(CARRY_KEY, { days: withDay(parseCarried(await this.store.kv.get(CARRY_KEY, this.ws), today), day, edit) }, this.ws);
+      await this.store.kv.set(key, { days: withDay(parseCarried(await this.store.kv.get(key, this.ws), today), day, edit) }, this.ws);
     }).catch((e) => this.unsaved(e)).finally(() => { this.kept--; });
   }
   private board(): SettleBoard {
@@ -223,40 +238,44 @@ export class WrapUp {
   /** The one press: makes the steps and keeps what was made, each as soon as it is. `day` is the day the card was drawn for. */
   async settle(steps: readonly Step[], day: string): Promise<void> {
     if (this.running.peek() || !steps.length) return;
+    const key = this.carryKey;
     this.told.value = null;
     this.running.value = { what: "settle", at: 0, of: steps.length, asking: false };
-    const end = await runSettle(steps, this.board(), (m) => this.keep(day, (d) => addMoved(d, m)), (at, of) => { this.running.value = { what: "settle", at, of, asking: false }; });
+    const end = await runSettle(steps, this.board(), (m) => this.keep(day, (d) => addMoved(d, m), key), (at, of) => { this.running.value = { what: "settle", at, of, asking: false }; });
     const left = steps.filter((s) => s.kind === "leave").map((s) => s.id);
-    if (left.length && !end.stopped) this.keep(day, (d) => ({ ...d, left: [...new Set([...d.left, ...left])] }));
-    await this.finish(end, end.notes.length && !end.stopped && !undoable(dayIn(this.carried.peek(), day)).length ? "Nothing was changed." : "");
+    if (left.length && !end.stopped) this.keep(day, (d) => ({ ...d, left: [...new Set([...d.left, ...left])] }), key);
+    await this.finish(end, end.notes.length && !end.stopped && !undoable(dayIn(this.carried.peek(), day)).length ? "Nothing was changed." : "", key);
   }
   /** Puts back everything this card settled that day, but for what has changed since. */
   async undo(day: string): Promise<void> {
     const was = dayIn(this.carried.peek(), day), moved = undoable(was);
     if (this.running.peek() || !was) return;
+    const key = this.carryKey;
     this.told.value = null;
     this.running.value = { what: "undo", at: 0, of: moved.length, asking: false };
     const end = await runUndo(moved, this.board(), (at, of) => { this.running.value = { what: "undo", at, of, asking: false }; });
     const back = new Set(end.back), kept = new Set(end.kept), n = back.size;
-    this.keep(day, (d) => ({ ...d, left: end.stopped ? d.left : [], moved: d.moved.filter((m) => !back.has(m.id)).map((m) => (kept.has(m.id) ? { ...m, kept: true as const } : m)) }));
-    await this.finish(end, n ? `${n} put back.` : moved.length ? "Nothing was put back." : "They are listed again.");
+    this.keep(day, (d) => ({ ...d, left: end.stopped ? d.left : [], moved: d.moved.filter((m) => !back.has(m.id)).map((m) => (kept.has(m.id) ? { ...m, kept: true as const } : m)) }), key);
+    await this.finish(end, n ? `${n} put back.` : moved.length ? "Nothing was put back." : "They are listed again.", key);
   }
-  private async finish(end: SettleEnd, words: string): Promise<void> {
+  private async finish(end: SettleEnd, words: string, key: string): Promise<void> {
     await this.keeping;
     this.running.value = null; this.stopper = null;
     if (this.gone) return;
-    this.told.value = { text: words, notes: end.notes };
+    if (key === this.carryKey) this.told.value = { text: words, notes: end.notes };
     await this.read(true);
   }
 
   // ---------------------------------------------------------------- the next morning
   /** Whether there is a line about what was carried over, and what is still open of it. Asks the Board only when there is one. */
   async readMorning(): Promise<void> {
+    this.rescope();
     const now = this.now();
     if (this.gone || this.store.hidden || now - this.morningAt < READ_AGAIN_MS || !morningOf(this.carried.peek(), null, now) || !this.decl(TEAMBOARD_APP)) return;
     this.morningAt = now;
+    const key = this.carryKey;
     const b = await this.tasks().then(boardOf, () => null);
-    if (this.gone || !b || b.held >= TASKS_ASKED) return;
+    if (this.gone || !b || b.held >= TASKS_ASKED || key !== this.carryKey) return;
     this.morningBoard.value = b;
     const m = morningOf(this.carried.peek(), b, now);
     if (m && !m.ids.length) this.closeMorning(m.days);

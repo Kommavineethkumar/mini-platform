@@ -59,6 +59,12 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 - *What the run gets.* An answer of the recipe can be taken from the payload (`eventInputs: { input: key }`): `url` for a page, `title` cut to one line of 200 characters, and so on; a missing one ends the run in words, before any step. A recipe with a part for the agent also gets the payload quoted as data from its sender (`eventContextBlock`), and that part runs no looser than Ask.
 - *Adding one.* Send it from the app, add it to `EVENTS` in `apps/recipes/src/events.ts` with its words, and add its row here. An event nobody sends is not offered.
 
+**Dashboard to Board** (Labs: Wrap up the day, only on the person's press; `apps/dashboard/src/core/settleRun.ts`):
+`teamboard.task.update.v1` with exactly `{ id, due }` or `{ id, column }`, for the person's own tasks and one at a time, and
+`teamboard.today.pick.v1` with `{ day, add?, remove? }`, ids only, which Board keeps on this device and answers to the person and the
+Dashboard alone (`mayPick` in `apps/teamboard/src/todayPicks.ts`). A rule of Mini that asks first is waited for. The Dashboard has no
+action that starts either, so no agent can. Tests: `apps/dashboard/test/settle.test.ts`, `wrapup.ui.test.tsx`, `apps/teamboard/test/today-worker.test.ts`.
+
 **Notes to Browser and Reader** (a quote's source, on the person's press; `apps/notes/src/sources/open.ts`): the view `sourceView` builds ([sources.md](sources.md)), nothing else. To the Browser `params = { url, quote? }`, and `kinFrom` (the note's own row id) while Kin is on and the note has a row; to the Reader `params = { path, page?, quote? }`. `quote` is at most 600 characters of the quote above the source line, never other text of the note. The installed apps are asked first: without the Browser the page opens as a plain link, without the Reader the note says so. "Copy sources" puts titles, page addresses and PDF file names on the clipboard, never a PDF's folders. Tests: `apps/notes/test/sources.test.ts`, `sources.ui.test.tsx`.
 
 **Browser research packet** (to a Portal project): `type`, `version`, `title`, `revision`, `entries[]` of `{ url, title, note?, excerpt? ... }`; private pages are left out and only named in a left-out list by site.

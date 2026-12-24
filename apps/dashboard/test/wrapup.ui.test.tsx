@@ -16,10 +16,11 @@ import { modal } from "../src/ui/ctx";
 import { button, decl, key, labHost, mountLab, press, settle } from "./labKit";
 
 let aud: Record<string, unknown> = {};
+let project: string | undefined;
 const heard = new Set<(e: unknown) => void>();
 vi.mock("@mini/sdk", async () => {
   const { redactWidgetOutput } = await import("@mini/types/redaction");
-  return { mini: { get audience() { return aud; }, on: (event: string, fn: (e: unknown) => void) => { if (event !== "storage.changed") return () => {}; heard.add(fn); return () => heard.delete(fn); }, activeInterval: () => () => {}, redactWidget: (d: unknown, p: string | undefined) => redactWidgetOutput(d, p, { ...aud, surface: "dashboard" }) } };
+  return { mini: { get audience() { return aud; }, get context() { return { workspace: "acct/ws_1", project }; }, on: (event: string, fn: (e: unknown) => void) => { if (event !== "storage.changed") return () => {}; heard.add(fn); return () => heard.delete(fn); }, activeInterval: () => () => {}, redactWidget: (d: unknown, p: string | undefined) => redactWidgetOutput(d, p, { ...aud, surface: "dashboard" }) } };
 });
 
 const root = document.createElement("div");
@@ -28,7 +29,7 @@ let store: Store | undefined;
 const at = (h: number, m = 0, day = 14) => new Date(2026, 0, day, h, m);
 beforeAll(async () => { await import("../src/ui/WrapUpCard"); });
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: at(17) }); });
-afterEach(() => { render(null, root); store?.dispose(); store = undefined; aud = {}; audience.value = {}; cards.value = []; modal.value = null; vi.useRealTimers(); });
+afterEach(() => { render(null, root); store?.dispose(); store = undefined; project = undefined; aud = {}; audience.value = {}; cards.value = []; modal.value = null; vi.useRealTimers(); });
 
 const ON = { labsWrapup: true };
 const DECLS = [decl("dev.mini.focus", "active"), decl("dev.mini.teamboard", "due-soon"), decl("dev.mini.schedule", "next"), decl("dev.mini.agent", "runs"), decl("dev.mini.notes", "todos")];
@@ -297,9 +298,10 @@ it("each task has its own choice, by menu or by ticking what is done, and what s
 
 it("on a team's board asks only for the person's own tasks, names the board and says that the team sees it", async () => {
   const b = boardHost(three().slice(0, 2), [], { project: "Launch" });
+  project = "prj_1";
   const { Store: S } = await import("../src/store"), { App } = await import("../src/ui/App");
   const mem = new Map<string, unknown>([["dashboard.v1", { v: 1, items: [], customs: {}, edited: true, seeded: [] }], [SETUP_DISMISSED_KEY, true]]);
-  const s = new S({ host: b.h, kv: { async get(k) { return structuredClone(mem.get(k) ?? null); }, async set(k, v) { mem.set(k, v); } }, saveDelayMs: 0, settings: ON, workspace: () => "acct/ws_1", inOrg: () => true });
+  const s = new S({ host: b.h, kv: { async get(k) { return structuredClone(mem.get(k) ?? null); }, async set(k, v) { mem.set(k, v); } }, saveDelayMs: 0, settings: ON, workspace: () => "acct/ws_1", contextKey: () => String(project), inOrg: () => true });
   store = s;
   await s.load();
   await act(async () => { render(<App store={s} />, root); });
@@ -307,6 +309,19 @@ it("on a team's board asks only for the person's own tasks, names the board and 
   expect(b.h.reads.find((r) => r.action === "teamboard.tasks.list.v1")?.input).toEqual({ limit: 500, assignee: "me" });
   expect(openOf()).toContain("on Launch");
   expect(openOf()).toContain("Your team sees new due dates.");
+  await press("Move 2 to tomorrow");
+  expect(openOf()).toContain("2 moved to tomorrow.");
+  // Another project's board: nothing of the first one is said or undone there, and it is all here again on the way back.
+  project = "prj_2";
+  await act(async () => { s.expireBoardScope(); });
+  await settle();
+  expect(openOf()).not.toContain("moved to tomorrow");
+  expect(button("Undo")).toBeUndefined();
+  project = "prj_1";
+  await act(async () => { s.expireBoardScope(); });
+  await settle();
+  await press("Undo");
+  expect(b.dues()).toEqual([D, "2026-01-12"]);
 });
 
 it("on a Friday the default is Monday, by name", async () => {
