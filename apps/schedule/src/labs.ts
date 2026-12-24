@@ -27,6 +27,8 @@ export interface Labs {
   repeatWeek: boolean;
   /** "Dates from your apps" (appDates.ts). */
   appDates: boolean;
+  /** "Time for your dates" (dateTime.ts): only with "Dates from your apps" on. */
+  dateTime: boolean;
   /** "Where the week went" (weekWent.ts). */
   weekWent: boolean;
   /** "Have things ready for a meeting" (bring.ts). */
@@ -46,6 +48,6 @@ export function labsOf(settings: unknown): Labs {
     findTime: s.labsFindTime === true, holdFocus: s.labsHoldFocus === true, secondClock: s.labsSecondClock === true,
     typeEvent: s.labsTypeEvent === true, dayLoad: s.labsDayLoad === true, endEarly: s.labsEndEarly === true,
     shareFree: s.labsShareFree === true, everyonesDay: s.labsEveryonesDay === true, noteTodos: s.labsNoteTodos === true, fitTasks: s.labsFitTasks === true,
-    repeatWeek: s.labsRepeatWeek === true, appDates: s.labsAppDates === true, weekWent: s.labsWeekWent === true, bring: s.labsBring === true, getReady: s.labsGetReady === true, earlier: s.labsEarlier === true,
+    repeatWeek: s.labsRepeatWeek === true, appDates: s.labsAppDates === true, dateTime: s.labsAppDates === true && s.labsDateTime === true, weekWent: s.labsWeekWent === true, bring: s.labsBring === true, getReady: s.labsGetReady === true, earlier: s.labsEarlier === true,
   };
 }
