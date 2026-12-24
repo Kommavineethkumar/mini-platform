@@ -1851,6 +1851,33 @@ async fn development_is_locked_by_default_and_only_the_installed_manifest_can_op
     }
 }
 
+/// Tabs go from one of the person's workspaces to another only by the person's hand, in Mini's window (`release::MINI_WINDOW_ONLY`,
+/// docs/design/pages-across-workspaces.md): the shell may name another workspace, and everyone else is refused before any question.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn moving_tabs_between_workspaces_is_refused_to_everyone_but_the_person_in_mini() {
+    let t = start().await;
+    let action = |id: &str, side: &str| json!({ "id": id, "title": id, "sideEffect": side, "handler": "worker", "input": { "type": "object", "properties": {} } });
+    let acts = json!([action("tabs.plain.v1", "local"), action("browser.tabs.receive.v1", "local"), action("browser.tabs.receive.undo.v1", "destructive")]);
+    t.install(&pkg(&t.pkgs, "tabs", manifest("dev.test.tabs", "acme", acts, json!([]))), &[]).await;
+    let (st, _) = t.put("/api/v1/settings", &t.shell, json!({ "agent.mode": "full" })).await;
+    assert_eq!(st, 200);
+    let (app, agent) = (t.app_token("dev.test.tabs").await, t.external_token("Guest").await);
+    let body = |id: &str| json!({ "action": id, "input": {}, "context": { "workspace": "local:personal" }, "waitMs": 0 });
+    for id in ["browser.tabs.receive.v1", "browser.tabs.receive.undo.v1"] {
+        let (st, r) = t.post("/api/v1/actions/invoke", &t.shell, body(id)).await;
+        assert_eq!(st, 200, "{r}");
+        for (who, token) in [("its own app", &app), ("the command line", &t.host.cli_token), ("a guest agent", &agent)] {
+            // An app may not even name a workspace, so its own is asked: the refusal is the same one everywhere.
+            let (st, r) = t.post("/api/v1/actions/invoke", token, json!({ "action": id, "input": {}, "waitMs": 0 })).await;
+            assert_eq!(st, 403, "{who}: {r}");
+            assert_eq!(r["error"]["detail"]["reason"], "mini_window_only", "{who}: {r}");
+        }
+    }
+    // The refusal is about these actions only: the command line still runs an ordinary one as the person.
+    let (st, r) = t.post("/api/v1/actions/invoke", &t.host.cli_token, body("tabs.plain.v1")).await;
+    assert_eq!(st, 200, "{r}");
+}
+
 // ---------------------------------------------------------------- net.fetch: saved keys and own-network addresses
 
 const SENT_KEY: &str = "sk_test_0123456789abcdef";

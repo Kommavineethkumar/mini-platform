@@ -61,3 +61,14 @@ it("has no row for someone without a widget", () => {
   sidebarWidgets.value = [];
   expect(widgetPaletteCommands()).toEqual([]);
 });
+
+it("draws an app's own launcher command as any row: what such a row holds is not a widget's name", async () => {
+  const [board] = apps.peek();
+  act(() => { apps.value = [{ ...must(board), manifest: { ...must(board).manifest, launcher: { commands: [{ id: "done", title: "Finish everything", mode: "run", action: "board.done.v1" }] } } }] as never; });
+  const f = must(root.querySelector<HTMLInputElement>('[role="combobox"]'));
+  act(() => { f.value = "finish everything"; f.dispatchEvent(new Event("input", { bubbles: true })); });
+  await settle();
+  expect(root.querySelector('[aria-selected="true"] .a')?.textContent).toBe("Finish everything");
+  expect(root.querySelector(".pal-detail")?.textContent).toContain("Finish everything");
+  expect(card()).toBeNull();
+});

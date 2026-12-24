@@ -134,6 +134,8 @@ import { openViews } from "./palette/openNowLive";
 import { ActionsMenu, type RowAction } from "./picker/Actions";
 import { LayersContext, keyIs, type Layers } from "./picker/keys";
 import { kindWord, needsNoHeading } from "./picker/kind";
+import { LOOK_ID, isElsewhere, isElsewhereGroup, useElsewhere } from "./palette/elsewhere";
+import { WorkspaceMosaic } from "./sidebar/WorkspaceMosaic";
 import { launcher } from "./picker/launch";
 import { overList, useShownList } from "./picker/shown";
 import { hitMenu } from "./palette/hitMenu";
@@ -1226,6 +1228,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const askedFor = standalone || locked || only ? null : paletteRow.value;
   // What is open already, by its name, and what "new" can make here (palette/nowNew.ts).
   const nowNew = useNowNew({ on: (scope === "all" || scope === "views") && !locked && !scopedOn && !only && !reelFocus && !calc && !pasted, standalone, q: lead.go(listed), actions, all, usage, quick });
+  const elsewhere = useElsewhere({
+    on: !standalone && !locked && scope === "all" && !only && !reelFocus && !calc && !pasted && !linkItem, answered: !actions.length || cross.q === q.trim(), q, workspace: ws, say: setSaid,
+    arrived: (first) => { const at = searchSelection.current ?? onReturn.current; follow.current = at === LOOK_ID ? first ?? at : at; },
+  });
   // "What you can type", for "?" and "help", and one of its examples where nothing is found (palette/typeSheet.ts).
   const sheetOn = scope === "all" && !locked && !scopedOn && !only && !reelFocus && !!q.trim();
   const examples = useMemo(() => (sheetOn ? examplesNow({ actions, now: Date.now(), agent: !!agent, standalone, open: !standalone && openNowItems(openViews.peek(), GO_TO_WORDS).length > 0 }) : []), [sheetOn, actions, agent, standalone]);
@@ -1233,13 +1239,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const placeHere = (gs: PaletteGroup[]) => (recipesHere && !q.trim() && scope === "all" && !scopedOn && !only && !reelFocus ? placeRecipesHere(gs, all.find((i) => i.id === RECIPES_HERE_ID), paneApp) : gs);
   // Apps found by what they are for, and the ones to add from the Library (palette/getApps.ts).
   const withApps = useFoundApps({ on: (scope === "all" || scope === "apps") && !locked && !scopedOn && !only && !reelFocus && !calc && !pasted && !linkItem && !alias, q, all, before: () => { follow.current ??= searchSelection.current; } });
-  const ranks = useMemo((): PaletteGroup[] => walk.place(nextUp.place(people.place(placeSheet(placeHere(nowNew(reminders.place(byTime.place(withApps(((): PaletteGroup[] => {
+  const ranks = useMemo((): PaletteGroup[] => walk.place(nextUp.place(people.place(placeSheet(placeHere(elsewhere.place(nowNew(reminders.place(byTime.place(withApps(((): PaletteGroup[] => {
     const set = { keep: alias ? 1 : 0, all: scope === "all" };
     if (alias) return placeGlance(placeSettings(placeQuickAdd(leadRow(listed, alias.item, ALIAS_GROUP_KEY, OWN_WORD_TITLE), quick, q, 1), q, set), glance.glance, glance.items, 1);
     if (tools.found.rows.length) return placeTextTools(placeQuickAdd(listed, quick, q), tools.found, q);
     const row = askedFor && !q.trim() ? every.find((i) => i.id === askedFor) : undefined;
     return row ? leadRow(listed, row, ASKED_GROUP_KEY, "Shown to you") : placeGlance(placeSettings(placeQuickAdd(placeCityOffer(lead.place(listed), city), quick, q), q, set), glance.glance, glance.items);
-  })()), alias ? 1 : 0), glance.items.length > 0, alias ? 1 : 0))), q, examples), alias ? 1 : 0))), [listed, recipesHere, all, alias, askedFor, every, q, quick, glance, byTime, nowNew, withApps, scope, tools.found, lead, people.place, walk.place, reminders.place, nextUp, examples, city]);
+  })()), alias ? 1 : 0), glance.items.length > 0, alias ? 1 : 0)))), q, examples), alias ? 1 : 0))), [listed, recipesHere, all, alias, askedFor, every, q, quick, glance, byTime, nowNew, withApps, scope, tools.found, lead, people.place, walk.place, reminders.place, nextUp, examples, city, elsewhere.place]);
   const groups = mention.on ? mention.place(ranks, here.items) : ranks;
   useEffect(() => { if (askedFor) follow.current = askedFor; }, [askedFor]);
 
@@ -1782,7 +1788,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (open) return open;
     const ofThing = thing.actions(it);
     if (ofThing) return ofThing;
-    out.push(...found.filter((a) => !a.danger), ...(locked ? [] : settings.actions(it)));
+    out.push(...elsewhere.actions(it, close, onStage), ...found.filter((a) => !a.danger), ...(locked ? [] : settings.actions(it)));
     const app = it.kind === "app" && !standalone ? appById.value.get((it.data as { appId: string }).appId) : undefined;
     if (app) out.push({ id: "sidebar", title: isPinned(app.id) ? "Unpin from the sidebar" : "Pin to the sidebar", icon: "pin", run: () => togglePin(app) });
     const again = pickUpOf(it);
@@ -1870,7 +1876,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const tryExample = (e: Example) => { setSel(0); placeFilter.typed(e.text); setSaid(`${e.text} is in the field.`); input.current?.focus(); };
 
   const run = (item: PaletteItem | undefined, opts: { fromList?: boolean; asked?: boolean } = {}) => {
-    if (!item || mention.add(item) || (item.id === ASK_ID && mention.ask({ close, tooLong })) || people.run(item, peopleDeps) || reminders.run(item, reminderDeps)) return;
+    if (!item || elsewhere.press(item, close) || mention.add(item) || (item.id === ASK_ID && mention.ask({ close, tooLong })) || people.run(item, peopleDeps) || reminders.run(item, reminderDeps)) return;
     if (runNowNew(item, { standalone, q, close, push, onStage, ask: (text) => run({ id: "agent:ask", kind: "agent", title: text, data: { text } }), snippet: (name) => { setScope("snippets"); setQ(""); setSnippetTitle(name); setEditingSnippet(true); }, send: (p) => { if (tooLong(p)) return false; dispatchPalettePayload(p); return true; } })) return;
     // A command with its own question asks it first, in its own words (SHL-22: "Put the panes back to the default?"), with
     // its own button and Back; the confirm step's own press runs it.
@@ -2289,7 +2295,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const settingCur = settingOf(cur);
   const exampleCur = exampleOf(cur);
   const reminderVerb = reminders.verb(cur, reminderDeps);
-  const footVerb = mention.verb(cur) ?? (exampleCur ? "try it" : quickCur ? quickVerb(quickCur) : linkCur ? linkVerb(linkCur) : reminderVerb ? reminderVerb : dayCur ? glanceVerb(dayCur) : whenCur ? byTimeVerb(whenCur) : settingCur ? settings.verb(cur) ?? "open" : isAnswerRow(cur) ? "answer" : isFoundApp(cur) ? "open" : people.verb(cur) ?? thing.verb(cur) ?? nowNewVerb(cur) ?? textVerb(cur, tools, whereTextGoes()) ??
+  const footVerb = mention.verb(cur) ?? (exampleCur ? "try it" : quickCur ? quickVerb(quickCur) : linkCur ? linkVerb(linkCur) : reminderVerb ? reminderVerb : dayCur ? glanceVerb(dayCur) : whenCur ? byTimeVerb(whenCur) : settingCur ? settings.verb(cur) ?? "open" : isAnswerRow(cur) ? "answer" : isFoundApp(cur) ? "open" : people.verb(cur) ?? elsewhere.verb(cur) ?? thing.verb(cur) ?? nowNewVerb(cur) ?? textVerb(cur, tools, whereTextGoes()) ??
     (
     (cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")) && whereTextGoes() ? "put it in"
     : answerOfItem(cur) || cur?.kind === "calc" || cur?.kind === "clipboard" || cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")
@@ -2512,7 +2518,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       {quickCur && <QuickAddDetail row={quickCur} verb={mainLabel()} asking={ask?.itemId === cur.id} onRun={() => run(cur)} onChange={() => changeQuick(cur)} />}
       {settingCur && <SettingDetail data={settingCur} verb={mainLabel()} onRun={() => run(cur)} onOpen={() => settings.open(cur)} />}
       {(() => { const r = textRowOf(cur); return r ? <TextToolDetail key={cur.id} row={r} way={tools.way(cur, whereTextGoes())} verb={mainLabel()} onRun={() => run(cur)} onCopy={() => runTextTool(cur, tools, textRun, true)} onAnother={tools.another} /> : null; })()}
-      {(() => { const w = standalone ? undefined : widgetOfCommand((cur.data as { command?: string } | undefined)?.command); return w ? <WidgetBeside key={cur.id} w={w} onClose={close} /> : null; })()}
+      {(() => { const w = standalone ? undefined : widgetOfCommand((cur.data as { command?: unknown } | undefined)?.command); return w ? <WidgetBeside key={cur.id} w={w} onClose={close} /> : null; })()}
       <ThingDetail it={cur} />
       {linkCur && <><div class="muted mono" style={{ fontSize: "var(--fs-meta)", wordBreak: "break-all" }}>{linkCur.url}</div>{linkCur.do !== "say" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{linkCur.do === "watch" ? "Mini looks at the page for you and tells you when it is different. It asks once before it starts." : `The page is not opened now. It comes back as a tab, and nothing happens until you press ${enterWord()}.`}</div>}</>}
       {cur.kind === "verb" && !quickCur && !linkCur && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{cur.id.startsWith("sel:") ? "Runs as you, with the selected text." : cityOfferOf(cur) ? "Its time then shows in the World clock widget, which you can add to the sidebar." : "Runs as you, with the text you typed."}</div>}
@@ -2615,8 +2621,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     : q.trim() ? `Nothing${scopeName ? ` in ${scopeName}` : ""} matches "${quoted(q)}".`
     : scope === "clipboard" && !locked ? (clipOff ? "Clipboard history is off." : "Nothing copied yet. Text you copy will show here.")
     : "Nothing to show yet.";
+  /** Nothing here: only the row that looks in other workspaces, or what it found, may stand under these words. */
+  const bare = flat.every(isElsewhere);
   // Said once the typing stops: a new count for every letter would talk over the letters.
-  const foundSaid = useSettledText(`${sheet ? `${SHEET_LINE} ` : instead ? `${insteadWords(instead)}. ` : ""}${calc ? `${calc.display}. ` : ""}${noMatchText && !looking ? `${noMatchText} ` : ""}${flat.length ? `${flat.length} result${flat.length === 1 ? "" : "s"}` : emptyText}${tryThis ? ` Try “${tryThis.text}”, or type ? to see more.` : ""}`);
+  const foundSaid = useSettledText(`${sheet ? `${SHEET_LINE} ` : instead ? `${insteadWords(instead)}. ` : ""}${calc ? `${calc.display}. ` : ""}${noMatchText && !looking ? `${noMatchText} ` : ""}${!bare ? `${flat.length} result${flat.length === 1 ? "" : "s"}` : emptyText}${tryThis ? ` Try “${tryThis.text}”, or type ? to see more.` : ""}`);
 
   return (
     <>
@@ -2735,19 +2743,21 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           }} /> : <>
           <div class="pal-results" style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 }}>
           {noMatchText && <div class="pal-empty pal-nomatch">{noMatchText}</div>}
-          {tryThis && flat.length > 0 && <TryHint example={tryThis} onPick={tryExample} />}
+          {tryThis && !bare && <TryHint example={tryThis} onPick={tryExample} />}
           {sheet && <div class="pal-notice pal-instead muted">{SHEET_LINE}</div>}
           {instead && !sheet && <div class="pal-notice pal-instead muted">{insteadWords(instead)}</div>}
-          {!flat.length && <div class="pal-empty"><div class="pal-empty-text">{emptyText}</div>{tryThis && <TryHint example={tryThis} onPick={tryExample} />}<div class="pal-empty-acts">{q.trim() && scope !== "all" && !scopedOn && <Button size="sm" kind="primary" onClick={() => { setScope("all"); input.current?.focus(); }}>Search all of Mini</Button>}{agent && q && !scopedOn && !only ? <Button size="sm" onClick={() => { const text = q; if (tooLong({ kind: "agent", text })) return; close(); if (standalone) dispatchPalettePayload({ kind: "agent", text }); else askAgent(text); }}>Ask the agent instead</Button> : null}</div></div>}
+          {bare && <div class={flat.length ? "pal-empty pal-nomatch" : "pal-empty"}><div class="pal-empty-text">{emptyText}</div>{tryThis && <TryHint example={tryThis} onPick={tryExample} />}<div class="pal-empty-acts">{q.trim() && scope !== "all" && !scopedOn && <Button size="sm" kind="primary" onClick={() => { setScope("all"); input.current?.focus(); }}>Search all of Mini</Button>}{agent && q && !scopedOn && !only ? <Button size="sm" onClick={() => { const text = q; if (tooLong({ kind: "agent", text })) return; close(); if (standalone) dispatchPalettePayload({ kind: "agent", text }); else askAgent(text); }}>Ask the agent instead</Button> : null}</div></div>}
           <div class="pal-list" id="pal-list" ref={listRef} role="listbox" aria-label="Results" aria-multiselectable={picks.on || undefined} onMouseDown={keepField}>
             {(() => {
               let runningIdx = 0;
               return groups.map((g) => (
-              <div key={g.key ?? g.kind} role="group" aria-label={isScopeGroup(g) ? scopeGroupLabel(g) : g.key === RECALL_SCOPE_GROUP_KEY ? scopedRecallLabel(wsName, g.items.length) : g.title} data-group={g.key}>
+              <div key={g.key ?? g.kind} role="group" aria-label={isScopeGroup(g) ? scopeGroupLabel(g) : g.key === RECALL_SCOPE_GROUP_KEY ? scopedRecallLabel(wsName, g.items.length) : isElsewhereGroup(g) ? `Pages in ${g.title}` : g.title} data-group={g.key}>
                 {isScopeGroup(g)
                   ? <div class="pal-sec pal-sec-app" aria-hidden="true"><AppIcon src={api.iconUrl(g.appId)} size={13} fallback="layers" /><span>{g.title}</span><span class="pal-sec-count">{g.count}</span></div>
                   : g.key === RECALL_SCOPE_GROUP_KEY
                   ? <div class="pal-sec pal-sec-app" aria-hidden="true"><Icon name="history" size={13} /><span>{g.title}</span><span class="pal-sec-count">{g.items.length}</span></div>
+                  : isElsewhereGroup(g)
+                  ? <div class="pal-sec pal-sec-app" aria-hidden="true"><WorkspaceMosaic seed={g.workspace} /><span>{g.title}</span><span class="pal-sec-count">{g.items.length}</span></div>
                   : <div class="pal-sec" aria-hidden="true" hidden={needsNoHeading(g, !!q.trim())}>{g.title}</div>}
                 {g.items.map((it) => {
                   const flatIdx = runningIdx++;
@@ -2775,7 +2785,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                       onClick={(ev) => { if (picks.click(ev, it, flatIdx)) { input.current?.focus(); return; } setSel(flatIdx); if (it.kind === "action") { const fs = schemaToFields((it.data as ActionInfo).input); if (fs.length) { setTimeout(() => focusField(firstField.current), 0); return; } } run(it); }}>
                       {themeRow
                         ? <span class={`pal-reel-swatch${swatch ? "" : " mini"}`} aria-hidden="true">{(swatch ?? []).map((c, i) => <i key={i} style={{ background: c }} />)}</span>
-                        : picks.has(it) ? <PickMark /> : symbolOf(it) ? <span class="pal-symbol" aria-hidden="true">{symbolOf(it)}</span> : <ItemMark it={it} size={24} radius={7} lead />}
+                        : picks.has(it) ? <PickMark /> : symbolOf(it) ? <span class="pal-symbol" aria-hidden="true">{symbolOf(it)}</span> : isElsewhere(it) ? <ItemMark it={it} size={24} radius={7} /> : <ItemMark it={it} size={24} radius={7} lead />}
                       <span class="tl">{themeRow && <span class="pal-reel-owner">{themeRow.inUse ? `${themeRow.owner} · In use` : themeRow.owner}</span>}{card && <span class="pal-reel-owner"><AppIcon src={api.iconUrl(card.appId)} size={11} fallback={CROSS_ICON[card.kind]} />{reelOwner(card, actions)}</span>}<span class="a" title={longTip(rowName(it))}>{rowName(it)}</span>{it.sub && it.sub !== g.title && <span class={subIsCode(it.sub) ? "b code" : "b"} title={longTip(it.sub, 40)}>{it.sub}</span>}
                         {call && <span class="pal-call" id={descId} aria-hidden="true">{call}</span>}
                         {!call && descId && preview && <span class="sr-only" id={descId}>Preview: {preview.label}. Nothing changes until you press {enterWord()}.</span>}
@@ -2798,6 +2808,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               ));
             })()}
           </div>
+          {elsewhere.missed && <div class="pal-notice muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-15) var(--sp-3)" }}>{elsewhere.missed}</div>}
           {notice && <div class="pal-notice muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-15) var(--sp-3)" }}>{notice}</div>}
           </div>
           {detail}

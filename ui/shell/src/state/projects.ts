@@ -4,12 +4,11 @@
 // It only ever points. A thing in a project stays its app's: it can be in several projects, taking it out or deleting the
 // project never closes or deletes it, and putting it in never shows it to anyone. A private tab is never written down. No
 // signals and no storage here (state/projectsStore.ts owns those).
-import { type ProjectEnv, readEnv } from "@mini/types/projectEnv";
 import { pageUrl } from "@mini/types/pageAddress";
+import { type ProjectEnv, readEnv } from "@mini/types/projectEnv";
 import { envWords } from "./projectEnv";
 import { colorOf, keyOf, type EntryKind, type SbEntry } from "./sidebarModel";
 
-export { pageUrl };
 
 export interface ProjectItem {
   appId: string;
@@ -50,6 +49,7 @@ export interface Project {
 
 export interface ProjectsState { v: 1; projects: Project[] }
 
+export { pageUrl };
 export const PROJECTS_VERSION = 1 as const;
 export const MAX_PROJECTS = 60;
 export const MAX_ITEMS = 300;

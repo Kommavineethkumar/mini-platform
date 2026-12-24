@@ -13,8 +13,9 @@ import { appById, openWidgetTarget, setSidebarStack, sidebarStack, sidebarWidget
 
 /** One of the person's own widgets by name: its card beside the list (palette/WidgetBeside.tsx), and Return opens what the card opens. */
 export const WIDGET_SHOW_PREFIX = "widget.show:";
-export const widgetOfCommand = (name: string | undefined): SidebarWidget | undefined =>
-  name?.startsWith(WIDGET_SHOW_PREFIX) ? widgetsAtAGlance.value.find((w) => `${WIDGET_SHOW_PREFIX}${instanceKey(w.app, w.widget, w.input)}` === name) : undefined;
+/** `name` as a row of the command bar holds it: an app's own launcher command keeps its whole declaration there, not a name. */
+export const widgetOfCommand = (name: unknown): SidebarWidget | undefined =>
+  typeof name === "string" && name.startsWith(WIDGET_SHOW_PREFIX) ? widgetsAtAGlance.value.find((w) => `${WIDGET_SHOW_PREFIX}${instanceKey(w.app, w.widget, w.input)}` === name) : undefined;
 export function widgetPaletteCommands(): typeof WIDGET_GLANCE_PALETTE_COMMANDS {
   return widgetsAtAGlance.value.flatMap((w) => {
     const app = appById.value.get(w.app)?.manifest, def = app?.widgets?.find((x) => x.id === w.widget);

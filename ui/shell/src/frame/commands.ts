@@ -8,6 +8,7 @@ import { windowBarKey } from "./palette/barPanes";
 import { RESUME_FOCUS_COMMANDS, RESUME_FOCUS_PALETTE_COMMANDS } from "./resumeFocusCommands";
 import { TOOLS_COMMANDS, TOOLS_PALETTE_COMMANDS } from "./toolsCommands";
 import { LASSO_COMMANDS, LASSO_PALETTE_COMMANDS } from "./lassoCommands";
+import { ACROSS_MOVE, acrossPaletteCommands, runAcrossCommand } from "./acrossCommands";
 import { PROJECT_OPEN, PROJECTS_COMMANDS, PROJECTS_PALETTE_COMMANDS, projectPaletteCommands, runProjectCommand } from "./projectsCommands";
 import { KIN_BESIDE_PREFIX, KIN_CLOSED_NOTE_PREFIX, KIN_FILE_PREFIX, KIN_LOOSE_PREFIX, KIN_NOTE_PREFIX, KIN_NOT_NOW_PREFIX, KIN_PAGE_PREFIX, KIN_REOPEN_PREFIX, KIN_WINDOW_PREFIX, ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS, kinFilePaletteCommands, kinLoosePaletteCommands, kinNotNowPaletteCommands, kinNotePaletteCommands, kinPagePaletteCommands, kinRelativePaletteCommands, runKinBesideCommand, runKinClosedCommand, runKinFileCommand, runKinLooseCommand, runKinNotNowCommand, runKinNoteCommand, runKinPageCommand, runKinWindowCommand } from "./roomsCommands";
 import { POINT_COMMANDS, POINT_PALETTE_COMMANDS } from "./layoutEdit/pointCommands";
@@ -525,6 +526,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...kinRelativePaletteCommands(kinFound),
     // Projects (labs.projects; frame/projectsCommands.ts): one row per project.
     ...projectPaletteCommands(),
+    // Pages across workspaces (labs.pagesacross; frame/acrossCommands.ts): one row per workspace the tab in front can move to.
+    ...acrossPaletteCommands(),
     // Mise en place (labs.mise; frame/miseCommands.ts): the desks of the moment and Put the panes back.
     ...misePaletteCommands(),
     // The next thing (labs.nextthing; frame/nextThingCommands.ts): the one suggestion of the moment, and Not now.
@@ -579,6 +582,7 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
 export function runCommand(name: string): boolean {
   recordLabCommand(name);
   if (name.startsWith(PROJECT_OPEN)) return runProjectCommand(name);
+  if (name.startsWith(ACROSS_MOVE)) return runAcrossCommand(name);
   if (name.startsWith(SAVED)) {
     const id = name.slice(SAVED.length);
     if (!savedLayouts.value.some((s) => s.id === id)) return false;
