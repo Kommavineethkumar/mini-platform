@@ -11,7 +11,7 @@ import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { expandSlashTemplate, isStarterSkill, skillByPlainName, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
+import { expandSlashTemplate, isStarterSkill, skillByPlainName, slashSuggestions, starterSkillFits, usable, type SlashSuggestion } from "../core/skills";
 import type { BotProposal } from "../core/bot-offer";
 import type { TeamBotOffer } from "../core/team-bot-offer";
 import { withSkill } from "../core/paletteSkills";
@@ -21,7 +21,7 @@ import { dayLabel } from "../core/stream/days";
 import { pastMessages, recallStep, type Recalled } from "./pastMessages";
 import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, mentionAt, savedWords, type AtMention, type MentionKind } from "../core/templates";
 import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf, foldsWork, type ChatMode } from "../core/chat-mode";
-import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate, type RunOwnerView } from "../core/types";
+import { INTERACTION_MODES, type BudgetQuestion, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate, type RunOwnerView } from "../core/types";
 import { slashPrompts, type TeamPrompt } from "../core/team/prompts";
 import { readSettings } from "../core/settings";
 import { modelKey } from "../platform/common";
@@ -207,7 +207,7 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
           {INTERACTION_MODES.map((m) => row(imode === m, () => c.setInteractionMode(m), m === "act" ? ACT_ROW : IMODE_INFO[m].label, IMODE_INFO[m].sub, IMODE_INFO[m].icon))}
           <div class="menu-head">How much it asks</div>
           {(["ask", "full", "read"] as Mode[]).map((m) => row(s.mode === m, () => c.setMode(m), MODE_INFO[m].label, MODE_INFO[m].sub))}
-          <div class="s muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-15) var(--sp-2)" }}>Mini's agent mode setting and your rules decide what is enforced.</div>
+          <div class="s muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-15) var(--sp-2)" }}>Mini's own agent mode setting and your rules come first. Vibe goes on without asking only when that setting is Full.</div>
           </>}
           {!hero && <>
             <div class="menu-head">Options</div>
@@ -437,16 +437,28 @@ export function ContextMeter({ c, s, inPlace }: { c: Controller; s: UiState; inP
   );
 }
 
-/** A run reached its token budget: continue for another budget's worth, or stop. */
+/** What the card says: a run at its token budget, or at the money it may spend. */
+function budgetWords(q: BudgetQuestion, step: number): { label: string; lead: string; more: string } {
+  if (!q.money) return { label: "Token budget reached", lead: `This run has used ${kTokens(q.used)} tokens`, more: `Its budget is ${kTokens(q.limit)}. Continue for another ${kTokens(Math.max(1, step))}, or stop here and keep what it found.` };
+  const spent = q.used < 0.005 ? "almost nothing" : `${q.money.about ? "about " : ""}$${q.used.toFixed(2)}`, limit = `$${q.limit.toFixed(2)}`;
+  return {
+    label: "Spending limit reached",
+    lead: `This run has cost ${spent}`,
+    more: `${q.used < q.limit ? `The next step could go over your ${limit} limit.` : `Your limit is ${limit}.`} Continue up to $${q.money.raised.toFixed(2)}, or stop here and keep what it found.`,
+  };
+}
+
+/** A run reached what it may use: continue for another budget's worth, or stop. */
 export function BudgetCard({ c, s }: { c: Controller; s: UiState }) {
   const q = s.budgetAsk;
   if (!q || !s.session.running || s.session.waiting || s.session.runId !== q.runId) return null;
+  const w = budgetWords(q, c.budgetStep());
   return (
-    <div class="req" role="alertdialog" aria-label="Token budget reached">
+    <div class="req" role="alertdialog" aria-label={w.label}>
       <Icon name="warn" size={16} color="var(--agent-ink)" />
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div class="q">This run has used {kTokens(q.used)} tokens</div>
-        <div class="sub">Its budget is {kTokens(q.limit)}. Continue for another {kTokens(Math.max(1, c.budgetStep()))}, or stop here and keep what it found.</div>
+        <div class="q">{w.lead}</div>
+        <div class="sub">{w.more}</div>
         <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
           <Button size="sm" kind="primary" onClick={() => c.answerBudget("continue", q)}>Continue</Button>
           <Button size="sm" onClick={() => c.answerBudget("stop", q)}>Stop</Button>
@@ -2135,14 +2147,15 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const add = (slug: string, text: string, title: string | undefined, skill: boolean, run: () => void) => {
       if (heroChips.length < HERO_CHIPS && !heroChips.some((x) => x.slug === slug)) heroChips.push({ slug, text, title, skill, run });
     };
-    // A skill Mini ships is named in plain words ("Draft reply"); the person's own keep the `/name` they gave them.
-    const addSkill = (sk: SkillInfo) => add(sk.name, isStarterSkill(sk) ? plainSkillName(sk.name) : `/${sk.name}`, sk.description || undefined, true, () => offer(`/${sk.name} `));
+    // A skill Mini ships is named in plain words ("Draft reply") with no mark, like the starters; the person's own keep the
+    // `/name` they gave them, and the mark.
+    const addSkill = (sk: SkillInfo) => add(sk.name, isStarterSkill(sk) ? plainSkillName(sk.name) : `/${sk.name}`, sk.description || undefined, !isStarterSkill(sk), () => offer(`/${sk.name} `));
     const skills = usable(s.skills ?? []);
     // The skills Mini ships wait behind the plain starters, so a growing set never pushes the starters off the screen.
-    // They stay one "/" away, and fill any chip the starters leave free.
+    // They stay one "/" away, and fill any chip the starters leave free, when this Mini has the apps they read.
     for (const sk of skills) if (!isStarterSkill(sk)) addSkill(sk);
     for (const st of hero.starters) add(st.slug, starterLabel(st), st.prompt.trim(), false, () => (st.tab ? sendPage(st.tab, st.read) : st.prompt.endsWith(" ") ? offer(st.prompt) : sendText(st.prompt)));
-    for (const sk of skills) if (isStarterSkill(sk)) addSkill(sk);
+    for (const sk of skills) if (isStarterSkill(sk) && starterSkillFits(sk, s.actions ?? [])) addSkill(sk);
   }
   return (
     <div ref={wrap} class={`composer-wrap${hero ? " hero" : ""}`} data-mini-region="composer" data-mini-region-label="Message box">

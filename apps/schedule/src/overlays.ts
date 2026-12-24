@@ -2,7 +2,8 @@
 // its own app publishes (the way Check-ins gathers them), shaped here into items that carry a day, or a day and a time.
 // Pure apart from `gatherOverlays`, which only calls the client it is given.
 import { MiniApiError } from "@mini/sdk";
-import { MINUTE, addDays, atMinute, dayFromKey, dayKey, spanInDay, startOfDay, type Span } from "./model";
+import type { DateDone } from "@mini/sdk/dates";
+import { MINUTE, addDays, atMinute, dayFromKey, dayKey, spanInDay, startOfDay, type ScheduleEvent, type Span } from "./model";
 
 export const OVERLAY_SOURCES = ["board", "focus", "capital", "notes"] as const;
 export type OverlaySource = (typeof OVERLAY_SOURCES)[number];
@@ -37,6 +38,8 @@ export interface OverlayItem {
   dueMinute?: number;
   detail?: string;
   open: { app: string; view: string; params?: Record<string, unknown> };
+  /** How it is ticked off without opening its app (appDates.ts). */
+  done?: DateDone;
 }
 export type Timed = OverlayItem & Span;
 
@@ -171,6 +174,12 @@ export function capitalOverlays(out: unknown): OverlayItem[] | null {
     const start = atMinute(day, Number(time[1]) * 60 + Number(time[2]));
     return [{ id: `capital:${id}`, source: "capital", title, day: str(h.date), start, end: atMinute(day, Number(time[1]) * 60 + Number(time[2]) + 60), detail: h.status === "completed" ? "Hour closed" : "Planned hour", open: TARGET.capital }];
   });
+}
+
+/** Without the Capital hours that are on this schedule as an event of their own at the same time ("Put on my schedule" there): the event stands for both. */
+export function withoutPutHere(items: OverlayItem[], events: readonly { value: ScheduleEvent }[]): OverlayItem[] {
+  const put = new Set(events.flatMap(({ value: e }) => (e.about?.app === TARGET.capital.app ? [`capital:${e.about.task}@${e.start}`] : [])));
+  return put.size ? items.filter((i) => i.source !== "capital" || !put.has(`${i.id}@${i.start}`)) : items;
 }
 
 /**

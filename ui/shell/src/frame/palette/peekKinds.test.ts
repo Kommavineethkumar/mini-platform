@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActionInfo, InvokeResponse } from "@mini/types";
 import type { CrossHit, CrossKind } from "../../state/crossSearch";
 import { must } from "../../testSupport";
-import { peekAsk, peekBlocks } from "./peekKinds";
+import { peekAsk, peekBlocks, peekCarried } from "./peekKinds";
 import { forgetPeeks, peekReading, PEEK_TIMEOUT_MS } from "./peekRead";
 import { blockWords } from "./peekText";
 
@@ -124,5 +124,16 @@ describe("an event", () => {
   });
   it("shows nothing of a time that is only busy, or of one that is gone", () => {
     expect([words(found, { events: [{ id: "1", start: "2026-12-24T15:00", end: "2026-12-24T16:00", busy: true }] }), words(found, { events: [] })]).toEqual([[], []]);
+  });
+});
+
+describe("a live session", () => {
+  it("shows what its row carries, asks no app, and shows nothing when it came to nothing", () => {
+    const h = hit("live", "dev.mini.creative", { about: { line: "1 decided", points: ["Go **blue**"] } });
+    expect(peekAsk(h, ACTIONS)).toBeNull();
+    expect(peekCarried(h)).toBe(true);
+    expect(peekCarried(hit("task", "dev.mini.teamboard"))).toBe(false);
+    expect(peekBlocks(h, null, W)).toEqual([{ is: "about", text: "1 decided" }, { is: "item", depth: 0, mark: "•", spans: [{ t: "Go **blue**" }] }]);
+    expect(peekBlocks(hit("live", "dev.mini.creative"), null, W)).toEqual([]);
   });
 });

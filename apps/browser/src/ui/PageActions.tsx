@@ -12,6 +12,7 @@ import { copyPassage, type PassageCopy } from "../copyPassage";
 import { readerSelectedText } from "../readerSelection";
 import { canAskTeamPage } from "../teamPages";
 import { POINT_OUT_LABEL, askTeamPassage } from "../teamPassages";
+import { SELECTED_TITLE } from "../core/toolbar";
 import { SELECTION_SHORTCUTS, offersShortcuts, runSelectionShortcut } from "../selectionLasso";
 
 /**
@@ -83,6 +84,7 @@ export function PageActions({ tabId, selection: given, source, at, part = "all",
     <MenuItem icon="play" onClick={() => run("recipe")}>Run a recipe on this page…</MenuItem>
     <MenuItem icon="note" onClick={() => { if (claim()) openKeptAbout(tabId); }}>{KEPT_ABOUT_LABEL}</MenuItem>
     {selectionRows && <>
+      {part === "all" && <><MenuSep /><div class="sec-title">{SELECTED_TITLE}</div></>}
       {part === "all" && askSelection}
       {!!selection && offersShortcuts(tabs.value.tabs.find((t) => t.id === tabId)) && SELECTION_SHORTCUTS.map((sc) => (
         <MenuItem key={sc.action} icon={sc.icon} onClick={() => { if (claim()) runSelectionShortcut(sc.action, selection, tabs.value.tabs.find((t) => t.id === tabId), at); }}>{sc.label}</MenuItem>

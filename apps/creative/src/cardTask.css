@@ -6,6 +6,9 @@
   color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
 }
 .creative-app .card-task > svg { flex: none; }
+/* The row it is in, with when the card is planned (PlanChips.tsx) beside it. */
+.creative-app .card-led { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; }
+.creative-app .card-led:empty { display: none; }
 .creative-app .card-task:hover { color: var(--ink); background: var(--hover); }
 .creative-app .card-task:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; color: var(--ink); }
 .creative-app .card-task[data-done], .creative-app .card-task[data-done]:is(:hover, :focus-visible) { color: var(--ok-ink); }
