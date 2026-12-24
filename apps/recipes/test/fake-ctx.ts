@@ -37,6 +37,11 @@ export function fakeCtx(o: FakeOpts = {}) {
           case "set": store.set(args.key, clone(args.value)); return {} as any;
           case "delete": store.delete(args.key); return {} as any;
           case "list": return { keys: [...store.keys()].filter((k) => k.startsWith(args.prefix ?? "")).sort() } as any;
+          case "compareExchange": {
+            const same = args.expected.present ? JSON.stringify(store.get(args.key)) === JSON.stringify(args.expected.value) : !store.has(args.key);
+            if (same) store.set(args.key, clone(args.replacement.value));
+            return { swapped: same } as any;
+          }
         }
         // As the host (crates/mini-caps/src/kv.rs): key order, `limit` defaults to 500 and is clamped to 1–2000; `getMany`
         // takes at most 500 keys and omits missing ones.

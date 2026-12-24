@@ -92,6 +92,8 @@ import { labOn } from "./labs";
 import { type ListedAction, renderInput } from "./practice";
 import { RETRY_WAITS, RUN_LIMIT_MS, failNote, failRule, missingNotes, refused, roomFor, worthRetry } from "./stepFail";
 import { nextRunOf } from "./skip";
+import { watchOf } from "./pageWatch";
+import { checkWatch, forgetWatch } from "./watchRun";
 import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
 import { ONLY_YOU, checkUndoCaller, undoRun, undoTarget } from "./runUndo";
 import { type RunningMark, DRAFT_ROW, isLive, recipeEntries } from "./sidebar";
@@ -514,6 +516,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
     if (!held && deferredRetry) await clearDeferral(ctx, id);
   }
   let mode: Mode = routine.mode ?? "ask";
+  const watch = watchOf(routine); // a watched page: its check says what there is to say itself (watchRun.ts)
   const tz = offsetFor(routine.schedule, routine.tzOffsetMinutes, started);
   if (held) {
     // nothing runs
@@ -521,6 +524,10 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
     const hb = await fireHeartbeat(ctx, event ? { ...routine, heartbeat: { ...routine.heartbeat, prompt: `${routine.heartbeat.prompt}\n\n${eventContextBlock(event)}` } } : routine, id, started, slot, by);
     rec = hb.rec;
     selfPaused = !!hb.paused;
+  } else if (watch) {
+    const w = await checkWatch(ctx, routine, watch, manual);
+    rec = w.rec;
+    if (w.pause) { await pauseWithReason(ctx, (await kv.get<Routine>(ctx, KEY.routine + id)) ?? routine, w.pause); selfPaused = true; }
   } else {
     const found = routine.note ? await noteRecipeFor(ctx, routine) : await findRecipe(ctx, routine.recipeId);
     const recipe = typeof found === "string" ? undefined : found;
@@ -547,15 +554,15 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
     out = await routineBot(ctx, routine, { ...out, via: manual ? "manual" : "schedule" }, mode, { ...values, inputs: values, ...dateVars(started, tz), routine: routine.label }, manual ? undefined : slot);
   }
   if (manual) out = { ...out, via: "manual" };
-  const comparison = routine.recipeId === "watch-page" && out.status === "ok"
+  const comparison = !watch && routine.recipeId === "watch-page" && out.status === "ok"
     ? out.steps.find((step) => step.action === "browser.page.compare.v1")?.output as { baseline?: boolean; changed?: boolean } | undefined
     : undefined;
   if (comparison) out = { ...out, summary: comparison.baseline ? "Page baseline saved." : comparison.changed ? "Page changed." : "Page unchanged." };
   await remember(ctx, KEY.history + id, out);
   // A note routine's runs show in the note's Recent runs too, beside the ones the person ran from the note.
   if (routine.note) await remember(ctx, KEY.noteRuns + routine.note.noteId, out).catch((e: unknown) => ctx.log("note run not kept", errText(e)));
-  if (!isHeartbeat(routine)) await publishSidebar(ctx);
-  if (!held && (!comparison || comparison.changed)) await notify(ctx, routine.notify, out, routine.label);
+  if (!isHeartbeat(routine) && !watch) await publishSidebar(ctx);
+  if (!held && !watch && (!comparison || comparison.changed)) await notify(ctx, routine.notify, out, routine.label);
   if (!manual) selfPaused = (await afterScheduledFire(ctx, id, out, { reregister: !deferredRetry, held, slot })) || selfPaused;
   if (!manual && !selfPaused && !held && out.status !== "skipped" && runFailed(out)) {
     throw Object.assign(new Error(out.summary), { code: "upstream_error", detail: { runId: out.id, routine: id } });
@@ -829,7 +836,7 @@ async function publishSidebar(ctx: WorkerCtx) {
   try {
     const now = Date.now();
     const [recipes, manual, routines, marks] = await Promise.all([allRecipes(ctx), kv.get<RunRecord[]>(ctx, KEY.recent), listRoutinesOnly(ctx), kv.values<RunningMark>(ctx, KEY.running)]);
-    const ofRecipes = routines.filter((r) => !isHeartbeat(r));
+    const ofRecipes = routines.filter((r) => !isHeartbeat(r) && !watchOf(r));
     const history = ofRecipes.length ? await kv.many<RunRecord[]>(ctx, ofRecipes.map((r) => KEY.history + r.id)) : new Map<string, RunRecord[]>();
     const runs = [...(manual ?? []), ...[...history.values()].flat()];
     const titles = new Map(recipes.map((r) => [r.id, r.title] as const));
@@ -1435,6 +1442,7 @@ export default defineWorker<RecipesActions>({
       kv.del(ctx, KEY.noteDef + r.id),
       clearDeferral(ctx, r.id),
     ]);
+    if (watchOf(r)) await forgetWatch(ctx, r.id);
     if (!isHeartbeat(r)) await publishSidebar(ctx); // its runs go with it
     return { deleted: true, ...(keptAt !== undefined ? { undo: undoDelete(r, keptAt) } : {}) };
   },

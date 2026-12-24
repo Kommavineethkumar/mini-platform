@@ -6,6 +6,7 @@
 import { type BotLookInfo, botLookOf } from "@mini/types";
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { NoteScheduleForm, NoteScheduleView } from "@mini/sdk/runs";
+import type { PageWatch } from "./pageWatch";
 import type { ExpectedRoutine, RecipesUndo } from "./undo";
 import type { RunUndone, StepMade, StepUndo } from "./runHints";
 import type { RunUndoInput, RunUndoOutput } from "./runUndo";
@@ -124,6 +125,8 @@ export interface Routine {
   heartbeat?: Heartbeat;
   /** A note routine's note (kind `note`). */
   note?: NoteRef;
+  /** "Tell me when this page changes": what to look for on the page (pageWatch.ts). Only on a routine of "Watch a web page". */
+  watch?: PageWatch;
   /** The most the agent may do in a heartbeat run (the person's agent mode still decides). Defaults to Ask. */
   mode?: Mode;
   /**
@@ -249,12 +252,11 @@ export const BUILTIN: Recipe[] = [
   {
     id: "watch-page",
     title: "Watch a web page",
-    description: "Compare a page's visible text on a schedule. Requires an open Browser view; the first check saves a baseline.",
+    description: "Mini looks at a page on a schedule and tells you when it changes, or when a word or phrase appears or goes away.",
     icon: "globe",
     category: "browser",
     inputs: [
       { name: "url", label: "Page address", type: "url", required: true },
-      { name: "watchId", label: "Unique watch ID", type: "text", required: true, placeholder: "Letters, numbers, underscores or hyphens" },
     ],
     prompt: "",
     steps: [
@@ -531,8 +533,20 @@ export function resolveInputs(recipe: Recipe, given: Record<string, unknown> = {
     if (v && i.type === "path" && (v.includes("\0") || v.split("/").includes(".."))) throw new Error(`${i.label} must be a path inside the workspace.`);
     out[i.name] = v.slice(0, 4000);
   }
+  // The name the Browser keeps a watched page under was once typed by the person. A routine saved with one goes on with it; else
+  // it is made from the page's address, so nobody has to think of one.
+  if (!recipe.inputs.some((i) => i.name === "watchId") && recipe.steps?.some((s) => s.action === "browser.page.compare.v1" && s.input?.watchId === "{{watchId}}")) {
+    const own = typeof given.watchId === "string" ? given.watchId.trim() : "";
+    out.watchId = /^[a-zA-Z0-9_-]{1,80}$/.test(own) ? own : `page-${hash(out.url ?? "")}`;
+  }
   return out;
 }
+
+const hash = (s: string): string => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
+  return h.toString(36);
+};
 
 // ---------------------------------------------------------------- templates
 

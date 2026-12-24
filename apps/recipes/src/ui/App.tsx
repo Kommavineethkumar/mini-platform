@@ -25,6 +25,9 @@ import { focusFell } from "./focus";
 import { nextRunOf, skipping } from "../skip";
 import { SkipRuns } from "./SkipRuns";
 import { isNewRecipe, lastRunLine } from "./fresh";
+import { pageFrom, watchOf, WATCH_RECIPE } from "../pageWatch";
+import { WatchedPages } from "./WatchedPages";
+import { WatchSheet } from "./WatchSheet";
 
 type Tab = "recipes" | "routines";
 /** The label of the Undo button on the toast after a routine is deleted; the shell sends it back as `command toast.action`. */
@@ -35,10 +38,12 @@ type Panel =
   /** `key` names the draft (drafts.ts): the recipe's id, or one of its own for a new recipe. */
   | { kind: "edit"; id?: string; key: string; draft?: RecipeForm; idea?: IdeaNote }
   | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string> }
+  /** "Tell me when this page changes": a page from the Browser, a watched one to change, or neither. */
+  | { kind: "watch"; page?: { url: string; title: string }; routineId?: string; words?: boolean }
   | { kind: "heartbeat"; routineId?: string; chat?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
 
 /** What another app (Bot Studio, the Portal, the Agent's run view) hands over when it opens Recipes. */
-type Params = { inputs?: Record<string, string>; recipeId?: string; tab?: Tab; routineId?: string; /** The run to show in that routine's history (a finished routine's message). */ runId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: unknown; /** From this app's own views: a kept draft to go on with, or a new recipe. */ draft?: string; edit?: "new" };
+type Params = { inputs?: Record<string, string>; recipeId?: string; tab?: Tab; routineId?: string; /** The run to show in that routine's history (a finished routine's message). */ runId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: unknown; /** From this app's own views: a kept draft to go on with, or a new recipe. */ draft?: string; edit?: "new"; /** From the Browser's menu: a page to watch, as { url, title }. */ watch?: unknown; /** A watched page's message: choose a word to look for on `routineId`'s page. */ watchWords?: boolean };
 type BotPreset = { chat: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
 const botPreset = (p: Params & { conversationId: string }): BotPreset => ({
   chat: p.conversationId, bot: p.bot, label: p.label, prompt: p.prompt, schedule: p.schedule,
@@ -57,7 +62,7 @@ export function App() {
   const [cat, setCat] = useState<string>("all");
   const [q, setQ] = useState("");
   const [headMenu, setHeadMenu] = useState<{ x: number; y: number } | null>(null);
-  const [panel, setPanel] = useState<Panel>(params.recipeId ? { kind: "detail", id: params.recipeId, inputs: params.inputs } : params.conversationId ? { kind: "heartbeat", ...botPreset({ ...params, conversationId: params.conversationId }) } : params.edit === "new" ? { kind: "edit", key: newDraftKey() } : { kind: "none" });
+  const [panel, setPanel] = useState<Panel>(watchPanel(params) ?? (params.recipeId ? { kind: "detail", id: params.recipeId, inputs: params.inputs } : params.conversationId ? { kind: "heartbeat", ...botPreset({ ...params, conversationId: params.conversationId }) } : params.edit === "new" ? { kind: "edit", key: newDraftKey() } : { kind: "none" }));
   const panelNow = useRef(panel);
   panelNow.current = panel;
   const [pendingBot, setPendingBot] = useState<BotPreset | null>(null);
@@ -124,6 +129,14 @@ export function App() {
       const args = (c?.args ?? {}) as Params & { params?: Params };
       const a = args.params ?? args;
       if (c?.name === "view.params" && a.draft) { void drafts.open(a.draft).then((there) => { if (!there) draftGone(); }).catch(draftGone); return; }
+      const watching = c?.name === "view.params" ? watchPanel(a) : undefined;
+      if (watching) {
+        if (held.current) { openAnother(a); return; }
+        void refresh.current();
+        setTab("routines");
+        setPanel(watching);
+        return;
+      }
       if (c?.name === "view.params" && held.current && (a.edit === "new" || (a.recipeId && (a.inputs || !showsRecipe(panelNow.current, a.recipeId))))) { openAnother(a); return; }
       if (c?.name === "view.params" && a.edit === "new") newRecipe();
       if (c?.name === "view.params" && a.conversationId) {
@@ -231,6 +244,10 @@ export function App() {
     return m;
   }, [d.recipes]);
 
+  // A watched page is a routine that reads as a page: it has a list of its own above the others.
+  const [watched, others] = useMemo(() => [(d.routines ?? []).filter((r) => watchOf(r)), d.routines && d.routines.filter((r) => !watchOf(r))] as const, [d.routines]);
+  const onDeleted = (gone: DeletedRoutine) => { deleted.current = gone; mini.ui.toast(watchOf(gone.routine) ? `Stopped watching “${gone.routine.label}”` : `Deleted “${gone.routine.label}”`, UNDO); };
+
   const find = (id: string) => d.recipes?.find((r) => r.id === id);
   // The shell names the app; the title reports what is open: the recipe or routine in a panel, else the tab.
   const activeTitle = activeContext(panel, tab, d.recipes ?? [], d.routines ?? []);
@@ -290,6 +307,7 @@ export function App() {
           )}
           {headMenu && (
             <Popover x={headMenu.x} y={headMenu.y} width={HEAD_MENU_WIDTH} label="More" onClose={() => setHeadMenu(null)}>
+              <MenuItem icon="bell" onClick={() => { setHeadMenu(null); setPanel({ kind: "watch" }); }}>Watch a web page…</MenuItem>
               <MenuItem icon="agent" onClick={() => { setHeadMenu(null); setPanel({ kind: "heartbeat" }); }}>Continue a chat on a schedule…</MenuItem>
               {files.on && <MenuItem icon="upload" onClick={() => { setHeadMenu(null); files.choose(); }}>Open a recipe file…</MenuItem>}
             </Popover>
@@ -330,14 +348,21 @@ export function App() {
             {week.on && !!d.routines?.length && <RoutineViewSwitch week={week} />}
             {week.view === "week" && d.routines?.length ? (
               <Week rows={d.routines} onOpen={week.openInList} onList={() => week.setView("list")} onRecipes={() => setTab("recipes")} />
-            ) : <Routines rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} historyVersion={historyVersion} tz={tz} refresh={d.refresh} dry={dryRoutine} runDetail={runDetail} actions={d.actions} shownRun={shownRun} onShowRun={setShownRun}
+            ) : <>
+              <WatchedPages rows={watched} open={open} setOpen={setOpen} tz={tz} refresh={d.refresh} onEdit={(r, words) => setPanel({ kind: "watch", routineId: r.id, ...(words ? { words } : {}) })} onDeleted={onDeleted} />
+              {(others === null || others.length > 0 || !watched.length || d.routineError) && <>
+              {watched.length > 0 && <h2 class="rc-sec">Routines</h2>}
+              <Routines rows={others} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} historyVersion={historyVersion} tz={tz} refresh={d.refresh} dry={dryRoutine} runDetail={runDetail} actions={d.actions} shownRun={shownRun} onShowRun={setShownRun}
               onEdit={(r) => {
                 // A note's schedule is changed where the note is: its copy, inputs and time are set from the note's run block.
                 if (r.note) mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId: r.note.noteId } });
+                // One made with a watch ID typed by hand before that was taken care of: changed as the page it watches.
+                else if (r.recipeId === WATCH_RECIPE && find(WATCH_RECIPE)?.steps.some((s) => s.action === "browser.page.compare.v1")) setPanel({ kind: "watch", routineId: r.id });
                 else setPanel(isHeartbeat(r) ? { kind: "heartbeat", routineId: r.id } : { kind: "routine", recipeId: r.recipeId, routineId: r.id });
               }}
               onNew={() => setTab("recipes")}
-              onDeleted={(d) => { deleted.current = d; mini.ui.toast(`Deleted “${d.routine.label}”`, UNDO); }} />}
+              onDeleted={onDeleted} /></>}
+            </>}
           </>)}
           </div>
         </div>
@@ -349,7 +374,7 @@ export function App() {
       {panel.kind === "detail" && find(panel.id) && (
         <Detail key={panel.id} recipe={find(panel.id)!} presetInputs={panel.inputs} routines={routinesByRecipe.get(panel.id)} actions={d.actions} onRunsChanged={d.refresh} installed={d.installed} catalogue={d.catalogue} onClose={close} onHeld={onHeld}
           onEdit={() => editRecipe(panel.id)}
-          onRoutine={(inputs) => setPanel({ kind: "routine", recipeId: panel.id, inputs })} />
+          onRoutine={(inputs) => setPanel(panel.id === WATCH_RECIPE ? { kind: "watch", page: pageFrom({ url: inputs.url }) } : { kind: "routine", recipeId: panel.id, inputs })} />
       )}
       {panel.kind === "edit" && (!panel.id || d.recipes) && (
         <Editor key={`${panel.key}${panel.draft ? " kept" : ""}`} recipe={panel.id ? find(panel.id) : undefined} draft={panel.draft} idea={panel.idea} actions={d.actions} routines={d.routines ?? []}
@@ -359,6 +384,12 @@ export function App() {
           onDeleted={() => { drafts.drop(panel.key); void d.refresh(); setPanel(current => current === panel ? { kind: "none" } : current); }}
           onSaved={(r) => { drafts.drop(panel.key); void d.refresh(); setPanel(current => current === panel ? { kind: "detail", id: r.id } : current); }} />
       )}
+      {panel.kind === "watch" && d.routines && (() => {
+        // The same page again is the watch there is, not a second one.
+        const row = d.routines.find((r) => (panel.routineId ? r.id === panel.routineId : panel.page && watchOf(r) && r.inputs.url === panel.page.url));
+        return <WatchSheet key={panel.routineId ?? panel.page?.url ?? "new"} routine={row} page={panel.page} words={panel.words} watched={watched.length}
+          onHeld={onHeld} onClose={close} onSaved={() => { setTab("routines"); return d.refresh(); }} />;
+      })()}
       {panel.kind === "heartbeat" && (
         <HeartbeatSheet key={panel.routineId ?? panel.chat ?? "new"} routine={d.routines?.find((x) => x.id === panel.routineId)} presetChat={panel.chat} bot={panel.bot === true} initialLabel={panel.label} initialPrompt={panel.prompt} initialSchedule={panel.schedule} initialMode={panel.mode}
           onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
@@ -369,6 +400,13 @@ export function App() {
       )}
     </div>
   );
+}
+
+/** The panel for a page to watch that another view named, or undefined. */
+function watchPanel(p: Params): Panel | undefined {
+  const page = pageFrom(p.watch);
+  if (page) return { kind: "watch", page };
+  return p.watchWords === true && typeof p.routineId === "string" ? { kind: "watch", routineId: p.routineId, words: true } : undefined;
 }
 
 /** Is this recipe already open to run? */
@@ -587,6 +625,7 @@ function activeContext(panel: Panel, tab: Tab, recipes: Recipe[], routines: Rout
     case "detail": return recipeTitle(panel.id) ?? "Recipe";
     case "edit": return panel.id ? recipeTitle(panel.id) ?? "Edit recipe" : "New recipe";
     case "routine": return routineLabel(panel.routineId) ?? recipeTitle(panel.recipeId) ?? "New routine";
+    case "watch": return routineLabel(panel.routineId) ?? panel.page?.title ?? "Watch a web page";
     case "heartbeat": return routineLabel(panel.routineId) ?? panel.label ?? "Chat routine";
     default: return tab === "routines" ? "Routines" : "Recipes";
   }

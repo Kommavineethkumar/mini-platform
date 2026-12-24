@@ -1,0 +1,16 @@
+/* "Tell me when this page changes" (WatchSheet.tsx) and the pages being watched (WatchedPages.tsx). */
+.rc-sec { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.rc-list > .rc-sec, .rc-list > .sr-only { box-shadow: none; background: none; border-radius: 0; }
+.rc-watched .found { display: flex; gap: var(--sp-15); align-items: baseline; margin-top: var(--sp-1); font-size: var(--fs-sm); color: var(--ink); overflow-wrap: anywhere; }
+.rc-watched .found .icon, .rc-watched .found svg { flex: none; color: var(--muted); }
+.rc-watch-noisy { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0 var(--sp-35) var(--sp-3) 50px; } /* style-ok: lines up with .rc-hist under the row's chevron */
+.rc-watch { display: flex; flex-direction: column; gap: var(--sp-4); }
+.rc-watch p { margin: 0; }
+.rc-watch-page { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--ink2); font-size: var(--fs-body); }
+.rc-watch-page span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-watch-look { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.rc-watch-look legend { padding: 0; }
+.rc-watch-words { padding-left: calc(16px + var(--sp-2)); } /* style-ok: under the radio's label, past its 16px box */
+.rc-watch-done { display: flex; gap: var(--sp-3); align-items: flex-start; }
+.rc-watch-done .t { font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; margin-bottom: var(--sp-1); }
+.rc-watch-done:focus { outline: none; }
