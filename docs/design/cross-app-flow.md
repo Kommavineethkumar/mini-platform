@@ -296,6 +296,26 @@ boards it was put on (`boards`, `work.feedback.canvas` 1.7), so its "Where this 
 board" where the board lacks newer cards ("Where this session is" in [trail.md](trail.md)); Update on such a row opens the board with
 its own "Bring them in" offer ready ("Update from the session" in [trail.md](trail.md)). See [trail.md](trail.md).
 
+## The Dashboard: pinned here, written down here, sent on
+
+The Dashboard takes `share.url` and `share.text` ("Pin to Dashboard", its main view) and keeps what came as a tile of its own: `page` or `note`,
+built-ins that the widget lists do not offer and that no shared or team layout can name (`pinned: true` in `core/builtins.ts`). It is a
+copy on this device for this person, with the icon of the app it came from. Adding it is the only thing that happens, with an Undo in the notice; ticking a `- [ ]` row changes the tile and
+never the note it came from. Before a pin makes a dashboard that follows the team's layout the person's own, a dialog says what that does and that only
+they will see it; on a dashboard the organization fixed nothing is added, and the same thing can be sent somewhere else.
+
+| Arrival or exit (file) | Entry points | What crosses (exact keys) | To | Left out | Tests |
+|---|---|---|---|---|---|
+| in: `apps/dashboard/src/core/pins.ts` `pinFromIntent`, `pinState.ts` `Pins` | "Send to…" in any app, then Pin to Dashboard | `text`, `title`, `back` (at most 6,000 characters, cut at the end of a line and said on the tile); `url`, `title`, `excerpt`, `back` (http(s) only, none with a user name in it); the app is the host's `from` | the Dashboard's layout (`storage.kv`) | every other field; a page that is already there is shown, not added twice; the params a pane was opened with do nothing the second time (`arrivalMark`) | `pins.test.ts`, `pins.ui.test.tsx` |
+| back: `pinState.ts` `openSource` | "From Notes" on a tile, when `back` was sent | the sender's own `back` | the app in `from` | everything else | `pins.ui.test.tsx` |
+| out: `core/capture.ts` `dataFor`, `ui/Capture.tsx` | the greeting's box and the Write it down tile | `create.note` `{ text }`; `create.task` `{ title, notes?, due? }`; `create.event` `{ title, notes?, start? }`; `ask.agent` `{ prompt }`: only what the person typed, and the day they typed | the app the person picks, or chose for good | nothing is added. Mini's own notice says where it went, with Open, so the box does not say it again. The words stay in the box until the answer is `ok`, and unsent ones are kept per workspace (`capture.v1.<tile>`) | `capture.test.ts`, `capture.ui.test.tsx` |
+| out: `core/tileText.ts` `tileSend`, `ui/TileMenu.tsx` | a tile's own menu (its … button or a right click), "Send to…" | a pinned page: `share.url` `{ url, title, excerpt?, back }`; a note, Quick links' web links, and what an app's or a built widget shows: `share.text` `{ text, title, back }`; `back` is `{ view: "main", params: { tile } }`, which shows that tile again | the app the person picks (`choose: true`) | rows and widgets marked `private: true`, a `secret` widget, anything while the audience may not see it in full, where rows open, Mini's own places in Quick links | `pins.test.ts`, `pins.ui.test.tsx` |
+
+Two views of the Dashboard can be open at once. Each reads the layout again when the other wrote it (`storage.changed`, `Store.adopt`), when it
+comes back in sight and before something sent here is added, so neither writes an old copy over the other's tiles.
+
+What pinned tiles hold is not in `dashboard.widgets.list.v1` (it says `note` or `page`), nor in the note kept for the Browser's new tab page, nor in a
+shared layout. It is in a dashboard the person exports, and the export says so.
 ## A found thing, from the launcher
 
 Search in the launcher (⌘K) and press ⌘K again on what it found: the Actions menu does things with it without opening its app
