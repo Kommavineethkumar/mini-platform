@@ -54,12 +54,20 @@ describe("notes worker actions", () => {
     expect((await worker["notes.list.v1"](undefined, ctx)).notes.map((n) => n.id)).toEqual([b.id]);
   });
 
+  it("a note in Trash is told from one that is gone by a code", async () => {
+    const { ctx } = fakeCtx();
+    const { id } = await worker["notes.create.v1"]({ text: "Packing" }, ctx);
+    await worker["notes.delete.v1"]({ id }, ctx);
+    for (const act of ["notes.copy.v1", "notes.get.v1", "notes.export.v1", "notes.append.v1"] as const) await expect(worker[act]({ id, text: "x" } as never, ctx)).rejects.toMatchObject({ code: "conflict", detail: { reason: "in_trash" } });
+  });
+
   it("rejects bad input with readable errors and never touches storage", async () => {
     const { ctx, calls } = fakeCtx();
     await expect(worker["notes.create.v1"]({ text: 5 as any }, ctx)).rejects.toThrow('"text" must be a string');
     await expect(worker["notes.create.v1"]({ text: "x".repeat(200_001) }, ctx)).rejects.toThrow(/too long/);
     await expect(worker["notes.update.v1"]({ id: "bad id" }, ctx)).rejects.toThrow(/"id"/);
     await expect(worker["notes.update.v1"]({ id: "n_missing" }, ctx)).rejects.toThrow(/No note with id n_missing/);
+    await expect(worker["notes.copy.v1"]({ id: "n_missing" }, ctx)).rejects.toMatchObject({ code: "not_found" });
     await expect(worker["notes.search.v1"]({ query: 1 as any }, ctx)).rejects.toThrow(/"query"/);
     expect(calls.filter((c) => c.op === "set")).toHaveLength(0);
   });

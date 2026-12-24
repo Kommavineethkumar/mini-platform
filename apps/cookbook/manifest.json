@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.cookbook",
   "name": "Cookbook",
-  "version": "0.28.0",
+  "version": "0.29.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -88,6 +88,10 @@
       "id": "page.links",
       "version": "1.0.0",
       "features": []
+    },
+    {
+      "id": "linked.items",
+      "version": "1.0.0"
     }
   ],
   "intents": [
@@ -3536,6 +3540,76 @@
         },
         "required": [
           "dates"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.linked.items.v1",
+      "title": "Name dishes for a link",
+      "description": "For links between items of different apps: what the person's own dishes with these keys are called, or which of them a few words find. Never one of the team's. Only Mini's own linking asks this. To find out more, use cookbook.dish.get.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
         ]
       },
       "sideEffect": "none",

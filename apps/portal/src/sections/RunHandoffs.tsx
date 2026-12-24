@@ -157,7 +157,7 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   };
 
   return (
-    <Section title="Run handoffs" sub="Review what a teammate chose to share before taking responsibility. A decision here does not start an Agent run." gap={12}>
+    <Section title="Handed-over work" sub="Look at what a teammate shares with you before you take their agent's work over. Your answer here does not start an agent." gap={12}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
         <Segmented label="Handoff direction" value={direction} onChange={(d) => { reviewOffer(null); setDirection(d); }}
           items={[{ value: "received", label: "Received" }, { value: "sent", label: "Sent" }]} />
@@ -165,7 +165,7 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
       </div>
       {linkGone && <p role="status">This offer is no longer here. The sender may have taken it back.</p>}
       {res.loading && view.data && !rows.length && <p role="status">Checking {direction} handoffs…</p>}
-      <Async res={view} isEmpty={() => !res.loading && !rows.length} empty={<EmptyState icon="agent" title="No run handoffs" sub={direction === "received" ? "Offers sent to you appear here." : "Offers you send to a teammate appear here."} />}>
+      <Async res={view} isEmpty={() => !res.loading && !rows.length} empty={<EmptyState icon="agent" title="Nothing handed over" sub={direction === "received" ? "Offers sent to you appear here." : "Offers you send to a teammate appear here."} />}>
         {() => !res.error && rows.length ? (
           <Rows keys={rows.map((offer) => offer.id)} view={direction} class="portal-list" aria-label={direction === "received" ? "Received handoffs" : "Sent handoffs"}>
             {rows.map((offer) => {

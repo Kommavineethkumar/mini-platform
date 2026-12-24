@@ -2,7 +2,7 @@
 // thing to do first. When it shows is in state/newHereStore.ts. It is for the reader alone, goes with "Got it" or after three days,
 // and the page's other suggestions wait while it is up (newHere.css).
 import { useEffect } from "preact/hooks";
-import { AppIcon, Avatar, Button, Icon, ago, markWords } from "@mini/kit";
+import { AppIcon, Avatar, Button, Icon, markWords } from "@mini/kit";
 import { api } from "../api/client";
 import { openCanDo } from "../state/canDoStore";
 import { teamPlace } from "../state/homeTeamStore";
@@ -19,6 +19,7 @@ import { addAllWords } from "../state/teamApps";
 import { addTeamApps, addingApps, appsMissing } from "../state/teamAppsStore";
 import { asks, lookAsk, openAsk } from "../state/whoToAskStore";
 import { focusFrontView } from "./focusReturn";
+import { since } from "./KickOffCard";
 import { LookOnly } from "./LookOnly";
 import { keepHomeFocus } from "./NextThingCard";
 import "./newHere.css";
@@ -40,7 +41,7 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
       <h2 class="new-here-title" id="new-here-title">Welcome to {placeName(scope)}</h2>
       <p class="new-here-sub">
         {it.description || (scope.kind === "project" ? `A project in ${scope.label.workspace}` : `A workspace at ${scope.label.org ?? "your organisation"}`)}
-        {started && <span>{started.by.name} started it with “{started.name}” {ago(started.at)}.</span>}
+        {started && <span>{started.by.name} started it with “{started.name}” {since(started.at)}.</span>}
       </p>
       {words.length > 0 && <ul class="new-here-words" aria-label="From your teammates">{words.map((w) => <li key={w.key}>{markWords(w.words, wordsIn(scope), openWord)}<small>{w.by}</small></li>)}</ul>}
       <ul class="new-here-people" aria-label="Who is here">

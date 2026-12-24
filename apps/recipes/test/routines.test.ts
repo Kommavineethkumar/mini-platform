@@ -384,7 +384,7 @@ describe("heartbeat runs", () => {
 
   it("a recipe routine whose step fails throws too, after recording", async () => {
     const c = fakeCtx({ actions: ACTIONS, invoke: () => { throw new Error("disk full"); } });
-    const { routine } = await worker["recipes.routine.create.v1"]({ recipeId: "daily-standup", inputs: {}, every: 5 }, c.ctx);
+    const { routine } = await worker["recipes.routine.create.v1"]({ recipeId: "daily-standup", inputs: { focus: "Ship it" }, every: 5 }, c.ctx);
     await expect(worker["recipes.routine.fire.v1"]({ routineId: routine.id }, c.ctx)).rejects.toThrow(/failed/);
     expect((c.store.get(`history:${routine.id}`) as any[]).length).toBe(1);
   });
