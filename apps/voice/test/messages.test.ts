@@ -115,7 +115,8 @@ describe("handing messages over", () => {
   });
 
   it("gives one up after a day, and says so", async () => {
-    const r = rig(busy, [msg({ at: 10_000 - GIVE_UP_MS - 1, tries: 40 })]);
+    const r = rig(busy, [msg({ tries: 40 })]);
+    r.r.now = GIVE_UP_MS + 1_001;
     await r.m.run(); await flush();
     expect(r.asked).toEqual([]);
     expect(r.store.list()[0]).toMatchObject({ state: "failed", why: "Scout was busy for a day, so this was not sent." });
@@ -175,7 +176,7 @@ describe("voice.message.v1", () => {
     const ctx = {
       actor, context: {}, settings: {}, log: () => {},
       invoke: async () => ({ bots: [{ id: "b1", title: "Scout" }] }),
-      cap: async (_c: string, op: string, a: any) => {
+      cap: async (_c: string, op: string, a: { key: string; expected: { value?: unknown }; replacement: { value?: unknown } }) => {
         if (op === "get") return { value: await store.get(a.key) };
         if (op === "compareExchange") return { swapped: await store.compareExchange(a.key, a.expected.value, a.replacement.value) };
         throw new Error(op);

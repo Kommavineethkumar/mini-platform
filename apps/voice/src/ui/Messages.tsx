@@ -42,7 +42,10 @@ export function MessageList({ list, call, busy }: { list: readonly VoiceMessage[
           return (
             <li key={m.id} data-state={m.state}>
               <div class="q">{fresh && <span class="msg-dot" role="img" aria-label="New" />}{m.state === "left" ? m.text : `To ${m.who}: ${m.text}`}</div>
-              {m.reply && <div class="msg-reply" tabIndex={0} role="group" aria-label={`Answer from ${m.who}`}>{m.reply}</div>}
+              {m.reply && (
+                // biome-ignore lint/a11y/noNoninteractiveTabindex: a long answer scrolls, so the keyboard has to reach it
+                <section class="msg-reply" tabIndex={0} aria-label={`Answer from ${m.who}`}>{m.reply}</section>
+              )}
               <div class="meta">
                 <span class="faint">{messageLine(m)}</span><span class="faint num" title={new Date(m.at).toLocaleString()}>{ago(m.at)}</span><span style={{ flex: 1 }} />
                 {spokenOf(m) && <Button size="sm" kind={fresh ? "" : "ghost"} icon="play" label={`Play message ${m.state === "left" ? "from" : "answer from"} ${m.who}`} disabled={busy} onClick={() => void play(m)}>Play</Button>}
