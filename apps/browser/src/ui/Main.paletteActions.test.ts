@@ -138,11 +138,11 @@ describe("the manifest and the registration", () => {
     expect(entry(IDS.tidy)?.sideEffect).toBe("destructive");
     expect(entry(IDS.mute)?.sideEffect).toBe("local");
     // The empty message is how the command bar knows not to say "…: done." over what each of these shows for itself.
-    for (const id of PALETTE_ACTION_IDS) expect(entry(id)?.output.properties, id).toMatchObject({ message: { type: "string" } });
-    expect(entry(IDS.mute)?.output.properties).toEqual({ muted: { type: "boolean" }, message: { type: "string" } });
+    for (const id of PALETTE_ACTION_IDS) expect(entry(id)?.output.properties, id).toMatchObject({ message: { type: "string", maxLength: 0 } });
+    expect(entry(IDS.mute)?.output.properties).toEqual({ muted: { type: "boolean" }, message: { type: "string", maxLength: 0 } });
     expect(entry(IDS.agentsRead)?.sideEffect).toBe("local");
     expect(entry(IDS.readLater)?.title).toBe("Read page later");
-    expect(entry(IDS.agentsRead)?.output.properties).toEqual({ readOnly: { type: "boolean" }, message: { type: "string" } });
+    expect(entry(IDS.agentsRead)?.output.properties).toEqual({ readOnly: { type: "boolean" }, message: { type: "string", maxLength: 0 } });
     expect(entry(IDS.markdown)?.sideEffect).toBe("local");
     expect(entry(IDS.reopen)?.sideEffect).toBe("local");
     expect(entry(IDS.recent)?.sideEffect).toBe("local");
