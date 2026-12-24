@@ -22,7 +22,8 @@ export interface WidgetList { decls: WidgetDecl[]; source: "widgets" | "apps" | 
 export type RequestsResult = { ok: true; requests: PendingRequest[] } | { ok: false; reason: "forbidden" | "error"; message: string };
 export interface AppSummary { count: number | null; apps: { id: string; name: string }[]; sessions: number | null; source: "apps" | "actions" }
 export interface HostWidget { status: "loading" | "ok" | "stale" | "error" | "paused" | "off"; data: unknown; updatedAt?: number | null; reason?: string; error?: string }
-export interface OpenArgs { app: string; view?: string; params?: unknown; slot?: string }
+/** `beside`: stand next to what was just opened, in a pane added for it, never in its place. */
+export interface OpenArgs { app: string; view?: string; params?: unknown; slot?: string; beside?: boolean }
 
 /** What became of a hand-off: `none` means no app here takes it, `cancelled` that the person closed the chooser. */
 export interface SentIntent { ok: boolean; status: string; handler?: string | null; message?: string }

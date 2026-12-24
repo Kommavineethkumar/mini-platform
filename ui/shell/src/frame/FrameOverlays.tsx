@@ -10,6 +10,7 @@ import { menubarCustomizeOpen } from "../state/glanceBoot";
 import { appReview } from "../state/inbox";
 import { switchSheet } from "../state/islandSwitch";
 import { launcherOpen } from "../state/launcher";
+import { connectModelAsk } from "../state/connectModel";
 import { stainKeptAsk } from "../state/stainKeptAsk";
 import { workspaceEdit } from "../state/workspaceEdit";
 import { assertiveText, politeText } from "../state/announce";
@@ -62,6 +63,8 @@ const KitMount = lazyComponent(() => import("./KitDialogs").then((m) => m.KitMou
 const JoinAppsMount = lazyComponent(() => import("../pages/common/JoinApps").then((m) => m.JoinAppsMount));
 // The sidebar's workspace menu: rename or remove the open workspace, with the dialogs Settings › Workspaces has.
 const WorkspaceEditDialog = lazyComponent(() => import("../pages/settings/Workspaces").then((m) => m.WorkspaceEditDialog));
+// Settings › Models' shortest ways to a model, over the app that asked (`settings {section: "models", connect}`).
+const ConnectModelMount = lazyComponent(() => import("./ConnectModel").then((m) => m.ConnectModelMount));
 const AppReview = lazyComponent(() => import("./AppReview").then((m) => m.AppReview));
 const BuilderDialog = lazyComponent(() => import("./BuilderDialog").then((m) => m.BuilderDialog));
 const MenubarCustomize = lazyComponent(() => import("./MenubarCustomize").then((m) => m.MenubarCustomize));
@@ -123,6 +126,7 @@ export function Overlays() {
       {moveDialogFor.value && <MoveDialog id={moveDialogFor.value} />}
       {newWorkspaceOpen.value && <NewWorkspaceDialog />}
       {workspaceEdit.value && <WorkspaceEditDialog />}
+      {connectModelAsk.value && <ConnectModelMount />}
       <MakeStackMount />
       <ProjectPickMount />
       <EnvironmentSheetMount />

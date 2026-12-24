@@ -45,7 +45,10 @@ async function deliver(store: Store, to: Dest, text: string, when?: When): Promi
   try {
     if (to === "ask") {
       const how = await store.host.askAgent(text.trim());
-      if (how !== "cancelled") store.noteSetup("asked");
+      // With no model the question waits in the Agent's box, where a model can be connected: say so, and it is not asked yet.
+      const waits = (how === "intent" || how === "view") && store.agentModel.peek() !== true && (await store.loadAgentModel()) === false;
+      if (how !== "cancelled" && !waits) store.noteSetup("asked");
+      if (waits) return { keep: false, said: { text: "Your question is kept in the Agent. Connect a model there to send it." } };
       if (how === "view") return { keep: false };
       return readAnswer("ask", { ok: how === "intent", status: how === "intent" ? "ok" : how });
     }

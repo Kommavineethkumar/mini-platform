@@ -78,14 +78,14 @@ An empty state is a failure of setup, not a design opportunity. Each app must op
 
 | App | Never shows | Shows instead on first open |
 | --- | --- | --- |
-| Dashboard | a blank canvas | the Setup checklist, plus one widget from each installed app that declares a default widget (System Monitor, Team Board, Recipes) |
-| Agent | a bare prompt box | 3 starter prompts that use installed apps ("Summarise my open tabs", "Make a note from this page", "Plan my week on the board"); with no model, the discovery rows and 1-click Connect in place of the prompt |
+| Dashboard | a blank canvas | "What do you want to do first?": four goals that open the right apps, with the setup steps under them, plus one widget from each installed app that declares a default widget (System Monitor, Team Board, Recipes) |
+| Agent | a bare prompt box | 3 starter prompts that use installed apps ("Summarise my open tabs", "Make a note from this page", "Plan my week on the board"); with no model, the ways to one (this computer, a key, the free local app) over a box that already takes the message and sends it once a model is connected |
 | Notes | "No notes" | a "Welcome to Notes" note with markdown, a checklist and a link to the agent |
 | Files | an empty tree | the workspace folder (or Home) with recent files; when there is no folder, one "Choose a folder" action |
 | Recipes | an empty list | 3 built-in recipes (Morning brief, Clean up downloads, Page to note) marked "Sample" |
 | Team Board | an empty board | with `seedDemo`: the sample board; personal: a "My week" board with To do / Doing / Done and two example cards |
 | Vault | "No items" | an explanation of what is stored, "Import from browser" and "Add API key", and any keys the person added themselves |
-| Builder | an empty editor | a gallery of 3 templates (widget, view, service) with a live preview |
+| Builder | an empty editor | the box to describe an app and pictures of what you can make; with no model, ready-made apps to open in one press |
 | Browser | a blank new tab | the Start page: workspace tabs, recent sites, and the top-bar search with a focused caret |
 
 Rules every app follows:
