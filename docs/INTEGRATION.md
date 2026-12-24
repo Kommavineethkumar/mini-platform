@@ -299,6 +299,22 @@ The answer is `{ ok: true }` or `{ ok: false, say }` with the reason in plain wo
 the run that is known stay, and the list does not offer it.
 `ui/shell/src/state/lastRunMixed.test.ts` runs the real broker with both sides of the shapes.
 
+## `coding.site`: a frame link for the page being built
+
+Status: v1.0, 2026-12, part of "Your page, checked as you save" (Labs). The shapes and parsers are `@mini/sdk/site`
+(`sdk/js/src/site.ts`). The Browser provides it, the Editor consumes it, `optional`, only while its switch `labsYourPage` is on; the
+Browser refuses any other consumer (`refused`). No page is read and nothing is loaded for it until the link is open.
+The state is `{ v: 1, sites }`: at most four pages served from this computer that are open in the Browser, the one used last first.
+Never a private tab, an agent's tab or a page from anywhere else. Each has its tab's id, its host and path (never what follows a
+`?`), when it last loaded or took in new code (`at`), and the errors it has had since then: the words, without a stack and with
+what looks like a secret covered, and the file and line they come from, as the page's own server says through its source maps. At
+most 20 errors with 200 characters each, fewer where 8 KB would not hold them; `total` counts all.
+Two calls. `check` with `{ save, files }` says that these files were just written: the Browser looks whether each page took them in
+by itself, loads a page again that uses one of them and does not, and says what became of it in `after: { save, what }` (`updated`,
+`loaded`, `same`, or `waits` when something is typed into the page, which is then left as it is). `show` with `{ id }` brings that
+tab forward. Both answer `{ ok }` at once; nothing of the page is in the answer. No provider, `down` or a timeout: the Editor shows
+nothing. `ui/shell/src/state/siteMixed.test.ts` runs the real broker with both sides of the shapes.
+
 ## `work.cards`: a frame link for the cards a session has now
 
 Status: v1.0, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "New cards from the

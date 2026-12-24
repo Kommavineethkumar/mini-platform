@@ -297,6 +297,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   gitchanges: "See which files changed since your last commit, and have the Agent review them.",
   codeleftoff: "After a break, a card in the Editor says where you stopped and takes you back there.",
   runerrors: "Marks the lines your last command in Terminal complained about, and steps through them.",
+  yourpage: "Marks the lines behind your page's errors, and looks again after each save.",
   // Dashboard
   wrapup: "A late afternoon card with what got done, what is open and what is first tomorrow.",
   lookcloser: "Opens a widget large, with every row and its numbers.",

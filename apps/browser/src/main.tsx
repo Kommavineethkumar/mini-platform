@@ -47,6 +47,7 @@ import { watchSitesWait } from "./sitesWait";
 import { createLinkNotice } from "./linkNotice";
 import { watchKinPage } from "./kinPage";
 import { registerPageChecks } from "./pagecheck/actions";
+import { startSites } from "./sites/link";
 
 // The shell says whether Pre-mended is on (premended.ts) right after the handshake, before the view loads: listen first.
 watchPremended(mini);
@@ -128,6 +129,7 @@ async function start() {
     ]);
     registerAgentActions();
     registerPageChecks();
+    startSites();
     render(<Main />, root);
     watchSeams();
     placeSeams();

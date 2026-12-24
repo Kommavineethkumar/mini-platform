@@ -11,13 +11,14 @@ import { tabs } from "../state";
 import { type PagePart, readPart } from "./core";
 import { mayOpenPartCode, partCodeOn } from "./door";
 import source from "./page/part.js?raw";
+import { asData, bodyOf } from "./page/raw";
+import realSource from "./page/real.js?raw";
 
 export const PART_TIP = "Click a part to open its code · ↑ wider · Esc to cancel";
 const POLL_MS = 60, WAIT_MS = 4000;
 
 type At = { x: number; y: number } | { selector: string };
-const SCRIPT = source.slice(source.indexOf("\n((ask) => {") + 1).trimEnd();
-export const partScript = (at: At, n: number): string => `${SCRIPT}(${JSON.stringify({ ...at, n }).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029")})`;
+export const partScript = (at: At, n: number): string => `${bodyOf(source)}(${asData({ ...at, n })}, ${bodyOf(realSource)})`;
 /** Take the answer to ask `n`, once. */
 export const takeScript = (n: number): string => `(function(){var s=window.__miniPart;if(!s||s.n!==${n})return null;if(!s.done)return{done:false};delete window.__miniPart;return{done:true,part:s.part}})()`;
 

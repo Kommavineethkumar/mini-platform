@@ -90,6 +90,27 @@ export const ASK_FILES = 8;
 /** The files whose code is wanted for the hand-off: the first ones named, never one that may hold passwords or keys. */
 export const askFiles = (errors: readonly RunError[]): string[] => [...new Set(errors.map((e) => e.file))].filter((f) => !maySecret(f)).slice(0, ASK_FILES);
 
+/** The code around the errors, as attachments, in at most `room` characters. */
+export function codeAround(errors: readonly RunError[], texts: ReadonlyMap<string, string>, room: number): { kind: string; title: string; text: string }[] {
+  const out: { kind: string; title: string; text: string }[] = [];
+  let left = room;
+  for (const [file, text] of texts) {
+    const lines = text.split(/\r\n?|\n/), spans: [number, number][] = [];
+    for (const line of errors.filter((e) => e.file === file).map((e) => e.line).sort((a, b) => a - b)) {
+      const from = Math.max(1, line - AROUND), to = Math.min(lines.length, line + AROUND), last = spans.at(-1);
+      if (from > lines.length) continue;
+      if (last && from <= last[1] + 1) last[1] = Math.max(last[1], to); else spans.push([from, to]);
+    }
+    for (const [from, to] of spans) {
+      const code = fenced(lines.slice(from - 1, to).join("\n"));
+      if (code.length > left) continue;
+      left -= code.length;
+      out.push({ kind: "file", title: `${file}:${from}–${to}`, text: code });
+    }
+  }
+  return out;
+}
+
 /** The `ask.agent` hand-off: the question filled in, not sent; the command, the errors and the code around them attached. `texts`: the files as they are now. */
 export function runAsk(run: LastRun, errors: readonly RunError[], gone: ReadonlySet<number>, texts: ReadonlyMap<string, string>) {
   const what = errors.some((e) => !e.warning) || !errors.length ? "errors" : "warnings";
@@ -100,20 +121,6 @@ export function runAsk(run: LastRun, errors: readonly RunError[], gone: Readonly
     ...(rows.length ? ["What it named:", ...rows, ...(left > 0 ? [`and ${left} more`] : [])] : ["It failed without naming a line in a file."]),
   ].join("\n");
   const attachments = [{ kind: "terminal", title: (run.command ?? "Last run").slice(0, 80), text: head }];
-  let room = MAX_ASK_CHARS - head.length;
-  for (const [file, text] of texts) {
-    const lines = text.split(/\r\n?|\n/), spans: [number, number][] = [];
-    for (const line of errors.filter((e) => e.file === file).map((e) => e.line).sort((a, b) => a - b)) {
-      const from = Math.max(1, line - AROUND), to = Math.min(lines.length, line + AROUND), last = spans.at(-1);
-      if (from > lines.length) continue;
-      if (last && from <= last[1] + 1) last[1] = Math.max(last[1], to); else spans.push([from, to]);
-    }
-    for (const [from, to] of spans) {
-      const code = fenced(lines.slice(from - 1, to).join("\n"));
-      if (code.length > room) continue;
-      room -= code.length;
-      attachments.push({ kind: "file", title: `${file}:${from}–${to}`, text: code });
-    }
-  }
+  attachments.push(...codeAround(errors, texts, MAX_ASK_CHARS - head.length));
   return { intent: "ask.agent" as const, data: { prompt: errors.length ? `Fix the ${what} from my last run.` : "Find out why my last run failed and fix it.", attachments } };
 }

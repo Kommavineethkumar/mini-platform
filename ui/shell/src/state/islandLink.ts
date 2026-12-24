@@ -128,8 +128,9 @@ export class LinkBroker {
   hello(frame: BrokerFrame, msg: Extract<LinkIn, { type: "link.hello" }>) {
     if (!this.declared(frame.appId, msg.link, msg.role)) { frame.post({ type: "link.status", link: msg.link, state: "down", reason: "refused" }); return; }
     const k = key(frame.frameId, msg.link, msg.role);
-    const prev = this.regs.get(k);
-    prev?.cancelRetry?.();
+    // The same frame again: its app was loaded anew (updated, or reloaded), and knows nothing of who was on the other side. The old
+    // side ends first, so that a provider is asked to open again and is told that a consumer it had is gone.
+    this.remove(k, "stopped");
     const reg: Reg = { frameId: frame.frameId, appId: frame.appId, link: msg.link, role: msg.role, lastSeen: this.env.now(), buckets: { t: this.env.now(), pub: 0, sig: 0, calls: 0 } };
     if (msg.role === "provider") { reg.version = msg.version; reg.features = msg.features; }
     else { reg.range = msg.range; reg.want = msg.features; reg.state = "down"; reg.attempts = 0; }

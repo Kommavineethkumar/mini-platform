@@ -224,6 +224,18 @@ describe("LinkBroker", () => {
     expect(b2.provider("island.activities")).toMatchObject({ appId: "core.builtin" });
   });
 
+  it("an app loaded anew in the same frame is opened again, and a consumer loaded anew leaves nothing open behind", async () => {
+    const calls: string[] = [];
+    const { b, vf, bar } = setup({ voiceAnswer: async (name) => { calls.push(name); return accept()(name); } });
+    provide(b, vf); consume(b, bar); await tick();
+    provide(b, vf); await tick(); // updated: the new code has heard of nobody
+    expect(calls).toEqual(["link.open", "link.open"]);
+    expect(statusOf(bar)).toEqual(["up", "down:stopped", "up"]);
+    consume(b, bar); await tick();
+    expect(calls).toEqual(["link.open", "link.open", "link.close", "link.open"]);
+    expect(statusOf(bar).at(-1)).toBe("up");
+  });
+
   it("notifies the shell when providers change", async () => {
     const { b, vf } = setup();
     let n = 0; b.onChange = () => n++;

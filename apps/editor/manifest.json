@@ -848,6 +848,13 @@
       "default": false
     },
     {
+      "key": "labsYourPage",
+      "type": "boolean",
+      "title": "Labs: Your page, checked as you save",
+      "description": "With a page from this computer open in Browser, the lines its errors come from are marked here, and the page is looked at again after each save. A page that does not take in new code by itself is loaded again, unless you typed something into it. Press the words in the status bar, or F8, to go from one error to the next. Private tabs and pages from other places are never read. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTwoFiles",
       "type": "boolean",
       "title": "Labs: Keep a second file in view",
@@ -938,6 +945,11 @@
   "consumes": [
     {
       "id": "coding.lastrun",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
+      "id": "coding.site",
       "range": "^1.0.0",
       "optional": true
     }

@@ -109,6 +109,10 @@
       "types": "./src/lastRun.ts",
       "default": "./src/lastRun.ts"
     },
+    "./site": {
+      "types": "./src/site.ts",
+      "default": "./src/site.ts"
+    },
     "./relay-rpc": {
       "types": "./src/relayRpc.ts",
       "default": "./src/relayRpc.ts"

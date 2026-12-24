@@ -4183,6 +4183,10 @@
   "minHost": "0.1.0",
   "provides": [
     {
+      "id": "coding.site",
+      "version": "1.0.0"
+    },
+    {
       "id": "kept.items",
       "version": "1.0.0",
       "features": [
