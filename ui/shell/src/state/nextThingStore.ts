@@ -9,6 +9,7 @@
 // each one undo step: entering a room, `replaceLayout`, Cairn's reopen, Tape's put back, Journal's reopen, or activating a
 // sidebar tab.
 import { computed, effect, signal } from "@preact/signals";
+import { useEffect } from "preact/hooks";
 import { sidebarRowsPrivate } from "@mini/types";
 import { api } from "../api/client";
 import { sidebarCommand } from "../frame/sidebar/commands";
@@ -145,6 +146,19 @@ export const suggesting = computed<"mise" | "season" | "next" | null>(() => {
 export const shownMise = computed(() => (suggesting.value === "mise" ? miseTop.value : null));
 export const shownSeasonOffer = computed(() => (suggesting.value === "season" ? seasonOffer.value : null));
 export const shownNextThing = computed<NextThing | null>(() => (suggesting.value === "next" ? theNextThing.value : null));
+
+/** How many of the start page's suggestion cards other than the season's own are on screen in this window. */
+const cardsUp = signal(0);
+/** Counts a suggestion card while it is on screen (Mise en place's, The next thing's). */
+export function useSuggestionUp(up: boolean): void {
+  useEffect(() => {
+    if (!up) return;
+    cardsUp.value = cardsUp.peek() + 1;
+    return () => { cardsUp.value = cardsUp.peek() - 1; };
+  }, [up]);
+}
+/** The season's offer as the top bar says it: held back while the start page shows another suggestion. Its menu always has it. */
+export const chipSeasonOffer = computed(() => (cardsUp.value > 0 ? null : seasonOffer.value));
 
 let pullSeq = 0;
 /** Read Schedule's next events now (nothing when it is not installed, or the lab is off). */
