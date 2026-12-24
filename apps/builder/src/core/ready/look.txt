@@ -60,7 +60,7 @@ select.field { padding-inline-end: 32px; appearance: none; background-image: lin
 .panel > h2:has(+ .chart) { margin-bottom: 12px; }
 /* A card on the board: its name with Move beside it, and its second line across. */
 .lane .mk-card { position: relative; }
-.lane .mk-card:has(.mk-move) .mk-open { padding-inline-end: 60px; }
+.lane .mk-card[data-move] .mk-open { padding-inline-end: 60px; }
 .lane .mk-foot { min-height: 0; }
 .lane .mk-move { position: absolute; inset-block-start: 11px; inset-inline-end: 11px; }
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
