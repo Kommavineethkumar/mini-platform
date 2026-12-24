@@ -195,7 +195,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.19.0",
+    "version": "1.19.1",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -371,7 +371,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.12.0",
+    "version": "1.13.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
