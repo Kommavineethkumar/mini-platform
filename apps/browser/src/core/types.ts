@@ -162,6 +162,8 @@ export interface Settings {
   labsPractice: boolean;
   /** Labs, This site does not allow embedding (frameRefused.ts, flow SET-39): when pages open in a frame, a site that refuses to be embedded gets a note with Open in a new tab instead of a blank frame. Off by default. */
   labsFrameRefused: boolean;
+  /** Labs, Page checks (pagecheck/): record what you do on a page and run it again later as a check that passes or fails. Off by default. */
+  labsPageChecks: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -194,6 +196,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsDesignPick: false,
   labsPractice: false,
   labsFrameRefused: false,
+  labsPageChecks: false,
 };
 
 export const KV = {
