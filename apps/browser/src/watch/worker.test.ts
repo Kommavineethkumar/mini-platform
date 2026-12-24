@@ -101,6 +101,58 @@ describe("tell me when it says something", () => {
   });
 });
 
+describe("trying before anything is set up", () => {
+  const attempt = (h: Host, input: Record<string, unknown>, ctx = h.ctx()) => watchActions["browser.watch.try.v1"]({ url: URL_, ...input }, ctx);
+  it("answers with the page's own line and keeps nothing", async () => {
+    const h = host();
+    expect(await attempt(h, { ask: "when it says “Sold out”" })).toMatchObject({ title: "Tickets", met: true, quote: "Sold out" });
+    expect(await attempt(h, { ask: "when it says “Book now”" })).toMatchObject({ met: false });
+    expect([...h.kv.keys()]).toEqual([WATCH_KV.ledger]);
+    expect(h.schedules.size).toBe(0);
+  });
+  it("gives the page's lines to the person's own form and to nobody else", async () => {
+    const h = host();
+    expect(await attempt(h, {})).toMatchObject({ page: { title: "Tickets", lines: expect.arrayContaining(["Sold out"]) } });
+    for (const actor of [{ kind: "agent" }, { kind: "app", appId: "dev.mini.bills" }]) expect(await attempt(h, {}, h.ctx(actor))).not.toHaveProperty("page");
+  });
+  it("says why a page can't be read, and whether waiting helps", async () => {
+    expect(await attempt(host({ site: { status: 401 } }), {})).toMatchObject({ met: null, problem: { code: "sign_in", lasting: true } });
+    expect(await attempt(host({ site: { status: 503 } }), {})).toMatchObject({ problem: { code: "site_error", lasting: false } });
+  });
+  it("sends the page to a model only after the yes", async () => {
+    const h = host({ model: () => ({ answer: "yes", line: 13 }) }), ask = "when it can't be bought any more";
+    await expect(attempt(h, { ask })).rejects.toMatchObject({ code: "invalid_input", detail: { reason: "needs_model" } });
+    expect(h.did("model", "complete")).toEqual([]);
+    expect(await attempt(h, { ask, allowModel: true })).toMatchObject({ met: true, quote: "Sold out" });
+  });
+  it("refuses what may not be watched", async () => {
+    await expect(attempt(host(), { private: true })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(attempt(host(), { url: "http://localhost:3000/" })).rejects.toMatchObject({ code: "invalid_input" });
+  });
+});
+
+describe("putting a removed watch back", () => {
+  it("brings back the same watch with its checks, once", async () => {
+    const h = host();
+    const { watch } = await create(h, { ask: "when it says “Book now”" });
+    const { checks } = await watchActions["browser.watch.results.v1"]({ id: watch.id }, h.ctx());
+    await watchActions["browser.watch.remove.v1"]({ id: watch.id }, h.ctx());
+    expect(h.schedules.size).toBe(0);
+    expect(await watchActions["browser.watch.restore.v1"]({ watch, checks }, h.ctx())).toEqual({ restored: true });
+    expect(await watchActions["browser.watch.restore.v1"]({ watch, checks }, h.ctx())).toEqual({ restored: false });
+    expect(h.watch()).toMatchObject({ id: watch.id, createdAt: watch.createdAt, until: watch.until, status: "on", nextAt: clock });
+    expect(h.watch()).not.toHaveProperty("means");
+    expect((await watchActions["browser.watch.results.v1"]({ id: watch.id }, h.ctx())).checks).toEqual(checks);
+    expect(h.schedules.size).toBe(1);
+  });
+  it("is the person's alone, and takes no page that may not be watched", async () => {
+    const h = host(), { watch } = await create(h, {});
+    await watchActions["browser.watch.remove.v1"]({ id: watch.id }, h.ctx());
+    for (const actor of [{ kind: "agent" }, { kind: "app", appId: "dev.mini.bills" }]) await expect(watchActions["browser.watch.restore.v1"]({ watch }, h.ctx(actor))).rejects.toMatchObject({ code: "forbidden" });
+    for (const bad of [{ ...watch, url: "http://127.0.0.1/" }, { ...watch, id: "../list" }, { ...watch, status: "x" }, null]) await expect(watchActions["browser.watch.restore.v1"]({ watch: bad }, h.ctx())).rejects.toMatchObject({ code: "invalid_input" });
+  });
+});
+
 describe("tell me of any change", () => {
   it("tells of a new paragraph, not of the clock, and keeps what is different", async () => {
     const h = host({ site: { body: html("<p>Updated 5 minutes ago</p>") } });

@@ -18,22 +18,23 @@
 .wd-now .wd-q { margin-top: var(--sp-05); }
 .wd-busy { display: flex; align-items: center; gap: var(--sp-15); color: var(--muted); }
 .wd-err { color: var(--danger-ink); }
+.wd-pace { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
+.wd-pace > div { min-width: 0; }
 .wd-more { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-3); }
 .wd-more > * { flex: 1 1 140px; min-width: 0; }
 .wd-checks { list-style-type: ""; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-sm); }
 .wd-checks li { display: grid; grid-template-columns: 11em minmax(0, 1fr); gap: var(--sp-2); }
 
 .wp-head { display: flex; align-items: center; gap: var(--sp-1); }
-.wp-page { container: read-later / inline-size; }
 .wp-groups { display: flex; flex-direction: column; gap: var(--sp-4); }
 .wp-groups .sec-title { margin: 0; padding-inline: var(--sp-2); }
 .hist-row.wp-row { min-height: 64px; }
-.wp-row > :first-child { align-self: flex-start; margin-top: var(--sp-25); }
+.wp-row > [aria-hidden] { align-self: flex-start; margin-top: var(--sp-25); }
 .wp-line { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .wp-line[data-tone="news"] { color: var(--ink); }
 .wp-line[data-tone="warn"] { color: var(--warn-ink); white-space: normal; }
 @container read-later (max-width: 520px) {
-  .wp-row .row-acts { opacity: 1; }
+  .hist-row.wp-row .lnk { display: flex; }
   .wp-row .lnk .ho, .wp-line { white-space: normal; }
 }
 @media (max-width: 420px) { .wd-checks li { grid-template-columns: minmax(0, 1fr); gap: 0; } }

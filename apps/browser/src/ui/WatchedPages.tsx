@@ -32,7 +32,7 @@ interface Act { label: string; icon: IconName; run(): Promise<unknown> }
 function actOf(w: ShownWatch, now: number): Act {
   const group = groupOf(w);
   if (group === "over") return { label: "Watch again", icon: "refresh", run: () => keepWatch(w) };
-  if (group === "paused") return { label: "Go on", icon: "play", run: () => pauseWatch(w, false) };
+  if (group === "paused") return { label: "Resume", icon: "play", run: () => pauseWatch(w, false) };
   if (group === "trouble") return { label: "Check now", icon: "refresh", run: () => checkNow(w) };
   if (endsSoon(w, now)) return { label: "Keep watching", icon: "clock", run: () => keepWatch(w) };
   return { label: "Pause", icon: "pause", run: () => pauseWatch(w, true) };
@@ -86,7 +86,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
   const add = <Button kind="primary" size="sm" icon="plus" onClick={() => askWatch({ url: "" })}>Watch a page</Button>;
   const pageActs = on.length > 1 || paused.length > 1 || over.length > 0;
   return (
-    <div class="int"><div ref={page} class="int-in wp-page" data-testid="watched-pages">
+    <div class="int"><div ref={page} class="int-in rl-page wp-page" data-testid="watched-pages">
       <PageHead icon="eye" title={<span ref={heading} tabIndex={-1}>{WATCHED_LABEL}</span>} count={on.length || undefined}
         right={all.length > 0 ? <span class="wp-head">{add}{pageActs && <IconButton icon="more" label="More for all pages" haspopup="menu" expanded={!!menu && menu.id === null}
           onClick={(e) => { const opener = e.currentTarget as HTMLElement; setMenu({ id: null, ...anchorBelow(opener, ROW_MENU_WIDTH), opener }); }} />}</span> : undefined} />
@@ -100,7 +100,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
       {menu && !menuRow && menu.id === null && (
         <Popup x={menu.x} y={menu.y} width={ROW_MENU_WIDTH} label="Actions for all pages" onClose={closeMenu}>
           {on.length > 1 && <MenuItem icon="pause" onClick={pick(() => void pauseAll(on, true))}>{`Pause all ${on.length}`}</MenuItem>}
-          {paused.length > 1 && <MenuItem icon="play" onClick={pick(() => void pauseAll(paused, false))}>{`Go on with all ${paused.length}`}</MenuItem>}
+          {paused.length > 1 && <MenuItem icon="play" onClick={pick(() => void pauseAll(paused, false))}>{`Resume all ${paused.length}`}</MenuItem>}
           {over.length > 0 && <MenuItem icon="trash" onClick={pick(() => void removeWatches(over))}>{over.length === 1 ? "Remove the finished one" : `Remove ${over.length} finished`}</MenuItem>}
         </Popup>
       )}

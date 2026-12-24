@@ -51,7 +51,7 @@ function usePageNow(url: string, tabId: string | undefined): Page {
       if (!live) return;
       // The watcher said no to the page itself, in its own words; anything else is about this moment.
       const no = e.code === "forbidden" || e.code === "invalid_input";
-      setNow({ state: "trouble", stops: no, text: no && e.message ? e.message : "Mini couldn’t look at the page just now. You can still watch it." });
+      setNow({ state: "trouble", stops: no, text: e.code === "invalid_input" ? "Mini can only watch pages on the public web." : no && e.message ? e.message : "Mini couldn’t look at the page just now. You can still watch it." });
     });
     return () => { live = false; };
   }, [url, tabId]);
@@ -71,7 +71,6 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
   const [allow, setAllow] = useState(watch?.allowModel ?? false);
   const [model, setModel] = useState<boolean | null>(null);
   const [read, setRead] = useState<Read | null>(null);
-  const [more, setMore] = useState(!!watch?.at);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [needsYes, setNeedsYes] = useState(false);
@@ -80,6 +79,8 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
   const page = usePageNow(url, given ? tabId : undefined), now = page.state === "read" ? page.page : null;
   const rule = ruleOf(ask), hint = hintFor(ask, now, rule), said = useSettled(ask, SAY_MS), shown = hintFor(said, now);
   const reader = hint.kind === "reader", tellOnce = once ?? rule.kind !== "change", slow = Number(every) >= 1440;
+  // A tab that never got a name is called by its address: the page's own name says more.
+  const name = watch?.title || (title && title !== displayHost(given) ? title : "") || now?.title || "";
   useEffect(() => { if (reader && model === null) planWatch(ask).then((p) => setModel(p.modelReady === true), () => setModel(false)); }, [reader]);
 
   const box = useRef<HTMLDivElement>(null), words = () => box.current?.querySelector("textarea");
@@ -107,7 +108,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
     setBusy(true); setError("");
     const choice: WatchChoice = { ask: ask.trim(), every: Number(every), at: at || null, once: tellOnce, allowModel: allow, ...(days ? { days: Number(days) } : {}) };
     try {
-      await (watch ? changeWatch(watch, choice) : startWatch({ url, title, tabId }, choice));
+      await (watch ? changeWatch(watch, choice) : startWatch({ url, title: name, tabId }, choice));
       watchAsk.value = null;
     } catch (e) {
       setError((e as Error).message || "Mini couldn’t save that. Try again.");
@@ -133,7 +134,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
         if (!e.repeat) void save();
       }}>
         {given
-          ? <div class="wd-page"><SiteTile url={given} title={title} size={20} /><div><b dir="auto">{watch?.title || title || displayHost(given)}</b><span class="muted">{displayHost(given)}</span></div></div>
+          ? <div class="wd-page"><SiteTile url={given} title={title} size={20} /><div><b dir="auto">{name || displayHost(given)}</b>{name && <span class="muted">{displayHost(given)}</span>}</div></div>
           : <Field label="Address of the page" value={address} onInput={setAddress} placeholder="example.com/tickets" error={typedUrl.trim() && !url ? "That isn’t the address of a web page." : undefined} />}
 
         <div>
@@ -147,19 +148,21 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
         <Now page={page} hint={shown} stale={said !== ask} editing={!!watch} model={model} onPick={put}
           reader={<ReaderNow allow={allow} onAllow={(v) => { setAllow(v); setNeedsYes(false); if (v && url) void askReader(); else setRead(null); }} needsYes={needsYes} ask={ask} read={read} onAsk={() => void askReader()} better={shown.better} onPick={put} />} />
 
-        <div>
-          <span class="lbl" aria-hidden="true">Check every</span>
-          <Segmented kind="choice" label="Check every" value={every} onChange={setEvery} items={paces.map(([value, label]) => ({ value, label }))} />
+        <div class="wd-pace">
+          <div>
+            <span class="lbl" aria-hidden="true">Check every</span>
+            <Segmented kind="choice" label="Check every" value={every} onChange={setEvery} items={paces.map(([value, label]) => ({ value, label }))} />
+          </div>
+          {slow && <TimeField label="At (optional)" value={at} onInput={setAt} step={60} width={118} />}
         </div>
 
-        <Disclosure title="More options" sub={`Tells you ${tellOnce ? "once" : "every time"}${slow && at ? `, checks at ${at}` : ""}, stops ${dayWords(end, Date.now())}`} open={more} onToggle={setMore}>
+        <Disclosure title="More options" sub={`Tells you ${tellOnce ? "once" : "every time"}, stops ${dayWords(end, Date.now())}`}>
           <div class="wd-more">
             <div>
               <span class="lbl" aria-hidden="true">Tell me</span>
               <Segmented kind="choice" label="Tell me" value={tellOnce ? "once" : "each"} onChange={(v) => setOnce(v === "once")} items={[{ value: "once", label: "Once" }, { value: "each", label: "Every time" }]} />
             </div>
             <Select label="Stop after" value={days} onChange={setDays} options={[...(watch ? [{ value: "", label: `As it is: ${dayWords(watch.until, Date.now())}` }] : []), ...LASTS.map(([value, label]) => ({ value, label }))]} />
-            {slow && <TimeField label="Time of day" value={at} onInput={setAt} step={60} hint="Optional" />}
           </div>
         </Disclosure>
         {watch && watch.lastAt !== undefined && <Disclosure title="Last checks"><LastChecks id={watch.id} /></Disclosure>}

@@ -1,4 +1,4 @@
-# Page watches: "Tell me when"
+# Watched pages
 
 A person says in plain words what they want to hear about on a page. Mini looks at the page on a schedule, also with no Browser view
 open, and tells them when it happens, with the page's own words.
@@ -83,10 +83,12 @@ another app sees and changes **only the watches it made**. The owner is the host
 | Action | Input | Answer |
 | --- | --- | --- |
 | `browser.watch.plan.v1` | `{ask}` | `{rule, means, needsModel, modelReady}`. Sets nothing up |
+| `browser.watch.try.v1` | `{url, ask?, allowModel?, tabId?, private?}` | `{means, title, met, quote?, problem?}`: what a check would find now. Sets nothing up and keeps nothing. The person's own form also gets `page`, the page's lines |
 | `browser.watch.create.v1` | `{url, ask?, title?, every?, at?, once?, days?, tell?, allowModel?, ref?, call?, tabId?, private?, check?}` | `{watch, created, check?, alreadyTrue}`. Looks once right away (`check: false` leaves that to the schedule). The same page and words from the same maker are one watch (`created: false`) |
 | `browser.watch.edit.v1` | `{id, …the same}` | `{watch}`. Other words or another page start from a first look; one that was done goes on |
 | `browser.watch.pause.v1` | `{id, paused?}` | `{watch}`. `paused: false` goes on |
 | `browser.watch.remove.v1` | `{id}` | `{removed}`. What was kept of the page goes too |
+| `browser.watch.restore.v1` | `{watch, checks?}` | `{restored}`. Undo of a removal. The person's alone |
 | `browser.watch.list.v1` | `{id?, url?, ref?}` | `{watches}`, those with a problem first |
 | `browser.watch.check.v1` | `{id}` | `{watch, check}`. Looks now; a match is told as usual |
 | `browser.watch.results.v1` | `{id, limit?}` | `{watch, checks}`, newest first |
@@ -137,7 +139,7 @@ Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.page.<id>`
 
 | Part | Where |
 | --- | --- |
-| Setup and managing screens | Call `plan`, `create`, `edit`, `pause`, `remove`, `list` and `results`. `alreadyTrue` and `needs_model` are the two answers to design for |
+| Setup and managing screens | [The screens](#the-screens) |
 | Watching one part of a page | A field on `Watch` and a step between `loadPage` and `look` that leaves only that part's lines in the `Reading` |
 | Prices, stock, dates | A kind in `Rule`, a pattern in `core/rule.ts` and a case in `judge`. `Reading.data` holds the page's JSON-LD |
 | What is said about failures | `Problem.code`, the `trouble` and `recovered` events, and `problemWords` |
@@ -146,6 +148,50 @@ Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.page.<id>`
 | Bills, Trips and other apps | `create` with `ref`, and `call` or `events` |
 | The agent | The actions as they are. Creating and checking ask first (`external`) |
 | Battery and memory | `conditions` in `worker.ts` |
+
+## The screens
+
+**One name.** What a person does is **Watch this page**, and what they have is **Watched pages**. The menus, the form, the list, the
+command bar and the notices use these words and no others. "Tell me when" is not a name a person sees: it can't be a list, and it does
+not survive a translation as a label.
+
+| Screen | Where | Code |
+| --- | --- | --- |
+| Watch this page, and Edit watch | The page's menu, the command bar, the list's "Watch a page" and Edit | `ui/WatchDialog.tsx`, opened with `askWatch` in `watchPages.ts` |
+| Watched pages, `mini://watched` | The menu, once a page is watched; the command bar always | `ui/WatchedPages.tsx` |
+
+**The form answers while the person types.** It has the page read once, the way a check would (`try`), and then goes by the watcher's own
+rules on those lines (`core/ask.ts` `hintFor`), so a sentence never looks fine in the form and fails in a check. It says whether the words
+are on the page now, with the page's line; that it is so already, with the opposite question one press away; that the page needs a sign-in
+or is gone, before anything is set up. Nothing has to be typed or chosen: pressing Watch page tells of anything new, every hour, for three
+months.
+
+| The sentence | What the form does |
+| --- | --- |
+| Asks for an act ("buy it when…") | Says that Mini only looks and tells, and offers what is left of the sentence |
+| Needs a reader, and no AI service is set up | Offers sentences that need none, first from words on the page now ("When “Sold out” is gone") |
+| Needs a reader, and there is one | A box to tick, that the AI service may read this page. Nothing is sent before. Ticked, the answer for this moment comes at once |
+| Has empty quotes | Waits for the words |
+
+**The list** has four groups, and a heading only when there is more than one: Can't be checked, Watching, Paused, Finished. A row says what
+is waited for and how often, and how it goes; the page's own words stand in quotes. Each row has one button, for the one thing to do
+about it: Pause, Resume, Check now, Keep watching (in its last week) or Watch again. The rest is in the row's menu. Removing can be undone.
+A check never moves a row. A search comes with more than eight.
+
+**Notifications.** They are off on a new Mini. The first time a watch is started, and in the list while something is watched, Mini says
+that it can tell the person only inside its own window, with the way to turn them on (`notify/dnd` `outside`).
+
+**Where neighbouring parts go**
+
+| Part | Place |
+| --- | --- |
+| One part of a page | In the form under the words, beside the ways to start. The list names it in `wants` (`core/list.ts`) |
+| Prices and stock | A way to start in `starters` and a hint in `hintFor` (`core/ask.ts`) |
+| What is said about a page that can't be checked | `lineOf` in `core/list.ts`, and the row's one button in `actOf` |
+| One summary a day, or an alert at once | More options in the form, and in the line under that heading, which says when the person will hear |
+| A log in Tables or Notes | The row's own menu, after Edit |
+| Offers to watch, on or off | The menu for all pages, beside "Watch a page" |
+| Another way into the form | `askWatch({url, title, tabId, ask})`, filled in as far as is known. Nothing is watched until the person presses the button |
 
 ## Permissions
 

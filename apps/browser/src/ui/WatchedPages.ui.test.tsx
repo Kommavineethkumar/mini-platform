@@ -1,0 +1,153 @@
+// Watched pages, over the watcher's real worker (test-support/watchHost.ts): the groups, the one press in each row, the menu, Undo, and
+// where the keyboard is after each.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+
+const host = vi.hoisted(() => ({ now: null as unknown as ReturnType<typeof import("../test-support/watchHost").watchHost> }));
+vi.mock("../mini", async (real) => ({ ...(await real<object>()), mini: new Proxy({}, { get: (_t, k) => (host.now?.mini as Record<PropertyKey, unknown> | undefined)?.[k] ?? (k === "on" ? () => () => {} : undefined) }) }));
+const toasts = vi.hoisted(() => [] as { text: string; action?: { label: string; run(): void } }[]);
+vi.mock("../live", async (real) => ({ ...(await real<object>()), quietToast: (text: string, action?: { label: string; run(): void }) => { toasts.push({ text, ...(action ? { action } : {}) }); } }));
+
+import { pageHtml, watchHost } from "../test-support/watchHost";
+import { startWatched, watchAsk, watchLabel, watchTab, watched } from "../watchPages";
+import { WatchedPages } from "./WatchedPages";
+
+let root: HTMLElement, stop: () => void;
+const settle = (ms = 5) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+const page = () => document.querySelector('[data-testid="watched-pages"]') as HTMLElement;
+const rows = () => [...page().querySelectorAll<HTMLElement>(".wp-row")];
+const titles = () => rows().map((r) => r.querySelector(".ti")?.textContent);
+const button = (name: string) => { const b = [...document.querySelectorAll<HTMLButtonElement>("button")].find((x) => (x.getAttribute("aria-label") ?? x.textContent) === name); if (!b) throw new Error(`no ${name}: ${[...document.querySelectorAll("button")].map((x) => x.getAttribute("aria-label") ?? x.textContent).join(" | ")}`); return b; };
+const press = async (name: string) => { await act(async () => { const b = button(name); b.focus(); b.click(); }); await settle(); };
+const add = (n: string, o: Record<string, unknown> = {}) => host.now.mini.call("browser.watch.create.v1", { url: `https://${n}.example/page`, title: n, check: false, ...o });
+const opened = vi.fn();
+const show = async () => { await act(async () => { render(h(WatchedPages, { onOpen: opened, onOpenBackground: vi.fn() }), root); }); await settle(); };
+
+beforeEach(async () => {
+  host.now = watchHost(); toasts.length = 0; watchAsk.value = null; opened.mockClear();
+  root = document.body.appendChild(document.createElement("div"));
+  stop = startWatched();
+});
+afterEach(() => { stop(); render(null, root); root.remove(); document.body.innerHTML = ""; });
+
+describe("the list", () => {
+  it("is empty with one way to begin", async () => {
+    await show();
+    expect(page().textContent).toContain("No watched pages yet");
+    await press("Watch a page");
+    expect(watchAsk.value).toEqual({ url: "" });
+  });
+  it("shows a new watch by itself, and has no headings or search for a few", async () => {
+    await show();
+    await act(async () => { await add("Tickets", { ask: "when it says “Book now”", every: "day", at: "08:00" }); });
+    await settle();
+    expect(rows()[0]?.textContent).toContain("It says “Book now” · every day at 08:00");
+    expect(page().querySelector("h2")).toBeNull();
+    expect(page().querySelector("[role=searchbox]")).toBeNull();
+  });
+  it("puts a page that did its job under Finished with what it found, and watches it again in one press", async () => {
+    await host.now.mini.call("browser.watch.create.v1", { url: "https://hall.example/page", title: "Hall", ask: "when it says “Book now”" });
+    host.now.state.site = { body: pageHtml("<p>Book now for Friday</p>") };
+    await host.now.mini.call("browser.watch.check.v1", { id: watched.value[0]?.id });
+    await show();
+    expect(page().querySelector("h2")?.textContent).toBe("Finished");
+    expect(rows()[0]?.querySelector(".wp-line")?.textContent).toBe("Happened just now: Book now for Friday");
+    await act(async () => { rows()[0]?.querySelector<HTMLElement>(".lnk")?.click(); });
+    expect(opened.mock.calls[0]?.[0]).toMatchObject({ url: "https://hall.example/page", lastMatch: { quote: "Book now for Friday" } });
+    await press("Watch again: Hall");
+    expect(watched.value).toMatchObject([{ status: "on" }]);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Pause: Hall");
+  });
+  it("says that notifications are off only while something is watched", async () => {
+    host.now.state.outside = false;
+    await show();
+    expect(page().textContent).not.toContain("Notifications are off");
+    await act(async () => { await add("A"); });
+    await settle();
+    await press("Turn on notifications");
+    expect(host.now.opened).toHaveLength(1);
+  });
+  it("says so when it can't be read, and reads it again", async () => {
+    host.now.state.fail.add("browser.watch.list.v1");
+    await show();
+    expect(page().querySelector("[role=alert]")?.textContent).toBe("Couldn’t load your watched pages.");
+    host.now.state.fail.clear();
+    await press("Try again");
+    expect(page().querySelector("[role=alert]")).toBeNull();
+  });
+});
+
+describe("one row", () => {
+  beforeEach(async () => { for (const n of ["A", "B", "C"]) await add(n); await show(); });
+  it("pauses and goes on, and the keyboard goes along to the row's new place", async () => {
+    await press("Pause: B");
+    expect([...page().querySelectorAll("h2")].map((x) => x.textContent)).toEqual(["Watching", "Paused"]);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Resume: B");
+    await press("Resume: B");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Pause: B");
+  });
+  it("is removed with an Undo that brings back the same watch, its checks included", async () => {
+    await host.now.mini.call("browser.watch.check.v1", { id: watched.value.find((w) => w.title === "B")?.id });
+    const was = watched.value.find((w) => w.title === "B");
+    await press("More for B");
+    await press("Remove");
+    expect(titles()).not.toContain("B");
+    // The row took its button along: the keyboard is on a row that is there.
+    expect(rows().some((r) => r.contains(document.activeElement))).toBe(true);
+    await act(async () => { toasts.at(-1)?.action?.run(); });
+    await settle(20);
+    const back = watched.value.find((w) => w.title === "B");
+    expect(back).toMatchObject({ id: was?.id, createdAt: was?.createdAt, until: was?.until, status: "on" });
+    expect(((await host.now.mini.call("browser.watch.results.v1", { id: was?.id })) as { checks: { result: string }[] }).checks.map((c) => c.result)).toEqual(["first"]);
+  });
+  it("opens the form with E and walks with the arrows", async () => {
+    const links = rows().map((r) => r.querySelector<HTMLElement>(".lnk") as HTMLElement);
+    const key = (el: HTMLElement | undefined, k: string) => act(async () => { el?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+    links[0]?.focus();
+    await key(links[0], "ArrowDown");
+    expect(document.activeElement).toBe(links[1]);
+    await key(links[1], "e");
+    expect(watchAsk.value?.watch?.title).toBe(titles()[1]);
+  });
+  it("keeps its place when a press did not work, and says so", async () => {
+    host.now.state.fail.add("browser.watch.pause.v1");
+    await press("Pause: B");
+    expect(host.now.errors).toEqual(["Couldn’t pause that. Try again."]);
+    expect(watched.value.every((w) => w.status === "on")).toBe(true);
+  });
+});
+
+describe("many at once", () => {
+  it("has a search, and one press for all", async () => {
+    for (let i = 0; i < 20; i++) await add(`Page ${String.fromCharCode(97 + i)}`.replace(" ", "-"));
+    await show();
+    expect(rows()).toHaveLength(20);
+    const box = page().querySelector<HTMLInputElement>("[role=searchbox]") as HTMLInputElement;
+    await act(async () => { box.value = "page-c"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(titles()).toEqual(["Page-c"]);
+    await act(async () => { box.value = ""; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await press("More for all pages");
+    await press("Pause all 20");
+    await settle(40);
+    expect(watched.value.every((w) => w.status === "paused")).toBe(true);
+    expect(toasts.at(-1)?.text).toBe("Paused 20 pages.");
+    await act(async () => { toasts.at(-1)?.action?.run(); });
+    await settle(60);
+    expect(watched.value.every((w) => w.status === "on")).toBe(true);
+  });
+});
+
+describe("the page in front", () => {
+  it("is called by what a press does: set up, or change what is there", async () => {
+    const tab = { id: "t1", url: "https://a.example/page", title: "A" };
+    expect(watchLabel(tab.url)).toBe("Watch this page…");
+    watchTab(tab);
+    expect(watchAsk.value).toEqual({ url: tab.url, title: "A", tabId: "t1" });
+    await add("a");
+    await settle();
+    expect(watchLabel(tab.url)).toBe("Change how this page is watched…");
+    watchTab(tab);
+    expect(watchAsk.value?.watch?.url).toBe(tab.url);
+  });
+});
