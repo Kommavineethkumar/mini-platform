@@ -9,6 +9,9 @@
 .kin-loose > li { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm, 24px); padding: 0 0 0 var(--sp-2); color: var(--sb-label3); font-size: var(--fs-meta); }
 .kin-loose .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0; border: 0; background: none; color: var(--sb-label2); font-size: inherit; text-align: left; }
 
+/* The Cue sheet, the phone's home and Rooms on a tablet draw it outside the sidebar, where the sidebar's colours are not set. */
+.cs-mini, .ph-card, .tr-card { --sb-label: var(--ink); --sb-label2: var(--ink2); --sb-label3: var(--muted); --sb-fill: var(--hover); --sb-fill2: color-mix(in srgb, var(--ink) 7.5%, transparent); --sb-fill3: color-mix(in srgb, var(--ink) 11%, transparent); --sb-sep: var(--hair); --sb-accent: var(--accent); }
+
 /* ---- the miniature ------------------------------------------------------------------------------------------------------- */
 .rm-mini { position: relative; display: grid; gap: 1.5px; grid-template-rows: 1fr; padding: 3px; border-radius: 11px; /* style-ok: the miniature draws panes at about a tenth of their size, below the token scale */
   background: color-mix(in srgb, var(--rm-color, var(--sb-accent)) 10%, var(--sb-fill)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rm-color, var(--sb-accent)) 26%, transparent); }
