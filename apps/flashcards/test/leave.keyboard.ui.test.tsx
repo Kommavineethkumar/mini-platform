@@ -35,7 +35,7 @@ beforeEach(() => { closed.mockClear(); vi.spyOn(HTMLElement.prototype, "getClien
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); vi.restoreAllMocks(); });
 
 const save = async () => {}, tell = () => {}, deck = { id: "d", name: "German" }, team = { place: "Team", dayFor: () => undefined } as unknown as TeamDecks;
-const ways: Ways = { place: "Team", me: "u1", mayWrite: true, of: () => [], leave: save, check: () => undefined, setCheck: async () => save };
+const ways = { place: "Team", me: "u1", mayWrite: true, of: () => [], leave: save } as Partial<Ways> as Ways;
 type Form = [name: string, form: () => JSX.Element, /** A field, and what is put into it. `true` presses it. */ label: string, value: string | true];
 const FORMS: Form[] = [
   ["Edit card", () => <EditCard card={{ id: "c", front: "das Brot", back: "bread" } as Card} onSave={save} onClose={closed} />, "Back", "bread, a loaf"],
