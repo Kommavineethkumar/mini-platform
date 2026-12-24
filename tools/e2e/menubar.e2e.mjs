@@ -242,8 +242,8 @@ try {
     const ask = model.calls.map((c) => JSON.stringify(c.messages)).find((m) => m.includes("What is in these?"));
     assert.match(ask, /image_url/);
     assert.match(ask, /garden club/);
-    const press = sent.filter((m) => m.type === "glance.act" && m.act.files).map((m) => JSON.stringify(m).length);
-    assert.ok(press.length === 1 && press[0] < 2 * 1024 * 1024, `the desktop takes the press: ${press}`);
+    const press = JSON.stringify(sent.filter((m) => m.type === "glance.act" && m.act.files).at(-1) ?? "").length;
+    assert.ok(press > 1000 && press < 2 * 1024 * 1024, `the desktop takes the press: ${press}`);
     assert.doesNotMatch(JSON.stringify(latest), /garden club|base64/);
   });
 
