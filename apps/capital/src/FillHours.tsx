@@ -4,7 +4,8 @@ import { Button, Checkbox, IconButton, LinkButton, Segmented } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type ActAll, categories, type Row } from "./core";
 import { clockAt, DAY, HOUR, minutesOf } from "./dayTime";
-import { type Edit, isTicked, LEFT_KEY, leftOf, lineWords, type Offer, offersFor, pressWords, toSave, YESTERDAY_UNTIL } from "./fillDay";
+import { type Edit, isTicked, LEFT_KEY, leftOf, lineWords, type Offer, offersFor, pressWords, toSave, withoutPlans, YESTERDAY_UNTIL } from "./fillDay";
+import type { Links } from "./day/onSchedule";
 import { focusSoon } from "./focusSoon";
 import { addDays } from "./planTimes";
 import { useDayTook } from "./useDayTook";
@@ -15,8 +16,8 @@ const VALUES = (["1", "2", "3", "4", "5"] as const).map(value => ({ value, label
 const packLeft = (keys: string[]) => ({ keys: keys.slice(-100) });
 type Value = "" | (typeof VALUES)[number]["value"];
 
-export function FillHours({ hours, today, now, actAll, quiet, open, setOpen, onDone }: {
-  hours: Row[]; today: string; now: Date; actAll: ActAll;
+export function FillHours({ hours, links = {}, today, now, actAll, quiet, open, setOpen, onDone }: {
+  hours: Row[]; /** What Capital put on Schedule itself: a plan, not something that happened. */ links?: Links; today: string; now: Date; actAll: ActAll;
   /** Something else on Today has the main button. */
   quiet: boolean;
   open: boolean; setOpen: (open: boolean) => void;
@@ -31,8 +32,8 @@ export function FillHours({ hours, today, now, actAll, quiet, open, setOpen, onD
   const old = useDayTook(morning ? before : null, hour), fresh = useDayTook(today, hour);
   // Yesterday comes first in the morning; once nothing of it is missing, today does.
   const kept = useMemo(() => new Set(left ?? []), [left]);
-  const offOld = useMemo(() => (left && old.read ? offersFor(old.read.took, hours, before, DAY, kept) : []), [old.read, left, hours, before]);
-  const offNew = useMemo(() => (left && fresh.read ? offersFor(fresh.read.took, hours, today, minutes, kept) : []), [fresh.read, left, hours, today, minutes]);
+  const offOld = useMemo(() => (left && old.read ? offersFor(withoutPlans(old.read.took, links, before), hours, before, DAY, kept) : []), [old.read, left, links, hours, before]);
+  const offNew = useMemo(() => (left && fresh.read ? offersFor(withoutPlans(fresh.read.took, links, today), hours, today, minutes, kept) : []), [fresh.read, left, links, hours, today, minutes]);
   const yesterday = open ? openDay === before : morning && (offOld.length > 0 || !old.read);
   const day = yesterday ? before : today, { read, again } = yesterday ? old : fresh, offers = yesterday ? offOld : offNew;
   const [edits, setEdits] = useState<Record<string, Edit>>({}), [changing, setChanging] = useState("");

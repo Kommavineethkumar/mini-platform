@@ -452,9 +452,11 @@ describe("the lock and the eye of a row", () => {
   it("a locked shape is passed by when pressed on the board, still picked in Layers, and free again once unlocked", async () => {
     await layers();
     expect(mark("me1:2", "locked").getAttribute("aria-label")).toBe("Lock Rectangle: Second");
+    expect(mark("me1:2", "locked").querySelector(".open-lock")).not.toBeNull();
     await press("me1:2", "locked");
     await vi.waitFor(async () => { expect((await shapes()).get("me1:2")).toMatchObject({ locked: true, text: "Second" }); });
     expect(mark("me1:2", "locked").getAttribute("aria-label")).toBe("Unlock Rectangle: Second");
+    expect(mark("me1:2", "locked").querySelector("svg:not(.open-lock)")).not.toBeNull();
     expect(need(row("me1:2"), "row").textContent).toContain("locked");
     await click(250, 50);
     expect(picked()).toEqual([]);
@@ -486,6 +488,21 @@ describe("the lock and the eye of a row", () => {
     expect(picked()).toContain("me1:1");
     await key("z", { ctrlKey: true });
     await vi.waitFor(async () => { expect((await shapes()).get("me1:2")).not.toHaveProperty("hidden"); });
+  });
+
+  it("says how many are hidden above the list, and Show all brings them back in one step", async () => {
+    await layers();
+    const line = () => el.querySelector(".layers-hidden");
+    expect(line()).toBeNull();
+    for (const id of ["me1:1", "me1:2"]) { await press(id, "hidden"); }
+    await vi.waitFor(() => expect(line()?.querySelector("span")?.textContent).toBe("2 hidden"));
+    const all = need(line()?.querySelector<HTMLButtonElement>("button"), "Show all");
+    await act(async () => { all.focus(); all.click(); });
+    await vi.waitFor(async () => { expect([...(await shapes()).values()].some((s) => "hidden" in s)).toBe(false); });
+    expect(line()).toBeNull();
+    expect((document.activeElement as HTMLElement).dataset.layerId).toBeDefined();
+    await key("z", { ctrlKey: true });
+    await vi.waitFor(() => expect(line()?.querySelector("span")?.textContent).toBe("2 hidden"));
   });
 
   it("the arrow keys still go from row to row, and Tab reaches the lock and the eye of the row they are on alone", async () => {
