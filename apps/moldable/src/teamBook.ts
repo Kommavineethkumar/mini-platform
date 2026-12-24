@@ -92,7 +92,8 @@ export class TeamBook {
   problem(page: string, part?: string): string | undefined { return this.drafts.get(part ? partKey(page, part) : pageKey(page))?.problem; }
 
   /** Everyone else in the shared pages, once each. */
-  get others(): CollabPeer[] {
+  others: CollabPeer[] = [];
+  private present(): CollabPeer[] {
     const seen = new Map<string, CollabPeer>();
     for (const p of this.room.presence()) {
       if (p.id === this.me || (seen.get(p.id)?.at ?? 0) > p.at) continue;
@@ -383,6 +384,7 @@ export class TeamBook {
   /** `removed`: entries that someone is known to have removed. */
   private read(by?: CollabPeer, removed: string[] = []): void {
     const was = this.pages;
+    this.others = this.present();
     for (const p of this.others) this.names.set(p.id, p.name);
     const there = pagesOf(this.room.entries(), this.room.arrangement());
     for (const { id } of there) { this.gone.delete(id); clearTimeout(this.missing.get(id)?.timer); this.missing.delete(id); }

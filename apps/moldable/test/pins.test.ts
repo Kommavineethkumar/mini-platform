@@ -85,6 +85,11 @@ describe("the copy", () => {
     expect(secretIn(treemap([1], () => 1, () => SECRET))).toContain("Row 1");
     expect(secretIn(line([1, 2], { [SECRET]: () => 1 }))).toContain("A name in it");
     expect(secretIn(graph([SECRET], () => []))).toContain("A name in it");
+    expect(secretIn(bars([1], () => 1, () => "a", SECRET))).toContain("A name in it");
+    expect(secretIn(line([1, 2], (x) => x, () => "a", SECRET))).toContain("A name in it");
+    // A text that is cut in the middle of one, and one that stands after the cut and does not go.
+    expect(secretIn(text(`${"x ".repeat(1995)}${SECRET}`))).toContain("Line 1");
+    expect(secretIn(text(`${"x ".repeat(2100)}\n${SECRET}`))).toBeNull();
     // A word that is cut in the middle of one.
     expect(secretIn(list([`${"x ".repeat(94)}${SECRET}`]))).toContain("Row 1");
     expect(secretIn(tree(["a"], () => undefined, () => `password: hunter22`))).toContain("Line 1");
@@ -93,6 +98,14 @@ describe("the copy", () => {
 });
 
 describe("what comes back from a room", () => {
+  it("is read once: a change to one pin does not work out the others again", () => {
+    const value = { ...entryOf(table([{ a: 1 }]), "x"), by: "Kim" };
+    const [first] = pinsOf([entry(value)], undefined), [again] = pinsOf([entry(value)], undefined), [other] = pinsOf([entry({ ...value })], undefined);
+    expect(first).toEqual(other);
+    expect(again?.spec).toBe(first?.spec);
+    expect(other?.spec).not.toBe(first?.spec);
+  });
+
   it("counts only under its owner's name, newest first", () => {
     const ok = pinned(text("x"));
     const pins = pinsOf([entry(ok), entry(ok, { person: "usr_lee", by: "usr_mallory" }), entry({ ...ok, by: "You" }, { person: "usr_lee", by: "usr_lee", at: 5 })], "usr_kim");

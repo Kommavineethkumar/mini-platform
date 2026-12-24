@@ -1,6 +1,7 @@
 // Notebook pages a team edits together: what a shared page looks like as entries of a room, and reading them back. One entry for
 // each page (its title), one for each snippet, and the order in the room's arrangement, so two people in different snippets never
 // write over each other. Everything read here was written by someone else's device: it is checked, bounded and cleaned. Pure.
+import { coverLines } from "@mini/kit/src/secretCover";
 import type { Page, Snippet, SnippetKind } from "./notebook";
 
 export interface PageEntry { v: 1; title: string; /** Who shared it, as they were called then. */ by: string }
@@ -87,6 +88,14 @@ export function entriesOf(page: Pick<Page, "title" | "snippets">, id: string, by
     { id: pageKey(id), value: { v: 1, title: cleanLine(page.title, TITLE_MOST), by: cleanLine(by, 60).trim() } },
     ...page.snippets.map((s, i) => ({ id: partKey(id, newPartId()), value: { v: 1 as const, kind: s.kind, source: cleanText(s.source), made: now + i } })),
   ];
+}
+
+/** Where a page looks like it holds a secret, in words for the screen, or null. */
+export function secretInPage({ title, snippets }: Pick<Page, "title" | "snippets">): string | null {
+  const found = (text: string) => coverLines(cleanText(text).split("\n")).findIndex((ranges) => ranges.length > 0) + 1;
+  const [first] = snippets.flatMap((s, i) => { const line = found(s.source); return line ? [`Line ${line} of snippet ${i + 1}`] : []; });
+  const where = found(title) ? "The title" : first;
+  return where ? `${where} looks like a secret, so this page cannot be shared. Take it out first.` : null;
 }
 
 export const entryBytes = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length;
