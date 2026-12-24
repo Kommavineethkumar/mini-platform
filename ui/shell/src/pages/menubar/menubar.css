@@ -962,6 +962,11 @@ button.mb-stat:hover {
   background: var(--sel);
 }
 
+/* Inside its own edge: the scrolling middle would cut a ring drawn outside. */
+.mb-tile:focus-visible {
+  outline-offset: -2px;
+}
+
 .mb-tile:active {
   transform: scale(.97);
 }
