@@ -1,7 +1,7 @@
 // The picture beside setup: a drawing of Mini's window that fills in with what the person chooses. The name is the one being
 // typed, the apps are the ones picked, and each step shows the part of Mini it is about: home, a team, a web page, the apps,
 // the Agent asking first. It is one picture for all of setup, so what changes in it is what the choice changed.
-// The owner chose a drawn window here (docs/DECISIONS.md, D152) over the earlier rule against one. It stays a drawing: sample
+// The owner chose a drawn window here (docs/DECISIONS.md, D153) over the earlier rule against one. It stays a drawing: sample
 // words, no controls, hidden from screen readers and out of reach of the pointer and the focus. The real, locked sidebar
 // beside the page shows the same name and apps (state/setupDraft.ts), and the steps say everything in words.
 import type { ComponentChildren } from "preact";

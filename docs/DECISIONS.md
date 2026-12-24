@@ -15,7 +15,7 @@ The owner found the first run outdated, saw four looks as pictures, and picked "
 
 | # | Topic | Decision | Consequence |
 | --- | --- | --- | --- |
-| D152 | A drawing of Mini beside the setup steps | Each step has its choices on the left and a drawing of Mini's window on the right, which fills in as the person goes. This is an exception to `docs/superpowers/specs/2026-11-21-onboarding-live-sidebar-design.md`, which turned down a drawn sidebar because it can drift from the real one. The owner was told of that rule before choosing. | The real sidebar stays, locked and filling up, and is still the one that teaches. The drawing is a picture only: hidden from screen readers, nothing in it can be pressed, and in a narrow window it is a band above the words, which goes away when there is no room. It uses the real app icons and the names that were typed. When the window's layout changes, `Preview.tsx` needs a look too. |
+| D153 | A drawing of Mini beside the setup steps | Each step has its choices on the left and a drawing of Mini's window on the right, which fills in as the person goes. This is an exception to `docs/superpowers/specs/2026-11-21-onboarding-live-sidebar-design.md`, which turned down a drawn sidebar because it can drift from the real one. The owner was told of that rule before choosing. | The real sidebar stays, locked and filling up, and is still the one that teaches. The drawing is a picture only: hidden from screen readers, nothing in it can be pressed, and in a narrow window it is a band above the words, which goes away when there is no room. It uses the real app icons and the names that were typed. When the window's layout changes, `Preview.tsx` needs a look too. |
 
 ## 2026-12-24: Apps made in Builder that a team uses
 
