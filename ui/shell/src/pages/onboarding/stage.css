@@ -29,6 +29,7 @@
 @keyframes onb-win-in { from { opacity: 0; transform: translate(4%, 3%); } to { opacity: 1; transform: none; } }
 .onb-win :is(h2, p) { margin: 0; } .onb-win em { font-style: normal; } .onb-win small { font-size: .95em; /* style-ok: the drawing is sized in em with its frame */ color: var(--w-soft); }
 .onb-win-art { flex: none; display: block; width: 100%; height: 100%; overflow: hidden; } .onb-win-art > * { width: 100% !important; height: 100% !important; } .onb-win-art > :not(.mini-app-icon) { visibility: hidden; }
+.onb-win-art:empty { display: none; } /* an app that was not picked leaves no gap */
 .onb-win-side { padding: 1.2em 1.1em; background: var(--w-side); min-width: 0; } /* style-ok: the drawing, in em */
 .onb-win-name { display: flex; align-items: center; gap: .55em; font-weight: 650; } /* style-ok: the drawing, in em */
 .onb-win-name > i { flex: none; width: 1.1em; height: 1.1em; border-radius: .3em; background: linear-gradient(135deg, #4f7bff, #2636c9); } /* style-ok: the drawing's own mark */
@@ -78,7 +79,9 @@
 .onb-stage .onb-head { padding-block: 0 var(--sp-1); }
 .onb-stage .onb-body { flex: 0 1 auto; gap: var(--sp-35); padding-block: var(--sp-5) var(--sp-4); margin-inline: -8px -14px; padding-inline: 8px 14px; } /* style-ok: room for the edges and focus rings of what scrolls */
 .onb-stage .onb-body > p { margin: 0; }
-.onb-stage .onb-body .mini-seg { align-self: flex-start; }
+.onb-stage .onb-body .mini-seg { align-self: flex-start; max-width: 100%; overflow-x: auto; scrollbar-width: none; } /* four tabs in half a window: they slide on their own, and the page never does */
+.onb-stage .onb-body .mini-seg::-webkit-scrollbar { display: none; }
+.onb-stage .onb-body .mini-seg:has(> button:nth-of-type(4)) > button { flex: none; padding-inline: var(--sp-15); }
 .onb-stage .onb-foot { border-top: 0; background: transparent; justify-content: flex-start; flex-wrap: wrap; gap: var(--sp-15); padding-block: var(--sp-3) var(--sp-1); }
 .onb-stage :is(.onb-foot .btn, .onb-act:not(.sm)) { min-height: var(--onb-hit); padding-inline: 18px; border-radius: var(--c-btn-r, var(--r-xl)); font-size: calc(14px * var(--text-scale)); font-weight: var(--fw-semibold); gap: var(--sp-2); } /* style-ok: the stage's own button size */
 .onb-stage .onb-foot .btn.ghost { padding-inline: var(--sp-3); color: var(--muted); font-weight: var(--fw-medium, 500); }
