@@ -8,10 +8,11 @@
   "main": "src/index.ts",
   "types": "src/index.ts",
   "scripts": {
-    "build": "tsc -p tsconfig.json --noEmit && vite build -c layoutEdit.iife.config.ts",
+    "build": "tsc -p tsconfig.json --noEmit && vite build -c layoutEdit.iife.config.ts && vite build -c teamRecords.iife.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
-    "build:layout-edit": "vite build -c layoutEdit.iife.config.ts"
+    "build:layout-edit": "vite build -c layoutEdit.iife.config.ts",
+    "build:team-records": "vite build -c teamRecords.iife.config.ts"
   },
   "dependencies": {
     "@mini/types": "workspace:*"
@@ -97,6 +98,15 @@
       "default": "./src/relayRpc.ts"
     },
     "./layout-edit.iife": "./dist/layout-edit.iife.js",
+    "./team-records": {
+      "types": "./src/teamRecordsPage.ts",
+      "default": "./src/teamRecordsPage.ts"
+    },
+    "./team-records.global": {
+      "types": "./src/teamRecordsIife.ts",
+      "default": "./src/teamRecordsIife.ts"
+    },
+    "./team-records.iife": "./dist/team-records.iife.js",
     "./runs": {
       "types": "./src/runs.ts",
       "default": "./src/runs.ts"

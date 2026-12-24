@@ -168,6 +168,10 @@ describe("Notes history", () => {
     expect(host.querySelector(".rev-preview")?.textContent).toBe("Plan\nfirst");
     expect(host.querySelector('textarea[aria-label="Note text"]')).toBeNull();
     expect(host.textContent).toContain("read only");
+    // The status bar speaks of the version shown, its words included, and not of the note's own save.
+    const foot = host.querySelector(".foot")?.textContent ?? "";
+    expect(foot).toContain("2 words");
+    expect(foot).not.toContain("Saved");
 
     const restore = [...host.querySelectorAll(".mk-rewind button")].find((b) => /Restore/.test(b.textContent ?? "")) as HTMLButtonElement;
     await act(async () => { restore.click(); });

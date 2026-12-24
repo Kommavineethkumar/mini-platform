@@ -317,6 +317,11 @@ impl BgRuntime {
         self.tray.is_some()
     }
 
+    /// Where the icon is on screen, when there is one and the system says.
+    pub fn icon_rect(&self) -> Option<(f64, f64, f64, f64)> {
+        self.tray.as_ref().and_then(Tray::rect)
+    }
+
     /// A new snapshot from the host: draw or remove the icon, redraw its menu.
     pub fn apply(&mut self, snap: Snapshot) {
         self.snap = snap;
