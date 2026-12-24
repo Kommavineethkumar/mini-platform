@@ -414,6 +414,9 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .slash .mrow[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 
 .mem-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+/* A row's second line starts under its name, not under its icon, and is not letter-spaced as the group's heading is. */
+.slash .mrow { letter-spacing: normal; text-transform: none; }
+.slash .mrow > .s { padding-inline-start: calc(12px + var(--sp-15)); }
 .mem-list li { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0; border-bottom: 1px solid var(--hair); }
 .mem-list li:last-child { border-bottom: 0; }
 .mem-text { flex: 1; min-width: 0; font-size: var(--fs-body); line-height: 1.4; overflow-wrap: anywhere; }
