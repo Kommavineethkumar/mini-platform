@@ -52,22 +52,21 @@ describe("a lab that changes what a widget shows", () => {
 
 describe("where a widget can go", () => {
   const o = { teamLayout: false, canEditTeam: false };
-  it("refuses a placement the widget does not list, in words", () => {
-    const t = targetsFor(gw({ placements: ["dashboard"] }), o);
-    expect(t.find((x) => x.target === "sidebar")).toMatchObject({ enabled: false, why: "W cannot be placed in the sidebar." });
-    expect(t.find((x) => x.target === "dashboard")?.enabled).toBe(true);
+  it("leaves out a place the widget does not list", () => {
+    expect(targetsFor(gw({ placements: ["dashboard"] }), o)).toEqual([{ target: "dashboard", label: "Add to Dashboard", enabled: true }]);
+    expect(targetsFor(gw({ placements: ["sidebar"] }), { teamLayout: true, canEditTeam: true }).map((x) => x.target)).toEqual(["sidebar"]);
   });
   it("offers the team layout only to an administrator in an organisation", () => {
-    expect(targetsFor(gw(), o).map((x) => x.target)).toEqual(["sidebar", "dashboard"]);
-    expect(targetsFor(gw(), { teamLayout: true, canEditTeam: false }).map((x) => x.target)).toEqual(["sidebar", "dashboard"]);
-    expect(targetsFor(gw(), { teamLayout: true, canEditTeam: true }).map((x) => x.target)).toEqual(["sidebar", "dashboard", "team"]);
+    expect(targetsFor(gw({ placements: ["sidebar", "dashboard"] }), o).map((x) => x.target)).toEqual(["sidebar", "dashboard"]);
+    expect(targetsFor(gw({ placements: ["sidebar", "dashboard"] }), { teamLayout: true, canEditTeam: false }).map((x) => x.target)).toEqual(["sidebar", "dashboard"]);
+    expect(targetsFor(gw({ placements: ["sidebar", "dashboard"] }), { teamLayout: true, canEditTeam: true }).map((x) => x.target)).toEqual(["sidebar", "dashboard", "team"]);
   });
   it("keeps a widget that needs settings out of the sidebar", () => {
-    expect(targetsFor(gw({ placements: ["sidebar", "dashboard"], needsInput: true }), o)[0]).toMatchObject({ enabled: false });
+    expect(targetsFor(gw({ placements: ["sidebar", "dashboard"], needsInput: true }), o).map((x) => x.target)).toEqual(["dashboard"]);
   });
   it("says what must happen first", () => {
     expect(prerequisite(gw())).toEqual({ kind: "none" });
-    expect(prerequisite(gw({ availability: "catalog", appName: "Weather" }))).toEqual({ kind: "install", label: "Install Weather to use" });
+    expect(prerequisite(gw({ availability: "catalog", appName: "Weather" }))).toEqual({ kind: "install", label: "Adding this also installs Weather." });
     expect(prerequisite(gw({ availability: "disabled", appName: "Weather" }))).toMatchObject({ kind: "enable" });
     expect(teamLayoutRef("a", "w")).toBe("app:a:w");
   });
@@ -119,17 +118,17 @@ describe("top-bar widgets", () => {
   const top = (o = {}) => gw({ placements: ["topbar", "dashboard"], ...o });
   it("offers Add to top bar only to a widget that declares the placement", () => {
     const o = { teamLayout: false, canEditTeam: false };
-    expect(targetsFor(gw(), o).map((t) => t.target)).toEqual(["sidebar", "dashboard"]);
-    expect(targetsFor(top(), o).map((t) => t.target)).toEqual(["topbar", "sidebar", "dashboard"]);
+    expect(targetsFor(gw(), o).map((t) => t.target)).toEqual(["dashboard"]);
+    expect(targetsFor(top(), o).map((t) => t.target)).toEqual(["topbar", "dashboard"]);
     expect(targetsFor(top(), o)[0]).toMatchObject({ label: "Add to top bar", enabled: true });
     // The menu bar is offered the same way: only to a widget that declares it.
     const mb = () => gw({ placements: ["dashboard", "menubar"] });
-    expect(targetsFor(mb(), o).map((t) => t.target)).toEqual(["menubar", "sidebar", "dashboard"]);
+    expect(targetsFor(mb(), o).map((t) => t.target)).toEqual(["menubar", "dashboard"]);
     expect(targetsFor(mb(), o)[0]).toMatchObject({ label: "Add to menu bar", enabled: true });
     expect(targetsFor(mb(), { ...o, alreadyInMenubar: true })[0]).toMatchObject({ enabled: false, why: "Already in the menu bar." });
     expect(targetsFor(mb(), { ...o, menubarFull: true })[0]!.why).toBe("The menu bar holds at most 4 widgets.");
     expect(targetsFor(gw({ placements: ["menubar"], needsInput: true }), o)[0]).toMatchObject({ target: "menubar", enabled: false });
-    expect(targetsFor(gw({ placements: ["menubar"] }), o).find((t) => t.target === "sidebar")!.why).toContain("cannot be placed in the sidebar");
+    expect(targetsFor(gw({ placements: ["menubar"] }), o).map((t) => t.target)).toEqual(["menubar"]);
   });
   it("disables it when already there or when the band is full, and says why", () => {
     const o = { teamLayout: false, canEditTeam: false };

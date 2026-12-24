@@ -398,10 +398,23 @@ describe("in the worker", () => {
     expect(f.models()).toHaveLength(3);
     const look = f.models()[2];
     expect((look.tools as Loose[]).map((t) => t.name)).toContain("keep_job");
-    expect(JSON.stringify(look.messages)).toContain("Get the photos in time");
+    expect(JSON.stringify([look.messages, look.tail])).toContain("Get the photos in time");
     const g = fakeCtx(() => say("Fine."));
     await ask(g, await g.make());
     expect((g.models()[0].tools as Loose[]).map((t) => t.name)).not.toContain("keep_job");
+  });
+
+  it("reads with the model they agreed to, few tools and the last words of the chat only", async () => {
+    const f = fakeCtx(script);
+    const id = await f.make({});
+    const big = "x".repeat(50_000);
+    f.kv.set(K.conv(id), { ...f.conv(id), history: [{ role: "user", content: "Find the prices" }, { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "notes_list", input: {} }] }, { role: "user", content: [{ type: "tool_result", toolUseId: "t1", content: big }] }, { role: "assistant", content: "Northfield is cheaper." }] });
+    expect(await f.fire(id)).toMatchObject({ reason: "brought" });
+    const look = f.models()[1], sent = JSON.stringify(look.messages);
+    expect(sent).toContain("Northfield is cheaper.");
+    expect(sent).not.toContain(big.slice(0, 2000));
+    expect((look.tools as Loose[]).map((t) => t.name).filter((x) => /^(agent_|todo|report_issue|delegate)/.test(x))).toEqual([]);
+    expect(JSON.stringify(f.conv(id).history)).toContain(big); // the chat itself is as it was
   });
 
   it("moves a job on and brings the step that is the person's, in one look", async () => {

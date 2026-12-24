@@ -22,7 +22,7 @@ const said = signal<ReadonlyMap<string, Said>>(new Map());
 export function sharedSaid(itemId: string, item: Said | null): void {
   const cur = said.peek().get(itemId);
   if (!item) { sharedForgot(itemId); return; }
-  if (cur && cur.key === item.key && cur.title === item.title && cur.discussion === item.discussion && cur.bound === item.bound && cur.viewId === item.viewId) return;
+  if (cur && cur.key === item.key && cur.title === item.title && cur.discussion === item.discussion && cur.ownPresence === item.ownPresence && cur.bound === item.bound && cur.viewId === item.viewId) return;
   said.value = new Map(said.peek()).set(itemId, item);
 }
 
@@ -45,7 +45,7 @@ export const sharedViews = computed<ReadonlyMap<string, SharedView>>(() => {
 /** What a view named, in the team scope it works in; null when that is nobody else's. */
 function inTeam(itemId: string, s: Said, tree: typeof contexts.value): SharedView | null {
   const scope = frameCollabScopes(s.appId, tree, s.bound, appCollabMode.value[s.appId])?.scope;
-  return scope && scope.kind !== "personal" ? { itemId, appId: s.appId, viewId: s.viewId, key: s.key, title: s.title, scope, ...(s.discussion === false ? { discussion: false as const } : {}) } : null;
+  return scope && scope.kind !== "personal" ? { itemId, appId: s.appId, viewId: s.viewId, key: s.key, title: s.title, scope, ...(s.discussion === false ? { discussion: false as const } : {}), ...(s.ownPresence === undefined ? {} : { ownPresence: s.ownPresence }) } : null;
 }
 
 /**

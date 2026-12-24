@@ -83,18 +83,18 @@ try {
   const { runs, conv } = seed(Date.now());
   for (const r of runs) await kv("set", { key: `run:${r.id}`, value: r });
   await kv("set", { key: `conv:${CHAT}`, value: conv });
-  await kv("set", { key: "conv:index", value: [{ id: CHAT, title: conv.title, createdAt: conv.createdAt, updatedAt: conv.updatedAt, lastRunId: "run-b", lastStatus: "done" }] });
+  await kv("set", { key: "conversations", value: [{ id: CHAT, title: conv.title, createdAt: conv.createdAt, updatedAt: conv.updatedAt, lastRunId: "run-b", lastStatus: "done" }] });
   const stored = async () => (await kv("get", { key: `conv:${CHAT}` })).value;
 
   browser = await chromium.launch({ executablePath: chromePath(), args: ["--no-sandbox"] });
   const init = { mini: 1, type: "init", hostUrl: host, token, app: { id: AGENT, version: agentVersion }, view: { id: "main", instance: "test", slot: "pane", params: { conversationId: CHAT } }, context: { workspace }, theme: "light", settings: {} };
   const html = `<!doctype html><body style="margin:0"><iframe id="f" style="display:block;border:0;width:100vw;height:100vh" sandbox="allow-scripts allow-forms allow-modals" src="${host}/apps/${AGENT}/${agentVersion}/ui/index.html?view=main&instance=test"></iframe><script>addEventListener("message",(e)=>{const m=e.data;if(m?.mini===1&&m.type==="hello")e.source.postMessage({...${JSON.stringify(init)},re:m.id},"*")})</script>`;
   const problems = [];
-  const open = async (size) => {
+  const open = async (size, view = "main") => {
     const page = await browser.newPage({ viewport: size });
     page.setDefaultTimeout(10_000);
     page.on("pageerror", (e) => problems.push(String(e)));
-    await page.route(`${host}/chat-memory`, (r) => r.fulfill({ contentType: "text/html", body: html }));
+    await page.route(`${host}/chat-memory`, (r) => r.fulfill({ contentType: "text/html", body: html.replace("view=main", `view=${view}`).replace('"id":"main"', `"id":"${view}"`) }));
     await page.goto(`${host}/chat-memory`);
     const f = page.frameLocator("#f");
     await f.locator(".meter").waitFor();
@@ -141,6 +141,13 @@ try {
   const box = await small.f.getByRole("dialog", { name: "Conversation memory" }).boundingBox();
   check(box && box.x >= 0 && box.x + box.width <= 400, "it fits a narrow panel", box);
   await small.shot("4-meter");
+  await small.page.close();
+
+  const panel = await open({ width: 380, height: 820 }, "panel");
+  await panel.f.locator(".meter").click();
+  await panel.f.getByRole("button", { name: "See details" }).click();
+  check(/Ways to save/i.test(await panel.f.getByRole("dialog", { name: "Conversation memory" }).innerText()), "the side panel opens the details in place");
+  await panel.shot("5-panel");
   check(problems.length === 0, "no page errors", problems);
   console.log(`${checks.length} checks passed`);
 } finally {

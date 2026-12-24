@@ -34,7 +34,7 @@ export const SessionScope = createContext<string | null>(null);
  * When the person switches workspace the room is closed and the one of the new workspace is opened: a room never
  * follows a person across workspaces. `validate` must be the same function on every render.
  */
-export function useRoom<T>(name: string | null, validate: Validate): { room: Room<T> | null; error: string | null } {
+export function useRoom<T>(name: string | null, validate: Validate, presenceMs?: number): { room: Room<T> | null; error: string | null } {
   const [room, setRoom] = useState<Room<T> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const pinned = useContext(SessionScope);
@@ -55,7 +55,7 @@ export function useRoom<T>(name: string | null, validate: Validate): { room: Roo
       setError(null);
       try {
         if (pinned !== null && c.scope().key !== pinned) return;
-        const r = await c.room<T, unknown>(name, { validate });
+        const r = await c.room<T, unknown>(name, presenceMs === undefined ? { validate } : { validate, presenceMs });
         // A newer open (or the unmount) overtook this one while it waited.
         if (gen !== held.gen || (pinned !== null && (r.scope.key !== pinned || c.scope().key !== pinned))) { r.close(); return; }
         held.room = r;
@@ -67,7 +67,7 @@ export function useRoom<T>(name: string | null, validate: Validate): { room: Roo
     void open();
     const off = c.onScope((s) => { if (!held.room || held.room.status === "closed" || s.key !== held.room.scope.key) void open(); });
     return () => { held.gen++; off(); held.room?.close(); held.room = null; };
-  }, [name, validate, pinned]);
+  }, [name, validate, pinned, presenceMs]);
 
   return { room, error };
 }

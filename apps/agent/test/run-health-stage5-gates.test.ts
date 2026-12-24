@@ -217,7 +217,7 @@ describe("stage 5 gate 7: constants and prices", () => {
       ["o4-mini", 1.1, 4.4], ["o3-mini", 1.1, 4.4], ["o3", 2, 8], ["o1", 15, 60],
       ["llama", 0.2, 0.6], ["mistral", 0.4, 1.2], ["gemini", 1.25, 5],
     ]);
-    expect((JSON.parse(src("../manifest.json")) as { version: string }).version).toBe("1.42.0");
+    expect((JSON.parse(src("../manifest.json")) as { version: string }).version).toBe("1.46.0");
   });
 });
 

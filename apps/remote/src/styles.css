@@ -498,7 +498,10 @@ textarea { resize: vertical; min-height: 64px; }
 .tm-who .num { flex: none; }
 .tm-what { font-size: var(--fs-body); overflow-wrap: anywhere; }
 .tm-one .pp-acts { margin-top: var(--sp-1); }
-.tm-one .tb-btn { min-height: 44px; /* style-ok: a thumb's size */ }
+.tm-words { margin: 0; font-size: var(--fs-body); white-space: pre-line; overflow-wrap: anywhere; }
+.tm-reply { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-1); }
+.tm-reply > p { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.tm-one :is(.tb-btn, .btn) { min-height: 44px; /* style-ok: a thumb's size */ }
 
 /* "Your status" on the paired phone: one row until it is pressed or something is said. */
 .ms-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }

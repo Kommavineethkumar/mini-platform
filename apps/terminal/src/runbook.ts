@@ -47,13 +47,15 @@ export function bookProblem(d: Pick<BookDraft, "title" | "steps">): string | nul
   return stored(book) > BOOK_BYTES ? "This is too long to share. Shorten some steps." : null;
 }
 
-/** How many values in it still look like a secret. */
-export const secretsInBook = (d: Pick<BookDraft, "title" | "steps">): number =>
-  d.steps.reduce((n, s) => n + secretsInSnippet(s.text, s.command), secretsIn("", d.title));
+/** How many values in it, as it goes, still look like a secret. */
+export function secretsInBook(d: Pick<BookDraft, "title" | "steps">): number {
+  const book = tidyBook(d);
+  return book.steps.reduce((n, s) => n + secretsInSnippet(s.text, s.command), secretsIn("", book.title));
+}
 
 /** The same with those values covered: in a command each becomes a part that everyone puts their own in. */
 export function coverBook<T extends Pick<BookDraft, "title" | "steps">>(d: T): T {
-  return { ...d, title: coverText(d.title).text, steps: d.steps.map((s) => ({ ...s, text: coverText(s.text).text, command: coverSnippet(s.command).text })) };
+  return { ...d, title: coverText(d.title).text, steps: d.steps.map((s) => ({ ...s, text: coverText(oneLine(s.text, NOTE_MAX)).text, command: coverSnippet(command(s.command)).text })) };
 }
 
 /** The steps as they are shared again: one that says something else than before is another step, so an old tick does not vouch for it. */

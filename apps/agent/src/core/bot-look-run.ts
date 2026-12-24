@@ -14,8 +14,11 @@ import type { AgentSettings } from "./settings";
 import { updateKvAtomic } from "./store";
 import type { CompleteRequest, Conversation, KvStore, ModelChunk, ModelInfo } from "./types";
 
-/** The most each call may use. The short question is small on purpose: it is asked for every change. */
-export const LOOK_TOKENS = { askIn: 4_000, askOut: 200, runIn: 36_000, runOut: 3_000, runSteps: 10 } as const;
+/**
+ * The most each call may use. The short question is small on purpose: it is asked for every change. A step is held at the most
+ * it could cost before it goes (a token a byte, core/pricing.ts), so `runIn` is what the reads take and room for that hold.
+ */
+export const LOOK_TOKENS = { askIn: 4_000, askOut: 200, runIn: 60_000, runOut: 3_000, runSteps: 10 } as const;
 const ASK_MS = 45_000;
 /** How many times a day a bot goes on with its own jobs when nothing changed; a change can always bring one on. */
 const JOB_TURNS = 4;

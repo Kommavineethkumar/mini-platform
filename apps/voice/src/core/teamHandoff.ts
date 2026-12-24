@@ -113,9 +113,17 @@ function lines(v: unknown): { id: string; text: string; raw: Record<string, unkn
   });
 }
 
+type Content = HandoffContent & { by: string };
+/** What each entry was read as: a room hands over the same value until somebody writes it again, and cleaning a long one takes time. */
+const readAs = new WeakMap<object, Content | null>();
 /** A handoff's own entry, cleaned and cut to size; null when it is not one. */
-export function readContent(v: unknown): (HandoffContent & { by: string }) | null {
+export function readContent(v: unknown): Content | null {
   if (!isRec(v) || v.v !== 1) return null;
+  let c = readAs.get(v);
+  if (c === undefined) { c = cleaned(v); readAs.set(v, c); }
+  return c;
+}
+function cleaned(v: Record<string, unknown>): Content | null {
   const title = plain(v.title, TITLE_MOST);
   const summary = list(v.summary).map((x) => plain(x, LINE_MOST)).filter(Boolean);
   const questions = lines(v.questions).map(({ id, text }) => ({ id, text }));
@@ -149,7 +157,7 @@ export function contentProblem(c: HandoffContent): string | null {
 
 /** The handoffs in a room, newest first, each with its answers and who took what. `now` stands in for the time of what still waits here. */
 export function readHandoffs(entries: readonly RoomEntry[], me: string, now: number): TeamHandoff[] {
-  const kept = new Map<string, { e: RoomEntry; content: HandoffContent & { by: string }; author: string }>();
+  const kept = new Map<string, { e: RoomEntry; content: Content }>();
   const parts: { k: Key; e: RoomEntry }[] = [];
   for (const e of entries) {
     const k = parseKey(e.id);
@@ -157,7 +165,7 @@ export function readHandoffs(entries: readonly RoomEntry[], me: string, now: num
     if (!k || (k.writer !== "" && k.writer !== e.by) || entryProblem(e.id, e.value)) continue;
     if (k.kind !== "h") { parts.push({ k, e }); continue; }
     const content = readContent(e.value);
-    if (content) kept.set(e.id, { e, content, author: k.author });
+    if (content) kept.set(e.id, { e, content });
   }
   const at = (e: RoomEntry) => (e.pending || !(e.at > 0) ? now : e.at);
   const name = (e: RoomEntry, by: unknown) => (e.by === me ? "You" : plain(by, NAME_MOST) || "A teammate");

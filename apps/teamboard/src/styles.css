@@ -40,6 +40,11 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .tb-cols > .col.completed .col-dot { --hue: var(--ok); }
 .col-head .name { margin: 0; font-family: inherit; letter-spacing: normal; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); font-size: calc(12.5px * var(--text-scale)); color: var(--ink); }
 .col-count { font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: 1; font-variant-numeric: tabular-nums; color: var(--muted); flex: none; }
+/* A column's menu: at the end of its heading, seen with the pointer over the column or the keyboard in it, always by touch. */
+.col-more { display: inline-flex; margin-block: calc((var(--sp-5) - var(--icon-hit)) / 2); margin-inline-start: auto; /* the heading stays as tall as one without it */ flex: none; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.col:is(:hover, :focus-within) > .col-head > .col-more, .col-more:has([aria-expanded="true"]) { opacity: 1; }
+@media (hover: none) { .col-more { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .col-more { transition: none; } }
 .col-body { min-height: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-2) var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-15); }
 .col-cards { flex: none; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-15); }
 /* A full column scrolls: the edge that hides more cards fades, so no card is cut through its words. */
@@ -74,6 +79,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .task:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .t-title { font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: 1.35; letter-spacing: var(--track-body); color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty; }
 .t-labels { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.t-labels:has(> .btn) { gap: var(--sp-2); }
 .t-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
 .t-chips > .t-labels, .t-chips > .t-cf { display: contents; }
 .t-meta { display: flex; align-items: center; gap: var(--sp-15); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); min-width: 0; }
@@ -139,19 +145,12 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .kv .due-row > :not(:first-child) { flex: none; }
 /* "Plan time" (PlanTime.tsx): when the task is planned, under its due date, and the small panel that offers open times. */
 .kv > .plan-line { grid-column: 2; min-height: var(--hit-sm); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); font-variant-numeric: tabular-nums; }
+.kv > .focus-row { min-height: var(--hit-sm); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); font-variant-numeric: tabular-nums; }
+.kv > .focus-row > .btn:first-child { margin-left: calc(-1 * var(--sp-2)); }
 .plan-words { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .plan-words > svg { color: var(--muted); }
 /* A quiet button that starts the line has its words, not its padding, in line with the fields. */
-.kv > .plan-line > .btn:first-child { margin-left: calc(-1 * var(--sp-2)); }
-.plan-pop { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-15); }
-.plan-pop .mini-seg { display: flex; }
-.plan-pop [role="radio"] { flex: 1; justify-content: center; text-align: center; }
-.plan-pop p { margin: 0; padding: 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; }
-.plan-times { display: flex; flex-direction: column; }
-.plan-times .mi { font-variant-numeric: tabular-nums; }
-.plan-times p:not(:first-child) { padding-top: var(--sp-15); }
-.plan-times p { padding-bottom: var(--sp-1); }
-.plan-wait { height: var(--menu-row); display: flex; align-items: center; padding: 0 var(--sp-2); }
+.kv > .plan-line > .btn:first-child, .hand-line > .btn { margin-left: calc(-1 * var(--sp-2)); }
 .kv select.inp, .kv input.inp { height: 30px; }
 .kv .inp:disabled, .inp.notes[readonly] { opacity: .75; }
 .inp.notes { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; font: inherit; line-height: 1.45; font-size: var(--fs-body); }
