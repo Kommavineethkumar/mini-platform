@@ -115,7 +115,7 @@ import type { ControllerMail } from "./controllerMail";
 import type { ControllerWork } from "./controllerWork";
 import { HealthActions, type NoticeRead } from "./controllerHealth";
 import { SkillAddActions } from "./controllerSkillAdd";
-import { ideaUnfinished } from "@mini/types";
+import { ideaUntouched } from "@mini/types";
 import { IdeaActions } from "./controllerIdeas";
 import { SkillKeepActions } from "./controllerSkillKeep";
 import { SetupActions } from "./controllerSetups";
@@ -3991,7 +3991,7 @@ export class Controller {
    */
   private ownedUnsent(): Map<string, UnsentContent> {
     const out = new Map<string, UnsentContent>();
-    const has = (text: string, chips: ContextAttachment[]) => (!!text.trim() && !ideaUnfinished(text)) || chips.length > 0;
+    const has = (text: string, chips: ContextAttachment[]) => (!!text.trim() && !ideaUntouched(text)) || chips.length > 0;
     const recovery = (rec: string) => {
       const route = this.reviewedDrafts.get(rec)?.original;
       return route ? { reviewedModelRoute: route } : {};

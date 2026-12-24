@@ -18,7 +18,7 @@ import type { BotProposal } from "../core/bot-offer";
 import type { TeamBotOffer } from "../core/team-bot-offer";
 import { withSkill } from "../core/paletteSkills";
 import { SKILL_INPUT_CHARS } from "../core/skillSteps";
-import type { AgentIdea } from "@mini/types";
+import { ideaUntouched, type AgentIdea } from "@mini/types";
 import { leftOutLine } from "../core/skillFromChat";
 import { SAVE_AS_SKILL } from "./MessageMenu";
 import { bringable } from "../core/chatBring";
@@ -1586,6 +1586,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       const focusDraft = retry && retry.button.ownerDocument.activeElement === retry.button;
       let existing = edits.current !== editAtLoad ? el?.value ?? "" : el?.value || draft;
       if (pre?.instead && (existing === pre.instead || existing.endsWith(`\n\n${pre.instead}`))) existing = existing.slice(0, -pre.instead.length).trimEnd();
+      if (pre && !pre.skill && ideaUntouched(existing)) existing = "";
       if (pre) {
         // A skill started from a palette (SRC-21) leads the draft, as "/" puts it. Otherwise the draft is kept before the
         // hand-off's words, never replaced by them; a draft that already holds them (a restored message) is not doubled.
@@ -2085,7 +2086,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
    *  (a bare `/name `, or a starter's own words) is not a draft, so the new chip replaces it. */
   const offer = (prefix: string) => {
     const draft = text.trim();
-    const untouched = !draft || /^\/\S+$/.test(draft) || !!hero?.starters.some((st) => st.prompt.trim() === draft);
+    const untouched = !draft || ideaUntouched(draft) || /^\/\S+$/.test(draft) || !!hero?.starters.some((st) => st.prompt.trim() === draft);
     if (untouched) fill(prefix);
     else if (!draft.startsWith(prefix.trim())) fill(`${prefix.trimEnd()} ${draft}`);
   };

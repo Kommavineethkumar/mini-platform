@@ -110,8 +110,8 @@ export function ideaTopics(ideas: readonly AgentIdea[]): string {
 /** It waits in the message box for the person: a word to finish it, or a photo to add. */
 export const ideaWaits = (idea: Pick<AgentIdea, "prompt" | "file">): boolean => !!idea.file || idea.prompt.endsWith(" ");
 
-/** The words of an idea to finish, with nothing added: not something the person wrote, so not worth keeping for them. */
-export const ideaUnfinished = (text: string): boolean => { const t = text.trim(); return AGENT_IDEAS.some((i) => ideaWaits(i) && i.prompt.trim() === t); };
+/** An idea's own words with nothing added: not something the person wrote, so another idea may take their place. */
+export const ideaUntouched = (text: string): boolean => { const t = text.trim(); return !!t && AGENT_IDEAS.some((i) => i.prompt.trim() === t); };
 
 /** How often an idea is used before a place with room for a few shows another in its stead. */
 export const IDEA_KNOWN = 2;
