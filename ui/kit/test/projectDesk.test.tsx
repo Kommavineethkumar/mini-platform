@@ -3,7 +3,7 @@ import { type ComponentChild, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProjectChip } from "../src/projectChip";
-import { DESK_COMMAND, deskProjectOf, goToProject, onProjectDesk, parseProjectDesk, projectDeskNow, setProjectDesk, watchProjectDesk } from "../src/projectDesk";
+import { DESK_COMMAND, deskFolderIn, deskProjectAt, deskProjectOf, goToProject, onProjectDesk, parseProjectDesk, projectDeskNow, setProjectDesk, watchProjectDesk } from "../src/projectDesk";
 
 const root = document.body.appendChild(document.createElement("div"));
 const draw = (what: ComponentChild) => act(() => render(what, root));
@@ -30,6 +30,14 @@ describe("a project's own files and terminals, as an app hears of them", () => {
     expect(deskProjectOf(d, "x")?.id).toBe("a");
     expect(deskProjectOf(d, "z")).toBeNull();
     expect(deskProjectOf(null, "x")).toBeNull();
+  });
+  it("says the project a file is in by its folder too, the deepest one, and by hand first", () => {
+    const at = (folder?: string) => deskFolderIn({ folder });
+    expect([at("shop"), at("./shop/"), at("${workspace}/shop/api"), at("a\\b")]).toEqual(["shop", "shop", "shop/api", "a/b"]);
+    expect([at(), at("."), at("${workspace}"), at("/srv/shop"), at("~/shop"), at("C:\\shop"), at("../shop"), at("${home}/x")]).toEqual(Array(8).fill(null));
+    const d = parseProjectDesk({ workspace: "w", here: null, projects: [{ id: "a", name: "Shop", folder: "shop", ids: [] }, { id: "b", name: "API", folder: "shop/api", ids: ["shop/readme.md"] }] });
+    const of = (path: string) => deskProjectAt(d, path)?.name ?? null;
+    expect([of("shop/a.ts"), of("shop/api/a.ts"), of("shop/readme.md"), of("shopping/a.ts"), of("a.ts")]).toEqual(["Shop", "API", "API", null, null]);
   });
   it("hears its own command only, and forgets on {}", () => {
     let say: (c: { name: string; args?: unknown }) => void = () => {};

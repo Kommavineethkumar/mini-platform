@@ -72,6 +72,27 @@ export function useProjectDesk(): ProjectDesk | null {
 /** The project a thing of this app is in: the one the person is in when it holds it, else the one opened last that does. */
 export const deskProjectOf = (d: ProjectDesk | null, id: string): DeskProject | null =>
   (d?.here?.ids.has(id) ? d.here : d?.projects.find((p) => p.ids.has(id))) ?? null;
+/** A project's folder as a path inside the workspace folder ("shop"), or null: it says none, says the workspace folder itself, or one outside it. */
+export function deskFolderIn(p: Pick<DeskProject, "folder">): string | null {
+  const f = (p.folder ?? "").trim().replace(/\\/g, "/").replace(/^\$\{workspace\}(?=\/|$)/, "").replace(/\/{2,}/g, "/");
+  if (!f || /^(?:~|[A-Za-z]:|\$\{)/.test(f) || (f.startsWith("/") && !(p.folder ?? "").trim().startsWith("${"))) return null;
+  const parts = f.split("/").filter((x) => x && x !== ".");
+  return parts.length && !parts.includes("..") ? parts.join("/") : null;
+}
+/**
+ * The project a file of the workspace folder is in: put there by hand (`deskProjectOf`), else the one whose folder holds it, the deepest
+ * folder when one is inside another. `path` is as the Editor has it, from the workspace folder down.
+ */
+export function deskProjectAt(d: ProjectDesk | null, path: string): DeskProject | null {
+  const hand = deskProjectOf(d, path);
+  if (hand || !d) return hand;
+  let best: DeskProject | null = null, long = 0;
+  for (const p of d.projects) {
+    const f = deskFolderIn(p);
+    if (f && f.length > long && path.startsWith(`${f}/`)) { best = p; long = f.length; }
+  }
+  return best;
+}
 /** What to call a project; its name is not said while someone else may be looking. */
 export const deskName = (p: Pick<DeskProject, "name"> | null): string => (p ? p.name || "A project" : "Everything");
 
