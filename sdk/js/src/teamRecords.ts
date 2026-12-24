@@ -63,8 +63,10 @@ export interface TeamState {
 /** One shared record that someone else added, changed or removed. */
 export interface TeamChange {
   table: string; id: string;
-  /** Their name, or "" when nothing here knows it. */
+  /** Their name, or "" when nothing here knows it. Of a new record: whoever added it. */
   by: string;
+  /** Who else changed it since, where this device saw them do it. */
+  also?: string[];
   at: number; added: boolean;
   /** The record now; for a removed one, as this device last had it. */
   value: RecordValue;
@@ -135,10 +137,14 @@ const RETRY_MS = 30_000;
 const AWAY_MS = 30 * 60_000;
 /** The records have to be on screen this long to count as seen: an agent's look at them does not. */
 const SEEN_MS = 3000;
+/** While it stays on screen with nothing new, that it is still there is kept this often. */
+const BEAT_MS = AWAY_MS / 3;
 /** What one room holds (crates/mini-portal/src/service/collab.rs `MAX_ROOM_ENTRIES`). */
 const ROOM_ROWS = 2000, ENTRY_BYTES = 64 * 1024, ROOM_BYTES = 4 * 1024 * 1024;
 /** How many changed or removed records are remembered as they were, and how much room they take on this device together. */
 const WAS_ROWS = 100, WAS_CHARS = 512 * 1024;
+/** How long a record that this person removed is remembered, to say so when someone puts it back. */
+const OWN_MS = 7 * 24 * 60 * 60_000;
 const FULL = "There is no more room in this shared table. Remove records nobody needs.";
 
 export const READ_ONLY = "You can look at these records but not change them.";
@@ -149,24 +155,31 @@ const NO_TEAM = "Open this app in a team workspace to share its records.";
 
 interface Sharing { on: boolean; by: { id: string; name: string }; at: number; /** Stopped, and the records were deleted. */ gone?: true }
 /** What this device remembers about the app in this workspace: enough to open the app offline as it was. */
-interface Remembered { choice?: { round: number; using: "mine" | "team" }; sharing?: Sharing | null; seq?: number; role?: CollabRole; canWrite?: boolean; canManage?: boolean; seen?: true; /** Shared records may be on this device. */ cached?: true; /** Who uses the shared records: their id and name. */ people?: Record<string, string>; /** The round this person shared with their own records, until those are on their way. */ copying?: number; visit?: Visit }
+interface Remembered { choice?: { round: number; using: "mine" | "team" }; sharing?: Sharing | null; seq?: number; role?: CollabRole; canWrite?: boolean; canManage?: boolean; seen?: true; /** Shared records may be on this device. */ cached?: true; /** Who uses the shared records: their id and name. */ people?: Record<string, string>; /** The round this person shared with their own records, until those are on their way. */ copying?: number }
 /**
  * What this person has seen of the shared records, in one round of sharing. `since`: changes after it are new. `seen`: the last
  * change that was on screen. Both are the Portal's times. `left`: when they were last on screen, by this device.
  */
 interface Visit { round: number; since: number; seen: number; left: number }
+const readVisit = (x: unknown): Visit | null =>
+  isRecord(x) && [x.round, x.since, x.seen, x.left].every((v) => typeof v === "number" && Number.isFinite(v)) ? (x as unknown as Visit) : null;
 
 /**
  * What the room no longer tells about a record someone else touched since `Visit.since`: what it was, or, for a removed one, what
- * it held. `at`: the Portal's time of what happened.
+ * it held. `at`: the Portal's time of what happened. `by`: everyone who changed it since, the last one last. `fresh`: this device
+ * never had it, so it is new, whatever day its maker's clock gave it. What this person removed is kept too, though it is no
+ * news: it says that the record was put back when it returns.
  */
-interface Was { at: number; value: RecordValue; gone?: { by: string }; back?: true }
+interface Was { at: number; value: RecordValue; by?: string[]; fresh?: true; gone?: { by: string }; back?: true }
+/** The most people that are kept for one change. */
+const WAS_BY = 6;
 function readWas(x: unknown, round: number): Map<string, Was> {
   const out = new Map<string, Was>();
   if (!isRecord(x) || x.round !== round || !isRecord(x.rows)) return out;
   for (const [k, w] of Object.entries(x.rows)) {
     if (!isRecord(w) || typeof w.at !== "number" || !isRecord(w.value)) continue;
-    out.set(k, { at: w.at, value: w.value, ...(isRecord(w.gone) ? { gone: { by: String(w.gone.by ?? "") } } : {}), ...(w.back === true ? { back: true as const } : {}) });
+    const by = Array.isArray(w.by) ? w.by.filter((p): p is string => typeof p === "string").slice(-WAS_BY) : [];
+    out.set(k, { at: w.at, value: w.value, ...(by.length ? { by } : {}), ...(w.fresh === true ? { fresh: true as const } : {}), ...(isRecord(w.gone) ? { gone: { by: String(w.gone.by ?? "") } } : {}), ...(w.back === true ? { back: true as const } : {}) });
   }
   return out;
 }
@@ -222,6 +235,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   const workspace = () => host.workspace?.() ?? host.scope().workspaceId;
   const memoryKey = (s: CollabScope) => `team/v1/${key}/${s.key}`;
   const wasKey = (s: CollabScope) => `${memoryKey(s)}/was`;
+  // Apart from what the person chose: this is written while they only look, and must never put an older choice back.
+  const visitKey = (s: CollabScope) => `${memoryKey(s)}/visit`;
   const roomName = (table: string) => `${key}.t-${table}`;
   const CONTROL = `${key}.sharing`;
   const path = (s: CollabScope, room: string, action = "") => {
@@ -239,10 +254,19 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     try { const saved = await host.kv.get<Remembered>(memoryKey(s), workspace()); if (isRecord(saved) && team === s) known = saved as Remembered; } catch { /* the workspace moved on */ }
   };
   /** Change some of it, on top of what the app's other pane kept meanwhile: the Portal may have taken its time to answer here. */
-  const amend = async (s: CollabScope, change: (k: Remembered) => Remembered) => {
+  const amend = (s: CollabScope, change: (k: Remembered) => Remembered): Promise<void> => {
+    // One after another: two at once would both start from the same, and the last would undo the first.
+    const run = amending.then(() => amendNow(s, change));
+    amending = run.catch(() => {});
+    return run;
+  };
+  let amending: Promise<unknown> = Promise.resolve();
+  const amendNow = async (s: CollabScope, change: (k: Remembered) => Remembered) => {
     await recall(s);
     if (team !== s) return;
-    known = change(known);
+    const next = change(known), same = !unkept && sameData(next, known);
+    known = next;
+    if (same) return;
     try { await host.kv.set(memoryKey(s), known, workspace()); unkept = false; } catch { unkept = true; /* the workspace moved on, or storage is full: only offline opens lose by it */ }
   };
   /**
@@ -256,6 +280,22 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       const m = await host.kv.get<{ at?: string }>(k, workspace());
       if ((m?.at ?? "") !== want) await (want ? host.kv.set(k, { at: want }, workspace()) : host.kv.delete(k, workspace()));
     } catch { /* the workspace moved on: it is looked at again there */ }
+  };
+  let visit: Visit | null = null, visiting: Promise<unknown> = Promise.resolve();
+  /** Change what was seen, on top of what the app's other pane kept. True when it became something else for this pane. */
+  const see = (s: CollabScope, change: (v: Visit | null) => Visit | null): Promise<boolean> => {
+    const run = visiting.then(async () => {
+      const ws = workspace(), were = JSON.stringify([visit?.round, visit?.since]);
+      let saved: Visit | null = null;
+      try { saved = readVisit(await host.kv.get(visitKey(s), ws)); } catch { /* the workspace moved on, or nothing can be kept: what this pane knows holds */ }
+      if (team?.key !== s.key) return false;
+      const from = saved ?? visit, next = change(from);
+      visit = next;
+      if (next && next !== from) { try { await host.kv.set(visitKey(s), next, ws); } catch { /* storage is full: known while the app stays open */ } }
+      return JSON.stringify([next?.round, next?.since]) !== were;
+    });
+    visiting = run.catch(() => {});
+    return run;
   };
   const teamHost: CollabHost = {
     ...host,
@@ -389,7 +429,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       room.subscribe("change", (e) => { track(t, room, [...e.entries.map((x) => x.id), ...e.removed]); if (using === "team") call(tableSubs.get(t) ?? []); look(); });
       room.subscribe("presence", look);
       // The change on this device was not kept: what it said is not what the record was.
-      room.subscribe("conflict", (e) => { const k = `${t}/${e.id}`, there = room.get(e.id); if (!was.get(k)?.gone) was.delete(k); if (there) shown.set(k, there.value); notice = CHANGED_FIRST; call(stateSubs); });
+      room.subscribe("conflict", (e) => { const k = `${t}/${e.id}`, there = room.get(e.id); const w = was.get(k); if (!w?.gone || w.gone.by === team?.self?.id) was.delete(k); if (there) shown.set(k, there.value); notice = CHANGED_FIRST; call(stateSubs); });
       room.subscribe("unsent", (e) => { notice = e.writes.length ? e.message : undefined; call(stateSubs); });
       room.subscribe("status", (e) => {
         if (e.status === "access-removed") void check();
@@ -408,10 +448,12 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
 
   /** Each shared record as this device last had it, and what became of those others touched. By `<table>/<id>`. */
   let shown = new Map<string, RecordValue>(), was = new Map<string, Was>(), wasIn = "";
+  /** The copy on this device was read, so what is not in `shown` was never here. */
+  let recalled = false;
   let keeping: ReturnType<typeof setTimeout> | null = null;
   /** Before the rooms open and take the Portal's word: what the copy on this device holds is how the person last had it. */
   async function remember(s: CollabScope) {
-    shown = new Map(); was = new Map(); wasIn = workspace();
+    shown = new Map(); was = new Map(); wasIn = workspace(); recalled = false;
     const ws = workspace(), round = known.sharing?.at ?? 0;
     try {
       was = readWas(await host.kv.get(wasKey(s), ws), round);
@@ -419,6 +461,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
         const prefix = `collab/v1/t/${s.key}/${roomName(t)}/e/`;
         for (const [k, row] of await readKvPrefix(host.kv, prefix, ws)) if (isRecord(row) && row.tomb !== true && isRecord(row.value)) shown.set(`${t}/${k.slice(prefix.length)}`, row.value);
       }
+      recalled = true;
     } catch { /* the workspace moved on, or nothing is kept: then a change is named without what it was */ }
   }
   /** These records are now as the room has them: keep what they were, where someone else changed or removed them. */
@@ -426,31 +469,39 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     const self = team?.self?.id, since = sinceNow();
     let changed = false;
     for (const id of ids) {
-      const k = `${t}/${id}`, now = room.get(id), had = shown.get(k), kept = was.get(k), old = kept && kept.at > since ? kept : undefined;
+      const k = `${t}/${id}`, now = room.get(id), had = shown.get(k), kept = was.get(k), old = kept && (kept.gone?.by === self || kept.at > since) ? kept : undefined;
       if (now) {
         // One's own change starts from what one saw: nothing about the record is new any more.
         if (now.pending || now.by === self) changed = was.delete(k) || changed;
-        else if (old?.gone) { was.set(k, { at: now.at, value: old.value, back: true }); changed = true; }
-        else if (old) { if (old.at !== now.at) { old.at = now.at; changed = true; } }
-        else if (had && !sameData(had, now.value)) { was.set(k, { at: now.at, value: had }); changed = true; }
+        else if (old?.gone) { was.set(k, { at: now.at, value: old.value, by: [now.by], back: true }); changed = true; }
+        else if (old && old.at !== now.at) {
+          // Put back, and then changed: what is new is the change, by whoever made it.
+          was.set(k, old.back ? { at: now.at, value: had ?? old.value, by: [now.by] } : { ...old, at: now.at, by: [...(old.by ?? []).filter((p) => p !== now.by), now.by].slice(-WAS_BY) });
+          changed = true;
+        } else if (!old && had && !sameData(had, now.value)) { was.set(k, { at: now.at, value: had, by: [now.by] }); changed = true; }
+        // Made some time ago on a device that was offline, or brought along when its maker shared: new here all the same.
+        else if (!old && !had && recalled && since && now.at > since && now.value.addedById === now.by && !madeSince(now.value, since)) { was.set(k, { at: now.at, value: {}, by: [now.by], fresh: true }); changed = true; }
         shown.set(k, now.value);
       } else {
-        const by = room.removedBy?.(id);
+        const by = room.removedBy?.(id) ?? (had && self ? { by: self, at: Date.now() } : undefined);
         // Without a word of who removed it, it went some other way: the whole table was deleted, or it is long ago.
-        if (by?.by && by.by !== self) { if (had) { was.set(k, { at: by.at, value: had, gone: { by: by.by } }); changed = true; } }
+        if (by?.by) { if (had) { was.set(k, { at: by.by === self ? Date.now() : by.at, value: had, gone: { by: by.by } }); changed = true; } }
         else changed = was.delete(k) || changed;
         shown.delete(k);
       }
     }
     if (changed && !keeping) keeping = setTimeout(() => { keeping = null; void keepWas(); }, 300);
   }
-  const sinceNow = () => (known.visit?.round === known.sharing?.at ? known.visit?.since ?? 0 : 0);
+  const madeSince = (v: RecordValue, since: number) => typeof v.createdAt === "number" && v.createdAt > since;
+  const sinceNow = () => (visit && visit.round === known.sharing?.at ? visit.since : 0);
   /** Keep it for the next time the app opens: the newest, and no more than fits. */
   async function keepWas() {
     const s = team, round = known.sharing?.at, since = sinceNow();
     if (!s || !rooms || round === undefined) return;
     let size = 0;
-    const rows = [...was].filter(([, w]) => w.at > since).sort((a, b) => b[1].at - a[1].at).slice(0, WAS_ROWS).filter(([, w]) => { size += JSON.stringify(w.value).length; return size <= WAS_CHARS; });
+    // What this person removed waits a while for someone to put it back (its time is this device's), after what is news to them.
+    const own = (w: Was) => w.gone?.by === s.self?.id;
+    const rows = [...was].filter(([, w]) => (own(w) ? Date.now() - w.at < OWN_MS : w.at > since)).sort((a, b) => Number(own(a[1])) - Number(own(b[1])) || b[1].at - a[1].at).slice(0, WAS_ROWS).filter(([, w]) => { size += JSON.stringify(w.value).length; return size <= WAS_CHARS; });
     was = new Map(rows);
     try { await (rows.length ? host.kv.set(wasKey(s), { round, rows: Object.fromEntries(rows) }, wasIn) : host.kv.delete(wasKey(s), wasIn)); } catch { /* storage is full, or the workspace moved on: known while the app stays open */ }
     look();
@@ -466,30 +517,38 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     by.delete(team?.self?.id ?? "");
     return [...by].filter(([, name]) => name).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
   };
-  const toldOf = (w: Was | undefined) => (w && !w.gone ? { was: w.value, ...(w.back ? { back: true as const } : {}) } : {});
+  const toldOf = (w: Was | undefined) => (w && !w.gone && !w.fresh ? { was: w.value, ...(w.back ? { back: true as const } : {}) } : {});
   const news = (): TeamChange[] => {
-    const v = known.visit, self = team?.self?.id;
+    const v = visit, self = team?.self?.id;
     if (using !== "team" || !rooms || !v || v.round !== known.sharing?.at) return [];
     const out: TeamChange[] = [];
     for (const [table, room] of rooms) for (const e of room.entries()) {
       if (e.at <= v.since || !e.by || e.by === self || e.pending) continue;
-      out.push({ table, id: e.id, by: nameOf(e.by, e.value), at: e.at, ...toldOf(was.get(`${table}/${e.id}`)), added: typeof e.value.createdAt === "number" && e.value.createdAt > v.since, value: e.value });
+      const w = was.get(`${table}/${e.id}`), maker = typeof e.value.addedById === "string" ? e.value.addedById : e.by;
+      // New to this person only when a teammate made it: one's own that Sam changed is a change by Sam.
+      const added = maker !== self && !w?.back && (w?.fresh === true || madeSince(e.value, v.since)), first = added ? maker : e.by;
+      const also = w?.back ? [] : [...new Set([...(w?.by ?? []), e.by])].filter((p) => p !== first && p !== self).map((p) => nameOf(p)).filter(Boolean);
+      out.push({ table, id: e.id, by: nameOf(first, e.value), ...(also.length ? { also } : {}), at: e.at, ...toldOf(w), added, value: e.value });
     }
     for (const [k, w] of was) {
       const cut = k.indexOf("/");
-      if (w.gone && w.at > v.since) out.push({ table: k.slice(0, cut), id: k.slice(cut + 1), by: nameOf(w.gone.by, w.value), at: w.at, added: false, value: w.value, gone: true });
+      if (w.gone && w.gone.by !== self && w.at > v.since) out.push({ table: k.slice(0, cut), id: k.slice(cut + 1), by: nameOf(w.gone.by, w.value), at: w.at, added: false, value: w.value, gone: true });
     }
     return out.sort((a, b) => b.at - a.at);
   };
-  /** The time of the last change there is, or undefined while a table has not arrived. */
+  /**
+   * The time of the last change a teammate made, or undefined while a table has not arrived. Not one's own: they are never new, and
+   * until the Portal tells of them they carry this device's time, which may run ahead of what others do next.
+   */
   const last = (): number | undefined => {
     if (!rooms || [...rooms.values()].some((r) => !live(r))) return undefined;
+    const self = team?.self?.id;
     let at = 0;
-    for (const r of rooms.values()) for (const e of r.entries()) if (!e.pending && e.at > at) at = e.at;
-    for (const w of was.values()) if (w.gone && w.at > at) at = w.at;
+    for (const r of rooms.values()) for (const e of r.entries()) if (!e.pending && e.by !== self && e.at > at) at = e.at;
+    for (const w of was.values()) if (w.gone && w.gone.by !== self && w.at > at) at = w.at;
     return at;
   };
-  let seeing: ReturnType<typeof setTimeout> | null = null, said = "", looking = false;
+  let seeing: ReturnType<typeof setTimeout> | null = null, beat: ReturnType<typeof setTimeout> | null = null, said = "", looking = false;
   /** What is new and who is here is worked out once for a burst of changes, and told only when it is something else than before. */
   function look() {
     if (looking || closed) return;
@@ -506,14 +565,17 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   async function seen() {
     const s = team, at = last(), round = known.sharing?.at;
     if (closed || !visible || !s || using !== "team" || at === undefined || round === undefined) return;
-    await amend(s, (k) => {
-      const v = k.visit?.round === round ? k.visit : { round, since: at, seen: at, left: 0 };
-      return { ...k, visit: { ...v, seen: Math.max(v.seen, at), left: Date.now() } };
+    // Written when something came, and now and then: an app that stays open does not write to the disk all day.
+    const other = await see(s, (v) => {
+      if (v?.round !== round) return { round, since: at, seen: at, left: Date.now() };
+      return at > v.seen || Date.now() - v.left > BEAT_MS / 2 ? { ...v, seen: Math.max(v.seen, at), left: Date.now() } : v;
     });
-    look();
+    if (beat) clearTimeout(beat);
+    beat = closed || !visible ? null : setTimeout(() => { beat = null; void seen(); }, BEAT_MS);
+    if (other) look();
   }
   /** The app is on screen again, or was opened: after a while away, what came since it was last on screen is what is new. */
-  const arrive = (k: Remembered): Remembered => (k.visit && Date.now() - k.visit.left > AWAY_MS ? { ...k, visit: { ...k.visit, since: Math.max(k.visit.since, k.visit.seen), left: Date.now() } } : k);
+  const arrive = (v: Visit | null): Visit | null => (v && Date.now() - v.left > AWAY_MS ? { ...v, since: Math.max(v.since, v.seen), left: Date.now() } : v);
   function closeRooms() {
     const open = rooms;
     if (keeping) { clearTimeout(keeping); keeping = null; void keepWas(); }
@@ -572,13 +634,13 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   async function enter() {
     closeRooms();
     reads++;
-    using = "mine"; known = {}; unkept = false; offline = false; removed = false; notice = undefined;
+    using = "mine"; known = {}; visit = null; unkept = false; offline = false; removed = false; notice = undefined;
     const s = host.scope();
     if (s.kind === "personal" || !s.account || !s.self?.id) { team = null; return; }
     team = workspaceScope(s, s.role, s.capabilities.canWrite);
     try { const saved = await host.kv.get<Remembered>(memoryKey(team), workspace()); if (isRecord(saved)) known = saved as Remembered; } catch { /* nothing kept */ }
     narrow(team);
-    if (wanted()) { using = "team"; if (arrive(known) !== known) await amend(team, arrive); }
+    if (wanted()) { using = "team"; await see(team, arrive); }
   }
 
   const offs: (() => void)[] = [];
@@ -588,7 +650,11 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     if (id.slice(id.lastIndexOf("/") + 1) === CONTROL) void check();
   });
   for (const type of ["portal.resync", "hello", "events.lagged"]) hear(type, () => { if (team) void check(); });
-  const offLocal = host.onLocal?.((m) => { if (m.room === CONTROL && m.scopeKey === team?.key) void check(); });
+  const offLocal = host.onLocal?.((m) => {
+    if (m.room !== CONTROL || !team || m.scopeKey !== team.key) return;
+    if (isRecord(m.payload) && m.payload.k === "read") void see(team, (v) => v).then((other) => { if (other) { call(stateSubs); look(); } });
+    else void check();
+  });
   if (offLocal) offs.push(offLocal);
   offs.push(host.onScope((s) => {
     const next = s.kind === "personal" ? null : workspaceScope(s, s.role, s.capabilities.canWrite).key;
@@ -599,8 +665,9 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     visible = v;
     if (!v && retry) { clearTimeout(retry); retry = null; }
     if (!v && seeing) { clearTimeout(seeing); seeing = null; }
+    if (!v && beat) { clearTimeout(beat); beat = null; }
     const s = team;
-    if (s && using === "team") void (v ? amend(s, arrive).then(look) : amend(s, (k) => (k.visit ? { ...k, visit: { ...k.visit, left: Date.now() } } : k)));
+    if (s && using === "team") void (v ? see(s, arrive).then(look) : see(s, (x) => (x ? { ...x, left: Date.now() } : x)));
     if (v && (offline || removed)) void check();
   });
   if (offVisible) offs.push(offVisible);
@@ -642,7 +709,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
         const room = roomOf(t);
         if (!room) { if (using === "team") throw new Error(OPENING); return mine(t).remove(id); }
         if (room.readOnly) throw new Error(READ_ONLY);
-        try { await room.remove(id); } catch (e) { throw plain(e); }
+        // Not taken: it was never gone, so nobody put it back.
+        try { await room.remove(id); } catch (e) { was.delete(`${t}/${id}`); look(); throw plain(e); }
       },
       subscribe(cb) { const subs = tableSubs.get(t); subs?.add(cb); return () => { subs?.delete(cb); }; },
       get readOnly() { return roomOf(t)?.readOnly ?? mine(t).readOnly; },
@@ -777,7 +845,9 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     async readNews() {
       const s = team, at = news()[0]?.at;
       if (!s || at === undefined) return;
-      await amend(s, (k) => (k.visit ? { ...k, visit: { ...k.visit, since: Math.max(k.visit.since, at), seen: Math.max(k.visit.seen, at), left: Date.now() } } : k));
+      await see(s, (v) => (v ? { ...v, since: Math.max(v.since, at), seen: Math.max(v.seen, at), left: Date.now() } : v));
+      // The app's other panes here have read it too.
+      host.post?.("collab.local", { room: CONTROL, scopeKey: s.key, payload: { k: "read" } });
       await keepWas();
       call(stateSubs);
     },
@@ -786,7 +856,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       if (!room) throw new Error(using === "team" ? OPENING : "These records are not shared.");
       if (room.readOnly) throw new Error(READ_ONLY);
       if (offline || !live(room)) throw new Error(OFFLINE);
-      if (!w?.gone || room.get(id)) return;
+      if (!w?.gone || w.gone.by === team?.self?.id || room.get(id)) return;
       // Only while it is gone: someone may have put it back and gone on with it a moment ago.
       try { await room.update(id, w.value, { ifSeq: 0 }); }
       catch (e) { if (e instanceof CollabConflictError) return; throw plain(e); }
