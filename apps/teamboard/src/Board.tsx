@@ -32,6 +32,7 @@ import type { Sort, ViewMode, ViewPrefs } from "./table";
 import { UNDO_MS, moveAnnouncement, planUndo, undoAnnouncement, undoLive, undoMessage } from "./undo";
 import type { UndoMove } from "./undo";
 import { keyIntent, stepIndex } from "./keys";
+import { useKeepPlace } from "./keepPlace";
 import { BlockedMoveDialog } from "./Blocked";
 import { applyKind, isDecision, reviewOverdue } from "./decisions";
 import type { KindFilter } from "./decisions";
@@ -180,6 +181,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const api = useMemo(() => local?.api ?? apiFor(ctx), [local, ctx.account, ctx.workspace, ctx.project]);
   // One surface (labs): a linked card's words come from a note or a sticky, so they are written as One surface's, not the owner's
   const linkApi = useMemo(() => (personal ? personalBoard(viewStore(ctx.workspace), ctx, Date.now, SURFACE_WRITER).api : null), [personal, ctx.workspace]);
+  const root = useRef<HTMLDivElement>(null);
+  useKeepPlace(root);
   const [data, setData] = useState<BoardData | null>(null);
   const [me, setMe] = useState<{ id: string; name: string } | null>(personal ? PERSONAL_ME : null);
   const [query, setQuery] = useState("");
@@ -1338,7 +1341,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const closeMore = () => setMoreMenu(null);
 
   return (
-    <div class={`tb mini-root${embedded ? " embedded" : ""}`}>
+    <div ref={root} class={`tb mini-root${embedded ? " embedded" : ""}`}>
       <div class="tb-head" data-mini-region="header" data-mini-region-label="Header">
         {embedded ? (
           <div class="tb-head-row">
@@ -1694,7 +1697,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           }} />
       )}
       {undo && (
-        <div class="tb-undo" role="group" aria-label="Undo move" key={undo.expires}>
+        <div class="tb-undo" role="group" aria-label="Undo move" key={undo.expires} data-undo={undo.id}>
           <span class="tb-undo-msg">{undoMessage(undo)}</span>
           <button type="button" class="tb-undo-btn" onClick={undoMove} aria-keyshortcuts="z">Undo <Kbd>Z</Kbd></button>
           <span class="tb-undo-bar" aria-hidden="true" style={{ animationDuration: `${UNDO_MS}ms` }} />
