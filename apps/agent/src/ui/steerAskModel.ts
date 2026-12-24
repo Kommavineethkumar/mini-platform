@@ -48,11 +48,11 @@ export function needsHow(text: string, uiCommands: ReadonlySet<string>, taken: (
   return (name === "plan" || name === "act" || name === "review") && !!arg;
 }
 
-/** The composer's words while a run is going, for the setting: placeholder, the box's tooltip, and the send button. */
+/** The composer's words while a run is going, for the setting: placeholder, the box's tooltip, and the send button. The placeholder is plain words; the shortcut is in the titles. */
 export function runningWords(choice: FollowUpChoice): { placeholder: string; title: string; sendLabel: string; sendTitle: string } {
   if (choice === "steer") {
     return {
-      placeholder: "Steer the run: it stops what it is saying and takes this in (Alt+Enter queues instead)",
+      placeholder: "Steer the run: it stops what it is saying and takes this in",
       title: "Steers the run: it stops what it is saying and takes this in. Alt+Enter queues instead.",
       sendLabel: "Steer the run",
       sendTitle: "Steer the run now (Alt+Enter queues)",
@@ -60,14 +60,14 @@ export function runningWords(choice: FollowUpChoice): { placeholder: string; tit
   }
   if (choice === "queue") {
     return {
-      placeholder: "Reply, or ask something else (sent when this run is done; Alt+Enter steers instead)",
+      placeholder: "Reply, or ask something else (sent when this run is done)",
       title: "Sent when this run is done. Alt+Enter steers the run instead.",
       sendLabel: "Queue message",
       sendTitle: "Queue message (Alt+Enter steers)",
     };
   }
   return {
-    placeholder: "Message while it works: you choose to steer now or queue it (Alt+Enter steers)",
+    placeholder: "Add something, or ask the next thing",
     title: "When you send, choose Steer now or Queue for next. Alt+Enter steers without asking.",
     sendLabel: "Send: choose steer or queue",
     sendTitle: "Send: choose Steer now or Queue for next (Alt+Enter steers)",
