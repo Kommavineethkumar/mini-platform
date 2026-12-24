@@ -8,7 +8,6 @@ A calm focus timer. Private, unless you let your team see when you are focusing,
 | --- | --- | --- |
 | [Sum up your focus totals](#sum-up-your-focus-totals) | Adds up the finished focus blocks of the last days: blocks and minutes in all, for each day and category, and the streak. | Reads |
 | [List finished blocks](#list-finished-blocks) | Lists finished focus blocks one by one, newest first, with the name, category, links and the minutes planned and focused. | Reads |
-| [Read the time focused on a task](#read-the-time-focused-on-a-task) | For Mini itself: tells Board how many minutes of finished focus blocks were for one task, and when the last one ended. | Reads |
 | [List your block lengths](#list-your-block-lengths) | Lists the lengths offered when a focus block begins, each with a name. | Reads |
 | [Start a focus block](#start-a-focus-block) | Starts a focus block with a name and a length in minutes, 25 when none is given. | Changes |
 | [Check on your focus block](#check-on-your-focus-block) | Says whether a focus block runs or is paused, what it is about, how much time is left and how many were finished today. | Changes |
@@ -19,10 +18,6 @@ A calm focus timer. Private, unless you let your team see when you are focusing,
 | [Bring back a cancelled block](#bring-back-a-cancelled-block) | Brings back the focus block you just cancelled, as it was: within 10 minutes of the cancel, only if no other block has started since, and a running block only while its time has not run out. | Changes |
 | [Add time to a focus block, or end it sooner](#add-time-to-a-focus-block-or-end-it-sooner) | Gives the running or paused focus block more minutes: 5 when no number is given. | Changes |
 | [Rename your focus block](#rename-your-focus-block) | Changes what the running or paused focus block is about. | Changes |
-| [End a focus block whose time is up](#end-a-focus-block-whose-time-is-up) | For Mini itself: the timer that ends a focus block whose time is up, or says that a break is over. | Changes |
-| [Keep my times to focus together](#keep-my-times-to-focus-together) | For Mini itself: Focus hands over the times to focus together that the person said they are in for, so that Mini can say when one begins. | Changes |
-| [Say that a time to focus together begins](#say-that-a-time-to-focus-together-begins) | For Mini itself: the timer that says a planned time to focus together begins. | Changes |
-| [Start the planned focus time](#start-the-planned-focus-time) | For Mini itself: the Start button on a time to focus together that has begun and that the person is in for. | Changes |
 | [Replace your block lengths](#replace-your-block-lengths) | Replaces the whole list of lengths offered when a focus block begins. | Changes |
 | [Take a break](#take-a-break) | Starts a break of 1 to 60 minutes, 5 when no number is given. | Changes |
 | [End your break](#end-your-break) | Ends the break that is on, and does nothing when there is none. | Changes |
@@ -82,33 +77,6 @@ const out = await ctx.invoke("focus.digest.list.v1", {});
 | Field | Type | What it is |
 | --- | --- | --- |
 | `digests` | list of objects |  |
-
-## Read the time focused on a task
-
-`focus.task.time.v1`
-
-For Mini itself: tells Board how many minutes of finished focus blocks were for one task, and when the last one ended. It answers only Board and the person. To find blocks and their linked tasks, use focus.digest.list.v1.
-
-**Changes nothing. Nobody is asked.**
-
-```js
-const out = await ctx.invoke("focus.task.time.v1", { task: "…" });
-```
-
-**What it takes**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `task` (needed) | string | The task's id on Board. |
-| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `minutes` | integer |  |
-| `last` | number | When the last block ended, in milliseconds. |
-| `since` | number | Blocks from before this are no longer counted, in milliseconds. |
 
 ## List your block lengths
 
@@ -479,103 +447,6 @@ const out = await ctx.invoke("focus.session.rename.v1", { title: "Call the plumb
 | `session.linkedNoteId` | string | the note it is about. |
 | `session.linkedHourId` | string | the Capital hour it is for. |
 | `undo` | object | How to take this change back: one of Focus' own actions and its input, with what it does in a line. |
-
-## End a focus block whose time is up
-
-`focus.session.alarm.v1`
-
-For Mini itself: the timer that ends a focus block whose time is up, or says that a break is over. To end a block, use focus.session.complete.v1; to end a break, use focus.break.end.v1.
-
-**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
-
-```js
-const out = await ctx.invoke("focus.session.alarm.v1", {});
-```
-
-**What it takes**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `startedAt` | string | When the block that the timer is for began. |
-| `endsAt` | string | When that block should end. |
-| `breakUntil` | number | When the break is over, in milliseconds since 1970. |
-
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
-
-## Keep my times to focus together
-
-`focus.together.times.v1`
-
-For Mini itself: Focus hands over the times to focus together that the person said they are in for, so that Mini can say when one begins. Nothing starts by itself. To start a block now, use focus.session.start.v1.
-
-**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
-
-```js
-const out = await ctx.invoke("focus.together.times.v1", { times: [] });
-```
-
-**What it takes**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `times` (needed) | list of objects | The planned times: start and end in milliseconds since 1970, what it is for, and how many others are in. At most 40. |
-| `times[].start` | integer |  |
-| `times[].end` | integer |  |
-| `times[].words` | string |  |
-| `times[].others` | integer |  |
-| `place` | string | The team or project they were planned in. |
-| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `times` | integer |  |
-
-## Say that a time to focus together begins
-
-`focus.together.due.v1`
-
-For Mini itself: the timer that says a planned time to focus together begins. To start a block now, use focus.session.start.v1.
-
-**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
-
-```js
-const out = await ctx.invoke("focus.together.due.v1", {});
-```
-
-It takes nothing.
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `shown` | boolean |  |
-
-## Start the planned focus time
-
-`focus.together.start.v1`
-
-For Mini itself: the Start button on a time to focus together that has begun and that the person is in for. The block ends when everyone's does. To start any other block, use focus.session.start.v1.
-
-**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
-
-```js
-const out = await ctx.invoke("focus.together.start.v1", { start: 1 });
-```
-
-**What it takes**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `start` (needed) | integer | When the time began, in milliseconds since 1970. |
-| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `session` | object |  |
 
 ## Replace your block lengths
 
