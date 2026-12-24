@@ -127,7 +127,7 @@ export function projectPackages(input: { folder?: unknown; packages?: unknown })
   const cwd = projectFolder(input.folder);
   const packages = input.packages ?? [];
   if (!Array.isArray(packages) || packages.length > 20 || packages.some((p) => typeof p !== "string" || !PACKAGE.test(p))) throw invalid("Packages are at most 20 npm names, such as react or react@19.");
-  return { command: "npm", args: ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--", ...(packages as string[])], cwd, network: true, timeoutMs: 300_000 };
+  return { command: "npm", args: ["install", "--ignore-scripts", "--git=git", "--no-audit", "--no-fund", "--", ...(packages as string[])], cwd, network: true, timeoutMs: 300_000 };
 }
 
 /** The storage key behind an agent's key: always under `agent:`, so it cannot reach this app's own records. */

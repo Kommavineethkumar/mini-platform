@@ -1,9 +1,9 @@
 //! `mini app try [folder]` and `mini app call [folder] <action> [json]`: an app in a throwaway Mini of its own.
 //!
 //! The throwaway has its own profile inside the project (`.mini/try`), no accounts, no other apps and none of the person's data. It
-//! installs the built app with everything the app asks for, which is safe because there is nothing there to reach, and because the
-//! agent starts it held by the system to the project's folder and a few ports, with no network (`host.process` `confinedStart`,
-//! Platform tools). So an agent can open the app in a browser, look at it, use it and read its errors before a person is asked to
+//! installs the built app with everything the app asks for, which is safe because there is nothing there to reach, and because it is
+//! always held by the system to the project's folder and a few ports, with no network: an agent starts it so (`host.process`
+//! `confinedStart`, Platform tools), and started by hand it starts itself again that way ([`held`]). Where that cannot be done, it stops. So an agent can open the app in a browser, look at it, use it and read its errors before a person is asked to
 //! add it. `call` runs one of the app's actions in the same worker engine and the same server the installed app will use.
 use crate::{appdev, error_text, Client, Value};
 use anyhow::{anyhow, bail, Context as _, Result};
@@ -28,6 +28,44 @@ fn fresh(project: &Path, name: &str, keep: bool) -> Result<PathBuf> {
 /// The port a held program may use (`PORT`, mini-caps process.rs), else any free one.
 fn own_port() -> u16 {
     std::env::var("PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(0)
+}
+
+/// Started by hand, the throwaway runs as a second `mini` that the system holds to `project`. `true`: it did, and is over.
+fn held(project: &Path, what: &str, port: Option<u16>, args: &[String]) -> Result<bool> {
+    if std::env::var_os(mini_caps::confine::TRIAL_PORTS).is_some() {
+        return Ok(false);
+    }
+    // The held one has no network, so what the app's server needs is brought first.
+    mini_caps::runtimes::init(&mini_host::default_profile_dir());
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    let done = runtime.block_on(async {
+        let manifest = std::fs::read(project.join("manifest.json")).ok().and_then(|b| serde_json::from_slice::<mini_contract::Manifest>(&b).ok());
+        for r in manifest.iter().flat_map(mini_host::service_data::downloads) {
+            eprintln!("This app runs on {}, which is not on this computer. Mini downloads it once: {}.", r.label, r.offer().unwrap_or_default());
+            mini_caps::runtimes::ensure(r).await?;
+        }
+        let (mut cmd, _) = mini_caps::process::in_project("mini", project, false, port)?;
+        let mut child = cmd.args(["app", what]).arg(project).args(args).current_dir(project).stdin(std::process::Stdio::null()).kill_on_drop(true).spawn()?;
+        let pid = child.id();
+        tokio::select! {
+            s = child.wait() => Ok::<_, anyhow::Error>(s?.code().unwrap_or(1)),
+            _ = tokio::signal::ctrl_c() => {
+                #[cfg(unix)]
+                if let Some(pid) = pid {
+                    // SAFETY: a plain system call; the program leads its own group.
+                    unsafe { libc::kill(-(pid as i32), libc::SIGINT) };
+                    let _ = tokio::time::timeout(Duration::from_secs(8), child.wait()).await;
+                    unsafe { libc::kill(-(pid as i32), libc::SIGKILL) };
+                }
+                let _ = pid;
+                Ok(0)
+            }
+        }
+    })?;
+    if done != 0 {
+        std::process::exit(done);
+    }
+    Ok(true)
 }
 
 /// Installs the built app with all it asks for. Returns its id, first view and version.
@@ -89,17 +127,22 @@ fn with_app<T: Send + 'static>(project: &Path, name: &str, port: u16, keep: bool
 
 pub fn run_try(mut p: lexopt::Parser) -> Result<()> {
     let mut folder: Option<PathBuf> = None;
-    let mut port = own_port();
+    let mut port = None;
     let mut keep = false;
     while let Some(arg) = p.next()? {
         match arg {
-            Long("port") => port = p.value()?.parse()?,
+            Long("port") => port = Some(p.value()?.parse::<u16>()?),
             Long("keep") => keep = true,
             Value(v) if folder.is_none() => folder = Some(v.into()),
             other => return Err(anyhow!("{}\n\n{USAGE}", other.unexpected())),
         }
     }
     let folder = std::fs::canonicalize(folder.unwrap_or_else(|| PathBuf::from("."))).context("cannot open the folder")?;
+    let again: Vec<String> = keep.then(|| "--keep".to_string()).into_iter().collect();
+    if held(&folder, "try", port, &again)? {
+        return Ok(());
+    }
+    let port = port.unwrap_or_else(own_port);
     with_app(&folder, "try", port, keep, |_, url, (id, view, version)| {
         println!("{}", json!({ "ready": true, "url": format!("{url}/?pop={id}%2F{view}&standalone=1"), "app": id, "version": version }));
         Ok(())
@@ -123,6 +166,10 @@ pub fn run_call(mut p: lexopt::Parser) -> Result<()> {
         _ => bail!("{USAGE}"),
     };
     let folder = std::fs::canonicalize(folder)?;
+    let again: Vec<String> = [action.clone(), input.to_string()].into_iter().chain(keep.then(|| "--keep".to_string())).collect();
+    if held(&folder, "call", None, &again)? {
+        return Ok(());
+    }
     let out = with_app(&folder, "call", own_port(), keep, move |client, _, _| {
         // As an agent does: the app's own server starts for it, with no window open.
         let (status, r) = client.send("POST", "/api/v1/actions/invoke", Some(&json!({ "action": action, "input": input, "waitMs": 60_000 })))?;

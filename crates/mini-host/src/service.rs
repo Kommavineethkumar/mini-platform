@@ -164,6 +164,8 @@ pub struct Services {
     state: OnceLock<Weak<HostState>>,
     /// Apps whose data is being copied or put back: nothing of theirs starts meanwhile ([`Services::hold`]).
     held: Mutex<std::collections::HashSet<String>>,
+    /// One start of the same helper at a time: a second would replace the first in `map`, and nothing could stop that one.
+    starting: Mutex<HashMap<(String, String), Weak<tokio::sync::Mutex<()>>>>,
     /// The last process-table sample (see `stats_for`). A tokio mutex: held across the blocking sample so callers that arrive
     /// meanwhile wait for it instead of starting their own.
     stats: tokio::sync::Mutex<Option<StatsSample>>,
@@ -200,6 +202,7 @@ impl Services {
             map: Mutex::new(HashMap::new()),
             state: OnceLock::new(),
             held: Default::default(),
+            starting: Default::default(),
             stats: tokio::sync::Mutex::new(None),
             #[cfg(test)]
             samples: Default::default(),
@@ -697,12 +700,9 @@ async fn request(svcs: &Arc<Services>, app_id: &str, key: &str, args: &Value) ->
     Ok(json!({ "status": status, "contentType": ctype, "body": body }))
 }
 
-/// In a trial of an app (`mini app try`, crates/mini/src/apptry.rs) this whole Mini is held by the system to the project's folder
-/// and to a few ports, named here: its apps' servers get those.
-const TRIAL_PORTS: &str = "MINI_TRIAL_PORTS";
-
+/// In a trial of an app this whole Mini is held to the project's folder and to a few ports: its apps' servers get those.
 fn free_port() -> MiniResult<u16> {
-    if let Ok(list) = std::env::var(TRIAL_PORTS) {
+    if let Ok(list) = std::env::var(mini_caps::confine::TRIAL_PORTS) {
         let free = list.split(',').filter_map(|p| p.trim().parse::<u16>().ok()).find(|p| std::net::TcpListener::bind(("127.0.0.1", *p)).is_ok());
         return free.ok_or_else(|| MiniError::new(ErrorCode::Conflict, "This trial has no port left for another server."));
     }
@@ -736,6 +736,17 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
     let confined = is_confined(constraints);
     let slot = crate::service_data::slot(svcs, app_id, &id, ctx, confined);
     let key = slot.key;
+    let one = {
+        let mut all = svcs.starting.lock().unwrap();
+        all.retain(|_, w| w.strong_count() > 0);
+        let known = all.get(&(app_id.to_string(), key.clone())).and_then(Weak::upgrade);
+        known.unwrap_or_else(|| {
+            let new = Arc::new(tokio::sync::Mutex::new(()));
+            all.insert((app_id.to_string(), key.clone()), Arc::downgrade(&new));
+            new
+        })
+    };
+    let _one = one.lock().await;
     if let Some(s) = svcs.get(app_id, &key) {
         // The app was updated while its helper ran: the new version's screen must not talk to the old version's server.
         if s.running() && s.own_dir.is_some() && s.own_dir != Some(app_dir(svcs, app_id, ctx)?) {
@@ -779,6 +790,9 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
         }
     }
     let data_dir = slot.dir;
+    if confined {
+        crate::service_data::settle(svcs, app_id);
+    }
     std::fs::create_dir_all(&data_dir).map_err(|e| MiniError::internal(format!("could not create the service folder: {e}")))?;
     #[cfg(unix)]
     {
@@ -813,10 +827,10 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
         .collect();
 
     // macOS does not start a held program inside another one, and in a trial everything is held already.
-    let held_already = cfg!(target_os = "macos") && std::env::var_os(TRIAL_PORTS).is_some();
+    let held_already = cfg!(target_os = "macos") && std::env::var_os(mini_caps::confine::TRIAL_PORTS).is_some();
     let mut cmd = if confined && !held_already {
         let data = std::fs::canonicalize(&data_dir).map_err(|e| MiniError::internal(e.to_string()))?;
-        let limits = mini_caps::confine::Confine { read: own_dir.clone().into_iter().chain(mini_caps::runtimes::root()).collect(), write: vec![data], ports: port.into_iter().collect(), network: false };
+        let limits = mini_caps::confine::Confine { read: own_dir.clone().into_iter().chain(mini_caps::runtimes::root()).collect(), write: vec![data], ports: port.into_iter().collect(), network: false, alone: true };
         mini_caps::confine::command(&path, &limits)?
     } else {
         tokio::process::Command::new(&path)
@@ -832,8 +846,9 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
         cmd.env("HOME", &data_dir).env("TMPDIR", &data_dir);
     }
     cmd.kill_on_drop(true);
+    // A held one already leads a session, and so a group, of its own.
     #[cfg(unix)]
-    {
+    if !confined || held_already {
         cmd.process_group(0);
     }
     #[cfg(target_os = "linux")]
@@ -845,101 +860,104 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
             Ok(())
         });
     }
-    let mut child = cmd.spawn().map_err(|e| MiniError::internal(format!("could not start `{command}`: {e}")))?;
-    let pid = child.id();
-    let (kill_tx, kill_rx) = oneshot::channel::<bool>();
-    let (done_tx, done_rx) = watch::channel(false);
-    let mut stdout_frames = None;
-    let pipes = if stdio {
-        let (tx, rx) = tokio::sync::mpsc::channel(STDIO_QUEUE);
-        stdout_frames = Some(tx);
-        Some(StdioPipes {
-            stdin: tokio::sync::Mutex::new(child.stdin.take()),
-            out: tokio::sync::Mutex::new(Some(rx)),
-        })
-    } else {
-        None
-    };
-    let svc = Arc::new(Svc {
-        app_id: app_id.to_string(),
-        id: id.clone(),
-        key: key.clone(),
-        command: command.to_string(),
-        path: path.clone(),
-        args: argv,
-        port,
-        own_dir: own_dir.clone(),
-        pid,
-        started_at: now_ms(),
-        log: Mutex::new(VecDeque::new()),
-        exit: Mutex::new(None),
-        kill: Mutex::new(Some(kill_tx)),
-        done: done_rx,
-        stopping: std::sync::atomic::AtomicBool::new(false),
-        stdio: pipes,
-    });
-    if let Some(out) = child.stdout.take() {
-        match stdout_frames {
-            Some(tx) => {
-                tokio::spawn(read_frames(out, tx, svc.clone()));
-            }
-            None => {
-                tokio::spawn(drain(out, svc.clone()));
+    // From here until it is in `map`, no update can begin, so the update either finds it there and stops it, or kept it from starting.
+    let svc = {
+        let gate = svcs.held.lock().unwrap();
+        if gate.contains(app_id) {
+            return Err(updating());
+        }
+        let mut child = cmd.spawn().map_err(|e| MiniError::internal(format!("could not start `{command}`: {e}")))?;
+        let pid = child.id();
+        let (kill_tx, kill_rx) = oneshot::channel::<bool>();
+        let (done_tx, done_rx) = watch::channel(false);
+        let mut stdout_frames = None;
+        let pipes = if stdio {
+            let (tx, rx) = tokio::sync::mpsc::channel(STDIO_QUEUE);
+            stdout_frames = Some(tx);
+            Some(StdioPipes {
+                stdin: tokio::sync::Mutex::new(child.stdin.take()),
+                out: tokio::sync::Mutex::new(Some(rx)),
+            })
+        } else {
+            None
+        };
+        let svc = Arc::new(Svc {
+            app_id: app_id.to_string(),
+            id: id.clone(),
+            key: key.clone(),
+            command: command.to_string(),
+            path: path.clone(),
+            args: argv,
+            port,
+            own_dir: own_dir.clone(),
+            pid,
+            started_at: now_ms(),
+            log: Mutex::new(VecDeque::new()),
+            exit: Mutex::new(None),
+            kill: Mutex::new(Some(kill_tx)),
+            done: done_rx,
+            stopping: std::sync::atomic::AtomicBool::new(false),
+            stdio: pipes,
+        });
+        if let Some(out) = child.stdout.take() {
+            match stdout_frames {
+                Some(tx) => {
+                    tokio::spawn(read_frames(out, tx, svc.clone()));
+                }
+                None => {
+                    tokio::spawn(drain(out, svc.clone()));
+                }
             }
         }
-    }
-    if let Some(err) = child.stderr.take() {
-        tokio::spawn(drain(err, svc.clone()));
-    }
-    // Supervisor: owns the child; records how it ended; tells the app if it was not asked to stop.
-    {
-        let svc = svc.clone();
-        let state = svcs.state.get().cloned();
-        // Armed until the helper's group is killed below. Made outside the task so it also fires if the task is
-        // dropped before it first runs: when the runtime shuts down without `kill_all_now`, `kill_on_drop` alone
-        // would kill only the leader and orphan what it started.
-        let group = GroupGuard(svc.pid);
-        tokio::spawn(async move {
-            let status = tokio::select! {
-                st = child.wait() => st.ok(),
-                now = kill_rx => {
-                    let hard = now.unwrap_or(true);
-                    kill_group(svc.pid, hard);
-                    match tokio::time::timeout(STOP_GRACE, child.wait()).await {
-                        Ok(st) => st.ok(),
-                        Err(_) => {
-                            kill_group(svc.pid, true);
-                            let _ = child.kill().await;
-                            child.wait().await.ok()
+        if let Some(err) = child.stderr.take() {
+            tokio::spawn(drain(err, svc.clone()));
+        }
+        // Supervisor: owns the child; records how it ended; tells the app if it was not asked to stop.
+        {
+            let svc = svc.clone();
+            let state = svcs.state.get().cloned();
+            // Armed until the helper's group is killed below. Made outside the task so it also fires if the task is
+            // dropped before it first runs: when the runtime shuts down without `kill_all_now`, `kill_on_drop` alone
+            // would kill only the leader and orphan what it started.
+            let group = GroupGuard(svc.pid);
+            tokio::spawn(async move {
+                let status = tokio::select! {
+                    st = child.wait() => st.ok(),
+                    now = kill_rx => {
+                        let hard = now.unwrap_or(true);
+                        kill_group(svc.pid, hard);
+                        match tokio::time::timeout(STOP_GRACE, child.wait()).await {
+                            Ok(st) => st.ok(),
+                            Err(_) => {
+                                kill_group(svc.pid, true);
+                                let _ = child.kill().await;
+                                child.wait().await.ok()
+                            }
                         }
                     }
+                };
+                // Whatever the helper left behind in its group goes too.
+                group.kill();
+                let (code, signal) = exit_parts(status);
+                *svc.exit.lock().unwrap() = Some(json!({ "code": code, "signal": signal, "at": now_ms() }));
+                let _ = done_tx.send(true);
+                let expected = svc.stopping.load(std::sync::atomic::Ordering::Relaxed);
+                if let Some(st) = state.and_then(|w| w.upgrade()) {
+                    st.emit(
+                        Event::new(
+                            "service.exited",
+                            json!({ "appId": svc.app_id, "id": svc.id, "proxy": svc.proxy(), "code": code, "signal": signal, "expected": expected }),
+                        )
+                        .for_app(&svc.app_id),
+                    );
+                    crate::background::announce_changed(&st, "service");
                 }
-            };
-            // Whatever the helper left behind in its group goes too.
-            group.kill();
-            let (code, signal) = exit_parts(status);
-            *svc.exit.lock().unwrap() = Some(json!({ "code": code, "signal": signal, "at": now_ms() }));
-            let _ = done_tx.send(true);
-            let expected = svc.stopping.load(std::sync::atomic::Ordering::Relaxed);
-            if let Some(st) = state.and_then(|w| w.upgrade()) {
-                st.emit(
-                    Event::new(
-                        "service.exited",
-                        json!({ "appId": svc.app_id, "id": svc.id, "proxy": svc.proxy(), "code": code, "signal": signal, "expected": expected }),
-                    )
-                    .for_app(&svc.app_id),
-                );
-                crate::background::announce_changed(&st, "service");
-            }
-        });
-    }
-    svcs.map.lock().unwrap().insert((app_id.to_string(), key.clone()), svc.clone());
-    // An update began while this one was starting: it must not write to data that is being copied.
-    if svcs.held.lock().unwrap().contains(app_id) {
-        stop_svc(&svc, true).await;
-        svcs.map.lock().unwrap().remove(&(app_id.to_string(), key.clone()));
-        return Err(updating());
-    }
+            });
+        }
+        svcs.map.lock().unwrap().insert((app_id.to_string(), key.clone()), svc.clone());
+        drop(gate);
+        svc
+    };
     if let Some(st) = svcs.state.get().and_then(|w| w.upgrade()) {
         crate::background::announce_changed(&st, "service");
     }

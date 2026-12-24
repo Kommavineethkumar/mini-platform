@@ -1,12 +1,15 @@
 //! Running a program with its hands tied: it reads the system and the folders it is given, writes only where it is
 //! told, and reaches no network unless that is allowed. The computer's own kernel holds the limits, not the program.
 //!
-//! * **Linux:** Landlock (files, TCP, signals) and a small seccomp filter (no UDP, no Unix sockets, no io_uring) while the
-//!   network is off. Needs Linux 6.7 for the network part; an older kernel is refused, never run without the limits.
-//! * **macOS:** `sandbox-exec` with a profile written here. Not run yet on a Mac.
+//! * **Linux:** Landlock (files, ports, signals), a seccomp filter (TCP sockets only, no session of its own), and Mini making every
+//!   `bind`, `connect` and `listen` itself while the network is off, so they stay on this computer. Needs Linux 6.12; an older
+//!   kernel is refused, never run without the limits.
+//! * **macOS:** `sandbox-exec` with a profile written here that starts from "nothing". Not run on a Mac yet: what the profile
+//!   forgets makes a program fail to start, not get out.
 //! * **Windows:** refused. There is no equivalent wired up, so nothing runs that only claims to be confined.
 //!
-//! PROOF (branch `proof/advanced-apps`): see docs/design/advanced-apps.md.
+//! The program must be the first of its own session, so do not also call `process_group` on the command.
+//! See docs/design/advanced-apps.md.
 use mini_contract::{ErrorCode, MiniError, MiniResult};
 use std::path::{Path, PathBuf};
 use tokio::process::Command;
@@ -21,18 +24,21 @@ pub struct Confine {
     pub ports: Vec<u16>,
     /// Lets it reach the network (fetching packages). Files stay limited.
     pub network: bool,
+    /// A server, not a build: of the running programs it sees only itself.
+    pub alone: bool,
 }
 
-/// The folder a program was installed in, so its own libraries can be read: the parent of its `bin`, else its folder.
-/// Never the person's home folder, nor anything above it.
-pub fn install_prefix(program: &Path, home: Option<&Path>) -> Option<PathBuf> {
-    let dir = program.parent()?;
-    let named_bin = dir.file_name().is_some_and(|n| n == "bin" || n == "Scripts");
-    let wide = |p: &Path| p.parent().is_none() || home.is_some_and(|h| h.starts_with(p));
-    match dir.parent() {
-        Some(up) if named_bin && !wide(up) => Some(up.to_path_buf()),
-        _ if !wide(dir) => Some(dir.to_path_buf()),
-        _ => None,
+/// Set for a whole Mini that is itself held (`mini app try`): the ports its apps' servers may have.
+pub const TRIAL_PORTS: &str = "MINI_TRIAL_PORTS";
+
+/// What of a program's own a held program may read: the folder it was installed in when that is plain (the parent of its `bin`),
+/// else the program file alone. Never the home folder, `~/.local`, the folder with Mini's own data, or anything above those.
+pub fn install_prefix(program: &Path, home: Option<&Path>, mini: Option<&Path>) -> PathBuf {
+    let dir = program.parent().filter(|d| d.file_name().is_some_and(|n| n == "bin" || n == "Scripts"));
+    let wide = |p: &Path| p.parent().is_none() || home.is_some_and(|h| h.starts_with(p) || h.join(".local").starts_with(p)) || mini.is_some_and(|m| m.starts_with(p));
+    match dir.and_then(Path::parent) {
+        Some(up) if !wide(up) => up.to_path_buf(),
+        _ => program.to_path_buf(),
     }
 }
 
@@ -42,15 +48,14 @@ fn home() -> Option<PathBuf> {
 
 /// Everything that belongs to the program itself: where it was found, where that really is, and Node for the
 /// scripts that Node runs.
-fn program_folders(program: &Path) -> Vec<PathBuf> {
-    let home = home();
+fn program_paths(program: &Path) -> Vec<PathBuf> {
+    let (home, mini) = (home(), crate::runtimes::profile());
     let mut out: Vec<PathBuf> = Vec::new();
     let mut add = |p: &Path| {
         for p in [Some(p.to_path_buf()), p.canonicalize().ok()].into_iter().flatten() {
-            if let Some(dir) = install_prefix(&p, home.as_deref()) {
-                if !out.contains(&dir) {
-                    out.push(dir);
-                }
+            let own = install_prefix(&p, home.as_deref(), mini.as_deref());
+            if !out.contains(&own) {
+                out.push(own);
             }
         }
     };
@@ -85,35 +90,45 @@ pub fn command(program: &Path, limits: &Confine) -> MiniResult<Command> {
             return Err(cannot("It needs sandbox-exec."));
         }
         let mut read = limits.read.clone();
-        read.extend(program_folders(program));
+        read.extend(program_paths(program));
         let mut cmd = Command::new(sandbox);
-        cmd.arg("-p").arg(mac_profile(&Confine { read, ..limits.clone() }, home().as_deref())).arg(program);
+        cmd.arg("-p").arg(mac_profile(&Confine { read, ..limits.clone() })).arg(program);
+        // A session of its own: no terminal to type into, and one group to stop.
+        unsafe { cmd.pre_exec(|| if libc::setsid() < 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }) };
         Ok(cmd)
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
-        let _ = (program, limits, program_folders as fn(&Path) -> Vec<PathBuf>);
+        let _ = (program, limits, program_paths as fn(&Path) -> Vec<PathBuf>);
         Err(cannot("This works on Linux today, and is written for macOS."))
     }
 }
 
-/// The macOS sandbox profile. Later rules win.
+/// The macOS sandbox profile: nothing, then what a language needs to start, then this program's own. No service of the desktop
+/// (`open`, Apple events, launchd) is in it, so nothing can be asked to act for the program.
 #[cfg(any(target_os = "macos", test))]
-fn mac_profile(c: &Confine, home: Option<&Path>) -> String {
+fn mac_profile(c: &Confine) -> String {
     let q = |p: &Path| format!("\"{}\"", p.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\""));
-    let mut s = String::from("(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write* (literal \"/dev/null\") (literal \"/dev/tty\"))\n(deny signal (target others))\n");
-    s.push_str("(deny file-read-data (subpath \"/Users\") (subpath \"/Volumes\"))\n");
-    if let Some(h) = home {
-        s.push_str(&format!("(deny file-read-data (subpath {}))\n", q(h)));
-    }
+    let mut s = String::from(
+        "(version 1)
+(deny default)
+(allow process-exec process-fork sysctl-read)
+(allow signal process-info* (target same-sandbox))
+(allow file-read-metadata)
+(allow file-read* (literal \"/\") (subpath \"/usr\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/System\") (subpath \"/Library/Apple\") (subpath \"/Library/Developer/CommandLineTools\") (subpath \"/private/etc/ssl\") (subpath \"/private/var/db/timezone\") (literal \"/private/etc/hosts\") (literal \"/private/etc/localtime\") (literal \"/private/etc/passwd\") (literal \"/private/etc/resolv.conf\") (literal \"/dev/null\") (literal \"/dev/zero\") (literal \"/dev/random\") (literal \"/dev/urandom\"))
+(allow file-write-data (literal \"/dev/null\") (literal \"/dev/zero\"))
+(allow mach-lookup (global-name \"com.apple.system.opendirectoryd.libinfo\") (global-name \"com.apple.system.logger\"))
+",
+    );
     for p in &c.read {
         s.push_str(&format!("(allow file-read* (subpath {}))\n", q(p)));
     }
     for p in &c.write {
         s.push_str(&format!("(allow file-read* file-write* (subpath {}))\n", q(p)));
     }
-    if !c.network {
-        s.push_str("(deny network*)\n");
+    if c.network {
+        s.push_str("(allow system-socket)\n(allow network-outbound (remote ip) (literal \"/private/var/run/mDNSResponder\"))\n(allow mach-lookup (global-name \"com.apple.SystemConfiguration.configd\") (global-name \"com.apple.trustd.agent\"))\n");
+    } else {
         for port in &c.ports {
             s.push_str(&format!("(allow network-bind network-inbound (local ip \"localhost:{port}\"))\n(allow network-outbound (remote ip \"localhost:{port}\"))\n"));
         }
@@ -122,202 +137,35 @@ fn mac_profile(c: &Confine, home: Option<&Path>) -> String {
 }
 
 #[cfg(target_os = "linux")]
-mod linux {
-    use super::*;
-    use std::ffi::CString;
-    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-    use std::os::unix::ffi::OsStrExt;
-
-    // The same numbers on every architecture.
-    const CREATE_RULESET: libc::c_long = 444;
-    const ADD_RULE: libc::c_long = 445;
-    const RESTRICT_SELF: libc::c_long = 446;
-
-    const EXECUTE: u64 = 1;
-    const WRITE_FILE: u64 = 1 << 1;
-    const READ_FILE: u64 = 1 << 2;
-    const READ_DIR: u64 = 1 << 3;
-    const TRUNCATE: u64 = 1 << 14;
-    /// Bits 0 to 14: everything up to Landlock version 3.
-    const ALL_FS: u64 = (1 << 15) - 1;
-    const READ: u64 = EXECUTE | READ_FILE | READ_DIR;
-    /// What a rule on a single file may hold.
-    const ON_FILE: u64 = EXECUTE | WRITE_FILE | READ_FILE | TRUNCATE;
-    const BIND_TCP: u64 = 1;
-    const CONNECT_TCP: u64 = 2;
-
-    #[repr(C)]
-    struct RulesetAttr {
-        fs: u64,
-        net: u64,
-        scoped: u64,
-    }
-    #[repr(C, packed)]
-    struct PathRule {
-        allowed: u64,
-        fd: i32,
-    }
-    #[repr(C)]
-    struct PortRule {
-        allowed: u64,
-        port: u64,
-    }
-
-    const SYSTEM: &[&str] =
-        &["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc", "/opt", "/nix/store", "/proc", "/sys/devices/system/cpu", "/dev", "/run/systemd/resolve"];
-    const DEVICES: &[&str] = &["/dev/null", "/dev/zero", "/dev/full", "/dev/tty"];
-
-    fn version() -> i64 {
-        // SAFETY: a query with no attributes (flag 1) reads and writes no memory of ours.
-        unsafe { libc::syscall(CREATE_RULESET, std::ptr::null::<u8>(), 0usize, 1u32) as i64 }
-    }
-
-    fn os(what: &str) -> MiniError {
-        MiniError::internal(format!("could not limit the program ({what}): {}", std::io::Error::last_os_error()))
-    }
-
-    fn allow_path(set: &OwnedFd, path: &Path, access: u64) -> MiniResult<()> {
-        let Ok(c) = CString::new(path.as_os_str().as_bytes()) else { return Err(MiniError::invalid("a folder name has a NUL")) };
-        // SAFETY: `c` is a valid C string; the descriptor is owned below.
-        let fd = unsafe { libc::open(c.as_ptr(), libc::O_PATH | libc::O_CLOEXEC) };
-        if fd < 0 {
-            return Ok(()); // not on this computer: nothing to allow
-        }
-        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-        let access = if path.is_dir() { access } else { access & ON_FILE };
-        let rule = PathRule { allowed: access, fd: fd.as_raw_fd() };
-        // SAFETY: `rule` outlives the call; type 1 is LANDLOCK_RULE_PATH_BENEATH.
-        if unsafe { libc::syscall(ADD_RULE, set.as_raw_fd(), 1, &rule as *const PathRule, 0u32) } != 0 {
-            return Err(os("files"));
-        }
-        Ok(())
-    }
-
-    fn ruleset(program: &Path, c: &Confine) -> MiniResult<OwnedFd> {
-        let v = version();
-        if v < 4 {
-            return Err(cannot("It needs Linux 6.7 or newer with Landlock turned on."));
-        }
-        let attr = RulesetAttr { fs: ALL_FS, net: if c.network { 0 } else { BIND_TCP | CONNECT_TCP }, scoped: if v >= 6 { 3 } else { 0 } };
-        // The kernel refuses a size with set fields it does not know, so an older one gets the two fields it has.
-        let size = if v >= 6 { std::mem::size_of::<RulesetAttr>() } else { 16 };
-        // SAFETY: `attr` is valid for `size` bytes.
-        let fd = unsafe { libc::syscall(CREATE_RULESET, &attr as *const RulesetAttr, size, 0u32) };
-        if fd < 0 {
-            return Err(os("start"));
-        }
-        let set = unsafe { OwnedFd::from_raw_fd(fd as i32) };
-        for p in SYSTEM {
-            allow_path(&set, Path::new(p), READ)?;
-        }
-        for p in DEVICES {
-            allow_path(&set, Path::new(p), READ_FILE | WRITE_FILE)?;
-        }
-        for p in program_folders(program).iter().chain(&c.read) {
-            allow_path(&set, p, READ)?;
-        }
-        for p in &c.write {
-            allow_path(&set, p, ALL_FS)?;
-        }
-        for port in c.ports.iter().filter(|_| !c.network) {
-            let rule = PortRule { allowed: BIND_TCP | CONNECT_TCP, port: *port as u64 };
-            // SAFETY: `rule` outlives the call; type 2 is LANDLOCK_RULE_NET_PORT.
-            if unsafe { libc::syscall(ADD_RULE, set.as_raw_fd(), 2, &rule as *const PortRule, 0u32) } != 0 {
-                return Err(os("port"));
-            }
-        }
-        Ok(set)
-    }
-
-    #[cfg(target_arch = "x86_64")]
-    const ARCH: u32 = 0xC000_003E;
-    #[cfg(target_arch = "aarch64")]
-    const ARCH: u32 = 0xC000_00B7;
-    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-    const ARCH: u32 = 0;
-
-    /// Landlock knows TCP only. This leaves TCP sockets (which Landlock limits) and refuses every other kind: UDP and raw
-    /// sockets, and Unix sockets such as Docker's or an SSH agent's. `socketpair` and pipes still work.
-    fn tcp_only() -> Vec<libc::sock_filter> {
-        const LD: u16 = (libc::BPF_LD | libc::BPF_W | libc::BPF_ABS) as u16;
-        const JEQ: u16 = (libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K) as u16;
-        const JGE: u16 = (libc::BPF_JMP | libc::BPF_JGE | libc::BPF_K) as u16;
-        const AND: u16 = (libc::BPF_ALU | libc::BPF_AND | libc::BPF_K) as u16;
-        const RET: u16 = (libc::BPF_RET | libc::BPF_K) as u16;
-        const NO: u32 = libc::SECCOMP_RET_ERRNO | libc::EACCES as u32;
-        let op = |code, jt, jf, k| libc::sock_filter { code, jt, jf, k };
-        vec![
-            op(LD, 0, 0, 4),                                      // 0  architecture
-            op(JEQ, 0, 14, ARCH),                                 // 1  another one: refuse
-            op(LD, 0, 0, 0),                                      // 2  the call
-            op(JGE, 12, 0, 0x4000_0000),                          // 3  x32 calls: refuse
-            op(JEQ, 11, 0, libc::SYS_io_uring_setup as u32),      // 4  makes sockets on its own: refuse
-            op(JEQ, 0, 9, libc::SYS_socket as u32),               // 5  any other call: allow
-            op(LD, 0, 0, 16),                                     // 6  family
-            op(JEQ, 1, 0, libc::AF_INET as u32),                  // 7
-            op(JEQ, 0, 7, libc::AF_INET6 as u32),                 // 8  not internet: refuse
-            op(LD, 0, 0, 24),                                     // 9  type
-            op(AND, 0, 0, 0xf),                                   // 10
-            op(JEQ, 0, 4, libc::SOCK_STREAM as u32),              // 11 not a stream: refuse
-            op(LD, 0, 0, 32),                                     // 12 protocol
-            op(JEQ, 1, 0, 0),                                     // 13 the default is TCP
-            op(JEQ, 0, 1, libc::IPPROTO_TCP as u32),              // 14 Landlock does not limit MPTCP or SCTP: refuse
-            op(RET, 0, 0, libc::SECCOMP_RET_ALLOW),               // 15
-            op(RET, 0, 0, NO),                                    // 16
-        ]
-    }
-
-    pub fn command(program: &Path, c: &Confine) -> MiniResult<Command> {
-        if ARCH == 0 {
-            return Err(cannot("This kind of processor is not covered."));
-        }
-        let set = ruleset(program, c)?;
-        let filter = if c.network { Vec::new() } else { tcp_only() };
-        let mut cmd = Command::new(program);
-        // SAFETY: only async-signal-safe calls between fork and exec; `set` and `filter` were built before the fork.
-        unsafe {
-            cmd.pre_exec(move || {
-                // When Mini runs as root, the program starts with none of root's rights: they would let it read other
-                // programs' environments past Landlock. For anyone else this changes nothing (the calls are refused).
-                for right in 0..64 {
-                    libc::prctl(libc::PR_CAPBSET_DROP, right, 0, 0, 0);
-                }
-                if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 || libc::syscall(RESTRICT_SELF, set.as_raw_fd(), 0u32) != 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                if !filter.is_empty() {
-                    let prog = libc::sock_fprog { len: filter.len() as u16, filter: filter.as_ptr() as *mut libc::sock_filter };
-                    if libc::prctl(libc::PR_SET_SECCOMP, libc::SECCOMP_MODE_FILTER, &prog as *const libc::sock_fprog) != 0 {
-                        return Err(std::io::Error::last_os_error());
-                    }
-                }
-                Ok(())
-            });
-        }
-        Ok(cmd)
-    }
-}
+mod linux;
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn a_programs_folder_is_never_the_home_folder() {
-        let home = Path::new("/home/ana");
-        assert_eq!(install_prefix(Path::new("/opt/node/bin/node"), Some(home)), Some("/opt/node".into()));
-        assert_eq!(install_prefix(Path::new("/home/ana/.nvm/versions/node/v22/bin/node"), Some(home)), Some("/home/ana/.nvm/versions/node/v22".into()));
-        assert_eq!(install_prefix(Path::new("/home/ana/bin/tool"), Some(home)), Some("/home/ana/bin".into()));
-        assert_eq!(install_prefix(Path::new("/home/ana/tool"), Some(home)), None);
-        assert_eq!(install_prefix(Path::new("/bin/sh"), Some(home)), Some("/bin".into()));
+    fn a_programs_folder_is_never_the_home_folder_or_minis_own() {
+        let (home, mini) = (Some(Path::new("/home/ana")), Some(Path::new("/srv/mini/profile")));
+        for (program, own) in [
+            ("/opt/node/bin/node", "/opt/node"),
+            ("/home/ana/.nvm/versions/node/v22/bin/node", "/home/ana/.nvm/versions/node/v22"),
+            ("/home/ana/bin/tool", "/home/ana/bin/tool"),
+            ("/home/ana/tool", "/home/ana/tool"),
+            ("/home/ana/Downloads/mini", "/home/ana/Downloads/mini"),
+            ("/home/ana/.local/bin/mini", "/home/ana/.local/bin/mini"),
+            ("/srv/mini/bin/mini", "/srv/mini/bin/mini"),
+            ("/bin/sh", "/bin/sh"),
+        ] {
+            assert_eq!(install_prefix(Path::new(program), home, mini), Path::new(own), "{program}");
+        }
     }
 
     #[test]
-    fn the_mac_profile_names_the_folders_and_shuts_the_network() {
-        let p = mac_profile(&Confine { read: vec!["/Apps/x".into()], write: vec!["/data/\"q\"".into()], ports: vec![4242], network: false }, Some(Path::new("/Users/ana")));
-        assert!(p.contains("(deny file-write*)") && p.contains("(allow file-read* file-write* (subpath \"/data/\\\"q\\\"\"))"), "{p}");
-        assert!(p.contains("(deny network*)") && p.contains("localhost:4242"), "{p}");
-        assert!(!mac_profile(&Confine { network: true, ..Confine::default() }, None).contains("network"));
+    fn the_mac_profile_starts_from_nothing() {
+        let p = mac_profile(&Confine { read: vec!["/Apps/x".into()], write: vec!["/data/\"q\"".into()], ports: vec![4242], ..Confine::default() });
+        assert!(p.contains("(deny default)") && !p.contains("(allow default)") && p.contains("(allow file-read* file-write* (subpath \"/data/\\\"q\\\"\"))"), "{p}");
+        assert!(p.contains("localhost:4242") && !p.contains("(remote ip)") && !p.contains("/Users"), "{p}");
+        assert!(mac_profile(&Confine { network: true, ..Confine::default() }).contains("(remote ip)"));
     }
 
     #[cfg(target_os = "linux")]
@@ -385,6 +233,85 @@ mod tests {
                 let (ok, out) = python(&code, &c).await;
                 assert!(!ok && out.contains("ermission"), "{code}: {out}");
             }
+        }
+
+        /// Every other way out that a review found: each was open once, with the port number right and the address wrong.
+        #[tokio::test]
+        async fn its_own_port_reaches_this_computer_only() {
+            let port = crate::util::free_port().unwrap();
+            let c = Confine { ports: vec![port], ..Confine::default() };
+            for code in [
+                // The same port on another computer (192.0.2.1 is no one's), for the whole network, without a name, and by other spellings.
+                format!("import socket;socket.create_connection(('192.0.2.1',{port}),2)"),
+                format!("import socket;socket.create_server(('0.0.0.0',{port}))"),
+                format!("import socket;socket.create_server(('::',{port}),family=socket.AF_INET6)"),
+                "import socket;socket.socket().listen()".to_string(),
+                format!("import socket;socket.socket(socket.AF_INET6).connect(('::ffff:192.0.2.1',{port}))"),
+                format!("import socket;socket.socket().sendto(b'x',socket.MSG_FASTOPEN,('192.0.2.1',{port}))"),
+                format!("import socket;socket.socket().sendmsg([b'x'],[],socket.MSG_FASTOPEN,('192.0.2.1',{port}))"),
+                "import socket;socket.socket().setsockopt(0,4,bytes([131,7,4,192,0,2,1,0]))".to_string(),
+                "import socket;socket.socketpair(socket.AF_UNIX,socket.SOCK_DGRAM)".to_string(),
+                "import socket;a,b=socket.socketpair();a.connect('/run/dbus/system_bus_socket')".to_string(),
+            ] {
+                let (ok, out) = python(&code, &c).await;
+                assert!(!ok && out.contains("ermission"), "{code}: {out}");
+            }
+            // Asked many times from many threads while another thread keeps rewriting the address: only what Mini copied counts.
+            let race = format!(
+                "import socket,ctypes,threading,struct\nlibc=ctypes.CDLL(None,use_errno=True)\ngood=struct.pack('=H',2)+struct.pack('>H',{port})+bytes([127,0,0,1])+bytes(8)\nbad=good[:4]+bytes([192,0,2,1])+bytes(8)\nbuf=ctypes.create_string_buffer(good,16)\non=True\ndef flip():\n    while on:\n        buf[4:8]=bad[4:8];buf[4:8]=good[4:8]\nt=threading.Thread(target=flip);t.start()\nseen=set()\nfor i in range(400):\n    s=socket.socket();s.setblocking(False)\n    r=libc.connect(s.fileno(),buf,16);e=ctypes.get_errno() if r else 0\n    seen.add(e)\n    s.close()\non=False;t.join();print('seen',sorted(seen))"
+            );
+            let (ok, out) = python(&race, &c).await;
+            // Refused by Mini (13), refused by this computer because nobody listens (111), or on its way to this computer (115).
+            assert!(ok && out.contains("seen") && !out.contains("101") && !out.contains("113"), "{out}");
+        }
+
+        #[tokio::test]
+        async fn threads_and_children_may_use_its_port_too() {
+            let port = crate::util::free_port().unwrap();
+            let c = Confine { ports: vec![port], alone: true, ..Confine::default() };
+            let code = format!("import socket,threading,subprocess,sys\ns=[]\nt=threading.Thread(target=lambda:s.append(socket.create_server(('127.0.0.1',{port}))));t.start();t.join()\nsubprocess.run([sys.executable,'-c','import socket;socket.create_connection((\"127.0.0.1\",{port}),2)'],check=True);print('both')");
+            let (ok, out) = python(&code, &c).await;
+            assert!(ok && out.contains("both"), "{out}");
+        }
+
+        #[tokio::test]
+        async fn a_server_has_no_terminal_no_way_out_of_its_group_and_no_view_of_others() {
+            let c = Confine { alone: true, ..Confine::default() };
+            for code in ["import os;os.setsid()".to_string(), "import os;os.setpgid(0,0)".into(), "open('/dev/tty')".into(), "import os;os.listdir('/dev/pts')".into(), "import os;os.listdir('/dev/shm')".into(), format!("open('/proc/{}/cmdline').read()", std::process::id()), "import resource,os;resource.prlimit(os.getppid(),resource.RLIMIT_CPU)".into()] {
+                let (ok, out) = python(&code, &c).await;
+                assert!(!ok, "{code}: {out}");
+            }
+            let (ok, out) = python("import os,random;os.urandom(4);print(os.getsid(0)==os.getpid(),open('/proc/self/stat').read(1)!='',open('/proc/meminfo').read(3))", &c).await;
+            assert!(ok && out.contains("True True Mem"), "{out}");
+        }
+
+        #[tokio::test]
+        async fn with_a_network_the_desktops_own_sockets_stay_shut() {
+            let c = Confine { network: true, ..Confine::default() };
+            let (ok, out) = python("import socket;socket.socket(socket.AF_INET,socket.SOCK_DGRAM);socket.socket()\ntry:\n    socket.socket(socket.AF_UNIX)\nexcept PermissionError:\n    print('shut')", &c).await;
+            assert!(ok && out.contains("shut"), "{out}");
+        }
+
+        #[tokio::test]
+        async fn a_command_that_never_starts_leaves_no_watcher() {
+            let before = watchers();
+            for _ in 0..40 {
+                drop(command(&on_path("python3").unwrap(), &Confine::default()).unwrap());
+            }
+            let (ok, _) = python("pass", &Confine::default()).await;
+            assert!(ok);
+            for _ in 0..100 {
+                // Other tests run beside this one and have theirs.
+                if watchers() < before + 20 {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            panic!("{} watchers are left, {before} before", watchers());
+        }
+
+        fn watchers() -> usize {
+            std::fs::read_dir("/proc/self/task").unwrap().flatten().filter(|t| std::fs::read_to_string(t.path().join("comm")).is_ok_and(|c| c.trim() == "mini-held")).count()
         }
 
         #[tokio::test]

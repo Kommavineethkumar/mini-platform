@@ -17,6 +17,17 @@ use std::path::{Path, PathBuf};
 /// How many copies one app keeps.
 pub const KEPT: usize = 3;
 
+/// What was live while an earlier copy takes its place. Found with no live folder, it is the live one ([`settle`]).
+const ASIDE: &str = ".w-aside";
+
+/// Finish what a stop in the middle of [`put_back`] left: the data that was live goes back in its place.
+pub fn settle(svcs: &Services, app_id: &str) {
+    let (live, aside) = (svcs.data_dir(app_id).join("w"), svcs.data_dir(app_id).join(ASIDE));
+    if aside.is_dir() && !live.exists() {
+        let _ = std::fs::rename(&aside, &live);
+    }
+}
+
 /// Whether this version's own server holds its data in these folders.
 pub fn has_own_data(m: &Manifest) -> bool {
     m.capabilities.iter().any(|c| c.id == crate::service::CAPABILITY && c.constraints.get("confined").and_then(Value::as_bool) == Some(true))
@@ -150,6 +161,7 @@ fn prune(profile: &Path, app_id: &str) {
 /// Before an update replaces `version`: a copy of what its server saved. `None` when there is nothing to copy.
 /// Call it while the app's helpers are held ([`Services::hold`]).
 pub fn keep_copy(svcs: &Services, app_id: &str, version: &str) -> MiniResult<Option<PathBuf>> {
+    settle(svcs, app_id);
     let src = svcs.data_dir(app_id).join("w");
     if !src.is_dir() {
         return Ok(None);
@@ -166,6 +178,7 @@ pub fn put_back(svcs: &Services, app_id: &str, copy: &Path, now_version: &str) -
     if !copy.starts_with(copies_root(svcs.profile(), app_id)) || !copy.is_dir() {
         return Err(MiniError::new(ErrorCode::Conflict, format!("{say}: its copy is gone.")).with_detail(json!({ "reason": "data_copy_gone" })));
     }
+    settle(svcs, app_id);
     let live = svcs.data_dir(app_id).join("w");
     let fresh = svcs.data_dir(app_id).join(".w-back");
     let _ = std::fs::remove_dir_all(&fresh);
@@ -179,9 +192,21 @@ pub fn put_back(svcs: &Services, app_id: &str, copy: &Path, now_version: &str) -
                 return Err(e);
             }
         }
-        std::fs::remove_dir_all(&live).map_err(io(say))?;
     }
-    std::fs::rename(&fresh, &live).map_err(io(say))?;
+    // Two renames, nothing deleted before the new folder is in place: a stop in between leaves the old one beside it.
+    let aside = svcs.data_dir(app_id).join(ASIDE);
+    let had = live.is_dir();
+    if had {
+        let _ = std::fs::remove_dir_all(&aside);
+        std::fs::rename(&live, &aside).map_err(io(say))?;
+    }
+    if let Err(e) = std::fs::rename(&fresh, &live) {
+        if had {
+            let _ = std::fs::rename(&aside, &live);
+        }
+        return Err(io(say)(e));
+    }
+    let _ = std::fs::remove_dir_all(&aside);
     prune(svcs.profile(), app_id);
     Ok(kept)
 }
