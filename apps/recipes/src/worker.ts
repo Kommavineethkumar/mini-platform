@@ -37,6 +37,7 @@ import {
   dedupeKey,
   describeBotResult,
   hostSchedule,
+  keepRuns,
   isZoned,
   nextRuns,
   offsetFor,
@@ -85,6 +86,7 @@ import {
   type RoutineCreateInput,
   validateRecipe,
 } from "./core";
+import { inputsShape, type LastAnswers } from "./lastAnswers";
 import { recipesScreen, routinesScreen } from "./launcherScreen";
 import { labOn } from "./labs";
 import { type ListedAction, renderInput } from "./practice";
@@ -788,6 +790,14 @@ async function tryStep(call: () => Promise<unknown>, again: boolean, deadline: n
   }
 }
 
+/** Forget what the person last answered (lastAnswers.ts): the recipe is gone, or `now` asks something else. Never fails the change itself. */
+async function dropAnswers(ctx: WorkerCtx, id: string, now?: Recipe) {
+  try {
+    const kept = await kv.get<LastAnswers>(ctx, KEY.last + id);
+    if (kept !== null && (!now || kept?.shape !== inputsShape(now))) await kv.del(ctx, KEY.last + id);
+  } catch (e) { ctx.log("last answers not dropped", errText(e)); }
+}
+
 /** Why a step did not run after the person pressed Stop. */
 const STOPPED = "you stopped the run";
 
@@ -966,7 +976,7 @@ async function remember(ctx: WorkerCtx, key: string, rec: RunRecord) {
   const { handoff: _h, ...plain } = rec as RunOutput;
   const slim: RunRecord = { ...plain, steps: rec.steps.map((s) => (s.output === undefined ? s : { ...s, output: slimOutput(s.output) })) };
   const list = (await kv.get<RunRecord[]>(ctx, key)) ?? [];
-  await kv.set(ctx, key, [slim, ...list].slice(0, MAX_HISTORY));
+  await kv.set(ctx, key, key === KEY.recent ? keepRuns([slim, ...list]) : [slim, ...list].slice(0, MAX_HISTORY));
 }
 
 async function notify(ctx: WorkerCtx, how: Routine["notify"], rec: RunRecord, label: string) {
@@ -1007,6 +1017,7 @@ export default defineWorker<RecipesActions>({
     // Saving over one's own recipe keeps the version it replaces first, for its way back (undo.ts).
     const keptAt = prev && !isBuiltin ? await keepRecipe(ctx, { id: r.id, recipe: prev, kind: "replaced", by: callerOf(ctx) }) : undefined;
     await kv.set(ctx, KEY.recipe + r.id, r);
+    await dropAnswers(ctx, r.id, r);
     if (isBuiltin) {
       const hidden = (await kv.get<string[]>(ctx, KEY.hidden)) ?? [];
       if (hidden.includes(r.id)) await kv.set(ctx, KEY.hidden, hidden.filter((h) => h !== r.id));
@@ -1035,6 +1046,7 @@ export default defineWorker<RecipesActions>({
     const keptAt = changes ? await keepRecipe(ctx, { id, recipe: stored, kind: "deleted", by: callerOf(ctx), ...(builtin ? { builtin: true } : {}) }) : undefined;
     const undo = keptAt !== undefined ? undoRecipeDeleted({ id, title: stored?.title ?? builtin?.title }, keptAt) : undefined;
     if (existed) await kv.del(ctx, KEY.recipe + id);
+    await dropAnswers(ctx, id);
     if (builtin) {
       if (!hidden.includes(id)) await kv.set(ctx, KEY.hidden, [...hidden, id]);
       await publishSidebar(ctx);
@@ -1075,6 +1087,7 @@ export default defineWorker<RecipesActions>({
     if (!kept.recipe || !stored) throw refuse({ code: "conflict", message: "That recipe changed since, so it was left as it is." });
     const again = await keepRecipe(ctx, { id, recipe: stored, kind: "replaced", by: callerOf(ctx) });
     await kv.set(ctx, `${KEY.recipe}${id}`, kept.recipe);
+    await dropAnswers(ctx, id, kept.recipe);
     await kv.del(ctx, keptRecipeKey(id, keptAt));
     await publishSidebar(ctx); // the title on its row may change
     return { recipe: kept.recipe, ...(again !== undefined ? { undo: undoRecipeReplaced(stored, kept.recipe, again) } : {}) };

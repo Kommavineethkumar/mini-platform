@@ -443,3 +443,28 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .ri-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .ri-intro { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--wash); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .ri-intro ul { margin: 0; padding-left: var(--sp-4); }
+
+/* "Use last answers" above a recipe's inputs (ui/LastAnswers.tsx). */
+.rc-last { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
+.rc-last .grow { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* "Run for a list" (ui/RunList.tsx). */
+.rlist { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
+.rlist-line { font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; border-radius: var(--r-xs); }
+.rlist-at { flex: 1; min-width: 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rlist-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.rlist-bad { margin: 0; padding-left: var(--sp-4); color: var(--warn-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.rlist-rows { margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+.rlist-rows > li + li { border-top: var(--bw) solid var(--hair); }
+.rlist-rows .rc-result { margin-bottom: var(--sp-2); }
+.rlist-row { box-sizing: border-box; display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; min-height: var(--row); padding: var(--sp-15) var(--sp-1); margin: 0; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: default; }
+.rlist-mark { display: inline-flex; flex: none; align-self: flex-start; margin-top: var(--sp-05); color: var(--muted); }
+button.rlist-row:hover { background: var(--hover); }
+button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.rlist-what { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.rlist-why { color: var(--muted); }
+.rlist-word { flex: none; color: var(--ink2); }
+.rlist-rows > li:is([data-state="waiting"], [data-state="left"]) .rlist-value { color: var(--muted); }
+.rlist-rows > [data-state="done"] :is(.rlist-mark, .rlist-word) { color: var(--ok-ink); }
+.rlist-rows > [data-state="partly"] :is(.rlist-mark, .rlist-word) { color: var(--warn-ink); }
+.rlist-rows > [data-state="failed"] :is(.rlist-mark, .rlist-word) { color: var(--danger-ink); }
