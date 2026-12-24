@@ -2,11 +2,11 @@
 // What a team's rules do, against a small stand-in for the Portal: when one runs and when it does not, once for each thing done, what
 // it writes, and taking it back. teamRules.e2e.test.ts does the same with several people on the real Portal.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ruleId, ruleValue, runsOf, type RuleWords } from "@mini/types/teamRules";
+import { ruleId, ruleValue, runsOf, undoable, type RuleWords } from "@mini/types/teamRules";
 
 type Entry = { value: unknown; seq: number; by: string; at: number };
 type Task = Record<string, unknown> & { id: string; title: string; column: string; assignee: string | null; updatedAt: number; createdAt: number; commentCount: number };
-const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, Entry>>, tasks: {} as Record<string, Task>, seq: 0, me: "u_ben", calls: [] as string[], bodies: [] as Record<string, unknown>[], refuse: {} as Record<string, number>, twice: false }));
+const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, Entry>>, tasks: {} as Record<string, Task>, seq: 0, me: "u_ben", calls: [] as string[], bodies: [] as Record<string, unknown>[], refuse: {} as Record<string, number>, /** A teammate, between the look and the write. */ meanwhile: null as ((t: Task) => void) | null, twice: false }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const req = async (method: string, path: string, body?: { ops: { op: string; id: string; value?: unknown; ifSeq?: number }[] }) => {
@@ -33,7 +33,13 @@ vi.mock("../api/client", async (orig) => {
     const t = portal.tasks[id];
     if (!t) throw new m.HostError(404, { code: "not_found", message: "gone" } as never);
     if (more) { t.commentCount++; return {}; }
-    if (method === "PATCH") Object.assign(t, body, { updatedAt: ++portal.seq });
+    if (method === "PATCH") {
+      portal.meanwhile?.(t);
+      portal.meanwhile = null;
+      const { base, ...patch } = body as { base?: Record<string, unknown> };
+      for (const [k, was] of Object.entries(base ?? {})) if (k in patch && JSON.stringify(was) !== JSON.stringify(t[k] ?? (k === "labels" ? [] : null))) throw new m.HostError(409, { code: "conflict", message: "A teammate changed it.", detail: { reason: "field_conflict", field: k } } as never);
+      Object.assign(t, patch, { updatedAt: ++portal.seq });
+    }
     if (method === "DELETE") { delete portal.tasks[id]; return {}; }
     return { task: structuredClone(t), standing: { done: t.column === "done" } };
   };
@@ -52,7 +58,7 @@ import { looksGoodNote, type HandoverComment } from "@mini/briefs/handover";
 import { activeTeamScope } from "./itemDiscussions";
 import { apps, contexts, status, toasts } from "./store";
 import { rulesSheet } from "./teamRulesOpen";
-import { happened, heard, resetRulesForTests } from "./teamRulesRun";
+import { happened, heard, resetRulesForTests, undoRun } from "./teamRulesRun";
 import { lookForLate } from "./teamRulesLate";
 import { forgetRules } from "./teamRulesStore";
 import { ruleMayStart } from "./teamRulesOpen";
@@ -76,7 +82,7 @@ const REVIEW = { id: "review", name: "Review" };
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date("2027-03-01T09:00:00") });
   localStorage.clear(); resetRulesForTests(); resetShelfForTests();
-  Object.assign(portal, { rooms: {}, tasks: {}, seq: 0, calls: [], bodies: [], refuse: {}, me: "u_ben" });
+  Object.assign(portal, { rooms: {}, tasks: {}, seq: 0, calls: [], bodies: [], refuse: {}, meanwhile: null, me: "u_ben" });
   Object.assign(talk, { said: [], no: null, during: null }); apps.value = [];
   status.value = "online" as never; toasts.value = []; rulesSheet.value = null; contexts.value = tree();
 });
@@ -214,6 +220,16 @@ describe("when a step does not go through", () => {
 });
 
 describe("labels", () => {
+  it("keeps what a teammate does to the task between the look and the write", async () => {
+    rule("r", { when: { on: "moved", column: REVIEW }, does: [{ do: "label", label: "Urgent" }] }); task("t1", { labels: ["Web"] });
+    portal.meanwhile = (t) => { t.labels = ["Web", "Client"]; };
+    await move("t1", "review");
+    expect(portal.tasks.t1?.labels).toEqual(["Web", "Client", "Urgent"]);
+    portal.rooms.rules = {}; rule("g", { when: { on: "moved", column: REVIEW }, does: [{ do: "give", to: PRIYA }] }); task("t2");
+    portal.meanwhile = (t) => { t.assignee = "user:u_zoe"; };
+    await move("t2", "review");
+    expect([portal.tasks.t2?.assignee, did()[0]]).toEqual(["user:u_zoe", ["Not given to Priya: somebody else passed it on meanwhile"]]);
+  });
   it("runs only for a task that has the label, and adds one beside those it has", async () => {
     rule("r", { when: { on: "moved", column: REVIEW, label: "Design" }, does: [{ do: "label", label: "Look" }] }); task("t1", { labels: ["web"] }); task("t2", { labels: ["design", "web"] });
     await move("t1", "review");
@@ -297,6 +313,30 @@ describe("taking it back", () => {
     expect(Object.keys(portal.tasks)).toHaveLength(2);
     expect(portal.tasks.t1?.assignee).toBe("user:u_zoe");
     expect(toasts.value.at(-1)?.text).toBe("Taken back, except what somebody has changed since");
+  });
+  it("does not give back what a teammate passes on in that moment, and does not say it was taken back", async () => {
+    rule("r", { when: { on: "moved", column: REVIEW }, does: [{ do: "give", to: PRIYA }] }); task("t1");
+    await move("t1", "review");
+    portal.meanwhile = (t) => { t.assignee = "user:u_zoe"; };
+    await undo();
+    expect(portal.tasks.t1?.assignee).toBe("user:u_zoe");
+    expect(toasts.value.at(-1)?.text).toBe("Nothing was taken back: somebody has changed it since");
+    expect(runs().map((r) => [r.state, undoable(r)])).toEqual([["done", false]]);
+  });
+  it("says so when the team is out of reach, and can be asked for again", async () => {
+    rule("r", { when: { on: "moved", column: REVIEW }, does: [{ do: "task", title: "Check it", to: "none" }, { do: "give", to: PRIYA }] }); task("t1", { assignee: "user:u_ben" });
+    await move("t1", "review");
+    portal.refuse = { PATCH: 502, DELETE: 502 };
+    await undo();
+    expect(toasts.value.at(-1)?.text).toBe("Nothing was taken back: Mini could not reach your team. Try again");
+    // The first half gets through, and the rest a little later.
+    portal.refuse = { DELETE: 502 };
+    const again = async () => undoRun(activeTeamScope.value as never, runs()[0] as never);
+    expect(await again()).toMatch(/^Only part of it was taken back/);
+    expect([portal.tasks.t1?.assignee, undoable(runs()[0] as never)]).toEqual(["user:u_ben", true]);
+    portal.refuse = {};
+    expect(await again()).toBe("What the rule did is taken back");
+    expect([Object.keys(portal.tasks), runs()[0]?.state]).toEqual([["t1"], "undone"]);
   });
 });
 

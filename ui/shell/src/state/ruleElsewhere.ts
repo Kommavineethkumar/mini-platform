@@ -7,9 +7,8 @@ import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { teamOfRow } from "./itemDiscussions";
 import type { Place } from "./ruleDraft";
-import { randomWord } from "./starterValues";
 import { contexts, toast } from "./store";
-import { forgetRules, rulesSession, sameRule } from "./teamRulesStore";
+import { forgetRules, freeId, rulesSession, sameRule } from "./teamRulesStore";
 
 /** A rule as it would be here, or why it cannot be. */
 export type Here = { words: RuleWords; why?: undefined } | { why: string; words?: undefined };
@@ -54,17 +53,18 @@ export async function rulesNear(scope: CollabScope): Promise<Near[]> {
   return found;
 }
 
+const HAVE_THESE = "Your team has these rules already.";
 /** Add several at once, switched on. Gives back what takes them out again. */
 export async function takeRules(scope: CollabScope, all: readonly RuleWords[]): Promise<{ n: number; undo: () => Promise<void> }> {
   try {
     // Teammates may have added some since this was opened.
-    const rules = rulesOf((await readCoreRoom(scope, "rules"))?.entries ?? []), add = all.filter((w) => !rules.some((r) => sameRule(r, w)));
-    if (!add.length) throw new NotKept("Your team has these rules already.");
+    const entries = (await readCoreRoom(scope, "rules"))?.entries ?? [], rules = rulesOf(entries), add = all.filter((w) => !rules.some((r) => sameRule(r, w)));
+    if (!add.length) throw new NotKept(HAVE_THESE);
     if (rules.length + add.length > RULES_MAX) throw new NotKept(`${RULES_MAX} rules are the most in one place, and there are ${rules.length} here. Choose fewer.`);
-    const by = { id: scope.self?.id ?? "", name: scope.self?.name || "A teammate" }, pos = Math.max(0, ...rules.map((r) => r.pos)), ids = add.map(() => ruleId(randomWord(12)));
+    const by = { id: scope.self?.id ?? "", name: scope.self?.name || "A teammate" }, pos = Math.max(0, ...rules.map((r) => r.pos)), ids = add.map((w) => ruleId(freeId(entries, w)));
     const r = await writeCoreRoom(scope, "rules", rulesSession, add.map((w, i) => ({ op: "set" as const, id: ids[i] ?? "", value: ruleValue({ ...w, on: true, by, pos: pos + i + 1 }), ifSeq: 0 })));
     const made = (r?.applied ?? []).flatMap((a) => { const id = ids[a.i]; return id ? [{ id, seq: a.seq }] : []; });
-    if (!made.length) throw new NotKept("That was not kept. Try again.");
+    if (!made.length) throw new NotKept(r ? HAVE_THESE : "That was not kept. Try again.");
     return { n: made.length, undo: () => putOut(scope, made) };
   } catch (e) { throw whyNotKept(e, scope); } finally { forgetRules(scope.key); }
 }

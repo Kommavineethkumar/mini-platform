@@ -9,7 +9,7 @@
 // what this window saw them do (`happened`). A day that passes is nobody's doing: teamRulesLate.ts.
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { TEAMBOARD_APP } from "./inboxLogic";
-import { RULE_VIA, fits, hasLabel, fitsMoment, madeTitle, needless, offFor, oldRuns, ruleLine, rulesOf, ruleWords, saidBody, runId, runValue, runsOf, undoable, type Back, type Moment, type Rule, type Run, type RunItem, type Step, type StepDone, type TaskDid, type When } from "@mini/types/teamRules";
+import { LATE_MS, RULE_VIA, fits, hasLabel, fitsMoment, madeTitle, needless, offFor, oldRuns, ruleLine, rulesOf, ruleWords, saidBody, runId, runValue, runsOf, undoable, type Actor, type Back, type Moment, type Rule, type Run, type RunItem, type Step, type StepDone, type TaskDid, type When } from "@mini/types/teamRules";
 import { HostError, api, explain } from "../api/client";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { teamOfRow } from "./itemDiscussions";
@@ -28,8 +28,6 @@ import { dropQuietly, keepQuietly, loadShelf, keptEntry } from "./teamShelf";
 /** A task is often moved twice in a row: the rules look once it has come to rest. */
 export const SETTLE_MS = 2500;
 const SETTLE_MAX_MS = 12_000;
-/** What was done while Mini was away from the Portal is still seen to for this long. */
-const LATE_MS = 24 * 3600_000;
 /** The same rule does the same thing to the same task no sooner than this, when it goes back and forth. */
 const APART_MS = 10 * 60_000;
 /** A person who moves a whole board does not want a hundred things done by themselves. */
@@ -64,12 +62,12 @@ export function heard(ev: MiniEvent): void {
 const cause = (w: When, it: Doing): Seen | undefined => (w.on === "added" ? it.added : w.on === "given" ? it.given : w.on === "done" || w.on === "moved" ? it.moved : undefined);
 
 const labelsOf = (v: unknown): string[] => (Array.isArray(v) ? v.filter((l): l is string => typeof l === "string" && !!l) : []);
-interface TaskNow { id: string; title: string; column: string; assignee: string | null; bot: string | null; updatedAt: number; createdAt: number; comments: number; done: boolean; projectId: string; labels: string[]; due: string | null; made: boolean }
+interface TaskNow { id: string; title: string; column: string; assignee: string | null; bot: string | null; words: string | null; updatedAt: number; createdAt: number; comments: number; done: boolean; projectId: string; labels: string[]; due: string | null; made: boolean }
 export async function readTask(account: string, id: string): Promise<TaskNow | null> {
   const r = await api.portal<unknown>(account, "GET", `tasks/${encodeURIComponent(id)}`), t = isObj(r) && isObj(r.task) ? r.task : null, standing = isObj(r) && isObj(r.standing) ? r.standing : {};
   if (!t || !str(t.id) || !str(t.title)) return null;
   const who = str(t.assignee);
-  return { id: str(t.id), title: str(t.title), column: str(t.column), assignee: who.startsWith("user:") ? who.slice(5) : null, bot: who.startsWith("bot:") ? who : null, updatedAt: num(t.updatedAt), createdAt: num(t.createdAt), comments: num(t.commentCount), done: standing.done === true, projectId: str(t.projectId), labels: labelsOf(t.labels), due: str(t.due) || null, made: t.via === RULE_VIA };
+  return { id: str(t.id), title: str(t.title), column: str(t.column), assignee: who.startsWith("user:") ? who.slice(5) : null, bot: who.startsWith("bot:") ? who : null, words: who ? null : str(t.assigneeLabel) || null, updatedAt: num(t.updatedAt), createdAt: num(t.createdAt), comments: num(t.commentCount), done: standing.done === true, projectId: str(t.projectId), labels: labelsOf(t.labels), due: str(t.due) || null, made: t.via === RULE_VIA };
 }
 
 /** The rules of a place that are on, when this person may act there and has not switched them off for themselves. */
@@ -88,7 +86,7 @@ export async function runRule(scope: CollabScope, rule: Rule, what: string, abou
   const done: StepDone[] = [];
   for (const s of steps) {
     const r = await step(scope, s, about);
-    if (now && r.ok && (s.do === "give" || s.do === "hand")) { now.assignee = s.to.id; now.bot = null; }
+    if (now && r.ok && (s.do === "give" || s.do === "hand")) { now.assignee = s.to.id; now.bot = now.words = null; }
     if (now && r.ok && s.do === "move") now.column = s.column.id;
     done.push(r);
   }
@@ -181,6 +179,26 @@ const enc = encodeURIComponent;
 /** What stands beside a hand-over: the team decided it, not the person whose name is on it. */
 const HANDED_BY_RULE = "a team rule passed this on.";
 
+/** Somebody else changed it between the look and the write. */
+const crossed = (e: unknown): boolean => e instanceof HostError && isObj(e.detail) && e.detail.reason === "field_conflict";
+/** Who has a task, as it was seen. Sent with a change, the Portal takes it only while that is still so. */
+const holder = (now: Pick<TaskDid["now"], "assignee" | "bot" | "words">): object => ({ assignee: now.assignee ? `user:${now.assignee}` : now.bot ?? null, assigneeLabel: now.words ?? null });
+/** Give a task to somebody, unless a teammate gave it to another person in the meantime. */
+async function give(account: string, task: string, to: Actor, now: TaskDid["now"] | null): Promise<StepDone> {
+  try { await api.portal(account, "PATCH", task, { assignee: `user:${to.id}`, via: RULE_VIA, ...(now ? { base: holder(now) } : {}) }); }
+  catch (e) { if (crossed(e)) return { ok: false, words: `Not given to ${to.name}: somebody else passed it on meanwhile` }; throw e; }
+  return { ok: true, words: `Gave it to ${to.name}`, back: { kind: "give", was: now?.assignee ?? now?.bot ?? null, to: to.id } };
+}
+/** The Portal takes a task's labels all at once: a teammate's newest ones stay, also one that arrives between the look and the write. */
+async function relabel(account: string, id: string, next: (labels: string[]) => string[] | null): Promise<boolean> {
+  for (let i = 0; ; i++) {
+    const have = (await readTask(account, id))?.labels ?? [], labels = next(have);
+    if (!labels) return false;
+    try { await api.portal(account, "PATCH", `tasks/${enc(id)}`, { labels, base: { labels: have }, via: RULE_VIA }); return true; }
+    catch (e) { if (!crossed(e) || i > 2) throw e; }
+  }
+}
+
 /** Where a task that came of an item leads back to it. The board's own words for a link between two tasks are not a rule's to write. */
 const fromWords = (scope: CollabScope, item: RunItem): string => {
   const link = itemLink({ app: item.app, key: item.key, ...(scope.workspaceId ? { workspace: scope.workspaceId } : {}), ...(scope.projectId ? { project: scope.projectId } : {}) });
@@ -220,20 +238,15 @@ async function step(scope: CollabScope, s: Step, { item, words, now, mute }: Abo
             return r.ok ? { ok: !r.warning, words: r.warning ? `Handed to ${s.to.name}. ${r.warning}` : `Handed it to ${s.to.name}` } : { ok: false, words: `Not handed to ${s.to.name}: ${lower(r.message)}` };
           } finally { byRule.delete(ref); }
         }
-        await api.portal(account, "PATCH", task, { assignee: `user:${s.to.id}`, via: RULE_VIA });
-        return { ok: true, words: `Gave it to ${s.to.name}`, back: { kind: "give", was: now?.assignee ?? now?.bot ?? null, to: s.to.id } };
+        return await give(account, task, s.to, now);
       }
-      case "give":
-        await api.portal(account, "PATCH", task, { assignee: `user:${s.to.id}`, via: RULE_VIA });
-        return { ok: true, words: `Gave it to ${s.to.name}`, back: { kind: "give", was: now?.assignee ?? now?.bot ?? null, to: s.to.id } };
+      case "give": return await give(account, task, s.to, now);
       case "move":
-        await api.portal(account, "PATCH", task, { column: s.column.id, via: RULE_VIA });
+        try { await api.portal(account, "PATCH", task, { column: s.column.id, via: RULE_VIA, ...(now ? { base: { column: now.column } } : {}) }); }
+        catch (e) { if (crossed(e)) return { ok: false, words: `Not moved to ${s.column.name}: somebody else moved it meanwhile` }; throw e; }
         return { ok: true, words: `Moved it to ${s.column.name}`, ...(now ? { back: { kind: "move", was: now.column, to: s.column.id } } : {}) };
       case "label": {
-        // The Portal takes a task's labels all at once: a teammate's newest ones stay.
-        const labels = (await readTask(account, item.key))?.labels ?? [];
-        if (hasLabel(labels, s.label)) return { ok: true, words: `It had the label ${s.label} already` };
-        await api.portal(account, "PATCH", task, { labels: [...labels, s.label], via: RULE_VIA });
+        if (!await relabel(account, item.key, (l) => (hasLabel(l, s.label) ? null : [...l, s.label]))) return { ok: true, words: `It had the label ${s.label} already` };
         return { ok: true, words: `Added the label ${s.label}`, back: { kind: "label", label: s.label } };
       }
       case "note": return await startNote(scope, s, item, words);
@@ -249,15 +262,22 @@ async function step(scope: CollabScope, s: Step, { item, words, now, mute }: Abo
 
 /** Take back what a run of this person's did. What somebody has worked on since stays, and what was written stays: it was read. */
 export async function undoRun(scope: CollabScope, run: Run): Promise<string> {
-  const stays: string[] = [];
-  let back = 0;
-  for (const s of [...run.steps].reverse()) {
+  const stays: string[] = [], steps = [...run.steps];
+  let back = 0, away = false;
+  for (const [i, s] of [...run.steps.entries()].reverse()) {
     if (!s.ok) continue;
     if (!s.back) { if (/^Wrote /.test(s.words)) stays.push("what was written"); else if (/^Handed /.test(s.words)) stays.push("who it was handed to"); continue; }
     try { if (await takeBack(scope, run.item, s.back)) back++; else stays.push("what somebody has changed since"); }
-    catch { stays.push("what Mini could not reach"); }
+    catch (e) {
+      if (!(e instanceof HostError) || e.status >= 500 || !e.status) { away = true; continue; }
+      stays.push(crossed(e) ? "what somebody has changed since" : "what you may not change any more");
+    }
+    steps[i] = { ok: s.ok, words: s.words };
   }
-  await settle(scope, { ...run, state: "undone" });
+  // What is still to be taken back can be asked for again; what is not there to take back is not said to be.
+  if (away && !back) return "Nothing was taken back: Mini could not reach your team. Try again";
+  await settle(scope, { ...run, steps, state: back && !away ? "undone" : "done" });
+  if (away) return "Only part of it was taken back: Mini could not reach your team. Take back the rest from the list of what rules did";
   if (!back) return "Nothing was taken back: somebody has changed it since";
   return stays.length ? `Taken back, except ${new Intl.ListFormat("en").format([...new Set(stays.reverse())])}` : "What the rule did is taken back";
 }
@@ -268,14 +288,10 @@ async function takeBack(scope: CollabScope, item: RunItem, b: Back): Promise<boo
   const now = await readTask(account, b.kind === "task" ? b.id : item.key).catch((e) => { if (e instanceof HostError && e.status === 404) return null; throw e; });
   if (!now) return b.kind === "task";
   if (b.kind === "task") { if (now.updatedAt !== b.at || now.comments) return false; await api.portal(account, "DELETE", `tasks/${enc(b.id)}`); return true; }
-  if (b.kind === "give") { if (now.assignee !== b.to) return false; await api.portal(account, "PATCH", `tasks/${enc(item.key)}`, { assignee: b.was && !b.was.includes(":") ? `user:${b.was}` : b.was, via: RULE_VIA }); return true; }
-  if (b.kind === "label") {
-    if (!hasLabel(now.labels, b.label)) return false;
-    await api.portal(account, "PATCH", `tasks/${enc(item.key)}`, { labels: now.labels.filter((l) => !hasLabel([l], b.label)), via: RULE_VIA });
-    return true;
-  }
+  if (b.kind === "give") { if (now.assignee !== b.to) return false; await api.portal(account, "PATCH", `tasks/${enc(item.key)}`, { assignee: b.was && !b.was.includes(":") ? `user:${b.was}` : b.was, base: holder(now), via: RULE_VIA }); return true; }
+  if (b.kind === "label") return relabel(account, item.key, (all) => (hasLabel(all, b.label) ? all.filter((l) => !hasLabel([l], b.label)) : null));
   if (now.column !== b.to) return false;
-  await api.portal(account, "PATCH", `tasks/${enc(item.key)}`, { column: b.was, via: RULE_VIA });
+  await api.portal(account, "PATCH", `tasks/${enc(item.key)}`, { column: b.was, base: { column: now.column }, via: RULE_VIA });
   return true;
 }
 

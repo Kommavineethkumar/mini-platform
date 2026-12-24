@@ -27,6 +27,10 @@ export const LABEL_MAX = 24;
 /** What rules did is kept this long, and this many at most. */
 export const RUNS_MAX = 100;
 export const RUNS_MS = 30 * 864e5;
+/** What somebody did while their Mini was away from the Portal is still seen to for this long. */
+export const LATE_MS = 864e5;
+/** The runs of a day stay, up to this many: a computer that wakes up looks here for what another one has seen to. */
+const RUNS_DAY = 500;
 /** A task that became late longer ago than this is left alone: whoever comes back from a holiday does not set off a week of rules at once. */
 export const LATE_DAYS = 7;
 
@@ -216,7 +220,7 @@ export function withNames<T extends RuleWords>(r: T, place: { columns: readonly 
 /** What this person just did to a task, from the Portal's events of a few seconds, and the task as it is after them. */
 export interface TaskDid {
   added: boolean; moved: boolean; given: boolean;
-  now: { column: string; done: boolean; /** The person who has it. */ assignee: string | null; /** The bot that has it, by its address. */ bot?: string | null; labels?: readonly string[]; /** A rule added it. */ made?: boolean };
+  now: { column: string; done: boolean; /** The person who has it. */ assignee: string | null; /** The bot that has it, by its address. */ bot?: string | null; /** Who has it in words alone, from before bots had an address. */ words?: string | null; labels?: readonly string[]; /** A rule added it. */ made?: boolean };
 }
 /** A rule for one label leaves every task without it. */
 export const labelFits = (w: When, labels: readonly string[] | undefined): boolean => { const l = whenLabel(w); return !l || hasLabel(labels, l); };
@@ -242,6 +246,9 @@ export const fitsMoment = (w: When, d: Moment): boolean => w.on === d.m && (w.on
 export const needless = (s: Step, now: TaskDid["now"] | null): boolean => (!now ? false : s.do === "give" || s.do === "hand" ? s.to.id === now.assignee : s.do === "move" ? s.column.id === now.column : s.do === "label" ? hasLabel(now.labels, s.label) : s.do === "task" && !!now.made);
 
 // ---------------------------------------------------------------- what a rule did
+
+/** The same rule has the same id whoever adds it, so two people who add it at once have it once. */
+export const sameId = (r: RuleWords): string => shortHash(JSON.stringify([r.when, r.does]));
 
 /** What to undo of a step: the task it added, the item it put on the shelf, or how the task was. */
 export type Back =
@@ -295,7 +302,7 @@ export const runsOf = (entries: readonly CoreEntry[]): Run[] => entries.flatMap(
 /** What to take out with the next write, so that the room stays small. What is no run goes too. */
 export function oldRuns(entries: readonly CoreEntry[], now: number): CoreEntry[] {
   // What was done about a late task stays until the task is too late for rules, or it would be done again.
-  const known = new Set(runsOf(entries).filter((r, i) => (r.late && now - r.at < (LATE_DAYS + 1) * 864e5) || (i < RUNS_MAX - 10 && now - r.at < RUNS_MS)).map((r) => r.id));
+  const known = new Set(runsOf(entries).filter((r, i) => (r.late && now - r.at < (LATE_DAYS + 1) * 864e5) || i < (now - r.at < LATE_MS ? RUNS_DAY : now - r.at < RUNS_MS ? RUNS_MAX - 10 : 0)).map((r) => r.id));
   return entries.filter((e) => !known.has(e.id)).sort((a, b) => a.at - b.at).slice(0, 40);
 }
 
