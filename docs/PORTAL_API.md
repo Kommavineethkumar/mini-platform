@@ -45,7 +45,7 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `POST /auth/password` · `POST /me/sessions/revoke-others` | `{ok: true, otherSessionsRevoked}` · `{ok: true, sessionsRevoked}` (how many other sessions were signed out) |
 | `POST /auth/logout`, `DELETE` on workspaces/projects/templates | `{ok: true}` |
 | `GET /me` | `{user, orgs:[…]}` (tree as in HOST_API contexts); `GET /me/devices` → `{devices}` |
-| `GET /orgs` · `GET/POST/PATCH /orgs/{o}` | `{orgs}` · `{org}` (`{id, slug, name, logoSvg, color, createdAt, createdBy, role}`) |
+| `GET /orgs` · `GET/POST/PATCH /orgs/{o}` | `{orgs}` · `{org}` (`{id, slug, name, logoSvg, color, createdAt, createdBy, role}`). In a `PATCH`, `logoSvg: null` and `color: null` remove them; a field left out stays as it is. `logoSvg` is an SVG under 32 KB without scripts, `color` is `#rrggbb` |
 | `GET /orgs/{o}/members` · `GET/PATCH/DELETE …/members/{u}` · `POST …/offboard` · `POST …/restore` · `POST …/password-reset` | `{members, nextCursor?}` · `{member}` |
 | `GET /orgs/{o}/people?q=&cursor=&limit=` | `{people, nextCursor}` (§ Company structure) |
 | `GET /orgs/{o}/network` | `{generatedAt, canManage, viewerUserId, people, bots, links}` (§ Company structure) |
