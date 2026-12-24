@@ -17,7 +17,7 @@ import { applyEdit } from "../insert/textEdit";
 import { changeOf } from "../parts/model";
 import { keepInView, lineStart, showSpot } from "../placeView";
 import type { Announce, Mode, NotesRefs, Ref, Sel } from "../ui/types";
-import { NOTHING_KEPT, keptOf, withPlace, type Kept } from "./find";
+import { keptOf, withPlace, type Kept } from "./find";
 import { atWords, lf, newNote, placeIn, takeAgain, takeAt, without, type At, type Take } from "./model";
 import type { MoveSheetProps } from "./MoveSheet";
 import "./movewords.css";

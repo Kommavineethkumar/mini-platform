@@ -226,6 +226,7 @@ function Look({ text, from = 0, to = 0, note, more }: { text: string; from?: num
     return () => seen.disconnect();
   }, [text, from, to]);
   return (
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, so the keyboard has to reach it
     <div ref={page} class="mw-look" role="document" aria-label={to > from ? "How it will read. The marked lines are new." : "The new note"} tabIndex={0}>
       {mark && <div key={`${from} ${text}`} class="mw-mark" aria-hidden="true" style={mark} />}
       {more?.above && <p class="mw-dots" aria-hidden="true">…</p>}

@@ -17,7 +17,6 @@ const name = (n: NoteView) => n.title || titleOf(n.text);
 // ---------------------------------------------------------------- what is kept on this device
 
 export interface Kept { places: readonly Place[]; link: boolean }
-export const NOTHING_KEPT: Kept = { places: [], link: false };
 
 /** What was kept, or nothing where it cannot be read. */
 export function keptOf(v: unknown): Kept {
@@ -77,7 +76,7 @@ export function sharing(lines: readonly string[], notes: readonly { id: string; 
       const worth = Math.log(1 + notes.length / Math.max(1, n_)) * (hit ? 3 : 1);
       inTitle ||= hit; score += worth; said.push({ shown, worth });
     }
-    if (!linked && !inTitle && !(tags && said.length) && said.length < 3) return [];
+    if (!linked && !inTitle && !(tags && said.length) && said.length < 2) return [];
     said.sort((a, b) => b.worth - a.worth);
     return [{ id: n.id, updatedAt: n.updatedAt, score, why: linked ? "Linked in these words" : said.length ? `Shares: ${said.slice(0, 3).map((s) => s.shown).join(", ")}` : "Same tag" }];
   });

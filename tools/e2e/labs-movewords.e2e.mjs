@@ -79,10 +79,10 @@ const MORE = ["# Studio budget\n\nWhat the studio costs, month by month.", "# Ga
 const value = (f) => f.locator("textarea.body").inputValue();
 const btn = (f, name, exact = true) => f.getByRole("button", { name, exact });
 const strip = (f, words) => f.locator(".parts-done", { hasText: words });
-const picked = (f) => f.locator('.mw-row[id][aria-selected="true"]').innerText().then((s) => s.replace(/\s*\n\s*/g, " | "));
-const place = (f) => f.locator('.mw-place[id][aria-selected="true"]').innerText();
+const picked = (f) => f.locator('.mw-row[id][aria-selected="true"]').locator(":scope > span").allTextContents().then((all) => all.join(" | "));
+const place = (f) => f.locator('.mw-place[id][aria-selected="true"]').textContent();
 /** The words that stand on the mark. */
-const fresh = (f) => f.locator(".mini-sheet:not([data-exit]) .mw-look").evaluate((el) => { const m = el.querySelector(".mw-mark").getBoundingClientRect(); return [...el.querySelectorAll("[data-block-line]")].filter((b) => { const r = b.getBoundingClientRect(); return r.top >= m.top - 1 && r.bottom <= m.bottom + 1; }).map((b) => b.innerText.trim().replace(/\s*\n\s*/g, " ")); });
+const fresh = (f) => f.locator(".mini-sheet:not([data-exit]) .mw-look").evaluate((el) => { const m = el.querySelector(".mw-mark").getBoundingClientRect(); return [...el.querySelectorAll("[data-block-line]")].filter((b) => { const r = b.getBoundingClientRect(); return r.top >= m.top - 1 && r.bottom <= m.bottom + 1; }).map((b) => b.textContent.trim().replace(/^•\s*/, "• ")); });
 const caretAt = (f, words, to) => f.evaluate(([a, b]) => { const ta = document.querySelector("textarea.body"), i = ta.value.indexOf(a); if (i < 0) throw new Error(a); ta.focus(); ta.setSelectionRange(i, b ? ta.value.indexOf(b) + b.length : i); }, [words, to]);
 const key = (p) => p.keyboard.press("ControlOrMeta+Shift+y");
 /** The sheet is there and its field has the keyboard. */
@@ -115,7 +115,7 @@ try {
     await snap(page, "menu-light");
     await frame.getByRole("menuitem", { name: "Move to another note…" }).click();
     await opened(frame);
-    assert.match(await frame.locator(".mini-sheet:not([data-exit]) .dh .st").innerText(), /^3 to-dos: Sand the cupboard doors · Buy sandpaper/);
+    assert.match(await frame.locator(".mini-sheet:not([data-exit]) .dh .st").textContent(), /^3 to-dos: Sand the cupboard doors · Buy sandpaper/);
     await snap(page, "first-light");
     await page.keyboard.type("kitchen paint");
     await page.waitForTimeout(100);
@@ -175,7 +175,7 @@ try {
   await check("a part becomes a new note with its heading as the title; Copy leaves the words here", async () => {
     await caretAt(frame, "Ideas for");
     await key(page); await opened(frame);
-    assert.match(await frame.locator(".mini-sheet:not([data-exit]) .dh .st").innerText(), /^The part “Ideas for the garden”/);
+    assert.match(await frame.locator(".mini-sheet:not([data-exit]) .dh .st").textContent(), /^The part “Ideas for the garden”/);
     await page.keyboard.press("ArrowUp");
     await page.waitForTimeout(200); await snap(page, "new-light");
     await btn(frame, "Copy").click();

@@ -360,6 +360,7 @@ export function around(placed: Placed, before = 7, after = 7): { text: string; f
   // Never from the middle of a code block, a table or a paragraph.
   while (a > 0 && (code[a]?.code || !blank(lines[a - 1])) && !(levelOf(lines[a] ?? "") && !code[a]?.code) && placed.from - a < before * 6) a--;
   if (code[a]?.code && a) a = placed.from;
+  if (a <= 4) a = 0;
   let b = Math.min(lines.length, placed.to + after);
   while (b < lines.length && !blank(lines[b]) && b - placed.to < after * 6) b++;
   return { text: lines.slice(a, b).join("\n"), first: a, from: placed.from - a, to: placed.to - a, more: { above: lines.slice(0, a).some((l) => !blank(l)), below: lines.slice(b).some((l) => !blank(l)) } };
