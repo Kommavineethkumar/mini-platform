@@ -24,6 +24,7 @@ return "Summed up " + open.length + " tasks";
 | `id` | lowercase letters, digits and dashes, at most 24 |
 | `data-title` | what it does, in the words the person reads |
 | `data-daily` | a time of day, 24-hour; `data-days="mon wed"`, `"weekdays"` or `"weekend"` narrows it |
+| `data-date` | with `data-daily`: once a month, on day `1` to `28` or the `last` day. The last day is a `cron` trigger on the 28th to the 31st; the job does nothing on the days that are not it. Its time cannot be moved in the panel |
 | `data-every` | `"15m"` to `"7d"`; at least an hour for a job that calls `mini.ask` |
 
 A job has no page. It gets `localStorage`, `mini.table` (records.ts), `mini.fetch`, `mini.ask`, `mini.use` and `mini.notify`, works in
