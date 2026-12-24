@@ -181,6 +181,8 @@ export function App() {
     void refresh();
     const openCloseOut = (params: unknown) => { const id = closeHourFromParams(params); if (id) { setTab("Today"); setCloseHourId({ id }); } };
     const openRow = (params: unknown) => { const row = rowFromParams(params); if (row) { setTab(row.list); setShownRow(row); } };
+    // `{ startWith: "day" }` (a goal: "Plan today hour by hour"): today, whatever part is open.
+    const openToday = (params: unknown) => { if ((params as { startWith?: unknown } | undefined)?.startWith === "day") setTab("Today"); };
     // From a widget: an hour of today, or a section. The section already open stays as it is.
     const openPlace = (params: unknown) => {
       const { hourId, section } = placeFromParams(params);
@@ -190,7 +192,7 @@ export function App() {
     openCloseOut(mini.view?.params);
     openRow(mini.view?.params);
     openPlace(mini.view?.params);
-    const offParams = mini.on("command", ({ name, args }) => { if (name !== "view.params") return; openCloseOut(args); openRow(args); openPlace(args); if (rowFromParams(args) || placeFromParams(args).hourId) void refresh(); });
+    const offParams = mini.on("command", ({ name, args }) => { if (name !== "view.params") return; openToday(args); openCloseOut(args); openRow(args); openPlace(args); if (rowFromParams(args) || placeFromParams(args).hourId) void refresh(); });
     let offSettings = () => {};
     try { offSettings = mini.on("settings", (settings) => { setWords(capitalWordsOn(settings)); setPlanDay(planDayOn(settings)); setFill(fillOn(settings)); setWanting(targetsOn(settings)); }); } catch { /* a host without settings events */ }
     const off = mini.on("context", () => {

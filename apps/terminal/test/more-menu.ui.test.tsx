@@ -135,13 +135,13 @@ it("keeps the bar to New tab, Find and More", async () => {
   expect(bar.some(l => l.startsWith("New tab ("))).toBe(true);
   expect(bar.some(l => l.startsWith("Find in this session"))).toBe(true);
   expect(bar).toContain("More");
-  for (const gone of ["Ask the agent", "Command history", "Snippets (", "Split right ("]) expect(bar.some(l => l.startsWith(gone))).toBe(false);
+  for (const gone of ["Ask the Agent", "Command history", "Snippets (", "Split right ("]) expect(bar.some(l => l.startsWith(gone))).toBe(false);
 });
 
 it("lists the bar's folded tools in More, each one reaching its target", async () => {
   await start();
   await act(() => button("More").click());
-  expect(rows()).toEqual(["Split right", "Split down", "Show as chat", "Command history…", "Snippets…", "Export output…", "Terminal profiles…", "Agent commands…"].map(r => expect.stringContaining(r)));
+  expect(rows()).toEqual(["Split right", "Split down", "Show as chat", "Command history…", "Snippets…", "Export output…", "Terminal profiles…", "Agent commands…", "Keyboard shortcuts"].map(r => expect.stringContaining(r)));
   await act(() => row("Command history…").click());
   await vi.waitFor(() => expect(document.querySelector('[aria-label="Command history"]')).not.toBeNull());
   await act(() => button("More").click());
@@ -234,18 +234,18 @@ it("keeps the right-click menu short without a selection, with the rest behind M
   expect(rest.some(r => r.startsWith("Find…"))).toBe(true);
   expect(rest.some(r => r.startsWith("More…"))).toBe(true);
   expect(rest.some(r => r.startsWith("Close this pane"))).toBe(true);
-  for (const gone of ["Copy", "Ask the agent", "Clear output", "Command history…", "Snippets…", "Split right", "Split down", "Export output…"]) expect(rest.some(r => r.startsWith(gone))).toBe(false);
+  for (const gone of ["Copy", "Ask the Agent", "Clear output", "Command history…", "Snippets…", "Split right", "Split down", "Export output…"]) expect(rest.some(r => r.startsWith(gone))).toBe(false);
   await act(() => row("More…").click());
   for (const shown of ["Clear output", "Command history…", "Snippets…", "Split right", "Split down", "Export output…"]) expect(row(shown)).toBeTruthy();
   expect(row("Clear output")).toBe(document.activeElement);
 });
 
-it("offers Copy and Ask the agent once something is selected", async () => {
+it("offers Copy and Ask the Agent once something is selected", async () => {
   await start();
   await act(() => { fixture.panes.get("one")?.onSelection("some output"); });
   await act(() => fixture.panes.get("one")?.onContextMenu(10, 10));
   expect(row("Copy")).toBeTruthy();
-  expect(row("Ask the agent")).toBeTruthy();
+  expect(row("Ask the Agent")).toBeTruthy();
   expect(row("Save selection as snippet…")).toBeTruthy();
 });
 
@@ -262,7 +262,7 @@ it("a selection that names lines in files offers them, and the snippet waits beh
 const openSelectionMenu = async () => {
   await act(() => fixture.panes.get("one")?.onSelection("some output"));
   await act(() => fixture.panes.get("one")?.onContextMenu(10, 10));
-  const ask = row("Ask the agent");
+  const ask = row("Ask the Agent");
   expect(ask).not.toHaveProperty("disabled", true);
   expect(row("Copy")).toBeTruthy();
   expect(row("Save selection as snippet…")).toBeTruthy();
@@ -294,9 +294,9 @@ it("waits for the existing action read before announcing failure in an open menu
   const ask = await openSelectionMenu();
   expect(ask.textContent).not.toMatch(/listed here|check the action list|not installed/);
   await act(async () => { fail(new Error("raw transport detail")); });
-  await vi.waitFor(() => expect(row("Ask the agent").textContent).toContain("Couldn’t check the action list"));
-  expect(row("Ask the agent")).toBe(ask);
-  expect(row("Ask the agent").textContent).not.toContain("raw transport detail");
+  await vi.waitFor(() => expect(row("Ask the Agent").textContent).toContain("Couldn’t check the action list"));
+  expect(row("Ask the Agent")).toBe(ask);
+  expect(row("Ask the Agent").textContent).not.toContain("raw transport detail");
   expect(fixture.panes.get("one")?.askAvailable?.()).toBe(true);
   expect(fixture.listActions).toHaveBeenCalledTimes(1);
   expect(fixture.sendIntent).not.toHaveBeenCalled();

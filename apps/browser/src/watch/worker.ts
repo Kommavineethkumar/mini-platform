@@ -166,7 +166,7 @@ const plansOf = ({ url, title, lines, data, shop }: Reading) => plansOn({ url, t
 const enoughFor = (rule: Rule, held: ShopState | undefined, blocked: (url: string) => boolean): { enough?: (r: Reading) => boolean } => (isShopRule(rule) ? { enough: (r) => blocked(r.url) || !shopNow(r, rule, held).problem } : {});
 
 /** Whether the organisation's rules keep Mini from a page. Asked of the address, and again of the one the page ended up at. */
-function blockedFor(ctx: Ctx, who: WatchOwner): (url: string) => boolean {
+export function blockedFor(ctx: Pick<Ctx, "policy">, who: WatchOwner): (url: string) => boolean {
   const policy = parsePolicy({ policy: ctx.policy });
   return (url) => !!blockedBy(url, { agent: who.kind === "agent" }, policy);
 }
@@ -217,7 +217,7 @@ async function runCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadBytes
 }
 
 /** Load a page within what background pages may cost, and count it. `held` says until when it has to wait. */
-async function withinLimits<T>(ctx: Ctx, id: string, ask: { dueAt?: number; byPerson: boolean }, load: (allowed: { loadMs: number; loadBytes: number }) => Promise<{ out: T; bytes: number }>): Promise<{ out: T } | { held: number; why: Waits }> {
+export async function withinLimits<T>(ctx: Ctx, id: string, ask: { dueAt?: number; byPerson: boolean }, load: (allowed: { loadMs: number; loadBytes: number }) => Promise<{ out: T; bytes: number }>): Promise<{ out: T } | { held: number; why: Waits }> {
   const now = Date.now(), ledger = (await get<Ledger>(ctx, WATCH_KV.ledger)) ?? emptyLedger(now);
   const may = admit(ledger, { dueAt: ask.dueAt ?? now, byPerson: ask.byPerson }, now, await conditions(ctx));
   if (!may.go) return { held: may.retryAt, why: may.why };

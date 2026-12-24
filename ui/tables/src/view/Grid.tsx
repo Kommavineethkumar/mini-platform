@@ -42,8 +42,8 @@ export interface GridProps {
   onAddRow?: () => void;
   /** Left out: the columns keep their names. */
   onRename?: (col: number, name: string) => void;
-  /** An empty column at the end was asked for. With it, cells pasted past the last column are handed over too. */
-  onAddColumn?: () => void;
+  /** One more column at the end was asked for, with the button that was pressed. With it, cells pasted past the last column are handed over too. */
+  onAddColumn?: (anchor: HTMLElement) => void;
   /** The menu of some rows was asked for, at a place in the window: the ones that are selected, `row` among them. */
   onRows?: (rows: number[], row: number, at: { x: number; y: number }) => void;
   /** The heading's own menu was asked for. `anchor` is what to open it under. */
@@ -72,7 +72,7 @@ const PLUS = 34;
 const END = 12;
 /** Copying more than this would hold the page still for seconds. */
 const COPY_MAX = 400_000;
-const FORMULA = "This cell is worked out by a formula in the file.";
+const FORMULA = "This cell is worked out by a formula in the file.", WORKED = "This column is worked out from others.";
 
 /** Kept: making one for every row drawn took longer than drawing the row. */
 const digits = new Intl.NumberFormat("en-US");
@@ -192,7 +192,7 @@ export function Grid(props: GridProps) {
 
   // ------------------------------------------------------------------ typing
   const refuse = () => {
-    tip.current = { ...at.current, text: FORMULA };
+    tip.current = { ...at.current, text: sheet.columns[at.current.c]?.work ? WORKED : FORMULA };
     clearTimeout(tipTimer.current);
     tipTimer.current = window.setTimeout(() => { tip.current = null; paint(0); }, 5_000);
     paint(0);
@@ -592,7 +592,7 @@ export function Grid(props: GridProps) {
             {pin && heading(0)}
             <span role="presentation" class="tb-gap" style={{ width: before }} />
             {cols.map(heading)}
-            {props.onAddColumn && c2 >= nCols - 1 && <span role="presentation" class="tb-addcol" style={{ width: PLUS }}><button type="button" tabIndex={-1} aria-label="Add a column" title="Add a column" onClick={() => { endEdit(true); now.current.onAddColumn?.(); }}><Icon name="plus" size={14} /></button></span>}
+            {props.onAddColumn && c2 >= nCols - 1 && <span role="presentation" class="tb-addcol" style={{ width: PLUS }}><button type="button" tabIndex={-1} aria-label="Add a column" title="Add a column" onClick={(ev) => { endEdit(true); now.current.onAddColumn?.(ev.currentTarget); }}><Icon name="plus" size={14} /></button></span>}
           </div>
           <div role="rowgroup" class="tb-body">{drawn}</div>
           {onAddRow && (
