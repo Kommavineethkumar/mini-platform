@@ -37,7 +37,7 @@ describe("the list", () => {
     expect(parseSites({ sites: ["a.com", 1, "a.com", ""], open: { block: 3 } })).toEqual({ sites: ["a.com"] });
   });
   it("reads as words", () => {
-    expect(["a", "a b", "a b c", "a b c d"].map((s) => sitesInWords(s.split(" ")))).toEqual(["a", "a and b", "a, b and c", "a, b and 2 more"]);
+    expect(["a", "a b", "a b c", "a b c d"].map((s) => sitesInWords(s.split(" ")))).toEqual(["a", "a and b", "a, b and c", "a, b and 2\u00a0more"]);
   });
 });
 

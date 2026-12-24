@@ -85,7 +85,7 @@ export function sitesInWords(sites: readonly string[]): string {
   const [a = "", b, c] = sites;
   if (!b) return a;
   if (!c) return `${a} and ${b}`;
-  return sites.length === 3 ? `${a}, ${b} and ${c}` : `${a}, ${b} and ${sites.length - 2} more`;
+  return sites.length === 3 ? `${a}, ${b} and ${c}` : `${a}, ${b} and ${sites.length - 2}\u00a0more`;
 }
 
 // ------------------------------------------------------------------ this block
