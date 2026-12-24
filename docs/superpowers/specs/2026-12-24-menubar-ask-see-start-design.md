@@ -57,6 +57,16 @@ A press on the head sends `menubar.drag` and then the window op `startDrag` (`pa
 - What waits stays in the window's own page and nowhere else. On a Mac a closed window is let go after a minute, and the main shell keeps the words for the next one; so while something waits the page says so (`menubar.hold`) and the desktop holds on to the closed window. Only critical memory still takes it, and the next window then says that what was added is gone (`keep.files`), so the words are never sent alone unnoticed.
 - The clipboard is read when the person presses the button, never before. When the system refuses, the box says which keys paste.
 
+## Files, with a message (D160)
+
+- Three ways in: let go of files anywhere on the window while the box is there, paste files copied in a folder window, or + › Files. Pasted ones win over the names a folder window copies with them.
+- What a file is, is told by its bytes (`attachFile` in `pages/menubar/attach.ts`, `readFileWords` in `ui/filetext`). A picture goes as a picture, redrawn as PNG or JPEG when it is of another kind the window can open. Everything else goes as its words, as `text/plain` under the file's own name, so the act, the desktop's limit and the Agent's checks are those of copied text.
+- A PDF is read page by page under `[Page N]` headings and stops between two pages; pages without words are named. A long file ends with a line that says it was cut, for the Agent, and the chip says how much of it goes.
+- Refused, each by name and in one sentence: empty, larger than the readers take (24 MB, Office 15 MB), locked with a password, damaged, a PDF without words, a kind Mini cannot read, a folder, no longer there. More than three: the ones left out are named.
+- `menubar.files` opens the system's dialog, for the menu bar window only (`crates/mini-desktop/src/menubar_files.rs`). The window steps aside as it does for a picture of the screen and comes back where it was. The desktop reads up to three files off the main thread and hands each over by itself (`menubarFiles`): a name and bytes, or a name and a reason. A lock meanwhile drops them.
+- On Linux WebKitGTK tells a page that something was dropped and hands it no file, so there the desktop takes the drop (`menubar_files::drops`) and hands the files over the same way. Words and links let go on the window stay the page's.
+- On a Mac the window closes when a click elsewhere takes the keyboard. A file dragged straight out of a folder window behind it should not do that (still to be tried on a Mac); a window that is kept open (D131) stays either way.
+
 ## Talking (D159)
 
 The microphone in the box and Talk in the control panel begin a talk; the bar (`pages/menubar/TalkBar.tsx`) stands where the box is until it ends. One round button does what comes next: send now, talk, talk over the answer, stop the work, try again. Escape, the X, Back or simply typing ends it.

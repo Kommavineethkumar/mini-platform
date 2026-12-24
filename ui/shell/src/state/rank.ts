@@ -6,6 +6,8 @@ import { fold as norm, meantWord, variantsOf, wordsIn } from "./words";
 /**
  * `calc` and `quicklink` lead the list; `tab` … `bot` come from other apps (P3, P5, P6) and are never ranked here;
  * `launch` is a command an app adds or the person made (frame/picker/rows.ts);
+ * `thing` is one of an app's own things, found by the app (frame/picker/appThings.ts), and `typed` a command or an app's search
+ * that takes whatever is typed (frame/picker/typedRows.ts);
  * `verb` rows do something with the typed text (save it as a note, add a task), `agent` asks the agent and `web` searches
  * the web for it (the bar's no-results rows, labs.bar).
  */
@@ -13,7 +15,7 @@ export type PaletteKind =
   | "calc" | "quicklink" | "launch" | "action" | "app" | "view" | "setting"
   | "clipboard" | "tiling" | "sysapp" | "system"
   | "tab" | "bookmark" | "history" | "recent" | "chat" | "note" | "file" | "task" | "recipe" | "bot" | "verb" | "agent" | "web"
-  | "event" | "document" | "notebook" | "capital" | "session" | "routine";
+  | "event" | "document" | "notebook" | "capital" | "session" | "routine" | "thing" | "typed";
 export type Scope = "all" | "actions" | "apps" | "views" | "settings";
 
 export interface PaletteItem {
@@ -38,7 +40,7 @@ export const SCOPE_KINDS: Record<Scope, PaletteKind[] | null> = {
 export const KIND_ORDER: PaletteKind[] = [
   "calc", "quicklink", "launch", "action", "app", "view", "setting",
   "clipboard", "tiling", "sysapp", "system",
-  "tab", "bookmark", "history", "recent", "chat", "event", "note", "notebook", "file", "document", "task", "capital", "recipe", "routine", "bot", "session", "verb", "agent", "web",
+  "tab", "bookmark", "history", "recent", "chat", "event", "note", "notebook", "file", "document", "task", "capital", "recipe", "routine", "bot", "session", "thing", "typed", "verb", "agent", "web",
 ];
 export const KIND_TITLE: Record<PaletteKind, string> = {
   calc: "Calculator", quicklink: "Quicklinks", launch: "Commands", action: "Actions", app: "Apps", view: "Views", setting: "Settings",
@@ -46,12 +48,13 @@ export const KIND_TITLE: Record<PaletteKind, string> = {
   tab: "Open tabs", bookmark: "Bookmarks", history: "History", recent: "Open in the Editor",
   chat: "Agent chats", note: "Notes", file: "Files", task: "Board tasks", recipe: "Recipes", bot: "Bots", verb: "Quick actions", agent: "Agent", web: "Web",
   event: "Events", document: "Recent PDFs", notebook: "Moldable pages", capital: "Capital", session: "Terminal sessions", routine: "Routines",
+  thing: "In your apps", typed: "With what you typed",
 };
 const KIND_BONUS: Record<PaletteKind, number> = {
   calc: 0, quicklink: 0, launch: 4, action: 3, app: 2, view: 1, setting: 0,
   clipboard: 0, tiling: 0, sysapp: 0, system: 0,
   tab: 0, bookmark: 0, history: 0, recent: 0, chat: 0, note: 0, file: 0, task: 0, recipe: 0, bot: 0, verb: -1, agent: -1, web: -1,
-  event: 0, document: 0, notebook: 0, capital: 0, session: 0, routine: 0,
+  event: 0, document: 0, notebook: 0, capital: 0, session: 0, routine: 0, thing: 0, typed: -1,
 };
 
 // ---------------------------------------------------------------- frecency (AK10 counts, this device only)
@@ -210,6 +213,8 @@ interface NormItem {
   titleMask: number;
   sub: string;
   subMask: number;
+  /** The second line is a sentence about the row (an app's description), and not a place or a short name. */
+  subTells: boolean;
   /** Its own keywords, then the ordinary words people use for it (state/otherWords.ts). */
   keywords: readonly string[] | undefined;
   kwMasks: readonly number[] | undefined;
@@ -242,7 +247,7 @@ function normalizedOf(item: PaletteItem): NormItem {
     const keywords = [...(item.keywords ?? []), ...otherWordsOf(item)].map(norm);
     const kwMasks = keywords.map(asciiMask);
     cached = {
-      title, titleClean, titleMask, sub, subMask,
+      title, titleClean, titleMask, sub, subMask, subTells: sortOf(sub) === SENTENCE,
       ...(keywords.length ? { keywords, kwMasks, kwSorts: keywords.map(sortOf) } : { keywords: undefined, kwMasks: undefined, kwSorts: undefined }),
       allMask: kwMasks.reduce((a, m) => a | m, titleMask | subMask),
       parts: partsOf(title), kwParts: [],
@@ -304,7 +309,7 @@ function fieldScore(n: NormItem, tk: PreparedToken): number {
   if (best >= 60) return best;
   // One or two letters inside a word say nothing outside a title.
   const outside = (s: number) => (s === INSIDE_SHORT ? 0 : s);
-  if (n.sub && (n.subMask & mask) === mask) best = Math.max(best, Math.round(outside(nameScore(tk.text, n.sub, tk.hasSep)) * 0.5));
+  if (n.sub && (n.subMask & mask) === mask) best = Math.max(best, n.subTells ? proseScore(tk.text, n.sub) : Math.round(outside(nameScore(tk.text, n.sub, tk.hasSep)) * 0.5));
   if (n.keywords && n.kwMasks && n.kwSorts) {
     for (let ki = 0; ki < n.keywords.length; ki++) {
       if ((n.kwMasks[ki] & mask) !== mask) continue;
@@ -384,6 +389,9 @@ export const rankedAs = (ranked: readonly PaletteItem[]): string | null => meant
 const FLOOR = 0.4;
 /** When nothing is called what was typed, at most this many rows that only mention it. */
 const LOOSE_MAX = 6;
+/** Past this many rows for one word nobody reads on, so the weakest actions are left out: a second word brings each of them up.
+ *  Apps, pages and commands always stay. */
+const LIST_MAX = 40;
 
 /** How a listed row came by its place: it is called or known by the words, it only mentions them, or they are not in it at all (it stands for a slip). */
 export function heldBy(item: PaletteItem, tokens: PreparedToken[]): "named" | "mentioned" | "not" {
@@ -395,7 +403,8 @@ export function heldBy(item: PaletteItem, tokens: PreparedToken[]): "named" | "m
  * Rank items for a query inside a scope. With an empty query the items keep their given order, grouped by kind
  * (and capped per kind so the list stays short); otherwise the best scores come first, grouped by kind order only
  * through ties. `usage` adds the bounded frecency boost, so what a person uses often rises among similar matches.
- * Rows far below the best are left out, and rows that only mention the words are when any row is called by them. When
+ * Rows far below the best are left out, and rows that only mention the words are when any row is called by them. One word
+ * that names more than `LIST_MAX` rows leaves out the weakest actions. When
  * nothing matches, one slip a word is forgiven (`rankedAs` says what was looked for instead).
  */
 export function rankItems(items: PaletteItem[], query: string, scope: Scope = "all", perKindCap = 6, usage?: UsageCounts): PaletteItem[] {
@@ -449,7 +458,9 @@ function rankTokens(items: readonly PaletteItem[], tokens: PreparedToken[], inSc
   // The stable sort preserves source order for equal scores within a kind.
   matches.sort((a, b) => b.s.total - a.s.total || a.k - b.k);
   let mentions = 0;
-  return matches.filter(({ s }) => !s.loose || ++mentions <= LOOSE_MAX).map((m) => m.item);
+  const listed = matches.filter(({ s }) => !s.loose || ++mentions <= LOOSE_MAX).map((m) => m.item);
+  let actions = LIST_MAX - listed.filter((i) => i.kind !== "action").length;
+  return tokens.length > 1 || listed.length <= LIST_MAX ? listed : listed.filter((i) => i.kind !== "action" || --actions >= 0);
 }
 
 /**

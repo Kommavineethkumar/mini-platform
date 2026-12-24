@@ -360,7 +360,7 @@ try {
     assert.ok(reqs.every((r) => !r.raw.includes("Pier 7 quokka")), "Alpha room's note did not reach the model from the hallway");
     const said = ((await (await agentFrame()).locator("#app").textContent()) ?? "").replace(/\s+/g, " ");
     assert.match(said, /Kept in (Alpha|Beta) room\. The agent did not see it\./);
-    assert.match(said, /The hallway reads only what belongs to no room\./);
+    assert.match(said, /A run outside your rooms reads only what belongs to no room\./);
     assert.doesNotMatch(said, /Bring it into this room/, "the hallway has no room to bring a note into");
     const note = (await taggedNotes())[0];
     const byId = await say(`read: ${note.id}`, { calls: 1 });

@@ -3,7 +3,7 @@
 import { buildDay, keyOf, type SbEntry } from "../../state/sidebarModel";
 import { closedRows, sidebarLayoutEntries as entries, folded, now, toggleFold } from "../../state/sidebar";
 import { closedToday } from "../../state/sidebarHistory";
-import { EntryIcon, EntryRow, Moon, type MenuAt } from "./rows";
+import { EntryIcon, EntryRow, MoreItems, Moon, type MenuAt } from "./rows";
 import { ClosedToday } from "./ClosedTabs";
 
 export function DayHeader() {
@@ -24,7 +24,7 @@ export function DayList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const closed = closedToday(closedRows.value, now.value);
   const fold = d.folded ?? (closed.length ? { label: "Earlier today", time: "", entries: [] as SbEntry[] } : null);
   const foldOpen = !folded.value.has("day:folded");
-  const empty = !fold && !d.slots.length && !d.current.length;
+  const empty = !fold && !d.slots.length && !d.current.length && !d.more.length;
   const n = fold ? fold.entries.length : 0;
   const noun = fold?.entries.every((e) => e.kind === "tab") ? (n === 1 ? "tab" : "tabs") : (n === 1 ? "item" : "items");
   const shut = closed.length ? `${closed.length} closed` : "";
@@ -64,6 +64,7 @@ export function DayList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
           <div class="bd">{d.current.map((e) => row(e, onMenu, false, "day:now"))}</div>
         </div>
       )}
+      <MoreItems count={d.more.length}>{() => d.more.map((e) => row(e, onMenu, true, "day:more"))}</MoreItems>
       {empty && <div class="sb-empty">Nothing yet today. What you open shows up here, by the hour.</div>}
       {d.later.length > 0 && (
         <>

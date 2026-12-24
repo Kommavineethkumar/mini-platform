@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.reader",
   "name": "Reader",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -755,7 +755,7 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember your recent PDFs, reading position, the PDFs you pin and where you were in them, and reading preferences on this device"
+      "reason": "Remember your recent PDFs, where on the web each came from, reading position, the PDFs you pin and where you were in them, and reading preferences on this device"
     },
     {
       "id": "portal.api",
@@ -763,7 +763,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open Notes when you choose Save PDF to Notes, Notes about this PDF or Send to Notes, and Canvas when you map a study"
+      "reason": "Open Notes when you choose Save PDF to Notes, Notes about this PDF or Send to Notes, Canvas when you map a study or put excerpts on a board, and the Browser when you choose Open the web page"
     },
     {
       "id": "shell.sidebar",

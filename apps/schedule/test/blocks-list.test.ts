@@ -21,6 +21,7 @@ async function run(kv: Record<string, unknown>, o: { input?: unknown; actor?: Ac
   const cap = async (c: string, op: string, args: Record<string, unknown>) => {
     if (c !== "storage.kv") return {};
     reads++;
+    if (op === "getMany") return { values: Object.fromEntries((args.keys as string[]).filter((k) => Object.hasOwn(kv, k)).map((k) => [k, kv[k]])) };
     return op === "list" ? { keys: Object.keys(kv).filter((k) => k.startsWith(String(args.prefix))) } : { value: kv[String(args.key)] };
   };
   const ctx = { actor: o.actor ?? app("dev.mini.focus"), ...(o.task ? { task: o.task } : {}), context: o.context ?? team, settings: {}, cap, invoke: async () => undefined, log: () => {} } as never;

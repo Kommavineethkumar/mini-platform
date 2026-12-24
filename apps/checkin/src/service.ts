@@ -1,6 +1,7 @@
-import { runCandidates, noteCandidates, type Candidate, type SourceId, bare, markdown, personal, scopeKey, type Context, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
+import { runCandidates, noteCandidates, type Answered, type Candidate, type SourceId, bare, markdown, personal, scopeKey, type Context, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { dayString, plusDays } from "./days";
 import { dueCandidates, focusCandidates, meetingCandidates, meetingDays, tickedCandidates, lookFrom } from "./yourDay";
+import { sinceToday, withoutTaskTimes } from "./fromDay";
 import { readPeople, type Member } from "./whosin";
 import { readTasks, type BoardTasks, type Column } from "./boardTasks";
 import { lastOwn } from "./leftOff";
@@ -121,7 +122,7 @@ export async function updates(client: Client, c: Context): Promise<Update[]> {
   }
   return savedHistory((await client.get(key(c, "updates"))) ?? []);
 }
-export async function post(client: Client, c: Context, d: { done: string; next: string; blockers: string; health: Health }): Promise<Update> {
+export async function post(client: Client, c: Context, d: { done: string; next: string; blockers: string; health: Health; answers?: readonly Answered[] }): Promise<Update> {
   if (!healthValues.includes(d.health)) throw new Error("Choose a health status.");
   const body = markdown(d);
   if (!personal(c) && c.project) return (await client.request<{ update: Update }>("POST", `${base(c)}/updates`, { health: d.health, body, syncProjectHealth: false })).update;
@@ -207,18 +208,28 @@ export interface Gathered { items: Candidate[]; state: Record<SourceId, SourceSt
 const DAY = 86_400_000;
 /** The furthest back an open to-do of Notes is still offered, in days. */
 const OVERDUE_DAYS = 366;
-/** What is new since the person's last check-in, each source fetched independently; a failing source is reported as unavailable, never thrown. */
-export async function gather(client: Client, c: Context, now = Date.now()): Promise<Gathered> {
+/**
+ * What is new since the person's last check-in, each source fetched independently; a failing source is reported as unavailable,
+ * never thrown. With `day` it is what is new today (fromDay.ts).
+ */
+export async function gather(client: Client, c: Context, now = Date.now(), day = false): Promise<Gathered> {
   const attempt = async (fn: () => Promise<Candidate[] | null>): Promise<Candidate[] | Exclude<SourceState, "ok">> => {
     try { return (await fn()) ?? "unavailable"; } catch (e) { return isUnlistedAction(e) ? "off" : "unavailable"; }
   };
-  const since = await readSince(client, c, now), from = since.at, today = dayString(now);
+  const last = await readSince(client, c, now), since = day ? { ...last, at: sinceToday(last.checkin?.createdAt ?? null, now) } : last;
+  const from = since.at, today = dayString(now);
   const meetings = async () => {
     const shared = !personal(c);
     // A team schedule holds everyone's events: only the ones this person hosts or is asked to are theirs to report.
     const person = shared ? await signedIn(client) : "";
     if (shared && !person) return null;
-    return meetingCandidates(await client.invoke("schedule.events.list.v1", { ...meetingDays(from, now), limit: 100, ...(person ? { person } : {}) }), { now, since: from, shared });
+    const days = { ...meetingDays(from, now), limit: 100 };
+    const list = () => client.invoke("schedule.events.list.v1", { ...days, ...(person ? { person } : {}) });
+    // The person's own workspace keeps its check-ins on this device, so there Schedule is asked for the day with the titles of
+    // Only me events. Others read a check-in in a project: those titles are never asked for. Only the view calls this, never the
+    // worker: another app may run the worker's actions, and Schedule would take that for Check-ins itself.
+    const out = shared ? await list() : await client.invoke("schedule.day.v1", days).catch(list);
+    return meetingCandidates(out, { now, since: from, shared });
   };
   // To-dos first, then the notes themselves; Notes counts as here when any of the three answers.
   const notes = async () => {
@@ -230,8 +241,9 @@ export async function gather(client: Client, c: Context, now = Date.now()): Prom
     const read = parts.filter(p => Array.isArray(p));
     return read.length ? read.flat() : parts.every(p => p === "off") ? "off" : "unavailable";
   };
+  let onBoard: Task[] = [];
   const [board_, schedule, agent, focus, notes_] = await Promise.all([
-    attempt(async () => { const mine = await readBoard(client, c, true); return boardCandidates(mine, await picks(client), since, now); }),
+    attempt(async () => { const mine = await readBoard(client, c, true); onBoard = mine.tasks; return boardCandidates(mine, await picks(client), since, now); }),
     attempt(meetings),
     attempt(async () => runCandidates(await client.invoke("agent.runs.list.v1", { limit: 100 }), from)),
     attempt(async () => focusCandidates(await client.invoke("focus.digest.list.v1", { sinceDays: Math.min(90, Math.max(1, Math.ceil((now - from) / DAY))), limit: 100 }), from, now)),
@@ -239,5 +251,5 @@ export async function gather(client: Client, c: Context, now = Date.now()): Prom
   ]);
   const parts = { board: board_, schedule, agent, focus, notes: notes_ };
   const state = Object.fromEntries((Object.keys(parts) as SourceId[]).map(k => { const p = parts[k]; return [k, typeof p === "string" ? p : "ok"]; })) as Record<SourceId, SourceState>;
-  return { items: Object.values(parts).flatMap(p => (typeof p === "string" ? [] : p)), state, since: sinceWords(since, now) };
+  return { items: withoutTaskTimes(Object.values(parts).flatMap(p => (typeof p === "string" ? [] : p)), onBoard), state, since: sinceWords(since, now) };
 }

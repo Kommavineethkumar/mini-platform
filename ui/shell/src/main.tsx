@@ -43,6 +43,7 @@ import { startAutoLookWhenReady } from "./state/autoLookBoot";
 import { startHostLinks } from "./state/hostLinksBoot";
 import { whenIdle } from "./state/idle";
 import { loadCommands, runCommandSoon, withCommands } from "./frame/commandsLoader";
+import { receiveMenubarFiles } from "./state/pickedFiles";
 import { receiveMenubarPicture, receiveMenubarPictures } from "./state/screenPicture";
 import {
   receiveAppMenuCommand, receiveClipboardHistory, receiveGlanceDispatch, receiveGlanceWatch, receiveMenubarShown,
@@ -87,6 +88,7 @@ function bootShell() {
       menubarShown(m: unknown): boolean;
       menubarPictures(m: unknown): boolean;
       menubarPicture(m: unknown): boolean;
+      menubarFiles(m: unknown): boolean;
       appMenuCommand(id: unknown): boolean;
       shortcutResult(m: unknown): boolean;
       glanceDispatch(m: unknown): boolean;
@@ -151,6 +153,8 @@ function bootShell() {
     // A picture of the screen for its box (state/screenPicture.ts): what this computer can take, and the one that was asked for.
     menubarPictures: receiveMenubarPictures,
     menubarPicture: receiveMenubarPicture,
+    // Files the person picked for the same box (state/pickedFiles.ts).
+    menubarFiles: receiveMenubarFiles,
     appMenuCommand: receiveAppMenuCommand,
     // The desktop's answer to a system-wide key asked for by name (state/menubarKey.ts; the voice island adds its own).
     shortcutResult: receiveShortcutResult,

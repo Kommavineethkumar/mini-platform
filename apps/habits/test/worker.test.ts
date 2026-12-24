@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkWidgetData } from "@mini/sdk";
 import { createTestHost } from "@mini/sdk/testing";
 import { checkActionPreview } from "@mini/types/actionPreview";
-import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherItem } from "@mini/types/launcher";
+import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, launcherSearchOf, type LauncherItem } from "@mini/types/launcher";
 import manifest from "../manifest.json";
 import { dateText, localDay } from "../src/days";
 import worker, { type Actions } from "../src/worker";
@@ -150,6 +150,26 @@ describe("changing a habit", () => {
   });
 });
 
+describe("what was deleted", () => {
+  it("is listed for 30 days, the last one first, and is brought back only while its name is free", async () => {
+    const { habit: a } = await run("habits.add.v1", { name: "Read" });
+    expect(await run("habits.deleted.v1", {})).toEqual({ habits: [] });
+    await run("habits.delete.v1", { id: a.id });
+    host.clock.advance(24 * 3600_000);
+    const { habit: b } = await run("habits.add.v1", { name: "Walk" });
+    await run("habits.delete.v1", { id: b.id });
+    expect(await run("habits.deleted.v1", {})).toEqual({ habits: [{ id: b.id, name: "Walk", when: "Deleted today" }, { id: a.id, name: "Read", when: "Deleted on Thursday 24 December" }] });
+    expect((await run("habits.list.v1", {})).deleted).toBe(2);
+    const { habit: again } = await run("habits.add.v1", { name: "read" });
+    await refused("habits.restore.v1", { id: a.id }).toThrow("You have another habit called read now. Give that one another name first");
+    await run("habits.update.v1", { id: again.id, name: "Read the news" });
+    expect((await run("habits.restore.v1", { id: a.id })).habit.name).toBe("Read");
+    host.clock.advance(31 * 24 * 3600_000);
+    expect((await run("habits.list.v1", {})).deleted).toBe(0);
+    expect(await run("habits.deleted.v1", {})).toEqual({ habits: [] });
+  });
+});
+
 describe("history and lots of it", () => {
   it("answers whole weeks and the best run", async () => {
     const { id } = await add({ name: "Read", from: back(20) });
@@ -183,16 +203,36 @@ describe("history and lots of it", () => {
 describe("the widget", () => {
   const widget = async () => { const w = await run("habits.widget.today.v1", {}); expect(checkWidgetData(w)).toBeNull(); return w; };
   it("lists what is due, open ones first, with a button that ticks the day it shows", async () => {
-    expect(await widget()).toMatchObject({ kind: "empty", empty: { text: "No habits yet. Open Habits to add your first one." } });
+    expect(await widget()).toMatchObject({ kind: "empty", empty: { text: "No habits yet. Type your first one here." }, add: { id: "habits.add.v1", field: "name" } });
     const read = await add({ name: "Read" }), water = await add({ name: "Drink water", amount: 8, unit: "glasses" });
     await add({ name: "Piano", days: ["fri"] });
     await run("habits.tick.v1", { id: read.id });
     const w = await widget();
-    expect(w).toMatchObject({ kind: "list", subtitle: "habits, 1 done", glance: { text: "1 of 2" } });
-    expect(w.items?.map((i) => [i.title, i.subtitle, i.badge, i.action?.label])).toEqual([["Drink water", "0 of 8 glasses", undefined, "Add one"], ["Read", undefined, "Done", undefined]]);
-    expect(w.items?.[0]?.action?.input).toEqual({ id: water.id, date: "2026-12-24" });
+    expect(w).toMatchObject({ kind: "progress", progress: { value: 1, max: 2, label: "1 left today" }, glance: { text: "1 of 2" } });
+    expect(w.items?.map((i) => [i.title, i.subtitle, i.badge, i.action?.label])).toEqual([["Drink water", "0 of 8 glasses", undefined, "Add 1"], ["Read", undefined, "Done", undefined]]);
+    expect(w.items?.[0]?.action?.input).toEqual({ id: water.id, date: "2026-12-24", add: 1 });
     await run("habits.skip.v1", { id: water.id });
     expect((await widget()).items?.map((i) => i.badge)).toEqual(["Done", "Skipped"]);
+  });
+  it("ticks and counts in place, and Undo puts back exactly what was there", async () => {
+    await add({ name: "Read" }); await add({ name: "Drink water", amount: 8 });
+    const press = async (a: { id: string; input?: unknown } | undefined) => run((a?.id ?? "") as "habits.tick.v1", a?.input as Actions["habits.tick.v1"]["input"]);
+    const button = async (title: string) => (await widget()).items?.find((i) => i.title === title)?.action;
+    const read = await button("Read"), water = await button("Drink water");
+    expect([read?.icon, read?.done, water?.icon, water?.done]).toEqual(["check", "Marked done", undefined, "One added"]);
+    expect((await press(read)).habit.today.state).toBe("done");
+    expect((await widget()).items?.[1]).toMatchObject({ title: "Read", badge: "Done" });
+    expect((await press(read?.undo)).habit.today).toMatchObject({ state: "open", amount: 0 });
+    await press(water);
+    expect((await press(water)).habit.today.amount).toBe(2);
+    expect((await press(water?.undo)).habit.today.amount).toBe(1);
+  });
+  it("says how long a run is, and counts nothing when all of it is skipped", async () => {
+    const h = await add({ name: "Read", from: back(3) });
+    for (const n of [1, 2]) await run("habits.tick.v1", { id: h.id, date: back(n) });
+    expect((await widget()).items?.[0]?.subtitle).toBe("2 days in a row");
+    await run("habits.skip.v1", { id: h.id });
+    expect(await widget()).toMatchObject({ kind: "list", subtitle: "habit, skipped", glance: { text: "Skipped" } });
   });
   it("says so when nothing is due", async () => {
     await add({ name: "Piano", days: ["fri"] });
@@ -202,7 +242,7 @@ describe("the widget", () => {
     const seen: unknown[] = [];
     const ctx = { ...host.ctx, widgets: { update: async (_w: string, data: unknown) => { seen.push(data); throw new Error("not now"); } } };
     await run("habits.add.v1", { name: "Read" }, ctx);
-    expect(seen).toMatchObject([{ kind: "list", subtitle: "habit to do" }]);
+    expect(seen).toMatchObject([{ kind: "progress", progress: { value: 0, max: 1 } }]);
   });
   it("ships a preview Mini can draw", () => { for (const w of manifest.widgets) expect(checkWidgetData(w.preview), w.id).toBeNull(); });
 });
@@ -215,6 +255,13 @@ describe("the launcher", () => {
     for (const a of items.flatMap((i) => i.actions ?? [])) expect(launcherActionAllowed(manifest, a), a.title).toBe(true);
     return items;
   }
+  it("finds a habit for the search, and Return opens it instead of ticking it", async () => {
+    await add({ name: "Read" });
+    expect(launcherSearchOf(manifest)?.action).toBe("habits.launcher.find.v1");
+    const s = await run("habits.launcher.find.v1", { query: "read" });
+    expect(checkLauncherScreen(s)).toBeNull();
+    expect(s).toMatchObject({ items: [{ title: "Read", actions: [{ do: "open", view: "main" }, { do: "run", title: "Tick" }, { title: "Skip today" }] }] });
+  });
   it("offers a list whose first action ticks and asks again, and adding with a name", async () => {
     const commands = launcherCommandsOf(manifest);
     expect(commands.map((c) => [c.id, c.mode, c.action, c.arguments?.[0]?.name])).toEqual([["tick", "screen", "habits.launcher.tick.v1", undefined], ["add", "run", "habits.add.v1", "name"]]);

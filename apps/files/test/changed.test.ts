@@ -15,7 +15,7 @@ const file = (path: string, xy: string, origPath?: string) => ({ path, origPath,
 describe("the marks", () => {
   const changes = changesOf({ files: [
     file("a/one.ts", ".M"), file("a/b/two.ts", "??"), file("gone.ts", " D".replace(" ", ".")), file("c/now.ts", "R.", "a/was.ts"), file("both.ts", "UU"),
-    file("vendor/tool/", "??"), file(".mini-trash/x/old.ts", "??"), file("added then gone.ts", "AD"), file("kept.ts", "D."), file("kept.ts", "??"),
+    file("vendor/tool/", "??"), file(".mini-trash/x/old.ts", "??"), file(".mini-checkpoints/a/files/x.ts", "??"), file("added then gone.ts", "AD"), file("kept.ts", "D."), file("kept.ts", "??"),
   ] });
   it("says each in one word, counts folders however deep, and leaves Files' own Trash out", () => {
     expect([...changes.values()].map((c) => `${c.path} ${c.mark}`)).toEqual(["a/one.ts changed", "a/b/two.ts new", "gone.ts deleted", "c/now.ts renamed", "both.ts conflict", "vendor/tool new", "kept.ts changed"]);

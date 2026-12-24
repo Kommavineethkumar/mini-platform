@@ -209,6 +209,21 @@ describe("host events in the shell store", () => {
     expect(s.rulesTick.value).toBe(t0 + 1);
   });
 
+  it("a reminder that comes waits a minute to be read and offers to come again", async () => {
+    const s = await import("./store"), { api } = await import("../api/client");
+    const invoke = vi.spyOn(api, "invoke").mockResolvedValue({ status: "ok" } as never);
+    s.toasts.value = [];
+    s.handleEvent(ev("toast", { appId: "dev.mini.platform", text: "Reminder: 5-minute timer is up", deliver: true }));
+    s.handleEvent(ev("toast", { appId: "dev.t", text: "Reminder: not one of Mini's" }));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(s.toasts.value.map((t) => [t.text, t.action, t.private])).toEqual([["Reminder: 5-minute timer is up", "Again in 10 min", true]]);
+    s.toasts.value[0]!.onAction!();
+    expect(invoke).toHaveBeenCalledWith({ action: "platform.reminder.set.v1", input: { text: "10-minute timer is up", at: new Date(Date.now() + 600_000).toISOString() } });
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(s.toasts.value).toEqual([]);
+    invoke.mockRestore();
+  });
+
   it("a toast with tone error is drawn with the failure icon, and one without is not", async () => {
     const s = await import("./store");
     s.toasts.value = [];
@@ -320,6 +335,24 @@ describe("host events in the shell store", () => {
     s.paletteOpen.value = true;
     expect(s.paletteRow.value).toBeNull();
     s.paletteOpen.value = false; s.paletteSeed.value = "";
+  });
+
+  it("launcher.show brings a list to the launcher, over what it shows, for this computer only, and never while Mini is locked", async () => {
+    const s = await import("./store"), { protection } = await import("./lock");
+    const list = { title: "Ways", items: [], from: null };
+    s.handleEvent(ev("launcher.show", { ...list, relaySession: "mrs_1" }));
+    protection.value = { state: "locked" } as never;
+    s.handleEvent(ev("launcher.show", list));
+    expect([s.paletteOpen.value, s.paletteList.value]).toEqual([false, null]);
+    protection.value = null;
+    s.paletteOpen.value = true; s.paletteSeed.value = "half a word";
+    s.handleEvent(ev("launcher.show", list));
+    expect([s.paletteSeed.value, s.paletteList.value]).toEqual(["half a word", expect.objectContaining(list)]);
+    s.paletteOpen.value = false; s.paletteSeed.value = "";
+    expect(s.paletteList.value).toBeNull();
+    s.handleEvent(ev("launcher.show", list));
+    expect([s.paletteOpen.value, s.paletteList.value]).toEqual([true, expect.objectContaining(list)]);
+    s.paletteOpen.value = false;
   });
 
   it("decouples view.open and layout saves between Host and Mini Relay unless Follow App Opens is enabled", async () => {
