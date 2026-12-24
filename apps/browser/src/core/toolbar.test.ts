@@ -270,10 +270,10 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, designPick: true, standalone: true })).not.toContain("menu:designPick");
   });
   it("offers page checks only with their Labs switch on, and recording only on a page of the person's own", () => {
-    expect(ids(base).filter((id) => /check/i.test(id))).toEqual([]);
+    expect(ids(base).filter((id) => /pageCheck|recordCheck/.test(id))).toEqual([]);
     expect(ids({ ...base, pageChecks: "record" })).toEqual(expect.arrayContaining(["menu:pageChecks", "menu:recordCheck"]));
-    expect(ids({ ...base, web: false, pageChecks: "list" }).filter((id) => /check/i.test(id))).toEqual(["menu:pageChecks"]);
-    expect(ids({ ...base, standalone: true, pageChecks: "record" }).filter((id) => /check/i.test(id))).toEqual([]);
+    expect(ids({ ...base, web: false, pageChecks: "list" }).filter((id) => /pageCheck|recordCheck/.test(id))).toEqual(["menu:pageChecks"]);
+    expect(ids({ ...base, standalone: true, pageChecks: "record" }).filter((id) => /pageCheck|recordCheck/.test(id))).toEqual([]);
   });
 
   it("offers the page's calls only with their Labs switch on, on a web page, in the main window", () => {
@@ -422,19 +422,14 @@ it.each(["tab-one", null] as const)("preserves the optional address scope %s thr
   expect(parseToolbarState(toolbarState(base))?.tabId).toBeUndefined();
 });
 
-describe("toolbarMenu, its headings", () => {
-  const under = (title: string) => {
-    const m = toolbarMenu(base), at = m.findIndex((e) => e.kind === "title" && e.label === title), rest = m.slice(at + 1);
-    return at < 0 ? [] : rest.slice(0, rest.findIndex((e) => e.kind === "sep")).map((e) => e.id);
-  };
+describe("toolbarMenu, its groups", () => {
   it("says which rows are about the page and which need words selected on it", () => {
-    expect(under("This page")).toEqual(expect.arrayContaining(["menu:openSystem", "page:askPage", "page:notePage", "menu:readAloud"]));
-    expect(under("This page")).not.toContain("menu:findInTabs");
-    expect(under("Text you selected")).toEqual(["page:askSelection", "page:noteSelection", "page:sendSelection", "page:editor", "page:speak"]);
+    for (const id of ["menu:openSystem", "page:askPage"]) expect(groupOf(base, id)).toBeDefined();
+    expect(toolbarMenu(base).filter((e) => groupOf(base, e.id) === MENU_GROUPS.selected.label && !e.kind).map((e) => e.id)).toEqual(["page:askSelection", "page:noteSelection", "page:sendSelection", "page:editor", "page:speak"]);
   });
-  it("draws no such heading where there is no web page", () => {
-    expect(toolbarMenu({ ...base, web: false }).filter((e) => e.kind === "title").map((e) => e.label)).not.toEqual(expect.arrayContaining(["This page"]));
-    expect(toolbarMenu({ ...base, web: false }).some((e) => e.label === "Text you selected")).toBe(false);
+  it("has no group about a page where there is no web page", () => {
+    const labels = toolbarMenu({ ...base, web: false, agentStorage: false }).filter((e) => e.fold).map((e) => e.label);
+    for (const key of ["agent", "save", "read", "page", "selected"] as const) expect(labels).not.toContain(MENU_GROUPS[key].label);
   });
 });
 

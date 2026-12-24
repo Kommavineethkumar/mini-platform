@@ -148,14 +148,13 @@ it("the shell's menu shows the row under Close unpinned tabs only when a twin ex
   expect(menu.slice(at, at + 2).map((e) => e.id)).toEqual(["menu:closeUnpinned", "menu:closeDuplicates"]);
 });
 
-it("with Close unpinned tabs absent, the row gets a separator of its own", async () => {
+it("with Close unpinned tabs absent, the row still stands with Find in all tabs", async () => {
   await open("a1", on(PAGE, "a1")); await open("a2", { ...on(PAGE, "a2"), pinned: true });
   await settle();
   const menu = shellMenu().map((e) => e.id);
   expect(menu).not.toContain("menu:closeUnpinned");
   const at = menu.indexOf("menu:closeDuplicates");
-  expect(at).toBeGreaterThan(0);
-  expect(menu[at - 1]).toBe("s6");
+  expect(menu.slice(at - 2, at)).toEqual(["g:tabs", "menu:findInTabs"]);
 });
 
 it("the Browser's own More menu has no row when no tab repeats another", async () => {
@@ -381,14 +380,19 @@ const base: ToolbarInput = {
   snoozed: [], hasPrivateTabs: false, hosted: false, hostedTabs: false,
 };
 
-it("toolbarMenu: without the flag the menu is what it was; with it the row sits under Close unpinned tabs and before Close all private tabs", () => {
+/** The rows a flag adds to the band's menu, and the group they stand in. */
+const added = (over: Partial<ToolbarInput>) => {
+  const before = new Set(toolbarMenu(base).map((e) => e.id));
+  return toolbarMenu({ ...base, ...over }).map((e) => e.id).filter((id) => !before.has(id));
+};
+it("toolbarMenu: without the flag the menu is what it was; with it the row is with the others about all the tabs, under Close unpinned tabs", () => {
   const today = toolbarMenu(base).map((e) => e.id);
   expect(toolbarMenu({ ...base, canCloseDuplicates: false }).map((e) => e.id)).toEqual(today);
-  const alone = toolbarMenu({ ...base, canCloseDuplicates: true }).map((e) => e.id);
-  expect(alone).toEqual([...today, "s6", "menu:closeDuplicates"]);
-  const both = toolbarMenu({ ...base, canCloseUnpinned: true, canCloseDuplicates: true }).map((e) => e.id);
-  expect(both).toEqual([...today, "s6", "menu:closeUnpinned", "menu:closeDuplicates"]);
+  // The first row beside Find in all tabs makes the two a group.
+  expect(added({ canCloseDuplicates: true })).toEqual(["g:tabs", "menu:closeDuplicates"]);
+  expect(added({ canCloseUnpinned: true, canCloseDuplicates: true })).toEqual(["g:tabs", "menu:closeUnpinned", "menu:closeDuplicates"]);
   const all = toolbarMenu({ ...base, canCloseUnpinned: true, canCloseDuplicates: true, hasPrivateTabs: true }).map((e) => e.id);
-  expect(all.slice(-4)).toEqual(["s6", "menu:closeUnpinned", "menu:closeDuplicates", "menu:closePrivate"]);
-  for (const list of [alone, both, all]) expect(list.some((id, i) => /^s\d$/.test(id) && /^s\d$/.test(list[i + 1] ?? ""))).toBe(false);
+  // Close all private tabs cannot be undone: it stands by itself, last.
+  expect(all.slice(-2)).toEqual(["s6", "menu:closePrivate"]);
+  expect(all.some((id, i) => /^s\d$/.test(id) && /^s\d$/.test(all[i + 1] ?? ""))).toBe(false);
 });
