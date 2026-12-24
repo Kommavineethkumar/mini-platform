@@ -41,6 +41,8 @@ export interface InboxView {
   count: number;
   unreadCount: number;
   who: string;
+  /** `who`, with the agent that did it for them: "Ben via Claude". */
+  by: string;
   what: string;
   title: string;
   /** What they wrote, for a mention or a hand-over. */
@@ -109,6 +111,8 @@ export interface NoteWords {
   item(it: InboxItem): string | undefined;
   /** The reader's own id on an account: what was handed to them, and "you" for their name in what somebody wrote. */
   me?(account: string): string | undefined;
+  /** The agent that handed the item over for a teammate, as the island's entry names it. */
+  via?(it: InboxItem): string | undefined;
   /** How far an answer to a notification got: a row being answered keeps the words it answers when newer ones arrive. */
   answer?(key: string): "open" | "done" | undefined;
 }
@@ -223,6 +227,7 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const asks = isAppNotification(n) ? undefined : askedOf(n, me)?.asks;
   const request = isAppNotification(n) ? null : requestIn(n);
   const action = request ? `asks you to ${request.to}` : came ? CAME[came] : asks ? ASKS[asks] : isAppNotification(n) ? did : handedOver(n, me) ? "handed you" : isQuestion(n) ? "asked you in" : did;
+  const via = action === "handed you" ? words?.via?.(item)?.trim() : undefined, by = via ? `${who} via ${via}` : who;
   const said = isAppNotification(n) ? undefined : saidIn(n, me);
   const title = request?.what ?? noteTitle(item, words);
   const where = placeText(tree, item);
@@ -234,8 +239,8 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const more = all.length > 1 ? ` ${all.length} updates${unreadCount > 1 ? `, ${unreadCount} unread` : ""}.` : "";
   return {
     id: workKey(item), item, keys: all.map((i) => i.key), yours: !!given, count: all.length, unreadCount,
-    who, what: action, title, said, where, when, due, unread,
-    label: `${unread ? "Unread. " : ""}${who} ${action} ${title}. ${unread && said ? `${/[.!?…]$/.test(said) ? said : `${said}.`} ` : ""}${due ? `${due.words}. ` : ""}${where}. ${when}.${more}`,
+    who, by, what: action, title, said, where, when, due, unread,
+    label: `${unread ? "Unread. " : ""}${by} ${action} ${title}. ${unread && said ? `${/[.!?…]$/.test(said) ? said : `${said}.`} ` : ""}${due ? `${due.words}. ` : ""}${where}. ${when}.${more}`,
     openLabel: openLabelOf(n, words),
   };
 }
@@ -306,7 +311,7 @@ export function arrivals(known: ReadonlySet<string> | null, items: readonly Inbo
 export function arrivalSentence(tree: ContextsTree | null, fresh: readonly InboxItem[], now: number, words?: NoteWords): string {
   if (!fresh.length) return "";
   const v = view(tree, [fresh[0]], now, words);
-  const head = `${v.who} ${v.what} ${v.title}.`;
+  const head = `${v.by} ${v.what} ${v.title}.`;
   // "more" counts other pieces of work, not repeated notifications about the same one
   const others = new Set(fresh.map(workKey)).size - 1;
   return others === 0 ? head : `${head} ${others} more in your inbox.`;
