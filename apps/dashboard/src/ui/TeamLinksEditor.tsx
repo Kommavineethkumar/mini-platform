@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, EmptyPanel, Field, Icon, IconButton, Select, useListMotion } from "@mini/kit";
 import { historyKey } from "../core/history";
-import { ADDRESS_WANTED, siteName } from "../core/links";
-import { HAS_LOGIN, TITLE_MAX, hasLogin, siteShown, teamAddress, whoWords, type LinkTarget, type TeamLink } from "../core/teamLinks";
+import { siteName } from "../core/links";
+import { TITLE_MAX, addressProblem, siteShown, teamAddress, whoWords, type LinkTarget, type TeamLink } from "../core/teamLinks";
 import { teamLinks } from "../teamLinksState";
 import { modal, useStore } from "./ctx";
 import { SITE, targetName, useTargets } from "./LinksEditor";
@@ -96,7 +96,7 @@ export function TeamLinksEditor({ add }: { /** Start at the box for a new link. 
     if (!n || !l || saving.current) return;
     if (tooLong(n.text)) { setNaming({ ...n, problem: TOO_LONG, bad: "title" }); return; }
     const url = n.was.url !== undefined && n.url.trim() !== n.was.url ? teamAddress(n.url) : undefined;
-    if (url === null) { setNaming({ ...n, problem: hasLogin(n.url) ? HAS_LOGIN : ADDRESS_WANTED, bad: "url" }); focusOn(URL_NOW); return; }
+    if (url === null) { setNaming({ ...n, problem: addressProblem(n.url), bad: "url" }); focusOn(URL_NOW); return; }
     // A link that is called after its site and moves to another one is called after that one, unless the person says otherwise.
     const old = n.was.url !== undefined ? siteName(n.was.url) : targetName(store, n.was), typed = n.text.trim();
     const title = !typed || (typed === old && n.was.title === old) ? (url ? siteName(url) : old) : typed;
@@ -183,7 +183,7 @@ function NewLink({ onAdded }: { onAdded: (title: string) => void }) {
   const add = async () => {
     if (busy) return;
     const url = site ? teamAddress(address) : null;
-    if (site && !url) { setError(hasLogin(address) ? HAS_LOGIN : ADDRESS_WANTED); focusOn(ADDRESS); return; }
+    if (site && !url) { setError(addressProblem(address)); focusOn(ADDRESS); return; }
     if (tooLong(title)) { setError(TOO_LONG); return; }
     const target: LinkTarget = url ? { url } : { app, view };
     setBusy(true); setError("");
@@ -197,7 +197,7 @@ function NewLink({ onAdded }: { onAdded: (title: string) => void }) {
   return (
     <form class="te-new" aria-label="Add a team link" onSubmit={(e) => { e.preventDefault(); void add(); }}>
       <div class="te-to"><Select value={to} ariaLabel="Opens" options={targets} onChange={(v) => { setTo(v); setError(""); }} /></div>
-      {site && <div class="te-url"><Field name={ADDRESS} value={address} ariaLabel="Web address" placeholder="example.com" invalid={error === ADDRESS_WANTED || error === HAS_LOGIN} onInput={(v) => { setAddress(v); setError(""); }} /></div>}
+      {site && <div class="te-url"><Field name={ADDRESS} value={address} ariaLabel="Web address" placeholder="example.com" invalid={error !== "" && error === addressProblem(address)} onInput={(v) => { setAddress(v); setError(""); }} /></div>}
       <div class="te-title"><Field name={NEW_TITLE} value={title} ariaLabel="Title" placeholder={name || "Title"} invalid={error === TOO_LONG} onInput={(v) => { setTitle(v); setError(""); }} /></div>
       <Button type="submit" busy={busy} disabled={busy}>Add link</Button>
       {error && <p class="te-problem" role="alert">{error}</p>}

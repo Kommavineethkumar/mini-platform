@@ -13,7 +13,7 @@ vi.mock("../../state/shortcuts", async (orig) => {
   const m = await orig<typeof import("../../state/shortcuts")>();
   return { ...m, saveShortcutPrefs: vi.fn(async (p: import("../../state/shortcutsModel").ShortcutPrefs) => { m.shortcutPrefs.value = p; return true; }) };
 });
-vi.mock("../../frame/Palette", () => ({ buildItems: () => [{ id: "launch:dev.t.books/find", title: "Search my shelf" }, { id: "app:dev.t.books", title: "Books" }] }));
+vi.mock("../../frame/Palette", () => ({ buildItems: () => [{ id: "launch:dev.t.books/find", title: "Search my shelf" }, { id: "app:dev.t.books", title: "Books" }], SETTINGS: [] }));
 
 import { launcherSettings } from "../../state/launcherSettings";
 import { rowWantsKey, shortcutOs, shortcutPrefs } from "../../state/shortcuts";

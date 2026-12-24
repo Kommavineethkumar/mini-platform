@@ -28,6 +28,8 @@ src/reading/queries.ts outline / text slice / search / citation over a model (UI
 src/openPdfs.ts      which PDFs have a row in Mini's sidebar (pure); useOpenPdfs.ts says them and answers a press, a close and the plus
 src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)
 src/review.ts        document reviews: share plan, anchors, links, Portal client (ReviewPanel.tsx is its panel)
+src/live/            live reviews: who else is reading, comments that arrive by themselves, following a teammate
+src/reviewMarks/     review notes on the page (Labs): underlined passages and their numbered markers
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
 src/App.tsx          view, Chrome.tsx glass toolbar + sidebar, PageList.tsx canvases, Reflow.tsx article
 vendor/pdfjs/        pdf.js 4.5.136 (Apache-2.0), minified; see its README
@@ -81,6 +83,9 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   and their like, matched to the one caption, heading, note or reference entry that carries the label. Nothing is offered for a
   label that is missing or found twice, or that names another document (`section 12 of the Act`). It has no panel and no More
   row: it shares the card, the marks and the way back of Terms explained, so the two never open two cards. English words only.
+* **Review notes on the page** (`labsReviewMarks`, `src/reviewMarks/`). With a review open, each passage with a comment is underlined and has
+  a numbered marker in the margin, in the pages and in the reading view; a marker opens its comment, a comment shows its mark. No panel
+  of its own: it belongs to the review panel. See [docs/design/document-review.md](../../docs/design/document-review.md).
 
 ## Open at a passage
 
@@ -119,7 +124,9 @@ device (this one file under its name, its page text, the project) before sending
 review link (`open.review` intent, or view params `{review: {reviewId, revision, page, quote?}}`; never a path) opens that
 revision, its bytes checked against the recorded SHA-256, at the passage; when the passage cannot be marked (no text layer,
 not on that page) the review panel shows the page's text. Notes stay on the revision they were written on and say where
-they are in the latest one. See [docs/design/document-review.md](../../docs/design/document-review.md).
+they are in the latest one. While a review is open, teammates' comments show by themselves and are marked New, *Reading now* says who else has it
+open and on what page, and *Follow* keeps you on a person's page until you scroll, turn a page or press `Esc` (`src/live/`; only in
+the project the review was shared in). See [docs/design/document-review.md](../../docs/design/document-review.md).
 
 Outgoing, through standard intents (the sender never learns who handles them): **Ask the Agent about this page/selection**
 (`ask.agent` with the text attached, and for a workspace PDF where it is from: path, page and the words) and **Save page/selection to Notes** (`share.text`, which opens Notes' Save to Notes sheet with the path and page as the source), **Save PDF to Notes** and **Notes about this PDF** (under More › More…).
@@ -133,14 +140,14 @@ Every workspace PDF you have open is a row in Mini's sidebar, with its title and
 * **Closing a row** goes back to the start screen, as Close PDF does. With a comment not sent yet, the PDF stays open and Reader says why.
 * **The plus** opens a Reader with nothing open, or uses this one when nothing is open in it.
 
-A pinned PDF keeps its pin's row and has no second one. *Back to where you were* in that row's menu still moves the view
-it is asked in. A PDF chosen from the computer and a review have no row, because they have
+A pinned PDF keeps its pin's row and has no second one. *Back to where you were* in that row's menu never takes
+the place of another PDF either: while the view shows one, the pinned PDF opens in a view of its own, on the kept spot. A PDF chosen from the computer and a review have no row, because they have
 no place in the workspace to open again. Rows belong to the workspace they were made in.
 
 ## Keyboard
 
 `N`/`→`/`]` next page · `P`/`←`/`[` previous · `Home`/`End` · `G` go to page · `R` reading view · `T` next colour mode · `H` Extra contrast ·
-`+`/`-` zoom (pages) or text size (reading view) · `L` line spacing · `S` sidebar · `Ctrl/⌘ F` find (`Enter`/`Shift+Enter` next/previous) · `Esc` closes the innermost layer.
+`+`/`-` zoom (pages) or text size (reading view) · `L` line spacing · `S` sidebar · `Ctrl/⌘ F` find (`Enter`/`Shift+Enter` next/previous) · `Esc` closes the innermost layer, or stops following a teammate.
 
 ## Where things moved
 

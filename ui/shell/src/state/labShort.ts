@@ -299,6 +299,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   stickycmd: "Shows which command printed what you are reading while you scroll back.",
   // Reader
   pdfreferences: "Rest on Table 3 or [12] in a PDF to see what it points to.",
+  pdfreviewmarks: "See on the page where a review's comments are.",
   pagebeside: "Keep one page of a PDF in view while you read on.",
   copytable: "Copy a table from a PDF into a spreadsheet as real cells.",
   pdfchanges: "Compare two versions of a PDF and go to each change.",
@@ -330,6 +331,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
   replacefiles: "See each change first, then replace a word across the whole folder in one press.",
   filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
+  linecomments: "Comment on a line of a file, and see what your team said there.",
   codeguides: "Lines that show which block you are in, and the function's name kept in sight.",
   commitfiles: "Read what changed since the last commit, tick what goes in, and commit it.",
   runandfix: "Run your tests from the file you write in, and step through what failed.",

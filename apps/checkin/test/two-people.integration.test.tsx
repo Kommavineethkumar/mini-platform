@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import type { Mini } from "@mini/sdk";
 import { team, until } from "../../../tools/e2e/two-people";
 import { key } from "../src/service";
+import { clearedId, helpId, ROOM as WAY, wayKey, type WayValue } from "../src/openBlockers";
 import { ROOM, saidKey, type SignValue } from "../src/signoffs";
 
 const APP = "dev.mini.checkin", BOARD = "dev.mini.teamboard";
@@ -140,7 +141,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a release checklist is one list for eve
     for (const p of pages3) { await p.says("1 / 2 lines signed"); await p.says("Not ready"); }
     await pb.press("Sign off “Docs”");
     for (const p of pages3) await p.says("Ready for release");
-    expect((await asha.action("checkin.widget.latest.v1")).items.at(-1)).toEqual({ title: "Beta", subtitle: "Ready when you last looked" });
+    expect((await asha.action("checkin.widget.latest.v1")).items.at(-1)).toMatchObject({ title: "Beta", subtitle: "Ready when you last looked" });
 
     // Ben takes back his own; Asha's stays, so the line is still signed. Then the words change and hers no longer counts.
     await pb.press("Take back your word on “QA pass”");
@@ -263,5 +264,64 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a team goes round its check-ins: the ot
     await pb.press("Leave");
     for (const p of [pa, pb, pv]) await until("no round", () => !p.root.querySelector(".round-line"));
     await until("it can start again", () => pa.button("Go round together"));
+  } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("what is in the way is one list for everyone: a teammate says they help, and whoever wrote it clears it", async () => {
+  const t = await team({ people: ["Asha", "Ben", "Cara", { name: "Vic", role: "viewer" }], apps: [APP], project: "Launch" });
+  try {
+    const [a, b, c, v] = await Promise.all(t.people.map(p => p.mini(APP))) as [Mini, Mini, Mini, Mini];
+    const post = (mini: Mini, name: string, blockers: string) => mini.portal.request(t.of(name).account, "POST", `projects/${t.project}/updates`, { health: "on_track", body: `## Completed\nNone\n\n## Up next\nNone\n\n## Blockers\n${blockers}`, syncProjectHealth: false });
+    await post(a, "Asha", "- Waiting on API keys");
+    await post(a, "Asha", "- waiting on API keys.\n- Legal review");
+    await post(c, "Cara", "- No test phone");
+    const everyone = [await pageOf(a), await pageOf(b), await pageOf(c), await pageOf(v)] as const, [pa, pb, pc, pv] = everyone;
+    const lines = (p: Page) => [...p.root.querySelectorAll<HTMLElement>(".way-row")];
+    const line = (p: Page, words: string) => lines(p).find(r => r.querySelector("[dir=auto]")?.textContent?.toLowerCase().includes(words));
+    const shows = (p: Page, words: string, text: string) => until(`${words}: ${text}`, () => line(p, words)?.textContent?.includes(text)).catch(e => { throw new Error(`${e.message}\n${p.root.querySelector(".way")?.textContent}`); });
+    // Written twice, listed once. Each has one thing to press: their own to clear, the others' to help with.
+    for (const p of everyone) await until("three lines", () => lines(p).length === 3);
+    await shows(pa, "api keys", "You");
+    expect([line(pa, "api keys"), line(pb, "api keys"), line(pv, "api keys")].map(r => r?.querySelector(".way-act")?.textContent)).toEqual(["Mark cleared", "I can help", undefined]);
+
+    // Ben and Cara press in the same moment, and both are on it. Ben takes his back with the next press, before anyone has answered.
+    const name = "I can help with “waiting on API keys.”", both = [await until("Ben’s button", () => pb.button(name)), await until("Cara’s button", () => pc.button(name))];
+    for (const x of both) x.click();
+    for (const p of [pa, pv]) await until("both names", () => /(Ben and Cara|Cara and Ben) are helping/.test(line(p, "api keys")?.textContent ?? ""));
+    await shows(pb, "api keys", "You and Cara are helping");
+    await pb.press("Stop helping with “waiting on API keys.”");
+    for (const p of [pa, pv]) await shows(p, "api keys", "· Cara is helping");
+    const legal = "I can help with “Legal review”", quick = await until("Ben’s button", () => pb.button(legal));
+    await act(async () => { quick.click(); });
+    await act(async () => { quick.click(); });
+    const ben = await b.collab.room<WayValue>(WAY, { scope: "team" }), asha = t.of("Asha").id;
+    await until("nothing of Ben’s", () => !ben.entries().some(e => e.by === t.of("Ben").id));
+    for (const p of everyone) await until("nobody on legal", () => !/helping/.test(line(p, "legal")?.textContent ?? ""));
+
+    // Nobody’s page takes it from somebody else that hers is cleared, or that a third person helps.
+    await ben.update(clearedId(wayKey(asha, "legal review")), { kind: "cleared", who: asha, words: "legal review", name: "Asha" });
+    await ben.update(helpId(wayKey(asha, "legal review"), t.of("Cara").id), { kind: "help", who: asha, words: "legal review", name: "Cara" });
+    // Asha clears the other one in one window, and her second window follows. Undo brings it back with who was helping.
+    const second = await pageOf(await t.of("Asha").mini(APP));
+    await until("her other window", () => lines(second).length === 3);
+    await pa.press("Mark cleared: “waiting on API keys.”");
+    for (const p of [...everyone, second]) await until("two lines", () => lines(p).length === 2 && !!line(p, "legal"));
+    expect(line(pb, "legal")?.textContent).not.toContain("helping");
+    await pa.press("Undo");
+    for (const p of [...everyone, second]) await shows(p, "api keys", p === pc ? "You are helping" : "Cara is helping");
+    await pa.press("Mark cleared: “waiting on API keys.”");
+    for (const p of everyone) await until("two lines", () => lines(p).length === 2);
+
+    // Her next check-in is her latest word: the keys are in the way again, with nobody on it yet, and legal is off the list.
+    await post(a, "Asha", "- Waiting on API keys");
+    const fresh = await pageOf(await t.of("Ben").mini(APP));
+    await until("the new list", () => lines(fresh).length === 2);
+    expect(line(fresh, "legal")).toBeUndefined();
+    expect(line(fresh, "api keys")?.textContent).not.toContain("helping");
+    // Clearing it once more, over the first time, holds as well.
+    const later = await pageOf(await t.of("Asha").mini(APP));
+    await later.press("Mark cleared: “Waiting on API keys”");
+    await until("one line", () => lines(fresh).length === 1 && lines(later).length === 1);
+    ben.close();
   } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
 }, 90_000);

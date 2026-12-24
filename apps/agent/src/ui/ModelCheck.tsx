@@ -107,7 +107,7 @@ export function ModelCheckSheet({ c, s }: { c: Controller; s: UiState }) {
         {changed && <Step n={blocked ? 3 : m.rows.length ? 4 : 3} title="Switch">
           {!!m.uses?.length && !sameModel && <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
             <legend class="muted" style={{ fontSize: textPx(12.5), padding: 0 }}>These use {nameOf(m.now.model)} too. Tick the ones to move with it.</legend>
-            {m.uses.map((u) => <Checkbox key={u.id} checked={m.also.includes(u.id)} disabled={busy} onChange={(on) => c.modelCheckAct((a) => a.toggle(u.id, on))} label={u.name} sub={u.kind === "bot" ? "Bot. Its earlier version can be brought back in Bot Studio." : u.kind === "setup" ? "Setup. Chats that use it change when you next open them." : "The model a new chat starts with."} />)}
+            {m.uses.map((u) => <Checkbox key={u.id} checked={m.also.includes(u.id)} disabled={busy} onChange={(on) => c.modelCheckAct((a) => a.toggle(u.id, on))} label={u.name} sub={u.kind === "bot" ? "Bot. Its earlier version can be brought back in the bot's settings." : u.kind === "setup" ? "Setup. Chats that use it change when you next open them." : "The model a new chat starts with."} />)}
           </fieldset>}
           <div><Button size="sm" kind={m.rows.length || blocked ? "primary" : undefined} disabled={busy} onClick={() => c.modelCheckAct((a) => a.apply())}>{m.phase === "switching" ? "Switching…" : `Switch to ${label(m.next)}`}</Button></div>
         </Step>}

@@ -26,7 +26,7 @@ import "./motion.css";
 import "./frame/unfold.css";
 import "./frame/fledge.css";
 import "./frame/linux.css";
-import { isLabKey, isRecentAct, isRunKey, isShellKey } from "@mini/types/shellKeys";
+import { isLabKey, isRecentAct, isRunName, isShellKey } from "@mini/types/shellKeys";
 import { App, preloadWindow } from "./App";
 import { windowModule } from "./windowModule";
 import { previewPackId } from "./state/packPreview";
@@ -117,9 +117,10 @@ function bootShell() {
       void import("./frame/recentTabsKeys").then((m) => { m.recentsStep(act); }, () => {});
       return true;
     },
-    // A run key (a workspace jump, Make a stack, F11) pressed in a native page, by name, as an app frame's would arrive.
+    // A run key (a workspace jump, Make a stack, F11) pressed in a native page, by name, as an app frame's would arrive: a default one,
+    // or one the person moved (frame/runKeys.ts `pageKeysOn`). What the name runs, if anything, is decided there.
     shellRun(key: unknown) {
-      if (!windowModule.peek() || !isRunKey(key)) return false;
+      if (!windowModule.peek() || !isRunName(key)) return false;
       void import("./frame/runKeys").then((m) => { m.runPageRunKey(key); }, () => {});
       return true;
     },
