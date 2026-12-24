@@ -138,7 +138,7 @@ pub async fn seed(s: &PortalState, seed_packages: &[Vec<u8>]) -> MiniResult<Demo
                 Some(o) => o,
                 None => orgs::create_org(tx, op, "Acme", Some("acme"), true)?,
             };
-            let ws = |tx: &mut dyn crate::store::Tx, slug: &str, name: &str| -> MiniResult<Workspace> {
+            let ws = |tx: &mut crate::store::Tx<'_>, slug: &str, name: &str| -> MiniResult<Workspace> {
                 match tx.workspaces_for_org(&org.id)?.into_iter().find(|w| w.slug == slug) {
                     Some(w) => Ok(w),
                     None => orgs::create_workspace(tx, op, &org.id, name, Some(slug)),
@@ -206,7 +206,7 @@ pub async fn seed(s: &PortalState, seed_packages: &[Vec<u8>]) -> MiniResult<Demo
     s.store
         .write(move |tx| {
             let op = &opc;
-            let set = |tx: &mut dyn crate::store::Tx, scope: MemberScope, id: &str, user: &str, role: &str| -> MiniResult<()> {
+            let set = |tx: &mut crate::store::Tx<'_>, scope: MemberScope, id: &str, user: &str, role: &str| -> MiniResult<()> {
                 let mut members: Vec<orgs::MemberIn> = tx
                     .scope_members(scope, id)?
                     .into_iter()

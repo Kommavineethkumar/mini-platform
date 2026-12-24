@@ -21,7 +21,7 @@ pub const MAX_LOOK_SEED: usize = 64;
 /// Hues are whole degrees, `0..HUES`.
 pub const HUES: i64 = 360;
 
-fn view(tx: &mut dyn Tx, b: &BotRow) -> MiniResult<Value> {
+fn view(tx: &mut Tx<'_>, b: &BotRow) -> MiniResult<Value> {
     let mut v = json!({
         "id": b.id, "orgId": b.org_id, "workspaceId": b.workspace_id, "name": b.name, "role": b.role,
         "instructions": b.instructions, "defaultMode": b.default_mode, "recommendedModel": b.recommended_model,
@@ -162,13 +162,13 @@ fn actions(v: &Value) -> MiniResult<Vec<String>> {
 }
 
 /// A workspace the bot is scoped to must be in the org, and the author must be able to see it.
-fn scope_workspace(tx: &mut dyn Tx, user: &User, org: &Org, id: &str) -> MiniResult<String> {
+fn scope_workspace(tx: &mut Tx<'_>, user: &User, org: &Org, id: &str) -> MiniResult<String> {
     let ws = tx.workspace_by_id(id)?.filter(|w| w.org_id == org.id).ok_or_else(|| MiniError::invalid("That workspace is not in this organization."))?;
     perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(ws.id.clone()))?;
     Ok(ws.id)
 }
 
-pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let can_publish = perm::can(tx, user, Perm::PublishBot, &Target::Org(org.id.clone()))?;
@@ -188,7 +188,7 @@ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
     Ok(json!({"bots": out, "canPublish": can_publish}))
 }
 
-pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
+pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::PublishBot, &Target::Org(org.id.clone()))?;
     let name = clean_name(body.get("name").and_then(Value::as_str).unwrap_or_default(), "A bot name")?;
@@ -235,7 +235,7 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniR
 }
 
 /// The bot, if `user` may change it: its author (while still allowed to publish) or an org admin.
-fn editable(tx: &mut dyn Tx, user: &User, org: &Org, bot_id: &str) -> MiniResult<BotRow> {
+fn editable(tx: &mut Tx<'_>, user: &User, org: &Org, bot_id: &str) -> MiniResult<BotRow> {
     let bot = tx.bot_by_id(bot_id)?.filter(|b| b.org_id == org.id).ok_or_else(|| MiniError::not_found("Bot not found."))?;
     if let Some(w) = &bot.workspace_id {
         if !perm::can(tx, user, Perm::ViewWorkspace, &Target::Workspace(w.clone()))? {
@@ -250,7 +250,7 @@ fn editable(tx: &mut dyn Tx, user: &User, org: &Org, bot_id: &str) -> MiniResult
     }
 }
 
-pub fn patch(tx: &mut dyn Tx, user: &User, org_key: &str, bot_id: &str, body: Value) -> MiniResult<Value> {
+pub fn patch(tx: &mut Tx<'_>, user: &User, org_key: &str, bot_id: &str, body: Value) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut bot = editable(tx, user, &org, bot_id)?;
@@ -309,7 +309,7 @@ pub fn patch(tx: &mut dyn Tx, user: &User, org_key: &str, bot_id: &str, body: Va
     Ok(json!({"bot": view(tx, &bot)?}))
 }
 
-pub fn delete(tx: &mut dyn Tx, user: &User, org_key: &str, bot_id: &str) -> MiniResult<Value> {
+pub fn delete(tx: &mut Tx<'_>, user: &User, org_key: &str, bot_id: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let bot = editable(tx, user, &org, bot_id)?;
@@ -329,7 +329,7 @@ pub const SHARED_BOTS_DEFAULT: &str = "shared_bots_default";
 /// Whether colleagues in `org` see and assign each other's bots (docs/design/company-and-federation.md § 2, Decisions): the
 /// org's own choice, else the portal's default, else off. Off, a person's registered bots are theirs alone: nobody else is
 /// offered them, nobody else may give them work, and a task one of them has shows "A bot" to everyone but its owner.
-pub fn shared(tx: &mut dyn Tx, org: &Org) -> MiniResult<bool> {
+pub fn shared(tx: &mut Tx<'_>, org: &Org) -> MiniResult<bool> {
     match org.shared_bots {
         Some(s) => Ok(s),
         None => Ok(tx.portal_setting(SHARED_BOTS_DEFAULT)?.as_deref() == Some("1")),
@@ -337,7 +337,7 @@ pub fn shared(tx: &mut dyn Tx, org: &Org) -> MiniResult<bool> {
 }
 
 /// [`shared`] for an org known by id (a missing org shares nothing).
-pub fn shared_in(tx: &mut dyn Tx, org_id: &str) -> MiniResult<bool> {
+pub fn shared_in(tx: &mut Tx<'_>, org_id: &str) -> MiniResult<bool> {
     match tx.org_by_id(org_id)? {
         Some(o) => shared(tx, &o),
         None => Ok(false),
@@ -357,11 +357,11 @@ pub fn hidden_handle(org_id: &str, bot: &Address) -> String {
 }
 
 /// Is `bot` someone else's than `reader`'s, in an org that does not share bots?
-pub fn hidden_from(tx: &mut dyn Tx, reader: &str, org_id: &str, bot: &Address) -> MiniResult<bool> {
+pub fn hidden_from(tx: &mut Tx<'_>, reader: &str, org_id: &str, bot: &Address) -> MiniResult<bool> {
     Ok(bot.is_bot() && bot.owner() != reader && !shared_in(tx, org_id)?)
 }
 
-fn member_view(tx: &mut dyn Tx, m: &BotMember, user: &User) -> MiniResult<Value> {
+fn member_view(tx: &mut Tx<'_>, m: &BotMember, user: &User) -> MiniResult<Value> {
     let mut v = json!({
         "address": m.address, "name": m.name, "role": m.role, "acceptsFrom": m.accepts_from, "workspaceId": m.workspace_id,
         "owner": user_brief(tx, &m.owner_user_id)?, "mine": m.owner_user_id == user.id,
@@ -377,7 +377,7 @@ fn member_view(tx: &mut dyn Tx, m: &BotMember, user: &User) -> MiniResult<Value>
 /// Whether `user` is someone whose work `m` starts on at once in some workspace: its owner, anyone in the org (`org`), or
 /// someone sharing a workspace with the owner (`team`). Which workspace counts for a task is decided per task
 /// (`tasks::work::trust`); this is what the bot list shows.
-fn accepts_user(tx: &mut dyn Tx, m: &BotMember, user: &User) -> MiniResult<bool> {
+fn accepts_user(tx: &mut Tx<'_>, m: &BotMember, user: &User) -> MiniResult<bool> {
     if m.owner_user_id == user.id {
         return Ok(true);
     }
@@ -405,7 +405,7 @@ fn accepts_user(tx: &mut dyn Tx, m: &BotMember, user: &User) -> MiniResult<bool>
 
 /// `GET /orgs/{org}/bots/members`: the caller's own registered bots, and, while the org shares bots ([`shared`]), others'
 /// whose `accepts_from` covers the caller. `shared` says which it is.
-pub fn members(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn members(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let sharing = shared(tx, &org)?;
@@ -426,7 +426,7 @@ pub fn members(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value>
 /// `PUT /orgs/{org}/bots/members {address, name, role?, acceptsFrom?, workspaceId?, colleagues?}`: the owner registers one of their bots,
 /// or changes its registration. Tasks the owner gave to a free-text agent of the same name, when no other of their bots has
 /// that name, move to the bot (not queued: nothing starts on its own); tasks of the bot take its new name.
-pub fn register_member(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
+pub fn register_member(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     if !tx.org_member(&org.id, &user.id)?.is_some_and(|m| m.status == MemberStatus::Active && m.role != OrgRole::Guest) {
@@ -491,7 +491,7 @@ pub fn register_member(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value)
 
 /// `DELETE /orgs/{org}/bots/members?address=`: the owner takes a bot off the register. Tasks it has keep it as their assignee
 /// until someone reassigns them; nobody can give it new work.
-pub fn unregister_member(tx: &mut dyn Tx, user: &User, org_key: &str, address: &str) -> MiniResult<Value> {
+pub fn unregister_member(tx: &mut Tx<'_>, user: &User, org_key: &str, address: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let address = Address::parse(address).ok_or_else(|| MiniError::invalid("address is the bot's address, bot:<you>/<botId>."))?;

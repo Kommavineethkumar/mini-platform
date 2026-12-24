@@ -248,7 +248,7 @@ fn failed(error: rusqlite::Error) -> ChannelError {
 }
 
 fn too_large(max_bytes: u64) -> ChannelError {
-    ChannelError::Transient(format!("the Messages file is larger than {max_bytes} bytes"))
+    super::adapter::too_large("Messages", max_bytes)
 }
 
 /// The id a file is reported and asked for by: Messages' ids for the file, for the message it came with
