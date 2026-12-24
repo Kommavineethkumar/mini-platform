@@ -146,7 +146,21 @@ text, has no source to open, and keeps no excerpts.
 | `App.tsx` `openWebPage` ("Open the web page", More and Properties) | `sourceView` of the page the PDF was downloaded from: `{ url }`, as `parseSource` left it when the Browser handed the PDF over; never from a private tab, which has none | the Browser, on the person's press | the PDF's path | `home.ui.test.tsx` |
 | `App.tsx` `copyCitation`, `copyWebAddress` ("Copy citation", "Copy address") | title, page and words, and that address on a line of its own | the clipboard | the file's path | `home.ui.test.tsx`, `notesHandoff.test.ts` |
 | `study/share.ts` `excerptsMarkdown`, `excerptMarkdown` (Copy) | the words with the PDF's title and page | the clipboard | the file's path | `study-share.test.ts` |
+| `echoes/useQuotes.ts`, `notes.about.v1` (Labs `labsEchoes`) | `{ path }`: once when a workspace PDF opens and once each time the Reader comes back into sight, never on a timer; never for a PDF picked from the computer or a review revision | Notes, a read. What it answers is under this table | the page, the title, every word of the PDF | `echoes.ui.test.tsx` ("what leaves the Reader") |
+| `echoes/Echoes.tsx` `openNote` ("Open the note" on a slip) | `sourceView` of the note: `{ noteId }` | Notes, on the person's press | everything else | `echoes.ui.test.tsx` |
 | `worker.ts` `reader.kept.list.v1`, `reader.kept.about.v1` (`kept.ts`, `keptExcerpts.ts`) | recent PDFs; with `labsStudy` on, excerpts: the passage, the person's own words, PDF title, page, and `{ path, page, quote }` to open it | the Notes app acting for the person; never an agent run, another app or a guest | pins, spots, everything else the PDF says; with the switch off excerpts are not read | `kept.test.ts`, `study-library.test.ts` |
+
+**Coming in: what your notes say about the open PDF** (`apps/notes/src/about/echoes.ts`). For a document, `notes.about.v1` adds an
+optional field to its rows when the caller is the Reader itself (`readsEchoes`: the actor the host stamped is the app
+`dev.mini.reader`, with no agent run behind the call).
+
+| | Before | Now |
+|---|---|---|
+| The Reader acting for the person | could not ask | each note's row (id, title, kind, dates, a snippet of up to 110 characters), and `quotes[]`, at most 20 a note and 200 in all: `{ text?, page?, around? }`, the words the note quotes from that PDF (600 characters), the page, and the one paragraph written right beside the quote (300 characters) |
+| The person, an agent (the Reader's run too), an external agent, any other app | the row, without `quotes` | exactly the same, byte for byte (`apps/notes/test/about.echoes.test.ts`, "who hears it") |
+
+Never in it: a quote from another source, other paragraphs, headings, code, notes in Trash, a team note. The Reader keeps the answer in
+memory while the PDF is open, stores none of it, and gives it to no action: `reader.selection.v1` leaves out words selected in a slip.
 
 ## What the Agent sends out with a source
 

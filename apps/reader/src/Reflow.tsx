@@ -111,6 +111,8 @@ export interface ReflowProps {
   notes?: ReviewMarks | null;
   /** Team highlights (Labs): the passages teammates highlighted, and their marks. */
   team?: TeamReading | null;
+  /** Where your notes quote this PDF (Labs): what stands in the margin of a page, right before it. */
+  beside?: (page: number) => ComponentChildren;
 }
 
 const Markers = ({ marks, current, onPick }: { marks: readonly NoteMark[]; current: string | null; onPick: ReviewMarks["pick"] }) => (
@@ -139,17 +141,18 @@ const ReflowPage = memo(function ReflowPage({ page, query, isLast, incomplete, l
   );
 });
 
-export const Reflow = memo(function Reflow({ model, title, query, fontPx, lineHeight, incomplete, lit = null, terms, onTable, notes, team }: ReflowProps) {
+export const Reflow = memo(function Reflow({ model, title, query, fontPx, lineHeight, incomplete, lit = null, terms, onTable, notes, team, beside }: ReflowProps) {
   const first = model.pages[0]?.blocks[0];
   const titleBlock = first?.type === "heading" && normalizeText(title) !== "" && normalizeText(first.text) === normalizeText(title) ? first : null;
   const lastIdx = model.pages.length - 1;
   return (
     <article class="reflow" aria-label={`${title}, reading view`} style={{ fontSize: `${fontPx}px`, lineHeight }}>
       <h1 class={titleBlock ? "sr" : "rtitle"}>{title}</h1>
-      {model.pages.map((page, i) => (
+      {model.pages.map((page, i) => [
+        beside?.(page.pageNumber),
         <ReflowPage key={page.pageNumber} page={page} query={query} isLast={i === lastIdx} incomplete={incomplete} lit={lit && page.blocks.some((b) => b.id === lit) ? lit : null} terms={terms} onTable={onTable}
-          notes={notes?.reading(page.pageNumber)} current={notes?.index.page(page.pageNumber).some((m) => m.key === notes.current) ? notes.current : null} onPick={notes?.pick} team={team?.page(page.pageNumber)} onTeam={team?.onPick} />
-      ))}
+          notes={notes?.reading(page.pageNumber)} current={notes?.index.page(page.pageNumber).some((m) => m.key === notes.current) ? notes.current : null} onPick={notes?.pick} team={team?.page(page.pageNumber)} onTeam={team?.onPick} />,
+      ])}
     </article>
   );
 });

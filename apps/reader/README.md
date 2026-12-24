@@ -19,7 +19,7 @@ no Reader installed Files says so and loses nothing else.
 ## How it is put together
 
 ```
-manifest.json        17 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + storage.kv + portal.api (optional, reviews)
+manifest.json        17 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + storage.kv + portal.api (optional, reviews) + actions.invoke (one exact id, `labsEchoes`)
 src/pdf.ts           the ONLY file that touches vendored pdf.js (blob worker, password errors, typed surface)
 src/session.ts       one open document: bytes -> pdf.js -> reading model, position, resume
 src/reading/model.ts the reflow engine: text runs -> typed blocks (pure, no DOM, no pdf.js import)
@@ -31,6 +31,8 @@ src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)
 src/review.ts        document reviews: share plan, anchors, links, Portal client (ReviewPanel.tsx is its panel)
 src/live/            live reviews: who else is reading, comments that arrive by themselves, following a teammate, the review as a shared item
 src/team/            team highlights (Labs): Study's excerpts shared with a team workspace, their marks, cards and replies
+src/echoes/          where your notes quote this PDF (Labs): pencil brackets in the margin, and the slip that opens from one
+src/neighbours/      which of Mini's other apps' actions are here, and one time-boxed read of one
 src/reviewMarks/     review notes on the page (Labs): underlined passages and their numbered markers
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
 src/App.tsx          view, Chrome.tsx glass toolbar + sidebar, PageList.tsx canvases, Reflow.tsx article
@@ -92,6 +94,16 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   passages the person keeps in Study, and their notes, with teammates who have the same file. Theirs show on the pages, in the
   reading view and in the Study panel, with replies, and what came since the person last looked is marked New. PDFs only. Loaded only with the switch on and in a team; Study's own tools come with it. See
   [docs/design/reader-team-highlights.md](../../docs/design/reader-team-highlights.md).
+* **Where your notes quote this PDF** (`labsEchoes`, `src/echoes/`). When a PDF of the workspace opens, and when the Reader comes
+  back into sight, Notes is asked once which notes quote it (`notes.about.v1`, with the path alone; `useQuotes.ts`). Its answer
+  stays in memory. The quotes are found again by their words (`passageSeek.ts`), and each has a pencil bracket (`pencil.ts`) in the
+  white space left of its lines: the page's margin, or the gutter for a right column. Under 28 px of margin it is a tick on the
+  page's edge (`place.ts`). Words that are gone, and a note about a page as a whole, have theirs at the top of the page the note
+  names. Resting on a bracket or pressing it opens a slip with what the person wrote beside the quote and *Open the note*; notes on
+  the same words share a bracket and the slip turns through them. More › *Quoted in 3 notes* steps through the passages. The slip
+  stands outside the document and `reader.selection.v1` never takes its words for the PDF's (`switch.ts` `slipSelected`). Nothing
+  shows while presenting. In the reading view the brackets stand before each page's section (`Reflow`'s `beside`), not in it. A
+  PDF that was renamed is asked about by its path now, so notes that name the old one are not found.
 
 ## Open at a passage
 

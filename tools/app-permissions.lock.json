@@ -427,8 +427,13 @@
     }
   },
   "dev.mini.reader": {
-    "version": "1.8.0",
+    "version": "1.10.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "notes.about.v1"
+        ]
+      },
       "host.fs": {
         "mode": "r",
         "roots": [
