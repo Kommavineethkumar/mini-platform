@@ -48,6 +48,8 @@ export interface TurnInput {
   plan?: string;
   /** This turn changed the app's name or icon. */
   naming?: Turn["naming"];
+  /** The page came from the person's own ask here. The turn is marked so only when every one before it is (`Turn.mine`). */
+  mine?: boolean;
   at?: number;
 }
 
@@ -89,6 +91,7 @@ export async function commit(app: AppDraft | undefined, input: TurnInput): Promi
     added: [...(input.added ?? [])],
     ...(input.plan?.trim() ? { plan: planOf(input.plan, kept.length === 0) } : {}),
     ...(input.naming ? { naming: input.naming } : {}),
+    ...(input.mine && (kept.length === 0 || kept[kept.length - 1]?.mine) ? { mine: true as const } : {}),
   };
   const turns = [...kept, turn];
   const reply = input.reply ?? app?.lastReply;
@@ -233,6 +236,7 @@ function reviveTurn(raw: unknown, index: number): Turn | undefined {
     added: Array.isArray(raw.added) ? raw.added.filter(isString) : [],
     ...(isString(raw.plan) && raw.plan.trim() ? { plan: planOf(raw.plan, index === 0) } : {}),
     ...(naming ? { naming } : {}),
+    ...(raw.mine === true ? { mine: true as const } : {}),
   };
 }
 

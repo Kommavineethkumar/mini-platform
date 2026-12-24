@@ -440,6 +440,8 @@ p.bd-changes-say { margin: 0 0 var(--sp-2); }
 ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding-left: var(--sp-4); list-style: disc; }
 .bd-stage[data-pointing] .bd-stage-view, .bd-stage[data-editing] .bd-stage-view { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -1px; }
 .bd-point-hint { flex: none; margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+/* Your own data in the preview (Labs): one line under the app, with its one button. */
+.bd-real { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 @media (hover: none) { .bd-hint-keys { display: none; } }
 /* Edit (docs/design/builder-no-code.md): the ways to change the app by hand, beside the Try it and Edit switch. */
 .bd-stage-tools { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; margin: 0; padding: 0; border: 0; }

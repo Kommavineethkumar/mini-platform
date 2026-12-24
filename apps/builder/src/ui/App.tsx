@@ -56,6 +56,7 @@ import { readCatalog, usesSentence } from "../core/app/crossApp";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { previewAnswerWith } from "../core/app/reach";
 import { sendsOn } from "../core/app/sends";
+import { type RealRead, realPreviewOn, realReads } from "../core/app/realPreview";
 import { StorageNote } from "./StorageNote";
 import { StartScreen, appName, duplicateName, hasRecentWork } from "./StartScreen";
 import { useScreens } from "./motion";
@@ -287,6 +288,8 @@ export interface Host extends TeamHost {
   onLiveCards?: (f: (on: boolean) => void) => () => void;
   /** The person's model (`mini.model`), for the html app engine. Absent outside Mini. */
   model?: HostModel | null;
+  /** Reads one action of another app for the person (Labs, core/app/realPreview.ts). Absent outside Mini. */
+  readApp?: RealRead;
   /** The smoke run of an html app (§1.10). Absent: `runSmokeInFrame`, in hidden frames. Tests pass a fake. */
   smoke?: (html: string, signal: AbortSignal) => Promise<SmokeResult>;
   /** Your apps in Mini's sidebar (ui/useSideRows.ts). Absent outside Mini. */
@@ -471,6 +474,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Labs: Point at your app. Off unless the Builder setting `labsPointAt` is on.
   const [pointLab, setPointLab] = useState(() => { try { return pointOn(labs()); } catch { return false; } });
   const [pointing, setPointing] = useState(false);
+  // Labs: Your own data in the preview. Off unless the Builder setting `labsRealPreview` is on.
+  const [realLab, setRealLab] = useState(() => { try { return realPreviewOn(labs()); } catch { return false; } });
   // Labs: Before and now. Off unless the Builder setting `labsCompare` is on.
   const [compareLab, setCompareLab] = useState(() => { try { return compareOn(labs()); } catch { return false; } });
   // Labs: Change the words. Off unless the Builder setting `labsWords` is on.
@@ -598,6 +603,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const rapid = rapidOn(s); setRapidLab(rapid); if (!rapid) { setRapiding(false); setPicked(""); }
     const point = pointOn(s); setPointLab(point); if (!point) { setPointing(false); setPins([]); }
     setCompareLab(compareOn(s));
+    setRealLab(realPreviewOn(s));
     const fan = fanOutOn(s); setFanOutLab(fan); if (!fan) { setFanning(false); setFanSaid(""); }
     setIdeasLab(ideasOn(s));
     const words = wordsOn(s); setWordsLab(words); if (!words) setEditingWords(false);
@@ -930,6 +936,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setProblem(undefined);
     } catch (e) { setProblem(e instanceof Error ? e.message : String(e)); }
   };
+  const ownReads = useMemo(() => {
+    const reads = realLab && host.readApp ? realReads(draft, readCatalog(loadedActions)) : null;
+    return reads && host.readApp ? { ...reads, read: host.readApp } : undefined;
+  }, [realLab, draft.app, draft.fromTeam, loadedActions, host]);
   // One turn of the html app engine (plan §1.12): send → runTurn → the smoke run → commit. Its result is dropped when the turn
   // was stopped or another one started meanwhile.
   const runAsk = async (ask: string, base: Draft, ctl = new AbortController(), answered?: { question?: string }) => {
@@ -1054,6 +1064,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ...(catalog.length ? { actions: catalog } : {}),
         // Apps that add to your other apps (Labs): the models hear about `mini.send` only with the switch on.
         sends: sendsOn(labs()),
+        mine: !tgRun,
         approveUses: (added) => new Promise<boolean>((resolve) => {
           const settle = (ok: boolean) => {
             answer.current = null;
@@ -1197,7 +1208,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       cancelPendingSave();
       if (stored.current !== base) await host.store.save(base);
       const name = readyName(header.name, (apps ?? []).map((a) => a.name));
-      const app = await commit(undefined, { html: renameInPage(html, [header.name], name), header: { ...header, name }, ask: readyAsk(header.name), say: READY_SAY, status: "done", plan });
+      const app = await commit(undefined, { html: renameInPage(html, [header.name], name), header: { ...header, name }, ask: readyAsk(header.name), say: READY_SAY, status: "done", plan, mine: true });
       const fresh = withApp({ ...await host.store.create(name), name }, app);
       await host.store.save(fresh);
       setArrivalProblem(undefined); setProblem(undefined); setUnsent(null); setPlanAsk(null); setNewChat(null); setSample(undefined);
@@ -1258,7 +1269,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const got = applyLook(base.app.html, look);
     if (!("html" in got)) { send(lookModelAsk(look)); return; }
     try {
-      const app = await commit(base.app, { html: got.html, ask: lookAsk(look), say: LOOK_SAY, status: "done" });
+      const app = await commit(base.app, { html: got.html, ask: lookAsk(look), say: LOOK_SAY, status: "done", mine: true });
       if ((currentDraft.current ?? draft) !== base) return;
       setProblem(undefined);
       update(withApp(base, app));
@@ -1272,7 +1283,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const got = retext(base.app.html, r.before, r.after);
     if (!("html" in got)) { send(withPointed(retextAsk(r), [retextPointed(r)])); return; }
     try {
-      const app = await commit(base.app, { html: got.html, ask: retextAsk(r), say: RETEXT_SAY, status: "done" });
+      const app = await commit(base.app, { html: got.html, ask: retextAsk(r), say: RETEXT_SAY, status: "done", mine: true });
       if ((currentDraft.current ?? draft) !== base) return;
       setProblem(undefined);
       update(withApp(base, app));
@@ -2328,6 +2339,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                 ? <previewMod.AppStage key={draft.projectId} draft={draft} theme={theme} data={stageData} onData={setStageData} width={stageWidth}
                     onWidth={setStageWidth} sample={sample}
                     {...(previewAnswer ? { answer: previewAnswer } : {})}
+                    {...(ownReads ? { real: ownReads } : {})}
                     {...(compareLab ? { compare: { before: beforeOf(draft.app) } } : {})}
                     {...(sizesLab ? { sizes: { onFix: (ask: string) => fillBox(ask) } } : {})}
                     {...(wordsLab ? { words: { on: editingWords, onToggle: setEditingWords, onRetext: (r: Retext) => { void retextApp(r); }, busy: Boolean(running) } } : {})}

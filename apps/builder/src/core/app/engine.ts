@@ -156,6 +156,8 @@ export interface TurnRequest {
    * false: a new app may not call it. An app that calls it already keeps it, and a change to it is told how it is called.
    */
   sends?: boolean;
+  /** The ask is the person's own, typed here, and not one that a session sent (`Turn.mine`). */
+  mine?: boolean;
   /**
    * Asked before an app that reads from other apps' actions it did not read from before is kept, a new app included:
    * true is Allow, false is Not now, which drops the turn. Absent: it is kept (Mini's install review still asks).
@@ -527,6 +529,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
         reply: strip ? stripSteps(reply) : reply,
         ...(plan ? { plan } : {}),
         ...(naming ? { naming } : {}),
+        ...(request.mine ? { mine: true } : {}),
       });
     } catch (e) {
       return unchanged("failed", [...problems, { code: "html.size", message: (e as Error).message }]);

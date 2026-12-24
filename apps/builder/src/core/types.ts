@@ -142,6 +142,9 @@ export interface Turn {
   plan?: string;
   /** A turn that changed the app's name or icon: both as they were and as they became, so undo and redo carry them (core/naming.ts). */
   naming?: { from: import("./naming").Naming; to: import("./naming").Naming };
+  /** This page and every one before it was made here, on the person's own ask: no teammate's page and no session's turn is among them
+   *  (core/app/realPreview.ts). Absent when that is not known, as on turns kept before there was such a mark. */
+  mine?: true;
 }
 
 /** An html app draft: the current source, its header, and the history undo moves through. */

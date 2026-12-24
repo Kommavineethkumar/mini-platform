@@ -56,8 +56,8 @@ Nothing in Rust was changed.
   the host enforces and the install review shows.
 - **Installed:** the page's runtime sends only the ids the manifest names to `/api/v1/actions/invoke`; any other id
   fails in the page and never reaches Mini.
-- **Preview and smoke run:** no other app is reached. `mini.use` rejects at once with "Other apps' data shows once
-  this app is installed in Mini.", which the app is told to catch and show as its empty state.
+- **Preview and smoke run:** no other app is reached. `mini.use` answers with the sample the app brings for the id, or rejects
+  with "Other apps' data shows once this app is installed in Mini.", which the app is told to catch and show as its empty state.
 
 ## Verified on the real host
 
@@ -78,8 +78,8 @@ Nothing in Rust was changed.
   opened in light and dark) is written but has not been run: there was no browser on the machine it was written on.
 - **Changes to an app** are shown the actions the change's own words name (`catalogText(…, matchingOnly)`), and none when
   they name none, so "add my notes to this" can be made but "make it green" carries no list.
-- **The preview shows the empty state**, never the person's real data. Builder could read the data itself to fill the
-  preview, but that would put the person's notes into unreviewed generated code, so it does not.
+- **The preview shows a sample** the app brings, not the person's real data. With a Labs switch the person can put their own in it
+  for a moment, in a page that is closed off first ([builder-real-preview.md](builder-real-preview.md)).
 - **Output shapes** are only as good as each action's `output` schema. Files' reads and the Board's report say theirs now;
   Capital, Check-ins and Focus still say little.
 - **The check is made when the app is built.** The ids in the code become the manifest. A draft whose html is changed

@@ -50,7 +50,7 @@
 .bd-working[data-room] .bd-stage-view:is(.phone, .tablet) .bd-compare { inset: 0; }
 .bd-working[data-room] .bd-build { border: 0; border-radius: var(--r-2xl); background: var(--ground); box-shadow: var(--win-shadow); }
 .bd-working[data-room] .bd-stage[data-pointing] .bd-stage-view, .bd-working[data-room] .bd-stage[data-editing] .bd-stage-view { outline-offset: 0; }
-.bd-working[data-room] :is(.bd-stage-busy, .bd-point-hint) { align-self: center; }
+.bd-working[data-room] :is(.bd-stage-busy, .bd-point-hint, .bd-real) { align-self: center; }
 
 /* The box to ask, docked: a strip of the row at rest. It grows upwards out of its place, so the row never moves. */
 .bd-thread-card { display: contents; }

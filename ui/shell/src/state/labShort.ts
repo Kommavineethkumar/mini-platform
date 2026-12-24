@@ -105,6 +105,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   versions: "See every version of your app as a picture, and go back to any of them.",
   askabout: "Ask a question about your app without changing it.",
   appsends: "Apps you make can add a task or a note to your other apps. Mini asks you each time.",
+  apprealpreview: "See your real notes or tasks in an app you are making, before you add it to Mini.",
   allsizes: "See your app on a phone, a tablet and a wide screen at once.",
   lineup: "Type your next changes while one is being made. They run in order.",
   wherechanged: "Points out each part of your app that just changed.",
