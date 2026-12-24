@@ -34,6 +34,8 @@ export function runAt(r: SkipRoutine, from: number, now: number): number | undef
 
 /** When the routine runs next, past what is being skipped; undefined when it is not known. */
 export function nextRunOf(r: SkipRoutine, now: number): number | undefined {
+  // Its one date over, the host still wakes a one-time routine now and then, which is no run.
+  if (r.schedule.kind === "once") return nextRuns(r.schedule, r.tzOffsetMinutes, now, 1)[0];
   const until = skipping(r, now);
   return until === undefined ? known(r.host?.nextAt) : runAt(r, until, now);
 }

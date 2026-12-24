@@ -3,6 +3,7 @@ import { Button, Field, LinkButton, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Mode, type Routine, type ScheduleForm, describeSchedule, defaultCatchUp, newId, parseSchedulePreset, validateSchedule } from "../core";
+import { onAfterSave, overProblem } from "../once";
 import { type RoutineRow, api, explain } from "./api";
 import { useHeld } from "./drafts";
 import { ScheduleFields, ScheduleMoreControls, useActiveSheet, useScheduleFields } from "./scheduleFields";
@@ -63,7 +64,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
   const startMode = routine?.mode ?? initialMode ?? (bot ? "read" : "ask");
   const [mode, setMode] = useState<Mode>(startMode === "full" ? "ask" : startMode);
   const [busy, setBusy] = useState(false);
-  const words = JSON.stringify([label, chat, prompt, kind, every, unit, at, days, cron, mode, catchUp, respectFocus, trigger, cooldown, botTitle, botRole, botInstructions]);
+  const words = JSON.stringify([label, chat, prompt, kind, every, unit, at, days, cron, sched.cal.words, mode, catchUp, respectFocus, trigger, cooldown, botTitle, botRole, botInstructions]);
   const [asOpened] = useState(words);
   useHeld(busy || botPending || words !== asOpened, onHeld);
   const saving = useRef(false);
@@ -84,9 +85,10 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
     const conversationId = currentChat.current.trim();
     if (!conversationId) { setError(unavailable ? "Enter the chat's ID. You can copy it from the chat's menu." : "Pick a Bot or chat to continue."); return; }
     if (!prompt.trim()) { setError("Write the message to send each time."); return; }
-    const bad = validateSchedule(form);
-    if (bad) { setError(bad); return; }
     const now = Date.now();
+    const bad = validateSchedule(form) ?? (routine && !routine.enabled && JSON.stringify(form) === JSON.stringify(routine.schedule) ? null : overProblem(form, tz, now));
+    if (bad) { setError(bad); return; }
+    const on = onAfterSave(routine, form, tz, now);
     const previous = routine?.heartbeat;
     const chatTitle = previous && previous.conversationId !== conversationId
       ? conversations?.find(c => c.id === conversationId)?.title
@@ -111,7 +113,9 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       cooldownSec: trigger ? Math.max(0, Number(cooldown) || 0) : undefined,
       notify: routine?.notify ?? ((mini.settings.notify as Routine["notify"]) || "toast"),
       allow: [],
-      enabled: routine?.enabled ?? true,
+      enabled: on,
+      ranOnce: on ? undefined : routine?.ranOnce,
+      ...(form.kind === "once" ? { skipUntil: undefined } : {}),
       createdAt: routine?.createdAt ?? now,
       updatedAt: now,
     };

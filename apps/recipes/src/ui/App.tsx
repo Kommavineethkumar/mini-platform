@@ -26,6 +26,7 @@ import { RoutineViewSwitch, Week, useRoutineWeek } from "./Week";
 import { isSlashToFocus } from "./slash";
 import { focusFell } from "./focus";
 import { nextRunOf, skipping } from "../skip";
+import { isOnce, onceLine, onceOver } from "../once";
 import { RecentlyDeleted, putBackLine } from "./RecentlyDeleted";
 import { SkipRuns } from "./SkipRuns";
 import { isNewRecipe, lastRunLine } from "./fresh";
@@ -507,6 +508,8 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
   };
   const toggle = async (r: RoutineRow, on: boolean) => {
     if (deleting.current === r.id || toggling.current.has(r.id)) return;
+    // A one-time routine whose day is over takes a new date first.
+    if (on && onceOver(r, Date.now())) { onEdit(r); return; }
     toggling.current.add(r.id);
     setTogglePending(new Set(toggling.current));
     setErr(null);
@@ -552,7 +555,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
                   <span class="t">{r.label}</span>
                   <span class="s" id={`routine-${r.id}-when`}>
                     <span><Icon name="clock" size={11} />{isZoned(r.schedule) ? describeSchedule(r.schedule) : r.host?.describe ?? describeSchedule(r.schedule)}</span>
-                    <span>{skipped !== undefined ? `Skipping runs until ${formatWhen(next ?? skipped, tz, Date.now(), r.schedule.timeZone)}` : r.enabled ? (next ? `Next ${formatWhen(next, tz, Date.now(), r.schedule.timeZone)}` : "Not scheduled") : paused ? <span class="rc-err">{/^(paused|waiting)\b/i.test(paused) ? paused : `Paused: ${paused}`}</span> : "Paused"}</span>
+                    <span>{skipped !== undefined ? `Skipping runs until ${formatWhen(next ?? skipped, tz, Date.now(), r.schedule.timeZone)}` : r.enabled ? (next ? `Next ${formatWhen(next, tz, Date.now(), r.schedule.timeZone)}` : "Not scheduled") : onceLine(r, tz, Date.now()) ? onceLine(r, tz, Date.now()) : paused ? <span class="rc-err">{/^(paused|waiting|missed)\b/i.test(paused) ? paused : `Paused: ${paused}`}</span> : "Paused"}</span>
                     {hb ? <span title={r.heartbeat?.prompt}><Icon name="agent" size={11} /><span title={r.heartbeat?.chatTitle ? undefined : r.heartbeat?.conversationId}>{r.heartbeat?.chatTitle ?? "A chat"}</span>: {clip(r.heartbeat?.prompt ?? "", 60)}</span>
                       : note ? <span title="Runs a copy of the note, taken when it was scheduled in Notes"><Icon name="note" size={11} />A recipe note in Notes</span>
                       : <span>{recipe ? recipe.title : <span class="rc-err">Recipe deleted</span>}</span>}
@@ -573,9 +576,9 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
             {menu?.id === r.id && (
               <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label={`More for ${r.label}`} onClose={() => setMenu(null)}>
                 <MenuItem icon={failed ? "refresh" : "play"} disabled={busy === r.id} onClick={() => { setMenu(null); void runNow(r); }}>{runLabel}</MenuItem>
-                <MenuItem icon={r.enabled ? "pause" : "play"} disabled={mutating} onClick={() => { setMenu(null); void toggle(r, !r.enabled); }}>{r.enabled ? "Pause" : "Resume"}</MenuItem>
+                <MenuItem icon={r.enabled ? "pause" : "play"} disabled={mutating} onClick={() => { setMenu(null); void toggle(r, !r.enabled); }}>{r.enabled ? "Pause" : onceOver(r, Date.now()) ? "Choose a new date" : "Resume"}</MenuItem>
                 {skipped !== undefined ? <MenuItem icon="clock" disabled={mutating} onClick={() => { setMenu(null); void stopSkipping(r); }}>Stop skipping runs</MenuItem>
-                  : r.enabled && next ? <MenuItem icon="clock" disabled={mutating} onClick={() => { setMenu(null); setSkipFor(r); }}>Skip runs…</MenuItem> : null}
+                  : r.enabled && next && !isOnce(r) ? <MenuItem icon="clock" disabled={mutating} onClick={() => { setMenu(null); setSkipFor(r); }}>Skip runs…</MenuItem> : null}
                 <MenuItem icon={note ? "note" : "edit"} disabled={!editable} onClick={() => { setMenu(null); onEdit(r); }}>{note ? "Open the note" : "Edit"}</MenuItem>
                 <MenuSep />
                 <MenuItem icon="trash" danger disabled={busy === r.id || mutating} onClick={() => { if (running.current.has(r.id) || toggling.current.has(r.id)) return; setMenu(null); setAsking(r); }}>Delete…</MenuItem>

@@ -36,7 +36,9 @@ import {
   cleanBotRef,
   dedupeKey,
   describeBotResult,
+  hasTimeOfDay,
   hostSchedule,
+  isDurable,
   keepRuns,
   isZoned,
   nextRuns,
@@ -94,6 +96,7 @@ import { labOn } from "./labs";
 import type { ListedAction } from "./practice";
 import { RETRY_WAITS, RUN_LIMIT_MS, failNote, failRule, missingNotes, refused, roomFor, worthRetry } from "./stepFail";
 import { nextRunOf } from "./skip";
+import { isOnce, onceDone, onceMissedWords, onceOver, overProblem } from "./once";
 import { EACH_ASKS, NOTHING_TO_DO, eachAsks, needOf, needsRun } from "./stepEach";
 import { gateStep } from "./stepGate";
 import { type EachOutput, runEach } from "./runEach";
@@ -192,7 +195,8 @@ async function hostSet(ctx: WorkerCtx, r: Routine, previousSlot?: number): Promi
     catchUp,
     // A heartbeat (a bot's check-in, most often) is a durable host schedule: a window that comes while Mini is closed or
     // background work is paused is kept, the newest once if it catches up, and runs when Mini is back or the pause ends.
-    ...(isHeartbeat(r) ? { missed: catchUp ? "once" : "skip" } : {}),
+    // So is one that runs once a month, every few weeks or once (core.ts `isDurable`).
+    ...(isDurable(r) ? { missed: catchUp ? "once" : "skip" } : {}),
     tzOffsetMinutes: plan.tzOffsetMinutes,
     action: FIRE_ACTION,
     input: { routineId: r.id },
@@ -335,8 +339,25 @@ async function clearDeferral(ctx: WorkerCtx, id: string) {
 async function nextRegular(ctx: WorkerCtx, r: Routine, now: number): Promise<number | undefined> {
   const cal = nextRuns(r.schedule, r.tzOffsetMinutes, now + 1000, 1)[0];
   if (cal !== undefined) return cal;
+  if (isOnce(r)) return undefined; // its date is the only one: what the host wakes it for next is no run
   const at = (await hostEntries(ctx)).get(r.id)?.nextAt;
   return typeof at === "number" && at > now ? at : undefined;
+}
+
+/**
+ * The host's wake for a routine whose dates it has used up: give it the next ones. A one-time routine has none, so its day
+ * went by without a run (Mini was closed too long, or it does not catch up): it is switched off and the person is told. Not
+ * while a run held back by Focus still waits.
+ */
+async function calendarRefresh(ctx: WorkerCtx, routine: Routine): Promise<void> {
+  const now = Date.now();
+  if (!onceOver(routine, now)) { await hostSet(ctx, routine); return; }
+  const held = await kv.get<Deferral>(ctx, KEY.deferral + routine.id);
+  if (held && now - held.retryAt < 18 * 3_600_000) return;
+  const why = onceMissedWords(routine, now);
+  await pauseWithReason(ctx, routine, why);
+  if (routine.notify === "none") return;
+  await ctx.cap("notify", "toast", { text: `${routine.label} did not run. ${why}`.slice(0, 300), action: "See the routine", view: { viewId: "main", params: { tab: "routines", routineId: routine.id } } }).catch(() => undefined);
 }
 
 /**
@@ -518,6 +539,12 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
       }
     }
     if (!held && deferredRetry) await clearDeferral(ctx, id);
+    if (!held && isOnce(routine)) {
+      // Off before it runs, so a run cut short never comes again.
+      const done = onceDone(routine, started);
+      await saveRoutine(ctx, done);
+      await hostSet(ctx, done).catch((e: unknown) => ctx.log("one-time schedule not switched off", errText(e)));
+    }
   }
   let mode: Mode = routine.mode ?? "ask";
   const tz = offsetFor(routine.schedule, routine.tzOffsetMinutes, started);
@@ -561,7 +588,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
   // A note routine's runs show in the note's Recent runs too, beside the ones the person ran from the note.
   if (routine.note) await remember(ctx, KEY.noteRuns + routine.note.noteId, out).catch((e: unknown) => ctx.log("note run not kept", errText(e)));
   if (!isHeartbeat(routine)) await publishSidebar(ctx);
-  if (!held && (!comparison || comparison.changed)) await notify(ctx, routine.notify, out, routine.label);
+  if (!held && (!comparison || comparison.changed)) await notify(ctx, routine.notify, !manual && isOnce(routine) ? { ...out, summary: `${out.summary.replace(/\.$/, "")}. It was to run once, so it is off now.` } : out, routine.label);
   if (!manual) selfPaused = (await afterScheduledFire(ctx, id, out, { reregister: !deferredRetry, held, slot })) || selfPaused;
   if (!manual && !selfPaused && !held && out.status !== "skipped" && runFailed(out)) {
     throw Object.assign(new Error(out.summary), { code: "upstream_error", detail: { runId: out.id, routine: id } });
@@ -1366,7 +1393,7 @@ export default defineWorker<RecipesActions>({
     if (host && window !== undefined && input.calendarRefresh === true) {
       const id = String(input.routineId ?? "");
       const routine = await kv.get<Routine>(ctx, KEY.routine + id);
-      if (routine?.enabled && isZoned(routine.schedule)) await hostSet(ctx, routine);
+      if (routine?.enabled && isZoned(routine.schedule)) await calendarRefresh(ctx, routine);
       return { id: newId("run"), recipeId: routine?.recipeId ?? "", routineId: id, at: Date.now(), durationMs: 0,
         via: "schedule", status: "skipped", summary: "Calendar schedule refreshed.", steps: [] };
     }
@@ -1399,9 +1426,11 @@ export default defineWorker<RecipesActions>({
     // A name that is not a zone is ignored: the offset behaviour applies, nothing throws.
     const device = input.tzOffsetMinutes === undefined || input.tzOffsetMinutes === null ? await kv.get<{ timeZone?: string }>(ctx, KEY.device).catch(() => null) : null;
     const ianaZone = validZone(input.timeZone) ? input.timeZone : validZone(device?.timeZone) ? device!.timeZone : undefined;
-    const calendar = form.kind === "daily" || form.kind === "weekdays" || form.kind === "days";
+    const calendar = hasTimeOfDay(form);
     if (ianaZone && calendar) form.timeZone = ianaZone;
     const tz = ianaZone && calendar ? zoneOffsetAt(ianaZone, now) : zone.tz;
+    const over = overProblem(form, tz, now);
+    if (over) throw Object.assign(new Error(over), { code: "invalid_input" });
     let bot: BotRef | undefined;
     if (input.botTrigger !== undefined && input.botTrigger !== null) {
       const ref = cleanBotRef(input.botTrigger, ROUTINE_EVENT);
@@ -1474,8 +1503,10 @@ export default defineWorker<RecipesActions>({
       throw Object.assign(new Error("Only the person can resume this routine (Recipes, or Bot Studio in Agent)."), { code: "forbidden", detail: { routine: r.id } });
     }
     unchangedSince(input?.expectedRoutine, r);
+    if (!r.enabled && onceOver(r, Date.now())) throw Object.assign(new Error("Its one date is over. Choose a new one in Recipes to run it again."), { code: "conflict", detail: { routine: r.id } });
     const next: Routine = { ...r, enabled: true, updatedAt: Date.now() };
     delete next.pausedReason;
+    delete next.ranOnce;
     if (!r.enabled) delete next.skipUntil; // turned on again: it runs from now
     await saveRoutine(ctx, next);
     await hostSet(ctx, next);
@@ -1534,8 +1565,9 @@ export default defineWorker<RecipesActions>({
     if (kept.routine.note && noteRoutineOf(await listRoutinesOnly(ctx), kept.routine.note.noteId)) {
       throw Object.assign(new Error("That note has another schedule now, so nothing was put back."), { code: "conflict", detail: { routine: id } });
     }
-    const routine: Routine = { ...kept.routine, id, updatedAt: Date.now() };
+    let routine: Routine = { ...kept.routine, id, updatedAt: Date.now() };
     delete routine.nextSlot;
+    if (routine.enabled && onceOver(routine, Date.now())) routine = { ...routine, enabled: false, pausedReason: onceMissedWords(routine, Date.now()) };
     await saveRoutine(ctx, routine);
     if (kept.history.length) await kv.set(ctx, KEY.history + id, kept.history);
     if (typeof kept.definition === "string") await kv.set(ctx, KEY.noteDef + id, kept.definition);

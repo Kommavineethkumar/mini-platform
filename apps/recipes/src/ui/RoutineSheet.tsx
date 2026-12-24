@@ -3,6 +3,8 @@ import { Button, Checkbox, Field, IconButton, LinkButton, Select, Sheet } from "
 import { mini } from "@mini/sdk";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, newId, nextRuns, resolveInputs, runsFrom, setAllowedAction, validateSchedule } from "../core";
+import { isCalendarKind } from "../calendar";
+import { onAfterSave, overProblem } from "../once";
 import { UNDO } from "../recentlyDeleted";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
@@ -44,13 +46,14 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   const [saved, setSaved] = useState<Routine | undefined>(routine);
   const [ran, setRan] = useState<RoutineRow["history"][number] | null>(null);
   // Changed: differs from what opened or was saved last. Inputs typed in the recipe and brought here count as typed.
-  const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, catchUp, trigger, cooldown, notify, respectFocus, bot, botEvent, botSend, allow, inputs]);
+  const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, sched.cal.words, catchUp, trigger, cooldown, notify, respectFocus, bot, botEvent, botSend, allow, inputs]);
   const words = wordsWith(values);
   const [asSaved, setAsSaved] = useState(() => wordsWith(initialValues(recipe, routine?.inputs)));
   useHeld(busy !== null || words !== asSaved, onHeld);
   const [runNote, setRunNote] = useState<string>();
 
-  const formError = validateSchedule(form);
+  // A date that is over is only a problem when it is meant to run: a routine that is off keeps its old one.
+  const formError = validateSchedule(form) ?? (routine && !routine.enabled && JSON.stringify(form) === JSON.stringify(routine.schedule) ? null : overProblem(form, tz, Date.now()));
   const preview = useMemo(() => nextRuns(form, tz, runsFrom({ skipUntil: routine?.skipUntil }, Date.now()), 3), [JSON.stringify(form), tz]);
   // "More options" opens by itself when something inside it already differs from its default.
   const [moreOpen, setMoreOpen] = useState(() => {
@@ -103,13 +106,14 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       ...(botTrigger ? { botTrigger } : {}),
       ...(respectFocus ? { respectFocus: true } : {}),
       ...(routine?.nextSlot !== undefined ? { nextSlot: routine.nextSlot } : {}),
-      ...(routine?.skipUntil !== undefined ? { skipUntil: routine.skipUntil } : {}),
+      ...(routine?.skipUntil !== undefined && form.kind !== "once" ? { skipUntil: routine.skipUntil } : {}),
       ...(routine?.failures ? { failures: routine.failures } : {}),
       triggerOnEvent: trigger || undefined,
       cooldownSec: trigger ? Math.max(0, Number(cooldown) || 0) : undefined,
       notify,
       allow: recipe.actions.every((a) => allowedActions.includes(a)) ? [] : allowedActions.length ? allowedActions : ["-"], // "-": nothing
-      enabled: routine?.enabled ?? true,
+      enabled: onAfterSave(routine, form, tz, now),
+      ...(routine?.ranOnce !== undefined && !onAfterSave(routine, form, tz, now) ? { ranOnce: routine.ranOnce } : {}),
       createdAt: saved?.createdAt ?? now,
       updatedAt: now,
     };
@@ -176,7 +180,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
         else composingInputs.current.delete(name);
       }} /></div>}
 
-      {formError ? <div class="rc-err">{formError}</div> : (
+      {formError ? <div class="rc-err">{formError}</div> : isCalendarKind(form.kind) ? null : (
         <div class="rc-sub">{preview.length ? `Next runs: ${preview.map((p) => formatWhen(p, tz, Date.now(), form.timeZone)).join(", ")}` : routine?.host?.nextAt ? `Next run: ${formatWhen(routine.host.nextAt, tz, Date.now(), form.timeZone)}` : "Mini works out the next run when you save."}</div>
       )}
 
