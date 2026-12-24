@@ -226,12 +226,18 @@ export async function openDiscussed(title: string, where: Context): Promise<bool
   return true;
 }
 
-/** Who the item a mention in a discussion is about is with now: null when with nobody, undefined when that cannot be read here. */
-export async function withNow({ account, org, note }: InboxItem): Promise<DiscussionEntry["with"] | null | undefined> {
+/** The workspace or project an inbox row comes from, as this person is in it. Null for one they are not in any more, or that has no team. */
+export function teamOfRow({ account, org, note }: Pick<InboxItem, "account" | "org" | "note">): CollabScope | null {
   const tree = contexts.peek(), at = bareId(note.workspaceId ?? "");
   const where = at ? resolveContext(tree, { account, org: bareId(org), workspace: `${account}/${at}`, ...(note.projectId ? { project: bareId(note.projectId) } : {}) }) : null;
   const scope = tree && where && (!note.projectId || where.project) ? scopeFor({ ...tree, active: where }, "team") : null;
-  if (!scope || scope.kind === "personal") return undefined;
+  return scope?.kind === "personal" ? null : scope;
+}
+
+/** Who the item a mention in a discussion is about is with now: null when with nobody, undefined when that cannot be read here. */
+export async function withNow(it: InboxItem): Promise<DiscussionEntry["with"] | null | undefined> {
+  const scope = teamOfRow(it), { note } = it;
+  if (!scope) return undefined;
   await loadIndex(scope);
   const index = untracked(() => indexOf(scope)), entry = index?.status === "ready" ? entryFor(index.entries, note.title ?? "") : undefined;
   return entry && (entry.with ?? null);

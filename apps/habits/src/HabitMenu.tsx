@@ -20,7 +20,7 @@ export function HabitMenu({ habit, onCommand, up, down, page, together, away, ai
       {at && (
         <Popover x={at.x} y={at.y} width={230} label={habit.name} onClose={() => setAt(null)}>
           {habit.amount > 1 && habit.status === "active" && item("amount", "plus", "Enter an amount…")}
-          {canSkip && (state === "skipped" ? item("unskip", "right", "Do not skip today") : item("skip", "right", "Skip today"))}
+          {canSkip && (state === "skipped" ? item("unskip", "undo", "Do not skip today") : item("skip", "right", "Skip today"))}
           {!page && (habit.status === "paused" ? item("resume", "play", "Start again") : habit.status === "active" && item("pause", "pause", "Pause until I start again"))}
           {!page && item("edit", "edit", "Edit")}
           {aims && <>
@@ -28,8 +28,8 @@ export function HabitMenu({ habit, onCommand, up, down, page, together, away, ai
             {item("goal", "flag", aims.goal ? "Change goal for the week" : "Set a goal for the week")}
             {item("end", "cal", aims.end ? "Change last day" : "Set a last day")}
           </>}
-          {!stopped && together && (together === "is" ? item("leave", "users", "Stop keeping it together") : item("keep", "users", "Keep it together"))}
-          {page && !stopped && together === "is" && away !== undefined && item("away", "clock", away ? "Change when you are back" : "Say you are away")}
+          {!stopped && together && (together === "is" ? item("leave", "user", "Stop keeping it together") : item("keep", "users", "Keep it together"))}
+          {page && !stopped && together === "is" && away !== undefined && item("away", "cal", away ? "Change when you are back" : "Say you are away")}
           {(up || down) && <MenuSep />}
           {up && item("up", "up", "Move up")}
           {down && item("down", "down", "Move down")}
