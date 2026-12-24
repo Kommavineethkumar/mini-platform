@@ -25180,8 +25180,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.17.0",
-    "sha256": "f59ef3f7b0f206590487272a3387feee0c0c055115b4918345555ccd5123f673",
-    "size": 1375756,
+    "sha256": "8d55c8f15ec6ca7f175ba95126476772fc8f5a6fb72c1e6064cb9354547973d2",
+    "size": 1375801,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -29729,8 +29729,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.23.0",
-    "sha256": "ef9ceefd822b3be95c04b77e4c83e1be08e743af830b15c6496a40dadc2aaa65",
-    "size": 397224,
+    "sha256": "182482287c33b9d543bb4d12b86c5cbd0e8edaf7eb1eefd7ce1cbf53bfe71d27",
+    "size": 397242,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -38215,14 +38215,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.32.0",
-    "sha256": "3dabefd3a74f5da8abd0e4e1bf676f45bcdd134c3ac733e0f32baefd2afc2315",
-    "size": 659851,
+    "version": "1.33.0",
+    "sha256": "7b2f2f7206641becbd0f8590413ea548bbbe83ce897d5801779c2b209701222b",
+    "size": 660768,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.32.0",
+      "version": "1.33.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -74401,8 +74401,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.32.0",
-    "sha256": "dc8ffc4f64d411b037ec1a1a088539db54fdb6203e59e4d7797a7646af2b8c39",
-    "size": 661531,
+    "sha256": "deac7b52fbd1d9425cace5e338edf7dd5748ca4160ffe16fbb5ca4cb6b860db3",
+    "size": 661550,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -92462,8 +92462,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.43.0",
-    "sha256": "cdb0d8ecf0794ee6145a33bc0fbccede66693e5ef36f15c98868ed90734ff91d",
-    "size": 884626,
+    "sha256": "0b15595277b9205f107b990f701d23aee38935954cac2c76440a75aedcc406c9",
+    "size": 884715,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
