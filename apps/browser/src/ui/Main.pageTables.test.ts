@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { openMenuGroup } from "../test-support/moreMenu";
 
 vi.mock("./PageTablesDialog", () => ({ PageTablesDialog: () => null }));
 vi.mock("../shell", async (orig) => ({ ...(await orig<typeof import("../shell")>()), postShell: () => {} }));
@@ -41,6 +42,7 @@ it("waits under More… in the menu, and opens for the tab in front", async () =
   await act(async () => { (document.querySelector('.br-bar button[aria-label="More"]') as HTMLElement).click(); await settle(); });
   expect(row("Get a table from this page…")).toBeUndefined();
   await act(async () => { row("More…")?.click(); await settle(); });
+  await openMenuGroup("Save from this page");
   await act(async () => { row("Get a table from this page…")?.click(); await settle(); });
   expect(tablesTab.value).toBe(id);
   expect(document.querySelector('[role="menu"]')).toBeNull();

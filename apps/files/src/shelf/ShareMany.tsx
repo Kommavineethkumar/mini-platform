@@ -6,19 +6,26 @@ import { useFocusBack } from "../focus";
 import { OFFLINE, ShelfProblem } from "./copy";
 import { lookAt, readOwn } from "./disk";
 import { type Bytes, FULL, shelfWords } from "./jobs";
+import { GroupPick, NO_GROUP, placeOf, unnamed } from "./GroupPick";
 import { type Item, MANY_MAX, manyWords, shareEach, type State, TOO_MANY } from "./many";
-import { cleanWhy, plural, WHY_MAX } from "./shelf";
+import { type Placing, placingOf } from "./placing";
+import { cleanWhy, plural, type SharedFile, WHY_MAX } from "./shelf";
+import { useGroups } from "./useGroups";
 
 export interface ShareManyProps {
   paths: readonly string[];
   workspace: string | undefined;
   team: string;
+  scopeKey: string;
+  /** All that is shared, for the groups there are. */
+  files: SharedFile[];
   /** Why the button waits, in words: opening, offline. */
   wait?: string;
   draft: (path: string) => boolean;
   /** This person already shares this very file. */
   shared: (path: string) => boolean;
-  share: (file: Bytes, why: string, onPart: (done: number, of: number) => void, signal: AbortSignal) => Promise<unknown>;
+  /** `astray`: the group it could not be put in. */
+  share: (file: Bytes, why: string, onPart: (done: number, of: number) => void, signal: AbortSignal, placing?: Placing) => Promise<{ astray?: string }>;
   /** Said outside the dialog: everything went, or it was closed on the way. */
   say: (words: string) => void;
   /** Every file went. */
@@ -29,9 +36,12 @@ interface LeftOut { path: string; name: string; why: string }
 const leaf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const Tile = ({ name }: { name: string }) => { const entry = { kind: "file", name }; return <span class={`shelf-icon tone-${fileTone(entry)}`} aria-hidden="true"><Icon name={fileIcon(entry)} size={16} /></span>; };
 
-export function ShareMany({ paths, workspace, team, wait, draft, shared, share, say, onDone, onClose }: ShareManyProps) {
+export function ShareMany({ paths, workspace, team, scopeKey, files, wait, draft, shared, share, say, onDone, onClose }: ShareManyProps) {
   const [found, setFound] = useState<{ go: Item[]; out: LeftOut[] }>();
   const [why, setWhy] = useState("");
+  const groups = useGroups(scopeKey, files), [group, setGroup] = useState(NO_GROUP);
+  // How many are shared but not in the group they were meant for.
+  const astray = useRef(0);
   const [states, setStates] = useState<Record<string, State>>({});
   const [run, setRun] = useState<{ at: number; of: number; name: string; part: number; stopping: boolean }>();
   const [end, setEnd] = useState("");
@@ -59,8 +69,8 @@ export function ShareMany({ paths, workspace, team, wait, draft, shared, share, 
   const left = useMemo(() => (found?.go ?? []).filter((item) => states[item.path]?.kind !== "shared"), [found, states]);
   const tried = !!end;
   const go = async () => {
-    if (run || wait || !left.length) return;
-    const mine = new AbortController(), items = left, line = cleanWhy(why);
+    if (run || wait || !left.length || unnamed(group)) return;
+    const mine = new AbortController(), items = left, line = cleanWhy(why), placing = placingOf(groups, placeOf(group, groups.groups));
     job.current = mine;
     setEnd("");
     let at = 0;
@@ -74,7 +84,7 @@ export function ShareMany({ paths, workspace, team, wait, draft, shared, share, 
         if (alive.current) setFound((now) => now && { ...now, go: now.go.map((g) => g.path === item.path ? { ...g, size: file.bytes.length } : g) });
         throw new ShelfProblem("This file changed while the dialog was open. Its size is up to date now.");
       }
-      await share(file, line, (done, of) => show(item.name, done / of), mine.signal);
+      if ((await share(file, line, (done, of) => show(item.name, done / of), mine.signal, placing)).astray !== undefined) astray.current++;
     }, {
       go: () => !mine.signal.aborted,
       state: (item, state) => {
@@ -83,7 +93,8 @@ export function ShareMany({ paths, workspace, team, wait, draft, shared, share, 
       },
       words: shelfWords, final: (words) => words === OFFLINE || words === FULL,
     });
-    const already = (found?.go.length ?? 0) - items.length, words = manyWords(already + result.shared.length, result.failed.map((f) => f.name), team);
+    const already = (found?.go.length ?? 0) - items.length, missed = astray.current, told = manyWords(already + result.shared.length, result.failed.map((f) => f.name), team),
+      words = `${told}${missed ? `${told.endsWith(".") ? "" : "."} ${missed === 1 ? "One is" : `${missed} are`} not in the group yet. Move ${missed === 1 ? "it" : "them"} there in Shared files.` : ""}`;
     if (!alive.current) { if (result.shared.length || already) say(words); return; }
     setRun(undefined);
     if (result.failed.length) { setEnd(words); return; }
@@ -96,7 +107,7 @@ export function ShareMany({ paths, workspace, team, wait, draft, shared, share, 
   const drafts = (found?.go ?? []).filter((item) => states[item.path]?.kind !== "shared" && draft(item.path)).map((item) => item.name);
   return <Dialog title={found && count ? `Share ${plural(count, "file")} with ${team}` : `Share with ${team}`} width={480} onClose={onClose}
     footer={<><Button disabled={run?.stopping} onClick={run ? stop : onClose}>{run ? run.stopping ? "Stopping…" : "Cancel" : tried || none ? "Close" : "Cancel"}</Button>
-      {!none && <Button kind="primary" disabled={!found || !!run || !!wait} onClick={() => void go()}>{run ? "Sharing…" : tried ? `Share the other ${left.length === 1 ? "file" : left.length}` : `Share ${count ? plural(count, "file") : "files"}`}</Button>}</>}>
+      {!none && <Button kind="primary" disabled={!found || !!run || !!wait || unnamed(group)} onClick={() => void go()}>{run ? "Sharing…" : tried ? `Share the other ${left.length === 1 ? "file" : left.length}` : `Share ${count ? plural(count, "file") : "files"}`}</Button>}</>}>
     <div class="shelf-share">
       {!found && <p class="shelf-says" role="status">Looking at the files…</p>}
       {none && <Banner tone="warn" role="alert">None of these files can be shared.</Banner>}
@@ -114,6 +125,7 @@ export function ShareMany({ paths, workspace, team, wait, draft, shared, share, 
       </section>}
       {!none && <>
         <Field label="Why (optional)" value={why} onInput={(text) => setWhy(text.slice(0, WHY_MAX))} placeholder="Everything for Monday's meeting" disabled={!!run} onEnter={() => void go()} hint={count > 1 ? "The same line goes with every file." : undefined} />
+        {groups.state === "ready" && <GroupPick label="Group (optional)" groups={groups.groups} value={group} disabled={!!run} onChange={setGroup} onEnter={() => void go()} />}
         <p class="shelf-says">Everyone who can open {team} will see these copies, the files' names, your name and what you write here. They can comment on them and save them. Your own files stay where they are, and their folders aren't shown.</p>
         {drafts.length > 0 && <p class="shelf-note"><Icon name="info" size={13} /><span>Your unsaved edits are not in the copy of {drafts.join(", ")}. Save the file first to include them.</span></p>}
         {wait && !run && <p class="shelf-note" role="status"><Icon name="cloudoff" size={13} />{wait}</p>}

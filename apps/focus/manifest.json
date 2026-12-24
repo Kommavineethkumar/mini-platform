@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -44,7 +44,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "See what is next on your Schedule and which times suit a plan to focus together, list your team from Board when you choose who may reach you, suggest what to focus on from today's plan in Capital and your Board tasks, and, when you press for it, move a task to done, tick a to-do in its note, add a line to the note a block came from or keep a time to focus together free in your Schedule"
+      "reason": "See what is next on your Schedule, when your team keeps time free of meetings, and which times suit a plan to focus together and who is away then, list your team from Board when you choose who may reach you, suggest what to focus on from today's plan in Capital and your Board tasks, and, when you press for it, move a task to done, tick a to-do in its note, add a line to the note a block came from or keep a time to focus together free in your Schedule"
     },
     {
       "id": "schedule",
