@@ -3,6 +3,7 @@ import { Button, EmptyPanel } from "@mini/kit";
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { formatBytes } from "../core";
+import type { FindParts } from "../find/useFindInFile";
 import { appOf, type Family, type Kind } from "./kind";
 import { MediaView } from "./MediaView";
 import { openPack } from "./pack";
@@ -19,7 +20,7 @@ import "./kinds.css";
 
 type Doc = { family: "word"; doc: WordDoc } | { family: "sheet"; book: Book } | { family: "slides"; deck: Deck };
 type State = { kind: "reading" } | { kind: "failed"; message: string; retry: boolean } | { kind: "ready"; doc: Doc };
-export interface KindProps { path: string; size: number; kind: Kind; inSight: boolean; copy: (text: string) => Promise<boolean>; onWords: (on: boolean) => void }
+export interface KindProps { path: string; size: number; kind: Kind; inSight: boolean; copy: (text: string) => Promise<boolean>; onWords: (on: boolean) => void; onParts: (parts: FindParts | undefined) => void }
 
 const many = (n: number, one: string): string => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
 async function readDoc(family: Family, path: string, size: number, workspace: string | undefined): Promise<Doc> {
@@ -36,7 +37,7 @@ export function KindView(props: KindProps): JSX.Element {
   return props.kind.types ? <MediaView {...props} types={props.kind.types} /> : <OfficeView {...props} />;
 }
 
-function OfficeView({ path, size, kind, copy, onWords }: KindProps) {
+function OfficeView({ path, size, kind, copy, onWords, onParts }: KindProps) {
   const name = path.slice(path.lastIndexOf("/") + 1);
   const [state, setState] = useState<State>({ kind: "reading" });
   const [turn, setTurn] = useState(0);
@@ -80,7 +81,7 @@ function OfficeView({ path, size, kind, copy, onWords }: KindProps) {
     } else {
       can = true;
       if (doc.book.sheets.length > 1) facts.push(many(doc.book.sheets.length, "sheet"));
-      page = <SheetView name={name} book={doc.book} forCopy={forCopy} />;
+      page = <SheetView name={name} book={doc.book} forCopy={forCopy} onParts={onParts} />;
     }
   }
   const copyWords = async () => {
