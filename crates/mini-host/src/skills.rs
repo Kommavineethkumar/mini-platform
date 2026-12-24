@@ -43,6 +43,8 @@ pub struct Skill {
     pub version: Option<i64>,
     /// Team skills: `org`, `workspace` or `project`, and that scope's portal id.
     pub scope: Option<(&'static str, String)>,
+    /// It came with Mini, in a first-party app. Anyone else's (another app's, a team's) is theirs, whatever it calls itself.
+    pub bundled: bool,
 }
 
 impl Skill {
@@ -55,7 +57,18 @@ impl Skill {
             v["scope"] = json!(kind);
             v["scopeId"] = json!(id);
         }
+        if self.bundled {
+            v["bundled"] = json!(true);
+        }
+        v["hash"] = json!(self.hash());
         v
+    }
+
+    /// What the skill says, as a fingerprint: the Agent keeps the one the person read, so a skill whose words changed since
+    /// is shown to them again before it is used.
+    fn hash(&self) -> String {
+        let said = format!("{}\n{}\n{}", self.name, self.description, self.body);
+        crate::state::sha256_hex(said.as_bytes())[..32].to_string()
     }
 }
 
@@ -180,7 +193,7 @@ pub fn scan_root(root: &Path, confine: &Path, source: &str) -> Vec<Skill> {
             Some(app) => format!("app:{app}:{name}"),
             None => format!("{source}:{name}"),
         };
-        out.push(Skill { id, name, description, source: source.to_string(), body: body.trim().to_string(), bytes: text.len(), version: None, scope: None });
+        out.push(Skill { id, name, description, source: source.to_string(), body: body.trim().to_string(), bytes: text.len(), version: None, scope: None, bundled: false });
     }
     out
 }
@@ -199,7 +212,11 @@ fn visible_skills<'a>(state: &'a S, ctx: &'a Context, fresh_team: Option<Vec<Ski
     installs.sort_by(|a, b| a.id.cmp(&b.id));
     let app_skills = installs.into_iter().map(|app| {
         let rel = app.manifest.skills.as_deref().unwrap_or_default();
-        scan_root(&app.dir.join(rel.trim_end_matches('/')), &app.dir, &format!("app:{}", app.id))
+        let mut found = scan_root(&app.dir.join(rel.trim_end_matches('/')), &app.dir, &format!("app:{}", app.id));
+        if apps::is_first_party(&app) {
+            found.iter_mut().for_each(|s| s.bundled = true);
+        }
+        found
     });
     let team = std::iter::once_with(move || fresh_team.unwrap_or_else(|| team_skills(state, ctx)));
     Ok(profile.chain(app_skills).chain(team).flatten().take(MAX_TOTAL))
@@ -247,6 +264,7 @@ fn team_from_entry(ctx: &Context, acct: &str, org: &str, entry: &crate::orgdata:
                 bytes: t.body.len(),
                 version: Some(t.version),
                 scope: Some((kind, scope_id.clone())),
+                bundled: false,
             });
         }
     }
@@ -477,7 +495,7 @@ fn write_and_verify(state: &S, ctx: &Context, root: &Path, file: &Path, name: &s
     if back["id"] != id.as_str() || back["description"] != p.description.as_str() || back["body"] != p.body || back["bytes"] != p.text.len() {
         return Err(MiniError::internal("The saved skill did not read back as written."));
     }
-    Ok(json!({ "id": id, "name": name, "description": p.description, "source": "profile", "bytes": p.text.len() }))
+    Ok(json!({ "id": id, "name": name, "description": p.description, "source": "profile", "bytes": p.text.len(), "hash": back["hash"] }))
 }
 
 /// How a personal skill's folder is found for an edit or a reset.
@@ -574,15 +592,44 @@ pub(crate) fn reset(state: &S, ctx: &Context, name: &str) -> MiniResult<Value> {
     if !collect(state, ctx)?.iter().any(|s| s.name == name && s.source == BUILTIN_SOURCE) {
         return Err(MiniError::invalid("This skill has no built-in version to go back to.").with_detail(json!({ "reason": "no_original" })));
     }
+    remove_folder(&file, "Remove the folder yourself to go back to the original.")?;
+    Ok(json!({ "name": name, "reset": true }))
+}
+
+/// Delete a skill's `SKILL.md` and its folder, and nothing else: a folder that holds other files is refused, with `instead`.
+fn remove_folder(file: &Path, instead: &str) -> MiniResult<()> {
     let dir = file.parent().ok_or_else(|| MiniError::internal("Could not find the skill folder."))?;
     let only_the_file = std::fs::read_dir(dir).map_err(|e| MiniError::internal(format!("Could not read the skill folder: {e}")))?.filter_map(Result::ok).all(|e| e.file_name() == "SKILL.md");
     if !only_the_file {
-        return Err(MiniError::invalid("This skill has other files in its folder, so Mini will not remove it. Remove the folder yourself to go back to the original.")
+        return Err(MiniError::invalid(format!("This skill has other files in its folder, so Mini will not remove it. {instead}"))
             .with_detail(json!({ "reason": "has_other_files" })));
     }
-    std::fs::remove_file(&file).map_err(|e| MiniError::internal(format!("Could not remove your copy: {e}")))?;
-    std::fs::remove_dir(dir).map_err(|e| MiniError::internal(format!("Could not remove your copy: {e}")))?;
-    Ok(json!({ "name": name, "reset": true }))
+    std::fs::remove_file(file).map_err(|e| MiniError::internal(format!("Could not remove the skill: {e}")))?;
+    std::fs::remove_dir(dir).map_err(|e| MiniError::internal(format!("Could not remove the skill: {e}")))
+}
+
+/// Remove a skill the person saved. Answers with what it said (`description`, `body`), so the window can offer Undo: that is
+/// an ordinary save of the same text.
+pub(crate) fn remove(state: &S, name: &str) -> MiniResult<Value> {
+    if !valid_name(name) {
+        return Err(MiniError::invalid("That is not a skill name."));
+    }
+    let _lock = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(root) = skills_root(state, false)? else { return Err(no_saved_skill()) };
+    let by_hand = "You can turn it off here, or remove its folder from your skills folder yourself.";
+    let file = match find_own(&root, name) {
+        Ok(Own::Editable(file)) => file,
+        Ok(Own::Absent) => return Err(no_saved_skill()),
+        // A header or a folder Mini did not write: undo could not bring it back as it was.
+        Err(e) if e.code == ErrorCode::InvalidInput => {
+            let detail = e.detail.clone().unwrap_or_else(|| json!({}));
+            return Err(MiniError::invalid(format!("Mini did not write this skill's file, so it will not remove it. {by_hand}")).with_detail(detail));
+        }
+        Err(e) => return Err(e),
+    };
+    let was = scan_root(&root, &root, "profile").into_iter().find(|s| s.name == name).ok_or_else(no_saved_skill)?;
+    remove_folder(&file, by_hand)?;
+    Ok(json!({ "name": name, "removed": true, "description": was.description, "body": was.body }))
 }
 
 #[cfg(test)]

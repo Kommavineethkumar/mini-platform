@@ -95,7 +95,7 @@ export interface TabsState {
  * One visit. `run` / `runName` say which agent run opened it (agent visits only; `runName` is the task's name when the
  * Agent sent one). `id` is the host history entry's id, set on entries that came from the host's history API (data-protection.md DP12).
  */
-export interface HistoryEntry { url: string; title: string; visitedAt: number; by: "you" | "agent"; run?: string; runName?: string; id?: string; /** `project-<key>` (core/identity.ts); absent = personal. */ profile?: string }
+export interface HistoryEntry { url: string; title: string; visitedAt: number; by: "you" | "agent"; run?: string; runName?: string; id?: string; /** `project-<key>` (core/identity.ts); absent = personal. */ profile?: string; /** The workspace of a visit from the host, when it says one (Labs: History by workspace). Never in the Browser's own list, which is one workspace's. */ workspace?: string }
 
 export interface BookmarkFolder { id: string; name: string }
 export interface Bookmark {
@@ -192,6 +192,8 @@ export interface Settings {
   labsPageLinks: boolean;
   /** Labs, A link goes to the page you already have open (sameTab.ts, core/sameTab.ts): a link from another app shows the tab already on that page. Off by default. */
   labsSameTab: boolean;
+  /** Labs, History by workspace (historyWhere.ts): History opens on the pages of this workspace, with every workspace one choice away. Off by default. */
+  labsWorkspaceHistory: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -238,6 +240,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsDetails: false,
   labsPageLinks: false,
   labsSameTab: false,
+  labsWorkspaceHistory: false,
 };
 
 export const KV = {
@@ -322,6 +325,8 @@ export const KV = {
   plainSites: "browser.plainSites",
   /** Labs, Live cards for websites (siteCards.ts): the person's cards (sites, names and places on a page, never what was read) and the ready-made ones turned off. */
   siteCards: "browser.siteCards",
+  /** Labs, Live pieces (pieces/pieces.ts): the parts of pages in the sidebar or on a site's page (addresses and places, never what a page says). */
+  pieces: "browser.pieces",
   /** Labs, Live cards for websites (cardOffer.ts): when Mini last suggested a card, how that went, and marks of the pages it was turned down for. No address. */
   cardOffers: "browser.cardOffers",
   /** Offers to watch a page (core/watchOffer.ts): when Mini last asked, how many in a row nobody took, whether it is off, and marks of pages not to ask about. No address. */
@@ -341,6 +346,8 @@ export const KV = {
   projectTrailPrefix: "browser.projectTrail.",
   /** Labs, Projects: whether the person's lists last showed only the project they were in. */
   projectOnly: "browser.projectOnly",
+  /** Labs, History by workspace: whether History last showed every workspace, for this one. */
+  historyEverywhere: "browser.historyEverywhere",
 } as const;
 
 export const HISTORY_CAP = 5000;

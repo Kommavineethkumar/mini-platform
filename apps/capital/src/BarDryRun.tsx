@@ -1,6 +1,6 @@
 // "The bar knows the pane", a dry run in the Capital pane (CONTRACT § 5, "A dry run in the pane"): while the command bar is
 // open over Capital and the person arrows onto planning, closing or deleting an hour, changing the backlog or the Agent queue,
-// what it would do is drawn in the pane before anything runs: the hour, opportunity or task it touches is outlined where the
+// what it would do is drawn in the pane before anything runs: the hour, backlog item or task it touches is outlined where the
 // page shows it, a new one shows as a dashed ghost row, and a strip along the bottom of the pane (the bar covers the top)
 // says what would happen and whether Undo in the bar could take it back. Only drawn: nothing here can be pressed, nothing is
 // read, written or stored, the page shown stays the page shown, and the drawing goes when the shell says so (the row moved,
@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { capitalDryRun, dryCaption, dryDetail, dryTarget, dryUndo, type CapitalDryContext, type CapitalDryRun, type DryAsk, type DryTarget } from "./barPreview";
+import { categoryName } from "./core";
 import { clockWord } from "./planTimes";
 
 /** The part of `mini.bar` Capital uses; absent with an older SDK or outside Mini, and then nothing is drawn. */
@@ -61,14 +62,14 @@ export function dryMarkFor(drawn: DrawnDryRun | null, tab: string): DryMark | nu
   if (!t.ghost) return { id: t.id, ghost: null };
   const r = drawn.run;
   switch (r.kind) {
-    case "plan": return { id: null, ghost: { title: r.intention, meta: `planned · ${r.category}`, time: r.startTime } };
+    case "plan": return { id: null, ghost: { title: r.intention, meta: `planned · ${categoryName(r.category)}`, time: r.startTime } };
     case "add": return { id: null, ghost: { title: r.title, meta: `${r.minutes} minutes · ${r.energy}` } };
     case "queue": return { id: null, ghost: { title: r.title, meta: "inbox" } };
     default: return null;
   }
 }
 
-/** The dashed ghost row a new hour, opportunity or task would be. Hidden from screen readers: the strip says the same. */
+/** The dashed ghost row a new hour, backlog item or task would be. Hidden from screen readers: the strip says the same. */
 export function DryGhost({ ghost }: { ghost: NonNullable<DryMark["ghost"]> }) {
   return (
     <article class="dry-ghost" aria-hidden="true">

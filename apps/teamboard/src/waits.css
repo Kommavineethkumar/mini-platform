@@ -12,7 +12,7 @@
 .done-tell-acts { display: flex; align-items: center; gap: var(--sp-1); margin-left: auto; }
 /* The undo of the same move stands above the offer, so that it covers nothing and the offer stays still when it goes. */
 .tb-undo:has(+ .done-tell) { position: relative; left: auto; bottom: auto; transform: none; align-self: center; flex: none; margin: var(--sp-2) var(--sp-4); animation: none; }
-@media (max-width: 640px) { .done-tell { padding-left: var(--sp-3); padding-right: var(--sp-3); } .done-tell-line > .inp.done-tell-what { flex-basis: 100%; max-width: none; } }
+@media (max-width: 640px) { .done-tell { padding-left: var(--sp-3); padding-right: var(--sp-3); } .done-tell-line > .inp.done-tell-what { flex-basis: 160px; max-width: none; } }
 
 .done-note { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--ok-wash); }
 .done-note.ready { background: var(--info-wash); }

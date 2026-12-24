@@ -11,7 +11,7 @@ import { Code, ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { CORE_TOOLS, MCP_CLIENTS, clientForRow, mcpHelp, type McpClient } from "./mcp";
 import { WEEK_MS, WEEK_READ_LIMIT, agentTools, callsWord, isActive, paneScopes, tokenWords, weekCalls } from "./connectedAgentModel";
-import { MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { CellName, MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { PlatformTools } from "./PlatformTools";
 
 const statusPill = (a: ExternalAgent) => (
@@ -49,7 +49,7 @@ export function Agents(props: PageProps) {
                   { key: "n", title: "Agent", render: (a) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{a.name}</b> },
                   { key: "k", title: "Kind", render: (a) => a.kind },
                   { key: "s", title: "Status", render: statusPill },
-                  { key: "l", title: "Last seen", render: (a) => (a.lastSeenAt ? ago(a.lastSeenAt) : "Never") },
+                  { key: "l", title: "Last seen", render: (a) => <><CellName>Last seen</CellName>{a.lastSeenAt ? ago(a.lastSeenAt) : "Never"}</> },
                   { key: "x", title: "", align: "right", width: 90, render: (a) => <Button size="sm" kind="ghost" onClick={(e) => { e.stopPropagation(); askRevoke(a); }}>Disconnect</Button> },
                 ]} />
             )}

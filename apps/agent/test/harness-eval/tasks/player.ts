@@ -39,7 +39,7 @@ const LOOKING_FOR: Record<string, string> = {
   "files.list.v1": "list the files in a folder", "files.read.v1": "read a file", "files.move.v1": "move a file to another folder", "files.folder.create.v1": "make a folder",
   "files.trash.v1": "put a file in the trash", "files.write.v1": "write text to a file", "files.search.v1": "search files",
   "schedule.events.list.v1": "what is on my calendar", "schedule.event.create.v1": "add an event to my calendar",
-  "spending.add.v1": "write down money I spent", "spending.update.v1": "correct an amount I wrote down", "spending.search.v1": "find what I spent on something", "spending.month.v1": "what I spent this month",
+  "spending.add.v1": "write down money I spent", "spending.update.v1": "correct an amount I wrote down", "spending.search.v1": "find what I spent on something", "spending.month.v1": "what I spent this month", "spending.overview.v1": "what is left of my money this month after the bills",
   "bills.upcoming.v1": "bills that are due soon", "bills.paid.v1": "mark a bill as paid",
   "teamboard.tasks.list.v1": "list the tasks on the board", "teamboard.task.create.v1": "add a task to the board", "teamboard.task.update.v1": "change a task on the board",
   "agent.report.write.v1": "write a report with figures from several apps", "agent.report.refresh.v1": "update the figures of a report",

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.64.0",
+  "version": "1.67.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3812,11 +3812,7 @@
       },
       "sideEffect": "local",
       "handler": "worker",
-      "timeoutMs": 120000,
-      "preview": {
-        "kind": "text",
-        "template": "Writes “{title}” as a note, with facts read from your apps"
-      }
+      "timeoutMs": 120000
     },
     {
       "id": "agent.report.refresh.v1",
@@ -3888,11 +3884,7 @@
       },
       "sideEffect": "local",
       "handler": "worker",
-      "timeoutMs": 120000,
-      "preview": {
-        "kind": "text",
-        "template": "Updates the facts in note {id}"
-      }
+      "timeoutMs": 120000
     },
     {
       "id": "agent.report.facts.v1",

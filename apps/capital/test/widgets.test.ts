@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { checkWidgetData } from "@mini/sdk";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { WidgetData } from "@mini/types";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Row } from "../src/core";
 import { nextHourWidget, nextStart, weekWidget } from "../src/widgets";
 import worker from "../src/worker";
@@ -24,13 +24,15 @@ describe("Next hour", () => {
   it("leads with the hour running now, then what is next, then the ones still to close", () => {
     const w = nextHourWidget([hour("later", "16:00"), hour("live", "14:00"), hour("early", "09:00"), hour("closed", "10:00", { status: "completed" }), hour("old", "09:00", { date: "2026-12-23" })], [item("b", 15)], NOW);
     sound(w);
-    expect(w.items?.map((i) => [i.id, i.subtitle, i.action?.icon])).toEqual([["live", "Now, until 15:00", "check"], ["later", "16:00 · in 1 h 40 min", undefined], ["early", "09:00 · Over, not closed yet", "check"]]);
+    expect(w.items?.map((i) => [i.id, i.subtitle, i.action?.icon])).toEqual([["live", "Now to 15:00", "check"], ["later", "16:00 · in 1 h 40 min", undefined], ["early", "09:00 · Not closed", "check"]]);
     expect([w.value, w.subtitle, w.glance?.text]).toEqual([40, "min left", "40 min left"]);
     // Mini counts down by itself: to the end of this hour, or to the start of the next one when none is on.
     expect(w.endsAt).toBe(NOW + 40 * 60_000);
     expect(nextHourWidget([hour("later", "16:00")], [], NOW).endsAt).toBe(NOW + 100 * 60_000);
     expect(nextHourWidget([], [], NOW)).not.toHaveProperty("endsAt");
     expect(w.items?.[0]?.open).toEqual({ app: "dev.mini.capital", view: "main", params: { closeHourId: "live" } });
+    expect(w.items?.[1]?.open).toMatchObject({ params: { hourId: "later" } });
+    expect(w.footer?.open).toMatchObject({ params: { section: "Today" } });
     expect(w.add).toMatchObject({ id: "capital.hour.plan.v1", field: "intention", input: { date: DAY, startTime: "15:00", category: "Artifact Creation", workMode: "human" }, done: "Planned for 15:00" });
   });
 
@@ -40,11 +42,17 @@ describe("Next hour", () => {
     expect(w.items?.map((i) => [i.title, i.subtitle, i.action?.label])).toEqual([["Item a", "From your backlog · 30 min", "Plan it"]]);
     expect(w.items?.[0]?.action?.input).toEqual({ date: DAY, startTime: "14:20", intention: "Item a", category: "Learning", workMode: "human" });
     expect(w.items?.[0]?.action?.done).not.toContain("Item a");
+    expect(w.items?.[0]?.open).toMatchObject({ params: { backlogId: "a" } });
     const none = nextHourWidget([], [], NOW);
     sound(none);
     expect(none).toMatchObject({ kind: "empty", empty: { text: "Nothing is planned. Say what the next hour is for." }, glance: { text: "Nothing planned" } });
     const past = [1, 2, 3].map((n) => hour(`p${n}`, "09:00", { status: "completed", category: "Learning" }));
-    expect(nextHourWidget(past, [], NOW).empty?.text).toContain("hour of learning");
+    const doneDay = nextHourWidget(past, [], NOW);
+    sound(doneDay);
+    expect([doneDay.empty?.text, doneDay.glance?.text]).toEqual(["Today's plan is done: 3 hours closed.", "3 hours closed"]);
+    expect(nextHourWidget(past.map((h) => ({ ...h, date: "2026-12-23" })), [], NOW).empty?.text).toContain("hour of learning");
+    // One still to close is not a day that is done.
+    expect(nextHourWidget([...past, hour("open", "08:00")], [], NOW).glance?.text).toBe("1 to close");
   });
 
   it("plans no hour that would start tomorrow", () => {
@@ -59,6 +67,7 @@ describe("This week", () => {
     const w = weekWidget([hour("a", "09:00", { status: "completed", score: 5 }), hour("b", "10:00", { status: "completed", date: "2026-12-22", score: 2 }), hour("c", "11:00")], NOW);
     sound(w);
     expect(w).toMatchObject({ kind: "chart", value: 2, unit: "hours", glance: { text: "2 hours this week" } });
+    expect(w.footer?.open).toMatchObject({ params: { section: "7-day patterns" } });
     expect(w.series?.[0]).toEqual({ name: "1 scored 4 or 5", points: [["Fri", 0], ["Sat", 0], ["Sun", 0], ["Mon", 0], ["Tue", 1], ["Wed", 0], ["Thu", 1]] });
     const none = weekWidget([], NOW);
     sound(none);
@@ -98,6 +107,25 @@ describe("ticking an hour off", () => {
     await expect(worker["capital.hour.reopen.v1"]({ id: "nope" }, ctx)).rejects.toThrow("Record not found");
   });
 
+  it("a second tick changes nothing, so it offers no Undo that would open the hour again", async () => {
+    store.set("capital.hours.t", hour("t", "09:00"));
+    expect(await worker["capital.hour.done.v1"]({ id: "t" }, ctx)).toMatchObject({ undo: { action: "capital.hour.restore.v1" } });
+    expect(await worker["capital.hour.done.v1"]({ id: "t" }, ctx)).toMatchObject({ undo: null });
+  });
+
+  describe("the week asked for without a day", () => {
+    const zone = process.env.TZ;
+    afterEach(() => { vi.useRealTimers(); if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+
+    it("ends on the person's own day, not on the day in London", async () => {
+      process.env.TZ = "America/Los_Angeles";
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-25T04:00:00Z") });
+      const asked = await worker["capital.analytics.weekly.v1"]({}, ctx);
+      expect(asked).toEqual(await worker["capital.analytics.weekly.v1"]({ date: "2026-12-24" }, ctx));
+      expect(asked).not.toEqual(await worker["capital.analytics.weekly.v1"]({ date: "2026-12-25" }, ctx));
+    });
+  });
+
   it("the widgets read the store through the worker", async () => {
     expect(checkWidgetData(await worker["capital.widget.next.v1"]({}, ctx))).toBeNull();
     expect(checkWidgetData(await worker["capital.widget.weekly.v1"]({}, ctx))).toBeNull();
@@ -107,4 +135,11 @@ describe("ticking an hour off", () => {
 it("the manifest's samples are sound", () => {
   expect(manifest.widgets.map((w) => w.title)).toEqual(["Next hour", "This week"]);
   for (const w of manifest.widgets) sound(w.preview);
+});
+
+it("nothing a person reads says \"opportunity\": it is a backlog item, as on the page", () => {
+  const read = (v: unknown): string[] => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(read) : []);
+  expect(read(manifest).filter((s) => /opportunit/i.test(s) && !s.includes("Opportunity Development"))).toEqual([]);
+  const w = nextHourWidget([], [item("x", 30, { title: "" })], NOW);
+  expect(w.items?.[0]?.title).toBe("Backlog item");
 });

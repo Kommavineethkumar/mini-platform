@@ -105,10 +105,10 @@ export type NotesActions = {
   "notes.widget.pinned.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.recent.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.todos.v1": { input: { limit?: number; note?: string } | undefined; output: import("./todos/widget").TodosWidget };
-  "notes.widget.todoNotes.v1": { input: { note?: string } | undefined; output: { choices: { value: string; label: string; hint: string }[]; none?: string } };
+  "notes.widget.todoNotes.v1": { input: { note?: string; find?: string } | undefined; output: { choices: { value: string; label: string; hint: string }[]; more?: true; none?: string } };
   /** "One note" (onenote/widget.ts), what there is to choose from, and the line its box adds. */
   "notes.widget.one.v1": { input: { note?: string } | undefined; output: import("@mini/types").WidgetData };
-  "notes.widget.notes.v1": { input: { note?: string } | undefined; output: { choices: import("@mini/types").WidgetChoice[]; none?: string } };
+  "notes.widget.notes.v1": { input: { note?: string; find?: string } | undefined; output: { choices: import("@mini/types").WidgetChoice[]; more?: true; none?: string } };
   "notes.line.add.v1": { input: { id: string; text: string; expectedWorkspace?: string }; output: NotesActions["notes.append.v1"]["output"] };
   "notes.todo.reword.v1": { input: import("./todos/move").TodoWords & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.todo.set.v1": { input: import("./todos/widget").TodoTick & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
@@ -807,7 +807,7 @@ export function placeActions(place: PlaceState, more: readonly MorePlaceRow[] = 
 
 /** An earlier version of a note's text. `at` is when that text was written; `savedAt` when it was set aside. */
 export interface Revision { id: string; text: string; at: number; savedAt: number }
-export interface RevisionView extends Revision { title: string; words: number }
+export interface RevisionView extends Revision { title: string; words: number; /** Whose version of a shared note it is: "Priya", "Before Priya changed it". */ who?: string }
 
 /** Revisions live beside the notes under their own prefix, so `note:` listings never see them. */
 export const REV_PREFIX = "rev:";
@@ -862,13 +862,13 @@ export const HELD_FROM_AGENT = "held, from the Agent";
  * Revisions oldest first, ending with the note as it is now: the items of a RewindScrubber. Structural: no kit import here.
  * A version whose text is in `held` (Baton: an Agent's write with an edit still waiting) says so in its summary.
  */
-export function revisionTimeline(revs: Revision[], current: { text: string; updatedAt: number }, held?: ReadonlySet<string>): { id: string; label: string; ts: number; summary?: string }[] {
+export function revisionTimeline(revs: (Revision & { who?: string })[], current: { text: string; updatedAt: number; who?: string }, held?: ReadonlySet<string>): { id: string; label: string; ts: number; summary?: string }[] {
   const items = [...revs].sort((a, b) => a.at - b.at || a.savedAt - b.savedAt).map((r) => {
-    const summary = revisionSummary(r.text, current.text);
+    const summary = `${r.who ? `${r.who} · ` : ""}${revisionSummary(r.text, current.text)}`;
     return { id: r.id, label: titleOf(r.text), ts: r.at, summary: held?.has(r.text) ? `${summary} · ${HELD_FROM_AGENT}` : summary };
   });
   const last = items[items.length - 1]?.ts ?? 0;
-  items.push({ id: CURRENT_REVISION, label: "Current version", ts: Math.max(current.updatedAt, last + 1), summary: `${wordCount(current.text)} words · what you see now` });
+  items.push({ id: CURRENT_REVISION, label: "Current version", ts: Math.max(current.updatedAt, last + 1), summary: `${current.who ? `${current.who} · ` : ""}${wordCount(current.text)} words · what you see now` });
   return items;
 }
 
