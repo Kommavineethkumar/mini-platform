@@ -572,8 +572,10 @@ export class Desk {
     if (!ok) return;
     this.keepDraft("new", c.path, "");
     this.keepSuggest("new", c.path, "", null);
-    this.ui.compose = null;
     this.ui.said = "Comment posted";
+    // Sending can take a while. Who has gone on to another file, perhaps to write there, is left alone.
+    if (this.front() !== c.path) { this.changed(); return; }
+    this.ui.compose = null;
     this.show(id, "thread");
   }
   private fits(value: unknown): boolean {

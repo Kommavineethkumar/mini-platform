@@ -172,6 +172,22 @@ describe("writing a comment", () => {
     await commentKey();
     await until(() => expect(panel()?.querySelector("textarea")?.value).toBe(""));
   });
+  it("leaves a comment begun in the next file alone when the last one is slow to go", async () => {
+    await mount(); await open("plan.txt"); await caret(1); await commentKey();
+    await until(() => expect(panel()?.querySelector("textarea")).not.toBeNull());
+    await type(panel()?.querySelector("textarea"), "Slow");
+    let sent = () => {};
+    const r = room(), send = r.update.bind(r);
+    r.update = async (id, value) => { await new Promise<void>((done) => { sent = done; }); return send(id, value); };
+    await press(button("Post comment"));
+    await open("other.txt"); await commentKey();
+    await type(panel()?.querySelector("textarea"), "The next one");
+    await act(async () => { sent(); });
+    await until(() => expect(sharedOf("w:ws-a").entries.size).toBe(1));
+    await settle(20);
+    expect(panel()?.querySelector<HTMLTextAreaElement>(".ed-cm-new textarea")?.value).toBe("The next one");
+    expect(button("Post comment")?.disabled).toBe(false);
+  });
   it("is not offered on an empty line, nor in a file that holds keys", async () => {
     await mount(); await open("plan.txt"); await caret(4); await commentKey();
     expect(mocks.toast).toHaveBeenLastCalledWith("This line is empty. Choose one with words on it.");
