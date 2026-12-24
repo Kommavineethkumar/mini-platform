@@ -41,7 +41,7 @@ try {
 | Notes | [`notes.todos.open.v1`](app-actions/notes.md#list-open-to-dos) | Lists the unticked checkboxes in all notes, each with its note; the notes changed last come first. |
 | Board | [`teamboard.tasks.list.v1`](app-actions/teamboard.md#list-team-board-tasks) | Lists the tasks of the board that is open, or of a project you name. |
 | Board | [`teamboard.task.create.v1`](app-actions/teamboard.md#create-a-team-board-task) | Adds a task to the board of the current workspace (or project). |
-| Schedule | [`schedule.events.list.v1`](app-actions/schedule.md#read-my-schedule) | Reads the events on the person's Schedule for a few days: title, start and end (local time), who is invited and what they answered, who leads it when people take turns, notes, join link and whether it repeats. |
+| Schedule | [`schedule.events.list.v1`](app-actions/schedule.md#read-my-schedule) | Reads the person's calendar (Schedule) for this week or other days: title, start and end (local time), who is invited and what they answered, who leads it when people take turns, notes, join link and whether it repeats. |
 | Schedule | [`schedule.event.create.v1`](app-actions/schedule.md#add-an-event-to-my-schedule) | Adds one event to the person's Schedule as an Only me event: nobody else sees it, nobody is invited, and a team schedule is never touched (if the person shares when they are busy, others see only that they are busy then). |
 | Files | [`files.list.v1`](app-actions/files.md#list-workspace-files) | Lists one folder and marks blocked credential paths. |
 | Files | [`files.read.v1`](app-actions/files.md#preview-a-workspace-file) | Reads one file of the workspace: its text, or the rows of a csv file. |

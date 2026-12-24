@@ -1522,7 +1522,7 @@ const out = await ctx.invoke("platform.notify.v1", { text: "Call the plumber" })
 
 `platform.reminder.set.v1`
 
-Shows the person a notification with your text on a timer while Mini is open: once at a moment (at) or in a while (inMinutes), every so often (every) or once a day at a time (daily), on every day or only on some days of the week (days). One for a moment can come again every month or year (repeats). Give one of at, inMinutes, every and daily. Give the same id again to change it. For work an agent should redo on a timer, a bot or a routine fits better.
+Shows the person a notification with your text on a timer while Mini is open: once at a moment (at) or in a while (inMinutes), every so often (every) or once a day at a time (daily), on every day or only on some days of the week (days). One for a moment can come again every month or year (repeats). Use this when they say “remind me tomorrow”, “in an hour” or “every Monday”. Give one of at, inMinutes, every and daily. Give the same id again to change it. For work an agent should redo on a timer, a bot or a routine fits better.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
