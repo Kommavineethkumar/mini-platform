@@ -60,6 +60,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @keyframes creative-people-in { from { opacity: 0; transform: scale(.8); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .creative-app .people-here > li, .creative-app .people-here > li[data-here="arriving"] { transition: none; animation: none; } }
 :root[data-motion="reduced"] .creative-app .people-here > li, :root[data-motion="reduced"] .creative-app .people-here > li[data-here="arriving"] { transition: none; animation: none; }
+/* The counts break to a second line as one piece, never between a number and its word. */
+.creative-app.session .heading .tally { display: inline-block; white-space: pre; }
 .creative-app.session .heading .kind-item { color: var(--k-ink); }
 
 .creative-notice { flex: none; margin: var(--sp-2) var(--sp-3) 0; }
@@ -151,6 +153,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Find a card, over the lanes of a big session: the search, a chip for each label in use and how many match, in one row. */
 .creative-app .card-find { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; }
 .creative-app .card-find-field { flex: 0 1 32ch; min-width: 0; }
+@media (max-width: 480px) { .creative-app .card-find-field { flex-basis: 100%; } }
 .creative-app .card-find-labels { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .creative-app .card-find-count { margin: 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .creative-app .card-find:focus-within .search-key { opacity: 0; }
@@ -580,6 +583,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A pane or a narrow window: lanes stack and the page scrolls as one, people last. */
 @media (max-width: 760px) {
   .creative-app.session { overflow-y: auto; }
+  /* What flies in from the side (a hello, a moment's paper) never gives the page a sideways scroll. */
+  .creative-app.session { overflow-x: hidden; }
   .creative-app .work, .creative-app .work.with-people { flex: none; grid-template-columns: minmax(0, 1fr); }
   .creative-app .lanes { grid-template-columns: minmax(0, 1fr); }
   .creative-app .lane > ul, .creative-app .people { overflow: visible; }
