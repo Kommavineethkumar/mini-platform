@@ -1,7 +1,7 @@
 // The parts an answer in a row is made of: the box under the row, the word that says it is done, and a list whose rows keep
 // their place while they are answered.
 import type { ComponentChildren, RefObject } from "preact";
-import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Field, Icon } from "@mini/kit";
 import { useArrive } from "../moves";
 import { keepPlace, type Kept, type Me } from "../answerHere";
@@ -58,8 +58,17 @@ export function useFollow(...of: Answer[]): { at: RefObject<HTMLSpanElement>; pr
   return { at, pressed: () => { follow.current = true; } };
 }
 
+/** An answered row is read: once, also when the answer came through while the row was not on screen. */
+export function useMarkRead({ it, mark }: { it: { notice: { id: string; readAt: number | null }; also: readonly string[] }; mark: (id: string, failure: string, also?: readonly string[]) => boolean }, a: Answer, failure: string) {
+  const marked = useRef("");
+  const { id, readAt } = it.notice;
+  useEffect(() => {
+    if (a.phase === "done" && !readAt && marked.current !== id && mark(id, failure, it.also)) marked.current = id;
+  }, [a.phase, id, readAt]);
+}
+
 /** The buttons of an answer, beside the row's own Open. It draws no box, so the row lays them out itself. */
-export const Actions = ({ at, children }: { at: RefObject<HTMLSpanElement>; children?: ComponentChildren }) => <span ref={at} class="pt-answer-actions">{children}</span>;
+export const Actions = ({ at, wide, children }: { at: RefObject<HTMLSpanElement>; /** Two answers with long names: they go under the words sooner. */ wide?: boolean; children?: ComponentChildren }) => <span ref={at} class={`pt-answer-actions${wide ? " wide" : ""}`}>{children}</span>;
 export const Done = ({ children }: { children: ComponentChildren }) => <span class="pt-answer-done" role="status" tabIndex={-1}><Icon name="check" size={14} />{children}</span>;
 
 /** A box under the row; Escape closes it and what was typed stays. */

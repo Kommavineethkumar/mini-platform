@@ -7,7 +7,7 @@ import type { Context } from "@mini/types";
 import { parseSharedItem, type SharedItem } from "@mini/types/sharedItem";
 import { bare, type PresenceEvent } from "./inboxLogic";
 import { CORE } from "./layout";
-import { PEOPLE_TARGET, isAt, type Person } from "./peopleHereLogic";
+import { PEOPLE_TARGET, isAt, nameOf, type Person } from "./peopleHereLogic";
 
 /** How long an ask stands, and how long an answer is shown. */
 export const ASK_MS = 60_000;
@@ -130,7 +130,7 @@ export function beatHere(ev: PresenceEvent & { target?: { id?: unknown } }, acti
   if (bare(str(ev.scope?.workspaceId)) !== bare(active.workspace) || bare(str(ev.scope?.projectId)) !== bare(active.project)) return null;
   const from = str(ev.data?.peer?.id), live = (ev.data?.peer as { live?: unknown } | undefined)?.live;
   if (!from || !isObj(live) || live.v !== 1) return null;
-  return { from, name: [...str(ev.data?.peer?.name).trim()].slice(0, 80).join("") || "A teammate", mine: ev.mine === true, live };
+  return { from, name: nameOf(ev.data?.peer?.name), mine: ev.mine === true, live };
 }
 
 export function parseAnswers(live: Record<string, unknown>): WireAnswer[] {

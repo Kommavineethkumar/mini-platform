@@ -69,7 +69,6 @@ it("says when the person is here already, and adds only what is new to their car
 
 it("offers the same as a form, filled with what was read, and says plainly what is wrong with it", async () => {
   await mount(App, []);
-  await press("Add someone");
   await type(BOX, "Asha Rao, asha@example.com");
   await press("Fill in a form instead");
   expect(field("Name").value).toBe("Asha Rao");
@@ -96,7 +95,6 @@ it("offers the same as a form, filled with what was read, and says plainly what 
 it("keeps the words in the box when the card cannot be saved", async () => {
   await mount(App, []);
   store.fail.set("people.save.v1", { message: "People holds 5000 contacts, and that is the most it can." });
-  await press("Add someone");
   await type(BOX, "Asha Rao");
   await press("Save");
   expect(says()).toContain("People holds 5000 contacts");

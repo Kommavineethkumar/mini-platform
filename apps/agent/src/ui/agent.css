@@ -1311,6 +1311,27 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .md :is(sub, sup) { line-height: 0; }
 .md-math i { padding-inline-end: .04em; }
 .md-math-block { margin: var(--sp-25) var(--sp-5); font-size: var(--fs-lg); line-height: var(--lh-loose); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A line over several letters, a label over or under a part, and rows and columns with their brackets. */
+.md-math-bar { display: inline-block; line-height: 1.1; border-top: var(--bw) solid currentColor; }
+.md-math u { text-underline-offset: .15em; }
+.md-math-stack { display: inline-grid; justify-items: center; vertical-align: middle; line-height: 1.15; white-space: nowrap; }
+.md-math-stack.over { display: inline-block; vertical-align: baseline; text-align: center; } /* a block stands on its last line: the part, not the label over it */
+.md-math-stack.over > span { display: block; }
+.md-math-stack.over > :first-child { margin-block-end: -.35em; }
+.md-math-stack.under { vertical-align: baseline; }
+.md-math-stack.over > :first-child, .md-math-stack.under > :last-child { font-size: 75%; }
+.md-math-brace { border-bottom: var(--bw) solid currentColor; }
+.md-math-brace.over { border-bottom: 0; border-top: var(--bw) solid currentColor; }
+.md-math-table { display: inline-flex; align-items: stretch; max-width: 100%; margin-inline: var(--sp-05); vertical-align: middle; }
+.md-math-cells { display: grid; min-width: 0; gap: var(--sp-05) var(--sp-3); padding: var(--sp-05); overflow-x: auto; white-space: nowrap; line-height: var(--lh); }
+.md-math-table[data-cells="centre"] .md-math-cells { justify-items: center; }
+/* Lines that line up at a sign: what stands before it ends there. */
+.md-math-table[data-cells="signs"] .md-math-cells { column-gap: .3em; }
+.md-math-cells > .before { justify-self: end; }
+.md-math-side { position: relative; flex: none; width: .5em; }
+.md-math-side > span { position: absolute; inset: 0; overflow: hidden; opacity: 0; }
+.md-math-side > svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: currentColor; }
+.md-math-side path { vector-effect: non-scaling-stroke; }
 .md-kbd { padding: 1px var(--sp-1); border-radius: var(--r-xs); box-shadow: inset 0 0 0 1px var(--hair3), inset 0 -1px 0 var(--hair3); font: inherit; font-size: var(--fs-sm); }
 .md-terms { margin: 0 0 var(--sp-2); }
 .md-terms dt { font-weight: var(--fw-semibold); }
@@ -1451,6 +1472,9 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .skill-name { font-weight: var(--fw-semibold); }
 .skill-says { margin-top: var(--sp-05); font-size: var(--fs-sm); line-height: var(--lh); }
 .skill-from { margin-top: var(--sp-05); font-size: var(--fs-meta); }
+.skill-head { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.skill-head + .skill-list { margin-top: var(--sp-2); }
+.skill-read { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: var(--sp-2) 0 0; padding: 0; border: 0; font-size: var(--fs-sm); }
 .req-what { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; font-size: var(--fs-meta); }
 /* One field of the call. Its name stands out at the edge and every later line of its words is set in, so no line of a value looks like a field. */
 .req-field { display: block; padding-inline-start: var(--sp-3); text-indent: calc(-1 * var(--sp-3)); }
