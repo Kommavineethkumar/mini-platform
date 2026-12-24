@@ -29,7 +29,10 @@ export interface TerminalAsk {
 }
 
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
-const folderWords = (cwd: string): string => (cwd.replace(/\/+$/, "") === WORKSPACE ? "Your workspace folder" : pathName(cwd));
+/** A folder as host.pty takes it: one that says no beginning of its own is in the workspace folder. */
+export const hostFolder = (cwd: string): string =>
+  cwd.startsWith("/") || cwd.startsWith("${") || /^~(?:[\\/]|$)/.test(cwd) || isWindowsPath(cwd) ? cwd : `${WORKSPACE}/${cwd}`;
+export const folderWords = (cwd: string): string => (cwd.replace(/\/+$/, "") === WORKSPACE ? "Your workspace folder" : pathName(cwd));
 const noFolderWords = (what: string): string => `${what} is gone or can't be opened, so no terminal was opened.`;
 
 export function readTerminalAsk(data: unknown): TerminalAsk {
@@ -37,7 +40,7 @@ export function readTerminalAsk(data: unknown): TerminalAsk {
   const out: TerminalAsk = {};
   if (typeof d.cwd === "string" && d.cwd) {
     if (d.cwd.length > FOLDER_MAX || hasControl(d.cwd)) out.noFolder = noFolderWords("That folder");
-    else out.cwd = d.cwd.startsWith("/") || d.cwd.startsWith("${") || /^~(?:[\\/]|$)/.test(d.cwd) || isWindowsPath(d.cwd) ? d.cwd : `${WORKSPACE}/${d.cwd}`;
+    else out.cwd = hostFolder(d.cwd);
   }
   const name = text(d.name);
   if (name && !hasControl(name)) out.name = name.slice(0, NAME_MAX).trim();

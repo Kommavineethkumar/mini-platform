@@ -34,14 +34,15 @@ export function movePanes(was: Laid, now: Laid, pane: (id: string) => HTMLElemen
 /**
  * Tabs that open, close or change place, and the buttons after them. The strip is only as wide as its tabs and cuts off what is outside
  * it, so after a tab closed the ones coming in from the right would be cut on their way: for that moment it reaches further under what follows it.
+ * `still`: these are other tabs now, those of another project, and none of them opened or closed.
  */
-export function useTabMotion(bar: RefObject<HTMLElement | null>, strip: RefObject<HTMLElement | null>, keys: readonly string[], buttons: number): void {
+export function useTabMotion(bar: RefObject<HTMLElement | null>, strip: RefObject<HTMLElement | null>, keys: readonly string[], buttons: number, still = false): void {
   const count = useRef(keys.length);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   useLayoutEffect(() => {
     const closed = count.current - keys.length, el = strip.current;
     count.current = keys.length;
-    if (closed <= 0 || !el || motionLevel() !== "full" || !personActed()) return;
+    if (closed <= 0 || still || !el || motionLevel() !== "full" || !personActed()) return;
     // A strip with more tabs than fit keeps its width: its tabs come from under its own edge.
     if (el.scrollWidth <= el.clientWidth + 1) {
       const room = Math.min(closed, 6) * TAB_ROOM;
@@ -55,5 +56,5 @@ export function useTabMotion(bar: RefObject<HTMLElement | null>, strip: RefObjec
     }, UNDERWAY_MS);
   }, [keys.length]);
   useLayoutEffect(() => () => clearTimeout(timer.current), []);
-  useListMotion(bar, [...keys, ...Array.from({ length: buttons }, (_, i) => `after:${i}`)], { selector: "[data-tab-key], .tab-strip ~ .ib" });
+  useListMotion(bar, [...keys, ...Array.from({ length: buttons }, (_, i) => `after:${i}`)], { selector: "[data-tab-key], .tab-strip ~ .ib", still });
 }
