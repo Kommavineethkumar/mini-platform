@@ -1931,6 +1931,8 @@ export interface Run { easy?: import("./easy-steps").EasyUse }
 export interface RunOptions {
   /** Summaries, the tidy of memory and look-ups may run on a cheaper model: the one named here, else one Mini picks. Absent: off. */
   easySteps?: { model?: string };
+  /** At its step limit a run whose checklist is getting done goes on by itself, up to `GO_ON_TIMES` as far. Absent: it stops there. */
+  goOn?: boolean;
 }
 export interface Step {
   /** The model this step ran on, when it is not the run's own. */
