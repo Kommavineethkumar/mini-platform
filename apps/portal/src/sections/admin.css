@@ -7,7 +7,10 @@
 /* Overview: every count in one row while it fits, in equal cards after that. */
 .adm-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 124px), 1fr)); gap: var(--sp-3); }
 /* Two and two in a narrow pane, rather than three and one. */
-@container (max-width: 560px) { .adm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 560px) {
+  .adm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .adm-stats:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
+}
 .adm-stat { display: block; width: 100%; border: 0; margin: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: var(--r-lg); }
 .adm-stat .card { transition: background-color var(--dur-fast) var(--ease); }
 button.adm-stat:hover .card { background: var(--hover); }
@@ -27,6 +30,9 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 /* Workspaces: a short list of names beside the workspace being worked on, which gets the room. */
 .adm-list-detail { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--sp-6); align-items: start; }
 @container (max-width: 700px) { .adm-list-detail { grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); } }
+/* One app setting: what it is beside its control, or above it when the pane has no room for both. */
+.adm-setting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--sp-4); align-items: start; padding: var(--sp-35) 0; }
+@container (max-width: 560px) { .adm-setting { grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); } }
 .adm-title { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .adm-title-words { flex: 1; min-width: 0; }
 .adm-title-name { margin: 0; font-family: inherit; font-size: var(--pt-fs-title); font-weight: 650; letter-spacing: inherit; text-wrap: inherit; overflow-wrap: anywhere; }
@@ -42,14 +48,19 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .adm-queue-head { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--pt-page-y) var(--sp-4) var(--sp-3) var(--pt-page-x); }
 /* A row's own inset keeps its words on the page's edge and its fill just outside it. */
 .adm-queue-rows { display: flex; flex-direction: column; padding: 0 var(--sp-2) var(--sp-3) calc(var(--pt-page-x) - var(--sp-25)); }
-.adm-queue-row {
+.adm-queue-row, .adm-pick {
   appearance: none; border: 0; margin: 0; width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-2) var(--sp-25);
   border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink); font: inherit; text-align: left; transition: background-color var(--dur-fast) var(--ease);
 }
-.adm-queue-row:hover { background: var(--c-row-hov-c, var(--hover)); }
-.adm-queue-row:active { background: var(--press); }
-.adm-queue-row[aria-current="true"] { background: var(--c-row-sel-c, var(--sel)); }
-.adm-queue-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.adm-pick { flex-direction: column; align-items: stretch; gap: var(--sp-05); }
+.adm-queue-row:hover, .adm-pick:hover { background: var(--c-row-hov-c, var(--hover)); }
+.adm-queue-row:active, .adm-pick:active { background: var(--press); }
+.adm-queue-row[aria-current="true"], .adm-pick[aria-current="true"] { background: var(--c-row-sel-c, var(--sel)); }
+.adm-queue-row:focus-visible, .adm-pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* In the narrow list a decision's buttons go under its name rather than squeezing it to a word a line. */
+.adm-queue-list .decide-row { flex-wrap: wrap; }
+.adm-queue-list .decide-row > .mini-lr-main { flex: 1 1 200px; }
+.adm-queue-list .decide-row > .mini-lr-actions { margin-left: auto; }
 /* What is asked is the thing being decided on, so it may take a second line before it is cut. */
 .adm-queue-what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 /* The request's own name starts where its cards start, not one row inset further in. */
@@ -106,8 +117,8 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .portal-audit .tbl { table-layout: fixed; }
 /* The events of an open run sit in from its line. */
 .adm-run-in { padding-left: var(--sp-3); }
-/* Narrow: what it was about is a second line under what they did, and both take the room they need instead of being cut. */
-.portal-audit.narrow .tbl td { white-space: normal; overflow-wrap: anywhere; }
+/* What they did and what it was about take a second line instead of being cut; narrow, one is under the other. */
+.portal-audit .tbl td { white-space: normal; overflow-wrap: anywhere; }
 .adm-when { display: block; font-size: var(--fs-sm); }
 /* A name in the log is a button that looks like the name: the underline says so under the pointer and on focus. */
 .adm-person { all: unset; cursor: pointer; border-radius: var(--r-md); }
