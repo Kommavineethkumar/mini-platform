@@ -32,6 +32,7 @@
 .wp-row > [aria-hidden] { align-self: flex-start; margin-top: var(--sp-25); }
 .wp-line { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .wp-line[data-tone="news"] { color: var(--ink); }
+.wp-line[data-tone="note"] { white-space: normal; }
 .wp-line[data-tone="warn"] { color: var(--warn-ink); white-space: normal; }
 @container read-later (max-width: 520px) {
   .hist-row.wp-row .lnk { display: flex; }

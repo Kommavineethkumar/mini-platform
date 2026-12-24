@@ -121,8 +121,8 @@ try {
   const past = (n, o) => ({ id: `w_seeded0${n}`, url: `https://site${n}.example/page`, title: `Page ${n}`, ask: "", rule: { kind: "change" }, every: 60, once: false, tell: "notice", allowModel: false, owner: { kind: "person" }, status: "on", createdAt: now - 60 * DAY - n, updatedAt: now - DAY, until: now + 40 * DAY, lastAt: now - 12 * 60_000, lastOkAt: now - 12 * 60_000, fails: 0, matches: 0, nextAt: null, ...o });
   const says = (words, not) => ({ ask: not ? `When “${words}” is gone` : `When it says “${words}”`, rule: { kind: "says", words, ...(not ? { not } : {}) }, once: true });
   for (const w of [
-    past(1, { title: "Community garden plots", problem: { code: "sign_in", since: now - 3 * DAY, at: now - DAY, told: true }, fails: 4 }),
-    past(2, { title: "Old town walking tours", problem: { code: "gone", since: now - 3 * DAY, at: now - DAY, told: true }, fails: 4 }),
+    past(1, { title: "Community garden plots", problem: { code: "sign_in", since: now - 3 * DAY, at: now - DAY, first: now - 3 * DAY, n: 4, told: true }, fails: 4 }),
+    past(2, { title: "Old town walking tours", problem: { code: "gone", since: now - 3 * DAY, at: now - DAY, first: now - 3 * DAY, n: 4, told: true }, fails: 4 }),
     past(3, { title: "Swimming pool timetable", lastMatch: { at: now - 5 * HOUR, quote: "Lane swimming now starts at 06:30 on weekdays" }, matches: 2 }),
     past(4, { title: "Night train to Vienna", ...says("Sold out", true), status: "done", matches: 1, lastMatch: { at: now - 2 * DAY } }),
     past(5, { title: "Pottery course for beginners", ...says("Register"), status: "done", matches: 1, lastMatch: { at: now - 4 * DAY, quote: "Register by 10 January" }, owner: { kind: "agent" } }),

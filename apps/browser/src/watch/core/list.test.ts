@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { ShownWatch } from "../worker";
 import { checkWords, dayWords, endsSoon, groupOf, inOrder, lineOf, since, wants } from "./list";
-import { problemWords } from "./health";
+import { problemWords } from "./trouble";
 import { DAY, HOUR, MINUTE } from "./types";
 
 const NOW = new Date(2026, 11, 24, 12, 0).getTime();
 const w = (o: Partial<ShownWatch> = {}): ShownWatch => ({
   id: "w_a", url: "https://a.example/x", title: "Tickets", ask: "", rule: { kind: "change" }, every: 60, once: false, tell: "notice", allowModel: false, owner: { kind: "person" },
-  status: "on", createdAt: NOW - DAY, updatedAt: NOW - DAY, until: NOW + 60 * DAY, nextAt: NOW + 30 * MINUTE, lastAt: NOW - 12 * MINUTE, lastOkAt: NOW - 12 * MINUTE, fails: 0, matches: 0, means: "", when: "every hour", ...o,
+  status: "on", createdAt: NOW - DAY, updatedAt: NOW - DAY, until: NOW + 60 * DAY, nextAt: NOW + 30 * MINUTE, lastAt: NOW - 12 * MINUTE, lastOkAt: NOW - 12 * MINUTE, fails: 0, matches: 0, means: "", when: "every hour", checkedSays: "Checked 12 min ago", ...o,
 });
 
 describe("one line on how a watch goes", () => {
@@ -16,9 +16,10 @@ describe("one line on how a watch goes", () => {
     ["not looked at", { lastAt: undefined, lastOkAt: undefined }, { tone: "calm", text: "First check soon" }],
     ["changed", { lastMatch: { at: NOW - 2 * HOUR, quote: "A second show" } }, { tone: "news", text: "Changed 2 hours ago", quote: "A second show" }],
     ["so already", { rule: { kind: "says", words: "Open" }, met: true }, { tone: "calm", text: "It’s so now, waiting for the next time · checked 12 min ago" }],
-    ["one failure", { problem: { code: "offline", since: NOW, at: NOW } }, { tone: "calm", text: "The last check didn’t work. Mini tries again in 30 min." }],
-    ["trouble", { problem: { code: "gone", since: NOW, at: NOW, told: true }, problemSays: problemWords("gone"), nextAt: NOW + DAY }, { tone: "warn", text: expect.stringMatching(/^There is no page at this address any more\. Mini tries again tomorrow at /) as never }],
-    ["paused", { status: "paused", nextAt: null }, { tone: "calm", text: "Last checked 12 min ago" }],
+    ["one failure", { problem: { code: "offline", since: NOW, at: NOW, first: NOW, n: 2 } }, { tone: "calm", text: "The last check didn’t work. Mini tries again in 30 min." }],
+    ["trouble", { problem: { code: "gone", since: NOW, at: NOW, first: NOW, n: 2, told: true }, nextAt: NOW + DAY }, { tone: "warn", text: "There is no page at this address any more. Open it to make sure, or remove the watch." }],
+    ["checks were missed", { checkedSays: "Last checked yesterday", note: "Checks wait while the computer saves its battery.", lastMatch: { at: NOW - 3 * DAY } }, { tone: "note", text: "Last checked yesterday. Checks wait while the computer saves its battery." }],
+    ["paused", { status: "paused", nextAt: null, checkedSays: "Last checked 12 min ago" }, { tone: "calm", text: "Last checked 12 min ago" }],
     ["its job done", { status: "done", nextAt: null, lastMatch: { at: NOW - DAY, quote: "Book now" } }, { tone: "news", text: "Happened yesterday", quote: "Book now" }],
     ["over with nothing", { status: "ended", nextAt: null, until: NOW - DAY }, { tone: "calm", text: "Its last day was yesterday, with no news" }],
     ["ending", { until: NOW + 3 * DAY }, { tone: "calm", text: expect.stringMatching(/^Stops .*27/) as never }],
@@ -33,7 +34,7 @@ describe("one line on how a watch goes", () => {
 
 describe("the list", () => {
   it("puts each watch in one group", () => {
-    expect([w(), w({ problem: { code: "gone", since: 1, at: 1 } }), w({ problem: { code: "gone", since: 1, at: 1, told: true } }), w({ status: "paused", problem: { code: "gone", since: 1, at: 1, told: true } }), w({ status: "done" }), w({ status: "ended" })].map(groupOf)).toEqual(["on", "on", "trouble", "paused", "over", "over"]);
+    expect([w(), w({ problem: { code: "gone", since: 1, at: 1, first: 1, n: 2 } }), w({ problem: { code: "gone", since: 1, at: 1, first: 1, n: 2, told: true } }), w({ status: "paused", problem: { code: "gone", since: 1, at: 1, first: 1, n: 2, told: true } }), w({ status: "done" }), w({ status: "ended" })].map(groupOf)).toEqual(["on", "on", "trouble", "paused", "over", "over"]);
   });
   it("keeps rows where they are after a check, and puts the latest news first among those that are over", () => {
     const a = w({ id: "w_a", createdAt: 1 }), b = w({ id: "w_b", createdAt: 2 });

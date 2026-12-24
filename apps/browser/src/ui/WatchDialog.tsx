@@ -7,7 +7,7 @@ import { displayHost, normalizeWebUrl } from "../core/url";
 import { useOcclusion } from "../tabActions";
 import { ANY_CHANGE, SAYS_START, hintFor, starters, type Hint, type PageNow } from "../watch/core/ask";
 import { everyWords } from "../watch/core/cadence";
-import { problemWords } from "../watch/core/health";
+import { problemWords } from "../watch/core/trouble";
 import { checkWords, dayWords, sentence } from "../watch/core/list";
 import { ruleOf } from "../watch/core/rule";
 import { ASK_MAX, DAY, DEFAULT_DAYS, type Check } from "../watch/core/types";
@@ -45,7 +45,7 @@ function usePageNow(url: string, tabId: string | undefined): Page {
     setNow({ state: "reading" });
     tryWatch({ url, ...(tabId ? { tabId } : {}) }).then((t) => {
       if (!live) return;
-      if (t.problem) setNow({ state: "trouble", stops: t.problem.lasting, text: t.problem.code === "sign_in" ? "This page needs a sign-in. Mini looks as a visitor who isn’t signed in, so it can’t watch it." : t.problem.lasting ? t.problem.says : `${t.problem.says} You can still watch it, and Mini keeps trying.` });
+      if (t.problem) setNow({ state: "trouble", stops: t.problem.lasting, text: t.problem.lasting ? t.problem.says : `${t.problem.says} You can still watch it, and Mini keeps trying.` });
       else setNow(t.page ? { state: "read", page: t.page } : { state: "none" });
     }, (e: { code?: string; message?: string }) => {
       if (!live) return;
@@ -60,7 +60,7 @@ function usePageNow(url: string, tabId: string | undefined): Page {
 
 function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
   useOcclusion(true, "watch-page");
-  const [address, setAddress] = useState("");
+  const [address, setAddress] = useState(given ? "" : watch?.url ?? "");
   const typedUrl = useSettled(address, ADDRESS_MS);
   const url = given || normalizeWebUrl(typedUrl.trim()) || "";
   const [ask, setAsk] = useState(watch?.ask ?? startAsk ?? "");
@@ -108,7 +108,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
     setBusy(true); setError("");
     const choice: WatchChoice = { ask: ask.trim(), every: Number(every), at: at || null, once: tellOnce, allowModel: allow, ...(days ? { days: Number(days) } : {}) };
     try {
-      await (watch ? changeWatch(watch, choice) : startWatch({ url, title: name, tabId }, choice));
+      await (watch ? changeWatch(watch, choice, url) : startWatch({ url, title: name, tabId }, choice));
       watchAsk.value = null;
     } catch (e) {
       setError((e as Error).message || "Mini couldn’t save that. Try again.");

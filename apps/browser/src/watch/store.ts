@@ -12,6 +12,8 @@ export const WATCH_KV = {
   events: "browser.watch.events",
   /** What background loads have used today (core/backgroundLimits.ts `Ledger`). */
   ledger: "browser.watch.ledger",
+  /** When the person was last told that pages cannot be checked, and why due checks wait now. */
+  trouble: "browser.watch.trouble",
   page: (id: string) => `browser.watch.page.${id}`,
   checks: (id: string) => `browser.watch.checks.${id}`,
 } as const;

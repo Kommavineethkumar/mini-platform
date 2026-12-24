@@ -16,7 +16,7 @@ import type { Made } from "./teamRooms";
 import { SharedLines, ShareTrip, StopSharing } from "./Together";
 import type { TripOut } from "./worker";
 
-const MENU = 240;
+const MENU = 280;
 type Open = "edit" | "copy" | "duplicate" | "save" | "share" | "stop" | "export";
 
 export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpen, onImport }: { data: TripOut; tab: Tab; desk: Desk; /** Null outside a team. */ sharing: Sharing | null; onTab: (t: Tab) => void; onBack: () => void; onOpen: (id: string) => void; onImport: () => void }) {
@@ -87,7 +87,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
       {shared ? sharing?.canStop && <MenuItem icon="lock" onClick={pick(() => setOpen("stop"))}>Stop sharing…</MenuItem>
         : <MenuItem icon="trash" danger onClick={pick(() => void remove())}>Delete trip</MenuItem>}
     </Popover>}
-    {open === "edit" && <TripForm trip={trip} planned={[...data.days.flatMap((d) => d.entries), ...data.outside].filter((e) => e.kind === "item").length} onClose={() => setOpen(null)} onSave={async (v) => {
+    {open === "edit" && <TripForm trip={trip} planned={[...data.days.flatMap((d) => d.entries), ...data.outside].filter((e) => e.kind === "item").length} due={(data.todo ?? []).filter((t) => t.day && !t.done).length} onClose={() => setOpen(null)} onSave={async (v) => {
       const r = await trips.call("trips.update.v1", { trip: trip.id, ...v }, made.current);
       setOpen(null);
       const now = await desk.reload(), out = now && r.trip.from ? now.outside.length : 0;

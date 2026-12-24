@@ -115,7 +115,7 @@ describe("setting a watch up", () => {
 
 describe("a page Mini can't watch", () => {
   it.each([
-    ["needs a sign-in", { status: 401, body: "" }, "This page needs a sign-in. Mini looks as a visitor", true],
+    ["needs a sign-in", { status: 401, body: "" }, "This page needs a sign-in, and Mini checks pages without yours.", true],
     ["is gone", { status: 404, body: "" }, "There is no page at this address any more.", true],
     ["is down for now", { status: 503, body: "" }, "You can still watch it, and Mini keeps trying.", false],
   ])("%s", async (_name, site, says, stops) => {
@@ -187,6 +187,16 @@ describe("changing a watch", () => {
     await press("Week");
     await press("Save");
     expect(watched.value).toMatchObject([{ id: was.id, every: 10_080, once: false, until: was.until, ask: "" }]);
+  });
+  it("can change the address too, for a page that is somewhere else now", async () => {
+    await open();
+    await press("Watch page");
+    await open({ url: "", watch: watched.value[0] });
+    const field = document.querySelector<HTMLInputElement>("[role=dialog] input") as HTMLInputElement;
+    expect(field.value).toBe(watched.value[0]?.url);
+    await act(async () => { field.value = "hall.example/new"; field.dispatchEvent(new Event("input", { bubbles: true })); await vi.advanceTimersByTimeAsync(1000); });
+    await press("Save");
+    expect(watched.value).toMatchObject([{ url: "https://hall.example/new" }]);
   });
   it("keeps the form open, with what was typed, when it could not be saved", async () => {
     host.now.state.fail.add("browser.watch.create.v1");

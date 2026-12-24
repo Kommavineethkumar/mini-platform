@@ -6,9 +6,10 @@ import { Banner, Button, Dialog, Empty, IconButton, MenuItem, MenuSep, PageHead,
 import { mini } from "../mini";
 import { hostName } from "../watch/core/page";
 import { GROUPS, endsSoon, groupOf, inOrder, lineOf, sentence, wants, type WatchGroup } from "../watch/core/list";
+import { troubleOf, type Fix } from "../watch/core/trouble";
 import { MINUTE } from "../watch/core/types";
 import type { ShownWatch } from "../watch/worker";
-import { askWatch, checkNow, hasLog, keepWatch, loadNoticesOutside, loadWatched, noticesOutside, openNoticeSettings, pauseAll, pauseWatch, removeWatch, removeWatches, watched, watchedStatus, WATCHED_LABEL } from "../watchPages";
+import { askWatch, checkNow, followWatch, hasLog, keepWatch, loadNoticesOutside, loadWatched, noticesOutside, openModels, openNoticeSettings, openPermissions, pauseAll, pauseWatch, removeWatch, removeWatches, watched, watchedStatus, WATCHED_LABEL } from "../watchPages";
 import { loadWatchOffers, setWatchOffersOn, watchOffersOn } from "../watchOffer";
 import { Found, Popup, SiteTile, anchorBelow } from "./common";
 import { focusFell } from "./focusFell";
@@ -30,13 +31,22 @@ const setUpBy = (w: ShownWatch): string => {
   return own ? `set up by ${sentence(own)}` : "set up by another app";
 };
 
-interface Act { label: string; icon: IconName; run(): Promise<unknown> }
+interface Act { label: string; icon: IconName; run(): unknown }
+const FIX_ICON: Record<Fix, IconName> = { open: "external", pick: "external", follow: "forward", address: "edit", again: "refresh", settings: "settings", model: "settings" };
+/** The way out of a trouble that its words name (watch/core/trouble.ts), or nothing when waiting is all there is. */
+function fixOf(w: ShownWatch, open: (w: ShownWatch) => void): Act | undefined {
+  const fix = w.problem && troubleOf(w.problem, w.url).fix;
+  const run: Record<Fix, () => unknown> = {
+    open: () => open(w), pick: () => open(w), follow: () => followWatch(w), address: () => askWatch({ url: "", watch: w }), again: () => checkNow(w), settings: openPermissions, model: openModels,
+  };
+  return fix && { label: fix.label, icon: FIX_ICON[fix.do], run: run[fix.do] };
+}
 /** The one thing to do about a row, by how it goes. */
-function actOf(w: ShownWatch, now: number): Act {
+function actOf(w: ShownWatch, now: number, open: (w: ShownWatch) => void): Act {
   const group = groupOf(w);
   if (group === "over") return { label: "Watch again", icon: "refresh", run: () => keepWatch(w) };
   if (group === "paused") return { label: "Resume", icon: "play", run: () => pauseWatch(w, false) };
-  if (group === "trouble") return { label: "Check now", icon: "refresh", run: () => checkNow(w) };
+  if (group === "trouble") return fixOf(w, open) ?? { label: "Check now", icon: "refresh", run: () => checkNow(w) };
   if (endsSoon(w, now)) return { label: "Keep watching", icon: "clock", run: () => keepWatch(w) };
   return { label: "Pause", icon: "pause", run: () => pauseWatch(w, true) };
 }
@@ -47,7 +57,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
   useEffect(() => { void loadWatched(); void loadNoticesOutside(); void loadWatchOffers(); }, []);
   // "12 min ago" goes on being true while the page stands open.
   const [now, setNow] = useState(Date.now());
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), MINUTE); return () => clearInterval(t); }, []);
+  useEffect(() => { const t = setInterval(() => { void loadWatched(); setNow(Date.now()); }, MINUTE); return () => clearInterval(t); }, []);
   useEffect(() => { setNow(Date.now()); }, [all]);
 
   const [search, setSearch] = useState("");
@@ -69,7 +79,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
   // A press can move a row to another group, or take it off: the keyboard goes along with it, else to the row now in its place.
   const moved = useRef<{ id: string; at: number }>();
   const links = () => [...(page.current?.querySelectorAll<HTMLElement>(".wp-row .lnk") ?? [])];
-  const act = async (w: ShownWatch, run: () => Promise<unknown>) => {
+  const act = async (w: ShownWatch, run: () => unknown) => {
     moved.current = { id: w.id, at: links().findIndex((el) => el.dataset.watch === w.id) };
     await run();
   };
@@ -119,7 +129,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
           <MenuItem icon="edit" shortcut="E" onClick={() => { const w = menuRow; closeMenu(); askWatch({ url: w.url, title: w.title, watch: w }); }}>Edit…</MenuItem>
           <MenuItem icon="list" onClick={pick(() => setLog(menuRow.id))}>{kept ? "Log…" : "Keep a log…"}</MenuItem>
           {groupOf(menuRow) !== "over" && <MenuItem icon="refresh" onClick={pick(() => void act(menuRow, () => checkNow(menuRow)))}>Check now</MenuItem>}
-          {menuRow.status === "on" && actOf(menuRow, now).label !== "Pause" && <MenuItem icon="pause" onClick={pick(() => void act(menuRow, () => pauseWatch(menuRow, true)))}>Pause</MenuItem>}
+          {menuRow.status === "on" && actOf(menuRow, now, onOpen).label !== "Pause" && <MenuItem icon="pause" onClick={pick(() => void act(menuRow, () => pauseWatch(menuRow, true)))}>Pause</MenuItem>}
           <MenuSep />
           {onOpenBackground && <MenuItem icon="plus" onClick={pick(() => onOpenBackground(menuRow))}>Open in new tab</MenuItem>}
           <MenuItem icon="copy" onClick={pick(() => void copyAddress(menuRow.url))}>Copy address</MenuItem>
@@ -147,8 +157,8 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
   );
 }
 
-function Row({ w, group, now, words, open, onOpen, onKey, onAct, onMenu }: { w: ShownWatch; group: WatchGroup; now: number; words: readonly string[]; open: boolean; onOpen(): void; onKey(e: KeyboardEvent): void; onAct(run: () => Promise<unknown>): void; onMenu(x: number, y: number, opener: HTMLElement): void }) {
-  const name = w.title || hostName(w.url), line = lineOf(w, now), act = actOf(w, now);
+function Row({ w, group, now, words, open, onOpen, onKey, onAct, onMenu }: { w: ShownWatch; group: WatchGroup; now: number; words: readonly string[]; open: boolean; onOpen(): void; onKey(e: KeyboardEvent): void; onAct(run: () => unknown): void; onMenu(x: number, y: number, opener: HTMLElement): void }) {
+  const name = w.title || hostName(w.url), line = lineOf(w, now), act = actOf(w, now, onOpen);
   const about = [wants(w), group === "over" ? "" : w.when, setUpBy(w)].filter(Boolean).join(" · ");
   return (
     <li class={`hist-row rl-row wp-row${group === "paused" ? " read" : ""}`}>

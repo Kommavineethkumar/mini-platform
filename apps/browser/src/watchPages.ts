@@ -29,7 +29,7 @@ export interface WatchAsk {
   tabId?: string;
   /** Words to start from. The person can change them. */
   ask?: string;
-  /** The watch being changed. Without it a new one is made. */
+  /** The watch being changed. Without it a new one is made. With no `url`, its address can be changed too. */
   watch?: ShownWatch;
 }
 /** What the form is open for, or null. ui/WatchDialog.tsx draws it. */
@@ -125,9 +125,9 @@ export async function startWatch(page: { url: string; title?: string; tabId?: st
   if (noticesOutside.peek() === false) quietToast(`${said} Notifications are off, so you’ll hear about it only inside Mini.`, { label: "Turn on", run: openNoticeSettings }, 9000);
   else quietToast(said, { label: "Undo", run: () => { void removeWatch(watch, true); } });
 }
-export async function changeWatch(was: ShownWatch, c: WatchChoice): Promise<void> {
+export async function changeWatch(was: ShownWatch, c: WatchChoice, url = was.url): Promise<void> {
   // An unchanged end stays as it was; `days` would count it from today.
-  await call("edit", { id: was.id, ...wire(c) });
+  await call("edit", { id: was.id, ...wire(c), ...(url === was.url ? {} : { url }) });
   await loadWatched();
   quietToast("Saved.");
 }
@@ -165,6 +165,15 @@ export async function checkNow(w: ShownWatch): Promise<void> {
     if (check.result !== "match") quietToast(check.result === "failed" ? `Mini couldn’t check “${nameOf(w)}”.` : `Nothing new on “${nameOf(w)}”.`);
   } catch (e) { sorry((e as { code?: string }).code === "conflict" ? (e as Error).message : "Couldn’t check that page. Try again."); }
 }
+
+/** The page moved: watch it where its address leads now, with the same words. */
+export async function followWatch(w: ShownWatch): Promise<void> {
+  try { await call("edit", { id: w.id, url: w.problem?.to }); await loadWatched(); quietToast("Watching the new page."); }
+  catch { sorry("Couldn’t watch the new page. Try again."); }
+}
+/** Where the Browser's permissions are, and where an AI service is chosen. */
+export const openPermissions = (): void => { mini.ui.openView({ app: "core", view: "library", params: { appId: "dev.mini.browser" } }); };
+export const openModels = (): void => { mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } }); };
 
 /** Take watches off the list, with an Undo that puts them back as they were, last checks and log and all. */
 export async function removeWatches(list: readonly ShownWatch[], quiet = false): Promise<boolean> {

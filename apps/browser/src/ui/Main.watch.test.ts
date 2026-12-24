@@ -17,7 +17,7 @@ import type { ShownWatch } from "../watch/worker";
 import { Main } from "./Main";
 
 const URL_ = "https://hall.example/tickets";
-const one = (o: Partial<ShownWatch> = {}): ShownWatch => ({ id: "w_aaaaaaaa", url: URL_, title: "Hall", ask: "", rule: { kind: "change" }, every: 60, once: false, tell: "notice", allowModel: false, owner: { kind: "person" }, status: "on", createdAt: 1, updatedAt: 1, until: Date.now() + 9e9, nextAt: 1, fails: 0, matches: 0, means: "", when: "every hour", ...o });
+const one = (o: Partial<ShownWatch> = {}): ShownWatch => ({ id: "w_aaaaaaaa", url: URL_, title: "Hall", ask: "", rule: { kind: "change" }, every: 60, once: false, tell: "notice", allowModel: false, owner: { kind: "person" }, status: "on", checkedSays: "Not checked yet", createdAt: 1, updatedAt: 1, until: Date.now() + 9e9, nextAt: 1, fails: 0, matches: 0, means: "", when: "every hour", ...o });
 const user = { actor: { kind: "user" } } as unknown as UiHandlerCtx;
 let root: HTMLElement;
 const settle = (ms = 60) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });

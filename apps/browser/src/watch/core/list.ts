@@ -1,5 +1,6 @@
 // The list of watched pages in words: which group a watch stands in, what it waits for, and one line on how it goes. Pure.
 import { cut } from "./page";
+import { troubleOf } from "./trouble";
 import { DAY, type Check, type Watch } from "./types";
 import type { ShownWatch } from "../worker";
 
@@ -48,23 +49,26 @@ const until = (at: number, now: number): string => {
 export const ENDING_DAYS = 7;
 export const endsSoon = (w: Pick<Watch, "status" | "until">, now: number): boolean => w.status === "on" && w.until - now < ENDING_DAYS * DAY;
 
-export interface Line { tone: "calm" | "news" | "warn"; text: string; /** The page's own words. */ quote?: string }
+export interface Line { /** note: worth reading whole. */ tone: "calm" | "note" | "news" | "warn"; text: string; /** The page's own words. */ quote?: string }
 
 /** How it goes, in one line. */
 export function lineOf(w: ShownWatch, now: number): Line {
   const news = w.lastMatch, quote = news?.quote ? { quote: news.quote } : {};
   if (w.status === "done") return { tone: "news", text: `Happened ${news ? since(news.at, now) : "already"}`, ...quote };
   if (w.status === "ended") return { tone: "calm", text: `Its last day was ${dayWords(w.until, now)}${news ? `. Last news ${since(news.at, now)}` : ", with no news"}`, ...quote };
-  if (w.status === "paused") return { tone: "calm", text: w.lastOkAt ? `Last checked ${since(w.lastOkAt, now)}` : "Not checked yet" };
+  if (w.status === "paused") return { tone: "calm", text: w.checkedSays };
   if (w.problem) {
     const again = w.nextAt ? ` Mini tries again ${until(w.nextAt, now)}.` : "";
     // One failed check is no trouble yet: most pass by themselves.
-    return w.problem.told ? { tone: "warn", text: `${w.problemSays ?? "Mini can’t check this page."}${again}` } : { tone: "calm", text: `The last check didn’t work.${again}` };
+    const t = troubleOf(w.problem, w.url);
+    return w.problem.told ? { tone: "warn", text: `${t.says} ${t.todo}` } : { tone: "calm", text: `The last check didn’t work.${again}` };
   }
+  // Checks that were missed are said before news the person has had time to see.
+  if (w.note && !(news && now - news.at < DAY)) return { tone: "note", text: `${w.checkedSays}. ${w.note}` };
   if (endsSoon(w, now)) return { tone: "calm", text: `Stops ${dayWords(w.until, now)}` };
   if (news) return { tone: "news", text: `${w.rule.kind === "change" ? "Changed" : "Happened"} ${since(news.at, now)}`, ...quote };
   if (!w.lastAt) return { tone: "calm", text: "First check soon" };
-  return { tone: "calm", text: `${w.met ? "It’s so now, waiting for the next time" : "Nothing yet"} · checked ${since(w.lastAt, now)}` };
+  return { tone: "calm", text: `${w.met ? "It’s so now, waiting for the next time" : "Nothing yet"} · ${w.checkedSays.toLowerCase()}` };
 }
 
 /** What one check came to, for the list of them. */

@@ -137,6 +137,32 @@ describe("one row", () => {
   });
 });
 
+describe("a page that can’t be checked", () => {
+  const broken = async (o: Record<string, unknown>) => {
+    await add("Shop", { ask: "when it says “Open”" });
+    const kept = host.now.kv.get("browser.watch.list") as { watches: { problem?: unknown; fails: number }[] };
+    host.now.kv.set("browser.watch.list", { ...kept, watches: kept.watches.map((w) => ({ ...w, fails: 3, problem: { since: 1, first: 1, at: 1, n: 3, told: true, ...o } })) });
+    await show();
+  };
+  it("says what is wrong and what to do, with that as its one button", async () => {
+    await broken({ code: "sign_in" });
+    expect(rows()[0]?.querySelector(".wp-line")?.textContent).toBe("This page needs a sign-in, and Mini checks pages without yours. Open the page to look for yourself.");
+    await press("Open page: Shop");
+    expect(opened).toHaveBeenCalledTimes(1);
+  });
+  it("is watched where it moved to in one press, with the same words", async () => {
+    await broken({ code: "moved", to: "https://shop.example/new-page" });
+    await press("Watch the new page: Shop");
+    expect(watched.value).toMatchObject([{ url: "https://shop.example/new-page", ask: "when it says “Open”", status: "on" }]);
+    expect(watched.value[0]?.problem).toBeUndefined();
+  });
+  it("opens the form with its address to change when the site can’t be found", async () => {
+    await broken({ code: "no_site" });
+    await press("Change address: Shop");
+    expect(watchAsk.value).toMatchObject({ url: "", watch: { title: "Shop" } });
+  });
+});
+
 describe("Mini’s own offers", () => {
   const menu = async () => { await press("More for all pages"); return [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((m) => m.textContent?.startsWith("Offer to watch pages")); };
   it("are turned off and on again here, also while nothing is watched", async () => {
