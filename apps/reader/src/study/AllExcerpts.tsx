@@ -70,8 +70,8 @@ export function AllFoot({ all, share }: { all: AllApi; share: ShareApi }) {
   const found = keysOf(all.found), n = all.chosen.reduce((c, d) => c + d.excerpts.length, 0);
   const docs = () => all.chosen.map((d) => shareDoc(d, d.excerpts));
   // The foot changes with the first and the last one picked, and takes the button that was pressed with it.
-  const foot = useRef<HTMLDivElement>(null), had = useRef(n > 0);
-  useLayoutEffect(() => { if (focusLost() && had.current !== n > 0) foot.current?.querySelector("button")?.focus({ preventScroll: true }); had.current = n > 0; }, [n > 0]);
+  const foot = useRef<HTMLDivElement>(null), had = useRef(n > 0), cleared = useRef(false); // from the menu, whose own button goes too
+  useLayoutEffect(() => { if (had.current !== n > 0 && (cleared.current || focusLost())) foot.current?.querySelector("button")?.focus({ preventScroll: true }); had.current = n > 0; cleared.current = false; }, [n > 0]);
   if (!found.length && !n) return null;
   const rest = found.some((k) => !all.picked.has(k));
   const selectAll = `Select all ${found.length}${all.query.trim() ? " found" : ""}`;
@@ -84,7 +84,7 @@ export function AllFoot({ all, share }: { all: AllApi; share: ShareApi }) {
           <MenuItem icon="copy" onClick={() => { close(); share.copy(docs()); }}>Copy excerpts</MenuItem>
           <MenuSep />
           {rest && <MenuItem icon="check" onClick={() => { close(); all.pick(found, true); }}>{selectAll}</MenuItem>}
-          <MenuItem icon="x" onClick={() => { close(); all.pick([...all.picked], false); }}>Clear the selection</MenuItem>
+          <MenuItem icon="x" onClick={() => { cleared.current = true; close(); all.pick([...all.picked], false); }}>Clear the selection</MenuItem>
         </>}</MoreMenu>
         <span class="study-room">{n} selected</span>
       </>}

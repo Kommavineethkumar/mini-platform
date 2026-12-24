@@ -85,6 +85,6 @@ it("goes to the first excerpt that Show more brings, and stays in the foot when 
   expect(focused().textContent).toBe("Send to Notes");
   await press("More for the selected excerpts");
   await press("Clear the selection");
-  await vi.waitFor(() => expect(focused().textContent).toBe(`Select all ${ROWS_SHOWN + 20}`));
+  await vi.waitFor(() => expect(focused().textContent, focused().outerHTML.slice(0, 300)).toBe(`Select all ${ROWS_SHOWN + 20}`));
   await act(async () => { render(null, root); });
 });
