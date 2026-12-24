@@ -372,6 +372,7 @@ export type LabId =
   | "filefinder"
   | "focusgoal"
   | "pagewatch"
+  | "recipewhen"
   | "sessionnote"
   | "comparesources"
   | "recipeshere"
@@ -2621,6 +2622,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Make “Watch a web page” a routine: it opens the page at the times you choose and tells you what changed. Browser has to be open. Not yet seen in Mini's own window.",
     where: "Recipes, Watch a web page: Make it a routine",
     switch: { kind: "app", app: RECIPES_APP, key: "labsPageWatch" },
+  },
+  {
+    id: "recipewhen",
+    name: "Start a recipe from a file, an event or a download",
+    sentence: "Besides what happens in an app, a routine can start when a file arrives in a folder, before an event on your Schedule or when a download finishes. Try it first to see what would have started it. Every run says why it started, and it works while Mini is open.",
+    where: "Recipes, a routine: When",
+    switch: { kind: "app", app: RECIPES_APP, key: "labsWhen" },
   },
   // Hub: "From sentence to app" (portal.html#sentence). It lives entirely in Builder, so its switch is Builder's own setting.
   {
