@@ -94,7 +94,7 @@ describe("opening", () => {
     server.drop("ws1", room, "p0000");
     await expect(fetchCopy(opener(ben), room, "ws1", out, undefined, 5)).rejects.toThrow("Part of this copy is missing");
     ben.online = false;
-    await expect(fetchCopy(opener(ben), room, "ws1", out)).rejects.toThrow("You're offline");
+    await expect(fetchCopy(opener(ben), room, "ws1", out)).rejects.toThrow("You are offline");
   });
 });
 

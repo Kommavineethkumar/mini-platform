@@ -62,7 +62,7 @@ export function TeamPrompts({ c, scope, start, onUse, onClose }: { c: Controller
         <Field label="Name" value={draft.name} disabled={busy} onInput={(name) => setDraft({ ...draft, name: name.slice(0, PROMPT_NAME_CHARS) })} placeholder="Weekly update" />
         <TextArea label="Prompt" rows={7} value={draft.text} disabled={busy} onInput={(text) => setDraft({ ...draft, text: text.slice(0, PROMPT_CHARS) })} placeholder="What should the agent do?" />
         <p class="tc-says">Everyone in {team} can read this and use it in their own chats.</p>
-        {!live && !busy && <p class="tc-note" role="status">{desk.state === "loading" ? `Connecting to ${team}…` : "You're offline. You can share this when you're connected."}</p>}
+        {!live && !busy && <p class="tc-note" role="status">{desk.state === "loading" ? `Connecting to ${team}…` : "You are offline. You can share this when you are back online."}</p>}
         {error && <Banner tone="danger" role="alert">{error}</Banner>}
       </div>
     </Dialog>;
@@ -95,7 +95,7 @@ export function TeamPrompts({ c, scope, start, onUse, onClose }: { c: Controller
         : desk.state === "removed" ? <EmptyPanel size="compact" icon="lock" title="You no longer have access" body={`Ask someone in ${team} if you need these prompts.`} />
           : !some ? <EmptyPanel size="compact" icon="pin" title="No team prompts yet" body={may ? `Share a prompt that works well, and everyone in ${team} finds it by typing / in an empty message box.` : `Prompts that people in ${team} share show up here.`} action={may ? { label: "Share a prompt", icon: "plus", onClick: add } : undefined} />
             : <div class="tc-share">
-              {desk.state === "offline" && <Banner tone="warn" icon="cloudoff" role="status">You're offline. You can use these; changing them comes back when you're connected.</Banner>}
+              {desk.state === "offline" && <Banner tone="warn" icon="cloudoff" role="status">You are offline. You can use these, and change them when you are back online.</Banner>}
               {error && <Banner tone="danger" role="alert" onDismiss={() => setError("")}>{error}</Banner>}
               {(desk.prompts.length >= FILTER_FROM || query) && <Field ariaLabel="Filter team prompts" icon="search" value={query} onInput={setQuery} placeholder="Filter by name, word or person" />}
               <ul ref={list} class="tc-tips">{shown.map(row)}</ul>

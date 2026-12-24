@@ -320,7 +320,7 @@ export function useShelf(needs: ShelfNeeds): Shelf {
     try { return await shareFile(desk(stop.signal), file, why, onPart); }
     finally { signal.removeEventListener("abort", end); visitEnds.removeEventListener("abort", end); }
   };
-  const wait = state === "live" ? undefined : state === "loading" ? "Connecting to your workspace…" : state === "removed" ? `You no longer have access to ${name}.` : "You're offline. You can share this when you're connected.";
+  const wait = state === "live" ? undefined : state === "loading" ? "Connecting to your workspace…" : state === "removed" ? `You no longer have access to ${name}.` : "You are offline. You can share this when you are back online.";
   const toShelf = () => setOpen({ of, kind: "shelf" });
 
   const fresh = newFiles.length;

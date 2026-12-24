@@ -17,7 +17,7 @@ export type OpenRoom = (name: string, check: (id: string, value: unknown) => str
 
 /** A reason in plain words, meant for the person as it is. */
 export class ShareProblem extends Error {}
-export const OFFLINE = "You're offline, so nothing changed. Try again when you're connected.";
+export const OFFLINE = "You are offline, so nothing changed. Try again when you are back online.";
 export const LEFT = "The workspace changed, so this stopped.";
 export const LOOK_ONLY = "You can read shared chats here, but not change them.";
 
@@ -70,7 +70,7 @@ export function fetchCopy(open: OpenRoom, name: string, scopeKey: string, chat: 
     await settle(room, () => all() || room.status === "offline", wait, signal);
     if (signal?.aborted) throw new ShareProblem(LEFT);
     const out = await joinPieces(chat, (id) => room.get(id)?.value);
-    if (out === "waiting") throw new ShareProblem(room.status === "live" ? `Part of this copy is missing. Ask ${chat.by.name} to share it again.` : "You're offline. This chat can be opened when you're connected.");
+    if (out === "waiting") throw new ShareProblem(room.status === "live" ? `Part of this copy is missing. Ask ${chat.by.name} to share it again.` : "You are offline. This chat can be opened when you are back online.");
     if (out === "broken") throw new ShareProblem(`This copy doesn't match what was shared, so it isn't shown. Ask ${chat.by.name} to share it again.`);
     return out;
   });

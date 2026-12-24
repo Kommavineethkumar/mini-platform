@@ -46,7 +46,7 @@ export function UpdateDialog({ title, file, team, action, says, note: start, dra
           : review.now && changes ? <ChangesView file={file} before={review.now} after={review.next} changes={changes} />
             : <p class="shelf-note"><Icon name="info" size={13} /><span>The copy that is shared now can't be opened, so there is nothing to compare with. A new version replaces it.</span></p>}
       {draft && <p class="shelf-note"><Icon name="info" size={13} /><span>Your unsaved edits are not included. Save the file first to include them.</span></p>}
-      {!online && <p class="shelf-note" role="status"><Icon name="cloudoff" size={13} /><span>You're offline. You can do this when you're connected.</span></p>}
+      {!online && <p class="shelf-note" role="status"><Icon name="cloudoff" size={13} /><span>You are offline. You can do this when you are back online.</span></p>}
     </div>
   </Dialog>;
 }

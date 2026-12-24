@@ -169,7 +169,7 @@ export function App() {
   const menuRows = removeRow ? [...rareRows, ...(rareRows.length ? [<MenuSep key="sep" />] : []), removeRow] : rareRows;
   shown.current = { rows: menuRows.length, notes: notes.length };
   const actions = confirmRemove || active ? [] : !downloaded ? (available ? [
-    <Button key="download" kind="primary" disabled={disabled || !online} title={online ? undefined : "You're offline. Connect to download Chromium."} onClick={() => void run("download")}>{problem ? "Try again" : "Download Chromium"}{engine.downloadBytes ? ` · ${formatBytes(engine.downloadBytes)}` : ""}</Button>,
+    <Button key="download" kind="primary" disabled={disabled || !online} title={online ? undefined : "You are offline. Connect to download Chromium."} onClick={() => void run("download")}>{problem ? "Try again" : "Download Chromium"}{engine.downloadBytes ? ` · ${formatBytes(engine.downloadBytes)}` : ""}</Button>,
   ] : [
     // Nothing to download or start here: the way on is the engine that does work.
     selected ? <Button key="builtin" kind="primary" onClick={builtIn}>Use Built-in</Button> : <Button key="open" kind="primary" onClick={openBrowser}>Open browser</Button>,
@@ -215,7 +215,7 @@ export function App() {
         <p>Remove Chromium?{engine.diskBytes ? ` It frees ${formatBytes(engine.diskBytes)}.` : ""} Open Chromium tabs may stop. You can download it again.</p>
         <div class="runtime-actions"><Button kind="danger" disabled={disabled} onClick={() => void run("remove")}>Remove</Button><Button disabled={disabled} onClick={() => setConfirmRemove(false)}>Keep</Button></div>
       </div> : actions.length > 0 && <div class="runtime-actions">{actions}</div>}
-      {!online && !downloaded && available && !active && <p class="runtime-note">You're offline. The download can start once you're connected.</p>}
+      {!online && !downloaded && available && !active && <p class="runtime-note">You are offline. The download can start when you are back online.</p>}
       {checked && healthy && !active && <p class="runtime-note" role="status">Chromium started fine.</p>}
       {showNote && <p class="runtime-note">Tabs already open keep their current engine.</p>}
       <Disclosure class="runtime-details" title="Details" sub={tabs > 0 ? tabsOpen(tabs) : undefined}>

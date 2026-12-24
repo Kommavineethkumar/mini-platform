@@ -17,7 +17,7 @@ export type OpenRoom = (name: string, check: (id: string, value: unknown) => str
 
 /** A reason in plain words, meant for the person as it is. */
 export class ShelfProblem extends Error {}
-export const OFFLINE = "You're offline, so nothing changed. Try again when you're connected.";
+export const OFFLINE = "You are offline, so nothing changed. Try again when you are back online.";
 const LEFT = "The workspace changed, so this stopped.";
 
 /** 8 pieces of 30,000 characters: about a quarter of a megabyte in one request. */
@@ -70,7 +70,7 @@ export function fetchCopy(open: OpenRoom, name: string, scopeKey: string, file: 
     await settle(room, () => all() || room.status === "offline", wait, signal);
     if (signal?.aborted) throw new ShelfProblem(LEFT);
     const out = await joinPieces(file, (id) => room.get(id)?.value);
-    if (out === "waiting") throw new ShelfProblem(room.status === "live" ? "Part of this copy is missing. Ask for it to be shared again." : "You're offline. This copy can be opened when you're connected.");
+    if (out === "waiting") throw new ShelfProblem(room.status === "live" ? "Part of this copy is missing. Ask for it to be shared again." : "You are offline. This copy can be opened when you are back online.");
     if (out === "broken") throw new ShelfProblem("This copy doesn't match what was shared, so Files won't open it. Ask for it to be shared again.");
     return out;
   });

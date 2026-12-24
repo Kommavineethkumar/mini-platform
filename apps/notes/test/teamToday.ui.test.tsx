@@ -210,7 +210,7 @@ describe("Today", () => {
     await mount();
     await act(async () => { net.status("offline"); }); await tick();
     await press(way());
-    expect(said()).toContain("You're offline");
+    expect(said()).toContain("You are offline");
     expect(net.log).toHaveLength(0);
     await act(async () => { net.status("live"); }); await tick();
     await ben.update(ID, note(ID, `${T}- Ben: copy`)); await tick();

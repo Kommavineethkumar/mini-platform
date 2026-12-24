@@ -127,7 +127,7 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
       : state === "failed" ? <EmptyPanel fill kind="error" title="Shared chats can't be opened right now" body="Check your connection, then try again." action={{ label: "Try again", icon: "refresh", onClick: host.retry }} />
         : state === "removed" ? <EmptyPanel fill icon="lock" title="You no longer have access" body={`Ask someone in ${host.team} if you need to see its shared chats.`} />
           : <>
-            {state === "offline" && <Banner tone="warn" icon="cloudoff" role="status">You're offline. You can look at this list; opening and updating chats comes back when you're connected.</Banner>}
+            {state === "offline" && <Banner tone="warn" icon="cloudoff" role="status">You are offline. You can look at this list, and open or update chats when you are back online.</Banner>}
             {!some && !gone && !asked ? <EmptyPanel fill icon="users" title="Nothing shared yet" body={host.readOnly ? `Chats that people in ${host.team} share show up here.` : `Open one of your chats, then pick “Share with ${host.team}” in its More menu. You choose which messages go.`} action={host.readOnly ? undefined : { label: "Back to your chats", onClick: () => onOpenChat() }} />
               : <div class="tc-split">
                 {(!narrow || !detail) && <div class="tc-side">
