@@ -85,7 +85,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.45.0",
+    "version": "1.45.1",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -239,7 +239,7 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.20.0",
+    "version": "1.20.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -566,7 +566,7 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.5.1",
+    "version": "0.5.2",
     "permissions": {
       "host.fs": {
         "mode": "rw",

@@ -14976,14 +14976,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.45.0",
+    "version": "1.45.1",
     "sha256": "469817f26fe13b3cd0373e63d882c9fc1a6f32a89fb0942f90a70b2825be669e",
     "size": 1258512,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.45.0",
+      "version": "1.45.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32744,14 +32744,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.20.0",
+    "version": "1.20.1",
     "sha256": "e594d90f08439f1bf0ea1b8c55dd3d6428ee3d1bf4ae418b69cb66f58ca1f180",
     "size": 1188738,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.20.0",
+      "version": "1.20.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -70899,14 +70899,14 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.5.0",
+    "version": "0.5.2",
     "sha256": "b7f5b3532360cd8784141c731ddb7387a663d87071fe4b9f707b2f33c4f887a0",
     "size": 341817,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.5.0",
+      "version": "0.5.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
