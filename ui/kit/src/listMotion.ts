@@ -4,6 +4,9 @@
 // settles into the room they made, and a row that jumped the queue travels there on top of the rest.
 //
 // The layout is final before anything moves (FLIP), so nothing is waited on and every row takes presses at once.
+// What stands around the list follows too: a heading or a footer between its rows, the next card, the next section, at every
+// level of the page (neighbours.ts). All lists that one press changed are worked out together, so nothing goes its way twice.
+//
 // It runs only as the answer to something the person did (acted.ts): never on first paint, on a refresh, for a change
 // made elsewhere, or while they type in a search. A change too large to follow row by row settles as a whole instead.
 // Reduced motion keeps the fades and drops every slide; motion off does nothing.
@@ -11,8 +14,9 @@ import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { personActed } from "./acted";
 import { leaveRow, type RowPlace } from "./exit";
-import { land, play, toMs } from "./flight";
+import { begun, drawnOff, further, land, play, pushedSince, slide, slidesBegun, toMs } from "./flight";
 import { motionLevel } from "./motion";
+import { ASIDE, beside, FEW, isEl, landIfScrolled, placedElsewhere, places, type Place } from "./neighbours";
 import { SETTLE_SM, settle } from "./settle";
 
 /** The most rows that may arrive, or leave, one by one. More than this at once is a new list, not a changed one. */
@@ -29,6 +33,13 @@ export interface ListMotionOptions {
   view?: string;
   /** Anything else that moves rows without adding or removing one: the row that is unfolded. */
   layout?: string;
+  /**
+   * Whether the rows have been read. A page opens on a press, so the first rows it reads would arrive as if the person had just added
+   * them: until a render with `ready` was drawn, rows are simply there. Leave it out for a list that is complete when it is first drawn.
+   */
+  ready?: boolean;
+  /** Keep this one change still: rows that came or went by themselves, though a press was just made for something else. */
+  still?: boolean;
 }
 
 interface Row extends RowPlace {
@@ -59,11 +70,12 @@ export function keptOrder(before: readonly string[], after: readonly string[]): 
 const rowsOf = (root: HTMLElement, selector: string) => [...root.querySelectorAll<HTMLElement>(selector)].filter((el) => !el.closest("[data-exit]"));
 
 /** Where every row is. `next`, before a change, are the rows about to be drawn: one that is not among them also keeps its look, and a table's its cells. */
-function measure(root: HTMLElement, selector: string, keys: readonly string[], next?: readonly string[]): Map<string, Row> {
+function measure(root: HTMLElement, selector: string, keys: readonly string[], next?: readonly string[], place?: (el: Element) => Place & { w: number }): Map<string, Row> {
   const out = new Map<string, Row>();
   rowsOf(root, selector).forEach((el, i) => {
     const k = el.dataset.flipKey ?? keys[i];
     if (k === undefined || out.has(k)) return;
+    if (place) { out.set(k, { el, parent: el.parentElement, ...place(el) }); return; }
     const r = el.getBoundingClientRect();
     out.set(k, { el, parent: el.parentElement, x: r.left, y: r.top, w: r.width, h: r.height });
   });
@@ -109,77 +121,256 @@ function lift(el: HTMLElement): () => void {
   };
 }
 
-function run(root: HTMLElement, before: Map<string, Row>, after: Map<string, Row>, swapped: boolean): void {
-  const level = motionLevel();
-  if (level === "off" || document.visibilityState === "hidden" || typeof root.animate !== "function") return;
-  const wasKeys = [...before.keys()], keys = [...after.keys()];
-  const left = wasKeys.filter((k) => !after.has(k)), came = keys.filter((k) => !before.has(k));
-  const kept = keptOrder(wasKeys, keys);
-  const crossed = keys.filter((k) => before.has(k) && !kept.has(k));
-  if (swapped || left.length > LIST_FEW || came.length > LIST_FEW || crossed.length > LIST_CROSS) { settle(root, SETTLE_SM); return; }
+/** A list that a press changed: its rows and what stands around it, read before the change. */
+interface Change {
+  root: HTMLElement;
+  was: Map<string, Row>;
+  /** Boxes inside the list that hold rows (a group, a card), and what else is in there (its heading, a footer). */
+  groups: Map<HTMLElement, Place>;
+  inside: Map<HTMLElement, Place>;
+  outside: Map<HTMLElement, Place>;
+  /** What holds the list, as it stood then. A list deeper in the page is read after what is above it has already changed, so one move can count in one list and not in another. */
+  above: Map<HTMLElement, Place>;
+  /** Its turn among the lists read for one press: the first one read what they share before any of it changed. */
+  turn: number;
+  /** Which slides it saw as they are drawn (flight.ts). */
+  read: number;
+  selector: string;
+  keys: readonly string[];
+  /** It shows other rows now. */
+  swapped: boolean;
+}
 
-  const cs = getComputedStyle(root);
+/** Where `el` is laid out now, whatever a slide begun a moment ago makes of it. */
+function placeOf(el: Element): Place & { w: number } {
+  const r = el.getBoundingClientRect(), off = drawnOff(el);
+  return { x: r.left - off.dx, y: r.top - off.dy, w: r.width, h: r.height };
+}
+
+/** Where the rest of the page around the rows stands. */
+function readAround(root: HTMLElement, rows: Iterable<Row>): Pick<Change, "groups" | "inside" | "outside" | "above"> {
+  const groups = new Map<HTMLElement, Place>(), inside = new Map<HTMLElement, Place>(), outside = new Map<HTMLElement, Place>(), above = new Map<HTMLElement, Place>();
+  const isRow = new Set<Element>(), holds = new Set<Element>(), rest: Element[] = [];
+  for (const { el } of rows) {
+    isRow.add(el);
+    for (let n = el.parentElement; n && n !== root && !holds.has(n); n = n.parentElement) holds.add(n);
+  }
+  const look = (box: Element) => {
+    for (const c of box.children) {
+      if (isRow.has(c)) continue;
+      if (!holds.has(c)) { rest.push(c); continue; }
+      const r = c.getBoundingClientRect();
+      groups.set(c as HTMLElement, { x: r.left, y: r.top, h: r.height });
+      look(c);
+    }
+  };
+  look(root);
+  places(rest, inside);
+  places(beside(root), outside);
+  for (let n: HTMLElement | null = root; n && n !== document.body; n = n.parentElement) { const r = n.getBoundingClientRect(); above.set(n, { x: r.left, y: r.top, h: r.height }); }
+  return { groups, inside, outside, above };
+}
+
+/** The boxes around a list that take a scroll bar only when they need one, and do not need one now. */
+function barless(root: HTMLElement): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  for (let n: HTMLElement | null = root; n && n !== document.body; n = n.parentElement) {
+    held.get(n)?.();
+    if (n.scrollHeight <= n.clientHeight + 1 && getComputedStyle(n).overflowY === "auto") out.push(n);
+  }
+  return out;
+}
+
+/** Boxes that show no scroll bar for a moment, each with the function that gives it back. */
+const held = new Map<HTMLElement, () => void>();
+
+/**
+ * Rows that come up from below start outside a box that has already become shorter, and it would show a scroll bar for as long as
+ * they are under way. A box whose content fits has nothing to scroll, so it takes no bar in that time.
+ */
+function noPassingBar(box: HTMLElement, ms: number): void {
+  const was = box.style.overflowY;
+  box.style.overflowY = "hidden";
+  const timer = setTimeout(() => free(), ms);
+  const free = () => { clearTimeout(timer); held.delete(box); box.style.overflowY = was; };
+  held.set(box, free);
+}
+
+/** How far from its place `at` a thing starts, and the list it was read with. */
+interface Shift { dx: number; dy: number; at: Place; of: Change; lifted?: boolean }
+
+function run(changes: readonly Change[], pushed: ReadonlyMap<HTMLElement, number>): void {
+  const level = motionLevel();
+  const first = changes[0]?.root;
+  if (!first || level === "off" || document.visibilityState === "hidden" || typeof first.animate !== "function") return;
+  const cs = getComputedStyle(first);
   const token = (name: string, fallback: string) => cs.getPropertyValue(name).trim() || fallback;
   const vh = window.innerHeight;
   const seen = (y: number, h: number) => y + h > 0 && y < vh;
   const full = level === "full";
   const duration = full ? toMs(token("--dur-settle", ""), 320) : toMs(token("--dur-base", ""), 90);
   const easing = full ? token("--ease-settle", "cubic-bezier(.22,1,.36,1)") : "linear";
-  // A new row waits a beat, so it lands in the room the others have made for it and not on top of them.
-  const wait = full && keys.length > came.length ? toMs(token("--dur-fast", ""), 70) : 0;
   const step = full ? toMs(token("--t-stagger", ""), 14) : 0;
 
-  for (const k of left) {
-    const r = before.get(k) as Row;
-    if (seen(r.y, r.h)) leaveRow(r.look ?? r.el, r.parent, r, root);
-  }
-  // Work out every flight before starting one: lifting a row must not disturb what the next one measures.
-  const flights: (() => void)[] = [];
-  if (full) for (const k of keys) {
-    const now = after.get(k) as Row, was = before.get(k);
-    if (!was) continue;
-    const dx = was.x - now.x, dy = was.y - now.y;
-    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
-    // A row that travels only outside the window has nothing to show.
-    if (Math.max(now.y, was.y) + now.h <= 0 || Math.min(now.y, was.y) >= vh) continue;
-    flights.push(() => {
-      const undo = kept.has(k) ? undefined : lift(now.el);
-      play(now.el, [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration, easing }, undo);
+  // How far each thing is drawn from where it is laid out now, as the eye should first find it. Everything is worked out before
+  // anything is started: a flight, or the lift of a row, must not disturb what the next one measures.
+  const shifts = new Map<HTMLElement, Shift>();
+  const taken = new Set<Element>();
+  const ghosts: (() => void)[] = [], arrivals: (() => void)[] = [];
+  const around: { el: HTMLElement; was: Place; of: Change; outside: boolean }[] = [];
+  const bars = new Set<HTMLElement>();
+  let top = Number.POSITIVE_INFINITY, longest = duration;
+
+  for (const c of changes) {
+    const { root, was } = c;
+    const after = measure(root, c.selector, c.keys, undefined, placeOf);
+    for (const { el } of after.values()) taken.add(el);
+    if (c.swapped) { settle(root, SETTLE_SM); continue; }
+    const wasKeys = [...was.keys()], keys = [...after.keys()];
+    const left = wasKeys.filter((k) => !after.has(k)), came = keys.filter((k) => !was.has(k));
+    const kept = keptOrder(wasKeys, keys);
+    const crossed = keys.filter((k) => was.has(k) && !kept.has(k));
+    for (const box of barless(root)) bars.add(box);
+    for (const [el, at] of c.outside) around.push({ el, was: at, of: c, outside: true });
+    if (left.length > LIST_FEW || came.length > LIST_FEW || crossed.length > LIST_CROSS) { settle(root, SETTLE_SM); continue; }
+
+    // A group that only changed place goes there as a whole, its rows in it. One that a row joined or passed through does not.
+    const mixed = new Set<Element>();
+    const regrouped = keys.filter((k) => was.has(k) && was.get(k)?.parent !== after.get(k)?.parent);
+    for (const k of [...came, ...crossed, ...regrouped]) for (let n = after.get(k)?.el.parentElement; n && n !== root; n = n.parentElement) mixed.add(n);
+    for (const [el, at] of c.groups) if (!mixed.has(el) && Math.abs(placeOf(el).h - at.h) < 0.5) around.push({ el, was: at, of: c, outside: false });
+    for (const [el, at] of c.inside) around.push({ el, was: at, of: c, outside: false });
+
+    for (const k of left) {
+      const r = was.get(k) as Row;
+      if (!seen(r.y, r.h)) continue;
+      // What holds the row is slid as well: the copy goes with it, and must start where the row stood all the same.
+      ghosts.push(() => { const by = carried(r.parent?.isConnected ? r.parent : root, c); leaveRow(r.look ?? r.el, r.parent, { ...r, x: r.x - by.dx, y: r.y - by.dy }, root); });
+    }
+    if (full) for (const k of keys) {
+      const now = after.get(k) as Row, old = was.get(k);
+      if (!old) continue;
+      // A row held at its right edge that became wider or narrower stands still sideways.
+      const dx = Math.abs(old.x + old.w - now.x - now.w) < 0.5 ? 0 : old.x - now.x, dy = old.y - now.y;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+      // A row that travels only outside the window has nothing to show.
+      if (Math.max(now.y, old.y) + now.h <= 0 || Math.min(now.y, old.y) >= vh) continue;
+      shifts.set(now.el, { dx, dy, at: now, of: c, lifted: !kept.has(k) });
+      if (dy > 0) top = Math.min(top, old.y);
+    }
+    // A new row waits a beat, so it lands in the room the others have made for it and not on top of them.
+    const wait = full && keys.length > came.length ? toMs(token("--dur-fast", ""), 70) : 0;
+    came.forEach((k, i) => {
+      const { el, y, h } = after.get(k) as Row;
+      if (!seen(y, h)) return;
+      const from = full ? { opacity: 0, transform: `scale(${token("--motion-settle", ".97")})` } : { opacity: 0 };
+      longest = Math.max(longest, duration + wait + i * step);
+      arrivals.push(() => play(el, [from, full ? { opacity: 1, transform: "none" } : { opacity: 1 }], { duration, easing, delay: wait + i * step, fill: "backwards" }));
     });
   }
-  came.forEach((k, i) => {
-    const { el, y, h } = after.get(k) as Row;
-    if (!seen(y, h)) return;
-    const from = full ? { opacity: 0, transform: `scale(${token("--motion-settle", ".97")})` } : { opacity: 0 };
-    flights.push(() => play(el, [from, full ? { opacity: 1, transform: "none" } : { opacity: 1 }], { duration, easing, delay: wait + i * step, fill: "backwards" }));
-  });
-  for (const f of flights) f();
+
+  const follow: HTMLElement[] = [], rising: Shift[] = [];
+  if (full) for (const { el, was, of, outside } of around) {
+    if (taken.has(el) || shifts.has(el) || !el.isConnected) continue;
+    const r = placeOf(el), dy = further(was.y - r.y, pushed.get(el) ?? 0);
+    if (Math.abs(dy) < 0.5 || Math.abs(was.x - r.x) > ASIDE || (r.w === 0 && r.h === 0)) continue;
+    if (Math.max(r.y, was.y) + r.h <= 0 || Math.min(r.y, was.y) >= vh || placedElsewhere(el)) continue;
+    // A scrolled box that took the room (its lower edge stayed) keeps to it, and what it holds slides inside: it would cover what is under it.
+    const fills = Math.abs(was.y + was.h - r.y - r.h) < 0.5 && getComputedStyle(el).overflowY !== "visible";
+    const go = fills ? [...el.children].filter(isEl).slice(0, FEW).filter((n) => !shifts.has(n) && !taken.has(n) && !placedElsewhere(n)) : [el];
+    if (dy > 0) top = Math.min(top, was.y);
+    for (const n of go) {
+      if (n !== el) land(n);
+      const s: Shift = { dx: 0, dy, at: n === el ? r : placeOf(n), of };
+      shifts.set(n, s);
+      follow.push(n);
+      if (dy > 0 && outside) rising.push(s);
+    }
+  }
+  // What comes up from far below starts just under the window's edge: the rest of the way is not seen, only felt as speed.
+  if (top !== Number.POSITIVE_INFINITY && top > vh) for (const s of rising) s.dy -= top - vh;
+
+  /** How much of the way of a thing in `el`, read with `c`, is the way of what holds it, which is slid itself. */
+  function carried(el: Element | null, c: Change): { dx: number; dy: number } {
+    for (let n = el as HTMLElement | null; n && n !== document.body; n = n.parentElement) {
+      const s = shifts.get(n), other = s ? undefined : begun(n); // A fold set the other one moving (unfold.ts).
+      if (!s && !other) continue;
+      const stood = s?.of === c ? undefined : c.above.get(n);
+      if (!stood) return (s ?? other) as Shift;
+      const at = s?.at ?? placeOf(n), off = other ?? { dx: 0, dy: 0 };
+      return { dx: s && !s.dx ? 0 : stood.x - at.x + off.dx, dy: stood.y - at.y + off.dy };
+    }
+    return { dx: 0, dy: 0 };
+  }
+
+  for (const f of ghosts) f();
+  let moves = 0;
+  for (const [el, s] of shifts) {
+    const by = carried(el.parentElement, s.of), dx = s.dx - by.dx, dy = s.dy - by.dy;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+    moves++;
+    slide(el, dx, dy, { duration, easing }, s.lifted ? lift(el) : undefined, (box) => s.of.above.get(box)?.y);
+  }
+  for (const f of arrivals) f();
+  if (moves || ghosts.length) for (const box of bars) noPassingBar(box, longest + 30);
+  if (follow.length) for (const { root } of changes) landIfScrolled(root, follow);
+}
+
+// One press can change several lists at once, each with a hook of its own. The lists read in one render are answered together, by
+// the last of them to be drawn; when one never is, the rest do not wait for it past this turn.
+const reading = new Set<object>();
+let drawn: Change[] = [];
+
+function answer(): void {
+  const changes = drawn.sort((a, b) => a.turn - b.turn);
+  drawn = [];
+  if (!changes.length) return;
+  // What a fold that changed in the same press has set moving already (unfold.ts).
+  const pushed = new Map<HTMLElement, number>();
+  for (const c of changes) {
+    for (const { el } of c.was.values()) land(el);
+    for (const m of [c.groups, c.inside, c.outside]) for (const el of m.keys()) {
+      const by = pushedSince(el, c.read);
+      if (by) pushed.set(el, by);
+      land(el);
+    }
+  }
+  run(changes, pushed);
 }
 
 /**
- * Moves the rows of a list when the person adds, removes, pins or reorders one (see the file comment). `keys` are the
- * rows as rendered, in order; give each row `data-flip-key={key}` (or a `selector` that matches rows in that order).
+ * Moves the rows of a list, and what stands around it, when the person adds, removes, pins or reorders one (see the file comment).
+ * `keys` are the rows as rendered, in order; give each row `data-flip-key={key}` (or a `selector` that matches rows in that order).
  * The rows may sit in several groups inside `container`: one that changes group travels there.
  */
 export function useListMotion(container: RefObject<HTMLElement | null>, keys: readonly string[], opts: ListMotionOptions = {}): void {
-  const { selector = "[data-flip-key]", view = "", layout = "" } = opts;
+  const { selector = "[data-flip-key]", view = "", layout = "", ready = true, still = false } = opts;
   const rows = keys.length > LIST_MAX ? String(keys.length) : keys.join("\u0001");
   const sig = `${view}\u0002${layout}\u0002${rows}`;
   const last = useRef({ sig, view, keys });
-  const before = useRef<Map<string, Row> | null>(null);
+  const before = useRef<Omit<Change, "root" | "selector" | "keys" | "swapped"> | null>(null);
+  const read = useRef(false);
   // The places to come from are read while the old rows are still on the page: a render runs before its own changes
   // reach the document. Rows under way are read where they are drawn, so a second change carries on from there.
-  if (sig !== last.current.sig && !before.current) {
+  if (sig !== last.current.sig && !before.current && read.current && ready && !still) {
     const root = container.current;
-    if (root && keys.length <= LIST_MAX && last.current.keys.length <= LIST_MAX && motionLevel() !== "off" && personActed()) before.current = measure(root, selector, last.current.keys, keys);
+    if (root && keys.length <= LIST_MAX && last.current.keys.length <= LIST_MAX && motionLevel() !== "off" && personActed()) {
+      const was = measure(root, selector, last.current.keys, keys);
+      const alone = motionLevel() !== "full" || last.current.view !== view;
+      before.current = { was, turn: reading.size, read: slidesBegun(), ...(alone ? { groups: new Map(), inside: new Map(), outside: new Map(), above: new Map() } : readAround(root, was.values())) };
+      if (!reading.size) queueMicrotask(() => { reading.clear(); answer(); });
+      reading.add(before);
+    }
   }
   useLayoutEffect(() => {
     const swapped = last.current.view !== view;
     last.current = { sig, view, keys };
     const was = before.current, root = container.current;
     before.current = null;
-    if (!was || !root) return;
-    for (const { el } of was.values()) land(el);
-    run(root, was, measure(root, selector, keys), swapped);
+    if (!was) return;
+    if (root) drawn.push({ root, ...was, selector, keys, swapped });
+    reading.delete(before);
+    if (!reading.size) answer();
   }, [sig]);
+  useLayoutEffect(() => { read.current = ready; });
 }

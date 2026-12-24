@@ -77,6 +77,8 @@ export interface EventDialogProps {
   blank?: Draft | undefined;
   /** "Take notes" for the event as it is saved (TakeNotes.tsx). `changed`: the form holds changes that are not saved. */
   notesFor?: ((changed: boolean) => ComponentChildren) | undefined;
+  /** "Ask which time suits" (WhichTimeView.tsx): leave the form for it, with what it holds. Left out where nobody can be asked. */
+  onAskTimes?: ((draft: Draft) => void) | undefined;
   /** What the time was set aside for in another app: the words, its title there, and what opens it. */
   about?: { said: string; title: string; open: () => void } | undefined;
   /** "Plan today" (Labs): for a planned block, the way to its task or note and into Focus. */
@@ -107,7 +109,7 @@ const hasExtras = (d: Draft): boolean =>
   d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || !!d.notes.trim();
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, onlyMeNote, finder, elsewhere, early, blank, notesFor, about, planned }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, onlyMeNote, finder, elsewhere, early, blank, notesFor, onAskTimes, about, planned }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is.
   const [only, setOnly] = useState(false);
@@ -473,6 +475,9 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
           {when && <p class="when-said" aria-live="polite">{when}</p>}
           {when && value && elsewhere && <p class="when-said">{elsewhere(value)}{draft.repeat !== "none" ? ", on its first day" : ""}</p>}
           {ending.note}
+          {onAskTimes && when && draft.visibility === "everyone" && draft.repeat === "none" && (
+            <p class="when-said ask-times">Not sure when? <button type="button" onClick={() => onAskTimes(currentDraft.current)}>Ask which time suits</button></p>
+          )}
           {!moreOpen && finding}
           {about && <p class="when-said about-line">{about.said} <button type="button" class="about-open" onClick={about.open}>{about.title}</button></p>}
           {planned}

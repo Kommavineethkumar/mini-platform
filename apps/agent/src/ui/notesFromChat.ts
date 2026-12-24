@@ -4,6 +4,8 @@
 //
 // The chat is named by its sidebar row id in `kinFrom` (CONTRACT § 3.4, Kin): Mini's shell stamps who sent it, so Notes
 // knows it is one of the Agent's own chats without taking the Agent's word. Only the id and the chat's title go along.
+import { sourcesMarkdown } from "../core/sources";
+import type { Source } from "../core/types";
 import type { Controller } from "./controller";
 
 export const NOTES_FROM_CHAT_LABEL = "Notes from this chat";
@@ -26,7 +28,8 @@ export function openNotesFromChat(c: Pick<Controller, "mini">, cv: { id: string;
 // Notes' "Save to Notes" sheet opens with the answer (or the part of it the person selected), and nothing is saved until the
 // person presses Save there; they choose what is kept and which note it goes to. The chat goes along by its sidebar row id in
 // `kinFrom`, which Mini's shell stamps with the Agent's id, so the note cites this chat and "Notes from this chat" (the panel
-// above) finds it under "Notes that cite it". Only the chat's id and title, and the text the person chose to keep, go along.
+// above) finds it under "Notes that cite it". Only the chat's id and title, the text the person chose to keep, and the
+// sources that were read (`keptSources`: none from a run that used a private tab) go along, under "## Sources".
 
 export const SAVE_TO_NOTES_LABEL = "Save to Notes";
 /** The most of an answer the sheet keeps as text (apps/notes/src/capture/capture.ts MAX_PAGE_TEXT). */
@@ -34,22 +37,35 @@ export const SAVE_TEXT_MAX = 100_000;
 /** The most of a selection the sheet keeps (apps/notes/src/capture/capture.ts MAX_SELECTION). */
 export const SAVE_SELECTION_MAX = 20_000;
 
+/** The words a person selected as Markdown quotes, so the sources can follow them outside the quote. */
+const quoted = (s: string) => s.split("\n").map((l) => `> ${l}`.trimEnd()).join("\n");
+
+/** An answer with its sources under it, as Markdown. The answer gives way when both do not fit in `max`, the sources only when they alone would not. */
+export function withSources(text: string, sources: readonly Source[], max = Number.POSITIVE_INFINITY): string {
+  const list = sourcesMarkdown(sources, max / 2);
+  return list ? `${text.slice(0, max - list.length - 2).trimEnd()}\n\n${list}` : text.slice(0, max);
+}
+
 /** Prepare the sheet, or refuse a selection that Notes cannot keep whole. */
-export function saveToNotesView(chat: { id: string; title: string }, text: string, selection?: string) {
+export function saveToNotesView(chat: { id: string; title: string }, text: string, selection?: string, sources: readonly Source[] = []) {
   const sel = (selection ?? "").trim();
   if (sel.length > SAVE_SELECTION_MAX) return undefined;
   const whole = text.trim();
+  const kept = whole ? withSources(whole, sources, SAVE_TEXT_MAX) : "";
+  // The selection arrives already quoted when sources follow it: Notes would put the list inside the quote otherwise.
+  const quote = quoted(sel);
+  const list = sel ? sourcesMarkdown(sources, SAVE_SELECTION_MAX - quote.length - 2) : "";
   const capture = {
     title: chat.title.replace(/\s+/g, " ").trim().slice(0, 200) || "Agent chat",
-    text: whole.slice(0, SAVE_TEXT_MAX), ...(whole.length > SAVE_TEXT_MAX ? { textCut: true } : {}),
-    ...(sel ? { selection: sel } : {}), app: "Agent", prefer: sel ? "clip" : "page",
+    text: kept, ...(kept.startsWith(whole) ? {} : { textCut: true }),
+    ...(sel ? { selection: list ? `${quote}\n\n${list}` : sel, ...(list ? { quoted: true } : {}) } : {}), app: "Agent", prefer: sel ? "clip" : "page",
   };
   return { app: NOTES_APP, view: "capture", slot: "pane", params: { capture, kinFrom: chat.id } } as const;
 }
 
 /** Ask the shell to open the sheet. Return any immediate problem, not a save receipt. */
-export function openSaveToNotes(c: Pick<Controller, "mini">, chat: { id: string; title: string }, text: string, selection?: string): string | undefined {
-  const view = saveToNotesView(chat, text, selection);
+export function openSaveToNotes(c: Pick<Controller, "mini">, chat: { id: string; title: string }, text: string, selection?: string, sources: readonly Source[] = []): string | undefined {
+  const view = saveToNotesView(chat, text, selection, sources);
   if (!view) return "Select a shorter passage to save to Notes.";
   if (view.params.capture.text || view.params.capture.selection) {
     try {

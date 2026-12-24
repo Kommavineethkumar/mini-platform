@@ -4,13 +4,13 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, EmptyPanel, Field, Icon, IconButton, Select, useListMotion } from "@mini/kit";
 import { historyKey } from "../core/history";
 import { ADDRESS_WANTED, siteName } from "../core/links";
-import { HAS_LOGIN, TITLE_MAX, hasLogin, teamAddress, whoWords, type LinkTarget, type TeamLink } from "../core/teamLinks";
+import { HAS_LOGIN, TITLE_MAX, hasLogin, siteShown, teamAddress, whoWords, type LinkTarget, type TeamLink } from "../core/teamLinks";
 import { teamLinks } from "../teamLinksState";
 import { modal, useStore } from "./ctx";
 import { SITE, targetName, useTargets } from "./LinksEditor";
 import { goesTo, teamIcon } from "./TeamLinks";
 
-const ADDRESS = "team-link-address", TITLE = "team-link-title", NEW_TITLE = "team-link-new-title";
+const ADDRESS = "team-link-address", TITLE = "team-link-title", URL_NOW = "team-link-url", NEW_TITLE = "team-link-new-title";
 const focusOn = (name: string) => document.querySelector<HTMLElement>(`[name="${name}"]`)?.focus();
 const TOO_LONG = `Keep the title to ${TITLE_MAX} characters.`;
 const tooLong = (title: string) => [...title.trim()].length > TITLE_MAX;
@@ -24,7 +24,9 @@ export function TeamLinksEditor({ add }: { /** Start at the box for a new link. 
   const box = useRef<HTMLDivElement>(null), list = useRef<HTMLUListElement>(null);
   const [said, setSaid] = useState("");
   const [problem, setProblem] = useState("");
-  const [naming, setNaming] = useState<{ key: string; text: string; seq: number; problem: string } | null>(null);
+  // `was`: the link as it was when the person opened it, so only what they changed themselves is written.
+  const [naming, setNaming] = useState<{ key: string; text: string; url: string; was: TeamLink; seq: number; urlSeq: number; problem: string; bad?: "title" | "url" } | null>(null);
+  const saving = useRef(false);
   const next = useRef<{ key: string; act: string } | null>(null);
   useListMotion(list, links.map((l) => l.key));
 
@@ -43,10 +45,10 @@ export function TeamLinksEditor({ add }: { /** Start at the box for a new link. 
     const on = (act: string) => row?.querySelector<HTMLButtonElement>(`[data-act="${act}"] button:not(:disabled)`);
     (on(n.act) ?? on(n.act === "up" ? "down" : "up") ?? box.current.querySelector<HTMLElement>(`[name="${ADDRESS}"]`))?.focus();
   }, [team.list.value, naming === null]);
-  // Somebody removed the link while its title was being typed.
+  // Somebody removed the link while it was being changed.
   useEffect(() => {
     if (!naming || links.some((l) => l.key === naming.key)) return;
-    setNaming(null); setSaid("Someone removed the link you were renaming."); focusOn(ADDRESS);
+    setNaming(null); setSaid("Someone removed the link you were changing."); focusOn(ADDRESS);
   }, [team.list.value]);
   // The Undo goes with the sheet: closing it right after a removal hands the offer to the toast.
   useEffect(() => { team.removed.value = null; }, []);
@@ -91,15 +93,25 @@ export function TeamLinksEditor({ add }: { /** Start at the box for a new link. 
   }, [team]);
   const saveName = async () => {
     const n = naming, l = links.find((x) => x.key === n?.key);
-    if (!n || !l) return;
-    if (tooLong(n.text)) { setNaming({ ...n, problem: TOO_LONG }); return; }
-    const title = n.text.trim() || (l.url !== undefined ? siteName(l.url) : targetName(store, l));
-    if (title !== l.title) {
-      const why = await team.rename(l.key, title, n.seq);
-      if (why) { setNaming({ ...n, seq: team.list.peek()?.find((x) => x.key === n.key)?.titleSeq ?? n.seq, problem: why }); return; }
-      setSaid(`Renamed to ${title}.`);
+    if (!n || !l || saving.current) return;
+    if (tooLong(n.text)) { setNaming({ ...n, problem: TOO_LONG, bad: "title" }); return; }
+    const url = n.was.url !== undefined && n.url.trim() !== n.was.url ? teamAddress(n.url) : undefined;
+    if (url === null) { setNaming({ ...n, problem: hasLogin(n.url) ? HAS_LOGIN : ADDRESS_WANTED, bad: "url" }); focusOn(URL_NOW); return; }
+    // A link that is called after its site and moves to another one is called after that one, unless the person says otherwise.
+    const old = n.was.url !== undefined ? siteName(n.was.url) : targetName(store, n.was), typed = n.text.trim();
+    const title = !typed || (typed === old && n.was.title === old) ? (url ? siteName(url) : old) : typed;
+    saving.current = true;
+    let why = url && url !== l.url ? await team.readdress(l.key, url, n.urlSeq) : null;
+    if (!why && title !== n.was.title && title !== l.title) why = await team.rename(l.key, title, n.seq);
+    saving.current = false;
+    if (why) {
+      const now = team.list.peek()?.find((x) => x.key === n.key);
+      setNaming((cur) => (cur?.key === n.key ? { ...cur, seq: now?.titleSeq ?? n.seq, urlSeq: now?.urlSeq ?? n.urlSeq, problem: why ?? "", bad: undefined } : cur));
+      return;
     }
-    next.current = { key: n.key, act: "rename" };
+    if (url && url !== l.url) setSaid(`${title} now goes to ${siteShown(url)}, for everyone.`);
+    else if (title !== l.title) setSaid(`Renamed to ${title}.`);
+    next.current = { key: n.key, act: "edit" };
     setNaming(null);
   };
   const undoLine = gone && (
@@ -113,8 +125,12 @@ export function TeamLinksEditor({ add }: { /** Start at the box for a new link. 
       <span class="lk-ic te-ic"><Icon name={teamIcon(l)} size={15} /></span>
       {naming?.key === l.key && writes ? (
         <form class="te-name" onSubmit={(e) => { e.preventDefault(); void saveName(); }}
-          onKeyDown={(e) => { if (e.key !== "Escape" || e.isComposing) return; e.preventDefault(); next.current = { key: l.key, act: "rename" }; setNaming(null); }}>
-          <Field name={TITLE} value={naming.text} ariaLabel={`New title for ${l.title}`} error={naming.problem || undefined} onInput={(text) => setNaming({ ...naming, text, problem: "" })} />
+          onKeyDown={(e) => { if (e.key !== "Escape" || e.isComposing) return; e.preventDefault(); next.current = { key: l.key, act: "edit" }; setNaming(null); }}>
+          <div class="te-both">
+            <Field name={TITLE} value={naming.text} ariaLabel={`New title for ${naming.was.title}`} placeholder="Title" invalid={naming.bad === "title"} describedBy="te-name-why" onInput={(text) => setNaming({ ...naming, text, problem: "", bad: undefined })} />
+            {naming.was.url !== undefined && <Field name={URL_NOW} value={naming.url} ariaLabel={`Web address of ${naming.was.title}`} placeholder="example.com" invalid={naming.bad === "url"} describedBy="te-name-why" onInput={(url) => setNaming({ ...naming, url, problem: "", bad: undefined })} />}
+            {naming.problem && <p id="te-name-why" class="te-problem" role="alert">{naming.problem}</p>}
+          </div>
           <Button type="submit" size="sm">Save</Button>
         </form>
       ) : (
@@ -128,7 +144,7 @@ export function TeamLinksEditor({ add }: { /** Start at the box for a new link. 
         <span class="te-acts">
           <span data-act="up"><IconButton icon="up" label={`Move ${l.title} up`} disabled={i === 0} onClick={() => move(l, i, -1)} /></span>
           <span data-act="down"><IconButton icon="down" label={`Move ${l.title} down`} disabled={i === links.length - 1} onClick={() => move(l, i, 1)} /></span>
-          <span data-act="rename"><IconButton icon="edit" label={`Rename ${l.title}`} onClick={() => { setNaming({ key: l.key, text: l.title, seq: l.titleSeq, problem: "" }); setTimeout(() => focusOn(TITLE), 0); }} /></span>
+          <span data-act="edit"><IconButton icon="edit" label={`Edit ${l.title}`} onClick={() => { setNaming({ key: l.key, text: l.title, url: l.url ?? "", was: l, seq: l.titleSeq, urlSeq: l.urlSeq, problem: "" }); setTimeout(() => focusOn(TITLE), 0); }} /></span>
           <span data-act="remove"><IconButton icon="trash" label={`Remove ${l.title}`} onClick={() => remove(l, i)} /></span>
         </span>
       )}

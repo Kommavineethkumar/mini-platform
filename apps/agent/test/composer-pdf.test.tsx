@@ -101,7 +101,7 @@ describe("PDF in Reader: Controller.attach", () => {
     await c.attach(must(pdfRow(c)));
     expect(inv).toHaveBeenCalledTimes(1);
     expect(inv).toHaveBeenCalledWith("reader.text.v1", { maxChars: 36_000 });
-    expect(c.state.attachments).toEqual([{ kind: "file", label: "Report.pdf", text: "[Page 1]\nFirst page words\n\n[Page 2]\nSecond page", untrusted: true }]);
+    expect(c.state.attachments).toEqual([{ kind: "file", label: "Report.pdf", text: "[Page 1]\nFirst page words\n\n[Page 2]\nSecond page", untrusted: true, from: { kind: "document", path: "docs/Report.pdf", title: "Annual report" } }]);
     expect(c.state.error).toBeUndefined();
     expect(c.state.attaching).toBeUndefined();
   });

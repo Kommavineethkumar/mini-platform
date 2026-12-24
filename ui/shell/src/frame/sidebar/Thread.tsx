@@ -628,7 +628,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
     );
   };
 
-  /** Tabs in no stack: one tray (open while one of them is on screen), with Tidy. */
+  /** Tabs in no stack: one tray (open while one of them is on screen), with Tidy once there are two to group. */
   const tray = (loose: SbEntry[], active: boolean, piles: Pile[]) => {
     if (!loose.length) return null;
     const open = isOpen("thread:loose", active);
@@ -638,7 +638,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
         <div class="sb-loose">
           <span class="sb-fstack">{loose.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
           <button type="button" class="t" aria-expanded={open} onClick={() => flip("thread:loose", active)}>{loose.length} loose {loose.length === 1 ? "tab" : "tabs"}</button>
-          {tidyOfferTabs(loose) === null && <button type="button" class="sb-tidy" onClick={() => openTidy(loose, piles)} aria-label={TIDY_LABEL}><Icon name="wand" size={13} />Tidy</button>}
+          {loose.length > 1 && tidyOfferTabs(loose) === null && <button type="button" class="sb-tidy" onClick={() => openTidy(loose, piles)} aria-label={TIDY_LABEL}><Icon name="wand" size={13} />Tidy</button>}
         </div>
         <TidyReview />
         <KinLooseOffers loose={loose} />

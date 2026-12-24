@@ -138,9 +138,12 @@ export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_L
     sweep: async (tables: readonly TableSpec[], rowsOf: (table: string) => Iterable<AppRecord>, now: number) => {
       const keys = ((await call("list", { prefix })) as { keys?: string[] } | null)?.keys ?? [];
       if (keys.length === 0 || (((await call("list", { prefix: "team/" })) as { keys?: string[] } | null)?.keys ?? []).length > 0) return;
+      // A list or a field that this version of the app no longer has keeps its files: an earlier version, or a later one, may show them.
+      const kept = ((await call("list", { prefix: "tb:" })) as { keys?: string[] } | null)?.keys ?? [];
+      if (kept.some((k) => !tables.some((t) => k.startsWith(`tb:${t.name}:`)))) return;
       const named = new Set<string>();
       for (const t of tables)
-        for (const f of t.fields) if (f.type === "file") for (const r of rowsOf(t.name)) named.add(String((r[f.name] as { id?: unknown } | null)?.id));
+        for (const r of rowsOf(t.name)) for (const v of Object.values(r)) if (v && typeof v === "object" && "id" in v) named.add(String(v.id));
       // An id starts with the moment it was made (records.ts `id`): eight letters and digits until the year 2059.
       const gone = keys.filter((k) => {
         const id = k.slice(prefix.length).split(":")[0] ?? "";

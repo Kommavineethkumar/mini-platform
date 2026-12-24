@@ -1,0 +1,75 @@
+// The rows: what is coming up, everything the person has, and what was sold or is gone, folded away. A row opens its thing; one that is
+// lent out can also be marked back.
+import { Button, Disclosure, ListRow, useAutoChunk, useKeepFocus } from "@mini/kit";
+import { useRef, useState } from "preact/hooks";
+import { coming, type ThingRow } from "./rows";
+import { useCover } from "./useThings";
+
+/** A long group shows its first few, and says how many more there are. */
+const COMING_SHOWN = 3;
+
+interface RowActions { version: number; openId: string | null; /** `keyboard`: opened with a key, so the keyboard goes along. */ onOpen: (row: ThingRow, keyboard: boolean) => void; onBack: (row: ThingRow) => void }
+
+/** The thing's photo, or the first letter of its name. */
+function Thumb({ row, version }: { row: ThingRow; version: number }) {
+  const url = useCover(row.id, row.photos, version);
+  return <span class="bl-thumb" aria-hidden="true">{url ? <img src={url} alt="" /> : [...row.name][0]?.toUpperCase()}</span>;
+}
+
+function Row({ row, line, id, version, openId, onOpen, onBack }: RowActions & { row: ThingRow; line?: string; id?: string }) {
+  return (
+    <li data-id={id}>
+      <ListRow size="lg" wrap selected={row.id === openId} data-col="open" onClick={(e) => onOpen(row, (e as MouseEvent).detail === 0)} lead={<Thumb row={row} version={version} />} title={row.name} sub={line?.replaceAll(" · ", "\u00a0· ")}
+        actions={row.lent && !row.gone ? <span data-col="act"><Button size="sm" label={`${row.name} is back`} onClick={() => onBack(row)}>It's back</Button></span> : undefined} />
+    </li>
+  );
+}
+
+/** Up and Down go to the same control of the next row, or to its name when it has no such control; Tab still visits every one. */
+function moveRows(e: KeyboardEvent): void {
+  if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey) return;
+  const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]"), row = from?.closest("li");
+  if (!from || !row) return;
+  const rows = [...(e.currentTarget as HTMLElement).querySelectorAll("li")].filter((li) => li.getClientRects().length > 0);
+  const next = rows[rows.indexOf(row) + (e.key === "ArrowDown" ? 1 : -1)];
+  const to = next?.querySelector<HTMLElement>(`[data-col="${from.dataset.col}"]`) ?? next?.querySelector<HTMLElement>('[data-col="open"]');
+  if (!to) return;
+  e.preventDefault();
+  (to.matches("button") ? to : to.querySelector<HTMLElement>("button"))?.focus();
+}
+
+/** `narrowed`: the rows are what a search or a filter left, so what is coming up steps aside and what is gone is shown with the rest. */
+export function ThingList({ rows, today, narrowed, ...on }: RowActions & { rows: readonly ThingRow[]; today: string; narrowed: string }) {
+  const list = useRef<HTMLDivElement>(null);
+  useKeepFocus(list);
+  const [allComing, setAllComing] = useState(false);
+  const have = rows.filter((r) => !r.gone), gone = rows.filter((r) => r.gone), byId = new Map(rows.map((r) => [r.id, r]));
+  const soon = narrowed ? [] : coming(rows, today);
+  const chunk = useAutoChunk(have.length, { resetKey: narrowed });
+  const goneRows = gone.map((r) => <Row key={r.id} id={r.id} row={r} line={r.line} {...on} />);
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside
+    <div ref={list} class="bl-groups" onKeyDown={moveRows}>
+      {soon.length > 0 && (
+        <section aria-labelledby="bl-soon">
+          <h2 id="bl-soon" class="bl-group" data-first>Coming up</h2>
+          <ul class="bl-card">{(allComing || soon.length === COMING_SHOWN + 1 ? soon : soon.slice(0, COMING_SHOWN)).flatMap((c) => {
+            const row = byId.get(c.id);
+            return row ? [<Row key={`${c.kind}:${c.id}`} row={c.kind === "back" ? row : { ...row, lent: undefined }} line={[c.text, c.place].filter(Boolean).join(" · ")} {...on} />] : [];
+          })}</ul>
+          {!allComing && soon.length > COMING_SHOWN + 1 && <Button size="sm" kind="ghost" class="bl-more" onClick={() => setAllComing(true)}>{`Show all ${soon.length}`}</Button>}
+        </section>
+      )}
+      {have.length > 0 && (
+        <section aria-labelledby="bl-all">
+          <h2 id="bl-all" class={soon.length > 0 ? "bl-group" : "sr-only"}>All things</h2>
+          <ul class="bl-card">{have.slice(0, chunk.shown).map((r) => <Row key={r.id} id={r.id} row={r} line={r.line} {...on} />)}</ul>
+          {chunk.hasMore && <div ref={chunk.sentinelRef} class="bl-sentinel" aria-hidden="true" />}
+        </section>
+      )}
+      {gone.length > 0 && (narrowed
+        ? <section aria-labelledby="bl-gone"><h2 id="bl-gone" class="bl-group">Sold or gone</h2><ul class="bl-card">{goneRows}</ul></section>
+        : <Disclosure title={`Sold or gone (${gone.length})`} class="bl-gone"><ul class="bl-card">{goneRows}</ul></Disclosure>)}
+    </div>
+  );
+}

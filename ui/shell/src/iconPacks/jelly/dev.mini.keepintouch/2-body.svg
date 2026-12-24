@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Keep in touch, layer 2</title>
+<defs>
+  <linearGradient id="keepintouch-body-2" gradientUnits="userSpaceOnUse" x1="19" y1="15" x2="35" y2="61">
+    <stop offset="0" stop-color="#FFB8F7"/>
+    <stop offset="0.53" stop-color="#EB74DF"/>
+    <stop offset="1" stop-color="#C535B6"/>
+  </linearGradient>
+</defs>
+<path d="M18 14H38A14 14 0 0 1 52 28V36A14 14 0 0 1 38 50H23L12.3 59.3A2.6 2.6 0 0 1 8 57.3V45.8A14 14 0 0 1 4 36V28A14 14 0 0 1 18 14Z" fill="url(#keepintouch-body-2)"/>
+</svg>

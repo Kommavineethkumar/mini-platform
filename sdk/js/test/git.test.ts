@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parsePatch } from "@mini/types";
+import { blameAt, parsePatch } from "@mini/types";
 import { makeGit } from "../src/git";
 
 const PATCH = [
@@ -80,5 +80,55 @@ describe("makeGit", () => {
     expect(calls.slice(-3)).toEqual([["host.git", "stageHunk", hunk], ["host.git", "unstageHunk", hunk], ["host.git", "push", {repo: "/repo"}]]);
     await git.merge({ repo: "/repo", branch: "mini/x" });
     expect(calls.at(-1)).toEqual(["host.git", "merge", { repo: "/repo", branch: "mini/x" }]);
+  });
+
+  it("maps history, branches, remotes, changes put aside and conflicts", async () => {
+    const calls: [string, unknown][] = [];
+    const git = makeGit({
+      async cap(_capability, op, args) {
+        calls.push([op, args]);
+        return (op === "stash" && (args as { action: string }).action === "list" ? { stashes: [{ sha: "s1" }] } : {}) as any;
+      },
+      capStream: () => { throw new Error("unused"); },
+      request: () => { throw new Error("unused"); },
+      fetch: () => { throw new Error("unused"); },
+    });
+    await git.show({ path: "a", rev: "HEAD" });
+    await git.show({ path: "a", index: true });
+    await git.commitInfo({ rev: "HEAD" });
+    await git.blame({ path: "a", text: "typed" });
+    await git.switchBranch({ branch: "x", create: true, from: "origin/x" });
+    await git.fetch();
+    await git.pull();
+    await git.pushBranch({ remote: "fork" });
+    await git.stashSave({ message: "m" });
+    expect(await git.stashList()).toEqual([{ sha: "s1" }]);
+    await git.stashRestore();
+    await git.stashDrop({ ref: "s1" });
+    await git.conflicts({ path: "a" });
+    await git.resolve({ path: "a", force: true });
+    await git.mergeState();
+    await git.mergeAbort();
+    await git.mergeContinue({ message: "m" });
+    expect(calls).toEqual([
+      ["show", { path: "a", rev: "HEAD" }], ["show", { path: "a", index: true }], ["commitInfo", { rev: "HEAD" }], ["blame", { path: "a", text: "typed" }],
+      ["switchBranch", { branch: "x", create: true, from: "origin/x" }], ["fetch", {}], ["pull", {}], ["pushBranch", { remote: "fork" }],
+      ["stash", { action: "save", message: "m" }], ["stash", { action: "list" }], ["stash", { action: "restore" }], ["stash", { action: "drop", ref: "s1" }],
+      ["conflicts", { path: "a" }], ["resolve", { path: "a", force: true }], ["mergeState", {}], ["mergeAbort", {}], ["mergeContinue", { message: "m" }],
+    ]);
+  });
+});
+
+describe("blameAt", () => {
+  const commit = { sha: "a", author: "Ada", at: 1, subject: "s" };
+  const blame = { ranges: [{ start: 2, count: 2, sha: "a", origStart: 1 }, { start: 4, count: 1, sha: null }, { start: 9, count: 3, sha: "a", origStart: 7 }], commits: [commit] };
+  it("finds the commit of a line", () => {
+    expect(blameAt(blame, 3)?.commit).toBe(commit);
+    expect(blameAt(blame, 11)?.range.start).toBe(9);
+  });
+  it("tells a line not committed yet from one that was not blamed", () => {
+    expect(blameAt(blame, 4)).toEqual({ range: { start: 4, count: 1, sha: null }, commit: null });
+    for (const line of [0, 1, 5, 12]) expect(blameAt(blame, line)).toBeNull();
+    expect(blameAt({ ranges: [], commits: [] }, 1)).toBeNull();
   });
 });

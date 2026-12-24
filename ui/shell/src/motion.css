@@ -19,6 +19,10 @@
 /* The Look panel and the activity card shrink back toward where they opened from (their transform-origin). */
 .qs { --exit: on; --exit-y: calc(var(--motion-shift) * -1); --exit-scale: var(--motion-pop); }
 .island-card { --exit: on; --exit-scale: var(--motion-pop); }
+/* The note over an app that is starting (frame/layer/layer.css) fades off the app's first picture, and the lock screen off the
+   window it gives back, in the time any whole-window change takes. */
+.fl-boot, .fl-boot-mark, .lock-screen { --exit: on; }
+.lock-screen { --exit-dur: var(--dur-slow); --exit-ease: var(--ease-in-out); }
 /* In a narrow window the Look panel is a bottom sheet: it leaves downwards. */
 @media (max-width: 720px) { .qs { --exit-y: calc(var(--motion-shift) * 2); --exit-scale: 1; } }
 /* The sidebar's floating sheet goes back to the edge it came from: the left, or the bottom where a pack puts it there

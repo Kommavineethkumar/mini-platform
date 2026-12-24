@@ -24,6 +24,7 @@ function squashInto(out: Squashed, text: string, item: number): void {
     }
   }
 }
+/** Letters and figures only, each with its place in `text`. */
 export const squash = (text: string): Squashed => { const out: Squashed = { s: "", item: [], start: [], end: [] }; squashInto(out, text, 0); return out; };
 /** How many letters and figures a text has: how the model's own page text counts places. */
 export const squashedText = (text: string): string => squash(text).s;
