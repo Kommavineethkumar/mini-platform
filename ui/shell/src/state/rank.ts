@@ -108,7 +108,7 @@ function asciiMask(s: string): number {
  */
 function subsequence(q: string, t: string): number {
   const ql = q.length, tl = t.length, first = q.charCodeAt(0);
-  const most = ql < 5 ? ql : ql >> 1;
+  const most = ql < 5 ? ql : (ql + 1) >> 1;
   for (let s = 0; s <= tl - ql; s++) {
     if (t.charCodeAt(s) !== first || (s > 0 && !isSep(t[s - 1]))) continue;
     let i = 1, gaps = 0, last = s;
