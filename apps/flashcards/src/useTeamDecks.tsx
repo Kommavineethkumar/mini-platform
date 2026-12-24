@@ -9,6 +9,7 @@ import type { DeckRow } from "./decks";
 import { type Question, ROUND, ROUND_MS, roundProblem, roundRoom, type RoundValue, questionEntry } from "./round";
 import { cardEntry, cleanWho, deckProblem, deckRoom, HEAD, type Head, indexProblem, INDEX_ROOM, listEntry, type Listed, type Live, liveEntry, type Outgoing, TEAM_CARDS_MAX, type TeamCard } from "./team";
 import { useTeam, useTeamRoom } from "./teamRoom";
+import { wayProblem, waysRoom, type WayValue } from "./ways";
 
 /** Decks followed at a time, the one on screen first. The others catch up when they are opened. */
 const FOLLOW_MAX = 12;
@@ -31,6 +32,8 @@ export interface Standing {
 }
 export interface TeamDecks {
   key: string; place: string;
+  /** The person here: "" when it is not known. */
+  me: string; who: string;
   /** False for someone who may only look here. */
   mayWrite: boolean;
   /** Shared here, and not among the person's own decks. */
@@ -96,7 +99,7 @@ export function useTeamDecks(decks: readonly DeckRow[] | undefined, onScreen: st
   const unlist = async (id: string) => { for (const e of [listEntry(id), liveEntry(id)]) if (index?.get(e)) await index.remove(e).catch(() => {}); };
   const listed = rs.entries.filter((e): e is typeof e & { value: Listed } => e.id.startsWith("d:"));
   return {
-    key, place, mayWrite,
+    key, place, me: me ?? "", who, mayWrite,
     others: listed.flatMap((e) => (mine.has(e.id.slice(2)) ? [] : [{ id: e.id.slice(2), ...e.value }])).sort((a, b) => a.name.localeCompare(b.name)),
     ready: !!index && index.scope.key === key && rs.status === "live", unread: unopened || rs.status === "offline",
     of: (d) => (d.team?.place === key ? standing[d.id] : undefined),
@@ -142,6 +145,7 @@ export function useTeamDecks(decks: readonly DeckRow[] | undefined, onScreen: st
         await call("flashcards.team.unlink.v1", { deck: deck.id });
         await unlist(id);
         await room.batch(room.entries().map((e) => ({ op: "del", id: e.id }))).catch(() => {});
+        await withRoom<void, WayValue>(id, key, place, (r) => r.batch(r.entries().map((e) => ({ op: "del", id: e.id }))), waysRoom(id), wayProblem).catch(() => {});
       }).finally(() => stopping.delete(id));
     },
     following: [...here].sort((a, b) => Number(b.id === onScreen) - Number(a.id === onScreen)).slice(0, FOLLOW_MAX).map((deck) => ({ deck, place: key, me: me ?? "", who, index, onStanding, onGone })),
