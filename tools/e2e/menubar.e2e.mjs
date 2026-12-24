@@ -83,8 +83,8 @@ try {
     await box().fill("Hello there");
     await box().press("Enter");
     await menu.locator(".mb-head.is-chat").waitFor();
-    await answers().first().waitFor({ timeout: 30000 });
-    assert.match(await answers().first().textContent(), /I'm Mini's agent/);
+    // An answer shows from its first word, so wait for the words and not for the row.
+    await answers().first().filter({ hasText: "I'm Mini's agent" }).waitFor({ timeout: 30000 });
     await until(async () => (await menu.locator(".mb-line").textContent()) === "Your conversation", "an answered chat is not called running");
     await shot("menubar-chat");
   });
@@ -110,7 +110,8 @@ try {
     const before = await menu.locator(".mb-mini").count();
     await box().fill("Tell me slowly");
     await box().press("Enter");
-    const part = menu.locator('.mb-mini[data-state="working"] .mb-answer');
+    // The window may show the very first word on its own; the rest of the sentence follows.
+    const part = menu.locator('.mb-mini[data-state="working"] .mb-answer', { hasText: "word1 " });
     await part.waitFor({ timeout: 10000 });
     const early = await part.textContent();
     assert.match(early, /^First words\. word1 /);
