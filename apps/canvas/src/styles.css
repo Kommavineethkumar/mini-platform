@@ -520,7 +520,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    inert). It is absolutely placed, so nothing around it moves; on a narrow board the overview comes back as it fades. */
 @keyframes canvas-notice-out { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, -4px); } }
 .canvas-app .toast-wrap[data-leaving] { pointer-events: none; animation: canvas-notice-out var(--dur-exit, 100ms) var(--ease-exit, ease-in) both; }
-.canvas-app .layers-pane, .canvas-app .chat { animation: canvas-slide var(--dur-enter) var(--ease, ease-out) both; }
+/* Not `both`: a panel that has arrived must keep no transform, or a dialog it asks ("Close without keeping…") is laid out in the panel and cut off. */
+.canvas-app .layers-pane, .canvas-app .chat { animation: canvas-slide var(--dur-enter) var(--ease, ease-out) backwards; }
 .canvas-app .chat-msg { animation: canvas-msg var(--dur-enter) var(--ease, ease-out) both; }
 .canvas-app .layers button { transition: background-color var(--dur-fast) var(--ease); }
 .canvas-app .layers .layer-fold > svg { flex: none; transition: transform var(--dur-fast) var(--ease); }
