@@ -444,6 +444,7 @@ export function App() {
     const offContext = mini.on("context", () => {
       // What it can touch: a word about the folder holds only in the workspace it was heard in.
       session.contextChanged();
+      webPdfRef.current?.stop();
       commentsContextVisit.current++;
       typedOpening.current = undefined;
       setReturnedPath(undefined);

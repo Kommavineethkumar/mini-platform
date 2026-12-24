@@ -68,8 +68,7 @@ export function useWebPdf(d: WebPdfDeps): WebPdfApi {
     }
   }, []);
 
-  // Another workspace has another folder: what was on its way to this one stops, and nothing of it is kept.
-  useEffect(() => mini.on("context", stop), [stop]);
+  // App.tsx calls `stop` when the workspace changes: another one has another folder, so nothing of what was on its way is kept.
   useEffect(() => () => { running.current?.abort(); }, []);
   return { now, get, ask, stop, keep };
 }

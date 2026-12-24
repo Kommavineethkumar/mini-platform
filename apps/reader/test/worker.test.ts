@@ -77,14 +77,16 @@ describe("manifest and code agree", () => {
     const handlers = makeHandlers({} as never, {} as never);
     expect(Object.keys(handlers).sort()).toEqual(declared);
   });
-  it("is read-only on files and asks for nothing else but the optional Portal reach for reviews and its own sidebar rows", () => {
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "storage.kv", "portal.api", "shell.views", "shell.sidebar"]);
+  it("is read-only on files and asks for nothing else but the optional Portal reach for reviews, its own sidebar rows and saving one PDF from the web", () => {
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "storage.kv", "portal.api", "shell.views", "shell.sidebar", "web.pdf"]);
     expect(manifest.capabilities[2]!.reason).toMatch(/reading PDFs works without it/);
     expect(manifest.capabilities[0]).toMatchObject({ roots: ["${workspace}"], mode: "r" });
     // Save PDF to Notes and Notes about this PDF open Notes, which needs the person's say-so like any other view.
     expect(manifest.capabilities[3]?.reason).toMatch(/Open Notes when you choose/);
     // Pinned PDFs (Pins as places) are the person's own rows, private like the Editor's pinned files.
     expect(manifest.capabilities[4]).toMatchObject({ id: "shell.sidebar", privacy: "private" });
+    // The host saves the PDF (web.pdf): the Reader gets neither the network nor a way to write files.
+    expect(manifest.capabilities[5]?.reason).toMatch(/when you choose/);
   });
   it("only writes through actions that say so, and never destroys", () => {
     const se = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));
