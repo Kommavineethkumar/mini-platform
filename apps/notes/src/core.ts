@@ -86,6 +86,8 @@ export type NotesActions = {
   "notes.todos.dated.v1": { input: { from: string; to: string; today?: string }; output: { todos: DatedTodo[]; more: boolean } };
   "notes.meeting.find.v1": { input: import("./meeting/model").MeetingFindInput; output: import("./meeting/model").MeetingFindOutput };
   "notes.meeting.start.v1": { input: import("./meeting/model").MeetingStartInput; output: import("./meeting/model").MeetingStartOutput };
+  "notes.meeting.add.v1": { input: import("./meeting/bring").MeetingAddInput; output: import("./meeting/bring").MeetingAddOutput };
+  "notes.meeting.undo.v1": { input: import("./meeting/bring").MeetingUndoInput; output: import("./meeting/bring").MeetingUndoOutput };
   "notes.todos.ticked.v1": { input: { since: number }; output: { todos: TickedTodo[]; more: boolean } };
   "notes.todos.open.v1": { input: import("./todos/list").OpenTodosInput | undefined; output: import("./todos/list").OpenTodosAnswer };
   "notes.copy.v1": { input: import("./copyNote").CopyInput; output: { id: string; note: NoteView; undo?: UndoHint } };
@@ -106,6 +108,10 @@ export type NotesActions = {
   "notes.about.v1": { input: import("./about/match").AboutInput | undefined; output: import("./about/match").AboutAnswer };
   "notes.export.v1": { input: { id: string; format?: import("./portable").ExportFormat }; output: import("./portable").ExportedFile };
   "notes.backup.v1": { input: import("./backup").BackupInput | undefined; output: import("./backup").BackupAnswer };
+  "notes.export.all.v1": { input: import("./backup").BackupInput | undefined; output: import("./backup").BackupAnswer };
+  "notes.import.check.v1": { input: import("./bring/model").CheckInput | undefined; output: import("./bring/model").CheckOutput };
+  "notes.import.add.v1": { input: import("./bring/model").AddInput; output: import("./bring/model").AddOutput };
+  "notes.import.undo.v1": { input: import("./bring/model").UndoInput; output: import("./bring/model").UndoOutput };
   "notes.import.v1": { input: { files: import("./portable").ImportFile[]; duplicates?: "skip" | "keep"; expectedWorkspace?: string }; output: import("./portable").ImportReport };
 };
 

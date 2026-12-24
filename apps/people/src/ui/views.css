@@ -1,0 +1,27 @@
+/* Ways to look through the list: a company's heading that selects (GroupHead.tsx), the chip of what is shown and the page of
+   cards to complete (ToComplete.tsx), and the company on a person's page (WorkLine.tsx). */
+.pp-letter:has(> .pp-head-pick) { padding-inline: var(--sp-15) 0; padding-block-end: 0; }
+.pp-head-pick { display: flex; align-items: flex-end; gap: var(--sp-2); box-sizing: border-box; min-width: 0; width: 100%; height: 100%; padding-block: 0 var(--sp-05); padding-inline: var(--sp-25) var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; line-height: inherit; text-align: start; }
+.pp-head-pick > bdi { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-head-pick:hover { color: var(--ink); }
+.pp-head-pick:focus-visible, .pp-at:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: calc(-1 * var(--bw-strong)); }
+.pp-head-do { flex: none; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+:is(.pp-head-pick:hover, .pp-head-pick:focus-visible) > .pp-head-do { opacity: 1; }
+
+.pp-only { display: flex; align-items: center; gap: var(--sp-2); }
+.pp-only > .mini-chips { min-width: 0; flex-wrap: nowrap; }
+.pp-only > .pp-quiet { flex: none; }
+
+.pp-lack-text { flex: 1; min-width: 0; line-height: var(--lh); }
+.pp-lack-text > b { font-weight: var(--fw-semibold); }
+.pp-lack > svg { flex: none; color: var(--muted); }
+[dir="rtl"] .pp-lack > svg { transform: scaleX(-1); }
+
+.pp-at { margin: 0; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; line-height: inherit; text-align: start; text-decoration: underline; text-decoration-color: var(--hair3); text-underline-offset: var(--sp-05); overflow-wrap: anywhere; }
+.pp-at:hover { color: var(--ink); text-decoration-color: currentColor; }
+.pp-at:focus-visible { outline-offset: var(--sp-05); }
+
+/* Where headings are pressed they are tall enough for a finger: all of them alike, since the list measures one. */
+.pp-list[data-heads] .pp-letter { height: max(calc(var(--fs-sm) + var(--sp-4)), var(--hit-sm)); }
+/* A finger has no hover: the word is there from the start. */
+@media (hover: none) { .pp-head-do { opacity: 1; } }

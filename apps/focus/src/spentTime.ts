@@ -10,7 +10,15 @@ export const DAYS_BACK = 15;
 export const ROWS_MAX = 6;
 export const NO_TITLE = "Without a title";
 
-export interface Spent { title: string; taskId?: string; minutes: number; at: number }
+export interface Spent {
+  title: string;
+  taskId?: string;
+  category?: string;
+  /** How long the block was meant to be. */
+  planned?: number;
+  minutes: number;
+  at: number;
+}
 export interface Row { key: string; title: string; minutes: number; blocks: number }
 export interface Week {
   from: number;
@@ -32,7 +40,11 @@ export function spentOf(answer: unknown): Spent[] | null {
   return list.flatMap((x): Spent[] => {
     const o = rec(x), at = Date.parse(String(o?.completedAt)), minutes = o?.focusedMin, taskId = taskIdOf(o?.linkedTaskId);
     if (!o || !Number.isFinite(at) || typeof minutes !== "number" || !Number.isFinite(minutes)) return [];
-    return [{ title: typeof o.title === "string" ? o.title.replace(/\s+/g, " ").trim() : "", minutes: Math.max(0, minutes), at, ...(taskId ? { taskId } : {}) }];
+    const category = typeof o.category === "string" ? o.category.replace(/\s+/g, " ").trim() : "", planned = o.plannedMin;
+    return [{
+      title: typeof o.title === "string" ? o.title.replace(/\s+/g, " ").trim() : "", minutes: Math.max(0, minutes), at,
+      ...(taskId ? { taskId } : {}), ...(category ? { category } : {}), ...(typeof planned === "number" && planned > 0 && Number.isFinite(planned) ? { planned } : {}),
+    }];
   }).sort((a, b) => b.at - a.at);
 }
 

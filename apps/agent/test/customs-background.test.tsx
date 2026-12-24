@@ -207,7 +207,7 @@ describe("the Agent's window records the lab", () => {
     document.body.appendChild(root);
     await act(async () => { render(<StepRow step={stop} c={m.c} />, root); });
     expect(root.textContent).toContain(BACKGROUND_WALL);
-    expect(root.textContent).not.toContain("The hallway reads only");
+    expect(root.textContent).not.toContain("A run outside your rooms reads only");
     const labels = [...root.querySelectorAll("button")].map((b) => b.textContent);
     expect(labels).toContain("Ask in Client Birch instead");
     expect(labels.some((l) => l?.startsWith("Bring"))).toBe(false);

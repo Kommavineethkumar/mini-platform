@@ -42,7 +42,7 @@ export function cleanRoom(raw: unknown): RoomTag | undefined {
 export const HALLWAY = "_hallway";
 
 /** Why nothing is brought into the hallway: every Room reads what is kept there. */
-export const HALLWAY_REFUSAL = "Nothing is brought into the hallway, since every room reads it. Ask in that room instead.";
+export const HALLWAY_REFUSAL = "Nothing is brought in outside your rooms, since every room reads what is kept there. Ask in that room instead.";
 
 /** Is this the hallway's id? */
 export const isHallway = (room: string | undefined | null): boolean => room === HALLWAY;

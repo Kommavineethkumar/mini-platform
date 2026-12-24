@@ -8,7 +8,7 @@ import { team, until } from "../../../tools/e2e/two-people";
 
 const APP = "dev.mini.voice";
 /** The handoff's row: the title Voice gives it, after the initial of who shared it. */
-const TITLE = /Debrief \d{4}-/;
+const TITLE = /Debrief \w+ \d/;
 const SPOKEN = "We finished the export pipeline. The vendor call was tense and that stays between us. Who owns the rota over the holidays? Should we launch in January? Priya will write the runbook. The admin password is hunter2hunter2.";
 
 /** Voice's own page on this person's `mini`. Every page has its own copy of the app. */
@@ -31,7 +31,7 @@ async function openVoice(who: string, mini: Mini) {
     gone: (what: string, ms?: number) => until(`“${what}” to go for ${who}`, () => !text().includes(what), ms),
     press: async (name: string | RegExp, within?: () => ParentNode | null) => { (await until(`${who}'s button “${name}”`, () => named(name, within?.() ?? undefined))).click(); },
     write: async (selector: string, value: string) => { const el = await until(`${who}'s ${selector}`, () => root.querySelector<HTMLTextAreaElement>(selector)); el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); },
-    tab: () => until("the debrief tab", () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent?.startsWith("Team debrief"))),
+    tab: () => until("the debrief tab", () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent?.startsWith("Debrief"))),
     close: () => { render(null, root); root.remove(); },
   };
   return page;
@@ -112,6 +112,24 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a debrief goes to the workspace as prev
     await first.press("Let go of “Priya");
     await second.press("Take “Priya");
     await first.says(`${holder === "Kim" ? "Sam" : "Kim"} took this`);
+
+    // Who took it says it is done: one word more in the entry they had, and everyone sees who, and that the handoff is finished.
+    const taker = holder === "Kim" ? "Sam" : "Kim", task = async () => Object.entries(await held()).find(([k]) => k.startsWith("c~"))?.[1];
+    expect(first.named("Done: “Priya")).toBeUndefined();
+    await second.press("Done: “Priya");
+    await second.says("You finished this");
+    for (const p of [first, lee]) { await p.says(`${taker} finished this`); await p.says("Finished"); }
+    expect(await task()).toMatchObject({ by: t.of(taker).id, value: { v: 1, by: taker, done: true } });
+    await second.press("Not done yet: “Priya");
+    for (const p of [first, lee]) await p.says(`${taker} took this`);
+    await until("the Portal to have it open again", async () => !JSON.stringify(await task()).includes("done"));
+    // Under "Still open" it is the taker's, and leads back to its line.
+    await second.press("All handoffs");
+    await second.says("You took this · Debrief");
+    await second.press(/^Priya will write/);
+    await until("the line to have the keyboard", () => document.activeElement?.classList.contains("ho-item"));
+    await second.press("Done: “Priya");
+    for (const p of [first, lee]) await p.says(`${taker} finished this`);
 
     // Lee sees all of it and is offered nothing that would fail. Past the page, the Portal refuses it too.
     expect(lee.buttons(lee.root.querySelector(".ho-page") as HTMLElement).map((b) => b.textContent)).toEqual(["All handoffs"]);

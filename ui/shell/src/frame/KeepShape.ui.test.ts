@@ -51,7 +51,7 @@ const type = (el: HTMLInputElement, v: string) => act(() => { el.value = v; el.d
 const checks = () => [...dialog().querySelectorAll<HTMLElement>(".mini-check")].map((l) => l.textContent);
 const radios = () => [...dialog().querySelectorAll<HTMLElement>(".mini-radio")];
 const sets = () => [...(portal.rooms.get("workspace:core/starters")?.values() ?? [])].map((e) => e.value as { name: string; tasks: object[] });
-const tree = (role: string) => ({ active: { account: "acc", org: "org", workspace: "acc/ws", project: "acc/p1" }, local: [{ id: "local:me", name: "Mine" }], accounts: [{ id: "acc", status: "online", user: { id: "u_me", name: "Sara" }, orgs: [{ id: "org", name: "Org", role, workspaces: [{ id: "acc/ws", name: "Design", role, projects: [{ id: "acc/p1", name: "Atlas", role }] }] }] }] }) as never;
+const tree = (role: string, project = role) => ({ active: { account: "acc", org: "org", workspace: "acc/ws", project: "acc/p1" }, local: [{ id: "local:me", name: "Mine" }], accounts: [{ id: "acc", status: "online", user: { id: "u_me", name: "Sara" }, orgs: [{ id: "org", name: "Org", role, workspaces: [{ id: "acc/ws", name: "Design", role, projects: [{ id: "acc/p1", name: "Atlas", role: project }] }] }] }] }) as never;
 const show = async (role = "member") => { contexts.value = tree(role); await act(async () => { render(h("div", {}, h(KeepShapeDialog, {}), h(StarterDialog, {})), root); }); await flush(5); };
 const open = async () => { await act(async () => { runCommand("saveAsSet"); }); await flush(10); };
 
@@ -119,6 +119,18 @@ describe("saving a set", () => {
     await open();
     expect(shapeSheet.value).toBeNull();
     expect(paletteCommands().find((c) => c.name === "saveAsSet")?.available?.()).toBe(false);
+  });
+
+  it("is not offered to someone who manages the project but may only look at its workspace, where sets are kept", async () => {
+    await show(); await open(); await click("Save set");
+    contexts.value = tree("viewer", "manager");
+    await open();
+    expect(shapeSheet.value).toBeNull();
+    expect(paletteCommands().find((c) => c.name === "saveAsSet")?.available?.()).toBe(false);
+    await act(async () => { openStarters(); }); await flush(10);
+    await act(async () => { must(radios().at(-1)?.querySelector("input")).click(); });
+    expect(dialog().textContent).toContain("Like Atlas");
+    expect([button("Take out this set"), button("Save this project as a set…")]).toEqual([undefined, undefined]);
   });
 });
 
