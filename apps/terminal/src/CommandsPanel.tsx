@@ -4,7 +4,7 @@
 import { Button, Chip, EmptyPanel, Icon, LinkButton, ListRow, MenuItem, Popover } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { byFolder, ending, endingLine, failed, inRunOrder, listed, shortCommand, untoldReason, type CmdEntry } from "./cmdLog";
-import { PathHead, SidePanel, since } from "./SidePanel";
+import { BY_KEY, PathHead, SidePanel, since } from "./SidePanel";
 
 /** A search field is worth its space from this many commands on. */
 export const SEARCH_FROM = 9;
@@ -113,7 +113,7 @@ export function CommandsPanel(p: CommandsPanelProps) {
       bar={(search || failures > 0) && (
         <div class="spanel-bar">
           {search && <input ref={field} class="inp" type="text" value={query} aria-label="Search commands in this session" placeholder="Search commands" spellcheck={false} autocomplete="off" onInput={(e) => setQuery(e.currentTarget.value)}
-            onKeyDown={(e) => { if (e.key !== "ArrowDown" || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return; const first = list.current?.querySelector<HTMLElement>("[data-prow]"); if (first) { e.preventDefault(); first.focus(); } }} />}
+            onKeyDown={(e) => { if (e.key !== "ArrowDown" || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return; const first = list.current?.querySelector<HTMLElement>("[data-prow]"); if (first) { e.preventDefault(); first.focus(BY_KEY); } }} />}
           {failures > 0 && <Chip pressed={onlyFailed} count={failures} onClick={() => setFailedOnly(!onlyFailed)}>Failed only</Chip>}
         </div>
       )}

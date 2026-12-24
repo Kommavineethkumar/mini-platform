@@ -60,12 +60,14 @@ function Chooser({ kind, title, sub, place, file, taken, problem, opening, onCho
   const files = [...lately.map((r) => ({ path: r.path, unsaved: r.unsaved })), ...rest.map((f) => ({ path: f.path, unsaved: undefined }))].sort((a, b) => (kind === "compare" ? common(b) - common(a) : 0));
   const shown = all || words.trim() ? files : files.slice(0, FIRST), waiting = recent === null || (look.state === "looking" && !look.files.length), none = !open.length && !sheets.length && !files.length;
   // With a box to find one, typing is the quickest way: the keyboard starts there, and Down goes on to the files.
-  const start = ".start-find .inp, .files-open", box = useStart(!none, start);
+  const start = ".start-find .inp, .files-open", box = useStart(!none, start), many = files.length + open.length > FIRST || !!words;
+  // The files of the workspace come a moment after the ones opened lately, and the box with them: from the first row, where nobody has moved yet, the keyboard goes up to it.
+  useEffect(() => { if (many && document.activeElement && document.activeElement === box.current?.querySelector(".files-open")) box.current?.querySelector<HTMLElement>(".start-find .inp")?.focus({ preventScroll: true }); }, [many]);
   const computer = <><input ref={input} type="file" accept=".csv,.tsv,.xlsx" class="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => { const i = e.currentTarget, f = i.files?.[0]; i.value = ""; if (f) onChoose({ is: "computer", file: f }); }} /><Button onClick={() => input.current?.click()}>From this computer</Button></>;
   const body = () => opening ? <div class="bring bring-wait" role="status">{slow && <><Spinner size={18} label="" /><p>Opening the other table…</p>{opening.done > 0 && opening.done < 1 && <ProgressLine value={opening.done} color="var(--accent)" label="Opening the other table" style={{ width: 200 }} />}<Button onClick={onStop}>Stop</Button></>}</div> : (
     <div class="bring bring-choose" ref={box}>
       {problem && <p class="paste-error" role="alert">{problem}</p>}
-      {(files.length + open.length > FIRST || words) && <FindFile words={words} onWords={setWords} list=".bring" />}
+      {many && <FindFile words={words} onWords={setWords} list=".bring" />}
       {sheets.length > 0 && <section aria-label="In this workbook"><h3>In this workbook</h3><ul class="files">{sheets.map((s) => <Pick key={s.index} name={s.name} note="Sheet" onPick={() => onChoose({ is: "sheet", index: s.index })} />)}</ul></section>}
       {open.length > 0 && <section aria-label="Open now"><h3>Open now</h3><ul class="files">{open.map((f) => <Pick key={f.id} name={f.name} note={f.made ? "Not saved yet" : folderOf(f.path)} onPick={() => onChoose({ is: "open", file: f })} />)}</ul></section>}
       {shown.length > 0 && <section aria-label="In this workspace"><h3>In this workspace</h3><ul class="files">{shown.map((f) => <Row key={f.path} path={f.path} time="" note={f.unsaved ? `${count(f.unsaved, "change")} not saved` : ""} onOpen={(path) => onChoose({ is: "file", path, unsaved: f.unsaved })} />)}</ul></section>}
