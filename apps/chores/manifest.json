@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.chores",
   "name": "Chores",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Remembers when you last did the things that come round again, and says what is due.",
+  "description": "Remembers when you last did the things that come round again, and says what is due. In a team, share chores and take turns.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
@@ -1724,6 +1724,32 @@
       "handler": "worker"
     },
     {
+      "id": "chores.remind.v1",
+      "title": "Send the morning reminder",
+      "description": "Scheduled once a day while the person has the morning reminder on: tells them how many chores are due, at most once a day. Only Chores itself can run it.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sent"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Tells you how many chores are due"
+      }
+    },
+    {
       "id": "chores.widget.due.v1",
       "title": "Chores widget",
       "description": "What the Due chores widget shows. To read the chores, use chores.list.v1.",
@@ -1899,17 +1925,65 @@
           {
             "title": "Change the water filter",
             "subtitle": "Due 3 days ago",
-            "icon": "bell"
+            "icon": "bell",
+            "action": {
+              "id": "chores.done.v1",
+              "label": "Done today",
+              "icon": "check",
+              "input": {
+                "id": "chore-1"
+              },
+              "done": "Marked done",
+              "undo": {
+                "id": "chores.entry.remove.v1",
+                "input": {
+                  "id": "chore-1",
+                  "date": "2026-12-24"
+                }
+              }
+            }
           },
           {
             "title": "Wash the bed sheets",
             "subtitle": "Due today",
-            "icon": "bell"
+            "icon": "bell",
+            "action": {
+              "id": "chores.done.v1",
+              "label": "Done today",
+              "icon": "check",
+              "input": {
+                "id": "chore-2"
+              },
+              "done": "Marked done",
+              "undo": {
+                "id": "chores.entry.remove.v1",
+                "input": {
+                  "id": "chore-2",
+                  "date": "2026-12-24"
+                }
+              }
+            }
           },
           {
             "title": "Service the car",
             "subtitle": "Due in 9 days",
-            "icon": "clock"
+            "icon": "clock",
+            "action": {
+              "id": "chores.done.v1",
+              "label": "Done today",
+              "icon": "check",
+              "input": {
+                "id": "chore-3"
+              },
+              "done": "Marked done",
+              "undo": {
+                "id": "chores.entry.remove.v1",
+                "input": {
+                  "id": "chore-3",
+                  "date": "2026-12-24"
+                }
+              }
+            }
           }
         ]
       }
@@ -1919,6 +1993,30 @@
     {
       "id": "storage.kv",
       "reason": "Keep your chores and when they were done on this device"
+    },
+    {
+      "id": "schedule",
+      "reason": "Tell you in the morning when something is due"
+    },
+    {
+      "id": "notify",
+      "reason": "Show the morning reminder"
+    }
+  ],
+  "settings": [
+    {
+      "key": "remind",
+      "type": "boolean",
+      "title": "Remind me in the morning",
+      "description": "Says how many chores are due, and nothing on a day when none is. Only while Mini is open.",
+      "default": false
+    },
+    {
+      "key": "remindAt",
+      "type": "string",
+      "title": "Time of the reminder",
+      "description": "On a 24-hour clock, like 09:00.",
+      "default": "09:00"
     }
   ],
   "roles": [

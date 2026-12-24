@@ -18,7 +18,12 @@ export function comingWidget(rows: readonly ThingRow[], have: number, today: str
   const soon = coming(rows, today), told = new Set(soon.filter((c) => c.kind === "back").map((c) => c.id));
   const lent = rows.filter((r) => r.lent && !r.gone && !told.has(r.id)).sort(compareNames);
   const open = (id: string) => ({ app: APP, view: "main", params: { thing: id } });
-  const back = (id: string) => ({ action: { id: "belongings.returned.v1", label: "It's back", input: { id } } });
+  const loans = new Map(rows.flatMap((r) => (r.lent ? [[r.id, r.lent] as const] : [])));
+  // Undo lends it out again as it was. Who has it stays inside the button: nothing that is said names them.
+  const back = (id: string) => {
+    const loan = loans.get(id);
+    return loan ? { action: { id: "belongings.returned.v1", label: "It's back", icon: "check", input: { id }, done: "Marked as back", undo: { id: "belongings.lend.v1", input: { id, to: loan.to, since: loan.since, ...(loan.back ? { back: loan.back } : {}) } } } } : {};
+  };
   const items: WidgetItem[] = [
     ...soon.map((c) => ({ id: `${c.kind}:${c.id}`, title: c.name, subtitle: c.text, icon: KIND_ICON[c.kind], open: open(c.id), ...(c.kind === "back" ? back(c.id) : {}) })),
     ...lent.flatMap((r) => (r.lent ? [{ id: `lent:${r.id}`, title: r.name, subtitle: `Lent to ${r.lent.to} since ${dateText(r.lent.since, today)}`, icon: "users", open: open(r.id), ...back(r.id) }] : [])),

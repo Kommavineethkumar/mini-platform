@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.23.0",
+  "version": "1.27.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -703,6 +703,10 @@
             "type": "string",
             "description": "Only to-dos whose words or note title hold every word of this"
           },
+          "noteId": {
+            "type": "string",
+            "description": "Only to-dos in this note"
+          },
           "limit": {
             "type": "integer",
             "minimum": 1,
@@ -769,7 +773,7 @@
     {
       "id": "notes.append.v1",
       "title": "Add to a note",
-      "description": "Adds text to a note that is there already, for a log, a journal or a running list, and leaves the rest as it is. Name the note with id, or with title: the plain note with that first line, the one changed last if there are several, or a new note when there is none. With heading the text goes under that heading, which is made when missing.",
+      "description": "Adds text to a note that is there already, for a log, a journal or a running list, and leaves the rest as it is. Name the note with id, or with title: the plain note with that first line, the one changed last if there are several, or a new note when there is none. With heading the text goes under that heading, which is made when missing. With heading and replace it takes the place of what is under it.",
       "input": {
         "type": "object",
         "properties": {
@@ -798,6 +802,10 @@
               "top"
             ],
             "description": "end (the default) adds after what is there. top adds under the title, or first under the heading; a heading it makes goes before the others"
+          },
+          "replace": {
+            "type": "boolean",
+            "description": "Only with heading. true puts the text in place of all that is under that heading, for a list that is written again each time. The rest of the note stays, and the note as it was is kept in its history"
           },
           "expectedWorkspace": {
             "type": "string",
@@ -851,6 +859,132 @@
       }
     },
     {
+      "id": "notes.copy.v1",
+      "title": "Copy a note",
+      "description": "Makes a new note with the text of another, for a list that is used again. addToTitle puts words after its title, and a date there takes the place of an earlier one. todos says what becomes of its checkboxes: asTheyAre, unticked, or openOnly to leave the ticked ones out. The note copied from does not change.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note to copy"
+          },
+          "addToTitle": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "Words to put after the title, on one line"
+          },
+          "todos": {
+            "type": "string",
+            "enum": [
+              "asTheyAre",
+              "unticked",
+              "openOnly"
+            ],
+            "description": "What becomes of the to-dos, asTheyAre unless you say"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The new note's id"
+          },
+          "note": {
+            "type": "object"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.unchanged.v1",
+      "title": "List notes left alone for a while",
+      "description": "Lists the notes nobody has changed for some days, the longest first, to go through and clear out. Pinned notes and notes in Trash are left out. Notes knows when a note was last changed, not when it was last opened.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "olderThanDays": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Not changed for this many days, 90 unless you say"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "How many notes to list, 50 unless you say"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "number",
+                  "description": "When it was last changed, ms time"
+                }
+              }
+            }
+          },
+          "count": {
+            "type": "number",
+            "description": "How many there are, also when fewer are listed"
+          },
+          "text": {
+            "type": "string",
+            "description": "The notes as a list of links with when each last changed, as Markdown to save"
+          }
+        },
+        "required": [
+          "notes",
+          "count",
+          "text"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "notes.backup.v1",
       "title": "Back up notes as files",
       "description": "Gives notes as Markdown files to save, up to 200 notes or about 1 MB in one answer. When there are more, the answer holds a cursor: ask again with it until it holds none. A file's name keeps from one backup to the next while the note's title stays the same. Notes in Trash are left out. Changes nothing.",
@@ -861,15 +995,28 @@
             "type": "number",
             "description": "Only notes changed at or after this time, ms time"
           },
+          "changed": {
+            "type": "string",
+            "enum": [
+              "anyTime",
+              "last7Days",
+              "last30Days"
+            ],
+            "description": "Which notes, by when they last changed: all of them unless you say. sinceMs goes before it"
+          },
           "limit": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 200,
-            "description": "How many notes in one answer, 200 unless you say"
+            "maximum": 2000,
+            "description": "How many notes in one answer, 200 unless you say. With more than 200 an answer holds up to about 8 MB"
           },
           "cursor": {
             "type": "string",
             "description": "The cursor of the answer before, to go on from there"
+          },
+          "sayWhatIsLeft": {
+            "type": "boolean",
+            "description": "true adds a file that says so when there are more notes than fit, for a caller that asks only once"
           }
         }
       },
@@ -1942,6 +2089,26 @@
             "required": true
           }
         ]
+      },
+      {
+        "id": "ask",
+        "title": "Ask your notes",
+        "subtitle": "Labs: opens Notes with your question ready to ask",
+        "icon": "chat",
+        "keywords": [
+          "question",
+          "answer"
+        ],
+        "mode": "open",
+        "view": "main",
+        "arguments": [
+          {
+            "name": "ask",
+            "title": "Question",
+            "required": true
+          }
+        ],
+        "default": false
       }
     ]
   },
@@ -1968,13 +2135,18 @@
         "kinFrom": "$.kinFrom",
         "kinPage": "$.kinPage",
         "kind": "$.kind"
-      }
+      },
+      "result": { "view": "main", "params": { "noteId": "$.id" } }
     }
   ],
   "capabilities": [
     {
       "id": "shell.views",
-      "reason": "Hand action items to the Agent, open Board, and open the page or PDF a quote came from when you press it. Add to a task sends Board the note's title and a link back to it"
+      "reason": "Hand action items to the Agent, open Board, put a note on a board in Canvas, and open the page or PDF a quote came from when you press it. Add to a task sends Board the note's title and a link back to it"
+    },
+    {
+      "id": "model",
+      "reason": "Labs, off unless you turn it on: Ask your notes (your question and the lines of your notes that may answer it go to the model you chose in Settings › Models, only when you press Ask)"
     },
     {
       "id": "storage.kv",
@@ -1992,7 +2164,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, nothing is copied into Notes. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to-dos to Board, and add tasks there only when you press Add. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
+      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to-dos to Board, and add tasks there only when you press Add. Ask Board which of its tasks the note you have open is on, to show them under the note. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
       "actions": [
         "*.kept.list.v1",
         "*.kept.about.v1",
@@ -2011,7 +2183,8 @@
         "portal.page.publish.v1",
         "portal.page.takeDown.v1",
         "files.picture.keep.v1",
-        "files.picture.read.v1"
+        "files.picture.read.v1",
+        "teamboard.work.tasks.v1"
       ]
     }
   ],
@@ -2076,6 +2249,13 @@
       "default": false
     },
     {
+      "key": "labsConnections",
+      "type": "boolean",
+      "title": "Labs: How your notes connect",
+      "description": "Adds Connections to the notes list, and Show connections to a note's More menu. One note is in the middle, with the notes that link to it and the notes it links to on either side, each with the sentence the link is in. To tidy lists links that lead nowhere, notes with the same title, and notes on their own that belong with another, each with a fix in one press and Undo. After you change a title, it offers to update the links to the old one. Worked out on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsNoteTables",
       "type": "boolean",
       "title": "Labs: Tables that are easy to fill in",
@@ -2083,10 +2263,52 @@
       "default": false
     },
     {
+      "key": "labsAsk",
+      "type": "boolean",
+      "title": "Labs: Ask your notes",
+      "description": "Type a question in the search box and press Ask your notes, or Cmd+Enter (Ctrl+Enter on Windows and Linux). The answer is made only from your own notes, and every sentence shows the line it came from; press a line to open its note there. When your notes don't say, it says so. Your question and the lines that may answer it go to the model you chose in Settings › Models, only when you ask. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTemplates",
+      "type": "boolean",
+      "title": "Labs: Your own templates",
+      "description": "Choose Make a template… in a note's More menu. Mini marks what changes each time, by comparing it with your other notes laid out the same way, and you press any words to change that. Start a new note from one with today's date filled in, and press Tab to go from blank to blank. Worked out on this device, where your templates stay. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsPictures",
       "type": "boolean",
       "title": "Labs: Pictures in notes",
       "description": "Paste or drop a picture into a note and it shows there. The picture is kept in your Pictures folder, and the note holds one short line that names it, so the note stays plain text. Press a picture to see it large. Pictures on the web stay links, and nothing is fetched from there. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPickNotes",
+      "type": "boolean",
+      "title": "Labs: Pick several notes",
+      "description": "Pick several notes in the list with the tick box on a row, with ⌘ or Ctrl, or with Shift, then pin them, add or take off a tag, join them into one note, save them as Markdown files or move them to Trash together. One Undo takes the whole job back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTags",
+      "type": "boolean",
+      "title": "Labs: Tidy your tags",
+      "description": "Adds Tags to the notes list: every tag you use, how many notes have it, and tags that are nearly the same. Rename a tag everywhere, join two into one, or take one off all its notes, after seeing the lines that change, with one Undo. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsNoteParts",
+      "type": "boolean",
+      "title": "Labs: Move and split parts of a note",
+      "description": "Adds \"Arrange the parts…\" to the More menu of a note with headings. Move a part up or down with everything under it, make a part its own note with a link left in its place, or copy it. In Preview, a heading folds what is under it. One Undo takes back each step. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFormat",
+      "type": "boolean",
+      "title": "Labs: Format the words you choose",
+      "description": "Choose some words in an open note and a small bar beside them offers bold, italic, strikethrough, code, a link, a heading, a list or to-dos. The usual keys work too: Cmd+B, Cmd+I and Cmd+Shift+X, with Ctrl on Windows and Linux. Cmd+U makes a link, since Cmd+K searches Mini. Pressing one again takes it off, and Undo works as always. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

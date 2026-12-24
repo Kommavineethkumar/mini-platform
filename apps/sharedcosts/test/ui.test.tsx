@@ -9,7 +9,7 @@ import worker from "../src/worker";
 
 const shell = vi.hoisted(() => ({
   call: null as null | ((action: string, input: unknown) => Promise<unknown>),
-  heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, title: [] as unknown[], ticks: new Set<() => void>(),
+  heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, title: [] as unknown[], ticks: new Set<() => void>(), apps: [] as { id: string; enabled?: boolean }[],
 }));
 vi.mock("@mini/sdk", async (orig) => {
   const call = (action: string, input: unknown): Promise<unknown> => shell.call?.(action, input) ?? Promise.reject(new Error("No host"));
@@ -17,14 +17,15 @@ vi.mock("@mini/sdk", async (orig) => {
   return {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
-      call, typed: () => ({ call }), ui: { setTitle: (...t: unknown[]) => { shell.title = t; } }, app: { id: "dev.mini.sharedcosts" }, get view() { return { params: shell.params }; },
+      call, typed: () => ({ call }), request: () => Promise.resolve(shell.apps), ui: { setTitle: (...t: unknown[]) => { shell.title = t; } }, app: { id: "dev.mini.sharedcosts" }, get view() { return { params: shell.params }; },
       on, onResync: (f: () => void) => on("resync", f), onActive: (f: (v: unknown) => void) => on("active", f), activeInterval: (f: () => void) => { shell.ticks.add(f); return () => shell.ticks.delete(f); },
     },
   };
 });
 import { App } from "../src/App";
+import { spendingBeside } from "./neighbour";
 
-let host: TestHost, restore: () => void, root: HTMLElement;
+let host: TestHost, spending: ReturnType<typeof spendingBeside>, restore: () => void, root: HTMLElement;
 const settle = async (ms = 0): Promise<void> => { for (let i = 0; i < 8; i++) await act(async () => { await new Promise((r) => setTimeout(r, i ? 0 : ms)); }); };
 const run = (action: string, input: object): Promise<unknown> => host.run(worker, `sharedcosts.${action}.v1` as keyof typeof worker, input as never);
 async function open(params: Record<string, unknown> = {}): Promise<void> { shell.params = params; await act(async () => { render(<App />, root); }); await settle(); }
@@ -53,7 +54,8 @@ const lines = (q: string): string[] => all(q).map((r) => (r.textContent ?? "").r
 const told = (): string => document.querySelector(".mini-toast")?.textContent ?? "";
 
 beforeEach(() => {
-  host = createTestHost({ manifest, now: new Date(2026, 11, 20, 10) });
+  spending = spendingBeside(); shell.apps = [];
+  host = createTestHost({ manifest, now: new Date(2026, 11, 20, 10), actions: spending.actions });
   restore = host.clock.install();
   shell.call = async (action, input) => { const out = await host.run(worker, action as keyof typeof worker, input as never); host.clock.advance(10); return out; };
   shell.heard.clear();
@@ -118,6 +120,23 @@ describe("a cost", () => {
     expect(shell.title).toEqual(["Shared costs", "Goa: 3 payments to settle"]);
     await press("Add a cost");
     expect(all('[data-at="paid"] [aria-pressed="true"]').map(nameOf)).toEqual(["Ana"]);
+  });
+  it("says how the amount is understood when it has separators, and what all of it comes to", async () => {
+    await goa();
+    await open();
+    await press("Add a cost");
+    await type("What for", "Hotel");
+    await type("Amount (₹)", "12.345");
+    expect(document.querySelector('[data-at="amount"]')?.textContent).toContain("₹12,345");
+    await type("Amount (₹)", "1000");
+    expect(document.querySelector('[data-at="amount"] .hint')).toBeNull();
+    await enter();
+    expect(page()).toContain("₹1,000 spent in all. Your share is ₹250.");
+    await press("Add a cost");
+    await type("What for", "For Ana"); await type("Amount (₹)", "100");
+    for (const name of ["Me", "Ben", "Carla"]) await pressIn("for", name);
+    await enter();
+    expect(page()).toContain("₹1,100 spent in all. Your share is ₹250.");
   });
   it("points at what is wrong, in one place", async () => {
     await goa();
@@ -344,6 +363,73 @@ describe("groups and people", () => {
     expect(document.querySelector("#person-says")?.textContent).toContain("Dan is in the group already.");
     await press("Done");
     expect(lines(".balance-text")).toEqual(["You get back ₹10", "Anna owes ₹10", "Dan is even"]);
+  });
+});
+
+describe("with Spending beside it", () => {
+  const menu = (): string[] => all("[role=menuitem]").map(nameOf);
+  const flip = async (): Promise<void> => { await act(async () => { document.querySelector<HTMLElement>('[role="switch"]')?.click(); }); await settle(); };
+  beforeEach(async () => {
+    shell.apps = [{ id: "dev.mini.spending", enabled: true }];
+    await goa(["Ana", "Ben"]);
+    await run("cost.add", { what: "Dinner", amount: 900, paidBy: "Ana" });
+    await run("cost.add", { what: "For Ana", amount: 100, for: ["Ana"] });
+  });
+  it("adds my share from a cost's menu, once, and Undo takes it out", async () => {
+    await open();
+    await press("More for For Ana");
+    expect(menu()).toEqual(["Edit", "Delete"]);
+    await key("Escape");
+    await press("More for Dinner");
+    expect(menu()).toEqual(["Edit", "Add my share to Spending", "Delete"]);
+    await press("Add my share to Spending", "[role=menuitem]");
+    expect(told()).toContain("Your share of Dinner is in Spending now.");
+    expect(await spending.rows()).toEqual(["2026-12-20 Dinner 300"]);
+    await press("More for Dinner");
+    expect(menu()).toEqual(["Edit", "In Spending", "Delete"]);
+    await key("Escape");
+    // Deleted there: it can be added again.
+    await spending.run("spending.delete.v1", { id: (await spending.entries())[0]?.id });
+    await press("More for Dinner");
+    expect(menu()).toContain("Add my share to Spending");
+    await press("Add my share to Spending", "[role=menuitem]");
+    await press("Undo");
+    expect(await spending.rows()).toEqual([]);
+  });
+  it("writes all my shares once the group's switch is on, and says it at each cost", async () => {
+    await open();
+    await press("More"); await press("My shares in Spending", "[role=menuitem]");
+    expect(document.querySelector(".mini-dialog")?.textContent).toContain("For costs from today, whoever paid");
+    await flip(); await press("Save");
+    expect(await spending.rows()).toEqual(["2026-12-20 Dinner 300"]);
+    await press("Add a cost");
+    await type("What for", "Boat"); await type("Amount (₹)", "300"); await enter();
+    expect(told()).toContain("Added Boat, ₹300.Your share is in Spending too.");
+    await press("More for Boat"); await press("Delete", "[role=menuitem]");
+    expect(told()).toContain("Your share is taken out of Spending too.");
+    await press("More");
+    expect(menu()).toContain("My shares in Spending, on");
+    await press("My shares in Spending, on", "[role=menuitem]");
+    await flip(); await press("Save");
+    expect(told()).toContain("Your shares no longer go into Spending. What is there stays.");
+    expect(await spending.rows()).toHaveLength(1);
+  });
+  it("says so when Spending keeps another currency, and shows nothing without Spending", async () => {
+    await spending.run("spending.currency.set.v1", { currency: "EUR" });
+    await open();
+    await press("More for Dinner");
+    expect(menu()).toEqual(["Edit", "Delete"]);
+    await key("Escape");
+    await press("More"); await press("My shares in Spending", "[role=menuitem]");
+    expect(document.querySelector(".mini-dialog")?.textContent).toContain("Spending is in euros and this group is in Indian rupees, so nothing can be written there.");
+    expect(document.querySelector('[role="switch"]')).toBeNull();
+    await press("Done");
+    shell.apps = [];
+    await act(async () => { for (const f of shell.heard.get("visibility") ?? []) f(true); }); await settle();
+    host.invoked.length = 0;
+    await press("More");
+    expect(menu().join()).not.toContain("Spending");
+    expect(host.invoked).toEqual([]);
   });
 });
 

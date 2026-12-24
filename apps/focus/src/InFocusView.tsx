@@ -97,7 +97,7 @@ export function InFocusView({ focus, notes, together, began, usual, lengths, act
   // A plan whose time has come is offered while no block of the person's own runs, here or on another computer.
   const due = together && canJoin && !focus.elsewhere ? dueRow(together.rows, Date.now(), began) : undefined;
   const plans = canJoin && !!together && (!!due || together.coming.length > 0 || together.mayWrite);
-  const out = async (row: PlanRow) => { setLost(""); if (!await together?.leave(row)) setLost("That was not saved. Try again."); };
+  const out = async (row: PlanRow) => { setLost(""); if (!await together?.notThisTime(row)) setLost("That was not saved. Try again."); };
   if (!rows.length && !mayShare && !left && !box && !plans) return null;
   const noteBox = box && notes && <li key={`note ${box.who.map((w) => w.id).join(" ")}`} ref={boxEl} class="in-focus-box"><NoteBox draft={box} here={here} place={place} full={notes.full} onChange={setDraft} onSend={(to) => void leave(to)} onClose={() => { back.current = box; setDraft(undefined); }} /></li>;
   return <section ref={section} class={`in-focus${active ? " calm" : ""}`} aria-label="Focus together" data-mini-region="in-focus" data-mini-region-label="Focus together"

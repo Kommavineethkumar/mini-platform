@@ -43,6 +43,22 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .btn.ch-did svg { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .btn.ch-did svg { animation-name: mini-fade; } }
 
+/* ---------------------------------------------------------------- shared */
+.ch-wait { display: grid; gap: var(--sp-4); }
+.ch-main > .mini-seg { align-self: flex-start; }
+.mini-seg .ch-place { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
+.mini-seg .ch-yours { margin-inline-start: var(--sp-15); }
+.chores .ch-notice { color: var(--muted); }
+/* Whose turn it is reads as words; one's own is only heavier, so it needs no colour to be told apart. */
+.ch-turn { color: var(--ink2); }
+.ch-turn[data-yours] { color: var(--ink); font-weight: var(--fw-semibold); }
+.ch-line { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.ch-taker { display: flex; align-items: center; gap: var(--sp-2); }
+.ch-who { display: flex; flex: 1; flex-direction: column; min-width: 0; line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.ch-who > .muted, .ch-line .ch-turn { font-size: var(--fs-sm); }
+.ch-turn-acts { padding-top: var(--sp-3); }
+.ch-history .mini-lr-actions { opacity: 1; }
+
 /* ---------------------------------------------------------------- one chore */
 .ch-beside { box-sizing: border-box; padding: var(--sp-5) var(--sp-4) var(--sp-8) var(--sp-05); }
 .ch-beside-card { padding: var(--sp-4); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }

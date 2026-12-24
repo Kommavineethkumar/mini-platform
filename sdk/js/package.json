@@ -61,6 +61,14 @@
       "types": "./src/link.ts",
       "default": "./src/link.ts"
     },
+    "./pages": {
+      "types": "./src/pages.ts",
+      "default": "./src/pages.ts"
+    },
+    "./routineEvents": {
+      "types": "./src/routineEvents.ts",
+      "default": "./src/routineEvents.ts"
+    },
     "./openItems": {
       "types": "./src/openItems.ts",
       "default": "./src/openItems.ts"
@@ -96,6 +104,10 @@
     "./voice-session": {
       "types": "./src/voiceSession.ts",
       "default": "./src/voiceSession.ts"
+    },
+    "./last-run": {
+      "types": "./src/lastRun.ts",
+      "default": "./src/lastRun.ts"
     },
     "./relay-rpc": {
       "types": "./src/relayRpc.ts",

@@ -95,9 +95,9 @@ import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { aboutSource } from "./about/source";
 import { findMeeting, startMeeting, type MeetingStore } from "./meeting/serve";
-import { dateOf, datedTodos, dayOf, type DatedTodo } from "./todos/model";
+import { dateOf, datedTodos, dayOf, todosIn, type DatedTodo, type Todo } from "./todos/model";
+import { TODO_NOTE_KEY, WIDGET_LINES_TEXT, WIDGET_NOTES, WIDGET_TEXT, newTodoNote, tickIn, todoWords, todosWidget, undoTick, withTodo } from "./todos/widget";
 import { mayHoldTicked, tickedSince, type TickedTodo } from "./todos/ticked";
-import { openAnswer, openAsk, openTodos, type OpenTodo } from "./todos/list";
 ```
 
 Each note is a key `note:<id>`. Writes are small and independent, `list` finds the family by prefix, and nothing ever approaches the 1 MB value limit.
@@ -105,6 +105,9 @@ Each note is a key `note:<id>`. Writes are small and independent, `list` finds t
 ### 4. An action, start to finish
 
 ```ts file=../apps/notes/src/worker.ts lines=25-34
+
+/** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
+const MANY_BATCH = 16;
 /** `getMany` batches in flight once the first has shown the host has it. */
 const MANY_CONCURRENCY = 2;
 /** One-key `get`s in flight on hosts without `getMany`. */
@@ -112,9 +115,6 @@ const GET_CONCURRENCY = 8;
 /**
  * Notes a search reads at once, and a list, a widget or the sidebar while the index cannot answer: about 13 MB of
  * text if each note is full length and uses two bytes per character.
- */
-const SEARCH_WINDOW = MANY_BATCH * MANY_CONCURRENCY;
-/** Times a search or a list reads the library before giving up on notes that keep changing under it. */
 ```
 
 `requireText` and the other validators come from `core.ts`; they throw errors whose message is a plain sentence. The action logs an id, never the text, and only touches the sidebar when it matters.
@@ -122,10 +122,10 @@ const SEARCH_WINDOW = MANY_BATCH * MANY_CONCURRENCY;
 ### 5. The sidebar, without ever failing the action
 
 ```ts file=../apps/notes/src/worker.ts lines=20-23
+import { appendAsk, appendText, foldName, foldedTitle, newRunningNote } from "./append";
+import { copiedText, copyAsk } from "./copyNote";
+import { type UnchangedNote, unchangedAnswer, unchangedAsk, unchangedIn } from "./unchanged";
 import { backupAsk, backupPage } from "./backup";
-import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
-
-/** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
 ```
 
 Publishing the pinned notes is a courtesy to the person, so a failure is logged and swallowed. The sidebar is a view of the data, not the data. Note that it runs in the **worker**, so the sidebar is right even if Notes has never been opened this session.
@@ -133,12 +133,12 @@ Publishing the pinned notes is a courtesy to the person, so a failure is logged 
 ### 6. Autosave and being a good frame
 
 ```ts file=../apps/notes/src/App.tsx lines=80-85
-  for (let i = 0; i < t.length; i++) {
-    const c = t.charCodeAt(i);
-    const ws = c === 32 || (c >= 9 && c <= 13) || (c >= 160 && UNICODE_WS.test(t[i]!));
-    if (ws) inWord = false;
-    else if (!inWord) { inWord = true; count++; }
-  }
+  return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]);
+};
+
+const UNDO = "Undo";
+/** How soon a note is saved once a teammate's edit was laid into it. */
+const MERGED_SAVE_MS = 400;
 ```
 
 The editor saves 700 ms after typing stops. When the view is hidden or the workspace changes it **flushes at once**, so switching away never loses text; when it becomes visible again it reloads, because an action may have changed the data in the meantime. It also opens the note named by `mini.view.params` when it is opened from the sidebar or a Dashboard card.
@@ -146,8 +146,8 @@ The editor saves 700 ms after typing stops. When the view is hidden or the works
 The same component reacts to the workspace changing and to visibility:
 
 ```ts file=../apps/notes/src/App.tsx lines=93-94
-  return [sel === "new" && !draft.trim() ? "New note" : titleOf(draft), APP_NAME];
-}
+  let inWord = false;
+  for (let i = 0; i < t.length; i++) {
 ```
 
 ### 7. Errors in plain words
@@ -161,15 +161,15 @@ The same component reacts to the workspace changing and to visibility:
   update: (id: string, patch: { text?: string; pinned?: boolean; kind?: NoteKind; agentAccess?: AgentAccess }, expectedWorkspace?: string, expectedUpdatedAt?: number) => notes.call("notes.update.v1", { id, ...patch, expectedWorkspace, ...(expectedUpdatedAt !== undefined ? { expectedUpdatedAt } : {}) }).then((r) => r.note),
   /** Moves the note to Trash; `permanent` deletes it for good. */
   remove: (id: string, expectedWorkspace?: string, permanent = false, expectedTrashedAt?: number) => notes.call("notes.delete.v1", { id, expectedWorkspace, ...(permanent ? { permanent: true, expectedTrashedAt } : {}) }).then((r) => r.deleted),
+  /** To Trash and back for a job over many notes (picknotes/): only while the note is as it was then. `toTrash` answers when it went, which `fromTrash` names. */
+  toTrash: (id: string, expectedWorkspace: string | undefined, expectedUpdatedAt: number) => notes.call("notes.delete.v1", { id, expectedWorkspace, expectedUpdatedAt }).then((r) => ({ deleted: r.deleted, trashedAt: r.undo?.input.expectedTrashedAt })),
+  fromTrash: (id: string, expectedWorkspace: string | undefined, expectedTrashedAt: number) => notes.call("notes.restore.v1", { id, expectedWorkspace, expectedTrashedAt }).then((r) => r.note),
   restore: (id: string, expectedWorkspace?: string) => notes.call("notes.restore.v1", { id, expectedWorkspace }).then((r) => r.note),
   trash: (kind?: NoteKind) => notes.call("notes.trash.list.v1", kind ? { kind } : {}).then((r) => r.notes),
   revisions: (id: string) => notes.call("notes.revisions.list.v1", { id }).then((r) => r.revisions),
   /** Adds `.md` files as notes; answers what became a note and what was skipped, each with why (portable.ts). */
   importFiles: (files: ImportFile[], duplicates?: "keep", expectedWorkspace?: string) => notes.call("notes.import.v1", { files, ...(duplicates ? { duplicates } : {}), expectedWorkspace }),
   restoreRevision: (id: string, revisionId: string, expectedWorkspace?: string) => notes.call("notes.revisions.restore.v1", { id, revisionId, expectedWorkspace }).then((r) => r.note),
-};
-
-/** Say what went wrong in plain words. */
 ```
 
 The view maps host error codes to sentences. Nothing the person sees is a code.
