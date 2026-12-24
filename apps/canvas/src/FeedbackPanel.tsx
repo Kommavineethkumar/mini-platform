@@ -399,6 +399,7 @@ export function FeedbackPanel(p: FeedbackProps) {
     const row = threadList.current?.querySelector<HTMLElement>(`[data-flip-key="${goTo.thread}"]`);
     row?.focus({ preventScroll: true });
     row?.scrollIntoView?.({ block: "nearest" });
+    if (goTo.reply && canReply(goTo.thread)) setReplying(goTo.thread);
   }, [goTo, shown]);
   const title = focus ? `Comments on ${p.frameName(focus)}` : "Comments";
 

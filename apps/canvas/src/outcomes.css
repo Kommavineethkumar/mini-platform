@@ -8,7 +8,7 @@
 .canvas-app .oc-part > .btn.flush { margin-inline-start: calc(var(--sp-3) - var(--sp-2)); }
 .canvas-app .oc-list { margin: 0; padding: 0; list-style: none; }
 .canvas-app .oc-row { display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2) 0 calc(var(--sp-3) - var(--sp-2)); }
-.canvas-app .oc-row > .btn { flex: none; }
+.canvas-app .oc-row > .btn { flex: none; max-width: 9rem; }
 .canvas-app .oc-go { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; text-align: start; }
 .canvas-app button.oc-go { cursor: pointer; }
 .canvas-app button.oc-go:hover { background: var(--hover); }
@@ -17,5 +17,10 @@
 .canvas-app .oc-meta { display: flex; flex-direction: column; gap: var(--sp-05); color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .canvas-app .oc-meta [data-mine] { color: var(--ink); font-weight: var(--fw-semibold); }
 .canvas-app .oc-row[data-gone] .oc-title { color: var(--muted); }
+.canvas-app .oc-count:focus { outline: none; }
+.canvas-app .oc-hint { margin: 0; padding: 0 var(--sp-3) var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
+.canvas-app .oc-tick { padding: var(--sp-15) var(--sp-3); overflow-wrap: anywhere; }
+.canvas-app .oc-make { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-15) var(--sp-3) var(--sp-1); }
+.canvas-app .oc-make .oc-hint { padding: 0; }
 .canvas-app .oc-share { display: flex; flex-direction: column; gap: var(--sp-2); }
 .canvas-app .oc-share p { margin: 0; color: var(--muted); font-size: var(--fs-sm); }

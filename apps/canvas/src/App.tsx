@@ -3156,13 +3156,6 @@ export function App() {
     },
     landed: (text, sub) => { setDeleted(null); setLanded({ text, sub, from: "canvas", icon: "cal", at: Date.now() }); },
   });
-  // What came of this board (useOutcomes.tsx): those tasks and the questions asked in comments, in one list.
-  const outcomes = useOutcomes({
-    scope: team && !copyBoard && roomBoard === copyBoard && rs.status !== "loading" && rs.status !== "closed" && rs.status !== "access-removed" ? room?.scope : undefined, open: outcomesOpen, setOpen: setOutcomesOpen,
-    links: tasks.links, place: tasks.place, reading: tasks.reading, has: (id) => store.current.doc.has(id), views, comments: { status: fs.status, error: feedback.error, retry: feedback.retry }, workshop: ws.entries,
-    me: me.id, readOnly, online: rs.status === "live", chat,
-    show: showFrame, hidden: (id) => store.current.hidden.has(id), toast: setToast, focusBoard: () => canvasRef.current?.focus({ preventScroll: true }), openThread: (id) => asks?.open(id), openWorkshop: () => setWorkshopOpen(true), openChat: () => setChatOpen(true),
-  });
   // Where a frame stands (FrameState.tsx): on the team's boards and on a person's own first one, not on a copy or a chat's board.
   const nameWide = (text: string) => (measureFor(fontOf(canvasRef.current))(text) * FRAME_LABEL.size) / TEXT_SIZE;
   const tallied = useMemo(() => (talliesRef.current ? talliesOf(currentDoc) : null), [currentDoc, talliesRef.current]);
@@ -3174,6 +3167,13 @@ export function App() {
     landed: (text, icon, undo) => { setDeleted(null); setLanded({ text, sub: "", from: "canvas", icon, at: Date.now(), undo }); },
     go: (id) => { const b = store.current.bounds(id), s = stageRef.current; if (b && s?.clientWidth && s.clientHeight) easeTo(viewToShow(b, s.clientWidth, s.clientHeight, vpRef.current, ZOOM_MIN, ZOOM_MAX), { ms: COMMENT_GLIDE_MS }); },
     openList: () => { setSelection([]); setFeedbackOpen(true); }, focus: () => canvasRef.current?.focus({ preventScroll: true }),
+  });
+  // What came of this board (useOutcomes.tsx): those tasks, the questions asked in comments and the loose ends, in one list.
+  const outcomes = useOutcomes({
+    scope: team && !copyBoard && roomBoard === copyBoard && rs.status !== "loading" && rs.status !== "closed" && rs.status !== "access-removed" ? room?.scope : undefined, open: outcomesOpen, setOpen: setOutcomesOpen,
+    tasks, doc: store.current.doc, dots: voteCounts, frames: stands.shown, asks, say: sayDone, has: (id) => store.current.doc.has(id), views, comments: { status: fs.status, error: feedback.error, retry: feedback.retry }, workshop: ws.entries,
+    me: me.id, readOnly, online: rs.status === "live", chat,
+    show: showFrame, hidden: (id) => store.current.hidden.has(id), toast: setToast, focusBoard: () => canvasRef.current?.focus({ preventScroll: true }), openWorkshop: () => setWorkshopOpen(true), openChat: () => setChatOpen(true),
   });
   // A timeline: a frame whose things are dated by where they stand (TimelinePanels.tsx).
   const timelines = useTimelines({

@@ -365,6 +365,8 @@ export function arrivalSentence(frames: number, notes: number, parts?: number, s
 const ABOUT_REACH = 8;
 /** The vote count Creative puts on the last line of a note ("1 vote", "12 votes"): a tally, not part of the idea. */
 const VOTES_LINE = /\n\s*\d+ votes?\s*$/;
+/** How many votes that line says; 0 when there is none, or nothing besides it. */
+export const votesOf = (text: string): number => { const m = VOTES_LINE.exec(text); return m && text.slice(0, m.index).trim() ? Number(/\d+/.exec(m[0])?.[0] ?? 0) : 0; };
 /** A note's words without the vote count on its last line, when there are words besides it. */
 export const withoutVotes = (text: string): string => {
   const rest = text.replace(VOTES_LINE, "");
