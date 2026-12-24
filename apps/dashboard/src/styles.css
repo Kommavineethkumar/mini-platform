@@ -30,7 +30,7 @@ body { overflow: hidden; background: var(--ground); }
 .bar h1 { margin: 0 var(--sp-15) 0 0; font-size: var(--fs-lg); line-height: 22px; font-weight: var(--fw-semibold); letter-spacing: -0.015em; }
 .bar .grow { flex: 1; }
 .bar-btns { margin-inline-start: auto; display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; justify-content: flex-end; }
-.bar .org-note { height: 24px; padding: 0 var(--sp-2); margin-left: 0; border-radius: var(--c-chip-r, var(--r-sm)); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); color: var(--muted); font-size: var(--fs-sm); }
+.bar .org-note { height: 24px; padding: 0 var(--sp-2); margin: 0; border-radius: var(--c-chip-r, var(--r-sm)); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); color: var(--muted); font-size: var(--fs-sm); }
 
 .scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-05) var(--sp-5) var(--sp-8); }
 .pulse { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: var(--sp-05) auto var(--sp-3); max-width: 1400px; }
