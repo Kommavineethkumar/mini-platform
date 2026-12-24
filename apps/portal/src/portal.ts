@@ -2258,6 +2258,11 @@ export const messagePins = async (targetAccount: string, o: string, conversation
 /** Pins a message for everyone in the conversation, or unpins it; what is pinned then. */
 export const pinMessage = async (targetAccount: string, o: string, conversation: string, message: string, on: boolean): Promise<Pin[]> =>
   pinsOf(await req<any>("POST", `${messagePath(o, conversation, message)}/pin`, { on }, targetAccount), conversation);
+/** Gives a channel another name, for everyone in it; the name as the portal keeps it. */
+export const renameChannel = async (targetAccount: string, o: string, conversation: string, title: string): Promise<string> => {
+  const now = (await req<any>("PATCH", `/orgs/${enc(o)}/conversations/${enc(conversation)}`, { title }, targetAccount))?.conversation?.title;
+  return typeof now === "string" ? now : title;
+};
 /** Gives one's own message other words; the message as everyone reads it then. */
 export const correctMessage = async (targetAccount: string, o: string, conversation: string, message: string, body: string): Promise<Message | null> =>
   parseMessage((await req<any>("PATCH", messagePath(o, conversation, message), { body }, targetAccount))?.message);
