@@ -206,7 +206,7 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
       {sub && <span class="sub" title={longTip(sub)}>{sub}</span>}
       <PaneEnvTag compact={compact} />
       {word && <span class="ph-state" data-kind={state?.kind}>{word}</span>}
-      {ask && <span class="ph-ask" role="img" aria-label={ask} title={ask}><span class="ph-ask-dot"><Icon name="shield" size={11} /></span>{!compact && <span class="ph-ask-t">{ask}</span>}</span>}
+      {ask && <span class="ph-ask" role="img" aria-label={ask} title={ask}><span class="ph-ask-dot"><Icon name="shield" size={12} /></span>{!compact && <span class="ph-ask-t">{ask}</span>}</span>}
       {!band && <><PaneLeash item={item} /><ForkPaneNote item={item} /><span style={{ flex: 1 }} /><ItemPeople key={item.id} itemId={item.id} compact={compact} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><DiscussionButton itemId={item.id} /><ViewActions item={item} /></>}
     </div>
   );
@@ -221,7 +221,7 @@ export function PaneEnvTag({ compact }: { compact?: boolean }) {
       <span class="sep" aria-hidden="true">·</span>
       {!compact && <span class="ph-env-t">{tag.text}</span>}
       {compact && <span class="sr-only">{tag.text}</span>}
-      <Icon name="link" size={11} />
+      <Icon name="link" size={12} />
     </span>
   );
 }

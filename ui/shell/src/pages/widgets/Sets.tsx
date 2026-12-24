@@ -67,7 +67,7 @@ function SetCard({ s, busy, onAdd, onGet, onDashboard }: { s: SetState; busy: bo
         {s.widgets.map((w) => (
           <div class="wset-pv" key={w.key} data-missing={w.availability === "installed" ? undefined : ""}>
             <PreviewCard w={w} size={w.sizes.includes("s") ? "s" : w.defaultSize} width={128} />
-            {has.has(w.key) && <span class="wset-tick" title="In your sidebar"><Icon name="check" size={11} /></span>}
+            {has.has(w.key) && <span class="wset-tick" title="In your sidebar"><Icon name="check" size={12} /></span>}
           </div>
         ))}
       </div>

@@ -74,8 +74,8 @@ function Row({ r, a, items, above }: { r: OpenRow; a: ShellApp; items?: AppItems
     <>
       <div class={`sb-item sb-openapp${sel ? " sel" : ""}`} data-rest-scope="" data-open-app={r.appId} data-front={r.front ? "" : undefined} data-create={create && !count ? "" : undefined}>
         {has && (
-          <button type="button" class="sb-disc" aria-label={open ? `Fold ${r.name}` : `Unfold ${r.name}`} aria-expanded={open} onClick={() => flipItems(r)}>
-            <Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} />
+          <button type="button" class="sb-disc" aria-label={open ? `Fold ${r.name}` : `Unfold ${r.name}`} title={open ? "Fold" : "Unfold"} aria-expanded={open} onClick={() => flipItems(r)}>
+            <Icon name="right" size={10} style={{ transform: open ? "rotate(90deg)" : undefined }} />
           </button>
         )}
         <button type="button" class="sb-r" aria-label={label} {...(above ? { "aria-pressed": r.front } : { "aria-current": sel ? "true" as const : undefined })} title={hint(r)} {...btn.props}>
@@ -88,8 +88,8 @@ function Row({ r, a, items, above }: { r: OpenRow; a: ShellApp; items?: AppItems
           </span>
         </button>
         <span class="sb-hov">
-          {create && <button type="button" class="sb-x" data-rest={r.front && !count ? undefined : "hover"} aria-label={create} title={create} onClick={() => void sidebarCreate(r.appId)}><Icon name="plus" size={11} stroke={1.7} /></button>}
-          <button type="button" class="sb-x sb-close" data-rest="hover" aria-label={`Close ${r.name}`} title={`Close ${r.name}`} onClick={() => closeOpenApp(r.appId)}><Icon name="x" size={11} stroke={1.7} /></button>
+          {create && <button type="button" class="sb-x" data-rest={r.front && !count ? undefined : "hover"} aria-label={create} title={create} onClick={() => void sidebarCreate(r.appId)}><Icon name="plus" size={12} /></button>}
+          <button type="button" class="sb-x sb-close" data-rest="hover" aria-label={`Close ${r.name}`} title={`Close ${r.name}`} onClick={() => closeOpenApp(r.appId)}><Icon name="x" size={12} /></button>
         </span>
         {btn.menu}
       </div>

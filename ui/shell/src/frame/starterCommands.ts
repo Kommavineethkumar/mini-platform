@@ -50,7 +50,7 @@ export function starterPaletteCommands(): Row[] {
   if (!scope) return [];
   // Each thing somebody else can be asked about is a row of its own, found by its words.
   return [...asks.value.filter((t) => t.who.id !== scope.self?.id).map((t): Row => ({ name: `${ASK}${t.id}`, title: `Ask ${t.who.name} about ${t.topic}`, sub: t.note ?? `Who to ask in ${placeName(scope)}`, keywords: ["ask", "who", "help", ...topicWords(t)], icon: "users", available: () => true })),
-    ...(undoable.value ? [{ name: TAKE_OUT, title: "Take out the first items", sub: `What you added to the ${placeWord(scope)} ${placeName(scope)}, except what someone has worked on`, keywords: ["undo", "remove", "starter", "set", "take out"], icon: "history", available: () => !!undoable.value }] : [])];
+    ...(undoable.value ? [{ name: TAKE_OUT, title: "Take out the first items", sub: `What you added to the ${placeWord(scope)} ${placeName(scope)}, except what someone has worked on`, keywords: ["undo", "remove", "starter", "set", "take out"], icon: "undo", available: () => !!undoable.value }] : [])];
 }
 /** Run a `starter.` row. True when it did something. */
 export function runStarterCommand(name: string): boolean {
