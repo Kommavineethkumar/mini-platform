@@ -94,7 +94,7 @@ it("names tomorrow's first event from the day Schedule gives the Dashboard, with
   const m = await mountLab(root, { host: h, settings: ON });
   store = m.store;
   expect(card()?.textContent).toContain("Dentist");
-  expect(asked).toEqual([{ from: "2026-01-15", to: "2026-01-15" }]);
+  expect(asked).toEqual([{ from: "2026-01-15", to: "2026-01-15" }, { from: "2026-01-14", to: "2026-01-14", limit: 100 }]);
   expect(h.reads.some((r) => r.action.startsWith("schedule."))).toBe(false);
   expect(widget).toBe(0);
   // What is on the card is kept nowhere.
@@ -331,6 +331,27 @@ it("settles the day in one press, says what it did, and Undo puts back exactly t
   expect(document.activeElement?.textContent).toBe("Move 3 to tomorrow");
 });
 const saved2 = async (mem: Map<string, unknown>, f: (v: unknown) => void) => vi.waitFor(() => f(mem.get(CARRY_KEY)), { timeout: 2000 });
+
+it("a task with time set aside later today says so and stays, and is asked about again once that time is over", async () => {
+  const b = boardHost(three().slice(0, 2));
+  b.h.readDay = async (input) => ({ events: (input as { from: string }).from === D ? [{ title: "Send the invoice", start: `${D}T17:30`, end: `${D}T18:30`, private: true }] : [] });
+  const m = await mountLab(root, { host: b.h, settings: ON });
+  store = m.store;
+  expect(rows()).toEqual([["Send the invoice", expect.stringMatching(/^Planned .*5:30.*6:30.* today$/), "Leave it"], ["Call Dana", "Was due Monday", "Tomorrow"]]);
+  // A tick taken back is no choice to move it.
+  const box = root.querySelector<HTMLInputElement>(".wu-row input");
+  await act(async () => { box?.click(); }); await act(async () => { box?.click(); });
+  expect(rows()[0]?.[2]).toBe("Leave it");
+  await press("Move 1 to tomorrow");
+  expect(b.dues()).toEqual([D, "2026-01-15"]);
+  expect(rows().map((r) => r[0])).toEqual(["Send the invoice"]);
+  expect(openOf()).toContain("1 moved to tomorrow.");
+  expect(button("Done for today")?.className).toContain("primary");
+  await tick(at(18, 31));
+  expect(rows()).toEqual([["Send the invoice", "Due today", "Tomorrow"]]);
+  await press("Move to tomorrow");
+  expect(b.dues()).toEqual(["2026-01-15", "2026-01-15"]);
+});
 
 it("each task has its own choice, by menu or by ticking what is done, and what stays as it is is not asked again", async () => {
   const b = boardHost(three());

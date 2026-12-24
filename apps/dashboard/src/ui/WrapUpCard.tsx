@@ -236,7 +236,8 @@ function StillOpen({ store, go, wrap, w, team, today, days, steps, chosen, setCh
     const words = [told?.text || said, ...(told?.notes ?? [])].filter(Boolean).join(" ");
     if (words) store.announce.value = words;
   }, [running]);
-  const choose = (i: SettleItem, c: Choice) => setChosen((cur) => new Map(cur).set(i.id, c));
+  /** Null: what stands for it when nothing is chosen. */
+  const choose = (i: SettleItem, c: Choice | null) => setChosen((cur) => { const next = new Map(cur); if (c) next.set(i.id, c); else next.delete(i.id); return next; });
   const settle = () => { if (running) return; held.current = true; void wrap.settle(steps, today); };
   const undo = () => { if (running) return; held.current = true; setChosen(() => new Map()); void wrap.undo(today); };
   const closeMenu = (back: boolean) => { const at = menu?.at; setMenu(null); if (back) at?.focus(); };
@@ -293,13 +294,13 @@ function StillOpen({ store, go, wrap, w, team, today, days, steps, chosen, setCh
   );
 }
 
-function Row({ i, choice, days, off, expanded, onOpen, onChoose, onMenu }: { i: SettleItem; choice: Choice; days: readonly CarryDay[]; off: boolean; expanded: boolean; onOpen: () => void; onChoose: (c: Choice) => void; onMenu: (e: MouseEvent) => void }) {
+function Row({ i, choice, days, off, expanded, onOpen, onChoose, onMenu }: { i: SettleItem; choice: Choice; days: readonly CarryDay[]; off: boolean; expanded: boolean; onOpen: () => void; onChoose: (c: Choice | null) => void; onMenu: (e: MouseEvent) => void }) {
   const word = choice === "done" ? "Done" : choice === "leave" ? "Leave it" : days.find((d) => d.id === choice)?.label ?? "";
   // Where nothing can be chosen (a board the person may only look at) the row only opens its task.
   const some = i.canMove || i.canDone || !!i.passed;
   return (
     <li class="wu-row" data-flip-key={i.id} data-choice={choice}>
-      {i.canDone ? <Checkbox checked={choice === "done"} disabled={off} onChange={(v) => onChoose(v ? "done" : i.canMove ? "next" : "leave")} label={<span class="sr">{`${i.title} is done`}</span>} /> : <span class="wu-dot" aria-hidden="true" />}
+      {i.canDone ? <Checkbox checked={choice === "done"} disabled={off} onChange={(v) => onChoose(v ? "done" : null)} label={<span class="sr">{`${i.title} is done`}</span>} /> : <span class="wu-dot" aria-hidden="true" />}
       <button type="button" class="wu-row-t" onClick={onOpen}>
         <span class="wu-title-t" dir="auto">{i.title}</span><span class="wu-when">{i.note}</span>
       </button>
