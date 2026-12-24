@@ -1,9 +1,9 @@
 // "From your team" on the paired phone (docs/design/collaboration-framework.md, "On the phone"), the shell's part: what a teammate
-// handed to the person (state/handed.ts) and who asks them to look at something now (state/joinMe.ts), published in this shell's
-// Remote state (state/remoteSync.ts). The phone's part is apps/remote/src/teamcard.ts and ui/TeamCards.tsx.
+// handed to the person (state/handed.ts), who asks them to look at something now (state/joinMe.ts) and what in the inbox can be answered
+// (state/phoneInbox.ts), published in this shell's Remote state (state/remoteSync.ts). The phone's part is apps/remote/src/teamcard.ts and ui/TeamCards.tsx.
 //
-// A press does what the same press on the computer does, and only for an entry that is on the phone now. The one thing it writes is
-// "I have this" in that item's discussion, with the person's own rights there. While Mini is locked the phone learns only how many wait,
+// A press does what the same press on the computer does, and only for an entry that waits now. What it writes is "I have this"
+// or the reply the person wrote on the phone, where the entry came from and with the person's own rights there. While Mini is locked the phone learns only how many wait,
 // and no press counts.
 import { computed, signal } from "@preact/signals";
 import { mentionToken } from "@mini/sdk/conversations";
@@ -15,6 +15,7 @@ import { activeTeamScope } from "./itemDiscussions";
 import { answerThread } from "./itemThread";
 import { acceptAsk, asksToMe, declineAsk } from "./joinMe";
 import type { Ask } from "./joinMeLogic";
+import { answerInbox, inboxWaiting, saidEntry, type Said } from "./phoneInbox";
 import { appById } from "./store";
 
 /** The words of the inbox's "I have this" (`haveBody` in inboxAnswerLogic.ts): naming who handed it over is what tells them. */
@@ -42,8 +43,8 @@ function idFor(what: string): string {
   return id;
 }
 
-type Waiting = { entry: TeamEntry } & ({ handed: Handed } | { ask: Ask });
-/** An ask is over in a minute, so those stand first. */
+type Waiting = { entry: TeamEntry } & ({ handed: Handed } | { ask: Ask } | { said: Said });
+/** An ask is over in a minute, so those stand first. What was handed over is one entry, not a second one from the inbox. */
 const waiting = computed<Waiting[]>(() => {
   const scope = activeTeamScope.value, place = scope?.key ?? "", nameOf = (id: string) => appById.value.get(id)?.manifest.name ?? "";
   const asks = [...asksToMe.value.values()].map((ask): Waiting => ({ ask, entry: { id: idFor(`ask|${ask.from}|${ask.id}`), kind: "join", who: ask.name, title: ask.item.title, app: ask.appName, at: 0 } }));
@@ -51,7 +52,8 @@ const waiting = computed<Waiting[]>(() => {
     handed: h,
     entry: { id: idFor(`handed|${handedRef(place, h)}|${h.with.at}`), kind: "handed", who: handedBy(h), title: h.title, app: nameOf(h.app), at: h.with.at, ...(scope?.capabilities.canWrite ? { reply: true as const } : {}) },
   }));
-  return [...asks, ...handed];
+  const said = inboxWaiting.value.filter((s) => !handedToMe.value.some((h) => s.item === `${h.app}|${h.key}`)).map((s): Waiting => ({ said: s, entry: { id: idFor(`said|${s.view.item.key}`), ...saidEntry(s) } }));
+  return [...asks, ...handed, ...said];
 });
 
 /** What the paired phone gets, or null while there is nothing to say. */
@@ -84,11 +86,17 @@ export async function takeTeamFromPhone(params: unknown): Promise<void> {
   seen.push(w.cmd);
   if (seen.length > SEEN_MAX) seen.shift();
   if (lockedNow.peek()) return;
-  // Only what the phone was given counts, with only the answers it was given.
-  const it = waiting.peek().slice(0, TEAM_MAX).find((x) => x.entry.id === w.item);
+  // Only what still waits counts, with only the answers the phone was given. More may have come meanwhile, so it need not be among the
+  // first any more.
+  const it = waiting.peek().find((x) => x.entry.id === w.item);
   const place = placeNow.peek();
   if (!it) { say(place, { cmd: w.cmd, ok: false, say: "That is no longer waiting." }); return; }
-  if (w.press === "reply" && !it.entry.reply) return;
+  if ("said" in it) {
+    const said = await answerInbox(it.said, w);
+    if (said) say(place, { cmd: w.cmd, ...said });
+    return;
+  }
+  if (!["open", "reply", "later"].includes(w.press) || (w.press === "reply" && !it.entry.reply)) return;
   const said = "ask" in it ? answerAsk(it.ask, w.press) : await answerHanded(it.handed, w.press, w.cmd);
   say(place, { cmd: w.cmd, ...said });
 }
