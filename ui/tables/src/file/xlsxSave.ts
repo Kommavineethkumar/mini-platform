@@ -14,13 +14,19 @@ import { type NewPart, pack, Packer } from "./zip";
 
 const WORKBOOK = "xl/workbook.xml";
 
-export interface Edit { stored: Stored; /** The style for a cell that has none yet. */ style: number; isNew: boolean; name: string }
+/** What a column that works itself out has in a cell. `formula` null: only the result. */
+export interface WorkedCell { is: "worked"; formula: string | null; value: number | string | null }
+export interface Edit { stored: Stored | WorkedCell; /** The style for a cell that has none yet. */ style: number; isNew: boolean; name: string; /** In place of whatever is there, with this style. */ over?: true }
 /** Changed cells by the row of the file, from 1, and the column, from 0. */
 export type Edits = Map<number, Map<number, Edit>>;
 
 /** A cell as it stands in a sheet's XML. */
-function cellXml(pre: string, row: number, col: number, style: number, s: Stored): string {
+function cellXml(pre: string, row: number, col: number, style: number, s: Edit["stored"]): string {
   const open = `<${pre}c r="${lettersOf(col)}${row}"${style ? ` s="${style}"` : ""}`;
+  if (s.is === "worked") {
+    if (s.formula !== null) return `${open}${typeof s.value === "number" ? "" : ' t="str"'}><${pre}f>${escapeCell(s.formula)}</${pre}f><${pre}v>${typeof s.value === "string" ? escapeCell(s.value) : s.value ?? ""}</${pre}v></${pre}c>`;
+    return cellXml(pre, row, col, style, s.value === null ? { is: "nothing" } : typeof s.value === "number" ? { is: "number", value: s.value } : { is: "words", value: s.value });
+  }
   if (s.is === "nothing") return `${open}/>`;
   if (s.is === "words") return `${open} t="inlineStr"><${pre}is><${pre}t xml:space="preserve">${escapeCell(s.value)}</${pre}t></${pre}is></${pre}c>`;
   return `${open}${s.is === "yesno" ? ' t="b"' : ""}><${pre}v>${s.value}</${pre}v></${pre}c>`;
@@ -45,9 +51,9 @@ export function changedRow(r: RowAt, pre: string, cells: ReadonlyMap<number, Edi
     while (next < todo.length && todo[next][0] < c.col) put(c.from);
     if (next >= todo.length || todo[next][0] !== c.col) return;
     const [col, e] = todo[next++];
-    if (c.f >= 0 && !(loose && isConstant(s.slice(c.f, c.fEnd)))) throw cannotSave(`“${e.name}” is filled in by a formula in row ${r.row}, so nothing can be typed there. Leave it empty.`);
+    if (!e.over && c.f >= 0 && !(loose && isConstant(s.slice(c.f, c.fEnd)))) throw cannotSave(`“${e.name}” is filled in by a formula in row ${r.row}, so nothing can be typed there. Leave it empty.`);
     // A cell that waits under the table with a style of its own keeps it, unless the value would then read as something else.
-    const style = !e.isNew || formats[c.style] === formats[e.style] ? c.style : e.style;
+    const style = e.over ? e.style : !e.isNew || formats[c.style] === formats[e.style] ? c.style : e.style;
     out += s.slice(at, c.from) + cellXml(pre, r.row, col, style, e.stored);
     at = c.to;
   });
@@ -82,7 +88,7 @@ async function lastLine(book: Book, part: string, work: Work): Promise<number> {
 }
 
 /** What was typed, by its place in the file, and the rows that are new. `partOf`: a column as the sheet has it, or a new one. */
-export async function plan(book: Book, at: BookSheet, part: string, changes: SheetChanges["cells"], work: Work, partOf: (col: number) => { col: number; column: { name: string }; tally: Tally } | undefined = (col) => at.sheet.parts[col]): Promise<{ edits: Edits; added: Range | null; under: number }> {
+export async function plan(book: Book, at: BookSheet, part: string, changes: SheetChanges["cells"], work: Work, partOf: (col: number) => { col: number; column: { name: string }; tally: Tally } | undefined = (col) => at.sheet.parts[col]): Promise<{ edits: Edits; added: Range | null; under: number; /** The line of each new row that has something in it. */ lines: Map<number, number> }> {
   const { sheet, cells: source } = at, { cells } = source, edits: Edits = new Map(), typed = new Map<number, Map<number, string>>();
   for (const { row, col, text } of changes) {
     if (!partOf(col) || row < 0 || !Number.isInteger(row)) throw cannotSave("This sheet has no such cell.");
@@ -90,6 +96,7 @@ export async function plan(book: Book, at: BookSheet, part: string, changes: She
     if (!r) { r = new Map(); typed.set(row, r); }
     r.set(col, text);
   }
+  const lines = new Map<number, number>();
   let line = 0, under = 0, added = null as Range | null;
   for (const [row, texts] of [...typed].sort((a, b) => a[0] - b[0])) {
     const isNew = row >= source.rows, out = new Map<number, Edit>();
@@ -109,11 +116,11 @@ export async function plan(book: Book, at: BookSheet, part: string, changes: She
     if (!isNew) { edits.set(cells.rowOf[row + source.base], out); continue; }
     if (!line) line = under = at.more ? await lastLine(book, part, work) : cells.rowOf.at(-1) ?? 0;
     if (++line > EXCEL_ROWS) throw cannotSave("This sheet is full. Excel files hold up to 1,048,576 rows.");
-    edits.set(line, out);
+    edits.set(line, out); lines.set(row, line);
     const cols = [...out.keys()], c1 = Math.min(...cols, added?.c1 ?? Number.POSITIVE_INFINITY), c2 = Math.max(...cols, added?.c2 ?? 0);
     added = { r1: added?.r1 ?? line, r2: line, c1, c2 };
   }
-  return { edits, added, under };
+  return { edits, added, under, lines };
 }
 
 /** A range that ended right above the new rows, made to take them in. */
@@ -155,7 +162,7 @@ export async function saveBook(book: Book, changes: readonly SheetChanges[], wor
   return zip.with(parts);
 }
 
-async function editSheet(book: Book, at: BookSheet, part: string, edits: Edits, work: Work, wider: (ref: string | undefined) => string | null): Promise<NewPart> {
+export async function editSheet(book: Book, at: BookSheet, part: string, edits: Edits, work: Work, wider: (ref: string | undefined) => string | null): Promise<NewPart> {
   const out = new Packer(), todo = [...edits.keys()].sort((a, b) => a - b);
   let next = 0, before = 0;
   await readRows(book.zip.text(part, MAX_SHEET), {

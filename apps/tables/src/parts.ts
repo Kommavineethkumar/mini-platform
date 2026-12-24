@@ -5,4 +5,6 @@ export { apart, atFirst, fixOf, look, say, size, uncounted, type Chosen, type Fi
 export { type Compared, compareTables, differenceRows, type Match, matchRows, namesFor, type Older, type Pair, sharedColumns, type Steps, suggestKey, suggestPairs, unmatched } from "@mini/tables/match";
 export { TidyList, CompareSentence, Differences, FewCells, foundWords, matchNotes, MatchSentence } from "@mini/tables/view";
 export { AnswerView, AskBox, ColumnMenu, Conditions, Grid, RowMenu, Sentence } from "@mini/tables/view";
+export { WorkBox } from "@mini/tables/view";
+export { leansOn, nameFor, suggested, usesOf, whyValues, withDigits, workTo, workWords } from "@mini/tables/work";
 export { answerNote, answerTable, answerTitle, forms, headline, pasted } from "@mini/tables/view";
