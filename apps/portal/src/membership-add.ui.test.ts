@@ -61,3 +61,25 @@ it("updates a teammate’s role once before the membership editor repaints", asy
     roster.mockReset().mockResolvedValue([]);
   }
 });
+
+it("keeps the role list and Remove within reach in a narrow pane, and a role still saves there", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 360, height: 0, top: 0, left: 0, right: 360, bottom: 0, x: 0, y: 0 } as DOMRect);
+  roster.mockResolvedValue([{ userId: "alice", name: "Alice", email: "alice@fixture.invalid", role: "member" }]);
+  add.mockResolvedValue([]);
+  try {
+    await act(() => render(h(MembershipEditor, { kind: "workspace", id: "fixture", editable: true }), root));
+    await vi.waitFor(() => expect([...root.querySelectorAll("th")].map((t) => t.textContent)).toEqual(["Person", "Remove"]));
+    const role = root.querySelector<HTMLSelectElement>(`td:first-child select[aria-label="Alice's role"]`);
+    if (!role) throw new Error("Missing role list under the name");
+    await act(() => { role.value = "admin"; role.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(add).toHaveBeenCalledExactlyOnceWith("workspace", "fixture", "alice", "admin");
+    expect(root.querySelector('button[aria-label="Remove Alice"]')).not.toBeNull();
+  } finally {
+    box.mockRestore();
+    await act(() => render(null, root));
+    root.remove();
+    add.mockReset();
+    roster.mockReset().mockResolvedValue([]);
+  }
+});

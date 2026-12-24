@@ -1,7 +1,8 @@
 // Enterprise governance on the Organisation page: single sign-on (OIDC) and signed SIEM audit webhooks. Both are newer
 // portal routes; an older portal answers 404 and the section says so instead of offering controls that cannot work.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, IconButton, KV, Pill, Section, Select, SettingRow, Table, Toggle, ago } from "@mini/kit";
+import { Button, Dialog, Field, IconButton, KV, Pill, Section, Select, SettingRow, Toggle, ago } from "@mini/kit";
+import { FitTable } from "../fitTable";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, LoadingRows, Note, confirmDialog, run, toast, useBusy, useResource, ErrorState } from "../kitx";
 import { useSession } from "../session";
@@ -183,10 +184,10 @@ export function DeliveryLog({ org, webhook, gen }: { org: string; webhook: Webho
       <Async res={res} rows={2} isEmpty={(d) => !d || d.length === 0}
         empty={<div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing sent to this webhook yet. Send a test event to check it.</div>}>
         {(list) => (
-          <Table label={`Deliveries to ${webhook.url}`} compact rows={list ?? []} columns={[
+          <FitTable at={480} label={`Deliveries to ${webhook.url}`} compact rows={list ?? []} columns={[
             { key: "when", title: "When", width: 130, render: (d) => fmtTime(d.deliveredAt ?? d.createdAt) },
-            { key: "event", title: "Event", render: (d) => <span class="mono ell" style={{ fontSize: "var(--fs-sm)" }}>{deliveryEvent(d.event)}</span> },
-            { key: "result", title: "Result", render: (d) => { const r = deliveryResult(d); return <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center", minWidth: 0 }}><Pill kind={r.tone}>{r.label}</Pill>{r.detail && <span class="muted ell" style={{ fontSize: "var(--fs-meta)" }} title={r.detail}>{r.detail}</span>}</span>; } },
+            { key: "event", title: "Event", narrow: "bare", render: (d) => <span class="mono ell" style={{ fontSize: "var(--fs-sm)" }}>{deliveryEvent(d.event)}</span> },
+            { key: "result", title: "Result", narrow: "bare", render: (d) => { const r = deliveryResult(d); return <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center", minWidth: 0 }}><Pill kind={r.tone}>{r.label}</Pill>{r.detail && <span class="muted ell" style={{ fontSize: "var(--fs-meta)" }} title={r.detail}>{r.detail}</span>}</span>; } },
           ]} />
         )}
       </Async>

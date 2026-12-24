@@ -251,7 +251,6 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
       <Steady busy={res.data === undefined}><Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="history" title="No events match" sub={filtered ? "Widen the time range or clear the filters." : "Widen the time range to see older ones."} action={clearButton} />}>
         {() => rows.length === 0 && matched.length > 0 ? <EmptyState icon="filter" title="No events of this kind" sub="The time range and filters above still match events of other kinds." action={<Button onClick={() => pickGroup("all")}>Show all kinds</Button>} />
           : rows.length === 0 ? <EmptyState icon="filter" title="No events match" sub={`None of the ${loaded.length.toLocaleString()} events loaded mention “${typed.trim()}”.`} action={clearButton} /> : (
-          // biome-ignore lint/a11y/noStaticElementInteractions: the arrows move between the rows inside, which take the focus themselves
           <div ref={wholeLog} class={beside && shown ? "adm-log beside" : "adm-log"} onKeyDownCapture={onLogKey}>
           <div ref={log} class={`portal-table portal-audit${narrow ? " narrow" : ""}`}>
           <div class="muted adm-table-note" aria-live="polite"><span class="num">{rows.length}</span> event{rows.length === 1 ? "" : "s"}{typed.trim() ? ` with “${typed.trim()}”` : ""}. Select a row for its details.</div>

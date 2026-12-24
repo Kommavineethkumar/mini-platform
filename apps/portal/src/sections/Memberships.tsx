@@ -2,7 +2,8 @@
 // role, remove one person. Each is its own request (`POST`/`DELETE …/members`); a portal without them gets the old
 // replace-all `PUT` with the list as it stands.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, IconButton, Pill, Select, Table } from "@mini/kit";
+import { Button, IconButton, Pill, Select } from "@mini/kit";
+import { FitTable } from "../fitTable";
 import * as api from "../portal";
 import { Async, Avatar, EmptyState, confirmDialog, run, useBusy, useResource } from "../kitx";
 import { PROJECT_ROLES, WS_ROLES } from "../perms";
@@ -73,12 +74,12 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
         return (
           <Rows as="div" rows="tbody > tr, :scope > .portal-addseat" keys={[...members.map((m) => m.userId), "add"]} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
             {members.length > 0 && (
-              <Table compact rows={members} label={`${kind === "workspace" ? "Workspace" : "Project"} members`} columns={[
+              <FitTable at={420} compact rows={members} label={`${kind === "workspace" ? "Workspace" : "Project"} members`} columns={[
                 { key: "who", title: "Person", render: (m) => <Person m={m} lead={m.userId === leadUserId} /> },
-                { key: "role", title: "Role", width: 150, render: (m) => editable
+                { key: "role", title: "Role", width: 150, narrow: "bare", render: (m) => editable
                   ? <Select label="" ariaLabel={`${m.name}'s role`} value={m.role} options={ROLE_OPTIONS(roles)} disabled={busy} onChange={(r) => void setRole(m, r)} />
                   : <span style={{ textTransform: "capitalize" }}>{m.role}</span> },
-                ...(editable ? [{ key: "rm", title: <span class="sr-only">Remove</span>, width: 40, align: "right" as const, render: (m: ScopeMember) => <IconButton icon="trash" label={`Remove ${m.name}`} disabled={busy} onClick={() => void remove(m)} /> }] : []),
+                ...(editable ? [{ key: "rm", narrow: "keep" as const, title: <span class="sr-only">Remove</span>, width: 40, align: "right" as const, render: (m: ScopeMember) => <IconButton icon="trash" label={`Remove ${m.name}`} disabled={busy} onClick={() => void remove(m)} /> }] : []),
               ]} />
             )}
             {members.length === 0 && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No members yet.</div>}
