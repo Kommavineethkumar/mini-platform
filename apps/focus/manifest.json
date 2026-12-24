@@ -485,6 +485,13 @@
       "title": "Labs: Leave yourself a next step",
       "description": "When a focus block ends, one optional line asks what comes next. It is kept with that block's title and offered as a single card the next time you open Focus or set up the same title: Start with this puts it in the intention (you still press Start), Done with it clears it, with an undo. A step also goes once a block started with it completes, when a newer one is left for the same title, or after 14 days. Up to 20 steps of 200 characters, kept on this device for each workspace. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsBlockPlan",
+      "type": "boolean",
+      "title": "Labs: Plan a few blocks",
+      "description": "Plan a few blocks, under the Start button, lines up two to five focus blocks: give each an intention and a length (or pick one of your tasks when that lab is on), move or remove them, and see when each would start and end with 5 minute breaks between. You start the first; when a block ends, a break and then Start next are offered, and nothing starts by itself. While a block runs, the times of the rest follow it. The plan is for today only: it is kept on this device for each workspace and clears at midnight or when its last block is done. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ]
 }

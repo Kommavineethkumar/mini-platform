@@ -47,7 +47,7 @@ export function useKept<T>(on: boolean, workspace: string | undefined, kept: Kep
 
   const mine = on && held?.workspace === workspace ? held : undefined;
   return {
-    value: mine && mine.pending.reduce((v, fn) => fn(v), mine.base),
+    value: mine?.pending.reduce((v, fn) => fn(v), mine.base),
     change: (fn) => {
       const ws = at.current;
       if (!ws) return Promise.resolve(false);

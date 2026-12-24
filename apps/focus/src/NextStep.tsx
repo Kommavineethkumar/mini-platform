@@ -137,7 +137,7 @@ export function NextStepCard({ lab, disabled, onUse }: { lab: NextStepLab; disab
   if (!offer && !done && !problem) return null;
   return <div class="next-step" ref={box}>
     {offer && <section class="next-card" aria-label="Next step">
-      <p>{offer.title ? <>Next step for <strong>{offer.title}</strong>: </> : "Next step: "}{offer.step}</p>
+      <p class="next-say">{offer.title ? <>Next step for <strong class="next-title">{offer.title}</strong>: </> : "Next step: "}{offer.step}</p>
       <div class="next-acts">
         <button type="button" class="sec-btn" disabled={disabled} title="Make this the intention; you still press Start" onClick={() => onUse(offer.step)}>Start with this</button>
         <LinkButton tone="muted" disabled={disabled} onClick={() => { follow.current = true; void lab.finish(offer); }}>Done with it</LinkButton>

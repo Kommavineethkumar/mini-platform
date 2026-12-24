@@ -528,7 +528,26 @@ body {
 /* Leave yourself a next step: the line under a finished block, and the one card that offers it later (NextStep.tsx). */
 .next-ask, .next-step { display: grid; gap: var(--sp-1); width: 100%; max-width: 320px; justify-items: center; }
 .next-card { display: grid; gap: var(--sp-2); width: 100%; padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair2)); }
-.next-card p { margin: 0; font-size: var(--fs-body); line-height: var(--lh-tight); color: var(--ink); overflow-wrap: anywhere; }
-.next-card strong { font-weight: var(--fw-medium); }
+.next-say { margin: 0; font-size: var(--fs-body); line-height: var(--lh-tight); color: var(--ink); overflow-wrap: anywhere; }
+.next-title { font-weight: var(--fw-medium); }
 .next-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
 @media (forced-colors: active) { .next-card { border: 1px solid CanvasText; } }
+
+/* Plan a few blocks: the list on the setup screen, and what comes after the block that runs (BlockPlanView.tsx). */
+.plan { display: grid; gap: var(--sp-2); width: 100%; max-width: 320px; justify-items: center; }
+.plan h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.plan ol { width: 100%; margin: 0; padding: 0; list-style: none; }
+.plan-row { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); padding-block: var(--sp-15); }
+.plan-row + .plan-row { border-top: 1px solid var(--hair); }
+.plan-b { display: grid; flex: 1; min-width: 0; line-height: var(--lh-tight); }
+.plan-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); color: var(--ink2); }
+.plan-first { color: var(--ink); font-weight: var(--fw-medium); }
+.plan-m { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.plan-acts { display: flex; flex: none; }
+.plan-note { margin: 0; font-size: var(--fs-sm); color: var(--muted); text-align: center; text-wrap: balance; }
+.plan-foot { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--sp-1) var(--sp-3); }
+.plan-ahead { gap: var(--sp-1); margin-top: var(--sp-2); }
+.plan-ahead .plan-row { padding-block: var(--sp-1); }
+.plan-ahead .plan-b { display: flex; align-items: baseline; gap: var(--sp-2); }
+.plan-ahead .plan-t { flex: 1; min-width: 0; }
+.plan-ahead .plan-m { flex: none; }
