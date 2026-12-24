@@ -16,6 +16,8 @@ import { wirePins } from "./pinState";
 import { DOC_KEY } from "./core/doc";
 import { watchPointParts } from "./pointParts";
 import { watchStart } from "./startPublisher";
+import { AVAILABLE_ACTION } from "./core/widgetsAvailable";
+import { widgetsForAgent } from "./widgetsForAgent";
 import "./styles.css";
 
 // The bridge listener must exist before `mini.ready()` sends `hello`, so it also sees `init` (the token).
@@ -34,6 +36,8 @@ mini.ready().then(async () => {
   const writer = new DashWriter(store, mini.kv, { workspace: () => mini.context.workspace, clearShell: () => bridge.send("dashwrite.clear", {}) });
   store.writer = writer;
   bridge.onDashWrite((v) => writer.fromShell(v));
+  // Before anything is drawn or read, so it is there when the first call arrives.
+  mini.handle(AVAILABLE_ACTION, (input: unknown) => widgetsForAgent(input, { host, kv: mini.kv, store, context: () => mini.context }));
   render(<App store={store} writer={writer} />, root);
   // Change it by pointing: the Needs you widget is the part its one setting shapes (pointParts.ts). Only shows and opens.
   watchPointParts();
