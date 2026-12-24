@@ -385,6 +385,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card-edit .card-away { flex: 1 1 100%; margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .creative-app .card-foot { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .creative-app .card-acts { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); }
+/* Beside the people column in a middling window a lane is too narrow for a name, a mark ("On screen", "Moved here"), the vote and the menu
+   on one line: the vote and the menu move to a line of their own, as they do under a finger, instead of out of the card. */
+@media (min-width: 761px) and (max-width: 1000px) { .creative-app .work.with-people .card-foot { flex-wrap: wrap; row-gap: var(--sp-1); } .creative-app .work.with-people .card-acts { margin-inline-start: auto; } }
 .creative-app .card-foot .by { color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app .on-screen { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; color: var(--k-ink); font-size: var(--fs-sm); }
 /* The tag fades in when the host puts the card on screen, and out when it comes off (Session keeps it for a moment). */
