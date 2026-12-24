@@ -5,6 +5,8 @@ import type { EditorView } from "@codemirror/view";
 import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
 import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, fileNameProblem, formatShortcut, isWindowsPath, keepLineEndings as keepWindowsEndings, platformKind, usesCrlf, inShell, isApplePlatform, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useListMotion, useScrollEdges } from "@mini/kit";
+import { SEND_TO, sendTo } from "@mini/sdk/sendTo";
+import { fileRequest } from "./sendTo";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
 import { checkpointShown, collapse, diffLines, diffStats, diskShown, parseUnified, type DiffRow } from "./diff";
 import { DraftSaver, DraftStore, browserStorage } from "./drafts";
@@ -1607,6 +1609,19 @@ export function App() {
     } catch (e) { await askDirect(kind, s, explain(e), current); }
   };
 
+  /** "Send to…": the selected text, else the whole file as it is here now, to an app the person picks (sendTo.ts). */
+  const sendFile = async () => {
+    setMoreMenu(null);
+    gridLink.commit(); // a cell still being typed in the table is part of the file
+    const v = view.current, t = tabsRef.current.find((x) => x.path === activeRef.current);
+    if (!t || t.kind !== "text") return;
+    const editing = v && showEditor, ext = extname(t.name), main = v?.state.selection.main;
+    const s = editing && main && !main.empty ? selectionOf(v.state, t.path, ext) : null;
+    const req = fileRequest({ path: t.path, name: t.name, ext, draft: t.draft }, stateOf(t.path)?.doc.toString() ?? "", s, editing && main ? v.state.doc.lineAt(main.head).number : undefined);
+    if (!req) { mini.ui.toast("There is no text in this file to send."); return; }
+    await sendTo(mini, req, () => { if (activeRef.current === t.path) view.current?.focus(); });
+  };
+
   /** What the window-level handlers call: always the functions of the latest render. */
   const act = useRef({ openFind, openParts, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows });
   act.current = { openFind, openParts, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows };
@@ -2393,6 +2408,10 @@ export function App() {
           {runnable.length > ROWS_INLINE
             ? <MenuItem icon="plus" sub={String(runnable.length)} onClick={() => { setAddOnMenu(moreMenu); setMoreMenu(null); }}>Commands from add-ons…</MenuItem>
             : runnable.map((r) => <MenuItem key={r.id} sub={r.from} onClick={() => { setMoreMenu(null); void runAddOn(r); }}>{r.title}</MenuItem>)}
+          {isText && <>
+            <MenuSep />
+            <MenuItem icon="send" sub={showEditor && picked && picked.to > picked.from ? "Only the text you selected" : undefined} onClick={() => void sendFile()}>{SEND_TO}</MenuItem>
+          </>}
         </Popover>
       )}
       {addOnMenu && (

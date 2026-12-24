@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { SEND_TEXT_MAX, sendProblem, sendTextRequest, sendTitle, sendTo } from "../src/sendTo";
+import { SEND_TEXT_MAX, sendBlock, sendFileText, sendProblem, sendTextRequest, sendTitle, sendTo } from "../src/sendTo";
 
 describe("Send to…", () => {
   it("sends exactly the text, the title and the way back, and asks who takes it", () => {
@@ -26,6 +26,15 @@ describe("Send to…", () => {
     const long = sendTitle("word ".repeat(60));
     expect(long.length).toBeLessThanOrEqual(120);
     expect(long.endsWith("word…")).toBe(true);
+  });
+  it("puts code in a block that the code cannot end", () => {
+    expect(sendBlock("a\n```\nb\n\n", "md")).toBe("````md\na\n```\nb\n````");
+  });
+  it("sends prose and tables as written, and code as a block", () => {
+    expect(sendFileText("- [ ] a", "MD")).toBe("- [ ] a");
+    expect(sendFileText("a,b", "csv")).toBe("a,b");
+    expect(sendFileText("let a;\n", "TS")).toBe("```ts\nlet a;\n```");
+    expect(sendFileText("x", "od d")).toBe("```\nx\n```");
   });
   it("speaks only when Mini has not", () => {
     for (const r of [{ ok: true, handler: "a" }, { ok: false, handler: null, status: "cancelled" }, { ok: false, handler: null, status: "none" }, { ok: false, handler: "a", status: "error" }, { ok: false, handler: "a", status: "pending" }] as const) expect(sendProblem(r)).toBeNull();

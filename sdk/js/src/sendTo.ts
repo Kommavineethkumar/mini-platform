@@ -33,6 +33,21 @@ export function sendTitle(...from: (string | null | undefined)[]): string {
   return "Untitled";
 }
 
+/** Code or output as a Markdown block. The fence is longer than any run of backticks inside, so what is in it cannot end it early. */
+export function sendBlock(code: string, lang = ""): string {
+  const longest = Math.max(0, ...(code.match(/`+/g) ?? []).map((r) => r.length));
+  const fence = "`".repeat(Math.max(3, longest + 1));
+  return `${fence}${lang}\n${code.replace(/\n+$/, "")}\n${fence}`;
+}
+
+/** Files whose text reads as it is: prose, and tables another app can read. Everything else is code. */
+const PLAIN = new Set(["", "md", "mdx", "markdown", "txt", "text", "rst", "org", "log", "csv", "tsv"]);
+/** A file's text for `share.text`: prose and tables as written, code as a block that names its language. `ext` without the dot. */
+export function sendFileText(text: string, ext: string): string {
+  const kind = ext.toLowerCase();
+  return PLAIN.has(kind) || !text.trim() ? text : sendBlock(text, /^[a-z0-9+#-]{1,20}$/.test(kind) ? kind : "");
+}
+
 /** The request for these words, exactly `{text, title, back?}`; null when there are none. Longer text is cut and says so. */
 export function sendTextRequest(o: { text: string; title: string; back?: SendBack | null }): IntentRequest<"share.text"> & { data: SendTextData } | null {
   let text = o.text.replace(/\r\n?/g, "\n").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
