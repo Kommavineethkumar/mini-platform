@@ -100,6 +100,13 @@ export interface BoxShape {
    * the rest of the shape stands. A build that does not know the field keeps it and shows no button.
    */
   source?: unknown;
+  /**
+   * Set from Layers (layerFlags.ts): `locked`, a press or a box drawn round it does not pick the shape; `hidden`, neither it nor what it
+   * holds is drawn or exported. Absent means not. On any kind of shape, a connector too. A build that does not know them keeps
+   * them and draws the shape plainly.
+   */
+  locked?: boolean;
+  hidden?: boolean;
 }
 
 /** The talk a made frame was talked over in: its key and nothing else. */
@@ -190,6 +197,9 @@ export interface Connector {
    * in its way. A build that does not know the field keeps it and draws the plain connector.
    */
   cable?: string;
+  /** As on a box (`BoxShape`). */
+  locked?: boolean;
+  hidden?: boolean;
 }
 export type Shape = BoxShape | Connector | OpaqueShape;
 export const isConnector = (s: Shape | undefined): s is Connector => s?.kind === "connector";
@@ -236,7 +246,7 @@ const SHAPE_ID = /^[a-z0-9]{1,16}:\d{1,9}$/;
 export const isShapeId = (s: unknown): s is ShapeId => typeof s === "string" && SHAPE_ID.test(s);
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
-const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text", "cable"]);
+const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text", "cable", "locked", "hidden"]);
 const LINE_ONLY: ReadonlySet<string> = new Set(["from", "to", "route", "fromHead", "toHead", "line", "cable"]);
 /** Whether a shape of this kind stores `key`: a connector has no box or fill, a box has no ends. */
 export const hasField = (s: Shape, key: string): boolean => (isConnector(s) ? CONNECTOR_KEYS.has(key) : !LINE_ONLY.has(key));
