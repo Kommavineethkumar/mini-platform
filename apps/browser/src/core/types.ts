@@ -174,8 +174,6 @@ export interface Settings {
   /** Labs, The web, rewritten for you (core/rewrite.ts, ui/Rewrite.tsx): in Reader, rewrite the article shorter, plainer or for a goal, every sentence tied to its source. Off by default. */
   labsRewrite: boolean;
 
-  /** Labs, The extension-shaped hole (core/extHole.ts): on a store listing, a dashed toolbar piece says what the extension does and what in Mini does the same job. Off by default. */
-  labsExtHole: boolean;
   /** Labs, Point it out to the Agent (core/designPick.ts): pick a part of a page, write what should change, and hand it to the Agent as a draft. Off by default. */
   labsDesignPick: boolean;
   /** Labs, Open the code for this part (partcode/): on a page served from this computer, press a part and the Editor opens the lines that draw it. Off by default. */
@@ -254,7 +252,6 @@ export const DEFAULT_SETTINGS: Settings = {
   labsXray: false,
   labsRewrite: false,
 
-  labsExtHole: false,
   labsDesignPick: false,
   labsPartCode: false,
   labsEditWords: false,
