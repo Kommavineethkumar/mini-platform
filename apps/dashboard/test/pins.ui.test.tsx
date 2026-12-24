@@ -23,6 +23,8 @@ afterEach(async () => { await act(async () => { render(null, root); }); root.rem
 
 const LIST = "Shopping\n- [ ] milk\n- [ ] eggs\n- [x] bread";
 const NOTE: Arrival = { intent: "share.text", data: { text: LIST, title: "Shopping", back: { view: "main", params: { noteId: "n1" } } }, from: "dev.mini.notes" };
+/** The same words with no way back: a copy, which keeps its own ticks. */
+const COPY: Arrival = { intent: "share.text", data: { text: LIST, title: "Shopping" }, from: "dev.mini.notes" };
 const PAGE: Arrival = { intent: "share.url", data: { url: "https://www.example.com/a", title: "A page", excerpt: "What it says" }, from: "dev.mini.browser" };
 const DECLS = [decl("dev.mini.notes", "pinned", { appName: "Notes" }), decl("dev.mini.browser", "tabs", { appName: "Browser" }), decl("dev.mini.teamboard", "due", { appName: "Board" })];
 const CLOCK = { id: "clock1", ref: { t: "builtin" as const, id: "clock" }, size: "s" as const };
@@ -53,12 +55,12 @@ describe("what lands", () => {
 
   it("ticks a row on the tile, keeps it, and says the ticks stay there", async () => {
     const { store, mem } = await mountLab(root, { host: host(), items: [] });
-    await receive(store, NOTE);
+    await receive(store, COPY);
     const box = tile("note").querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1];
     await act(async () => { box.click(); });
     await settle();
     expect(tile("note").textContent).toContain("2 of 3 done");
-    expect(tile("note").textContent).toContain("Ticks stay on this tile");
+    expect(tile("note").textContent).toContain("ticks stay on this tile");
     await act(async () => { await store.flush(); });
     expect(JSON.stringify(mem.get(DOC_KEY))).toContain("- [x] eggs");
     store.dispose();
@@ -88,7 +90,7 @@ describe("what lands", () => {
 
   it("keeps what was ticked when a change from before it is taken back", async () => {
     const { store } = await mountLab(root, { host: host(), items: [CLOCK] });
-    await receive(store, NOTE);
+    await receive(store, COPY);
     await act(async () => { store.resize("clock1", "m"); });
     await act(async () => { tile("note").querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1].click(); }); await settle();
     await act(async () => { store.undo(); }); await settle();
@@ -110,6 +112,23 @@ describe("what lands", () => {
     await press("Undo");
     expect(found("note")).toBeNull();
     expect(found("page")).not.toBeNull();
+    store.dispose();
+  });
+
+  it("keeps a tile that was just added when what is read back is from before it, and takes several in the order they came", async () => {
+    const { store, mem } = await mountLab(root, { host: host(), items: [CLOCK] });
+    const old = structuredClone(mem.get(DOC_KEY));
+    await act(async () => { await Promise.all([store.pins.receive(COPY), store.pins.receive(PAGE)]); await store.flush(); });
+    await settle();
+    expect(items(store)).toHaveLength(3);
+    mem.set(DOC_KEY, old); // a late read
+    await act(async () => { await store.adopt(); await store.flush(); });
+    expect(items(store).map((i) => (i as { ref?: { id?: string } }).ref?.id)).toEqual(["clock", "note", "page"]);
+    // Seen in storage once, a tile that is gone from it was taken off in another view.
+    await act(async () => { await store.adopt(); });
+    mem.set(DOC_KEY, old);
+    await act(async () => { await store.adopt(); });
+    expect(items(store)).toHaveLength(1);
     store.dispose();
   });
 

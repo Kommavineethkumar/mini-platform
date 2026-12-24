@@ -80,7 +80,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
     ...(needs > 0 || tab === "needs" ? [{ id: "needs" as const, label: "Needs you", icon: "bell", badge: needs }] : []),
     { id: "apps", label: "Apps", icon: "grid" },
     ...(capture ? [{ id: "capture" as const, label: "Capture", icon: "mic", badge: land.queue.filter((x) => x.state === "waiting").length }] : []),
-    ...(hand ? [{ id: "hand" as const, label: "Hand", icon: "cursor" }] : []),
+    ...(hand ? [{ id: "hand" as const, label: "Trackpad", icon: "cursor" }] : []),
   ];
   // A tab that has gone (its lab switched off) falls back to Controls.
   const shownTab: Tab = tabs.some((t) => t.id === tab) ? tab : "controls";

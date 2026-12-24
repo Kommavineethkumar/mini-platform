@@ -33,7 +33,7 @@ describe("what is there", () => {
       ["event", "Atlas check-in", expect.stringMatching(/^Every 2 weeks on Tuesday at 9:30/)], ["event", "Ready?", expect.stringMatching(/^2 days before, at 3:00/)],
       ["column", "Before Atlas", "An empty column"], ["column", "After", "An empty column"],
     ]);
-    expect(more).toEqual({ task: 0, note: 0, event: 0, column: 0 });
+    expect(more).toEqual({ task: 0, note: 0, event: 0, column: 0, step: 0, topic: 0 });
     expect(lastDay(items)).toBe("2026-11-27");
     expect(lastDay(items.filter((i) => i.kind !== "task"))).toBe("2026-11-25");
     expect(lastDay([])).toBeNull();
@@ -97,6 +97,10 @@ describe("a set made from it", () => {
   });
   it("reads a set a teammate's Mini wrote with care", () => {
     const read = (value: unknown) => parseSaved({ id: "set-x", value, seq: 1, by: "u", at: 7 });
+    // The two lists for people: a note that is left out leaves its step without one, and a step keeps its own note, not its number.
+    expect(read({ v: 1, name: "S", notes: [{ text: "no title" }, { title: "Brief", text: "" }], steps: [{ text: "Read it", note: 1 }, { text: "Gone", note: 0 }, { text: "Far", note: 9 }, { text: " " }, 4], topics: [{ topic: "Billing", covers: "Invoices", who: { id: "u_x", name: "Xi" } }, { covers: "x" }] })?.set)
+      .toMatchObject({ steps: [{ text: "Read it", note: 0 }, { text: "Gone" }, { text: "Far" }], topics: [{ topic: "Billing", covers: "Invoices" }], blurb: "1 note, 3 first steps, 1 topic to ask about" });
+    expect(JSON.stringify(read({ v: 1, name: "S", topics: [{ topic: "Billing", who: { id: "u_x", name: "Xi" } }] })?.set)).not.toContain("Xi");
     expect(read(null)).toBeNull();
     expect(read({ v: 1, name: "Empty" })).toBeNull();
     expect(read({ v: 2, name: "Later", tasks: [{ title: "a", day: 0 }] })).toBeNull();

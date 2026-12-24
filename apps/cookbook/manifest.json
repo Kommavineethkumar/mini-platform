@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.cookbook",
   "name": "Cookbook",
-  "version": "0.9.0",
+  "version": "0.11.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -45,9 +45,37 @@
     {
       "id": "shell.views",
       "reason": "Open that note in Notes when you press it, and open Recipes to put your shopping list in a note every week when you press for it"
+    },
+    {
+      "id": "schedule",
+      "reason": "Tell you in the morning what is for dinner tonight"
+    },
+    {
+      "id": "notify",
+      "reason": "Show the morning reminder"
+    }
+  ],
+  "settings": [
+    {
+      "key": "remind",
+      "type": "boolean",
+      "title": "Remind me in the morning",
+      "description": "Says what you planned for tonight, when you cook a shared dinner, and when nobody cooks it yet. Nothing on other days. Only while Mini is open.",
+      "default": false
+    },
+    {
+      "key": "remindAt",
+      "type": "string",
+      "title": "Time of the reminder",
+      "description": "On a 24-hour clock, like 09:00.",
+      "default": "09:00"
     }
   ],
   "provides": [
+    {
+      "id": "dates.items",
+      "version": "1.0.0"
+    },
     {
       "id": "kept.items",
       "version": "1.0.0",
@@ -2592,6 +2620,79 @@
       "handler": "worker"
     },
     {
+      "id": "cookbook.dates.list.v1",
+      "title": "Give Schedule its dates",
+      "description": "For the person's Schedule: the planned dinners. Schedule asks only when the person picked Cookbook there; other apps and assistants are refused. To answer a question, use cookbook.week.get.v1 instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "First day, YYYY-MM-DD, local."
+          },
+          "to": {
+            "type": "string",
+            "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "icon": {
+            "type": "string"
+          },
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "day": {
+                  "type": "string"
+                },
+                "until": {
+                  "type": "string"
+                },
+                "time": {
+                  "type": "string"
+                },
+                "minutes": {
+                  "type": "integer"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "open": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "day",
+                "open"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dates"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "cookbook.launcher.dishes.v1",
       "title": "Find a dish in the launcher",
       "description": "The screen behind the launcher's “Find a dish”.",
@@ -2609,6 +2710,32 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "cookbook.remind.v1",
+      "title": "Send the morning reminder",
+      "description": "Scheduled once a day while the person has the morning reminder on: tells them what is for dinner tonight, when they cook a shared dinner, and when nobody cooks it yet, at most once a day. Only Cookbook itself can run it.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sent"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Tells you what is for dinner tonight"
+      }
     },
     {
       "id": "cookbook.widget.tonight.v1",
