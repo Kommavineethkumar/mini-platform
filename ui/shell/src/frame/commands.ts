@@ -41,6 +41,7 @@ import { CIRCLE_COMMANDS, CIRCLE_PALETTE_COMMANDS } from "./circleItCommands";
 import { TAIL_COMMANDS, TAIL_PALETTE_COMMANDS } from "./pointerTailCommands";
 import { CC_COMMANDS, CC_PALETTE_COMMANDS } from "./islandControlsCommands";
 import { WIDGET_GLANCE_COMMANDS, WIDGET_GLANCE_PALETTE_COMMANDS } from "./widgetGlanceCommands";
+import { runWidgetSetCommand, WIDGET_SET_KEEP, WIDGET_SET_PREFIX, widgetSetPaletteCommands } from "./widgetSetCommands";
 
 import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands";
 import { TOUR_COMMANDS, TOUR_PALETTE_COMMANDS } from "./tourCommands";
@@ -531,6 +532,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...discussionPaletteCommands(),
     // The team shelf (frame/shelfCommands.ts): keep or take off what the pane in front shows, and open what is on it.
     ...shelfPaletteCommands(),
+    // The person's sets of sidebar widgets (frame/widgetSetCommands.ts): show one, or keep the widgets there now.
+    ...widgetSetPaletteCommands(),
     // Taking a starter set out again (frame/starterCommands.ts).
     ...starterPaletteCommands(),
     // Tab for the desk (labs.desktab; frame/deskTabCommands.ts): finish or ignore the repeated move of the moment.
@@ -609,6 +612,8 @@ export function runCommand(name: string): boolean {
   if (DISCUSSION_NAMES.includes(name)) return runDiscussionCommand(name);
   // The team shelf (frame/shelfCommands.ts).
   if (name.startsWith(SHELF_PREFIX)) return runShelfCommand(name);
+  // Sets of sidebar widgets (frame/widgetSetCommands.ts).
+  if (name.startsWith(WIDGET_SET_PREFIX) || name === WIDGET_SET_KEEP) return runWidgetSetCommand(name);
   if (name.startsWith(STARTER_PREFIX)) return runStarterCommand(name);
   // Tab for the desk (labs.desktab; frame/deskTabCommands.ts).
   if (DESKTAB_NAMES.includes(name)) return runDeskTabCommand(name);

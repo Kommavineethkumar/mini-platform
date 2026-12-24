@@ -605,6 +605,23 @@ without Schedule, or with one from before this, there is no control and no reque
 Schedule's screen also keeps who the person is on each shared schedule it opens (`schedule.person.v1/<scope>`: `{ id, name }`, on this
 device), because its worker is told the workspace and not the person. Until it is there, every event of that schedule counts as busy.
 
+## Schedule, Notes and Focus: time for a to-do
+
+"Fit my tasks" (Labs, `labsFitTasks`) gives the dated to-dos of a person's notes a time too. The block is an Only me event whose
+`about` is `{ app: "dev.mini.notes", task, title, also? }`: `task` is the note's id and `title` the to-do's words without its date, since a
+to-do has no id of its own that lasts (its line moves). `also` names up to three more that share the block, each `{ task, title }`; it is
+read by `thingsOf` (`apps/schedule/src/about.ts`), which leaves out what is not one, so an event is never unreadable for it, and an
+older Schedule keeps it as it is. Everything the section above says of `about` holds: it never reaches a shared schedule, a calendar
+file or the Agent. The event's own notes name no to-do, because they would go along to a shared schedule.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | What is kept back, and when | Tests |
+|---|---|---|---|---|---|
+| `apps/schedule/src/useNoteTodos.ts` (`notes.todos.dated.v1`, `notes.todos.ticked.v1`) | the panel is open, or a block for a to-do is on the schedule and not four weeks past; then again when Schedule is shown or clicked, and every five minutes | `{ today, from, to }`, from six weeks ago to a year ahead; `{ since }` only when there is such a block | Notes, reads only | nothing is asked with the switch off; the answer stays in memory. Remembered lengths go by the note's id and a sum of the words, never the words | `apps/schedule/test/fit-notes.ui.test.tsx`, `note-tasks.test.ts` |
+| the same file `tick` (`notes.todo.set.v1`) | "Tick it off" and "Undo" by a to-do in its block's dialog | `{ id, line, text, done, expectedWorkspace }`, the line and the words as Notes gave them; Notes finds the line by its words and changes nothing when they are gone | Notes (writes one line; an earlier version is kept) | the block, its time and title | `fit-notes.ui.test.tsx` |
+| `apps/schedule/src/NoteTodos.tsx` | "Open note" | view params `{ noteId, todo? }`, `todo` left out for one that is ticked or not known any more | Notes | as above | `fit-notes.ui.test.tsx` |
+| `apps/schedule/src/blocksList.ts` (`schedule.blocks.list.v1`) | Focus asks for today's blocks | a block for to-dos has `todos: [{ noteId, text }]` | Focus alone, and the person | the Board and Check-ins are not told of such a block at all; every other app and every agent is refused, as before | `apps/schedule/test/blocks-list.test.ts` |
+| `apps/focus/src/BlockTodosView.tsx` (`notes.todos.dated.v1`, `notes.todo.set.v1`) | a block for several to-dos runs, or a block for any has ended ("Start what you planned", Labs) | the same as Schedule's | Notes | the block. Focus keeps the to-dos of the current block under `focus.noteTodos` on this device until the next one starts | `apps/focus/test/noteTodos.test.ts`, `planned.ui.test.tsx` |
+
 ## The person's day on Mini's own screens
 
 In a personal workspace every event is an Only me event, so `schedule.events.list.v1`, which any app and Chat may call, says only "A

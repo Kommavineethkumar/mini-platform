@@ -711,6 +711,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .fit-body { display: flex; flex-direction: column; gap: var(--sp-35); }
 .schedule-app .fit-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-15) var(--sp-35) var(--sp-35); }
 .schedule-app .fit-body h3 { margin: 0 0 var(--sp-15); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.schedule-app .fit-body h4 { display: flex; align-items: center; gap: var(--sp-1); margin: 0 0 var(--sp-15); font: inherit; font-size: var(--fs-sm); color: var(--muted); }
+.schedule-app .fit-body h4.after { margin-top: var(--sp-1); padding-top: var(--sp-25); border-top: 1px solid var(--hair); }
 .schedule-app .fit-body p { margin: 0; }
 .schedule-app .fit-body ul { margin: 0; padding: 0; list-style: none; }
 .schedule-app .fit-by { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
@@ -730,6 +732,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .fit-late { color: var(--warn-ink); }
 .schedule-app .fit-aside { display: flex; align-items: baseline; gap: var(--sp-1); }
 .schedule-app :is(.fit-aside, .fit-warn, .fit-short) svg { flex: none; align-self: center; }
+.schedule-app .fit-due { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .schedule-app .fit-times { display: flex; flex-direction: column; gap: var(--sp-05); margin: var(--sp-1) 0 0 var(--sp-6); }
 .schedule-app .fit-time { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--sp-2); padding: 0 0 0 var(--sp-2); border: 1px dashed var(--accent); border-radius: var(--r-sm); font-size: var(--fs-sm); }
 .schedule-app .fit-when { font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
@@ -744,6 +747,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .fit-slip { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-15) 0; border-bottom: 1px solid var(--hair); }
 .schedule-app .fit-slip:last-child { border-bottom: 0; }
 .schedule-app .fit-slip-text { flex: 1; min-width: 0; }
+.schedule-app .fit-body .fit-open { margin-top: var(--sp-05); }
+.schedule-app .fit-open li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); font-size: var(--fs-sm); }
+.schedule-app .fit-open li::before { content: "·"; margin-inline-end: var(--sp-1); color: var(--muted); }
 .schedule-app .fit-all { display: flex; flex-wrap: wrap; gap: var(--sp-15); padding-top: var(--sp-15); border-top: 1px solid var(--hair); }
 .schedule-app .fit-free { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-sm); }
 .schedule-app .fit-foot { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
@@ -759,6 +765,19 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form .task-row-said { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
 .event-form .task-row-note { flex: 1 0 100%; color: var(--muted); }
 .event-form .task-row-note:empty { display: none; }
+/* The to-dos a block is for, each a line with its note and its tick. */
+.event-form .todo-block { margin-top: calc(-1 * var(--sp-15)); display: flex; flex-direction: column; gap: var(--sp-2); }
+.event-form .todo-block ul { margin: 0; padding: 0 var(--sp-25); list-style: none; border: 1px solid var(--hair); border-radius: var(--r-md); }
+.event-form .todo-block .task-row { margin-top: 0; }
+.event-form .todo-row { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) 0; border-top: 1px solid var(--hair); }
+.event-form .todo-row:first-child { border-top: 0; }
+.event-form .todo-row > button { flex: none; }
+.event-form .todo-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.event-form .todo-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.event-form .todo-row.done .todo-title { color: var(--muted); }
+.event-form .todo-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.event-form .todo-sub > [role="status"] { display: inline-flex; align-items: center; gap: var(--sp-05); }
+.event-form .todo-problem { margin: 0; color: var(--danger-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 @media (forced-colors: active) { .schedule-app .ev.proposed .ev-body { border-color: Highlight; } }
 
 /* ---------------------------------------------------------------- room for titles */
