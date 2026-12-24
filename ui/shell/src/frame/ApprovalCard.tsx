@@ -36,6 +36,7 @@ const DANGER_FLAGS = new Set<string>(["injection", "sudo"]);
  * did not build the card (TRUST-HOST.md Part 2).
  */
 function flagNote(card: ApprovalCard, f: CardFlag): string | undefined {
+  if (f === "private") return card.private?.trim() || "Has something private that others would see.";
   if (f !== "stained") return FLAG_TEXT[f];
   const note = card.note?.trim() || (card.stain ? stainNote(card.stain) : "Has text from another site that would be sent on");
   return `${note.replace(/\.$/, "")}. Only a one-time yes is possible.`;

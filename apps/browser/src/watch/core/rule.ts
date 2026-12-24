@@ -61,11 +61,13 @@ export function ruleWords(rule: Rule, ask = "", part = false): string {
   if (rule.kind === "details") return `Tells you when a time, a gate or a status ${part ? "in the part you picked" : "on the page"} changes.`;
   if (rule.kind === "says") return rule.not ? `Tells you when ${page} no longer says “${rule.words}”.` : `Tells you when ${page} says “${rule.words}”.`;
   if (rule.kind === "price" || rule.kind === "stock") return shopRuleWords(rule);
+  if (rule.kind === "answer") return `Brings you “${cut(clean(ask), 120)}” from ${page}, ${rule.speak === "each" ? "every time" : "when it is different"}.`;
   return `Reads ${page} for “${cut(clean(ask), 120)}”, with your AI service.`;
 }
 
 export function readRule(raw: unknown): Rule | null {
-  const r = raw as { kind?: unknown; words?: unknown; not?: unknown } | null;
+  const r = raw as { kind?: unknown; words?: unknown; not?: unknown; speak?: unknown } | null;
+  if (r?.kind === "answer") return { kind: "answer", speak: r.speak === "each" ? "each" : "different" };
   if (r?.kind === "change" || r?.kind === "details" || r?.kind === "meaning") return { kind: r.kind };
   const shop = r && readShopRule(r as Record<string, unknown>);
   if (shop) return shop;
@@ -172,7 +174,7 @@ export interface Verdict {
 }
 
 /** The rules that need no model. `diff` is absent at the first check. */
-export function judge(rule: Exclude<Rule, { kind: "meaning" }>, now: Reading, diff: Diff | undefined): Verdict {
+export function judge(rule: Exclude<Rule, { kind: "meaning" | "answer" }>, now: Reading, diff: Diff | undefined): Verdict {
   if (goesOn(rule)) return diff?.worth ? { met: true, fresh: true, ...(diff.quote ? { quote: diff.quote } : {}) } : { met: false };
   if (rule.kind !== "says") { const shop = shopNow(now, rule); return shop.problem ? { met: null } : judgeShop(rule, shop); }
   const line = lineWith([...now.lines, ...now.extra], rule.words) ?? (!now.part && now.title && lineWith([now.title], rule.words));
