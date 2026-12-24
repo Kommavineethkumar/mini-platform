@@ -1,12 +1,13 @@
 import { shownRunStatus } from "./childRequests";
 import { TextCount } from "./TextCount";
+import { isCodingAgent } from "../core/project-folder";
 import { attachmentDisplayName } from "../core/launch";
 import { takeBack } from "../core/cable";
 import { swapOnce } from "../core/seam-box";
 // The composer: the message box with its pickers (context and images, mode, model and effort, Research, Double-check), the
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
-import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useFocusScope, useKeepClear, useListMotion, type EffortLevel, type ModelOption, textPx } from "@mini/kit";
+import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useFocusScope, useKeepClear, useListMotion, type EffortLevel, type ModelOption } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -137,6 +138,9 @@ const DEFAULT_PERMISSION: Mode = "ask";
 /** The Mode menu's row for carrying the request out, among the single choices: "Work" there is the preset above it. */
 const ACT_ROW = "Do it";
 
+export const PLAN_FIRST_LABEL = "Plan before big jobs";
+export const PLAN_FIRST_SUB = "You see the steps first. Small requests go straight ahead";
+
 const RESEARCH_SUB = "Read more sources, cite them, allow more steps";
 
 /** What a new conversation's message box asks in Act mode (the empty-thread hero): the question a first-time person answers. */
@@ -179,25 +183,32 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
   }, [more]);
   // Outside the hero, Research and Ensemble live in this menu; the button's name says when either is on.
   const extras = hero ? "" : `${s.research ? ", Research on" : ""}${s.ensemble ? `, ${ENSEMBLE_LABEL} on` : ""}`;
+  const planFirst = c.planFirst?.();
   // A chat's setup (core/setups.ts) is named first: it holds limits the other words cannot show.
   const setup = s.conv?.bot ? undefined : s.setup?.name;
   const row = (checked: boolean, onPick: () => void, label: string, sub: string, icon?: string) => (
     <button type="button" role="menuitemradio" aria-checked={checked} class="mrow" onClick={() => { onPick(); setOpen(false); }}>
-      <span class="l">{icon && <Icon name={icon} size={12} />}{label}<span style={{ flex: 1 }} />{checked && <Icon name="check" size={13} />}</span>
+      <span class="l">{icon && <Icon name={icon} size={14} />}{label}<span style={{ flex: 1 }} />{checked && <Icon name="check" size={14} />}</span>
       <span class="s">{sub}</span>
     </button>
   );
   return (
     <span style={{ position: "relative" }}>
       <button type="button" ref={opener} class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${words.label}, ${MODE_INFO[s.mode].label}${extras}${setup ? `, setup ${setup}` : ""}`} onClick={() => { setMore(false); setOpen(!open); }}>
-        {hero ? <span class="pick-k">Mode:</span> : <Icon name={words.icon} size={12} />}{setup && `${setup} · `}{words.label}{asks && ` · ${asks}`}<Icon name="down" size={hero ? 13 : 11} />
+        {hero ? <span class="pick-k">Mode:</span> : <Icon name={words.icon} size={12} />}{setup && `${setup} · `}{words.label}{asks && ` · ${asks}`}<Icon name="down" size={hero ? 14 : 12} />
       </button>
       {open && (
         <Menu label="Mode" opener={opener} onClose={() => setOpen(false)}>
           {CHAT_MODES.map((m) => row(words.preset === m, () => c.setChatMode(m), CHAT_MODE_INFO[m].label, CHAT_MODE_INFO[m].sub, CHAT_MODE_INFO[m].icon))}
+          {planFirst !== undefined && !moreOpen && (
+            <button type="button" role="menuitemcheckbox" aria-checked={planFirst} class="mrow" onClick={() => void c.setPlanFirst(!planFirst)}>
+              <span class="l"><Icon name="list" size={12} />{PLAN_FIRST_LABEL}<span style={{ flex: 1 }} />{planFirst && <Icon name="check" size={13} />}</span>
+              <span class="s">{PLAN_FIRST_SUB}</span>
+            </button>
+          )}
           {!moreOpen && (
             <button type="button" role="menuitem" class="mrow" aria-expanded={false} onClick={openMore}>
-              <span class="l"><Icon name="more" size={12} />More ways to work…</span>
+              <span class="l"><Icon name="more" size={14} />More ways to work…</span>
               <span class="s">Plan first, review only, or set how much it asks</span>
             </button>
           )}
@@ -206,22 +217,22 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
           {INTERACTION_MODES.map((m) => row(imode === m, () => c.setInteractionMode(m), m === "act" ? ACT_ROW : IMODE_INFO[m].label, IMODE_INFO[m].sub, IMODE_INFO[m].icon))}
           <div class="menu-head">How much it asks</div>
           {(["ask", "full", "read"] as Mode[]).map((m) => row(s.mode === m, () => c.setMode(m), MODE_INFO[m].label, MODE_INFO[m].sub))}
-          <div class="s muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-15) var(--sp-2)" }}>Mini's own agent mode setting and your rules come first. Vibe goes on without asking only when that setting is Full.</div>
+          <div class="s muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-15) var(--sp-2)" }}>Mini's own agent mode setting and your rules come first. Vibe goes on without asking only when that setting is Full.</div>
           </>}
           {!hero && <>
             <div class="menu-head">Options</div>
             <button type="button" role="menuitemcheckbox" aria-checked={!!s.research} class="mrow" onClick={() => c.setResearch(!s.research)}>
-              <span class="l"><Icon name="book" size={12} />Research<span style={{ flex: 1 }} />{s.research && <Icon name="check" size={13} />}</span>
+              <span class="l"><Icon name="book" size={14} />Research<span style={{ flex: 1 }} />{s.research && <Icon name="check" size={14} />}</span>
               <span class="s">{RESEARCH_SUB}</span>
             </button>
             <button type="button" role="menuitemcheckbox" aria-checked={!!s.ensemble} class="mrow" onClick={() => c.setEnsemble?.(!s.ensemble)}>
-              <span class="l"><Icon name="users" size={12} />{ENSEMBLE_LABEL}<span style={{ flex: 1 }} />{s.ensemble && <Icon name="check" size={13} />}</span>
+              <span class="l"><Icon name="users" size={14} />{ENSEMBLE_LABEL}<span style={{ flex: 1 }} />{s.ensemble && <Icon name="check" size={14} />}</span>
               <span class="s">{ENSEMBLE_INFO}{s.session.running ? " Applies to a message that starts a new turn, not to steering this one." : ""}</span>
             </button>
           </>}
           {!s.conv?.bot && c.setups && (
             <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); void c.setups.open(); }}>
-              <span class="l"><Icon name="gear" size={12} />{setup ? `Setup: ${setup}` : "Setups…"}</span>
+              <span class="l"><Icon name="gear" size={14} />{setup ? `Setup: ${setup}` : "Setups…"}</span>
               <span class="s">Saved choices for one kind of work.</span>
             </button>
           )}
@@ -392,25 +403,25 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
         {hero ? <Spark /> : <span class="pick-model-ic" aria-hidden="true"><Icon name="cpu" size={12} /></span>}
         <span class="pick-label">{label}</span>
         {effort !== usual && (hero ? <span class="pick-k">({info.label})</span> : <><span class="pick-sep" aria-hidden="true" /><Icon name="zap" size={12} />{info.label}</>)}
-        <Icon name="down" size={hero ? 13 : 11} />
+        <Icon name="down" size={hero ? 14 : 12} />
       </button>
       {open && (
         <Pop label="Model and effort" onClose={() => setOpen(false)} width={300}>
           <ModelEffortSelector models={options} model={picked} onModelChange={(id) => s.recoveredDraftModel ? c.chooseRecoveredDraftModel(id, s.recoveredDraftModel) : c.setModel(id)} effort={effort} onEffortChange={(e) => c.setEffort(e)} label="Model and effort" />
-          {!s.models.length && <div class="muted" style={{ fontSize: textPx(12.5), padding: "var(--sp-05) var(--sp-1)" }}>
+          {!s.models.length && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-05) var(--sp-1)" }}>
             {s.modelsError ? "Could not check available models." : "No models yet. Effort applies once you add one."}
           </div>}
-          <div class="s muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-05) var(--sp-1)", lineHeight: 1.45 }}>{info.sub} Models without reasoning ignore effort; reasoning shows collapsed in the thread.</div>
+          <div class="s muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-05) var(--sp-1)", lineHeight: "var(--lh)" }}>{info.sub} Models without reasoning ignore effort; reasoning shows collapsed in the thread.</div>
           <div style={{ height: 1, background: "var(--hair)", margin: "var(--sp-05) 0" }} />
           {!s.conv?.bot && !!s.conv?.lastRunId && !s.session.running && s.models.length > 1 && typeof c.openModelCheck === "function" && <button type="button" class="mrow" onClick={() => { setOpen(false); void c.openModelCheck(); }}>
-            <span class="l"><Icon name="columns" size={13} />Move to another model…</span>
+            <span class="l"><Icon name="columns" size={14} />Move to another model…</span>
             <span class="s">Try your last messages on it before you switch.</span>
           </button>}
           {!s.models.length && !s.modelsError && <button type="button" class="mrow" onClick={() => { setOpen(false); connectModel(c); }}>
-            <span class="l"><Icon name="cpu" size={13} />Connect a model…</span>
+            <span class="l"><Icon name="cpu" size={14} />Connect a model…</span>
           </button>}
           <button type="button" class="mrow" onClick={() => { setOpen(false); openModelSettings(c); }}>
-            <span class="l"><Icon name="gear" size={13} />Model settings…</span>
+            <span class="l"><Icon name="gear" size={14} />Model settings…</span>
           </button>
         </Pop>
       )}
@@ -783,7 +794,7 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
               const sub = [it.description, it.kind === "skill" ? skillSource(it.name, skills) : undefined].filter(Boolean).join(" · ");
               return (
                 <button type="button" role="option" tabIndex={-1} id={suggestionId(items.indexOf(it))} aria-selected={items.indexOf(it) === active} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it.name); }}>
-                  <span class="l"><Icon name={SLASH_ICON[it.kind]} size={12} />/{it.name}{it.argumentHint && <span class="muted" style={{ fontWeight: "var(--fw-regular)" }}>{it.argumentHint}</span>}</span>
+                  <span class="l"><Icon name={SLASH_ICON[it.kind]} size={14} />/{it.name}{it.argumentHint && <span class="muted" style={{ fontWeight: "var(--fw-regular)" }}>{it.argumentHint}</span>}</span>
                   {sub && <span class="s">{sub}</span>}
                 </button>
               );
@@ -793,7 +804,7 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
       })}
       {save && (
         <button type="button" role="option" tabIndex={-1} id={suggestionId(items.length)} aria-selected={active === items.length} class="mrow ag-slash-save" onMouseDown={(e) => { e.preventDefault(); save.onSave(); }}>
-          <span class="l"><Icon name="wand" size={12} />Save last run as skill…</span>
+          <span class="l"><Icon name="wand" size={14} />Save last run as skill…</span>
           <span class="s">Keeps “{save.title}” in Recipes, as Save as recipe in its run does</span>
         </button>
       )}
@@ -900,7 +911,7 @@ export function MentionMenu({ s, items, active, onPick, empty }: { s: UiState; i
       {note && <div class="muted" style={{ padding: "var(--sp-2) var(--sp-25)" }}>{empty}</div>}
       {items.map((it, i) => (
         <button type="button" role="option" tabIndex={-1} id={suggestionId(i)} aria-selected={i === active} class="mrow" title={it.sub ? `@${it.label}\n${it.sub}` : `@${it.label}`} onMouseDown={(e) => { e.preventDefault(); onPick(it); }}>
-          <span class="l"><BotFaceOf s={s} id={it.kind === "bot" ? it.id : undefined} otherwise={<Icon name={it.icon} size={12} />} /><span class="t">@{it.label}</span></span>
+          <span class="l"><BotFaceOf s={s} id={it.kind === "bot" ? it.id : undefined} otherwise={<Icon name={it.icon} size={14} />} /><span class="t">@{it.label}</span></span>
           {it.sub && <span class="s">{it.sub}</span>}
         </button>
       ))}
@@ -908,7 +919,50 @@ export function MentionMenu({ s, items, active, onPick, empty }: { s: UiState; i
   );
 }
 
-type AddView = "main" | "files" | "context" | "image";
+type AddView = "main" | "files" | "context" | "image" | "project";
+
+/** The project folder of the chat on screen, when a coding agent is chosen for it: only such an agent works in one. */
+function shownProject(s: UiState): string | undefined {
+  return codingAgentChosen(s) ? (s.conv ? s.conv.projectFolder : s.projectFolder) : undefined;
+}
+const codingAgentChosen = (s: UiState) => !s.conv?.bot && isCodingAgent(s.recoveredDraftModel?.chosen ?? s.recoveredDraftModel?.original ?? s.model);
+
+/** The most folders the list shows before "More folders…" (docs/dev/SIMPLE_FIRST.md, a menu's budget). */
+const FOLDERS_SHOWN = 7;
+
+/** The folders of the workspace, to give one to this chat's coding agent (docs/AGENT_HARNESSES.md, "In a project folder"). */
+function ProjectFolders({ c, current, onDone }: { c: Controller; current?: string; onDone: () => void }) {
+  const [found, setFound] = useState<string[] | "failed">();
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    let here = true;
+    c.projectFolders().then((names) => { if (here) setFound(names); }, () => { if (here) setFound("failed"); });
+    return () => { here = false; };
+  }, [c]);
+  const pick = (name: string | undefined) => { onDone(); if (name !== current) void c.setProjectFolder(name); };
+  const row = (name: string | undefined, label: string, sub?: string) => (
+    <button type="button" role="menuitemradio" aria-checked={name === current} class="mrow" key={label} onClick={() => pick(name)}>
+      <span class="l"><Icon name={name ? "folder" : "x"} size={13} />{label}<span style={{ flex: 1 }} />{name === current && <Icon name="check" size={13} />}</span>
+      {sub && <span class="s">{sub}</span>}
+    </button>
+  );
+  const line = (text: string) => <p class="muted" role="status" style={{ margin: "var(--sp-05) var(--sp-15) var(--sp-1)", fontSize: "var(--fs-sm)" }}>{text}</p>;
+  if (!found) return line("Reading your folders…");
+  const names = found === "failed" ? [] : found;
+  // The folder in use stays in sight, wherever it is in the list.
+  const shown = all ? names : names.filter((name, i) => i < FOLDERS_SHOWN || name === current);
+  return (
+    <>
+      {names.length > 0 && line("In the folder you choose, the agent can change files without asking each time. For anything else it asks you as before.")}
+      {found === "failed" && line("Mini could not read this workspace's folder. Check in Settings that the workspace has one.")}
+      {found !== "failed" && !names.length && line("There are no project folders here yet. Ask Mini's own agent to start a project, then choose it here.")}
+      {(current || names.length > 0) && row(undefined, "No project folder", "The agent only answers")}
+      {current && !names.includes(current) && row(current, current, "Not in this workspace now")}
+      {shown.map((name) => row(name, name))}
+      {shown.length < names.length && <button type="button" role="menuitem" class="mrow" onClick={() => setAll(true)}><span class="l"><Icon name="more" size={13} />More folders…</span></button>}
+    </>
+  );
+}
 
 /**
  * "+ Add", headed "Add to this message" (AGT-03): three rows, each opening what it holds, and "From your work" (yourwork/): the last
@@ -916,6 +970,7 @@ type AddView = "main" | "files" | "context" | "image";
  * - Attach files…: a file by its path, when an installed app can read files.
  * - Add context: what the installed apps can read now (this page, the terminal), and a mention or a "/" command.
  * - Add an image: from disk (or paste or drop one), or a Browser screenshot when Browser can take one.
+ * With a coding agent chosen (Claude Code, Codex) there is one more: the project folder it builds in.
  */
 function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, onCompare, hero }: { c: Controller; s: UiState; sources: AttachSource[]; onPickImages: () => void; onPickDocuments: () => void; onInsert?: (text: string) => void; /** Labs (Compare sources): set while the message holds sources that can be compared. */ onCompare?: () => void; hero?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -970,11 +1025,11 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
   const contextSub = [...context.map((x) => x.label.toLowerCase()), ...(onInsert ? ["a mention or a command"] : [])].join(", ");
   const row = (icon: string, label: string, sub: string, onClick: () => void) => (
     <button type="button" role="menuitem" class="mrow" onClick={onClick}>
-      <span class="l"><Icon name={icon} size={13} />{label}</span>
+      <span class="l"><Icon name={icon} size={14} />{label}</span>
       <span class="s">{sub}</span>
     </button>
   );
-  const back = <button type="button" role="menuitem" class="mrow" data-back onClick={() => setView("main")}><span class="l"><Icon name="left" size={13} />Back</span></button>;
+  const back = <button type="button" role="menuitem" class="mrow" data-back onClick={() => setView("main")}><span class="l"><Icon name="left" size={14} />Back</span></button>;
   return (
     <span style={{ position: "relative" }}>
       <button type="button" ref={opener} class={`pick${hero ? " hero-ib" : ""}`} aria-haspopup="menu" aria-expanded={open} title={hero ? "Add to this message" : undefined} onClick={() => (open ? close() : setOpen(true))} disabled={!!s.attaching}>
@@ -982,7 +1037,7 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
       </button>
       {open && (
         <Menu label="Add to this message" opener={opener} onClose={close} width={260} below={hero}>
-          <div class="menu-head">{view === "files" ? "Attach files" : view === "context" ? "Add context" : view === "image" ? "Add an image" : "Add to this message"}</div>
+          <div class="menu-head">{view === "project" ? "Project folder" : view === "files" ? "Attach files" : view === "context" ? "Add context" : view === "image" ? "Add an image" : "Add to this message"}</div>
           <div ref={body} style={{ display: "contents" }}>
             {view === "main" && (
               <>
@@ -995,6 +1050,13 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
                 })}
                 {onCompare && row("grid", "Compare sources…", "A table of what each one says, with its own words", () => { close(); onCompare(); })}
                 {typeof c.attachRead === "function" && <LazyFromYourWork c={c} onDone={close} />}
+                {codingAgentChosen(s) && row("folder", "Project folder…", shownProject(s) ? `The agent builds in ${shownProject(s)}` : "Let this agent build an app in one of your folders", () => setView("project"))}
+              </>
+            )}
+            {view === "project" && (
+              <>
+                {back}
+                <ProjectFolders c={c} onDone={close} {...(shownProject(s) ? { current: shownProject(s)! } : {})} />
               </>
             )}
             {view === "files" && fileSrc && (
@@ -1038,8 +1100,10 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
 
 /** What is going with the next message: context chips and image thumbnails, each removable. */
 function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
+  const project = shownProject(s);
   return (
     <>
+      {project && <Chip key="project-folder" icon="folder" title={`The agent builds in the folder ${project} of your workspace. A message may work for up to 30 minutes.`} removeLabel={`Stop using the folder ${project}`} onRemove={() => void c.setProjectFolder(undefined)}>{shortName(project, 32)}</Chip>}
       {s.attachments.map((a, i) => {
         const src = imageSrc(a);
         const name = attachmentDisplayName(s.attachments, i, true);
@@ -1104,7 +1168,7 @@ function QueuedMessageEditor({ text, onText, onFinish }: { text: string; onText:
       const finished = input.current?.value.trim();
       if (!composingNow.current && finished) onFinish(finished);
     }}>
-      <Icon name="edit" size={13} color="var(--muted)" />
+      <Icon name="edit" size={14} color="var(--muted)" />
       <input
         class="inp"
         aria-label="Edit queued message"
@@ -1137,7 +1201,7 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
     </div>
   ) : st.pauseRequested && st.running ? (
     <div class="queue" role="status">
-      <Icon name="clock" size={13} color="var(--muted)" />
+      <Icon name="clock" size={14} color="var(--muted)" />
       <span class="muted">{st.runId && s.runs[st.runId]?.takenOver ? "You took this run over. It holds until you hand it back." : st.runId && s.runs[st.runId]?.paused ? "Paused. The run holds at its next step." : "Pausing… the run holds at its next step."}</span>
       <span style={{ flex: 1 }} />
       <Button size="sm" kind="ghost" onClick={() => st.runId && void (s.runs[st.runId]?.takenOver ? c.handBack(st.runId) : c.requestResume(st.runId))}>{st.runId && s.runs[st.runId]?.takenOver ? "Hand back" : "Resume"}</Button>
@@ -1181,7 +1245,7 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
   };
   const cancel = s.queueCancel && s.queueCancel.convId === s.conv?.id ? (
     <div class="queue" role="status">
-      {s.queueCancel.state === "cancelling" ? <Spinner size={11} /> : <Icon name="clock" size={13} color="var(--muted)" />}
+      {s.queueCancel.state === "cancelling" ? <Spinner size={11} /> : <Icon name="clock" size={14} color="var(--muted)" />}
       <span class="muted">{CANCEL_TEXT[s.queueCancel.state]}</span>
       <span class="t">{queuedShown(s.queueCancel.text, false)}</span>
     </div>
@@ -1211,7 +1275,7 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
               onKeyDown: (e: KeyboardEvent) => { if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && e.target === e.currentTarget) { e.preventDefault(); move(q.id, e.key === "ArrowUp" ? -1 : 1); } },
             } : {})}>
             {canMove && <span class="ag-queue-pos" aria-hidden="true">{i + 1}</span>}
-            <Icon name={steer ? "up" : "clock"} size={13} color="var(--muted)" />
+            <Icon name={steer ? "up" : "clock"} size={12} color="var(--muted)" />
             <span class="muted">{steer ? "Steers next:" : "Queued:"}</span>
             <span class="t" title={said}>{said}</span>
             {q.reviewedModelRoute && <span class="muted">{q.reviewedModelRoute}</span>}
@@ -1223,17 +1287,17 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
               </button>
             )}
             {canSteer && typeof c.interruptAndSend === "function" && (
-              <IconButton icon="zap" size={13} label={`Interrupt and send now: ${said}`} onClick={() => c.interruptAndSend(q.id)} />
+              <IconButton icon="zap" size={12} label={`Interrupt and send now: ${said}`} onClick={() => c.interruptAndSend(q.id)} />
             )}
             {!st.running && <Button size="sm" kind="ghost" onClick={() => c.session.resume()}>Send now</Button>}
             {canChange && typeof c.updateQueuedMessage === "function" && (
-              <IconButton icon="edit" size={13} label={`Edit queued message: ${said}`} onClick={() => beginEdit(q.id, q.text)} />
+              <IconButton icon="edit" size={12} label={`Edit queued message: ${said}`} onClick={() => beginEdit(q.id, q.text)} />
             )}
             {canMove && <IconButton icon="up" size={12} label={`Move up: ${said}`} disabled={i === 0} onClick={() => move(q.id, -1)} />}
             {canMove && <IconButton icon="down" size={12} label={`Move down: ${said}`} disabled={i === st.queue.length - 1} onClick={() => move(q.id, 1)} />}
-            {canChange && <IconButton icon="x" label={`Remove queued message: ${said}`} size={13} onClick={() => c.removeQueuedMessage(q.id)} />}
+            {canChange && <IconButton icon="x" label={`Remove queued message: ${said}`} size={12} onClick={() => c.removeQueuedMessage(q.id)} />}
             {/* A bot's message is journaled: it is cancelled through the journal (a message a run already took is never "cancelled"). */}
-            {!canChange && typeof c.removeQueued === "function" && <IconButton icon="x" label={`Cancel queued message: ${said}`} size={13} onClick={() => void c.removeQueued(q.id)} />}
+            {!canChange && typeof c.removeQueued === "function" && <IconButton icon="x" label={`Cancel queued message: ${said}`} size={12} onClick={() => void c.removeQueued(q.id)} />}
           </div>
         );
       })}
@@ -1254,7 +1318,7 @@ export function ForeignRunNote({ foreign, stopping, here }: { foreign: ForeignRu
   return (
     <div class="queue ag-foreign-run" role="status" data-foreign-run={foreign.stale ? "stale" : stopping ? "stopping" : foreign.status}>
       {/* A plain muted line: the step at work already holds the one spinner on screen. Only a stale owner gets a mark. */}
-      {foreign.stale && <Icon name="warn" size={13} color="var(--warn-ink)" />}
+      {foreign.stale && <Icon name="warn" size={14} color="var(--warn-ink)" />}
       <span class="muted">{words}</span>
     </div>
   );
@@ -2128,7 +2192,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           <Button size="sm" kind="ghost" disabled={!!s.attaching || tabRead} onClick={retryTabs}>Try again</Button>
         </div>
         : <ErrorNote error={s.error} />)}
-      {s.info && <div class="muted" role="status" style={{ fontSize: textPx(12.5) }}>{s.info}</div>}
+      {s.info && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>{s.info}</div>}
       {mic && dict.error && <div class="muted" role="alert" style={{ fontSize: "var(--fs-sm)" }}>{dict.error}</div>}
       {mic && !dict.error && dict.note && !dict.listening && <div class="muted ag-dict-note" role="status">{dict.note}</div>}
     </>
@@ -2186,7 +2250,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             {/* Beside the agent's line, so a typed draft never adds a row to the tools or moves Send. */}
             {canReview && <Button size="sm" kind="ghost" class="composer-review chips-end" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}>Review context</Button>}
           </div>}
-          {(s.attachments.length > 0 || compact || (shades && (s.research || !!s.ensemble))) && (
+          {(s.attachments.length > 0 || !!shownProject(s) || compact || (shades && (s.research || !!s.ensemble))) && (
             <div class="chips">
               <AttachmentChips c={c} s={s} />
               <CompareChip c={c} s={s} disabled={noModels || !!s.failedSend} onOpen={openCompare} />
@@ -2339,13 +2403,13 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             {/* The one Stop on screen (the header shows the run's state only); ⌘. stops the run from anywhere. */}
             {running && (
               <button type="button" class="send stop" aria-label="Stop" title={shortcutTitle("Stop the run", "Mod+.")} onClick={() => c.stop()}>
-                <Icon name="stop" size={13} />
+                <Icon name="stop" size={14} />
               </button>
             )}
             {foreign && !foreign.stale && (
               <button type="button" class="send stop" aria-label={foreignStopping ? "Stopping" : "Stop"} title={foreignStopping ? foreignSay?.stoppingTitle : foreignSay?.stopTitle}
                 disabled={foreignStopping} onClick={() => void c.stopOpenRun()}>
-                <Icon name="stop" size={13} />
+                <Icon name="stop" size={14} />
               </button>
             )}
             <button type="button" class={`send${text.trim() && !foreign ? "" : " empty"}`} aria-label={running ? words.sendLabel : "Send"} title={running ? words.sendTitle : foreign ? foreignRunWords(foreign.ownerView).sendTitle : "Send"} aria-expanded={running && followUp === "ask" ? askOpen : undefined} disabled={draftLocked || !text.trim() || modelCheckFailed || held || !!s.failedSend || !!foreign} onMouseDown={(e) => e.preventDefault()} onClick={() => submit()}>

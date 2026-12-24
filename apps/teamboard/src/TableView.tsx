@@ -60,7 +60,7 @@ export function TableView(p: {
       <th scope="col" class={cls} aria-sort={direction ? (direction === "asc" ? "ascending" : "descending") : "none"}>
         <button type="button" class={`tv-sort${direction ? " on" : ""}`} onClick={() => p.onSort(key)}>
           <span>{title}</span>
-          <span class="tv-arrow" aria-hidden="true"><Icon name={direction === "desc" ? "down" : "up"} size={11} /></span>
+          <span class="tv-arrow" aria-hidden="true"><Icon name={direction === "desc" ? "down" : "up"} size={12} /></span>
         </button>
       </th>
     );
@@ -112,7 +112,7 @@ export function TableView(p: {
                     <NewMark taskId={t.id} alone />
                     <FollowMark taskId={t.id} />
                   </span>
-                  {also && <span class="t-also tv-also"><Icon name="link" size={11} /> {also}</span>}
+                  {also && <span class="t-also tv-also"><Icon name="link" size={12} /> {also}</span>}
                   <SinceLine words={p.since?.get(t.id)} />
                   <span class="tv-sub">{unowned ? null : who}{due || target ? <>{unowned ? null : " · "}{date()}</> : null}{milestone ? <>{unowned && !due && !target ? null : " · "}{milestone}</> : null}</span>
                 </td>
@@ -130,7 +130,7 @@ export function TableView(p: {
                 {showWho && <td class="tv-c-assignee">{unowned ? <span class="muted">—</span> : <span class="tv-who"><AssigneeMark task={t} size={18} /><span class="ell">{who}</span></span>}</td>}
                 <td class="tv-c-due num">{date() ?? <span class="muted">—</span>}</td>
                 {showMs && <td class="tv-c-ms">{milestone
-                  ? <span class="t-ms" title={`Milestone: ${milestone}`}><Icon name="flag" size={11} /><span class="ell">{milestone}</span></span>
+                  ? <span class="t-ms" title={`Milestone: ${milestone}`}><Icon name="flag" size={12} /><span class="ell">{milestone}</span></span>
                   : <span class="muted">{t.milestoneId ? "Linked milestone name unavailable" : "—"}</span>}</td>}
                 {defs.map((d) => <td key={d.id} class="tv-c-field"><FieldReadout def={d} value={t.fields?.[d.id]} people={p.people} today={p.today} /></td>)}
               </tr>

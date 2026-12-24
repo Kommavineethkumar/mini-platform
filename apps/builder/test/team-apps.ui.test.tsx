@@ -904,6 +904,40 @@ describe("showing an app to the team", () => {
     await until("nothing left", () => !list(ben)?.querySelector(".bd-say"));
     expect([...team.of("team-apps").keys()].filter((k) => /^(ask|want|make)~/.test(k))).toEqual([]);
   });
+  it("opens the box at once for someone who comes from the app itself, and the app for whoever makes it", async () => {
+    let hers: (p: unknown) => void = () => {}, his: (p: unknown) => void = () => {};
+    const team = fakeTeam(), asha = await builder(team, "ua", "Asha", { onViewParams: (f) => { hers = f; return () => {}; } }), draft = await ashasApp(asha.store), id = draft.id;
+    const came = { intent: "builder.suggest", data: { name: "Pay me" }, from: id };
+    const ben = await builder(team, "ub", "Ben", { installed: async () => [{ id, version: "1.0.0", name: "Habits" }], onViewParams: (f) => { his = f; return () => {}; } });
+    await ben.start(draftOf("focus"));
+    await act(async () => { his(came); });
+    await until("the box", () => ben.root.querySelector(".bd-team-asks textarea"));
+    expect(ben.root.querySelector(".bd-team-asks")?.textContent).toContain("What should change in Habits?");
+    expect(ben.root.textContent).not.toMatch(/isn't among your apps here|Pay me/);
+    await press(ben.button("Cancel"));
+    expect(ben.root.querySelector(".bd-team-asks textarea")).toBeNull();
+    await asha.start(draftOf("focus"));
+    await act(async () => { hers(came); });
+    await until("the app itself", () => asha.root.querySelector(".bd-thread-composer"));
+    expect(asha.root.querySelector(".bd-team-asks textarea")).toBeNull();
+  });
+  it("a change being written for one team's app does not go along to another workspace", async () => {
+    let his: (p: unknown) => void = () => {}, moved: () => void = () => {};
+    const id = "dev.mini.built.habits", a = fakeTeam(), b = fakeTeam();
+    let now = a;
+    const ben = await builder(a, "ub", "Ben", {
+      installed: async () => [{ id, version: "1.0.0", name: "Habits" }], onViewParams: (f) => { his = f; return () => {}; },
+      teamApps: () => openTeamApps(now.person("ub", "Ben", {}, true)), onTeam: (f) => { moved = f as () => void; return () => {}; },
+    });
+    await ben.start(draftOf("focus"));
+    await act(async () => { his({ intent: "builder.suggest", data: {}, from: id }); });
+    await until("the box", () => ben.root.querySelector(".bd-team-asks textarea"));
+    now = b;
+    await act(async () => { moved(); });
+    await until("the other team", () => ben.button("Ask for an app"));
+    expect(ben.root.querySelector(".bd-team-asks textarea")).toBeNull();
+    expect(ben.root.textContent).not.toContain("Habits");
+  });
   it("keeps what was typed when the ask can't be sent, and makes another app once the note is dismissed", async () => {
     const team = fakeTeam(), ben = await builder(team, "ub", "Ben");
     const asha = await openTeamApps(team.person("ua", "Asha")) as TeamApps;

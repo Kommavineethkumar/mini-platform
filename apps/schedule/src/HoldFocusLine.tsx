@@ -7,6 +7,7 @@ import type { CollabRoom } from "@mini/sdk";
 import { Button, Icon, MenuItem, Popover } from "@mini/kit";
 import { FOCUS_LISTED, FOCUS_TITLE, bestStretch, focusBlock, focusStretches, holdLabel, stretchesSaid } from "./holdFocus";
 import { addDays, eventProblem, expandEvents, rangeLabel, startOfDay, weekDays, type Person, type ScheduleEvent, type Span, type Stored, type WeekStart } from "./model";
+import type { WorkHours } from "./workHours";
 
 type Room = CollabRoom<ScheduleEvent, never>;
 interface Held { id: string; seq: number; when: string; room: Room }
@@ -32,9 +33,11 @@ export interface HoldFocusProps {
   quiet?: boolean;
   /** That line, when it is drawn in this place. */
   instead?: ComponentChildren;
+  /** The person's own working hours (workHours.ts). */
+  hours?: WorkHours | undefined;
 }
 
-export function HoldFocusLine({ stored, day, oneDay, weekStart, me, allMine, othersSeeBusy, now, hour12, roomNow, quiet, instead }: HoldFocusProps) {
+export function HoldFocusLine({ stored, day, oneDay, weekStart, me, allMine, othersSeeBusy, now, hour12, roomNow, quiet, instead, hours }: HoldFocusProps) {
   const [held, setHeld] = useState<Held | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -57,7 +60,7 @@ export function HoldFocusLine({ stored, day, oneDay, weekStart, me, allMine, oth
   const week = useMemo(() => weekDays(day, weekStart), [day, weekStart]);
   const weekEnd = addDays(week[week.length - 1] ?? day, 1);
   const occurrences = useMemo(() => expandEvents(stored, { start: week[0] ?? day, end: weekEnd }), [stored, week]);
-  const all = focusStretches(occurrences, week, allMine ? null : me, now);
+  const all = focusStretches(occurrences, week, allMine ? null : me, now, hours);
   const best = bestStretch(all, oneDay ? day : null);
   const today = startOfDay(now);
   // Words about the last press belong to the week it was made in.
@@ -103,7 +106,7 @@ export function HoldFocusLine({ stored, day, oneDay, weekStart, me, allMine, oth
   if (!held && !note && weekEnd <= today) return null;
   return (
     <section ref={line} class="hold-line" aria-label={FOCUS_TITLE} tabIndex={-1}>
-      <Icon name={held ? "lock" : "clock"} size={13} />
+      <Icon name={held ? "lock" : "clock"} size={14} />
       <span class="hold-said">
         <span role="status">{held ? `Held ${held.when} as “${FOCUS_TITLE}”, only on this device.${othersSeeBusy ? " Others here see that you are busy then." : ""}` : note}</span>
         {!held && weekEnd > today && <span> {stretchesSaid(all.length, week.includes(today) ? "this" : "shown")}</span>}

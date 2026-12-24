@@ -7,7 +7,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { didWords } from "./did";
 import { problem, type Contents, type Teammate, type Trip, type TripTeam } from "./core";
 import { allTrips, dropCopy, keepCopy, newId, openTrip, putInPlace, type TeamWriter } from "./store";
-import { changesFrom, fromRoom, goingIn, goingRow, isId, leftWith, LIST_ROOM, listedFrom, listProblem, type Listed, readListed, reads, roomOf, rowsFor, shownOf, thingOf, toOwn, toShare, tripProblem, unreadCopy, votesOf, votesRow, type Vote, type Whole } from "./team";
+import { changesFrom, fromRoom, goingIn, goingRow, isId, isPersons, leftWith, LIST_ROOM, listedFrom, listProblem, type Listed, onDay, readListed, reads, roomOf, rowsFor, shownOf, thingOf, toOwn, toShare, tripProblem, unreadCopy, votesOf, votesRow, type Vote, type Whole } from "./team";
 
 type Value = Record<string, unknown>;
 type Room = CollabRoom<Value, never>;
@@ -225,7 +225,7 @@ export class TeamTrips {
   /** A change that waited for a connection and was then refused. It is said once, and let go. */
   private lost(r: Room, rows = r.unsent().map((w) => w.id), by?: string): void {
     if (!rows.length) return;
-    const names = rows.map((id) => { const v = r.get(id)?.value; const says = v?.text ?? v?.title ?? (/^[gwc]\./.test(id) ? null : v?.name); return typeof says === "string" ? `“${says}”` : "the trip"; });
+    const names = rows.map((id) => { const v = r.get(id)?.value; const says = v?.text ?? v?.title ?? (isPersons(id) ? null : v?.name); return typeof says === "string" ? `“${says}”` : "the trip"; });
     this.deps.tell(`Your change to ${[...new Set(names)].slice(0, 3).join(", ")} was not kept, because ${by ? this.teammate(r, by) : "a teammate"} changed the trip first. Look at it again.`);
     if (r.unsent().length) void r.discardUnsent();
   }
@@ -445,22 +445,32 @@ export class TeamTrips {
     });
   }
   /** Says whether the person wants to do something on the plan. */
-  want(id: string, item: string, yes: boolean): Promise<void> { return this.vote("w", id, `p.${item}`, yes); }
+  async want(id: string, item: string, yes: boolean): Promise<void> {
+    await this.vote("w", id, `p.${item}`, yes);
+    // Who sat it out on an earlier day, and wants it now, is in again: else it would stay out of their days without a word.
+    if (yes) await this.vote("s", id, `p.${item}`, false);
+  }
+  /** Says whether the person sits something on the plan out. */
+  sitOut(id: string, item: string, yes: boolean): Promise<void> { return this.vote("s", id, `p.${item}`, yes); }
   /** Says whether suggested dates suit the person. */
   can(id: string, dates: string, yes: boolean, quiet?: boolean): Promise<void> { return this.vote("c", id, `d.${dates}`, yes, quiet); }
-  /** All that a person says of the ideas, or of the dates, is in one entry that only they write. */
+  /** All that a person says of the ideas, of the dates, or of what they sit out is in one entry that only they write. */
   private async vote(vote: Vote, id: string, about: string, yes: boolean, /** It goes without saying. */ quiet = false): Promise<void> {
     const self = this.scope?.self, kind = about.slice(0, 2), item = about.slice(2);
     await this.within(id, async (r) => {
       this.writable(r, this.listed(id)?.head.name ?? "This trip");
       if (!self) return;
-      if (yes && !r.get(about)) throw refuse(vote === "w" ? "A teammate deleted this idea." : "A teammate deleted these dates.", "not_found");
+      if (yes && !r.get(about)) throw refuse({ w: "A teammate deleted this idea.", c: "A teammate deleted these dates.", s: "A teammate deleted this." }[vote], "not_found");
+      if (yes && vote === "s") {
+        if (!onDay(r.get(about)?.value)) throw refuse("This is an idea without a day now, so there is nothing to sit out.");
+        if (!r.get(goingRow(self).id)) throw refuse("Say that you are going first.");
+      }
       // Their Mini on another computer can write at the same moment: then it is read once more.
       for (let again = false; ; again = true) {
         const there = r.get(votesRow(vote, self, []).id), had = votesOf(there?.value).filter((x) => r.get(kind + x)), { id: row, value } = votesRow(vote, self, [...had.filter((x) => x !== item), ...(yes ? [item] : [])]);
         try { if (had.includes(item) !== yes) await this.send(r, [{ op: "set", id: row, value, ...(there?.pending ? {} : { ifSeq: there?.seq ?? 0 }) }]); break; } catch (e) { if (again || codeOf(e) !== "collab_conflict") throw e; }
       }
-      if (yes && !quiet) this.did(r, id, vote === "w" ? "picked an idea" : "said which dates suit them");
+      if (yes && !quiet) this.did(r, id, { w: "picked an idea", c: "said which dates suit them", s: "sits something out" }[vote]);
       await this.mirror(id);
     });
   }

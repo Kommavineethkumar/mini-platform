@@ -99,7 +99,7 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   const part = editing && store.dayParts.on ? store.dayParts.partOf(inst) : undefined; // A dashboard for each part of the day (Labs)
   const partWord = part === undefined ? undefined : part ? PART_WORD[part] : "Always";
   const label = `${title}${calm === "changed" ? ", changed" : ""}, ${SIZE_WORD[inst.size]}, ${index + 1} of ${total}${partWord ? `, shows ${part ? `in ${PART_IN[part]}` : "always"}` : ""}${editing ? ". Arrow keys move it, Shift and arrow keys resize it, Delete removes it, the context menu key edits it." : ""}`;
-  const act = useMemo<Actions>(() => ({ open: (t) => store.open(t), run: (a) => store.runAction(inst.id, a) }), [store, inst.id]);
+  const act = useMemo<Actions>(() => ({ open: (t) => store.open(t), run: (a) => store.runAction(inst.id, a), runMany: (list) => store.runMany(inst.id, list) }), [store, inst.id]);
   const waiting = inst.ref.t === "builtin" ? waitingCount(inst.ref.id, st.data) : undefined;
   const count = pin ? pinCount(store, inst) : undefined;
   // The tile's own menu, outside edit mode: when it has something to send on, and always on what was pinned here.
@@ -140,8 +140,8 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
           <span class="wh-r">
             {st.busy && st.data !== undefined && <span class="wh-spin" aria-label="Refreshing"><Spinner size={10} /></span>}
             {st.at && !still && <span class="wh-when num" title={new Date(st.at).toLocaleString()}>{ago(st.at)}</span>}
-            {!still && <IconButton icon="refresh" label={`Refresh ${title}`} onClick={() => store.refresh(inst.id)} size={13} />}
-            {look && <ToolbarButton icon="search" iconSize={13} label={`Look closer at ${title}`} title="Look closer (L)" keyshortcuts="L" haspopup="dialog" onClick={(e) => lookCloser(inst.id, e.currentTarget as HTMLElement)} />}
+            {!still && <IconButton icon="refresh" label={`Refresh ${title}`} onClick={() => store.refresh(inst.id)} size={14} />}
+            {look && <ToolbarButton icon="search" iconSize={14} label={`Look closer at ${title}`} title="Look closer (L)" keyshortcuts="L" haspopup="dialog" onClick={(e) => lookCloser(inst.id, e.currentTarget as HTMLElement)} />}
             {hasMenu && <IconButton icon="more" label={`More for ${title}`} haspopup="menu" onClick={(e) => openTileMenu(inst.id, menuSpot(e.currentTarget as HTMLElement))} size={14} />}
           </span>
         ) : undefined}
