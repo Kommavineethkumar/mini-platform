@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.50.0",
+  "version": "1.51.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -994,7 +994,7 @@
     {
       "id": "teamboard.import.undo.v1",
       "title": "Take back an import of tasks",
-      "description": "Removes the tasks one import added to your personal board. A task that was changed, moved or commented on since then stays.",
+      "description": "Removes the tasks one import added to your personal board. A task that was changed, moved or commented on since then stays, and so does one that something in another app is linked to. A task that is also a note or a sticky somewhere else (a Labs feature) is known only to Board's own window: take such an import back there, under More, Import tasks.",
       "input": {
         "type": "object",
         "properties": { "id": { "type": "string", "description": "The import's id, from teamboard.import.v1" } },
@@ -1002,7 +1002,7 @@
       },
       "output": {
         "type": "object",
-        "properties": { "removed": { "type": "integer" }, "kept": { "type": "integer", "description": "Tasks changed since, which stay" }, "message": { "type": "string" } },
+        "properties": { "removed": { "type": "integer" }, "kept": { "type": "integer", "description": "Tasks changed since or linked to something, which stay" }, "message": { "type": "string" } },
         "required": ["removed", "kept", "message"]
       },
       "sideEffect": "destructive",

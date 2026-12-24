@@ -17,11 +17,11 @@ describe("the backup row", () => {
   const now = new Date(2026, 11, 24, 9, 0).getTime();
   it("says when the last backup was, by the calendar, and when it is time for a new one", () => {
     expect(lastBackupLine(null, now)).toBe("No backup yet.");
-    expect(lastBackupLine(now - 60_000, now)).toBe("Last backup: today.");
-    expect(lastBackupLine(new Date(2026, 11, 23, 23, 50).getTime(), now)).toBe("Last backup: yesterday.");
-    expect(lastBackupLine(new Date(2026, 11, 21, 12, 0).getTime(), now)).toBe("Last backup: 3 days ago.");
-    expect(lastBackupLine(new Date(2026, 9, 1).getTime(), now)).toBe("Last backup: 84 days ago. It may be time for a new one.");
-    expect(lastBackupLine(now + 5_000, now), "a clock that moved back").toBe("Last backup: today.");
+    expect(lastBackupLine(now - 60_000, now)).toBe("Last backup made today.");
+    expect(lastBackupLine(new Date(2026, 11, 23, 23, 50).getTime(), now)).toBe("Last backup made yesterday.");
+    expect(lastBackupLine(new Date(2026, 11, 21, 12, 0).getTime(), now)).toBe("Last backup made 3 days ago.");
+    expect(lastBackupLine(new Date(2026, 9, 1).getTime(), now)).toBe("Last backup made 84 days ago. It may be time for a new one.");
+    expect(lastBackupLine(now + 5_000, now), "a clock that moved back").toBe("Last backup made today.");
   });
   it("says when the oldest records did not fit", () => {
     expect(olderLeftOutLine(undefined)).toBeUndefined();

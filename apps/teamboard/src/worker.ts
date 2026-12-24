@@ -761,7 +761,11 @@ export default defineWorker<Actions>({
   },
 
   async "teamboard.import.undo.v1"(input, ctx) {
-    const { store } = importBoard(ctx), done = await undoImport(personalBoard(store, ctx.context as Ctx).change, input?.id);
+    const { store } = importBoard(ctx), done = await undoImport(personalBoard(store, ctx.context as Ctx).change, input?.id, async () => {
+      const [room, own] = await Promise.all([workRoom(ctx), workerStore(ctx).get(privateKey(ctx.context as Ctx))]);
+      const links = [sharedLinks(roomEntries(room)), privateLinks(readPrivate(own))];
+      return (task) => links.some((l) => (l.get(task)?.length ?? 0) > 0);
+    });
     ctx.log("took back imported tasks", done.removed);
     return done;
   },
