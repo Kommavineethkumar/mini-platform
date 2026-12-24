@@ -6,7 +6,7 @@
 .bd-sheet-in .btn.ghost:not(:hover) { color: var(--muted); }
 .bd-sheet-in[data-prominent] { align-items: center; gap: var(--sp-3); margin-top: 0; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-xl); background: var(--pop); box-shadow: var(--card-lift); }
 .bd-sheet-notes svg { flex: none; margin-top: var(--sp-05); }
-.bd-sheet-in[data-prominent] > svg { flex: none; color: var(--accent-ink); }
+.bd-sheet-in[data-prominent] > svg { flex: none; color: var(--accent-text); }
 .bd-sheet-in[data-prominent] > p { flex: 1; display: grid; gap: var(--sp-05); min-width: 0; margin: 0; }
 .bd-sheet-over { position: fixed; inset: var(--sp-2); display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: var(--r-xl); background: color-mix(in srgb, var(--ground) 88%, transparent); pointer-events: none; }
 .bd-sheet-over > span { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-title); font-weight: var(--fw-semibold); }

@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { type BroughtFile, onBroughtFiles } from "@mini/sdk/broughtFile";
 import { DATES_LIMITS } from "@mini/sdk/dates";
-import { addToProject, Banner, Button, Kbd, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, useCanAddToProject, useCollabRoom, useListMotion, useSettle } from "@mini/kit";
+import { addToProject, Banner, Button, Kbd, CollabStatusPill, Dialog, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, useCanAddToProject, useCollabRoom, useListMotion, useSettle } from "@mini/kit";
 import { EventDialog, type Doing, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
@@ -40,6 +40,8 @@ import { SameTimeLine } from "./SameTimeLine";
 import { sameTime } from "./sameTime";
 import { FitLine, FitPanel, PANEL_NARROW, TaskBlockMore, fitLineSays } from "./FitPanel";
 import { write, type Written } from "./fitWrites";
+import { RestLine, RestPanel, toRow } from "./RestPanel";
+import { useRestOfDay } from "./useRestOfDay";
 import { NoteTodos, todosSaid } from "./NoteTodos";
 import { ghostKey, isGhost, useFitTasks } from "./useFitTasks";
 import { LandedLine } from "./LandedLine";
@@ -58,6 +60,8 @@ import { RepeatWeekDialog, type CopyAnswer, type CopyAsk } from "./RepeatWeekDia
 import { WeekWentDialog } from "./WeekWentDialog";
 import { nextSteps, stepsSaid } from "./nextSteps";
 import { NextStepsDialog } from "./NextStepsDialog";
+import { MeetingStepsDialog, type StepsClient } from "./MeetingStepsDialog";
+import { readMeetingSteps, type MeetingSteps } from "./meetingSteps";
 import { caughtFrom, caughtKey, caughtSaid, caughtUp, readSeen } from "./catchUp";
 import { CatchUpDialog } from "./CatchUpDialog";
 import { findSaid } from "./saidFound";
@@ -116,7 +120,7 @@ import { occurrenceAt, readEventAt, type EventAt } from "./openAt";
 import { occurrenceNext, projectKey, readEventNext, type EventNext } from "./projectEvents";
 import { ORIGINS_KEY, appName, appsHere, opensWith, readOrigin, readOrigins, bareId, sharedOrigin, withOrigin, type AppHere, type Origin, type Origins } from "./origin";
 import { FOCUS_APP, SELF, blockFor, blockHint, startedSaid, focusData, followUpOf, followsFrom, isOwnTime, nextOn, notStarted, shortDay, standsSaid } from "./doing";
-import { eventBack, eventText, eventToTask, onDay } from "./sendOut";
+import { eventBack, eventText, eventToTask, onDay, whenWords } from "./sendOut";
 import { SeveralEvents } from "./SeveralEvents";
 import { PastePlan } from "./PastePlan";
 import { pasteIsOurs, readPasted, type Pasted } from "./pasted";
@@ -1017,6 +1021,26 @@ export function App() {
   const awayOpen = awayAt && away.find((i) => i.key === awayAt.key);
   const openAway = (i: AwayItem, at: { x: number; y: number }) => setAwayAt({ key: i.key, ...at });
   const clashAt = useRef(-1);
+  // "Move the rest of the day" (Labs, useRestOfDay.ts): written where Fit my tasks writes, around what is on in the other workspaces too.
+  const rest = useRestOfDay({
+    on: labs.restOfDay, place: room && ownsOverlayRoom() ? room.scope.key : null, stored, allMine: room?.scope.kind === "personal", now, hour12,
+    me: { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" }, turnout: replies.turnout, away: others.shown, hours: hours ?? undefined,
+    ready: !!room && rs.status !== "loading" && (room.scope.kind === "personal" || (privateRoom ? ps.status !== "loading" : privateRecovery !== null && privateRecovery !== "loading")),
+    canWrite: fitWhere !== null, focusHere: !!apps?.some((x) => x.id === FOCUS_APP && x.enabled),
+    roomNow: () => (ownsOverlayRoom() ? fitWhere === "private" ? privateRef.current : fitWhere === "room" ? roomRef.current : null : null),
+    onShow: () => { if (fit.open) fit.setOpen(false); setBlocks(null); setTogether(false); setAnchor(startOfDay(Date.now())); setView((v) => (v === "week" ? v : "day")); },
+    onCannot: setNotice,
+    onWritten: (written, said) => fitWritten.current(written, said),
+  });
+  const restCan = labs.restOfDay && fitWhere !== null;
+  const restShown = restCan && (view === "week" || view === "day") && days.includes(todayStart);
+  const restOpen = restShown && rest.open;
+  // Elsewhere there is nothing to see it in: the panel goes, and with it what was only looked at.
+  useEffect(() => { if (rest.open && !restShown) rest.close(); }, [rest.open, restShown]);
+  useEffect(() => { if (fit.open && rest.open) rest.close(); }, [fit.open]);
+  // What does not fit today looks for a time in the weeks ahead.
+  useEffect(() => { setLooking(rest.open ? { start: todayStart, end: addDays(todayStart, 42) } : null); }, [rest.open]);
+  const closeRest = () => { rest.close(); requestAnimationFrame(() => (document.querySelector<HTMLElement>(".schedule-app .rest-line button") ?? moreWrap.current?.querySelector("button"))?.focus({ preventScroll: true })); };
   /** The window whose menu marked its days a moment ago. */
   const tickedIn = useRef<Open | null>(null);
   const closeFit = () => { fit.setOpen(false); requestAnimationFrame(() => (document.querySelector<HTMLElement>(".schedule-app .fit-line button") ?? moreWrap.current?.querySelector("button"))?.focus({ preventScroll: true })); };
@@ -1206,6 +1230,19 @@ export function App() {
       });
     } catch { return undefined; }
   }, []);
+  // Next steps the Agent found in a meeting's notes (meetingSteps.ts): opened from its card, as a list to look over. Kept the same way.
+  const [toLookOver, setToLookOver] = useState<{ key: string; steps: MeetingSteps } | null>(null);
+  useEffect(() => {
+    try {
+      return mini.onViewParams(async (p, h) => {
+        const steps = readMeetingSteps(p);
+        if (!steps) return;
+        const key = handoffKey(mini.view?.instance, p);
+        if (h.initial && readDone((await mini.cap<{ value?: unknown }>("storage.kv", "get", { key: DONE_KEY }).catch(() => null))?.value).includes(key)) return;
+        setToLookOver({ key, steps });
+      });
+    } catch { return undefined; }
+  }, []);
   const settleArrival = (key: string) => {
     if (key.startsWith("paste/")) return; // no view params to come back
     mini.cap<{ value?: unknown }>("storage.kv", "get", { key: DONE_KEY })
@@ -1225,7 +1262,7 @@ export function App() {
   }, []);
   const arrive = useRef<(() => void) | null>(null);
   arrive.current = null;
-  const waiting = !!(open || daysAway.open || moving || sharing || teamAwayOpen || meetsOpen || keptOpen || repeating || wentOpen || stepsOpen);
+  const waiting = !!(toLookOver || open || daysAway.open || moving || sharing || teamAwayOpen || meetsOpen || keptOpen || repeating || wentOpen || stepsOpen);
   useEffect(() => { if (arrivals.length) arrive.current?.(); }, [arrivals, waiting, room, rs.status, rs.readOnly, privateRoom, ps.status, privateRecovery, stored]);
 
   if (openFailure && !room) return <main class="schedule-app"><div class="boot">
@@ -1544,7 +1581,7 @@ export function App() {
     });
   };
   openFound.current = openOccurrence;
-  /** "Fit my tasks" (Labs) added, moved or took away blocks: one Undo for all of them. */
+  /** "Fit my tasks" or "Move the rest of the day" (Labs) added, moved or took away blocks: one Undo for all of them. */
   fitWritten.current = (written, said) => {
     const own = fitWhere === "private", target = roomFor(own);
     const [first, ...others] = !target ? [] : written.map((w): Undoable<Room> => ({
@@ -2337,7 +2374,7 @@ export function App() {
     setSeen(at);
     if (seenKey) mini.cap("storage.kv", "set", { key: seenKey, value: { at } }).catch(() => { /* called new again next time */ });
   };
-  const hasMore = offersBusy || offersAway || offersHours || offersKept || teamAway.state === "failed" || labs.appDates || offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitShown || labs.workHours;
+  const hasMore = offersBusy || offersAway || offersHours || offersKept || teamAway.state === "failed" || labs.appDates || offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitShown || labs.workHours || restCan;
   const moreRow = (run: () => void) => {
     setMoreAt(null);
     run();
@@ -2397,17 +2434,20 @@ export function App() {
   const someoneAsks = which.open.some((t) => t.asksMe);
   // The line about days away answers what was just added, so it goes before all of these until it is put away.
   const awaySays = daysAway.line && daysAway.board !== "loading" && elsewhereFound.length === 0 ? daysAway.line : null;
-  const landedSays = !awaySays && (view === "week" || view === "day") && landed.moves.length > 0 && !moved && !blocksNow && !someoneAsks && elsewhereFound.length === 0 && !(fitShown && (fit.open || fit.proposals.length > 0));
-  const fitSays = fitShown && !awaySays && !landedSays && !fit.open && eventsRead && elsewhereFound.length === 0 && (!someoneAsks || fit.proposals.length > 0) ? fitLineSays(fit, now, fitWeek) : null;
-  const spentSays = onGrid && !awaySays && spent.line.length > 0 && !landedSays && !fitSays && !moved && !blocksNow && !someoneAsks && elsewhereFound.length === 0 && !(fitShown && fit.open);
-  const lineTaken = awaySays !== null || someoneAsks || elsewhereFound.length > 0 || (fitShown && fit.open) || landedSays || fitSays !== null || spentSays;
+  const landedSays = !awaySays && !restOpen && (view === "week" || view === "day") && landed.moves.length > 0 && !moved && !blocksNow && !someoneAsks && elsewhereFound.length === 0 && !(fitShown && (fit.open || fit.proposals.length > 0));
+  // "Move the rest of the day" (Labs): only where today is on screen, and after a meeting that landed on planned time.
+  const restLine = restShown && !awaySays && !landedSays && !moved && !blocksNow && !someoneAsks && elsewhereFound.length === 0 && !(fitShown && (fit.open || fit.proposals.length > 0)) ? rest.line : null;
+  const fitSays = fitShown && !awaySays && !landedSays && !restLine && !restOpen && !fit.open && eventsRead && elsewhereFound.length === 0 && (!someoneAsks || fit.proposals.length > 0) ? fitLineSays(fit, now, fitWeek) : null;
+  const spentSays = onGrid && !awaySays && spent.line.length > 0 && !landedSays && !restLine && !restOpen && !fitSays && !moved && !blocksNow && !someoneAsks && elsewhereFound.length === 0 && !(fitShown && fit.open);
+  const lineTaken = awaySays !== null || someoneAsks || elsewhereFound.length > 0 || (fitShown && fit.open) || landedSays || restLine !== null || restOpen || fitSays !== null || spentSays;
   const aboveGrid = landedSays ? <LandedLine landed={landed} moves={landed.moves} now={now} hour12={hour12} inSight={(day) => days.includes(day)} />
+    : restLine ? <RestLine rest={rest} line={restLine} hour12={hour12} />
     : fitSays ? <FitLine fit={fit} says={fitSays} /> : spentSays && <SpentLine use={spent} now={now} hour12={hour12} />;
   const loadsNow = (): WeekGridProps["loads"] => {
     if (!labs.dayLoad || view !== "week" || !eventsRead) return undefined;
     const mine = scope.kind === "personal" ? null : me;
     const all = dayLoads(occurrences, days, mine, now, hours ?? undefined);
-    return { days: all, said: holdShown || awaySays || landedSays || fitSays || spentSays ? null : weekSaid(all, occurrences, mine, now, hours ?? undefined) };
+    return { days: all, said: holdShown || awaySays || landedSays || restLine || fitSays || spentSays ? null : weekSaid(all, occurrences, mine, now, hours ?? undefined) };
   };
 
   /** What the event that is open leads to: a focus block for it, and once it is over the one that follows it (doing.ts). */
@@ -2467,16 +2507,28 @@ export function App() {
   const ownPlan = (s: Stored) => (s.private || scope.kind === "personal") && !!s.value.about && s.value.attendees.length === 0;
   /** The event that is open, as other apps know it (EventKnown.tsx). */
   const meetingFor = (s: Stored, day: string): EventMeeting | null => {
-    const use = notesUse(s, day);
+    const use = notesUse(s, day), value = onDay(s.value, day);
     const team = scope.kind !== "personal", mine = s.private || !team, own = ownPlan(s), others = mine && s.value.about ? [] : othersWith(s.value, me);
     return use ? {
       use, own, shared: !s.private && team, recipe: { title: s.value.title, onlyMe: mine },
       seed: () => (use.current() ? eventSeed(s.id, (s.private ? privateRoom : room)?.get(s.id)?.value ?? s.value, day, me, hour12) : null),
       topics: s.private ? null : () => talk.points({ event: s.id, day }).filter((p) => !p.done).map((p) => p.text),
+      agent: own || others.length === 0 ? null : { when: whenWords(value, hour12), end: value.end },
       openWith: others.length > 0 ? { id: use.meeting.key, people: others, me, team, shared: !s.private && team, facts: use.facts, current: use.current,
         everyone: s.private || !team || talk.state !== "ready" || talk.readOnly ? null : { sees: seesSaid(s.value, me), ...share } } : null,
     } : null;
   };
+  /** What the list of next steps asks other apps for, in the place it was made for. */
+  const stepsClient = (m: MeetingSteps): StepsClient => {
+    const context = mini.context;
+    return {
+      call: (action, input, timeoutMs) => mini.call(action as never, input as never, { ...(context ? { context } : {}), ...(timeoutMs ? { timeoutMs } : {}) }) as Promise<unknown>,
+      here: async () => new Set(((await mini.cap<{ actions?: { id?: string }[] }>("actions.invoke", "list", {}))?.actions ?? []).flatMap((a) => (a.id ? [a.id] : []))),
+      openView: (o) => mini.ui.openView(o),
+      current: () => m.workspace === mini.context?.workspace && (m.project ?? "") === (mini.context?.project ?? ""),
+    };
+  };
+  const closeLookOver = () => { if (toLookOver) settleArrival(toLookOver.key); setToLookOver(null); };
   /** What can be pressed for an event in Up next: Join, and the same notes beside it. Time set aside for a task has none of its own. */
   const stripActs = (o: Occurrence) => {
     const toJoin = (o.value.link || o.value.live) && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />;
@@ -2713,7 +2765,7 @@ export function App() {
         }} /></div>
         <Segmented label="View" items={river ? RIVER_VIEWS : VIEWS} value={view} onChange={chooseView} />
         <PresenceStack peers={rs.peers} />
-        <CollabStatusPill scope={scope} peers={rs.peers} status={rs.status} compact />
+        <CollabStatusPill scope={scope} peers={rs.peers} status={rs.status} compact onWho={() => mini.collab.who?.()} />
         {hasMore && <span class="more-wrap" ref={moreWrap}>
           <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreAt}
             title={unavailableShown.length ? `More: ${unavailableShown.map((s) => OVERLAY_LABEL[s]).join(" and ")} ${unavailableShown.length === 1 ? "is" : "are"} not available here` : undefined}
@@ -2723,7 +2775,7 @@ export function App() {
             }} />
           {unavailableShown.length > 0 && <span class="more-dot" aria-hidden="true" />}
         </span>}
-        <Button kind={fitShown && fit.open ? undefined : "primary"} size="sm" icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event"} onClick={() => (labs.typeEvent ? setOpen({ mode: "line" }) : openNew(plainDraft(now)))}><span class="new-ev-t">New event</span></Button>
+        <Button kind={(fitShown && fit.open) || restOpen ? undefined : "primary"} size="sm" icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event"} onClick={() => (labs.typeEvent ? setOpen({ mode: "line" }) : openNew(plainDraft(now)))}><span class="new-ev-t">New event</span></Button>
       </header>
 
       {view !== "river" && gathered?.state.board === "access-denied" && OVERLAY_SOURCES.some((s) => shownSources[s]) &&
@@ -2751,8 +2803,9 @@ export function App() {
             {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => setMoving("import"))}>Import a calendar file</MenuItem>}
             {canCreate && <MenuItem icon="list" onClick={() => { setMoreAt(null); setOpen({ mode: "paste" }); }}>Paste a plan…</MenuItem>}
           </>}
-          {(offersBusy || offersAway || offersHours || offersKept || teamAway.state === "failed" || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitShown || labs.workHours) && <>
+          {(offersBusy || offersAway || offersHours || offersKept || teamAway.state === "failed" || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitShown || labs.workHours || restCan) && <>
             {(offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate) && <MenuSep />}
+            {restCan && <MenuItem icon="history" onClick={() => { setMoreAt(null); rest.start(); }}>Running late…</MenuItem>}
             {stepsShown && <MenuItem icon="check" onClick={() => moreRow(() => setStepsOpen(true))} sub={talk.state === "ready" ? stepsSaid(nextSteps(talk.steps(), me), now) : undefined}>Your next steps…</MenuItem>}
             {catchShown && <MenuItem icon="clock" onClick={() => moreRow(() => setCatching(true))} sub={talk.state === "ready" ? caughtSaid(caught) : undefined}>Catch up on meetings…</MenuItem>}
             {fitShown && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
@@ -2952,8 +3005,9 @@ export function App() {
             rootRef={viewRoot}
             search={q}
             days={days}
-            entries={shown}
-            overlays={overlays}
+            entries={restOpen ? shown.filter((o) => !rest.was.has(o.id)) : shown}
+            /* The block Focus is on is drawn as it would go on; its running time beside that would be the same thing twice. */
+            overlays={restOpen ? overlays.filter((i) => i.id !== "focus:running") : overlays}
             marks={marks}
             onOpenMark={openQuestion}
             away={away}
@@ -2973,10 +3027,11 @@ export function App() {
             readOnly={!canCreate}
             solo={scope.kind === "personal"}
             draftAudience={defaultVisibility}
-            ghosts={fitShown ? fit.ghosts : undefined}
-            onLeaveOut={(id) => fit.leaveOut(ghostKey(id))}
+            ghosts={restOpen ? rest.ghosts : fitShown ? fit.ghosts : undefined}
+            moving={restOpen ? rest.was : undefined}
+            onLeaveOut={(id) => { const o = restOpen && rest.ghosts.find((g) => g.id === id); if (o) rest.tick(o.eventId, false); else fit.leaveOut(ghostKey(id)); }}
             taskSaid={labs.fitTasks ? (o) => (o.private || scope.kind === "personal" ? blockSaid(o.value, fit.tasks, now) : null) : (o) => (o.private || scope.kind === "personal" ? doneOnCard(spent, o) : null)}
-            onOpen={(id) => { if (isGhost(id)) { fit.reveal(ghostKey(id)); return; } const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}
+            onOpen={(id) => { const goes = restOpen && rest.ghosts.find((g) => g.id === id); if (goes) { toRow(goes.eventId); return; } if (isGhost(id)) { fit.reveal(ghostKey(id)); return; } const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}
             onOpenItem={openItem}
             onCreate={(span, clicked) => openNew(newDraft(now, span, defaultVisibility), !clicked)}
             onChange={change}
@@ -2994,6 +3049,7 @@ export function App() {
               othersSeeBusy={busyShown && fitWhere === "private"} week={fitWeek} goesBy={`${goesBy({ onlyMe: privateRoom !== null, offline: rs.status === "offline", unknown: [] })}${hoursWords ? ` Your working hours: ${hoursWords}.` : " Weekdays, 8 AM to 6 PM."}`}
               onHours={labs.workHours ? () => setHoursOpen(true) : undefined} />
           )}
+          {restOpen && <RestPanel rest={rest} now={now} hour12={hour12} narrow={fitNarrow} othersSeeBusy={busyShown && fitWhere === "private"} onClose={closeRest} />}
           </div>
         </>
       )}
@@ -3143,6 +3199,12 @@ export function App() {
           onClose={() => setOpen(null)}
         />
       )}
+      {/* Last, so that it lies over an event that is still open: that event may be where the Agent was asked. */}
+      {toLookOver && (stepsClient(toLookOver.steps).current()
+        ? <MeetingStepsDialog key={toLookOver.key} steps={toLookOver.steps} team={scope.kind !== "personal"} me={[me.id]} hour12={hour12} client={stepsClient(toLookOver.steps)} onClose={closeLookOver} />
+        : <Dialog title="Next steps from another place" width={440} onClose={closeLookOver} footer={<Button kind="primary" onClick={closeLookOver}>Close</Button>}>
+            <p class="who-say">These next steps are from a meeting in another workspace or project. Open that one, then open them again from the chat.</p>
+          </Dialog>)}
     </main>
   );
 }

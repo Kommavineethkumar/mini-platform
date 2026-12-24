@@ -895,7 +895,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         {templatesOn && room && !rs.readOnly && (
           <Button size="sm" kind="ghost" icon="layers" haspopup="dialog" onClick={() => { setTplFailed(null); setGallery(true); }}>Templates</Button>
         )}
-        {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} compact />}
+        {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} compact onWho={() => mini.collab.who?.()} />}
         {profileOn && room && <ProfileButton me={room.scope.self ?? ME} onClick={() => setProfileOpen(true)} />}
         <IconButton icon="keyboard" label={SHORTCUTS_TITLE} haspopup="dialog" onClick={openKeys} />
       </header>

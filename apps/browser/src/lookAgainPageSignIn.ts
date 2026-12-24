@@ -1,7 +1,7 @@
 // Look again (Labs): a sign-in on the page's own form puts the site on the signed-in list, like one through Mini's own controls
 // (lookAgain.ts noteSignedIn). The rule is in core/lookAgainPageSignIn.ts; this is the live half.
 //
-// With the switch on, while the Browser is on screen and the tab in front shows a web page that is neither private nor the Agent's,
+// With the switch of either on, while the Browser is on screen and the tab in front shows a web page that is neither private nor the Agent's,
 // it asks that page every PAGE_SIGN_IN_POLL_MS whether a password box holds text (PASSWORD_STATE_SCRIPT: a number, never what is
 // typed). pages.ts says when a tab's page moves on and who sent it: the Browser's own Back, Forward, Reload and address bar
 // (`pageLeftBy(tabId, "browser")`, before the engine is sent on) or a load the page started itself (`"page"`). A page that went on by
@@ -13,7 +13,12 @@ import { PASSWORD_STATE_SCRIPT, leave, observe, readPasswordState, type LeftBy, 
 import { signedInEntryFor } from "./core/lookAgainSignedIn";
 import { hostOf } from "./core/url";
 import { evaluatorFor, lookAgainListeners, lookAgainOn, noteSignedIn, signedInSites, type LookAgainListener } from "./lookAgain";
+import { pageWordsOn } from "./pageWordsLab";
+import { signedInOnPage } from "./signIns";
 import { tabs } from "./state";
+
+/** Look again and Find pages by what they said (pageWords.ts) both keep out sites a person signs in to. */
+const wanted = (): boolean => lookAgainOn.peek() || pageWordsOn.peek();
 
 /** How often the page in front is asked about its password boxes. */
 export const PAGE_SIGN_IN_POLL_MS = 700;
@@ -38,13 +43,13 @@ const live = (shown: () => boolean): PageSignInDeps => ({
   tab: () => { const s = tabs.peek(); return s.tabs.find((t) => t.id === s.activeId) ?? null; },
   shown: () => shown() && (typeof document === "undefined" || document.visibilityState !== "hidden"),
   ask: (tabId, script) => evaluatorFor(tabId)?.(script),
-  signedIn: (tabId, host) => { void noteSignedIn(tabId, host, "page").catch(() => null); },
+  signedIn: (tabId, host) => { void noteSignedIn(tabId, host, "page").catch(() => null); signedInOnPage(tabId, host); },
 });
 let deps: PageSignInDeps = live(() => true);
 
 /** Whether the tab's page is one a sign-in on it would be noted for: on a web page, not private or the Agent's, site not listed yet. */
 function watchable(tab: { url: string; private?: boolean; agent?: boolean } | null | undefined): string | null {
-  if (!tab || tab.private || tab.agent || !lookAgainOn.peek() || !normalisePageUrl(tab.url)) return null;
+  if (!tab || tab.private || tab.agent || !wanted() || !normalisePageUrl(tab.url)) return null;
   const host = hostOf(tab.url);
   if (!host || signedInEntryFor(signedInSites.peek(), host)) return null;
   return host;
@@ -58,7 +63,7 @@ function noted(tabId: string, host: string | null): void {
 
 /** One look at the page in front. Exported for tests. */
 export async function checkPageSignIn(): Promise<void> {
-  if (!lookAgainOn.peek()) { watches.clear(); return; }
+  if (!wanted()) { watches.clear(); return; }
   const tab = deps.tab();
   if (!tab || !deps.shown() || !watchable(tab)) return;
   const load = loadOf(tab.id);
@@ -82,7 +87,7 @@ export function pageLeftBy(tabId: string, by: LeftBy): void {
   const w = watches.get(tabId);
   if (!w) return;
   watches.delete(tabId);
-  if (!lookAgainOn.peek() || w.load !== loadOf(tabId)) return;
+  if (!wanted() || w.load !== loadOf(tabId)) return;
   const tab = tabs.peek().tabs.find((t) => t.id === tabId);
   if (!tab || tab.private || tab.agent) return;
   noted(tabId, leave(w, by));
@@ -92,7 +97,7 @@ const listener: LookAgainListener = {
   // A new load, or the tab going: what was watched of the page before is over.
   loaded(tabId) { watches.delete(tabId); loads.set(tabId, loadOf(tabId) + 1); if (!tabs.peek().tabs.some((t) => t.id === tabId)) loads.delete(tabId); },
   // The switch going off forgets everything; nothing is watched from then on.
-  forgot() { if (!lookAgainOn.peek()) watches.clear(); },
+  forgot() { if (!wanted()) watches.clear(); },
 };
 
 /**
@@ -111,7 +116,7 @@ export function startPageSignIns(shown: () => boolean, d?: PageSignInDeps, every
   // The page is asked only while the switch is on (and, through pages.ts, only while the Browser is shown): off, nothing wakes.
   let stopTimer: (() => void) | null = null;
   const stopSwitch = effect(() => {
-    const on = lookAgainOn.value;
+    const on = lookAgainOn.value || pageWordsOn.value;
     if (on && !stopTimer) stopTimer = every(tick, PAGE_SIGN_IN_POLL_MS);
     else if (!on && stopTimer) { stopTimer(); stopTimer = null; watches.clear(); }
   });
