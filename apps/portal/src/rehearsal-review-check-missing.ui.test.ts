@@ -53,7 +53,7 @@ it("keeps an uncertain review read-only if another window removed its local rece
     await vi.waitFor(() => expect(root.textContent).toContain("The original request might still arrive"));
     expect(button("Acknowledge")).toBeUndefined();
     expect(button("Request changes")).toBeUndefined();
-    expect(button("Dismiss local decision check")).toBeUndefined();
+    expect(button("Stop checking this decision")).toBeUndefined();
     recorded = true;
     await click("Check exact rehearsal");
     await vi.waitFor(() => expect(root.textContent).toContain("Acknowledged"));

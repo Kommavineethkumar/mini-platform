@@ -219,6 +219,10 @@
       "types": "./src/source.ts",
       "default": "./src/source.ts"
     },
+    "./onBoards": {
+      "types": "./src/onBoards.ts",
+      "default": "./src/onBoards.ts"
+    },
     "./taskLink": {
       "types": "./src/taskLink.ts",
       "default": "./src/taskLink.ts"
