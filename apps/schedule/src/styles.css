@@ -38,7 +38,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* On a phone the "/" key is not there to press, and the word needs its room. */
 @container sched-app (max-width: 420px) { .schedule-app .bar-search .kbd { display: none; } .schedule-app .bar-search .inp { padding-right: var(--sp-25); } }
 /* The smallest phones: the week's number alone took a whole line. */
-@container sched-app (max-width: 340px) { .schedule-app .bar > .range + .pill { display: none; } }
+@container sched-app (max-width: 340px) { .schedule-app .bar > .range + :not(.grow) { position: absolute; clip-path: inset(50%); } }
 .schedule-app .bar .group { display: inline-flex; align-items: center; gap: var(--sp-05); }
 .schedule-app .range { margin: 0 var(--sp-1); font: inherit; font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-tight); white-space: nowrap; }
 .schedule-app .notice { flex: none; }
@@ -485,7 +485,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media (pointer: coarse) {
   .schedule-app .allday-cell .ov-chip, .schedule-app .month-more, .schedule-app .month-open { min-height: 32px; /* style-ok: seven to a screen's width, so the height is what a finger has */ }
   .schedule-app .month-ev { min-height: 28px; /* style-ok: several stand in one day */ }
-  .schedule-app .clock-name, .schedule-app .row-open, .schedule-app .river-task-pick, .schedule-app .together-name { min-height: var(--hit); }
+  .schedule-app .clock-head .clock-name, .schedule-app .row-open, .schedule-app .river-task-pick { min-height: var(--hit); }
   .schedule-app .river-task-open { min-width: var(--hit); }
   .schedule-app .row { padding-block: 0; }
   @container sched-app (max-width: 40em) { .schedule-app .grid-allday { max-height: 118px; /* style-ok: three rows and the top of a fourth */ } }
@@ -727,7 +727,16 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .ear-here { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .ear-more { align-self: flex-start; }
 /* ---------------------------------------------------------------- get ready for what is next (Labs: labsGetReady, getReady.ts) */
-.schedule-app .card.prep { grid-column: 1 / -1; }
+/* The others share the first line whole, and what to get ready takes a line of its own under them, in a height that leaves the day its own. */
+.schedule-app .next:has(> .prep) { display: flex; flex-wrap: wrap; }
+.schedule-app .next:has(> .prep) > .card { flex: 1 1 210px; }
+.schedule-app .next > .card.prep { order: 1; flex-basis: 100%; }
+.schedule-app .card > .get-ready { max-height: 32vh; overflow-y: auto; overscroll-behavior: contain; }
+@media (max-width: 760px) {
+  .schedule-app .next:has(> .prep) { flex-wrap: nowrap; align-items: flex-start; }
+  .schedule-app .next:has(> .prep) > .card { flex: 1 0 min(78%, 220px); }
+  .schedule-app .next > .card.prep { order: 0; flex-basis: min(88%, 340px); }
+}
 .get-ready { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding-top: var(--sp-2); border-top: 1px solid var(--hair-0); }
 .gr-top { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .gr-who { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
