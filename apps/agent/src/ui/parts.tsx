@@ -1090,7 +1090,7 @@ export interface RunHooks {
 
 /**
  * The line under a finished run (AGT-02, `runSummaryLine`): how long it took and what it changed ("3.3s · Nothing changed on
- * your Mac"), the price only when the run has a spending cap ("about $0.11 of $2.00"), then the way to its steps. The count of
+ * your computer"), the price only when the run has a spending cap ("about $0.11 of $2.00"), then the way to its steps. The count of
  * steps, the price, the tokens and the model are the line's tooltip, and are read aloud with it.
  */
 function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: ComponentChildren }) {
