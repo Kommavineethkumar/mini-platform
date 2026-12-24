@@ -5,7 +5,9 @@ strict service would. Everything is made up here; it knows nobody and nothing re
 GET /control?NAME=VALUE changes how it behaves, GET /seen tells what it was asked:
   yes=1       say yes without showing the page          iss=TEXT     who it says it is in its answer (empty: not at all)
   lasts=N     how many seconds a key works              forget=1     no key works any more, the lasting ones do
+  strangers=1 it has forgotten every app that registered
   end=1       no key works any more, lasting ones too   register=0   apps cannot register themselves
+  open=1      anybody may connect and look, a tool needs the key
   local=1     knows this computer as `localhost` only   more=1       the tool `write` wants the access `write` too
 """
 import base64, hashlib, html, json, secrets, time
@@ -14,7 +16,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 class SignIn:
     def __init__(self, origin):
         self.origin = origin
-        self.set = {"yes": "", "iss": origin, "lasts": "3600", "register": "1", "local": "", "more": ""}
+        self.set = {"yes": "", "iss": origin, "lasts": "3600", "register": "1", "local": "", "open": "", "more": ""}
         self.apps, self.codes, self.keys, self.lasting, self.seen = {"by-hand": {"client_id": "by-hand", "redirect_uris": None, "secret": "hush-hush"}}, {}, {}, {}, []
 
     def challenge(self, scope, error=None):
@@ -23,6 +25,8 @@ class SignIn:
 
     def allows(self, authorization, method, params):
         """None when the request may go on, else (status, challenge)."""
+        if self.set["open"] and method != "tools/call":
+            return None
         key = self.keys.get((authorization or "").removeprefix("Bearer "))
         if not key or key["ends"] < time.time():
             return 401, self.challenge("read")
@@ -45,6 +49,8 @@ class SignIn:
         if u.path == "/control":
             if q.pop("forget", None) or "end" in q:
                 self.keys.clear()
+            if q.pop("strangers", None):
+                self.apps = {"by-hand": self.apps["by-hand"]}
             if q.pop("end", None):
                 self.lasting.clear()
             self.set.update(q)

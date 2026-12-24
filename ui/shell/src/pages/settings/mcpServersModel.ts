@@ -27,8 +27,8 @@ export interface McpServer {
   sandbox?: boolean; opens?: { change: string[] };
   /** How many tools wait for the person. */
   waiting?: number;
-  /** Signed in on its own page (to `host`, with this access; `more` is what a tool wanted besides), or it needs that. */
-  signIn?: { state: "in"; host: string; scopes: string[]; at: number; more: string[] } | { state: "needed"; ended: boolean } | null;
+  /** Signed in on its own page (to `host`, with this access; `wants`: a tool wanted more, `more` names it where the service did), or it needs that. */
+  signIn?: { state: "in"; host: string; scopes: string[]; at: number; more: string[]; wants: boolean } | { state: "needed"; ended: boolean } | null;
 }
 /** A sign-in that is ready to open: the page, whose it is, and what is asked for there (`new`: not given before). */
 export interface McpSignIn { id: string; page: string; host: string; server: string; scopes: string[]; new: string[]; endsAt: number }
@@ -67,7 +67,7 @@ export function toolsLine(s: Pick<McpServer, "tools" | "waiting">): string {
 /** The primary button for a server, by state. */
 export function primaryAction(s: McpServer): { label: string; action: "start" | "enable" | "stop" | "sign-in" } | undefined {
   if (!s.enabled) return { label: "Turn on", action: "enable" };
-  if (s.consented && s.signIn?.state === "in" && s.signIn.more.length) return { label: "Give more access", action: "sign-in" };
+  if (s.consented && s.signIn?.state === "in" && s.signIn.wants) return { label: "Give more access", action: "sign-in" };
   if (s.status === "running" || s.status === "starting") return { label: "Stop", action: "stop" };
   if (s.status === "needs_consent") return { label: "Allow and start", action: "start" };
   if (s.status === "needs_sign_in") return { label: "Sign in", action: "sign-in" };

@@ -215,10 +215,12 @@ pub struct Service {
 
 pub fn service(doc: &Value, issuer: &str, ok: &dyn Fn(&str) -> MiniResult<Url>) -> MiniResult<Service> {
     let text = |k: &str| doc[k].as_str().map(String::from);
-    // Letter for letter: a page that describes another service is not to be used.
-    if doc["issuer"].as_str() != Some(issuer) {
+    // Letter for letter: a page that describes another service is not to be used. Only the slash after a bare host may differ, as
+    // both name the same place and services write it either way.
+    let bare = |a: &str| if a.matches('/').count() == 3 { a.trim_end_matches('/').to_string() } else { a.to_string() };
+    let Some(issuer) = doc["issuer"].as_str().filter(|i| bare(i) == bare(issuer)) else {
         return Err(refused("sign_in_other", "Its sign-in page describes another service, so Mini went no further."));
-    }
+    };
     if !doc["code_challenge_methods_supported"].as_array().is_some_and(|m| m.iter().any(|m| m == "S256")) {
         return Err(refused("sign_in_weak", "Its sign-in lacks a protection Mini needs (PKCE), so Mini went no further."));
     }
@@ -439,7 +441,10 @@ mod tests {
     #[test]
     fn a_sign_in_service_must_be_who_it_says_and_protect_the_code() {
         let ok = |a: &str| usable(a, false, false);
-        assert!(service(&described(), "https://auth.example/", &ok).is_err(), "letter for letter");
+        for other in ["https://auth.example/a", "https://auth.example.evil", "http://auth.example", "https://Auth.example"] {
+            assert!(service(&described(), other, &ok).is_err(), "letter for letter: {other}");
+        }
+        assert_eq!(service(&described(), "https://auth.example/", &ok).unwrap().issuer, "https://auth.example", "a bare host with or without its slash");
         let mut d = described();
         d["code_challenge_methods_supported"] = json!(["plain"]);
         assert!(service(&d, "https://auth.example", &ok).is_err());

@@ -987,7 +987,7 @@ export const api = {
   mcpTools: (name: string, body: { tool: string; on: boolean } | { agree: Record<string, string> }) => req<McpServer & { agreed?: number }>("POST", `/api/v1/mcp/servers/${encodeURIComponent(name)}/tools`, body),
   mcpDelete: (name: string) => req("DELETE", `/api/v1/mcp/servers/${encodeURIComponent(name)}`),
   /** Signing in to a server on its own page: what it asks for and the page to open. Nothing is opened, and no key comes back here. */
-  mcpSignIn: (name: string, app?: { clientId: string; clientSecret?: string }) => req<McpSignIn>("POST", `/api/v1/mcp/servers/${encodeURIComponent(name)}/sign-in`, app ?? {}),
+  mcpSignIn: (name: string, app?: { clientId: string; clientSecret?: string; for: string }) => req<McpSignIn>("POST", `/api/v1/mcp/servers/${encodeURIComponent(name)}/sign-in`, app ?? {}),
   mcpSignInStep: (name: string, id: string) => req<McpSignInStep>("GET", `/api/v1/mcp/servers/${encodeURIComponent(name)}/sign-in/${encodeURIComponent(id)}`),
   /** The address the browser ended on, when it could not reach Mini by itself. */
   mcpSignInAddress: (name: string, id: string, address: string) => req<McpSignInStep>("POST", `/api/v1/mcp/servers/${encodeURIComponent(name)}/sign-in/${encodeURIComponent(id)}`, { address }),

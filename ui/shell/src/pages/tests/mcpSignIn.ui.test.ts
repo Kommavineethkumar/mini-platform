@@ -109,14 +109,14 @@ describe("signing in to a service on its own page", () => {
     await type("App ID", "abc"); await type("App secret (if it gave you one)", "hush");
     begin.mockRejectedValue(no("vault_locked", "Unlock your Vault first. Mini keeps the sign-in there."));
     await click("Continue");
-    expect(begin).toHaveBeenLastCalledWith("tracker", { clientId: "abc", clientSecret: "hush" });
+    expect(begin).toHaveBeenLastCalledWith("tracker", { clientId: "abc", clientSecret: "hush", for: "tracker.test" });
     expect(text()).toContain("Unlock your Vault first.");
     await click("Open Vault");
     expect(navigate).toHaveBeenCalledWith("settings", { section: "vault" });
   });
 
   it("a tool that wants more names only what is new", async () => {
-    list.servers = [server({ status: "running", signIn: { state: "in", host: "tracker.test", scopes: ["issues:read"], at: 1, more: ["issues:write"] } })];
+    list.servers = [server({ status: "running", signIn: { state: "in", host: "tracker.test", scopes: ["issues:read"], at: 1, more: ["issues:write"], wants: true } })];
     vi.spyOn(api, "mcpSignIn").mockResolvedValue(ready({ scopes: ["issues:read", "issues:write"], new: ["issues:write"] }) as never);
     await mount(); await click("Give more access");
     const rows = [...document.body.querySelectorAll(".mcp-asks li")].map((l) => l.textContent);

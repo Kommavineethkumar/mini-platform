@@ -36,6 +36,10 @@ struct Kept {
     needs: Option<Needs>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     by_hand: Option<ByHand>,
+    /// Sign-ins made for an address this server had before (`mcp.json` was changed by hand while the Vault was locked). Their keys
+    /// are sent nowhere and are taken back at the next chance.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    left: Vec<SignedIn>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -51,7 +55,27 @@ struct SignedIn {
     back: String,
     scopes: Vec<String>,
     ends: Option<i64>,
+    /// How long before its end a key is renewed: a minute, or less for one that lasts minutes.
+    #[serde(default)]
+    early: i64,
     at: i64,
+    /// The service is on the person's own network.
+    #[serde(default)]
+    own: bool,
+    /// Another sign-in was begun with this registration and has not ended well. The service may have forgotten it, which shows
+    /// only on its own page, so the next one starts from a new registration.
+    #[serde(default)]
+    tried: bool,
+}
+impl SignedIn {
+    fn due(&self) -> bool {
+        self.ends.is_some_and(|e| e - self.early <= now_ms())
+    }
+    fn lasts(&mut self, seconds: Option<u64>) {
+        let ms = seconds.map(|s| s as i64 * 1000);
+        self.ends = ms.map(|m| now_ms() + m);
+        self.early = ms.map_or(0, |m| EARLY_MS.min(m / 4));
+    }
 }
 
 /// The server turned Mini away until the person signs in, or gives it more access.
@@ -67,6 +91,9 @@ struct Needs {
     /// The sign-in holds; one tool wants more access than it gives.
     #[serde(default)]
     more: bool,
+    /// It greets anybody, and turned Mini away when a tool was used: a connection that works says nothing about the sign-in.
+    #[serde(default)]
+    at_use: bool,
 }
 
 /// Mini as the person registered it on the service's own page.
@@ -76,7 +103,7 @@ struct ByHand {
     id: String,
     /// The Vault item with its secret, if the service gave one.
     secret: Option<String>,
-    /// A sign-in worked with it. Until then the person is asked again: a mistyped ID shows only on the service's own page.
+    /// The last sign-in with it worked. Otherwise the person is asked again: a mistyped ID shows only on the service's own page.
     #[serde(default)]
     works: bool,
 }
@@ -101,13 +128,14 @@ pub struct Token {
     pub until: Option<Instant>,
     /// Given just now, so asking for another one cannot help.
     pub fresh: bool,
+    /// Which sign-in it is of.
+    pub item: String,
 }
 
 /// A sign-in that was taken away here and may still be told to the service.
 pub struct Taken {
     was: SignedIn,
     keys: Stored,
-    own: bool,
 }
 
 #[derive(Clone)]
@@ -145,6 +173,8 @@ impl Flow {
 pub struct SignIns {
     kept: Mutex<HashMap<String, Option<Kept>>>,
     flows: Mutex<HashMap<String, Arc<Flow>>>,
+    /// Held while a server's keys are exchanged for new ones.
+    turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 fn locked() -> MiniError {
@@ -173,13 +203,22 @@ impl SignIns {
 
     /// What is kept for this server at this address.
     fn at(&self, state: &HostState, name: &str, url: &str) -> Kept {
-        self.read(state, name).filter(|k| k.url == url).unwrap_or_else(|| Kept { url: url.to_string(), ..Default::default() })
+        match self.read(state, name) {
+            Some(k) if k.url == url => k,
+            other => Kept { url: url.to_string(), left: other.map(|k| k.left.into_iter().chain(k.signed_in).collect()).unwrap_or_default(), ..Default::default() },
+        }
+    }
+
+    fn change(&self, state: &HostState, name: &str, url: &str, f: impl FnOnce(&mut Kept)) -> MiniResult<()> {
+        let mut k = self.at(state, name, url);
+        f(&mut k);
+        self.write(state, name, Some(k))
     }
 
     fn write(&self, state: &HostState, name: &str, kept: Option<Kept>) -> MiniResult<()> {
         let mut g = self.kept.lock().unwrap();
         let key = format!("signin/{name}");
-        let kept = kept.filter(|k| k.signed_in.is_some() || k.needs.is_some() || k.by_hand.is_some());
+        let kept = kept.filter(|k| k.signed_in.is_some() || k.needs.is_some() || k.by_hand.is_some() || !k.left.is_empty());
         match &kept {
             Some(k) => state.store.kv_set(NS, &key, &serde_json::to_value(k).map_err(|e| MiniError::internal(e.to_string()))?)?,
             None => state.store.kv_delete(NS, &key).map(|_| ())?,
@@ -195,7 +234,7 @@ impl SignIns {
         match (&k.signed_in, needs) {
             (Some(s), n) if !n.is_some_and(|n| n.ended) => {
                 let more: Vec<&String> = n.filter(|n| n.more).into_iter().flat_map(|n| &n.scopes).filter(|w| !s.scopes.contains(w)).collect();
-                json!({ "state": "in", "host": host_of(&s.issuer), "scopes": s.scopes, "at": s.at, "more": more })
+                json!({ "state": "in", "host": host_of(&s.issuer), "scopes": s.scopes, "at": s.at, "more": more, "wants": n.is_some_and(|n| n.more) })
             }
             (_, Some(n)) => json!({ "state": "needed", "ended": n.ended }),
             _ => Value::Null,
@@ -207,121 +246,171 @@ impl SignIns {
         self.at(state, name, url).needs.is_some_and(|n| !n.more)
     }
 
-    /// The server turned Mini away: remember what it said.
-    pub fn turned_away(&self, state: &HostState, name: &str, url: &str, said: &Challenge) {
+    /// The sign-in whose keys are sent now.
+    fn live(k: &Kept) -> Option<&str> {
+        k.signed_in.as_ref().filter(|_| !k.needs.as_ref().is_some_and(|n| n.ended)).map(|s| s.item.as_str())
+    }
+
+    /// The server turned Mini away: remember what it said. `with`: the sign-in it refused, if one was sent. False when there is
+    /// another sign-in by now, which this says nothing about.
+    pub fn turned_away(&self, state: &HostState, name: &str, url: &str, with: Option<&str>, at_use: bool, said: &Challenge) -> bool {
         let mut k = self.at(state, name, url);
-        k.needs = Some(Needs { metadata: said.metadata.clone(), scopes: said.scopes.clone(), ended: k.signed_in.is_some(), more: false });
+        if Self::live(&k) != with {
+            return false;
+        }
+        k.needs = Some(Needs { metadata: said.metadata.clone(), scopes: said.scopes.clone(), ended: k.signed_in.is_some(), more: false, at_use });
         let _ = self.write(state, name, Some(k));
         state.emit(Event::new("mcp.changed", json!({ "server": name })));
+        true
     }
 
     /// A tool wants access the sign-in does not give.
     pub fn wants_more(&self, state: &HostState, name: &str, url: &str, said: &Challenge) {
         let mut k = self.at(state, name, url);
         let before = k.needs.as_ref().filter(|n| n.more).map(|n| n.scopes.clone()).unwrap_or_default();
-        k.needs = Some(Needs { metadata: said.metadata.clone(), scopes: rules::both(&before, &said.scopes), ended: false, more: true });
+        k.needs = Some(Needs { metadata: said.metadata.clone(), scopes: rules::both(&before, &said.scopes), ended: false, more: true, at_use: true });
         let _ = self.write(state, name, Some(k));
         state.emit(Event::new("mcp.changed", json!({ "server": name })));
     }
 
-    pub fn works(&self, state: &HostState, name: &str, url: &str) {
+    /// The server took Mini in, with this sign-in or with none. False: that sign-in is not the one there is now, or it says nothing
+    /// about the one that is needed.
+    pub fn works(&self, state: &HostState, name: &str, url: &str, with: Option<&str>) -> bool {
         let mut k = self.at(state, name, url);
-        if k.needs.as_ref().is_some_and(|n| !n.more) {
+        let open = k.needs.as_ref().is_some_and(|n| !n.more);
+        if Self::live(&k) != with || (open && with.is_none() && k.needs.as_ref().is_some_and(|n| n.at_use || n.ended)) {
+            return false;
+        }
+        if open {
             k.needs = None;
             let _ = self.write(state, name, Some(k));
         }
-    }
-
-    /// Whether the server has said what a sign-in is for.
-    pub fn knows(&self, state: &HostState, name: &str, url: &str) -> bool {
-        self.at(state, name, url).needs.is_some_and(|n| n.metadata.is_some() || !n.scopes.is_empty())
+        true
     }
 
     pub fn has(&self, state: &HostState, name: &str, url: &str) -> bool {
-        self.at(state, name, url).signed_in.is_some()
+        Self::live(&self.at(state, name, url)).is_some()
     }
 
     /// The server refused the key before its time: the next one asked for is a new one.
-    pub fn spent(&self, state: &HostState, name: &str, url: &str) {
+    pub fn spent(&self, state: &HostState, name: &str, url: &str, with: &str) {
         let mut k = self.at(state, name, url);
-        if let Some(s) = &mut k.signed_in {
+        if let Some(s) = k.signed_in.as_mut().filter(|s| s.item == with) {
             s.ends = Some(0);
             let _ = self.write(state, name, Some(k));
         }
     }
 
-    /// The key to send to this server, renewed when it is about to end. None: there is no sign-in. The caller holds the server's
-    /// start lock, so a renewal key, which works once, is never sent twice.
-    pub async fn token(&self, state: &S, name: &str, url: &str) -> MiniResult<Option<Token>> {
-        let kept = self.at(state, name, url);
-        let Some(s) = kept.signed_in.clone().filter(|_| !kept.needs.as_ref().is_some_and(|n| n.ended)) else { return Ok(None) };
-        let keys = match stored(state, &s.item) {
-            Ok(k) => k,
+    fn held(&self, state: &HostState, name: &str, url: &str) -> MiniResult<Option<(SignedIn, Stored)>> {
+        let k = self.at(state, name, url);
+        let Some(s) = k.signed_in.clone().filter(|_| Self::live(&k).is_some()) else { return Ok(None) };
+        match stored(state, &s.item) {
+            Ok(keys) => Ok(Some((s, keys))),
             // Taken out of the Vault: the same as signed out.
             Err(e) if e.code == ErrorCode::NotFound => {
-                self.turned_away(state, name, url, &Challenge::default());
-                return Ok(None);
+                self.turned_away(state, name, url, Some(&s.item), false, &Challenge::default());
+                Ok(None)
             }
-            Err(e) => return Err(as_locked(e)),
-        };
-        let until = |ends: Option<i64>| ends.map(|e| Instant::now() + Duration::from_millis((e - EARLY_MS - now_ms()).max(0) as u64));
-        if s.ends.is_none_or(|e| e - EARLY_MS > now_ms()) {
-            return Ok(Some(Token { value: keys.access, until: until(s.ends), fresh: false }));
+            Err(e) => Err(as_locked(e)),
         }
-        let ended = || {
-            self.turned_away(state, name, url, &Challenge::default());
+    }
+
+    /// The key to send to this server, renewed when it is about to end. None: there is no sign-in.
+    pub async fn token(&self, state: &S, name: &str, url: &str) -> MiniResult<Option<Token>> {
+        let Some((s, keys)) = self.held(state, name, url)? else { return Ok(None) };
+        if !s.due() {
+            return Ok(Some(token_of(&s, keys.access, false)));
+        }
+        // On its own: a renewal key works once, so whoever asked may go away and the answer is still kept.
+        let (state, name, url) = (state.clone(), name.to_string(), url.to_string());
+        tokio::spawn(async move { state.mcp.sign_ins.renew(&state, &name, &url).await }).await.map_err(|e| MiniError::internal(e.to_string()))?
+    }
+
+    fn turn(&self, name: &str) -> Arc<tokio::sync::Mutex<()>> {
+        self.turns.lock().unwrap().entry(name.to_string()).or_default().clone()
+    }
+
+    async fn renew(&self, state: &S, name: &str, url: &str) -> MiniResult<Option<Token>> {
+        let turn = self.turn(name);
+        let _turn = turn.lock().await;
+        let Some((mut s, keys)) = self.held(state, name, url)? else { return Ok(None) };
+        if !s.due() {
+            return Ok(Some(token_of(&s, keys.access, true)));
+        }
+        let ended = |s: &SignedIn| {
+            self.turned_away(state, name, url, Some(&s.item), false, &Challenge::default());
             Ok(None)
         };
-        let Some(refresh) = keys.refresh.clone() else { return ended() };
+        let Some(refresh) = keys.refresh.clone() else { return ended(&s) };
         let client = Client { id: s.client.clone(), secret: keys.client_secret.clone(), basic: s.basic };
         let mut form = vec![("grant_type", "refresh_token"), ("refresh_token", refresh.as_str()), ("resource", s.resource.as_str())];
         let header = client.sign(&mut form);
-        let own = own_network(url).await;
-        let (status, v) = ask(own, Some((rules::form(&form), "application/x-www-form-urlencoded")), &s.token, header).await?;
-        if status != 200 {
-            // Only a plain no ends the sign-in: a service that is down says nothing about it.
-            return if (400..=401).contains(&status) && matches!(v["error"].as_str(), Some("invalid_grant" | "invalid_client" | "unauthorized_client")) {
-                ended()
-            } else {
-                Err(refused("sign_in_down", "Its sign-in service did not answer properly. Try again in a moment."))
+        let (status, v) = ask(s.own, Some((rules::form(&form), "application/x-www-form-urlencoded")), &s.token, header).await?;
+        if status != 200 || v["error"].is_string() {
+            // Only a plain no ends the sign-in: a service that is down says nothing about it. Some say no with a 200.
+            return match v["error"].as_str().filter(|_| matches!(status, 200 | 400 | 401 | 403)) {
+                Some("invalid_grant" | "bad_refresh_token") => ended(&s),
+                Some("invalid_client" | "unauthorized_client") => {
+                    self.unknown(state, name, url)?;
+                    ended(&s)
+                }
+                _ => Err(refused("sign_in_down", "Its sign-in service did not answer properly. Try again in a moment.")),
             };
         }
         let new = rules::keys(&v)?;
-        let ends = new.expires_in.map(|l| now_ms() + l as i64 * 1000);
         let keys = Stored { access: new.access.clone(), refresh: new.refresh.or(keys.refresh), client_secret: keys.client_secret, earlier: keys.earlier };
-        let mut now = self.at(state, name, url);
         // Signed out while the service was asked: what it gave is not kept.
-        if now.signed_in.as_ref().is_none_or(|n| n.item != s.item) {
-            tokio::spawn(tell(Taken { was: s, keys, own }));
+        if Self::live(&self.at(state, name, url)) != Some(s.item.as_str()) {
+            tokio::spawn(tell(vec![Taken { was: s, keys }]));
             return Ok(None);
         }
         state.vault()?.update(&s.item, json!({ "token": serde_json::to_string(&keys).unwrap_or_default() })).map_err(as_locked)?;
-        if let Some(n) = &mut now.signed_in {
-            n.ends = ends;
-            if let Some(got) = new.scopes {
-                n.scopes = got;
-            }
+        s.lasts(new.expires_in);
+        if let Some(got) = new.scopes {
+            s.scopes = got;
         }
-        self.write(state, name, Some(now))?;
-        Ok(Some(Token { value: new.access, until: until(ends), fresh: true }))
+        self.change(state, name, url, |k| {
+            if let Some(n) = k.signed_in.as_mut().filter(|n| n.item == s.item) {
+                (n.ends, n.early, n.scopes) = (s.ends, s.early, s.scopes.clone());
+            }
+        })?;
+        Ok(Some(token_of(&s, new.access, true)))
+    }
+
+    /// The service no longer takes what Mini says it is: the next sign-in starts from there.
+    fn unknown(&self, state: &HostState, name: &str, url: &str) -> MiniResult<()> {
+        self.change(state, name, url, |k| {
+            if let Some(s) = &mut k.signed_in {
+                s.tried = true;
+            }
+            if let Some(h) = &mut k.by_hand {
+                h.works = false;
+            }
+        })
     }
 
     // ---- the person signs in
 
     /// Find out how `name` is signed in to, open the door for the answer, and say what the person is about to agree to.
-    pub async fn begin(self: &SignIns, state: &S, name: &str, url: &str, address: &str, asked: Option<Challenge>, body: &Value) -> MiniResult<Value> {
+    pub async fn begin(self: &SignIns, state: &S, name: &str, url: &str, address: &str, asked: Challenge, body: &Value) -> MiniResult<Value> {
         vault_open(state)?;
         let server = Url::parse(address).map_err(|_| MiniError::invalid("The address cannot be read."))?;
         if server.scheme() != "https" && !rules::is_this_computer(server.host_str().unwrap_or_default()) {
             return Err(refused("sign_in_address", "Its address is not encrypted (http), so Mini does not sign in there. Use its https address."));
         }
-        let mut kept = self.at(state, name, url);
+        let kept = self.at(state, name, url);
         let own = own_network(address).await;
-        let said = match (&kept.needs, asked) {
-            (Some(n), None) => Challenge { bearer: true, metadata: n.metadata.clone(), scopes: n.scopes.clone(), error: None },
-            (_, asked) => asked.unwrap_or_default(),
+        // What it says now goes before what it said then, unless it was a tool that asked for more.
+        let wants = kept.needs.as_ref().is_some_and(|n| n.more);
+        let said = match kept.needs {
+            Some(n) if n.more || !asked.bearer => Challenge { bearer: true, metadata: asked.metadata.or(n.metadata), scopes: rules::both(&n.scopes, &asked.scopes), error: None },
+            _ => asked,
         };
         let (resource, service) = discover(&server, own, &said).await?;
+        // One at a time: the door of the one before is shut first, so this one can stand there.
+        if let Some(old) = self.flows.lock().unwrap().remove(name) {
+            old.end(Step::Failed(refused("sign_in_replaced", "Another sign-in was started.")));
+        }
         let before = kept.signed_in.clone().filter(|s| s.issuer == service.issuer);
         // The door it knows Mini by, if there was a sign-in: another one would have to be made known first.
         let known = before.as_ref().and_then(|b| Url::parse(&b.back).ok()).and_then(|u| u.port());
@@ -329,31 +418,49 @@ impl SignIns {
         let port = listener.local_addr().map_err(|e| MiniError::internal(e.to_string()))?.port();
         let mut back = format!("http://127.0.0.1:{port}/callback");
 
-        let mut typed = false;
-        if let Some(id) = body["clientId"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        let mut by_hand = kept.by_hand.clone().filter(|h| h.issuer == service.issuer);
+        let client_needed = |id: Option<&str>| MiniError::new(ErrorCode::Conflict, "This service has to know Mini before you can sign in. Add Mini on its page for apps, then type the ID it gives you.")
+            .with_detail(json!({ "reason": "client_needed", "back": format!("http://127.0.0.1:{DOOR}/callback"), "host": host_of(&service.issuer), "id": id }));
+        let typed = body["clientId"].as_str().map(str::trim).filter(|s| !s.is_empty());
+        if let Some(id) = typed {
+            // Typed for the service that was on the screen, and for no other one the server may name since.
+            if body["for"].as_str() != Some(host_of(&service.issuer).as_str()) {
+                return Err(client_needed(None));
+            }
             if id.len() > 2000 || id.chars().any(char::is_control) {
                 return Err(MiniError::invalid("That app ID cannot be read."));
             }
+            let was = by_hand.take().filter(|h| h.id == id).and_then(|h| h.secret);
             let secret = match body["clientSecret"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
                 Some(s) => state.vault()?.create(json!({ "kind": "api_key", "provider": name, "name": format!("{name}: app secret"), "key": s })).map_err(as_locked)?["id"].as_str().map(String::from),
-                None => None,
+                None => was,
             };
-            if let Some(old) = kept.by_hand.take().and_then(|h| h.secret) {
+            let old = kept.by_hand.as_ref().and_then(|h| h.secret.clone()).filter(|o| Some(o) != secret.as_ref());
+            by_hand = Some(ByHand { issuer: service.issuer.clone(), id: id.to_string(), secret, works: false });
+            self.change(state, name, url, |k| k.by_hand = by_hand.clone())?;
+            if let Some(old) = old {
                 let _ = state.vault()?.delete(&old);
             }
-            typed = true;
-            kept.by_hand = Some(ByHand { issuer: service.issuer.clone(), id: id.to_string(), secret, works: false });
-            self.write(state, name, Some(kept.clone()))?;
         }
-        let client = if let Some(h) = kept.by_hand.as_ref().filter(|h| h.issuer == service.issuer && (h.works || typed)) {
+        let missing = |e: &MiniError| e.code == ErrorCode::NotFound;
+        let again = before.as_ref().filter(|b| !b.tried && (b.back == back || (second.is_some() && b.back == format!("http://localhost:{port}/callback"))));
+        // Its keys can be gone from the Vault, and the secret of the registration with them: then a new one is made.
+        let again = match again.map(|b| Ok::<_, MiniError>((b, stored(state, &b.item)?.client_secret))).transpose() {
+            Err(e) if missing(&e) => None,
+            r => r.map_err(as_locked)?,
+        };
+        let client = if let Some(h) = by_hand.as_ref().filter(|h| h.works || typed.is_some()) {
             if port != DOOR {
-                return Err(MiniError::new(ErrorCode::Conflict, format!("Another program uses the address this service sends you back to (port {DOOR}). Close it, then try again.")).with_detail(json!({ "reason": "door_taken" })));
+                return Err(MiniError::new(ErrorCode::Conflict, format!("Something else uses the address this service sends you back to (port {DOOR}): another sign-in or another program. Finish or close it, then try again.")).with_detail(json!({ "reason": "door_taken" })));
             }
-            let secret = h.secret.as_ref().map(|id| state.vault()?.secret(id, "key")).transpose().map_err(as_locked)?;
+            let secret = match h.secret.as_ref().map(|id| state.vault()?.secret(id, "key")).transpose() {
+                Err(e) if missing(&e) => return Err(client_needed(Some(&h.id))),
+                r => r.map_err(as_locked)?,
+            };
             Client { id: h.id.clone(), secret, basic: rules::basic_only(&service.auth) }
-        } else if let Some(b) = before.as_ref().filter(|b| b.back == back || (second.is_some() && b.back == format!("http://localhost:{port}/callback"))) {
+        } else if let Some((b, secret)) = again {
             back = b.back.clone();
-            Client { id: b.client.clone(), secret: stored(state, &b.item).map_err(as_locked)?.client_secret, basic: b.basic }
+            Client { id: b.client.clone(), secret, basic: b.basic }
         } else if service.reads_document && document_is_there().await {
             Client { id: DOCUMENT.into(), ..Default::default() }
         } else if let Some(at) = &service.register {
@@ -366,12 +473,13 @@ impl SignIns {
                 r => r?,
             }
         } else {
-            return Err(MiniError::new(ErrorCode::Conflict, "This service has to know Mini before you can sign in. Add Mini on its page for apps, then type the ID it gives you.")
-                .with_detail(json!({ "reason": "client_needed", "back": format!("http://127.0.0.1:{DOOR}/callback"), "host": host_of(&service.issuer) })));
+            return Err(client_needed(by_hand.as_ref().map(|h| h.id.as_str())));
         };
 
         let given = before.map(|b| b.scopes).unwrap_or_default();
-        let scopes = rules::ask_for(&said.scopes, &resource.scopes, &given, &service);
+        // A tool wants more and the server does not say what: all it lists.
+        let challenged = if wants && said.scopes.iter().all(|s| given.contains(s)) { rules::both(&said.scopes, &resource.scopes) } else { said.scopes };
+        let scopes = rules::ask_for(&challenged, &resource.scopes, &given, &service);
         let (secret_state, verifier) = (rules::random(), rules::random());
         let page = rules::sign_in_page(&service, &client.id, &back, &scopes, &resource.resource, &secret_state, &verifier)?;
         let host = host_of(&service.page);
@@ -386,6 +494,11 @@ impl SignIns {
             server: name.to_string(), url: url.to_string(), resource: resource.resource, service, client, back, scopes,
             state: secret_state, verifier, own, step: Mutex::new(Step::Waiting), over: tokio::sync::Notify::new(),
         });
+        if !state.mcp.signs_in_at(state, name, url) {
+            return Err(refused("sign_in_replaced", "Its address was changed meanwhile. Start again."));
+        }
+        // Until it ends well, this is no proof that the service still knows Mini.
+        self.unknown(state, name, url)?;
         if let Some(old) = self.flows.lock().unwrap().insert(name.to_string(), flow.clone()) {
             old.end(Step::Failed(refused("sign_in_replaced", "Another sign-in was started.")));
         }
@@ -421,7 +534,10 @@ impl SignIns {
         let f = self.flow(name, id)?;
         let not_it = || MiniError::invalid("That is not the address this sign-in ends on. It starts with the one your browser could not open, and has “code=” in it.");
         let u = Url::parse(address.trim()).map_err(|_| not_it())?;
-        if u.path() != "/callback" || !answered(state, &f, u.query().unwrap_or_default()).await {
+        let (st, query) = (state.clone(), u.query().unwrap_or_default().to_string());
+        // On its own: the answer works once, so it is used to the end even if the window that gave it closes.
+        let took = u.path() == "/callback" && tokio::spawn(async move { answered(&st, &f, &query).await }).await.unwrap_or(false);
+        if !took {
             return Err(not_it());
         }
         self.step(name, id)
@@ -429,6 +545,10 @@ impl SignIns {
 
     /// Trade the code for keys and keep them.
     async fn finish(&self, state: &S, f: &Flow, code: &str) -> MiniResult<()> {
+        // The code works once, so there has to be a place for the keys first; and no renewal of the keys before runs beside it.
+        vault_open(state)?;
+        let turn = self.turn(&f.server);
+        let _turn = turn.lock().await;
         let mut form = vec![("grant_type", "authorization_code"), ("code", code), ("redirect_uri", f.back.as_str()), ("code_verifier", f.verifier.as_str()), ("resource", f.resource.as_str())];
         let header = f.client.sign(&mut form);
         let (status, v) = ask(f.own, Some((rules::form(&form), "application/x-www-form-urlencoded")), &f.service.token, header).await?;
@@ -437,31 +557,37 @@ impl SignIns {
         }
         let new = rules::keys(&v)?;
         let mut keys = Stored { access: new.access, refresh: new.refresh, client_secret: f.client.secret.clone(), earlier: vec![] };
-        let was = |item: String| SignedIn {
-            item, issuer: f.service.issuer.clone(), token: f.service.token.clone(), revoke: f.service.revoke.clone(), resource: f.resource.clone(),
+        let mut was = SignedIn {
+            item: String::new(), issuer: f.service.issuer.clone(), token: f.service.token.clone(), revoke: f.service.revoke.clone(), resource: f.resource.clone(),
             client: f.client.id.clone(), basic: f.client.basic, back: f.back.clone(),
             // Left out, it gave what was asked for.
-            scopes: new.scopes.clone().unwrap_or_else(|| f.scopes.clone()), ends: new.expires_in.map(|l| now_ms() + l as i64 * 1000), at: now_ms(),
+            scopes: new.scopes.clone().unwrap_or_else(|| f.scopes.clone()), ends: None, early: 0, at: now_ms(), own: f.own, tried: false,
         };
+        was.lasts(new.expires_in);
         // Stopped or replaced while the service was asked: what it gave is handed back, not kept.
-        if self.flow(&f.server, &f.id).is_err() {
-            tokio::spawn(tell(Taken { was: was(String::new()), keys, own: f.own }));
+        if self.flow(&f.server, &f.id).is_err() || !state.mcp.signs_in_at(state, &f.server, &f.url) {
+            tokio::spawn(tell(vec![Taken { was, keys }]));
             return Err(refused("sign_in_cancelled", "The sign-in was stopped."));
         }
-        let old = self.read(state, &f.server).and_then(|o| o.signed_in);
-        if let Some((was, mut k)) = old.as_ref().and_then(|o| Some((o.clone(), stored(state, &o.item).ok()?))) {
+        let old = self.at(state, &f.server, &f.url).signed_in;
+        if let Some((before, mut k)) = old.as_ref().and_then(|o| Some((o.clone(), stored(state, &o.item).ok()?))) {
             keys.earlier = std::mem::take(&mut k.earlier);
-            keys.earlier.push((was, k));
+            keys.earlier.push((before, k));
             let n = keys.earlier.len();
             keys.earlier.drain(..n.saturating_sub(EARLIER_KEPT));
         }
         let vault = state.vault()?;
-        let made = vault
-            .create(json!({ "kind": "portal_token", "portalUrl": f.resource, "name": format!("{}: sign-in", f.server), "token": serde_json::to_string(&keys).unwrap_or_default() }))
-            .map_err(as_locked)?;
-        let item = made["id"].as_str().ok_or_else(|| MiniError::internal("the Vault gave no id"))?.to_string();
+        let made = match vault.create(json!({ "kind": "portal_token", "portalUrl": f.resource, "name": format!("{}: sign-in", f.server), "token": serde_json::to_string(&keys).unwrap_or_default() })) {
+            Ok(m) => m,
+            Err(e) => {
+                keys.earlier.clear();
+                tokio::spawn(tell(vec![Taken { was, keys }]));
+                return Err(as_locked(e));
+            }
+        };
+        was.item = made["id"].as_str().ok_or_else(|| MiniError::internal("the Vault gave no id"))?.to_string();
         let mut kept = self.at(state, &f.server, &f.url);
-        kept.signed_in = Some(was(item));
+        kept.signed_in = Some(was);
         kept.needs = None;
         if let Some(h) = kept.by_hand.as_mut().filter(|h| h.id == f.client.id) {
             h.works = true;
@@ -470,51 +596,88 @@ impl SignIns {
         if let Some(o) = old {
             let _ = vault.delete(&o.item);
         }
+        if let Ok(t) = self.clear(state, &f.server) {
+            tokio::spawn(tell(t));
+        }
         Ok(())
     }
 
     // ---- and out again
 
     /// Take the sign-in away here: the keys leave the Vault. The answer is for telling the service.
-    pub fn take(&self, state: &HostState, name: &str) -> MiniResult<Option<Taken>> {
+    pub fn take(&self, state: &HostState, name: &str) -> MiniResult<Vec<Taken>> {
         self.flows.lock().unwrap().remove(name).inspect(|f| f.end(Step::Failed(refused("sign_in_cancelled", "The sign-in was stopped."))));
-        let Some(mut kept) = self.read(state, name) else { return Ok(None) };
-        let Some(was) = kept.signed_in.take() else { return Ok(None) };
-        let keys = match stored(state, &was.item) {
-            Ok(k) => Some(k),
-            Err(e) if e.code == ErrorCode::NotFound => None,
-            Err(e) => return Err(as_locked(e)),
-        };
-        if keys.is_some() {
-            state.vault()?.delete(&was.item).map_err(as_locked)?;
+        let Some(mut kept) = self.read(state, name) else { return Ok(vec![]) };
+        if let Some(was) = kept.signed_in.take() {
+            kept.left.push(was);
+            kept.needs = Some(Needs { at_use: true, ..Default::default() });
         }
-        let own = Url::parse(&was.resource).ok().and_then(|u| u.host_str().map(mini_caps::net::is_local_host)).unwrap_or(false);
-        kept.needs = Some(Needs::default());
+        // Whole or not at all: with the Vault locked the keys cannot be taken out, so nothing changes.
+        if !kept.left.is_empty() {
+            vault_open(state)?;
+        }
         self.write(state, name, Some(kept))?;
-        Ok(keys.map(|keys| Taken { was, keys, own }))
+        self.clear(state, name)
+    }
+
+    /// Take the keys of sign-ins that are over out of the Vault.
+    fn clear(&self, state: &HostState, name: &str) -> MiniResult<Vec<Taken>> {
+        let mut out = vec![];
+        while let Some(mut kept) = self.read(state, name) {
+            let Some(was) = kept.left.pop() else { break };
+            match stored(state, &was.item) {
+                Ok(keys) => {
+                    state.vault()?.delete(&was.item).map_err(as_locked)?;
+                    out.push(Taken { was, keys });
+                }
+                Err(e) if e.code == ErrorCode::NotFound => {}
+                Err(e) => return Err(as_locked(e)),
+            }
+            self.write(state, name, Some(kept))?;
+        }
+        Ok(out)
     }
 
     /// The server is gone, or has another address: nothing about its sign-in is kept.
     pub fn forget(&self, state: &HostState, name: &str) -> MiniResult<()> {
-        if let Some(t) = self.take(state, name)? {
-            if let Ok(rt) = tokio::runtime::Handle::try_current() {
-                rt.spawn(tell(t));
-            }
+        if self.read(state, name).is_none() {
+            return Ok(());
+        }
+        let t = self.take(state, name)?;
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            rt.spawn(tell(t));
         }
         self.write(state, name, None)
     }
+
+    /// `mcp.json` was changed by hand: sign-ins of servers that are gone or live elsewhere now go too. With the Vault locked they
+    /// stay, sent nowhere, until there is another chance.
+    pub fn keep_only(&self, state: &HostState, there: impl Fn(&str) -> Option<String>) {
+        for key in state.store.kv_list(NS, "signin/").unwrap_or_default() {
+            let name = key.trim_start_matches("signin/");
+            if self.read(state, name).is_some_and(|k| there(name).as_ref() != Some(&k.url)) {
+                let _ = self.forget(state, name);
+            }
+        }
+    }
+}
+
+fn token_of(s: &SignedIn, value: String, fresh: bool) -> Token {
+    Token { value, until: s.ends.map(|e| Instant::now() + Duration::from_millis((e - s.early - now_ms()).max(0) as u64)), fresh, item: s.item.clone() }
 }
 
 /// Tell the service that the keys are no longer to work. False: it could not be told.
-pub async fn tell(t: Taken) -> bool {
+pub async fn tell(taken: Vec<Taken>) -> bool {
     let mut all = true;
-    for (was, keys) in t.keys.earlier.iter().chain([&(t.was, t.keys.clone())]) {
-        all &= tell_one(t.own, was, keys).await;
+    for t in taken {
+        for (was, keys) in t.keys.earlier.iter().chain([&(t.was, t.keys.clone())]) {
+            all &= tell_one(was, keys).await;
+        }
     }
     all
 }
 
-async fn tell_one(own: bool, was: &SignedIn, keys: &Stored) -> bool {
+async fn tell_one(was: &SignedIn, keys: &Stored) -> bool {
     let Some(at) = was.revoke.clone() else { return false };
     let client = Client { id: was.client.clone(), secret: keys.client_secret.clone(), basic: was.basic };
     let mut all = true;
@@ -523,7 +686,7 @@ async fn tell_one(own: bool, was: &SignedIn, keys: &Stored) -> bool {
         let Some(key) = key else { continue };
         let mut form = vec![("token", key), ("token_type_hint", kind)];
         let header = client.sign(&mut form);
-        let r = ask(own, Some((rules::form(&form), "application/x-www-form-urlencoded")), &at, header).await;
+        let r = ask(was.own, Some((rules::form(&form), "application/x-www-form-urlencoded")), &at, header).await;
         all &= matches!(r, Ok((200..=299, _)));
     }
     all
@@ -569,8 +732,11 @@ async fn discover(server: &Url, own: bool, said: &Challenge) -> MiniResult<(Reso
     let mut resource = None;
     let named = said.metadata.iter().cloned();
     for page in named.chain(rules::resource_pages(server)) {
-        ok(&page)?;
-        let (status, doc) = ask(own, None, &page, None).await?;
+        // One it names wrongly, or that does not answer, is no reason to stop: the known places come next.
+        if ok(&page).is_err() {
+            continue;
+        }
+        let Ok((status, doc)) = ask(own, None, &page, None).await else { continue };
         if status == 200 && doc.is_object() {
             resource = Some(rules::resource(&doc, server)?);
             break;
@@ -581,7 +747,13 @@ async fn discover(server: &Url, own: bool, said: &Challenge) -> MiniResult<(Reso
     let issuer = ok(&resource.service)?;
     let mut last = refused("sign_in_unknown", "Mini could not find out how to sign in to it. If it gives you a key, add the key instead.");
     for page in rules::service_pages(&issuer) {
-        let (status, doc) = ask(own, None, &page, None).await?;
+        let (status, doc) = match ask(own, None, &page, None).await {
+            Ok(r) => r,
+            Err(e) => {
+                last = e;
+                continue;
+            }
+        };
         if status == 200 && doc.is_object() {
             match rules::service(&doc, &resource.service, &ok) {
                 Ok(s) => return Ok((resource, s)),
@@ -624,7 +796,16 @@ async fn register(own: bool, at: &str, back: &str, service: &Service) -> MiniRes
 /// Open the address the answer comes back to, on this computer alone. The second is the same door by its other number, for
 /// services that call it `localhost`; none means somebody else may stand there, so that name is not used.
 async fn door(first: u16) -> MiniResult<(TcpListener, Option<TcpListener>)> {
-    let l = match TcpListener::bind(("127.0.0.1", first)).await {
+    let mut l = TcpListener::bind(("127.0.0.1", first)).await;
+    for _ in 0..5 {
+        if l.is_ok() {
+            break;
+        }
+        // A sign-in that just ended may still be shutting it.
+        tokio::time::sleep(Duration::from_millis(40)).await;
+        l = TcpListener::bind(("127.0.0.1", first)).await;
+    }
+    let l = match l {
         Ok(l) => l,
         Err(_) => TcpListener::bind(("127.0.0.1", 0)).await.map_err(|e| MiniError::internal(format!("could not open an address for the answer: {e}")))?,
     };

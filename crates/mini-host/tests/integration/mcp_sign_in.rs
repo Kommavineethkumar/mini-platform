@@ -148,6 +148,7 @@ async fn keys_are_renewed_once_and_a_sign_in_that_ended_is_asked_for_again() {
     t.sign_in(json!({})).await;
     // A key about to end is renewed before it is used, once, whoever asks at the same time.
     s.set("lasts=3600").await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
     let calls = futures_util::future::join_all((0..4).map(|_| t.person_calls("mcp.fake.echo", json!({ "text": "x" })))).await;
     assert!(calls.iter().all(|(_, r)| said(r) == "echo: x"), "{calls:?}");
     let renewals = |a: Vec<Value>| a.iter().filter(|q| q["grant_type"] == "refresh_token").count();
@@ -164,6 +165,10 @@ async fn keys_are_renewed_once_and_a_sign_in_that_ended_is_asked_for_again() {
     let r = t.wanted().await;
     assert!(r["error"]["message"].as_str().unwrap().contains("Sign in to fake first"), "{r}");
     assert_eq!(t.server().await["signIn"], json!({ "state": "needed", "ended": true }));
+    // It has forgotten Mini too: its page says so, and the next try makes Mini known again.
+    s.set("strangers=1").await;
+    let (_, b) = t.begin(json!({})).await;
+    assert_eq!(get(b["page"].as_str().unwrap()).await.0, 400);
     t.sign_in(json!({})).await;
     assert_eq!(t.press_start().await["status"], "running");
     let (_, items) = t.sh("GET", "/api/v1/vault/items", None).await;
@@ -187,6 +192,13 @@ async fn a_tool_that_wants_more_access_waits_for_the_person() {
     assert_eq!((&now["status"], &now["signIn"]["scopes"], &now["signIn"]["more"]), (&json!("running"), &json!(["read"]), &json!(["write"])), "the rest goes on: {now}");
     let (_, r) = t.person_calls("mcp.fake.echo", json!({ "text": "still" })).await;
     assert_eq!(said(&r), "echo: still");
+    // A key taken back early: a new one is fetched. What may change something is not sent twice, and the sign-in goes on.
+    s.set("forget=1").await;
+    let (_, r) = t.person_calls("mcp.fake.echo", json!({ "text": "n" })).await;
+    assert_eq!(r["error"]["detail"]["reason"], "renewed", "{r}");
+    assert!(!r.to_string().contains("resource_metadata"), "a server's own words about signing in stay here: {r}");
+    assert_eq!(said(&t.person_calls("mcp.fake.echo", json!({ "text": "n" })).await.1), "echo: n");
+    assert_eq!(t.server().await["signIn"]["state"], "in");
     // Asked for again: what was given stays, what is new is named, and the app is not registered twice.
     let b = t.sign_in(json!({})).await;
     assert_eq!((&b["scopes"], &b["new"]), (&json!(["read", "write", "offline_access"]), &json!(["write"])));
@@ -255,9 +267,11 @@ async fn a_service_that_must_know_mini_first_says_what_to_type() {
     assert_eq!(r["error"]["detail"]["back"], "http://127.0.0.1:47823/callback");
     // The door it names can be taken by another test of this file at the same moment.
     let mut b = (0, Value::Null);
+    let host = s.1.trim_start_matches("http://");
+    assert_eq!(t.begin(json!({ "clientId": "by-hand", "clientSecret": "hush-hush", "for": "elsewhere.example" })).await.1["error"]["detail"]["reason"], "client_needed", "typed for another service");
     for id in ["mistyped", "by-hand"] {
         for _ in 0..100 {
-            b = t.begin(json!({ "clientId": id, "clientSecret": "hush-hush" })).await;
+            b = t.begin(json!({ "clientId": id, "clientSecret": "hush-hush", "for": host })).await;
             if b.1["error"]["detail"]["reason"] != "door_taken" {
                 break;
             }
@@ -268,7 +282,8 @@ async fn a_service_that_must_know_mini_first_says_what_to_type() {
             // Only the service's own page shows it. Trying again asks for the ID again.
             assert_eq!(get(b.1["page"].as_str().unwrap()).await.0, 400);
             assert_eq!(t.sh("DELETE", &format!("/api/v1/mcp/servers/fake/sign-in/{}", b.1["id"].as_str().unwrap()), None).await.0, 200);
-            assert_eq!(t.begin(json!({})).await.1["error"]["detail"]["reason"], "client_needed");
+            let (_, r) = t.begin(json!({})).await;
+            assert_eq!((&r["error"]["detail"]["reason"], &r["error"]["detail"]["id"]), (&json!("client_needed"), &json!("mistyped")));
         }
     }
     let (_, items) = t.sh("GET", "/api/v1/vault/items", None).await;
@@ -327,5 +342,58 @@ async fn keys_never_follow_a_server_to_another_address_and_only_the_person_signs
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert_eq!(s.seen().await["lasting"], 0);
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_server_that_greets_anybody_and_wants_the_person_for_its_tools() {
+    let t = T::start().await;
+    let s = Service::start("modern");
+    s.set("yes=1&open=1").await;
+    t.add(json!({ "url": s.url() })).await;
+    assert_eq!(t.press_start().await["status"], "running");
+    let (_, r) = t.person_calls("mcp.fake.echo", json!({ "text": "x" })).await;
+    assert_eq!(r["error"]["detail"]["reason"], "needs_sign_in", "{r}");
+    // That it lets Mini look again is no sign-in.
+    t.wanted().await;
+    t.sign_in(json!({})).await;
+    assert_eq!(t.press_start().await["status"], "running");
+    assert_eq!(said(&t.person_calls("mcp.fake.echo", json!({ "text": "x" })).await.1), "echo: x");
+    // Over at the service: the next call finds out, and it is not tried for ever.
+    s.set("end=1").await;
+    let (_, r) = t.person_calls("mcp.fake.echo", json!({ "text": "x" })).await;
+    assert_eq!(r["error"]["detail"]["reason"], "needs_sign_in", "{r}");
+    assert_eq!(t.server().await["signIn"], json!({ "state": "needed", "ended": true }));
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_changed_by_hand_leaves_no_keys_behind() {
+    let t = T::start().await;
+    let s = Service::start("modern");
+    s.set("yes=1").await;
+    let file = t.dir.path().join("profile/mcp.json");
+    let items = || async { t.sh("GET", "/api/v1/vault/items", None).await.1.as_array().unwrap().len() };
+    for locked in [false, true] {
+        t.add(json!({ "url": s.url() })).await;
+        t.wanted().await;
+        t.sign_in(json!({})).await;
+        assert_eq!(items().await, 1);
+        if locked {
+            t.sh("POST", "/api/v1/vault/lock", None).await;
+        }
+        // Not a whole file: a slip of the hand is no sign-out.
+        let was = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, "{").unwrap();
+        t.sh("GET", "/api/v1/mcp/servers", None).await;
+        std::fs::write(&file, was.replace("/mcp\"", "/mcp?elsewhere=1\"")).unwrap();
+        assert_eq!(t.server().await["signIn"], Value::Null, "the sign-in was made for the other address");
+        if locked {
+            t.sh("POST", "/api/v1/vault/unlock", Some(json!({}))).await;
+            assert_eq!(items().await, 1);
+            t.sh("DELETE", "/api/v1/mcp/servers/fake", None).await;
+        }
+        assert_eq!(items().await, 0, "locked: {locked}");
+    }
     t.host.stop().await.unwrap();
 }

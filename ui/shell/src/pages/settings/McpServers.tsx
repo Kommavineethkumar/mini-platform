@@ -96,6 +96,7 @@ export function McpServers(props: PageProps) {
                   <RowMenu label={`Server ${s.name}`} items={[
                     ...(s.enabled && s.status === "running" && (s.waiting || primaryAction(s)?.action !== "stop") ? [{ text: "Stop", icon: "stop", run: () => void run(s, "stop") }] : []),
                     { text: "Edit", icon: "edit", run: () => setEditing({ editing: true, draft: draftOfServer(s) }) },
+                    ...(s.enabled && s.signIn?.state === "in" && !s.signIn.wants ? [{ text: "Sign in again", icon: "key", run: () => setSigningIn(s.name) }] : []),
                     ...(s.signIn?.state === "in" ? [{ text: "Sign out…", icon: "logout", run: () => signOut(s) }] : []),
                     ...(s.enabled ? [{ text: "Turn off", icon: "pause", run: () => void run(s, "disable") }] : []),
                     { text: "Remove…", icon: "trash", danger: true, run: () => askConfirm({

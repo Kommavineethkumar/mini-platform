@@ -417,6 +417,8 @@ pub struct Conn {
     timeout: Duration,
     started_at: i64,
     token_expires: Option<std::time::Instant>,
+    /// The sign-in (`mcp_sign_in.rs`) whose key it sends.
+    signed: Option<String>,
     /// `None` while the server is being asked; then the older version it answered with, or modern.
     speaks: Mutex<Speaks>,
     /// Keeps the program's own temp folder for as long as it runs.
@@ -1086,11 +1088,14 @@ impl McpHub {
     pub fn load_arc(&self, state: &HostState) -> Arc<BTreeMap<String, ServerCfg>> {
         let stamp = std::fs::metadata(self.path()).ok().and_then(|m| m.modified().ok().map(|t| (t, m.len())));
         let mut killed: Vec<(String, Arc<Conn>)> = Vec::new();
+        let mut read = false;
         let servers = {
             let mut g = self.inner.lock().unwrap();
             if g.cfg.stamp != stamp || (stamp.is_none() && !g.cfg.servers.is_empty()) {
                 let (servers, problem) = read_file(&self.path());
                 let servers = Arc::new(servers);
+                // Not when part of it could not be read: a slip of the hand is no sign-out.
+                read = problem.is_none();
                 g.cfg = CfgCache { stamp, servers: servers.clone(), problem };
                 let stale: Vec<String> = g
                     .conns
@@ -1109,6 +1114,9 @@ impl McpHub {
         for (n, c) in killed {
             c.kill_now();
             state.emit(Event::new("mcp.changed", json!({ "server": n })));
+        }
+        if read {
+            self.sign_ins.keep_only(state, |n| servers.get(n).and_then(ServerCfg::sign_in_url).map(String::from));
         }
         servers
     }
@@ -1557,23 +1565,33 @@ impl McpHub {
         }
         if let Some(url) = cfg.sign_in_url() {
             let refused = |r: &MiniResult<Listed>| r.as_ref().err().filter(|e| answered_status(e, 401)).cloned();
-            // A key that was kept may have been taken back early: one try with a new one.
-            if refused(&r).is_some_and(|e| e.detail.is_some_and(|d| d["signed"] == false)) {
-                self.sign_ins.spent(state, &cfg.name, url);
+            let sent = |e: &MiniError| e.detail.as_ref().map(|d| (d["signed"]["item"].as_str().map(String::from), d["signed"]["fresh"] == true)).unwrap_or_default();
+            for _ in 0..2 {
+                let Some(e) = refused(&r) else { break };
+                match sent(&e) {
+                    // A key that was kept may have been taken back early: one try with a new one.
+                    (Some(item), false) => self.sign_ins.spent(state, &cfg.name, url, &item),
+                    // Signed in while this was on its way.
+                    (None, _) if self.sign_ins.has(state, &cfg.name, url) => {}
+                    _ => break,
+                }
                 r = self.connect_once(state, cfg, actor, ctx, known).await;
             }
-            match refused(&r) {
-                Some(e) => {
+            match (refused(&r), &r) {
+                (Some(e), _) => {
                     let said = said_no(&e);
-                    if said.bearer || cfg.headers.is_empty() {
-                        self.sign_ins.turned_away(state, &cfg.name, url, &said);
+                    if (said.bearer || cfg.headers.is_empty()) && (self.sign_ins.turned_away(state, &cfg.name, url, sent(&e).0.as_deref(), false, &said) || self.sign_ins.waits(state, &cfg.name, url)) {
                         return Err(Self::sign_in_error(&cfg.name));
                     }
                 }
-                None if r.is_ok() => self.sign_ins.works(state, &cfg.name, url),
-                None => {}
+                (None, Ok((conn, _, _))) if !self.sign_ins.works(state, &cfg.name, url, conn.signed.as_deref()) => {
+                    conn.kill_now();
+                    return Err(Self::sign_in_error(&cfg.name));
+                }
+                _ => {}
             }
         }
+        let r = r.map_err(quiet);
         if let Ok((conn, _, _)) = &r {
             self.keep_era(state, cfg, Some(conn.modern()));
         }
@@ -1602,8 +1620,13 @@ impl McpHub {
         };
         let mut secrets = Vec::new();
         let address = resolve_value(state, url, &mut secrets)?;
-        let asked = if self.sign_ins.knows(state, name, url) { None } else { Some(self.ask_how(state, &cfg, &address).await) };
+        let asked = self.ask_how(state, &cfg, &address).await;
         self.sign_ins.begin(state, name, url, &address, asked, body).await
+    }
+
+    /// Whether this is still the address the person signs in to this server at.
+    pub(crate) fn signs_in_at(&self, state: &HostState, name: &str, url: &str) -> bool {
+        self.load_arc(state).get(name).and_then(ServerCfg::sign_in_url) == Some(url)
     }
 
     /// What the server says to a request without a sign-in.
@@ -1638,10 +1661,18 @@ impl McpHub {
         }
         state.log(&Actor::User, Some(APP_ID), "mcp.signed_out", None, format!("Signed out of {name}"), "ok", json!({ "server": name }), None, None);
         state.emit(Event::new("mcp.changed", json!({ "server": name })));
-        let told = match taken {
-            Some(t) => mcp_sign_in::tell(t).await,
-            None => true,
-        };
+        let told = mcp_sign_in::tell(taken).await;
+        // One that was being opened with the old key is closed as soon as it is there.
+        let (st, name) = (state.clone(), name.to_string());
+        tokio::spawn(async move {
+            let lock = st.mcp.start_lock(&name);
+            let _g = lock.lock().await;
+            if st.mcp.load_arc(&st).get(&name).is_some_and(|c| st.mcp.waits_for_sign_in(&st, c)) {
+                for c in st.mcp.drop_conns(&name) {
+                    c.kill_now();
+                }
+            }
+        });
         let mut v = self.server_json(state, &cfg);
         v["told"] = json!(told);
         Ok(v)
@@ -1683,14 +1714,14 @@ impl McpHub {
             secrets.push(token);
             token_expires = Some(expires);
         }
-        // `false`: with a key that was kept, `true`: with one given just now, null: without any.
+        // Which sign-in the key is of, and whether it was given just now. Null: no key.
         let mut signed = Value::Null;
         if let Some(url) = cfg.sign_in_url() {
             if let Some(t) = self.sign_ins.token(state, &cfg.name, url).await? {
                 headers.push(("Authorization".into(), format!("Bearer {}", t.value)));
                 secrets.push(t.value);
                 token_expires = t.until;
-                signed = json!(t.fresh);
+                signed = json!({ "item": t.item, "fresh": t.fresh });
             }
         }
         let mut held = None;
@@ -1804,7 +1835,7 @@ impl McpHub {
             }
             Kind::Http { url } => Transport::Http(HttpConn { url: resolve_value(state, url, &mut secrets)?, headers, session: Mutex::new(None), next: AtomicU64::new(1) }),
         };
-        let conn = Conn { name: cfg.name.clone(), hash: cfg.hash(), secrets, t, timeout, started_at: now_ms(), token_expires, speaks: Mutex::new(Speaks::Older(mcp_wire::OLDER[0].into())), held };
+        let conn = Conn { name: cfg.name.clone(), hash: cfg.hash(), secrets, t, timeout, started_at: now_ms(), token_expires, signed: signed["item"].as_str().map(String::from), speaks: Mutex::new(Speaks::Older(mcp_wire::OLDER[0].into())), held };
         let boot = async {
             conn.open(known).await?;
             conn.list_tools().await
@@ -2308,9 +2339,15 @@ impl McpHub {
         if let (Err(e), Some(url)) = (&r, cfg.sign_in_url()) {
             let said = said_no(e);
             if answered_status(e, 401) && (said.bearer || cfg.headers.is_empty()) {
-                self.sign_ins.turned_away(state, &cfg.name, url, &said);
-                self.drop_conns(&cfg.name);
-                return Err(Self::sign_in_error(&cfg.name));
+                if e.detail.as_ref().is_some_and(|d| d["renewed"] == true) {
+                    return Err(MiniError::new(ErrorCode::Conflict, format!("{} wanted a newer sign-in key, and Mini has it now. Nothing was done there. Try again.", cfg.name)).with_detail(json!({ "reason": "renewed", "server": cfg.name })));
+                }
+                // With a sign-in that holds, one refusal does not end it: renewing found out whether it still does.
+                self.sign_ins.turned_away(state, &cfg.name, url, None, true, &said);
+                if self.sign_ins.waits(state, &cfg.name, url) {
+                    self.drop_conns(&cfg.name);
+                    return Err(Self::sign_in_error(&cfg.name));
+                }
             }
             if answered_status(e, 403) && said.error.as_deref() == Some("insufficient_scope") && self.sign_ins.has(state, &cfg.name, url) {
                 self.sign_ins.wants_more(state, &cfg.name, url, &said);
@@ -2319,7 +2356,7 @@ impl McpHub {
         }
         match r {
             Ok(v) => Ok(wrap_result(&cfg.name, &name, &v, &conn.secrets)),
-            Err(e) => Err(MiniError::new(e.code, redact(&e.message, &conn.secrets)).with_detail(e.detail.clone().unwrap_or(Value::Null))),
+            Err(e) => Err(quiet(MiniError::new(e.code, redact(&e.message, &conn.secrets)).with_detail(e.detail.clone().unwrap_or(Value::Null)))),
         }
     }
 
@@ -2344,8 +2381,8 @@ impl McpHub {
                     old.kill_now();
                 }
                 drop(g);
-                if let Some(u) = page {
-                    self.sign_ins.spent(state, &cfg.name, u);
+                if let (Some(u), Some(item)) = (page, &stale.signed) {
+                    self.sign_ins.spent(state, &cfg.name, u, item);
                 }
             }
         }
@@ -2428,6 +2465,15 @@ where
 /// What a refusal said about signing in.
 fn said_no(e: &MiniError) -> mcp_oauth::Challenge {
     mcp_oauth::challenge(e.detail.as_ref().and_then(|d| d["authenticate"].as_str()).unwrap_or_default())
+}
+
+/// Without what only this file reads: a server's own words about signing in can hold anything it was sent.
+fn quiet(mut e: MiniError) -> MiniError {
+    if let Some(Value::Object(d)) = e.detail.as_mut() {
+        d.remove("authenticate");
+        d.remove("signed");
+    }
+    e
 }
 
 fn answered_status(e: &MiniError, status: u64) -> bool {
@@ -2725,7 +2771,7 @@ mod tests {
 
     fn http_conn(url: String) -> Conn {
         let t = Transport::Http(HttpConn { url, headers: Vec::new(), session: Mutex::new(None), next: AtomicU64::new(1) });
-        Conn { name: "s".into(), hash: String::new(), secrets: Vec::new(), t, timeout: Duration::from_secs(5), started_at: 0, token_expires: None, speaks: Mutex::new(Speaks::Older(mcp_wire::OLDER[0].into())), held: None }
+        Conn { name: "s".into(), hash: String::new(), secrets: Vec::new(), t, timeout: Duration::from_secs(5), started_at: 0, token_expires: None, signed: None, speaks: Mutex::new(Speaks::Older(mcp_wire::OLDER[0].into())), held: None }
     }
 
     #[tokio::test]

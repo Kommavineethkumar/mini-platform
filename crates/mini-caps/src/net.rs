@@ -341,11 +341,11 @@ pub fn handed_over_agent(own_network: bool) -> ureq::Agent {
     if own_network { agent_approved().clone() } else { agent_guarded().clone() }
 }
 
-/// Whether a name leads to the person's own network by now.
+/// Whether a name leads to the person's own network by now, and nowhere else.
 pub fn leads_home(host: &str, port: u16) -> bool {
     use std::net::ToSocketAddrs;
     let host = host.trim_matches(|c| c == '[' || c == ']');
-    is_local_host(host) || (host, port).to_socket_addrs().is_ok_and(|mut a| a.any(|a| is_own_network_ip(&a.ip())))
+    is_local_host(host) || (host, port).to_socket_addrs().is_ok_and(|a| { let mut a = a.peekable(); a.peek().is_some() && a.all(|a| is_own_network_ip(&a.ip())) })
 }
 
 /// The person's own network and nothing else. With `own_certificate` any certificate is taken; that agent keeps its

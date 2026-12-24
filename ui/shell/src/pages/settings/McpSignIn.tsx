@@ -8,7 +8,7 @@ import { Loading } from "../common/ui";
 import { accessWords, sameSite } from "./mcpAccess";
 import type { McpSignIn } from "./mcpServersModel";
 
-const detailOf = (e: unknown): { reason?: string; back?: string; host?: string } => (e instanceof HostError && e.detail && typeof e.detail === "object" ? e.detail as object : {});
+const detailOf = (e: unknown): { reason?: string; back?: string; host?: string; id?: string | null } => (e instanceof HostError && e.detail && typeof e.detail === "object" ? e.detail as object : {});
 /** Why the host said no, in its own short code. */
 export const reasonOf = (e: unknown): string | undefined => detailOf(e).reason;
 
@@ -23,7 +23,7 @@ export function McpSignInDialog({ name, onClose, onDone, onOpenVault }: { name: 
   const [id, setId] = useState(""), [secret, setSecret] = useState(""), [address, setAddress] = useState("");
   const gone = useRef(false);
 
-  const begin = async (known?: { clientId: string; clientSecret?: string }) => {
+  const begin = async (known?: { clientId: string; clientSecret?: string; for: string }) => {
     setBusy(true); setError(undefined); setReady(undefined); setOpened(false);
     try {
       const r = await api.mcpSignIn(name, known);
@@ -31,7 +31,7 @@ export function McpSignInDialog({ name, onClose, onDone, onOpenVault }: { name: 
       setApp(undefined); setReady(r);
     } catch (e) {
       const d = detailOf(e);
-      if (d.reason === "client_needed") setApp({ back: d.back ?? "", host: d.host ?? "" }); else setError(e);
+      if (d.reason === "client_needed") { setApp({ back: d.back ?? "", host: d.host ?? "" }); if (d.id) setId(d.id); } else setError(e);
     } finally { setBusy(false); }
   };
   useEffect(() => { void begin(); }, []);
@@ -63,7 +63,7 @@ export function McpSignInDialog({ name, onClose, onDone, onOpenVault }: { name: 
     <Dialog title={`Sign in to ${name}`} width={480} onClose={close} typed={[id, secret, address]}
       footer={<><Button onClick={close}>Cancel</Button>{
         shut ? <Button kind="primary" onClick={onOpenVault}>Open Vault</Button>
-          : app ? <Button kind="primary" disabled={busy || !id.trim()} onClick={() => void begin({ clientId: id.trim(), ...(secret ? { clientSecret: secret } : {}) })}>Continue</Button>
+          : app ? <Button kind="primary" disabled={busy || !id.trim()} onClick={() => void begin({ clientId: id.trim(), for: app.host, ...(secret ? { clientSecret: secret } : {}) })}>Continue</Button>
             : ready ? (opened ? <Button onClick={open}>Open the page again</Button> : <Button kind="primary" onClick={open}>Open sign-in page</Button>)
               : error ? <Button kind="primary" disabled={busy} onClick={() => void begin()}>Try again</Button> : null
       }</>}>
