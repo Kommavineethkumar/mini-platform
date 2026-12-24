@@ -125,4 +125,17 @@ describe("Capital Backlog empty search", () => {
     expect(field()?.value).toBe("");
     expect(titles()).toHaveLength(3);
   });
+
+  it("draws the first rows of a long backlog, and still finds and counts them all", () => {
+    const many: Row[] = Array.from({ length: 520 }, (_, i) => ({ id: `m${i}`, title: `Item ${i}`, minutes: 30, energy: "Low", category: categories[0], status: "open", createdAt: new Date(1.7e12 + i * 1000).toISOString() }));
+    act(() => { render(<BacklogView backlog={many} act={async () => true} category={categories[0]} setCategory={noop} energy="Medium" setEnergy={noop} expectedOutput="" setExpected={noop} setIntention={noop} setTab={noop} setPromotion={noop} />, host); });
+    expect(count()).toBe("520 open");
+    expect(titles().length).toBeLessThanOrEqual(60);
+    expect(titles()[0]).toBe("Item 519");
+    const find = (text: string) => act(() => { const f = field(); if (!f) throw new Error("no search"); f.value = text; f.dispatchEvent(new Event("input", { bubbles: true })); });
+    find("item 519");
+    expect(titles()).toEqual(["Item 519"]);
+    find("item 3 ");
+    expect(count()).toContain("178 of 520");
+  });
 });

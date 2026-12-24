@@ -113,6 +113,8 @@ export interface EditorCallbacks extends IndentCallbacks {
   /** Living seams: the document changed in the view, `edits` (in order) turning `from` into `to`. Called before `onChange`. */
   onEdits?(view: EditorView, edits: { at: number; removed: number; inserted: number }[], from: Text, to: Text): void;
   onSelection(view: EditorView): void;
+  /** What the code area is called for a screen reader ("Contents of notes.md"); asked again at every change, so a renamed file reads right. */
+  label?(): string;
   onSave(): void;
   onQuickOpen(): void;
   /** Tab was switched between leaving the code (`leaves`) and indenting, from the keyboard. */
@@ -200,7 +202,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
     rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches(), search({ top: true }), searchPhrases, matchCount,
     indentCompartment.of(opts.indent ?? indentExtension({ indent: { tabs: false, size: 2 }, lang: null })),
     theme, sideScrolled,
-    EditorView.contentAttributes.of({ "aria-description": "Tab indents. Press Escape, then Tab, to leave the code." }),
+    EditorView.contentAttributes.of(() => ({ "aria-label": cb.label?.() || "File contents", "aria-description": "Tab indents. Press Escape, then Tab, to leave the code." })),
     placeLitExtension,
     rewindGhostExtension,
     changesSlot.of([]),
