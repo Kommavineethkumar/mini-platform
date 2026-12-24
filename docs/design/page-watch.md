@@ -142,7 +142,8 @@ Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.page.<id>`
 | Prices, stock, dates | A kind in `Rule`, a pattern in `core/rule.ts` and a case in `judge`. `Reading.data` holds the page's JSON-LD |
 | What is said about failures | `Problem.code`, the `trouble` and `recovered` events, and `problemWords` |
 | A daily summary | `tell: "quiet"`, or the events of the day from `events` |
-| A recipe, a table, a tab that comes back | A `Sink` in a file of its own, added to `SINKS` in `tell.ts` |
+| A recipe, a table | A `Sink` in a file of its own, added to `SINKS` in `tell.ts` |
+| A snoozed tab that comes back when its page changes | [snooze-until-change.md](snooze-until-change.md): a watch with `tell: "off"`, which only the Browser itself can make. It tells nobody, keeps no events and is in no list unless it is asked for by `id` or `ref` |
 | Bills, Trips and other apps | `create` with `ref`, and `call` or `events` |
 | The agent | The actions as they are. Creating and checking ask first (`external`) |
 | Battery and memory | `conditions` in `worker.ts` |

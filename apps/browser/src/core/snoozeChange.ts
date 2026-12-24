@@ -63,7 +63,7 @@ function hunksOf(base: readonly string[], now: readonly string[]): Hunk[] {
   let at = 0, open: Hunk | null = null;
   for (const s of diffParagraphs([...base], [...now])) {
     if (s.kind === "same") { at++; open = null; continue; }
-    if (!open) out.push(open = { from: at, to: at, gone: [], added: [] });
+    if (!open) { open = { from: at, to: at, gone: [], added: [] }; out.push(open); }
     if (s.kind === "added") open.added.push(s.text);
     else { open.gone.push(s.text); open.to = ++at; }
   }

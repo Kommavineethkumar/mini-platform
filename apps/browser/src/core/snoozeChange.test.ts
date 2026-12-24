@@ -8,7 +8,7 @@ const MIN = 60_000, NOW = new Date(2026, 11, 24, 10).getTime();
 const body = Array.from({ length: 12 }, (_, i) => `Paragraph ${"abcdefghijkl"[i]} says something of its own about the concert hall.`);
 const page = (...more: string[]) => [...body, ...more];
 let t = NOW;
-const look = (lines: readonly string[], via = "fetch"): Look => ({ lines, at: (t += MIN), via });
+const look = (lines: readonly string[], via = "fetch"): Look => { t += MIN; return { lines, at: t, via }; };
 const away = (lines: readonly string[]): Wait => firstLook(NOW, look(lines));
 /** The page as it is at each look after the first, until something comes of it. */
 function watchIt(first: readonly string[], ...then: (readonly string[])[]) {
