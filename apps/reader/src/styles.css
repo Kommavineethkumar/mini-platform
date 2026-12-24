@@ -592,6 +592,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .study-room { color: var(--muted); font-size: var(--fs-meta); }
 
 .excerpt-chip { position: absolute; z-index: 16; display: inline-flex; align-items: center; gap: var(--sp-1); height: 30px; padding: 0 var(--sp-15) 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); box-shadow: 0 0 0 1px var(--hair2); cursor: pointer; /* style-ok: above the pages and the side panels, under menus */ }
+.excerpt-chip:hover { background: color-mix(in srgb, var(--ink-fill), var(--on-ink) 8%); } /* as the kit's chip that is on */
 .excerpt-chip kbd { color: inherit; opacity: .8; }
 .excerpt-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {
@@ -628,12 +629,14 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .recall-cue { flex: 1; margin: 0; font-size: var(--fs-sm); line-height: 1.45; }
 .recall-q { display: block; color: var(--muted); font-size: var(--fs-meta); }
 .recall-show { display: inline-flex; align-items: center; gap: var(--sp-1); height: 32px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
+.recall-show:hover { background: color-mix(in srgb, var(--ink-fill), var(--on-ink) 8%); }
 .recall-show kbd { color: inherit; opacity: .8; }
 .recall-rate { display: flex; flex-direction: column; gap: var(--sp-15); }
 .recall-quote { margin: 0; max-height: 7.5em; overflow: auto; padding-left: var(--sp-15); border-left: 3px solid var(--accent); font-size: var(--fs-sm); line-height: 1.45; }
 .recall-grades { display: grid; margin: 0; padding: 0; border: 0; min-width: 0; grid-template-columns: repeat(4, 1fr); gap: var(--sp-1); }
 .recall-grade { display: flex; flex-direction: column; align-items: center; gap: var(--sp-05); padding: var(--sp-1) var(--sp-05); border: 0; border-radius: var(--r-md); background: var(--fill2); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; box-shadow: inset 0 0 0 1px var(--hair); }
-.recall-grade:hover { background: var(--hover); }
+/* The hover wash lies over the button's own fill: alone it is the lighter of the two, and the button faded under the pointer. */
+.recall-grade:hover { background: linear-gradient(var(--hover), var(--hover)), var(--fill2); }
 .recall-grade[data-grade="1"] { box-shadow: inset 0 -2px 0 var(--danger), inset 0 0 0 1px var(--hair); /* style-ok: a coloured underline, not a shadow */ }
 .recall-grade[data-grade="3"] { box-shadow: inset 0 -2px 0 var(--ok), inset 0 0 0 1px var(--hair); /* style-ok: a coloured underline, not a shadow */ }
 .recall-name { display: inline-flex; align-items: center; gap: var(--sp-05); font-weight: var(--fw-medium); }
