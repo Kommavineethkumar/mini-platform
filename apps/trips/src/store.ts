@@ -3,8 +3,8 @@
 // meanwhile; otherwise it starts again. A trip a team shares is kept in the same way, but as a copy of what the team's room holds: only
 // the open app changes the shared part of it, there first (`TeamWriter`), and everything that reads trips finds the copy here.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { emptyContents, problem, readContents, readTrip, type Booking, type Contents, type Trip } from "./core";
-import { isOwn, same, type Whole } from "./team";
+import { emptyContents, problem, readContents, readTrip, type Contents, type Trip } from "./core";
+import { isOwn, ownAfter, same, type Whole } from "./team";
 import { daysBetween, isDay, localDay } from "./days";
 import type { Packable } from "./packs";
 
@@ -79,19 +79,9 @@ export async function change<T>(ctx: Ctx, id: string, work: (trip: Trip, content
 
 /** After a change went to the team, and the copy has it: what only this person has of the trip. */
 async function keepAfter(ctx: WorkerCtx, id: string, before: Whole, after: Whole): Promise<void> {
-  const mine = new Map(after.contents.bookings.flatMap((b) => (b.mine ? [[b.id, b] as const] : [])));
   for (let i = 0; i < TRIES; i++) {
     const now = await readWhole(ctx, id);
-    if (!now?.trip.team) return;
-    const { contents: c } = now;
-    const bookings = c.bookings.map((b): Booking => {
-      const own = mine.get(b.id);
-      if (!own || ((b.code || b.phone) && !b.mine)) return b;
-      const { code: _code, phone: _phone, ...rest } = b;
-      return { ...rest, ...(own.code ? { code: own.code } : {}), ...(own.phone ? { phone: own.phone } : {}), mine: true };
-    });
-    const packing = same(before.contents.packing, after.contents.packing) ? c.packing : after.contents.packing;
-    if (await swapIn(ctx, now.checks, { contents: { ...c, bookings, packing, removed: after.contents.removed } })) return;
+    if (!now?.trip.team || await swapIn(ctx, now.checks, { contents: ownAfter(before.contents, after.contents, now.contents) })) return;
   }
 }
 

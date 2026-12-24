@@ -83,6 +83,7 @@ The attachment told again holds this run only: its errors, "(new)" beside one th
 - *Bursts.* One run at a time per routine, and none again within `cooldownSec` (60 for the noisy ones unless the person says otherwise). What happens in between is left out, and the sheet says so.
 - *What the run gets.* An answer of the recipe can be taken from the payload (`eventInputs: { input: key }`): `url` for a page, `title` cut to one line of 200 characters, and so on; a missing one ends the run in words, before any step. A recipe with a part for the agent also gets the payload quoted as data from its sender (`eventContextBlock`), and that part runs no looser than Ask.
 - *After another recipe.* `recipes.recipe.finished` is Recipes' own and no app can send it: a finished run starts what waits for it itself (`apps/recipes/src/chainStart.ts`), through the host as above. What it hands on, who counts and why it can't go round in a circle is in CONTRACT, "One recipe after another". A chain that began with an app's event keeps that event's `causes` rule for every recipe in it.
+- *Not sent by an app.* A file that arrives in a folder, an event on Schedule some minutes ahead and a finished download start a routine too, with Labs' "Start a recipe from a file, an event or a download" on. They use the same words, answers and quoting, and are told in other ways: [recipes-when.md](recipes-when.md). With it on, an app event also keeps why it ran, says when one was left out, and can be tried first and run again.
 - *Adding one.* Send it from the app, add it to `EVENTS` in `apps/recipes/src/events.ts` with its words, and add its row here. An event nobody sends is not offered.
 
 **Notes to Browser and Reader** (a quote's source, on the person's press; `apps/notes/src/sources/open.ts`): the view `sourceView` builds ([sources.md](sources.md)), nothing else. To the Browser `params = { url, quote? }`, and `kinFrom` (the note's own row id) while Kin is on and the note has a row; to the Reader `params = { path, page?, quote? }`. `quote` is at most 600 characters of the quote above the source line, never other text of the note. The installed apps are asked first: without the Browser the page opens as a plain link, without the Reader the note says so. "Copy sources" puts titles, page addresses and PDF file names on the clipboard, never a PDF's folders. Tests: `apps/notes/test/sources.test.ts`, `sources.ui.test.tsx`.
@@ -170,6 +171,7 @@ line. Text is at most 200,000 characters; a cut is said in the text.
 |---|---|---|---|---|---|
 | Agent, an answer: `apps/agent/src/ui/sendTo.ts` `sendAnswer` | the answer's ⋯ menu (a finished answer only) | the answer as Copy reply copies it, an open code block closed; the part selected in the answer's own text, as the Markdown behind it, so a picked checklist keeps its boxes; then what it read as "Copy with sources" writes it (`withSources` over `keptSources`: nothing from a private tab); the title is the answer's heading, else the question, else the chat's | `{ conversationId, seamItem, seam: true }`: the chat, at that answer | steps, what a tool returned, reasoning, attachments, a selection over any of them (the whole answer goes instead) | `apps/agent/test/sendTo.ui.test.tsx` |
 | Agent, a chat: `sendChat` | the chat's menu in the chat list | the title, the day, what was asked and answered (`chatMarkdown` without steps) | `{ conversationId }` | as above, and the names of what was attached | as above |
+| Agent, under the chat's latest answer: `apps/agent/src/ui/AnswerNext.tsx` | "Make N tasks" and "Send to…", only when the answer is a list of things to do (`core/answerNext.ts`); "Add to Schedule", only when it is about one moment ahead | "Make N tasks" opens Board's view with `{ intent: "share.text", data: { text, title, back }, from }`, `text` the open to-dos alone as a checklist; "Add to Schedule" opens Schedule's with `create.event` `{ title, start, end?, notes, back }`. Both open a form: nothing is made before the press there | the chat, at that answer | anything not done, a run that made them itself, a run that may not share, and both when Board or Schedule is not here | `apps/agent/test/answer-next.test.ts`, `answer-next.ui.test.tsx` |
 | Reader, a passage: `apps/reader/src/sendTo.ts` `passageRequest` | More, with words selected on the pages | the passage as a quote in whole paragraphs, then `[Title, p. 12]` (both pages for one that runs over two) as Copy citation writes it, at most 20,000 characters | `{ path, page }`; none for a PDF picked from the computer | the rest of the page, other pages, review comments | `apps/reader/test/sendTo.test.ts`, `app-keys.test.tsx` |
 | Reader, kept excerpts: `apps/reader/src/sendTo.ts` `excerptsRequest` | Study's More (Labs), for this PDF or the ones ticked in All PDFs | exactly what "Copy excerpts" writes (`study/share.ts` `excerptsMarkdown`) | `{ path }` when they are from one PDF | the files' paths, ids, boxes, colours, times, recall | `apps/reader/test/sendTo.test.ts` |
 | Terminal: `apps/terminal/src/sendTo.ts` `outputRequest` | More and the right-click menu | the selected output, else what the last finished command printed, as a block; at most its last 300 lines and 40,000 characters, and an exit code other than 0; what was left out is said | `{ sessionId, seam: true }` | values that look like a secret (`secretCover.ts`, with or without the lab, also when only the value was selected) read `[covered]`; the command, the person's and the computer's name, the folder's path | `apps/terminal/test/sendTo.ui.test.ts`, `more-menu.ui.test.tsx` |
@@ -727,6 +729,29 @@ Focus and Check-ins are in the tables below. An app that reads the day must do i
 hand the titles to any app that runs that action, because Schedule would see the app in the middle. Agents stay agents through a
 worker, so they are refused there.
 
+## Canvas and Schedule: time for a shape
+
+"Plan time…" on a sticky note, a shape with words or a frame, on any board of the person's, a view-only one too (Labs, Canvas setting
+`labsBoardTime`, off). It is Board's "Plan time" with the same panel (`TimesPanel`, `ui/kit/src/planTime.tsx`), the same reading of
+Schedule's answers (`ui/kit/src/planTimeModel.ts`) and the same Only me event. `about.app` is `dev.mini.canvas` and `about.task` is
+the shape's link as one string, `go=<shape>&board=…&ws=…&prj=…` (`shapeTask` and `linkOfTask`, `apps/canvas/src/links.ts`), at most 200
+characters, read back only when it is exactly what Canvas would write. Nothing is written on the board or in a room of it: others on the
+board cannot tell that a time was planned. This device keeps which shapes to ask about (`mini.canvas.planned.v1`: that string and when it
+was last known to have a time, newest 400) and never the time. A row is dropped a day after the last time that was known, so an Undo in
+Schedule still brings the mark back. An event for a shape is not a Board task: `schedule.blocks.list.v1`, Fit my tasks and Focus do not
+see it. Off, or without a Schedule that has all four actions: no row, no mark, and nothing is asked.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/canvas/src/PlanTime.tsx` `TimesPanel`, `schedule.time.open.v1` | "Plan time…" behind "More…" in the shape's menu, "Plan time" in the command menu, another length chosen | `{ minutes, limit }` | Schedule | the shape and the board | `apps/canvas/test/planTime.ui.test.tsx` |
+| the same file `add` (`planInput`), `schedule.event.create.v1` | one press on a time | `{ title, date, time, minutes, about: { app, task, title } }`; `title` the shape's first line or the frame's name, cut to 120 | Schedule, the Only me events only | the shape's other lines, who wrote it, the rest of the board | `planTime.ui.test.tsx`, `plannedTimes.test.ts` |
+| the same file `takeBack`, `schedule.event.undo.v1` | Undo in the notice, for eight seconds after the press | `{ id, version }` | Schedule | everything else | `planTime.ui.test.tsx` |
+| the same file `read`, `schedule.about.list.v1` | the board opens, the person comes back to it, after a press; never on a timer | `{ app, tasks }`, only shapes of this board that were planned on this device, 100 at most; an answer for a board or workspace that was left is dropped | Canvas, for the mark under the shape, to that person alone | shapes nothing was planned for; the marks are not in an exported picture and not printed | `planTime.ui.test.tsx`, `plannedTimes.test.ts` |
+| the same file `openAt`, `onForm` | a press on the mark, "Open its time in Schedule"; "Pick a time in Schedule" | view params `{ day, at }`, or `{ planFor: { app, task, title, minutes, start? }, at }` | Schedule | as above | `planTime.ui.test.tsx` |
+| `apps/schedule/src/App.tsx` `forTask` | "For a note on Canvas: <title>" in the event's dialog | view params `{ task }`, the string Canvas gave; Canvas follows it as any link, with the same words when the shape is gone or the board is elsewhere | Canvas | the event's time, title and notes | `apps/schedule/test/about.ui.test.tsx`, `planTime.ui.test.tsx` |
+
+The script that drives both ends together on the real host is `tools/e2e/canvas-plan-time.e2e.mjs`.
+
 ## Focus, Schedule and Board
 
 Focus reads today's schedule so that a block ends before the next event, and can mark the Board task a block came from as done.
@@ -764,18 +789,25 @@ fields, each cut to a length, http(s) addresses only, the sending app only from 
 time: the one that was sent, else the first day and time still ahead that the words name, read with the same reader as a typed event
 (`typeEvent.ts`), with the line it was read from quoted under the hours. Words whose title is only that of the note they stand in take the
 name that line gives ("Call with Priya Tue 10am" in "Village hall" is "Call with Priya"). While a form is open, what else arrives waits and
-opens after it, in order. Focus (`share.text`, `share.url`, "Focus on this") makes the title the intention and puts focus on
+opens after it, in order. The notes stand by the times. Of an event another app named itself (`create.event`) only the name is read for a day,
+never its notes. Words with several days in them (`sentMany.ts`: an itinerary, a course plan, a match list) open as a list, each line ticked, with its
+name, day and time to change, or offer that list in the form when they only mention days; nothing is made until Add, and one Undo takes all of it
+back. Focus (`share.text`, `share.url`, "Focus on this") makes the title the intention and puts focus on
 Start. `focus.start` from another app may carry `back`. View params come back when a window is restored, so a hand-off that was dealt with is
 remembered by its pane and a sum of its params (`schedule.sent.v1`, `focus.sent.v1`) and not shown again.
 
 **The way back** ("From Notes: Launch plan") is `{ app, title, back?, url? }`. On an event only the person sees it is kept on the event (`from`);
 for an event others see it stays on this device beside it (`schedule.origins.v1`), since a link to a private note must not reach the team. It is
-never in a calendar file, nor in what `schedule.events.list.v1` answers. Focus keeps it beside the block (`focus.from`, by the block's start)
-and tells only its own screen, never another app or an agent that asks for the timer.
+never in a calendar file, nor in what `schedule.events.list.v1` answers. Focus keeps it beside its last 60 blocks (`focus.from`, by each block's start)
+and tells only its own screen, never another app or an agent that asks for the timer or its history. "Again" on a recent block brings it back.
+An event planned as a follow-up keeps the first one the same way ("Follow-up to Design review, Thu, Dec 24").
 
 | Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
 |---|---|---|---|---|---|
 | `apps/schedule/src/sendOut.ts` `eventText`, `eventBack`, `App.tsx` `sendEvent` | an event's More, "Send to…" (as the form shows it, on the day that was opened) | `share.text`: `title`, `text` (when it is, how it repeats, the join link, the notes), `back: { view: "main", params: { eventId, day } }` (read by `openAt.ts`, as from the launcher) | the app the person picks | who hosts it, who is on it, who can see it, where it came from | `apps/schedule/test/send-out.test.ts`, `send-to.ui.test.tsx` |
+| `apps/schedule/src/doing.ts` `focusData`, `App.tsx` `doingFor` | "Focus on this" on an event (its More, and on the line that says it is on, for time of one's own) | `focus.start`: `title`, `minutes` (ends 5 minutes before the next event), `back` (as above), `expectedWorkspace`, `linkedTaskId` for a block of a Board task | the app that handles `focus.start` | notes, people, link | `apps/schedule/test/doing.test.ts`, `doing.ui.test.tsx` |
+| Focus `LineToNote.tsx` | "Add a line to the note", once a block that came from a note is over | `notes.append.v1`: `id` (from the note's own `back`), `text` (what was typed), `expectedWorkspace` | Notes, only while it is here | the block, its length | `apps/focus/test/sentIn.ui.test.tsx` |
+| Capital `useStartFocus.ts` | "Start Focus timer" on an hour | `back: { view: "main", params: { closeHourId } }` beside what it sent before | the app that handles `focus.start` | nothing new | `apps/capital/test/ui.test.tsx` |
 | the way back: Schedule `App.tsx` `openOrigin`, Focus `FromLine.tsx` | the "From …" line | `openView` with the sender's own `back` params, else `open.url` with the page's address | the app it came from; the app that opens links | nothing but those params | as above; `apps/focus/test/sentIn.ui.test.tsx` |
 
 ## Linked work on a Board task

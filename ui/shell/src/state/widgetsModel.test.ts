@@ -67,7 +67,7 @@ describe("where a widget can go", () => {
   });
   it("says what must happen first", () => {
     expect(prerequisite(gw())).toEqual({ kind: "none" });
-    expect(prerequisite(gw({ availability: "catalog", appName: "Weather" }))).toEqual({ kind: "install", label: "Install Weather to use" });
+    expect(prerequisite(gw({ availability: "catalog", appName: "Weather" }))).toEqual({ kind: "install", label: "Adding this also installs Weather." });
     expect(prerequisite(gw({ availability: "disabled", appName: "Weather" }))).toMatchObject({ kind: "enable" });
     expect(teamLayoutRef("a", "w")).toBe("app:a:w");
   });

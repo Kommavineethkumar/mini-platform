@@ -20,6 +20,8 @@ export interface DreamRunOptions {
   /** The chat's provider and model; `cfg.dreamModel` replaces the model when it is set. */
   provider?: string;
   model?: string;
+  /** A cheaper model for the pass (core/easy-steps.ts), asked for only once there is something to tidy. Not used when `cfg.dreamModel` is set. */
+  easy?: () => Promise<{ provider?: string; model: string } | undefined>;
   /** "Tidy now": run even when a pass ran today or there are only a few notes. */
   force?: boolean;
   signal?: AbortSignal;
@@ -74,6 +76,7 @@ export async function runDream(engine: MemoryEngine, complete: DreamComplete, ct
     const prompt = dreamPrompt(pool, cfg, now());
     if (!prompt.ids.length) return { skipped: "nothing" };
 
+    const easy = cfg.dreamModel ? undefined : await o.easy?.();
     const stop = new AbortController();
     const timer = setTimeout(() => stop.abort(), DREAM_TIMEOUT_MS);
     const onAbort = () => stop.abort();
@@ -81,15 +84,18 @@ export async function runDream(engine: MemoryEngine, complete: DreamComplete, ct
     if (o.signal?.aborted) stop.abort();
     let raw = "";
     let error: string | undefined;
+    const askWith = (provider: string | undefined, model: string | undefined) => ask(complete, {
+      provider,
+      model,
+      system: prompt.system,
+      messages: [{ role: "user", content: prompt.user }],
+      maxTokens: cfg.dreamOutputTokens,
+      stream: true,
+    }, stop.signal);
     try {
-      raw = await ask(complete, {
-        provider: o.provider,
-        model: cfg.dreamModel || o.model,
-        system: prompt.system,
-        messages: [{ role: "user", content: prompt.user }],
-        maxTokens: cfg.dreamOutputTokens,
-        stream: true,
-      }, stop.signal);
+      // A cheaper model that fails must not cost the day its pass: the chat's model does it then.
+      if (easy) raw = await askWith(easy.provider, easy.model).catch(() => "");
+      if (!raw.trim()) raw = await askWith(o.provider, cfg.dreamModel || o.model);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {

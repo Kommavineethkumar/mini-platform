@@ -30,7 +30,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
   useSettle(panel, tab, SETTLE_SM);
   useEffect(() => title.current?.focus({ preventScroll: true }), []);
 
-  const edit = () => { made.current = trips.reading(trip.id, "t"); setOpen("edit"); };
+  const edit = () => { made.current = trips.reading("t", trip); setOpen("edit"); };
   const pick = (run: () => void) => () => { setMenu(null); run(); };
   const remove = () => attempt(desk, async () => {
     const r = await trips.call("trips.delete.v1", { trip: trip.id });
