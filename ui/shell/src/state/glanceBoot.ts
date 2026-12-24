@@ -1,6 +1,7 @@
 // Connects the glance relay to the main shell's state: what is published to the menu bar popover and the notch island, and which
 // existing shell functions carry out what the person presses there. Only the main window runs this; it is the single owner of live
 // state (islandActivities.ts), so the surfaces outside it are told what to show rather than keeping lists of their own.
+import { countedDown, countsDownTo, saysLeft } from "@mini/kit";
 import { computed, effect, signal, untracked } from "@preact/signals";
 import type { WidgetAction } from "@mini/types";
 import { api, explain } from "../api/client";
@@ -159,14 +160,15 @@ export const glanceWidgets = computed(() => placed.value.widgets.flatMap((w) => 
   if (!chosen && audienceContext.value.presenting) return [];
   const st = widgetStates.value[instanceKey(w.appId, w.widget)];
   const def = manifestOf(w.appId)?.widgets?.find((x) => x.id === w.widget);
-  const chip = st && st.status !== "off" && st.data ? topbarChip(audienceFilter(st.data, def?.privacy, "topbar"), w.title) : null;
+  const chip = st && st.status !== "off" && st.data ? topbarChip(audienceFilter(countedDown(st.data, Date.now()), def?.privacy, "topbar"), w.title) : null;
   const taken = st?.status === "off" ? undefined : widgetTakenBy({ app: w.appId, widget: w.widget });
   if (taken && (chip || !st?.data)) return { ...w, text: takenGlanceText(taken, nameOf(w.appId), GLANCE_TEXT_MAX), library: true as const, areas: takenAreas(taken) };
   const button = glanceButton(rowButton(w.appId, w.widget));
   const undo = button && undoFor(w.appId, w.widget);
   if (undo) return { ...w, text: undo.text, button };
   if (chip ? st?.data?.kind === "empty" || (!chosen && !chip.text) : !chosen) return [];
-  return { ...w, text: chip?.text ?? "", ...(button ? { button } : {}) };
+  const endsAt = saysLeft(chip?.text) ? countsDownTo(st?.data) : null;
+  return { ...w, text: chip?.text ?? "", ...(endsAt === null ? {} : { endsAt }), ...(button ? { button } : {}) };
 }));
 
 export const glanceAudience = computed<GlanceAudience>(() => (lockedNow.value ? "locked" : audienceContext.value.presenting ? "presenting" : dnd.value ? "dnd" : "open"));

@@ -87,6 +87,7 @@ export function normalizeWidgetData(raw: unknown): WidgetData {
   const title = str(raw.title, 200); if (title) d.title = title;
   const subtitle = str(raw.subtitle, 300); if (subtitle) d.subtitle = subtitle;
   const updatedAt = fin(raw.updatedAt); if (updatedAt !== undefined) d.updatedAt = updatedAt;
+  const endsAt = fin(raw.endsAt); if (endsAt !== undefined) d.endsAt = endsAt;
   if (typeof raw.private === "boolean") d.private = raw.private;
   if (isObj(raw.glance)) {
     const g: NonNullable<WidgetData["glance"]> = {};

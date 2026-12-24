@@ -21,7 +21,7 @@ export interface WidgetItem {
 }
 export interface WidgetData {
   kind: Kind;
-  title?: string; subtitle?: string; updatedAt?: number;
+  title?: string; subtitle?: string; updatedAt?: number; /** What it counts down to (ms); the kit draws the time left. */ endsAt?: number;
   value?: string | number; unit?: string; delta?: { value: number; good?: boolean }; caption?: string;
   items?: WidgetItem[];
   series?: { name: string; points: [number | string, number][] }[]; chart?: "line" | "bar" | "area";

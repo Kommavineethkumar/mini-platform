@@ -398,6 +398,9 @@ fn good_action(o: &serde_json::Map<String, Value>) -> bool {
         && o.get("undo").is_none_or(|u| u.is_null() || u.as_object().is_some_and(|u| filled(u, "id")))
 }
 
+/// The latest `WidgetData.endsAt` (year 2100), as for an activity's times (CONTRACT § 3.11).
+pub const ENDS_AT_MAX: f64 = 4_102_444_800_000.0;
+
 /// Most buttons a widget may have for itself (`WidgetData.actions`).
 pub const ACTIONS_MAX: usize = 3;
 
@@ -439,6 +442,11 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
     if let Some(t) = o.get("updatedAt").filter(|t| !t.is_null()) {
         if !t.as_f64().is_some_and(|n| n.is_finite() && n >= 0.0) {
             return Err(inv("updatedAt must be a time in milliseconds"));
+        }
+    }
+    if let Some(t) = o.get("endsAt").filter(|t| !t.is_null()) {
+        if !t.as_f64().is_some_and(|n| n.fract() == 0.0 && n > 0.0 && n <= ENDS_AT_MAX) {
+            return Err(inv("endsAt must be a time in milliseconds"));
         }
     }
     let items = match o.get("items") {
@@ -761,6 +769,17 @@ mod tests {
             json!({"kind": "metric", "value": 1, "add": {"id": "a.b.v1", "label": "Add", "field": "text", "input": [1]}}),
         ] {
             assert!(validate_data(&bad).is_err(), "{bad} should be refused");
+        }
+    }
+
+    #[test]
+    fn a_widget_may_say_when_it_ends() {
+        let with = |t: Value| json!({"kind": "progress", "progress": {"value": 13, "max": 25, "label": "12 min left"}, "endsAt": t});
+        for ok in [json!(1_766_570_400_000_u64), Value::Null] {
+            assert!(validate_data(&with(ok.clone())).is_ok(), "{ok}");
+        }
+        for bad in [json!("10:00"), json!(0), json!(-1), json!(1.5), json!(9e15)] {
+            assert_eq!(validate_data(&with(bad.clone())).expect_err(&bad.to_string()).message, "endsAt must be a time in milliseconds");
         }
     }
 }

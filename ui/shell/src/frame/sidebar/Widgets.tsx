@@ -6,7 +6,7 @@
 // with its state line where its detail line goes. Folded, nothing is asked for, as for a sidebar that is not shown.
 // "Show one at a time" in a card's menu keeps the block to one open card, chosen by what matters now (WidgetStack.tsx).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Icon, MenuItem, MenuSep, Popover, Sheet, useScrollEdges, widgetThemeAttrs } from "@mini/kit";
+import { AppIcon, Icon, MenuItem, MenuSep, Popover, Sheet, useCountdown, useScrollEdges, widgetThemeAttrs } from "@mini/kit";
 import { normalizeWidgetStyle, widgetPreset, type WidgetStyleMode } from "@mini/types";
 import type { WidgetData } from "@mini/types";
 import { api, explain } from "../../api/client";
@@ -50,7 +50,9 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
   const hold = !!menu || detail;
   useEffect(() => { one?.onHold(hold); return () => one?.onHold(false); }, [hold]);
   const title = def?.title ?? w.widget;
-  const f = st?.data ? audienceFilter(st.data, def?.privacy, "sidebar") : null;
+  // The time left is brought up to now before the filter, so what the filter leaves of it are the app's own words.
+  const live = useCountdown(st?.data);
+  const f = live ? audienceFilter(live, def?.privacy, "sidebar") : null;
   // The filter needs an object to decide policy; this placeholder is never rendered.
   const interactive = f?.interactive ?? audienceFilter({}, def?.privacy, "sidebar").interactive;
   const state = widgetLine(w, st);

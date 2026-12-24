@@ -17,6 +17,7 @@ import { BotAvatar } from "./botAvatar";
 import { Icon } from "./components";
 import { ICONS } from "./icons";
 import { localKeys } from "./platform";
+import { useCountdown } from "./widgetCountdown";
 import { planRows, type RowForm, type RowPlan } from "./widgetRoom";
 
 export type WgSize = "s" | "m" | "l" | "xl";
@@ -28,6 +29,8 @@ export interface WgAdd { id: string; label: string; field: string; placeholder?:
 export interface WgItem { id?: string; title: string; subtitle?: string; icon?: string; avatar?: { seed: string; hue?: number; glyph?: string }; badge?: string; time?: number; tint?: string; open?: WgOpen; action?: WgAction; private?: boolean }
 export interface WgData {
   kind: string; title?: string; subtitle?: string; updatedAt?: number;
+  /** When what it counts down to comes: the time left is then drawn from the clock (widgetCountdown.ts). */
+  endsAt?: number;
   value?: string | number; unit?: string; delta?: { value: number; good?: boolean }; caption?: string;
   items?: WgItem[]; series?: { name: string; points: [number | string, number][] }[]; chart?: "line" | "bar" | "area";
   columns?: string[]; rows?: (string | number)[][]; markdown?: string;
@@ -140,8 +143,11 @@ export function plainLines(md: string, max: number): string[] {
 /**
  * A manifest's static preview with its times moved to today: the sample's own `updatedAt` is now, or else its newest row; a timeline
  * starts as many minutes from now as its figure says. A gallery card then reads "8 min to go" beside a time that is 8 minutes away.
+ * A sample stands still, so it has no end to count down to.
  */
-export function sampleNow(d: WgData, now = Date.now()): WgData {
+export function sampleNow(sample: WgData, now = Date.now()): WgData {
+  const { endsAt, ...still } = sample;
+  const d = endsAt === undefined ? sample : still;
   const times = (d.items ?? []).flatMap((it) => (typeof it.time === "number" ? [it.time] : []));
   if (!times.length) return d;
   const lead = d.kind === "timeline" ? (typeof d.value === "number" ? d.value : 10) * 60_000 : 0;
@@ -481,9 +487,9 @@ export interface WidgetBodyProps {
 
 /** One pane with the whole widget. At size `s` it is the compact form (the headline and one line). */
 export function WidgetBody(p: WidgetBodyProps) {
-  const d = p.data;
+  const d = useCountdown(p.data);
   const now = p.now ?? Date.now();
-  if (p.size === "s") return <SmallBody {...p} now={now} />;
+  if (p.size === "s") return <SmallBody {...p} data={d} now={now} />;
   const max = p.rows ?? (p.size ? SIZE_ROWS[p.size] : 100);
   let body: ComponentChildren;
   switch (d.kind) {
@@ -744,7 +750,7 @@ export interface WidgetCardProps {
 /** The slab: frosted glass with a rim, a pill header chip, and at m/l/xl the glass summary beside the solid detail pane. */
 export function WidgetCard(p: WidgetCardProps) {
   const theme = widgetThemeAttrs(p.style, p.preset);
-  const d = p.body === undefined ? p.data ?? null : null;
+  const d = useCountdown(p.body === undefined ? p.data ?? null : null);
   // A caller's rich Markdown reader draws the whole text: it is not cut into a headline and the rest.
   const split = !!d && splitFor(d, p.size, p.style) && !(d.kind === "markdown" && p.slots?.markdown);
   const now = p.now ?? Date.now();

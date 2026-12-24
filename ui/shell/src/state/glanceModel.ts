@@ -80,6 +80,8 @@ export interface GlanceActivity {
 export interface GlanceStatus { appId: string; icon: string; text?: string; tint?: string; progress?: number }
 export interface GlanceWidget {
   appId: string; widget: string; title: string; text: string;
+  /** When what `text` counts down to comes (ms), so the popover keeps "12 min left" right by itself. Only beside words that say a time left; never while presenting. */
+  endsAt?: number;
   /**
    * Round one hundred and thirty-six: the row says the widget stopped because the person took back an area it needs, so it also
    * offers Open in Library, which opens the app's own page there (`{ library: appId }`). Optional: a presenter that does not
@@ -401,7 +403,7 @@ export function glanceButton(a: unknown): GlanceWidgetButton | undefined {
 
 /** A widget row as published: words cut to fit; `library` and its `areas` (round one hundred and forty-five) only together. */
 function widgetRow(w: GlanceWidget, open: boolean): GlanceWidget {
-  const row: GlanceWidget = { appId: w.appId, widget: w.widget, title: cut(w.title, 40), text: cut(w.text) };
+  const row: GlanceWidget = { appId: w.appId, widget: w.widget, title: cut(w.title, 40), text: cut(w.text), ...(open && w.library !== true && w.endsAt !== undefined ? { endsAt: w.endsAt } : {}) };
   const button = open && w.library !== true ? glanceButton(w.button) : undefined;
   if (button) return { ...row, button };
   if (w.library !== true) return row;

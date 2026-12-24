@@ -1,7 +1,7 @@
 // The live sections of the menu bar popover, drawn from the glance model (state/glanceModel.ts). Each section draws
 // nothing when it has nothing. A press is sent to the main shell and the row waits for its answer.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { ago, Chip, Icon, ListRow } from "@mini/kit";
+import { ago, Chip, Icon, ListRow, useCountdown } from "@mini/kit";
 import type { GlanceAct, GlanceActivity, GlanceLine, GlanceModel, GlanceRequest, GlanceWidget } from "../../state/glanceModel";
 import type { GlanceBot } from "../../state/glanceChat";
 import { menubarActivities } from "../../state/glanceModel";
@@ -260,6 +260,7 @@ export function PickUp({ model, onHere, onBot }: { model: GlanceModel; onHere: (
  */
 function WidgetRow({ w, busy, failed, run }: { w: GlanceWidget; busy: boolean; failed?: string; run: (act: GlanceAct) => void }) {
   const label = w.button?.label;
+  const { subtitle: text } = useCountdown({ subtitle: w.text, endsAt: w.endsAt });
   const seen = useRef({ label, at: 0 });
   if (seen.current.label !== label) seen.current = { label, at: Date.now() };
   const press = () => { if (w.button && Date.now() - seen.current.at >= CLICK_GUARD_MS) run({ kind: "widget", appId: w.appId, widget: w.widget, id: w.button.id, label: w.button.label }); };
@@ -268,7 +269,7 @@ function WidgetRow({ w, busy, failed, run }: { w: GlanceWidget; busy: boolean; f
     : label ? <button type="button" class="btn sm" aria-label={`${label}: ${w.title}`} disabled={busy} onClick={press}>{label}</button> : undefined;
   return (
     <>
-      <ListRow class="mb-wg" icon={rowIcon(w.appId)} title={w.title} meta={w.text} onClick={() => open({ appId: w.appId })} actions={button} />
+      <ListRow class="mb-wg" icon={rowIcon(w.appId)} title={w.title} meta={text} onClick={() => open({ appId: w.appId })} actions={button} />
       {failed && <div class="mb-err" role="alert">{failed}</div>}
     </>
   );

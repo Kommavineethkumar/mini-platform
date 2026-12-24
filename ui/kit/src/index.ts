@@ -60,6 +60,7 @@ export * from "./trailLive";
 export * from "./trailWhere";
 export * from "./trailStory";
 export * from "./widgets";
+export { countedDown, countedText, countsDownTo, leftText, saysLeft, useCountdown, useTicks } from "./widgetCountdown";
 export * from "./connection";
 export * from "./codeInput";
 export * from "./statePanel";

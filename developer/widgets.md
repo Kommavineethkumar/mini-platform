@@ -85,6 +85,16 @@ An action may take its time (asking a model, fetching a page). After about two s
 
 Each one names an action **your own app** declares. It runs as the person who pressed it, with the usual approvals, and the widget refreshes after it. Mini draws none of them while it is locked or Presenting. Do not offer an action that deletes something without a way back.
 
+## Let a time count down
+
+Say when it ends with `endsAt` (milliseconds) and Mini counts down by itself, each minute and each second in the last one, without running your action again:
+
+```js
+return { kind: "progress", subtitle: "12 min left", progress: { value: 13, max: 25, label: "12 min left" }, glance: { text: "12 min left" }, endsAt };
+```
+
+Write the words as they are now; Mini changes only the time in them. It knows "12 min left", "8 min to go" and "Next in 8 min" in `subtitle`, `caption`, `progress.label` and `glance.text`, a number in `value` with a `unit` or `subtitle` that starts with "min", and a ring whose label says the time left (`max` in minutes). A row's own words are not changed: say "until 16:00" there. Leave `endsAt` out while the thing is paused. An older Mini shows your words as you wrote them.
+
 ## Suggest your widget
 
 You can ask Mini to suggest one of your widgets to the person. Mini shows it; the person decides.
