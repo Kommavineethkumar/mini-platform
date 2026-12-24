@@ -350,6 +350,8 @@ article button + button { margin-left: var(--sp-2); }
 
 /* The bar knows the pane: a dry run drawn while the command bar is open over Capital (BarDryRun.tsx). Only drawn: nothing in it
    takes a press, and it goes when the bar moves on. */
+/* The row Mini's launcher opened Capital at (showRow.ts) has the focus until the person moves on. */
+article[data-row]:focus { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
 article.dry-mark { outline: 2px dashed var(--accent); outline-offset: var(--sp-05); }
 article.dry-ghost { border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); pointer-events: none; }
 article.dry-ghost:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
