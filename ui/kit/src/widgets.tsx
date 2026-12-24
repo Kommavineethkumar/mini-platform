@@ -2,7 +2,8 @@
 // and the Dashboard app. Data, never HTML: every string reaches the DOM as a text node, charts are SVG built here.
 // docs/design/liquid-glass-and-widget-themes.md §§ 0, 2.
 //
-//   WidgetCard        the slab: pill header chip, the glass + solid split at m/l/xl (or one glass pane), the per-card theme
+//   WidgetCard        the slab: pill header chip, the glass + solid split (beside each other at m and xl, the glass on top at l) or one
+//                     glass pane, the per-card theme
 //   WidgetBody        one pane with everything (sidebar, a sheet, an unsplit card)
 //   WidgetSummary     the glass pane of a split card: the headline, a count, the date
 //   WidgetDetail      the solid pane of a split card: the rows, the table, the chart
@@ -11,11 +12,12 @@
 // The kit does not import `@mini/types`: the shapes below are structural, and the callers pass the preset (`WIDGET_PRESETS`) in.
 import "./widgets.css";
 import type { ComponentChildren, JSX } from "preact";
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { BotAvatar } from "./botAvatar";
 import { Icon } from "./components";
 import { ICONS } from "./icons";
 import { localKeys } from "./platform";
+import { planRows, type RowForm, type RowPlan } from "./widgetRoom";
 
 export type WgSize = "s" | "m" | "l" | "xl";
 export type WgMode = "auto" | "light" | "dark";
@@ -185,28 +187,55 @@ function TickBtn({ a, title, act }: { a: WgAction; title: string; act?: WgAction
 }
 const isTick = (a?: WgAction): a is WgAction => a?.icon === "check";
 
-/** One line to type into: Enter (or the button that appears with the words) sends it, and the box is empty and ready for the next. */
+/** How long the box waits for the action before it lets go of the words, and how long it says so. */
+export const ADD_WAIT_MS = 2000, ADD_SAID_MS = 6000;
+
+/**
+ * One line to type into: Enter (or the button that appears with the words) sends it, and the box is empty and ready for the next. An
+ * action that takes longer than a moment goes on by itself: the box says so and is free again. When such a one fails, whoever runs it
+ * says why, and the words come back, to the box or beside it.
+ */
 function AddBox({ add, act }: { add: WgAdd; act?: WgActions }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [gone, setGone] = useState(false);
+  const [lost, setLost] = useState<string | null>(null);
   const box = useRef<HTMLInputElement>(null);
+  const said = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const now = useRef(text);
+  now.current = text;
   const run = act?.run;
+  useEffect(() => () => clearTimeout(said.current), []);
   // "Add a task" adds; a box that asks or describes something sends it.
   const adds = /^add\b/i.test(add.label);
   if (!run) return null;
   const send = async () => {
     const words = text.trim();
     if (!words || busy) return;
-    setBusy(true);
-    try { if ((await run({ id: add.id, label: add.label, input: { ...add.input, [add.field]: words }, done: add.done })) !== false) setText(""); }
-    finally { setBusy(false); box.current?.focus(); }
+    setBusy(true); setLost(null);
+    let late = false;
+    const wait = setTimeout(() => {
+      late = true;
+      setBusy(false); setText(""); setGone(true);
+      clearTimeout(said.current);
+      said.current = setTimeout(() => setGone(false), ADD_SAID_MS);
+    }, ADD_WAIT_MS);
+    let ok = false;
+    try { ok = (await run({ id: add.id, label: add.label, input: { ...add.input, [add.field]: words }, done: add.done })) !== false; }
+    finally {
+      clearTimeout(wait);
+      if (!late) { if (ok) setText(""); setBusy(false); box.current?.focus(); }
+      else if (!ok) { setGone(false); if (now.current.trim()) setLost(words); else setText(words); }
+    }
   };
   return (
     <form class="wv-add" onSubmit={(e) => { e.preventDefault(); void send(); }} onPointerDown={(e) => e.stopPropagation()}>
-      <Icon name="plus" size={13} />
-      <input ref={box} type="text" value={text} maxLength={500} placeholder={add.placeholder ?? add.label} aria-label={add.label} readOnly={busy} autocomplete="off"
+      <Icon name={gone ? "check" : "plus"} size={13} />
+      <input ref={box} type="text" value={text} maxLength={500} placeholder={gone ? "Sent. Working on it." : add.placeholder ?? add.label} aria-label={add.label} readOnly={busy} autocomplete="off"
         onInput={(e) => setText((e.target as HTMLInputElement).value)}
         onKeyDown={(e) => { if (!e.metaKey && !e.ctrlKey && !e.altKey) e.stopPropagation(); if (e.key === "Escape" && text) { e.preventDefault(); setText(""); } }} />
+      <span class="sr-only" aria-live="polite">{gone ? "Sent. It goes on in the background." : ""}</span>
+      {lost !== null && <button type="button" class="wv-act" title={`Not sent: ${lost}`} onClick={() => { setText(lost); setLost(text.trim() || null); box.current?.focus(); }}>Bring back</button>}
       {text.trim() !== "" && <button type="submit" class="wv-act" data-wact={add.id} disabled={busy}>{adds ? (busy ? "Adding…" : "Add") : busy ? "Sending…" : "Send"}</button>}
     </form>
   );
@@ -276,20 +305,28 @@ function Row({ it, act, now, timeline, isNow }: { it: WgItem; act?: WgActions; n
     : <div class="wv-row">{body}</div>;
 }
 
+/** Words after the figure that say it measures something ("25 min left", "8 min to go"), so it is no count of the rows. */
+const MEASURES = /\b(min|mins|minutes?|hours?|days?|left|to go)\b/i;
+/** The figure of a list or a timeline when it counts the rows: an app that sends only the first rows gives the whole count there. */
+const valueCount = (d: WgData): number | undefined => (typeof d.value === "number" && (d.kind === "list" || d.kind === "timeline") && !MEASURES.test(`${d.unit ?? ""} ${d.subtitle ?? ""}`) ? d.value : undefined);
+const wholeCount = (d: WgData): number => Math.max(d.items?.length ?? 0, valueCount(d) ?? 0);
+
 /** "+3 more": rows a card had no room for are counted, never silently dropped. */
 function More({ n }: { n: number }) { return n > 0 ? <div class="wv-more num">+{wgNumber(n)} more</div> : null; }
 
-function ListView({ d, act, max, now }: { d: WgData; act?: WgActions; max: number; now: number }) {
+/** `form` is how the rows share a card's room (widgetRoom.ts); `count` false leaves "+3 more" to the card's footer or its headline. */
+function ListView({ d, act, max, now, form, count = true }: { d: WgData; act?: WgActions; max: number; now: number; form?: RowForm; count?: boolean }) {
   const all = d.items ?? [];
-  const items = all.slice(0, max);
+  // A timeline with no room for all starts late enough to show what is on now or next.
+  const from = d.kind === "timeline" ? Math.max(0, Math.min(nowIndex(all, now) - max + 1, all.length - max)) : 0;
+  const items = all.slice(from, from + max);
   if (!items.length) return <EmptyView text={d.empty?.text ?? "Nothing here."} action={d.empty?.action} act={act} />;
-  // `value` is the whole count when an app sends only the first rows of a long list.
-  const more = Math.max(all.length, typeof d.value === "number" ? d.value : 0) - items.length;
+  const more = count ? wholeCount(d) - items.length : 0;
   const timeline = d.kind === "timeline";
   const hot = timeline ? nowIndex(items, now) : -1;
   const Tag = timeline ? "ol" : "ul";
   return (
-    <Tag class={timeline ? "wv-list wv-agenda" : "wv-list"} role="list">
+    <Tag class={timeline ? "wv-list wv-agenda" : "wv-list"} role="list" data-rows={form}>
       {items.map((it, i) => (
         <li class="wv-li" key={it.id ?? `${i}-${it.title}`} data-now={i === hot ? "1" : undefined}>
           {isTick(it.action) && <TickBtn a={it.action} title={it.title} act={act} />}
@@ -351,7 +388,7 @@ function ChartView({ d, slots, tall, under = d.series?.[0]?.name }: { d: WgData;
   );
 }
 
-function TableView({ d, max }: { d: WgData; max: number }) {
+function TableView({ d, max, count = true }: { d: WgData; max: number; count?: boolean }) {
   const cols = d.columns ?? [];
   const allRows = d.rows ?? [];
   const rows = allRows.slice(0, max);
@@ -362,7 +399,7 @@ function TableView({ d, max }: { d: WgData; max: number }) {
         {cols.length > 0 && <thead><tr>{cols.map((c, i) => <th scope="col" class={numeric[i] ? "r" : ""}>{c}</th>)}</tr></thead>}
         <tbody>{rows.map((r) => <tr>{(cols.length ? cols : r).map((_, i) => <td class={numeric[i] ? "r num" : ""} title={String(r[i] ?? "")}>{typeof r[i] === "number" ? wgNumber(r[i]) : String(r[i] ?? "")}</td>)}</tr>)}</tbody>
       </table>
-      <More n={allRows.length - rows.length} />
+      {count && <More n={allRows.length - rows.length} />}
     </div>
   );
 }
@@ -396,11 +433,13 @@ function EmptyView({ text, action, act }: { text: string; action?: WgAction; act
   );
 }
 
-function Footer({ d, act }: { d: WgData; act?: WgActions }) {
+/** `more` rows the card had no room for are counted at the end of the line, when they are not counted under the rows. */
+function Footer({ d, act, more = 0 }: { d: WgData; act?: WgActions; more?: number }) {
   if (!d.footer) return null;
+  const rest = more > 0 && <span class="wv-foot-n num">+{wgNumber(more)} more</span>;
   return d.footer.open && act?.open
-    ? <button type="button" class="wv-foot" onClick={() => act.open!(d.footer!.open!)}>{d.footer.text}<Icon name="right" size={11} /></button>
-    : <div class="wv-foot">{d.footer.text}</div>;
+    ? <button type="button" class="wv-foot" onClick={() => act.open!(d.footer!.open!)}><span class="wv-foot-t">{d.footer.text}</span><Icon name="right" size={11} />{rest}</button>
+    : <div class="wv-foot"><span class="wv-foot-t">{d.footer.text}</span>{rest}</div>;
 }
 
 function DateLine({ now }: { now: number }) {
@@ -497,8 +536,12 @@ function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
   return <div class={`wv wv-${d.kind} wv-s`} data-kind={d.kind}><div class="wv-main">{body}</div><Acts d={d} act={act} small /></div>;
 }
 
+/** Where the glass pane stands: across the top of a large card, so its rows have the whole width; beside the rows at m and xl. */
+export const layoutFor = (size: WgSize): "top" | "side" => (size === "l" ? "top" : "side");
+
 /** The glass pane of a split card: the headline (a count, a value, a ring), a label and the date. */
 export function WidgetSummary({ data: d, size, now = Date.now() }: { data: WgData; size: WgSize; now?: number }) {
+  const top = layoutFor(size) === "top";
   const big = size === "l" || size === "xl";
   let head: ComponentChildren, label: string | undefined, meta: ComponentChildren = null;
   switch (d.kind) {
@@ -509,12 +552,12 @@ export function WidgetSummary({ data: d, size, now = Date.now() }: { data: WgDat
       label = d.subtitle ?? (n === 1 ? countWord(d) : `${countWord(d)}s`);
       const hot = nowIndex(items, now);
       const nxt = hot >= 0 ? items[hot] : undefined;
-      meta = (
+      const time = nxt && typeof nxt.time === "number" ? <span class="wv-meta"><Icon name="clock" size={12} /><span>{nxt.time >= now ? "Next" : "Last"} <b class="num">{wgWhen(nxt.time, now)}</b></span></span> : null;
+      // Across the top there is room for one thing at the end of the line: the next time, or the date.
+      meta = top ? (d.kind === "timeline" && time) || <DateLine now={now} /> : (
         <>
           <DateLine now={now} />
-          {nxt && typeof nxt.time === "number"
-            ? <span class="wv-meta"><Icon name="clock" size={12} /><span>{nxt.time >= now ? "Next" : "Last"} <b class="num">{wgWhen(nxt.time, now)}</b></span></span>
-            : typeof d.updatedAt === "number" && <span class="wv-meta"><Icon name="refresh" size={12} /><span>{wgAgo(d.updatedAt, now)}</span></span>}
+          {time ?? (typeof d.updatedAt === "number" && <span class="wv-meta"><Icon name="refresh" size={12} /><span>{wgAgo(d.updatedAt, now)}</span></span>)}
         </>
       );
       break;
@@ -532,12 +575,15 @@ export function WidgetSummary({ data: d, size, now = Date.now() }: { data: WgDat
       const n = d.rows?.length ?? 0;
       head = <span class="wv-value num">{wgNumber(n)}</span>;
       label = d.subtitle ?? (n === 1 ? "row" : "rows");
-      meta = d.columns?.length ? <span class="wv-meta wv-cols">{d.columns.slice(0, 4).join(" · ")}</span> : null;
+      // Across the top the columns are named right under it.
+      meta = !top && d.columns?.length ? <span class="wv-meta wv-cols">{d.columns.slice(0, 4).join(" · ")}</span> : null;
       break;
     }
     case "progress": {
       const pr = d.progress ?? { value: 0, max: 100 };
-      head = <Ring value={pr.value} max={pr.max} label={pr.label ?? d.title ?? "Progress"} size={big ? 96 : 62} stroke={big ? 9 : 7} />;
+      // Across the top: a small ring beside its count when the rows below are what is left, else the count, over a large ring.
+      if (top && !d.items?.length) { head = <span class="wv-value num">{wgNumber(pr.value)}</span>; label = `of ${wgNumber(pr.max)}`; break; }
+      head = <Ring value={pr.value} max={pr.max} label={pr.label ?? d.title ?? "Progress"} size={top ? 44 : big ? 96 : 62} stroke={top ? 5 : big ? 9 : 7} />;
       // The other pane has the words, where there is room for them. When it lists what is left, the count is said here.
       label = d.items?.length ? `${wgNumber(pr.value)} of ${wgNumber(pr.max)}` : undefined;
       break;
@@ -560,23 +606,36 @@ export function WidgetSummary({ data: d, size, now = Date.now() }: { data: WgDat
   );
 }
 
+/** The headline of the other pane says how many there are in all, so rows left out are not missed when "+1 more" has no room. */
+const headlineCounts = (d: WgData): boolean => d.kind !== "progress" && (d.value === undefined || (valueCount(d) ?? -1) >= (d.items?.length ?? 0));
+
 /** The solid pane of a split card: what the glass pane summarized, in rows. */
 export function WidgetDetail(p: WidgetBodyProps & { size: WgSize }) {
   const d = p.data;
   const now = p.now ?? Date.now();
-  // A medium card is one row tall: two rows when they have a second line, three when they do not. Buttons and a box share it with them.
-  const twoLine = (d.items ?? []).some((it) => it.subtitle || (d.kind === "timeline" && typeof it.time === "number"));
-  const max = p.rows ?? (p.size === "m" ? (d.add || d.actions?.length ? (d.footer || (d.add && d.actions?.length) ? 1 : 2) : twoLine || d.footer ? 2 : 3) : 6);
+  const top = layoutFor(p.size) === "top";
+  // The rows share the pane with the widget's own buttons, its box and its footer line.
+  const listed = d.kind === "table" ? (d.rows?.length ?? 0) : (d.items?.length ?? 0);
+  const plan: RowPlan = planRows({
+    size: p.size, rows: listed, total: d.kind === "table" ? listed : wholeCount(d), counted: headlineCounts(d),
+    twoLine: (d.items ?? []).some((it) => it.subtitle || (d.kind === "timeline" && typeof it.time === "number")),
+    timeline: d.kind === "timeline",
+    titles: (d.items ?? []).map((it) => ({ text: it.title, beside: [it.badge, it.action?.icon === "check" ? "" : it.action?.label, d.kind !== "timeline" && typeof it.time === "number" ? "3 h ago" : ""].filter(Boolean).join(" ") })),
+    buttons: (d.actions ?? []).slice(0, 3), box: !!(d.add && p.act?.run), footer: !!d.footer,
+  });
+  const max = p.rows ?? plan.max;
+  const list = <ListView d={d} act={p.act} max={max} now={now} form={p.rows === undefined ? plan.form : undefined} count={!plan.footer && (plan.more || p.rows !== undefined || !headlineCounts(d))} />;
   let body: ComponentChildren;
   switch (d.kind) {
-    case "list": case "timeline": body = <ListView d={d} act={p.act} max={max} now={now} />; break;
+    case "list": case "timeline": body = list; break;
     // The glass pane says the series' name, so under the chart there is only a caption that says something else.
     case "chart": body = <ChartView d={d} slots={p.slots} tall under={d.series?.[0]?.name && d.caption !== d.series[0].name ? d.caption : ""} />; break;
-    case "table": body = <TableView d={d} max={max} />; break;
-    case "markdown": body = <MarkdownView src={d.markdown ?? ""} max={max + 1} skip={1} />; break;
+    case "table": body = <TableView d={d} max={max} count={!plan.footer} />; break;
+    case "markdown": body = <MarkdownView src={d.markdown ?? ""} max={(p.size === "m" ? 2 : 6) + 1} skip={1} />; break;
     case "progress": {
       const pr = d.progress ?? { value: 0, max: 100 };
-      if (d.items?.length) { body = <ListView d={d} act={p.act} max={max} now={now} />; break; }
+      if (d.items?.length) { body = list; break; }
+      if (top) { body = <div class="wv-pring"><Ring value={pr.value} max={pr.max} label={pr.label ?? d.title ?? "Progress"} size={132} stroke={11} />{pr.label && <span class="wv-sub">{pr.label}</span>}</div>; break; }
       const left = Math.max(0, pr.max - pr.value);
       body = (
         <div class="wv-pdetail">
@@ -594,7 +653,7 @@ export function WidgetDetail(p: WidgetBodyProps & { size: WgSize }) {
     <div class={`wv wv-${d.kind} wv-detail`} data-kind={d.kind}>
       <div class="wv-main">{body}</div>
       {SPLIT_KINDS.has(d.kind) && <Acts d={d} act={p.act} />}
-      <Footer d={d} act={p.act} />
+      {SPLIT_KINDS.has(d.kind) && plan.footer && <Footer d={d} act={p.act} more={listed > 0 && !(p.size === "m" && headlineCounts(d)) ? (d.kind === "table" ? listed : wholeCount(d)) - Math.min(max, listed) : 0} />}
     </div>
   );
 }
@@ -684,7 +743,7 @@ export function WidgetCard(p: WidgetCardProps) {
       {...attrs}
       class={`wg${theme.class ? ` ${theme.class}` : ""}${p.class ? ` ${p.class}` : ""}${extraClass ? ` ${extraClass as string}` : ""}`}
       data-wpreset={theme["data-wpreset"]} data-wmode={theme["data-wmode"]} data-wtint={theme["data-wtint"]}
-      data-wsize={p.size} data-wkind={d?.kind} data-split={split ? "1" : undefined} data-bare={p.bare ? "1" : undefined}
+      data-wsize={p.size} data-wkind={d?.kind} data-split={split ? "1" : undefined} data-wlay={split ? layoutFor(p.size) : undefined} data-bare={p.bare ? "1" : undefined}
       aria-label={p.label}
       style={{ ...theme.style, ...((extraStyle as Record<string, string>) ?? {}) }}
     >
