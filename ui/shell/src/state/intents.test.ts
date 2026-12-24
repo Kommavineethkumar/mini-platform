@@ -176,6 +176,10 @@ describe("files, folders and terminals from other apps", () => {
     expect(summarize("show.changes", { paths: ["/w/a.ts", "/w/b.ts", 3] })).toBe("2 files");
     expect(summarize("show.changes", {})).toBe("Everything changed since your last commit");
     expect(noAppWords("show.changes", {})).toBe("No app here shows what changed in your files yet. Get one in the Library.");
+    for (const [intent, words] of [["show.note", "notes"], ["show.task", "tasks"], ["show.event", "events"]] as const) {
+      expect(noAppWords(intent, { id: "x" })).toBe(`No app here opens ${words} yet. Get one in the Library.`);
+      expect(intentVerb(intent)).toBe("Open in");
+    }
     expect(noAppWords("open.places", { text: "a.ts:1" })).toBe("No app here opens the places a text names yet. Get one in the Library.");
     expect(noAppWords("find.text", { text: "price" })).toBe("No app here finds text in your files yet. Get one in the Library.");
     expect(summarize("find.text", { text: "price" })).toBe("price");
