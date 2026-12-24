@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preac
 import { type PtySession, mini } from "@mini/sdk";
 import { FoldedRows, Rare } from "@mini/kit/src/foldedRows";
 import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, useListMotion } from "@mini/kit";
+import { tookOf } from "./cmdLog";
 import { cmdPill, commandAlert, commandSaid, type CmdRun } from "./cmdStatus";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
@@ -346,7 +347,7 @@ export function App() {
   profilesRef.current = profiles;
   const lookingRef = useRef(mini.visible !== false);
   const sessionsRef = useRef<SessionView[]>([]);
-  const compact = width < 700 || mini.view.slot === "dock";
+  const compact = width <= 700 || mini.view.slot === "dock";
   sessionsRef.current = sessions ?? [];
   // Restored panes whose session the host no longer has (Mini quit, or the shell ended while Terminal was closed). They keep their
   // place and say "Session ended" until the person starts a new session there or closes the pane; nothing ever attaches to them.
@@ -509,7 +510,7 @@ export function App() {
       repeat.current?.ended(id, exitCode);
       const run = cmdRunsRef.current[id], now = Date.now();
       if (run && run.took === undefined) {
-        cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { ...run, took: now - run.since, exit: exitCode } };
+        cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { ...run, took: tookOf(live.current.get(id)?.last?.entry) ?? now - run.since, exit: exitCode } };
         setCmdRuns(cmdRunsRef.current);
         // A long command that finished while you were elsewhere (another session, or away from Terminal). Agents alert on their own.
         const s = sessionsRef.current.find((x) => x.id === id);
@@ -1603,7 +1604,7 @@ export function App() {
       }
     });
     const ro = new ResizeObserver((entries) => {
-      for (const e of entries) if (e.target === rootRef.current) setWidth(e.contentRect.width < 700 ? 0 : 9999);
+      for (const e of entries) if (e.target === rootRef.current) setWidth([480, 700].find((w) => e.contentRect.width < w) ?? 9999);
       live.current.forEach((s) => { if (s.shown) s.scheduleFit(); });
     });
     if (rootRef.current) ro.observe(rootRef.current);
@@ -1910,18 +1911,20 @@ export function App() {
   });
   runCard.current = about;
   const timed = run ? timing.pill(run, Math.max(clock, run.since), compact) : null, pillTip = pill && `${pill.tip}. ${timed ? `${timed.tip}. ` : ""}${about.on ? "See more about it" : "Show where it started"}`;
+  // Broadcast is a warning, so its mark stays. On a phone's width the open tab needs the room of these, and they wait in More.
+  const folded = !!tab?.broadcast && (width <= 480 || mini.view.slot === "dock");
   const actions = (
     <>
       {repeats.pill(pill, showLast) ?? serving.pill(pill, showLast) ?? (pill && !saidInLine && (
         <button type="button" class="cmdpill" title={`${pillTip}.`} aria-label={pillTip ?? undefined}
           {...(about.on ? { "aria-haspopup": "dialog" as const, "aria-expanded": about.open } : {})} onClick={(e) => { if (!about.press(e.currentTarget)) showLast(); }}>
-          <Pill kind={pill.kind} dot={pill.kind === "progress"}>{timed?.face ?? pill.text}</Pill>
+          <Pill kind={pill.kind} dot={pill.kind === "progress"}>{timed?.face ?? (folded ? pill.text.split(" · ")[0] : pill.text)}</Pill>
         </button>
       ))}
       {serving.buttons}
       {say.button}
       {lists.button}
-      {team.button}
+      {!folded && team.button}
       {steps.button}
       {tab?.broadcast && <span class="bcast" title="Typing goes to every pane of this tab">Broadcast</span>}
       {copyCall && selCall && <IconButton icon="term" label="Open in Mini's bar" title="Nothing runs until you confirm there" onClick={openSelectedCall} />}
@@ -1934,7 +1937,7 @@ export function App() {
         </span>
       )}
       {changes.button}
-      {activeId && !chatPanes.has(activeId) && <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} />}
+      {!folded && activeId && !chatPanes.has(activeId) && <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} />}
       {/* ⋯ is the last control: splits, history, snippets, export and the settings dialogs live behind it. */}
       <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreMenu}
         onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMoreMenu({ x: Math.max(8, r.right - menuWidth()), y: r.bottom + 4 }); }} />
@@ -2019,7 +2022,7 @@ export function App() {
       })}
       </div>
       <IconButton icon="plus" label={`New tab (${sk("newTab")})`} onClick={() => void newSession()} disabled={noStart} />
-      {profiles.length > 1 && <IconButton icon="down" label="New tab from a profile" onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setNewMenu({ x: r.left, y: r.bottom + 4 }); }} disabled={busy} />}
+      {!folded && profiles.length > 1 && <IconButton icon="down" label="New tab from a profile" onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setNewMenu({ x: r.left, y: r.bottom + 4 }); }} disabled={busy} />}
       {busy && !empty && <Spinner />}
       {(compact || lists.open) && work.button(sk("overview"))}
       <span style={{ flex: 1 }} />
@@ -2210,6 +2213,9 @@ export function App() {
         <Popover x={moreMenu.x} y={moreMenu.y} width={menuWidth()} onClose={() => setMoreMenu(null)} label="More">
           {/* About ten rows at a time: past that the rarest, which the right-click menu, a key or New tab's menu also have, wait behind More…. */}
           <FoldedRows>
+          {folded && activeId && !chatPanes.has(activeId) && <MenuItem icon="search" onClick={() => { setMoreMenu(null); openFind(); }} shortcut={sk("find")}>Find in this session</MenuItem>}
+          {folded && team.row(() => setMoreMenu(null))}
+          {folded && profiles.length > 1 && <MenuItem icon="plus" disabled={busy} onClick={() => { setNewMenu({ x: moreMenu.x, y: moreMenu.y }); setMoreMenu(null); }}>New tab from a profile</MenuItem>}
           {activeId && <>
             <MenuItem icon="split" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
             <Rare n={7}><MenuItem icon="dock" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem></Rare>

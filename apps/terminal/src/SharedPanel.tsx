@@ -89,6 +89,8 @@ export function SharedPanel(p: SharedPanelProps) {
   useListMotion(bookList, books.map((b) => b.key));
   const tabRow = all.some((s) => s.key === at) ? at : all[0]?.key;
   const shut = isShut(p.state);
+  /** The rows stand here. In their place there may be a note that the list could not be loaded, and then nothing is counted. */
+  const listed = all.length > 0 && !shut && p.state !== "failed";
 
   const row = (s: TeamShare) => {
     const end = s.run ? ending({ running: !!s.run.running, exit: s.run.exit }) : null;
@@ -120,13 +122,13 @@ export function SharedPanel(p: SharedPanelProps) {
   };
 
   return (
-    <SidePanel title="Shared by your team" over={p.over} focus={p.focus} onClose={p.onClose} note={all.length ? String(all.length) : undefined}
+    <SidePanel title="Shared by your team" over={p.over} focus={p.focus} onClose={p.onClose} note={listed ? String(all.length) : undefined}
       bar={p.state === "offline" && <div class="spanel-bar sharebar" role="status"><Icon name="cloudoff" size={14} />You are offline, so the latest may be missing.</div>}
       footer={p.canShare && all.length > 0 && !shut && <>
         <Button size="sm" icon="plus" onClick={p.onNewBook}>New runbook…</Button>
         <Button size="sm" icon="users" onClick={p.onShareLast}>Share the last command…</Button>
       </>}>
-      <div ref={body}>{all.length > 0 && !shut && p.state !== "failed" ? <>
+      <div ref={body}>{listed ? <>
           {books.length > 0 && <h3 class="spanel-group">Runbooks</h3>}
           {books.length > 0 && <ul class="spanel-rows" ref={bookList}>{books.map((b) => <li key={b.key} data-flip-key={b.key}>{bookRow(b)}</li>)}</ul>}
           {books.length > 0 && shares.length > 0 && <h3 class="spanel-group">Commands</h3>}
