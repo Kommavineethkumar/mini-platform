@@ -1672,7 +1672,9 @@ An event planned as a follow-up keeps the first one the same way ("Follow-up to 
 Schedule (Labs, `labsEventTasks`, off by default; Board needs no switch, it only shows links that exist). Notes, Canvas, Creative and Schedule open Board
 with the thing under one key, `addWork`; any other app sends the `task.link` intent (below). Board asks which task it belongs to, and the task then shows it under **Linked work**, with a way to
 open it again. Nothing is written until the person presses a task or makes a new one. A sender checks first that Board is
-installed and on, as for the hand-offs above, and so does Board before it opens a link.
+installed and on, as for the hand-offs above, and so does Board before it opens a link. Notes, Canvas, Creative and Schedule's own line do
+not offer it to someone whose access to the team is view only (`mayWriteHere`), since Board refuses such a link from them; a link that
+only the person sees needs no such right.
 
 | Exit | What is sent | To | Private state left out | Tests |
 |---|---|---|---|---|

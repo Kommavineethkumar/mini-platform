@@ -175,7 +175,8 @@ One press hands a session's work to another app, with the same words and icons C
   saves nothing until the person presses Save there, and a new note keeps a link back to the session. Hidden votes stay out.
 - `Add to a task…` (`More`, and `What next`) opens Board and asks which task keeps a link to this session. Only the
   session's title, its kind and the way back to it go, so it is there for a session with no cards yet, for one whose votes are
-  hidden and for someone who can only look. Opened from the task weeks later, the session shows under the title and times the
+  hidden and after it has ended, but not for someone whose access to the team is view only, whose link Board refuses.
+  Opened from the task weeks later, the session shows under the title and times the
   list has now: a link never puts an old title back. A link to one card (a task made
   from it) opens the session at that card, lit for a moment, also when the session is open already; one that is gone is said
   in one line.
