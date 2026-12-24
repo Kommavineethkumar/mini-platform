@@ -13,6 +13,8 @@
     "tidy a folder": { "passed": true, "modelCalls": 6, "toolCalls": 7, "usd": 0.0415 },
     "finish a board task": { "passed": true, "modelCalls": 5, "toolCalls": 4, "usd": 0.0393 },
     "tomorrow across three apps": { "passed": true, "modelCalls": 4, "toolCalls": 5, "usd": 0.0432 },
+    "plan my day": { "passed": true, "modelCalls": 5, "toolCalls": 3, "usd": 0.0455 },
+    "a meeting moves onto the plan": { "passed": true, "modelCalls": 7, "toolCalls": 5, "usd": 0.0522 },
     "what is coming up": { "passed": true, "modelCalls": 3, "toolCalls": 2, "usd": 0.0311 },
     "remember for the next chat": { "passed": true, "modelCalls": 4, "toolCalls": 1, "usd": 0.0458 },
     "dinners around the week": { "passed": true, "modelCalls": 5, "toolCalls": 4, "usd": 0.0477 },
