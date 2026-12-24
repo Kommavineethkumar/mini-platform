@@ -107,6 +107,9 @@ const hangUp = vi.fn(() => { team.called.value = null; });
 const forgetCall = vi.fn(() => { team.called.value = null; });
 const inviteTeammate = vi.fn(async () => {});
 vi.mock("../walkthroughCall", () => ({ calledRoom: team.called, callTeam, hangUp, forgetCall, inviteTeammate, canCall: () => team.can, walksNow: team.open, watchCalls: () => () => {} }));
+// What is kept of it for the team (teamGroups.test.ts) stands in too.
+const kept = signal<{ title: string; pages: number } | null>(null), askKeepWalk = vi.fn(), showedPage = vi.fn(), walkOver = vi.fn();
+vi.mock("../walkthroughShown", () => ({ KEEP_WALK: "Keep for the team…", walkToKeep: kept, askKeepWalk, showedPage, walkOver }));
 const { WalkthroughBar, WalkthroughDialog, walkthroughOn, join } = await import("./Walkthrough");
 
 function fakePresenter(): typeof presenter {
@@ -1147,6 +1150,31 @@ describe("presenter", () => {
     await flush();
     expect(evalIn).not.toHaveBeenCalled();
     expect(need(root.querySelector('[data-layout="bleed"] [aria-live="polite"]'), "root.querySelector('[role='status']')").textContent).toContain("Private tabs are never shared");
+  });
+
+  it("hands over each page that went out, and says the walkthrough is over only once it is", async () => {
+    await start();
+    room.get.mockReturnValue({ value: { seq: 3, url: "https://old.example/", title: "Old", at: 1 } });
+    await act(async () => { press("Share this page"); });
+    expect(showedPage).not.toHaveBeenCalled();
+    vi.mocked(presenter.share).mockImplementationOnce(async () => { room.get.mockReturnValue({ value: { seq: 4, url: "https://new.example/", title: "New", at: 2 } }); return null; });
+    await act(async () => { press("Share this page"); });
+    expect(showedPage).toHaveBeenCalledExactlyOnceWith({ room: "walkthrough-abc", title: expect.any(String), scopeKey: "fixture-project" }, expect.objectContaining({ seq: 4 }));
+    vi.mocked(presenter.end).mockRejectedValueOnce(new Error("Fixture connection failed"));
+    await act(async () => { press("End"); });
+    expect(walkOver).not.toHaveBeenCalled();
+    await act(async () => { press("End"); });
+    expect(walkOver).toHaveBeenCalledExactlyOnceWith("walkthrough-abc");
+    room.get.mockReset();
+  });
+
+  it("offers the pages of the last walkthrough in the dialog", async () => {
+    kept.value = { title: "Harbour tour", pages: 2 };
+    await open();
+    expect(root.textContent).toContain("Harbour tour is over. You showed 2 pages.");
+    await act(async () => { press("Keep for the team…"); });
+    expect(askKeepWalk).toHaveBeenCalledOnce();
+    kept.value = null;
   });
 
   it("keeps the presenter bar open when End fails so End can be attempted again", async () => {
