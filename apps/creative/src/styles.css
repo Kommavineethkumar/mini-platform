@@ -607,7 +607,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .work:has(> .creative-reconnect[data-shown]) { padding-top: calc(var(--sp-3) + var(--fs-sm) * 2); transition-delay: 0s; }
 }
 /* On a phone the title gives way further, so the back button, the faces and the two buttons stay on its one row. */
-@media (max-width: 480px) { .creative-app.session > .bar > .heading { flex-basis: 96px; } .creative-app.session > .bar { column-gap: var(--sp-1); } }
+@media (max-width: 480px) { .creative-app.session > .bar > .heading { flex-basis: 96px; } .creative-app.session > .bar { column-gap: var(--sp-1); }
+  /* The mark and Invite's word (Labs) step aside for the title; the button keeps its plus, and its name for a screen reader. */
+  .creative-app.session > .bar > .session-mark { display: none; }
+  .creative-app .invite-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 @media (prefers-reduced-motion: reduce) { .creative-app .work, .creative-app .work:has(> .creative-reconnect[data-shown]) { transition: none; } }
 :root[data-motion="reduced"] .creative-app .work, :root[data-motion="reduced"] .creative-app .work:has(> .creative-reconnect[data-shown]) { transition: none; }
 /* A short window (a phone turned on its side): the lanes keep their columns, but the page scrolls as one, so the header,
@@ -913,6 +917,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card:where([data-heat="4"]) { --heat-fill: 18%; --heat-edge: 80%; --glow: 0 0 0 3px color-mix(in srgb, var(--k) 26%, transparent), 0 6px 20px -6px color-mix(in srgb, var(--k) 60%, transparent); }
 .creative-app .card:where([data-heat]:not([data-heat="0"])) { background: color-mix(in srgb, var(--k) var(--heat-fill), var(--ground)); border-color: color-mix(in srgb, var(--k) var(--heat-edge), var(--hair)); box-shadow: var(--glow); }
 @media (hover: hover) { .creative-app .card:where([data-heat]:not([data-heat="0"])):hover { box-shadow: var(--glow), var(--hover-shadow); } }
+/* A label's soft wash on a lit card would sink into the glow: it keeps the ground it has on a plain card. */
+.creative-app .card[data-heat]:not([data-heat="0"]) > .label-chip { background: linear-gradient(var(--l-wash), var(--l-wash)) var(--ground); }
 /* A vote that lands flicks the card once, like a bulb coming on: a soft light from the top edge, on and off twice. */
 .creative-app .card-flick { position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; opacity: 0; background: radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--k) 32%, transparent), transparent 70%); }
 .creative-app .card-flick:not([data-in]) { animation: creative-flick calc(var(--dur-slow) * 3) var(--ease-linear, linear) both; }

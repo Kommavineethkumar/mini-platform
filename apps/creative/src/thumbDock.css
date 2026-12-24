@@ -8,7 +8,7 @@
   grid-column: 1 / -1; justify-self: center; box-sizing: border-box; width: min(100%, 440px);
   display: flex; align-items: center; gap: var(--sp-1); padding: calc(var(--sp-1) + 1px);
   border: 0; border-radius: var(--r-3xl);
-  background: color-mix(in srgb, var(--pop) 86%, transparent); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+  background: var(--pop); /* solid: the cards it floats over would show through its words where nothing blurs them */
   box-shadow: var(--card-lift);
   transition: transform var(--dur-enter) var(--ease), opacity var(--dur-base) var(--ease);
 }
