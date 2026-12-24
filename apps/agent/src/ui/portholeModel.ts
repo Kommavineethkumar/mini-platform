@@ -54,6 +54,7 @@ export function statusLine(run: Run): string {
     return n === 0 ? "Done" : `Done in ${n} step${n === 1 ? "" : "s"}`;
   }
   if (p === "stopped") return "You stopped it";
+  if (run.status === "interrupted") return "Interrupted";
   if (p === "failed") return run.error ? `Ended: ${run.error.replace(/\s+/g, " ").slice(0, 80)}` : "Ended with an error";
   if (run.takenOver) return "You have the tab; it waits until you hand it back";
   if (run.pause) return "Paused at its token budget";

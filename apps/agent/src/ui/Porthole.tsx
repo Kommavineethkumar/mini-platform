@@ -20,7 +20,7 @@ import type { Run } from "../core/types";
 import { openView } from "./common";
 import type { Controller, UiState } from "./controller";
 import { imageFromOutput } from "./images";
-import { FLOAT_EDGE, PEEK_GAP_MS, PHASE_DOT, currentStep, floatRoom, hostOf, isLive, phaseOf, picturesOf, placeOf, portholeOn, shouldPeek, statusLine, wakeOf, type Place } from "./portholeModel";
+import { FLOAT_EDGE, PEEK_GAP_MS, PHASE_DOT, floatRoom, hostOf, isLive, phaseOf, picturesOf, placeOf, portholeOn, shouldPeek, statusLine, wakeOf, type Place } from "./portholeModel";
 
 type MiniLike = {
   settings?: Record<string, unknown>;
@@ -146,17 +146,21 @@ function Wake({ run, frames, pinned, onPin }: { run: Run; frames: { src: string;
   );
 }
 
+/** Under this column width the pill and "Jump to latest" do not fit on one line, so the pill sits above it. */
+const NARROW = 560;
+
 /** Whether the card is out of the thread's view, and how much room there is beside the column for its floating copy. */
-function useAway(card: RefObject<HTMLElement>, scroller: () => HTMLElement | null, on: boolean): { away: boolean; room: number } {
-  const [at, setAt] = useState({ away: false, room: 0 });
+function useAway(card: RefObject<HTMLElement>, scroller: () => HTMLElement | null, on: boolean): { away: boolean; room: number; narrow: boolean } {
+  const [at, setAt] = useState({ away: false, room: 0, narrow: false });
   useEffect(() => {
     const el = card.current, box = scroller();
-    if (!on || !el || !box || typeof IntersectionObserver !== "function") { setAt({ away: false, room: 0 }); return; }
+    if (!on || !el || !box || typeof IntersectionObserver !== "function") { setAt({ away: false, room: 0, narrow: false }); return; }
     let away = false;
     const put = () => {
       const col = el.getBoundingClientRect(), view = box.getBoundingClientRect();
       const room = Math.max(0, Math.floor(view.left + box.clientWidth - col.right));
-      setAt((was) => (was.away === away && was.room === room ? was : { away, room }));
+      const narrow = col.width < NARROW;
+      setAt((was) => (was.away === away && was.room === room && was.narrow === narrow ? was : { away, room, narrow }));
     };
     const seen = new IntersectionObserver((all) => { away = !all[all.length - 1]?.isIntersecting; put(); }, { root: box, rootMargin: `0px 0px -${FLOAT_EDGE}px 0px` });
     seen.observe(el);
@@ -196,7 +200,7 @@ function PreviewCard({ c, s, run, lab, scroller, onClose }: { c: Controller; s: 
   const [pin, setPin] = useState<string | undefined>(undefined);
   const [unfloated, setUnfloated] = useState(false);
   const peek = usePeek(c, s, run, open);
-  const { away, room } = useAway(card, scroller, live && !unfloated);
+  const { away, room, narrow } = useAway(card, scroller, live && !unfloated);
   const place = placeOf(run);
   if (!place) return null;
 
@@ -214,11 +218,12 @@ function PreviewCard({ c, s, run, lab, scroller, onClose }: { c: Controller; s: 
   const canOpen = glass || frames.length > 0 || (lab && wakeOf(run).stops.length > 1);
 
   const dot = PHASE_DOT[phase];
-  const step = currentStep(run);
+  // The status already names the step it is on; the checklist item is what that step is for.
+  const item = live ? run.todo?.find((x) => x.status === "in_progress")?.text : undefined;
   const title = placeTitle(place, run);
   const host = hostOf(place.url);
   const status = statusLine(run);
-  const doing = [host && host !== title ? host : undefined, status, step && step !== status && step !== title ? step : undefined].filter(Boolean).join(" · ");
+  const doing = [host && host !== title ? host : undefined, status, item && item !== status && item !== title ? item : undefined].filter(Boolean).join(" · ");
   const canShow = inBrowser && !!place.tabId;
   const show = () => openView(c, { app: "dev.mini.browser", view: "main", slot: "pane", params: { tabId: place.tabId } });
   const back = () => {
@@ -235,7 +240,7 @@ function PreviewCard({ c, s, run, lab, scroller, onClose }: { c: Controller; s: 
             <span class="rp-title" title={place.url ?? title}>{title}</span>
             <span class="rp-doing" role="status" title={doing}>{doing}</span>
           </span>
-          <span class={`rp-dot ${dot.tone}`}><i aria-hidden="true" />{dot.label}</span>
+          <span class={`rp-dot ${dot.tone}`}><i aria-hidden="true" />{run.status === "interrupted" ? "Interrupted" : dot.label}</span>
           {canShow && live && <Button size="sm" kind="ghost" icon="popout" label={`Show ${title} in Browser`} onClick={show}>Show</Button>}
           {canOpen && <IconButton icon={open ? "up" : "down"} label={open ? "Fold the preview" : "Open the preview"} expanded={open} onClick={() => setFolded(open)} />}
           {!live && <IconButton icon="x" label="Close the preview" onClick={onClose} />}
@@ -253,9 +258,9 @@ function PreviewCard({ c, s, run, lab, scroller, onClose }: { c: Controller; s: 
       </section>
       <div class="rp-dock" aria-live="off">
         {away && live && !unfloated && (
-          <div class={`rp-float${side ? " side" : ""}`} style={side ? { width: side } : undefined}>
+          <div class={`rp-float${side ? " side" : narrow ? " up" : ""}`} style={side ? { width: side } : undefined}>
             <button type="button" class="rp-float-go" onClick={back} aria-label={`Go to where the agent is working: ${title}, ${status}`}>
-              {side && current && <img src={current.src} alt="" />}
+              {side > 0 && current && <img src={current.src} alt="" />}
               <span class="rp-float-line">
                 <span class="rp-icon"><Icon name={place.icon} size={13} /></span>
                 <span class="rp-text"><span class="rp-title">{title}</span><span class="rp-doing">{status}</span></span>

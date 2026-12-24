@@ -1801,7 +1801,7 @@ button.todo-strip:hover { background: var(--hover); }
 .rp-dot.live i { background: var(--ok); animation: rp-breathe 1.6s ease-in-out infinite; }
 .rp-dot.wait i { background: var(--warn); }
 .rp-dot.bad i { background: var(--danger); }
-.rp-glass { position: relative; aspect-ratio: 16 / 9; max-height: 260px; border-radius: var(--r-md); overflow: hidden; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.rp-glass { position: relative; aspect-ratio: 9 / 4; border-radius: var(--r-md); overflow: hidden; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
 .rp-glass img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; animation: mini-fade var(--dur-base) var(--ease); }
 .rp-glass.pic::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--hair); pointer-events: none; }
 .rp-wait { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
@@ -1824,8 +1824,12 @@ button.todo-strip:hover { background: var(--hover); }
    moves for it; `.side` hangs in the empty space beside the column, and with no room there it is a short pill over the foot, above
    "Jump to latest". */
 .rp-dock { position: sticky; bottom: var(--sp-3); z-index: 3; /* style-ok: above the thread, under its popovers, as the jump pill is */ height: 0; margin-top: calc(-1 * var(--sp-35)); }
-.rp-float { position: absolute; bottom: var(--sp-8); inset-inline-end: 0; max-width: min(260px, 100%); display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-1); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); animation: rp-in var(--dur-enter) var(--ease) backwards; }
-.rp-float.side { bottom: 0; inset-inline: calc(100% + var(--sp-5)) auto; max-width: none; align-items: flex-end; }
+.rp-float { position: absolute; bottom: 0; inset-inline-end: 0; max-width: min(260px, 40%); display: flex; align-items: center; border-radius: var(--c-pop-r, var(--r-pill)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); animation: rp-in var(--dur-enter) var(--ease) backwards; }
+.rp-float.side { inset-inline: calc(100% + var(--sp-5)) auto; max-width: none; align-items: flex-end; padding: var(--sp-1); border-radius: var(--c-pop-r, var(--r-xl)); }
+.rp-float.up { bottom: var(--sp-8); max-width: min(260px, 100%); }
+.rp-float:not(.side) .rp-text { flex-direction: row; gap: var(--sp-1); }
+.rp-float:not(.side) .rp-title { flex: none; max-width: 60%; }
+.rp-float:not(.side) .rp-float-go { border-radius: inherit; padding: 0 0 0 var(--sp-05); }
 .rp-float-go { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-05); border: 0; border-radius: var(--r-md); background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .rp-float-go:hover { background: var(--hover); }
 .rp-float-go img { display: block; width: 100%; aspect-ratio: 16 / 10; border-radius: var(--r-sm); object-fit: cover; object-position: top center; box-shadow: 0 0 0 1px var(--hair); }
