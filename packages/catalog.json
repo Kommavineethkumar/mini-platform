@@ -5288,14 +5288,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.12.0",
+    "version": "1.13.0",
     "sha256": "2661e98c5b0dbe619ea6c54e259e03064938e131dc8092bad43f8a85f472b7a4",
     "size": 1034782,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.12.0",
+      "version": "1.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -8055,6 +8055,29 @@
           "preview": {
             "kind": "text",
             "template": "Mutes this site, or unmutes it if it is muted"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.page.agentsRead.v1",
+          "title": "Let agents only read this page",
+          "description": "Marks the page in the front tab so that agents can read it and never click, type or press keys on it, or takes the mark off. Private tabs and pages that are not on the web are refused. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "readOnly": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Lets agents only read this page, or lets them use it again"
           },
           "sideEffect": "local",
           "handler": "ui"
