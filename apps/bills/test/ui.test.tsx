@@ -9,6 +9,7 @@ import worker from "../src/worker";
 
 type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
+  handled: {} as Record<string, (input: unknown) => unknown>,
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
   settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), apps: [] as { id: string; enabled?: boolean }[],
@@ -16,7 +17,7 @@ const shell = vi.hoisted(() => ({
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
-    app: { id: "dev.mini.bills" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle, selectionFrom: () => () => {} },
+    handle: (name: string, fn: (input: unknown) => unknown) => { shell.handled[name] = fn; return () => { delete shell.handled[name]; }; }, app: { id: "dev.mini.bills" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle, selectionFrom: () => () => {} },
     typed: () => ({ call }), call, request: () => Promise.resolve(shell.apps),
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
@@ -319,6 +320,14 @@ describe("bringing in a file", () => {
     await settle(20);
   };
   const words = () => dialog()?.textContent ?? "";
+  it("shows a file brought in from Mini in the same window, adds nothing by itself, and is turned away while a window is open", async () => {
+    await mount();
+    const bring = async (id: string): Promise<unknown> => { let said: unknown; await act(async () => { said = shell.handled["file.bring"]?.({ id, file: new File(["name,amount,due\nRent,800,2027-02-03\n"], "list.csv") }); }); await settle(20); return said; };
+    expect(await bring("1")).toEqual({ taken: true });
+    const shown = (document.querySelector('[role="dialog"]')?.textContent ?? "").replace(/\s+/g, " ");
+    expect(shown).toContain("1 bill to add.");
+    expect(await bring("2")).toEqual({ taken: false, why: "Finish or close what is open in Bills first." });
+  });
   it("starts on the empty screen, shows what it would add, adds it and takes it back from the window later", async () => {
     await mount();
     await press("Import it");

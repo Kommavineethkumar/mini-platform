@@ -11,6 +11,7 @@ import { fakeSchedule } from "./schedule";
 
 type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
+  handled: {} as Record<string, (input: unknown) => unknown>,
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
   settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(),
@@ -18,7 +19,7 @@ const shell = vi.hoisted(() => ({
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
-    app: { id: "dev.mini.chores" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle },
+    handle: (name: string, fn: (input: unknown) => unknown) => { shell.handled[name] = fn; return () => { delete shell.handled[name]; }; }, app: { id: "dev.mini.chores" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle },
     typed: () => ({ call }), call,
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
@@ -320,6 +321,14 @@ describe("the list", () => {
 });
 
 describe("bringing in a file", () => {
+  it("shows a file brought in from Mini in the same window, adds nothing by itself, and is turned away while a window is open", async () => {
+    await mount();
+    const bring = async (id: string): Promise<unknown> => { let said: unknown; await act(async () => { said = shell.handled["file.bring"]?.({ id, file: new File(["Task,Days,Last done\nVacuum,7,2026-12-20\n"], "list.csv") }); }); await settle(20); return said; };
+    expect(await bring("1")).toEqual({ taken: true });
+    const shown = (document.querySelector('[role="dialog"]')?.textContent ?? "").replace(/\s+/g, " ");
+    expect(shown).toContain("1 chore to add.");
+    expect(await bring("2")).toEqual({ taken: false, why: "Finish or close what is open in Chores first." });
+  });
   it("starts on the empty screen, adds a list, and takes it back from the window later", async () => {
     const choose = async (content: string) => {
       const input = document.querySelector<HTMLInputElement>("input[type=file]");

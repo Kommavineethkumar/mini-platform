@@ -1,6 +1,9 @@
 // What is on screen: the list of trips, or one trip on one of its tabs. Every change goes through the worker's actions; App says what
 // was done and holds the way back. In a team it also holds the rooms of the trips that are shared there.
+import { useBrought, windowOpen } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, useKeepFocus, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
@@ -29,7 +32,9 @@ export function App() {
   const [place, setPlace] = useState<Place | null>(null);
   const [adding, setAdding] = useState<{ name?: string } | null>(null);
   const [deleted, setDeleted] = useState(false);
-  const [importing, setImporting] = useState<{ trip?: string } | null>(null);
+  const [importing, setImporting] = useState<{ trip?: string; brought?: BroughtFile[] } | null>(null);
+  // A file chosen in Mini's "Bring something in" opens the import with it; something half written stays.
+  useBrought((take) => onBroughtFiles(mini, take), (brought) => (windowOpen() ? "Finish or close what is open in Trips first." : setImporting({ brought })));
   /** Text another app sent, for a booking, and which of them it is. */
   const [arrived, setArrived] = useState<{ text: string; n: number; /** Added for it just now. */ to?: TripRow } | null>(null);
   const [reminder, setReminder] = useReminder(), [reminding, setReminding] = useState(false);
@@ -149,7 +154,7 @@ export function App() {
         open(r.trip.id);
         desk.tell(`Added: ${r.trip.name}`, r.undo);
       }} />}
-      {importing && <ImportTrip trip={importing.trip} desk={desk} onOpen={(id) => { if (id !== place?.trip) open(id); }} onClose={() => setImporting(null)} />}
+      {importing && <ImportTrip brought={importing.brought} trip={importing.trip} desk={desk} onOpen={(id) => { if (id !== place?.trip) open(id); }} onClose={() => setImporting(null)} />}
       {reminding && <RemindDialog was={reminder} onClose={() => setReminding(false)} onSave={async (next) => { await setReminder(next); setReminding(false); say({ text: next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off" }); }} />}
       {arrived && list && (into
         ? <PasteBooking key={arrived.n} trip={into} trips={mine} text={arrived.text} onClose={() => settled({})} onSave={async (v, to) => {

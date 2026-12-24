@@ -22,3 +22,6 @@ export function useGiven(brought: BroughtFile[] | null | undefined, choose: Take
   now.current = choose;
   useEffect(() => { if (brought?.length) void now.current(brought); }, [brought]);
 }
+
+/** Whether a window is open in the app: something half written there is not covered by an import the person began elsewhere. */
+export const windowOpen = (): boolean => !!document.querySelector('[role="dialog"], [role="alertdialog"]');

@@ -6,10 +6,11 @@ import type { Thing } from "@mini/bring/look";
 import { APP, type AppKey, type FileWords, type Place, vaultPlace } from "./places";
 
 /** The apps whose import opens with files handed to it (`file.bring`, CONTRACT § 5). An app that takes them is added here. */
-export const HANDS: readonly AppKey[] = ["notes", "board", "vault", "schedule", "spending", "people", "browser", "flashcards", "cookbook", "belongings"];
+export const HANDS: readonly AppKey[] = ["notes", "board", "vault", "schedule", "spending", "people", "browser", "flashcards", "cookbook", "belongings", "bills", "trips", "sharedcosts", "habits", "chores"];
 
 const ICON: Partial<Record<Taker, string>> = {
-  notes: "note", board: "list", vault: "key", schedule: "cal", spending: "columns", people: "users", browser: "bookmark", flashcards: "layers", cookbook: "book", belongings: "box", restore: "history",
+  notes: "note", board: "list", vault: "key", schedule: "cal", spending: "columns", people: "users", browser: "bookmark", flashcards: "layers", cookbook: "book", belongings: "box",
+  bills: "columns", trips: "map", sharedcosts: "users", habits: "check", chores: "check", restore: "history",
 };
 const hand = (app: AppKey): Place => (app === "vault" ? vaultPlace()
   : { id: "hand", app, will: `${APP[app].name} shows what it found and asks before it adds anything.`, verb: `Continue in ${APP[app].name}`, instead: `Add to ${APP[app].name}` });

@@ -155,6 +155,7 @@ function kindOfTable(rows: string[][]): Kind | null {
   const named = any("name", "title", "bill", "subscription", "service", "payee", "chore", "task", "item");
   if (often && named && any("amount", "price", "cost", "fee", "monthlycost")) return kind("Bills or subscriptions", ["bills", "spending"], rowsOf("row"));
   if (any("status", "duedate", "due", "assignee", "assignedto", "priority", "milestone", "section") && any("title", "task", "taskname", "name", "summary", "todo", "content") && !any(...MONEY)) return kind("Task list", ["board", "chores"], rowsOf("row"));
+  if (any("lastdone", "lastcompleted") && named) return kind("Chores", ["chores", "board"], rowsOf("row"));
   if (often && named) return kind("Chores", ["chores", "board"], { ...rowsOf("row"), sure: false });
   if (any("habit", "habitname") && any("date", "status", "day")) return kind("Habits", "habits", rowsOf("row"));
   // A bank says when, how much and what for. With only two of them it could be any table.
