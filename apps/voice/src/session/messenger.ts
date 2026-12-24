@@ -15,6 +15,8 @@ export interface MessengerDeps {
 
 /** Bots working on voice messages at the same time; the rest wait their turn. */
 export const AT_ONCE = 3;
+/** How long to wait after so many tries. */
+const retryIn = (tries: number): number => RETRY_MS[tries - 1] ?? Math.max(...RETRY_MS);
 const LOST = "Mini closed before the answer came. Look in Agent, or send it again.";
 
 export class Messenger {
@@ -41,7 +43,7 @@ export class Messenger {
     this.going = true;
     try {
       do { this.again = false; await this.pass(); } while (this.again && !this.stopped);
-    } catch { this.later(RETRY_MS[2]!); } finally { this.going = false; }
+    } catch { this.later(retryIn(3)); } finally { this.going = false; }
   }
 
   stop() { this.stopped = true; this.cancel?.(); this.cancel = undefined; }
@@ -67,7 +69,7 @@ export class Messenger {
       if (now - m.at > GIVE_UP_MS) {
         await changeMessage(store, m.id, (x) => x.state === "waiting", ({ next: _n, ...x }) => ({ ...x, state: "failed", why: `${x.who} was busy for a day, so this was not sent.` }));
       } else if ((m.next ?? 0) > now) {
-        soonest = Math.min(soonest, m.next!);
+        soonest = Math.min(soonest, m.next ?? now);
       } else if (this.out.size < AT_ONCE && !(m.botId && [...this.out.values()].includes(m.botId))) { // else: its turn comes when one of these is answered
         if (await changeMessage(store, m.id, (x) => x.state === "waiting", (x) => ({ ...x, state: "sending", next: now }))) void this.send(m);
       }
@@ -95,7 +97,7 @@ export class Messenger {
       await settle((x) => {
         if (reason === "chat_busy") {
           const tries = (x.tries ?? 0) + 1;
-          return { ...x, state: "waiting", tries, next: this.d.now() + RETRY_MS[Math.min(tries, RETRY_MS.length) - 1]! };
+          return { ...x, state: "waiting", tries, next: this.d.now() + retryIn(tries) };
         }
         // The Agent carries on past the longest an ask may wait: the answer will come, only not here.
         return { ...x, state: "failed", why: code === "timeout" ? `${x.who} is still working on it. The answer will be in Agent.` : `${x.who} could not take it.` };
