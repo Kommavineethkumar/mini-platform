@@ -348,11 +348,11 @@ export function App() {
       window.clearTimeout(restTimer.current);
       const ctx = mini.context as { account?: string; workspace?: string } | undefined;
       const expectTeam = scopeKind ? scopeKind !== "personal" : isTeamWorkspace(ctx);
-      const openPrivate = () => c.room<ScheduleEvent, never>(PRIVATE_ROOM, { scope: "personal", validate: validEvent })
+      const openPrivate = () => c.room<ScheduleEvent, never>(PRIVATE_ROOM, { scope: "personal", validate: validEvent, notifySetConfirmation: true })
         .then((p) => ({ ok: true as const, room: p }), (e) => ({ ok: false as const, error: e }));
       const privatePromise = expectTeam ? openPrivate() : null;
       try {
-        const r = await c.room<ScheduleEvent, never>(SCHEDULE_ROOM, { validate: validEvent });
+        const r = await c.room<ScheduleEvent, never>(SCHEDULE_ROOM, { validate: validEvent, notifySetConfirmation: true });
         if (gen !== openGen.current || scheduleContext() !== context) {
           r.close();
           if (privatePromise) void privatePromise.then((res) => { if (res.ok) res.room.close(); });
