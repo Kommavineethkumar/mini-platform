@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approvalSaid, askBackBody, askedBody, askedNote, finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, readyBody, readyNote, sentBackBody, sentBackNote, takeBackBody, takeBody, wantsBack, type HandoverComment } from "../src/handover";
+import { approvalSaid, askBackBody, askedBody, askedNote, finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, outcomeNote, readyBody, readyNote, sentBackBody, sentBackNote, takeBackBody, takeBody, wantsBack, type HandoverComment } from "../src/handover";
 
 const asha = { id: "usr_a", name: "Asha" }, ben = { id: "usr_b", name: "Ben" }, cy = { id: "usr_c", name: "Cy" };
 let at = 0;
@@ -65,6 +65,14 @@ describe("a note that work is finished", () => {
     expect(finishedNote(c)).toBe("Two images are in the folder.\nBoth are cropped.");
   });
   it("is not any comment that starts with the word", () => expect(finishedNote(say(ben, "Finished the first half"))).toBeUndefined());
+
+  it("says what came of it from the text alone, for whoever is named", () => {
+    expect(outcomeNote(takeBody("usr_a"), "usr_a")).toEqual({ came: "taken", note: "" });
+    expect(outcomeNote(giveBackBody("usr_a", "Away next week"), "usr_a")).toEqual({ came: "returned", note: "Away next week" });
+    expect(outcomeNote(finishedBody(["usr_c", "usr_a"], "Sent it"), "usr_a")).toEqual({ came: "finished", note: "Sent it" });
+    expect(outcomeNote(finishedBody(["usr_c"], "For @{usr_a}"), "usr_a")).toBeUndefined();
+    expect(outcomeNote("I have this idea. @{usr_a}", "usr_a")).toBeUndefined();
+  });
 });
 
 describe("a review that is asked for, and an approval", () => {

@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 // What moves between two people reaches their check-ins, over one real Portal: tools/e2e/two-people.ts.
 import { afterEach, expect, it, vi } from "vitest";
-import { act } from "preact/test-utils";
 import type { Mini } from "@mini/sdk";
 import { team, until } from "../../../tools/e2e/two-people";
 import { finishedBody, handoverBody } from "@mini/briefs/handover";
