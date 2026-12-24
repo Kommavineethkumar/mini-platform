@@ -1,3 +1,4 @@
+import type { PageBridge } from "@mini/sdk/team-records";
 import type { AppHost } from "./app/runtime";
 import type { VisualBlock } from "./visual";
 import type { visualRuntime } from "./visualRuntime";
@@ -14,6 +15,11 @@ export interface InstalledHost {
   cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>;
   /** After the handshake (or its 5 s timeout): the origin of the Mini that sent it, or null outside Mini. */
   origin(): Promise<string | null>;
+  /**
+   * What shared records need (sdk/js/src/teamRecordsPage.ts), once the handshake has arrived; null outside Mini. Team room
+   * paths of this app's workspace only, and only the messages about them: the token stays here.
+   */
+  bridge(): Promise<PageBridge | null>;
 }
 
 /**
@@ -23,7 +29,8 @@ export interface InstalledHost {
  */
 export function installedHost(): InstalledHost {
   const send = fetch.bind(globalThis);
-  let init: { hostUrl: string; token: string; context: unknown } | null = null;
+  let init: { hostUrl: string; token: string; context: unknown; app: unknown; collab: unknown } | null = null;
+  const heard: Record<string, ((m: Record<string, unknown>) => void)[]> = { context: [], "collab.scope": [], "collab.local": [], visibility: [], "host.event": [], "events.status": [] };
   let resolveReady: () => void = () => {};
   const ready = new Promise<void>((resolve) => {
     resolveReady = resolve;
@@ -124,6 +131,8 @@ export function installedHost(): InstalledHost {
           hostUrl: data.hostUrl,
           token: data.token,
           context: "context" in data ? data.context : undefined,
+          app: "app" in data ? data.app : undefined,
+          collab: "collab" in data ? data.collab : undefined,
         };
         applyTheme("theme" in data && data.theme === "dark");
         applyLook(data as Record<string, unknown>);
@@ -145,6 +154,8 @@ export function installedHost(): InstalledHost {
         init.token = data.token;
       if (data.type === "context" && init && "context" in data)
         init.context = data.context;
+      if (data.type === "collab.scope" && init && "scope" in data) init.collab = data.scope;
+      if (init && typeof data.type === "string" && Object.hasOwn(heard, data.type)) for (const cb of heard[data.type]!) cb(data as Record<string, unknown>);
     },
     true,
   );
@@ -195,6 +206,34 @@ export function installedHost(): InstalledHost {
     origin: async () => {
       await ready;
       return init ? new URL(init.hostUrl).origin : null;
+    },
+    bridge: async () => {
+      await ready;
+      const context = init?.context, app = init?.app;
+      if (!init || !context || typeof context !== "object" || !app || typeof app !== "object" || !("id" in app)) return null;
+      const appId = String(app.id);
+      return {
+        init: () => ({ context: init?.context as never, appId, collab: init?.collab }),
+        on: (type, cb) => void heard[type]?.push(cb),
+        post: (type, payload) => {
+          if (["collab.local", "collab.status", "events.sub"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
+        },
+        raw: async (method, path, body) => {
+          if (!init || !/^\/api\/v1\/collab\/workspace\/[^/?#]+\/[^/?#]+(?:\/ops)?(?:\?|$)/.test(path)) throw Error("This app may not use that.");
+          const response = await send(init.hostUrl + path, {
+            method,
+            headers: { Authorization: `Bearer ${init.token}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+            ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+          });
+          return { status: response.status, data: await response.json().catch(() => null), retryAfter: response.headers.get("retry-after") };
+        },
+        cap: async (capability, op, args) => {
+          if (capability !== "storage.kv") throw Error("This app may not use that.");
+          const { ok, data, message } = await post(`/api/v1/cap/storage.kv/${encodeURIComponent(op)}`, args, "Open this app inside Mini to use this.");
+          if (!ok) throw Error(message ?? `Mini refused storage.kv ${op}.`);
+          return data;
+        },
+      };
     },
   };
 }
