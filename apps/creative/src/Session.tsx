@@ -29,6 +29,7 @@ import { ReactionFloat } from "./liveSignals";
 import { PlayAir, PlayTray, sendWave, usePlayLab } from "./PlayLayer";
 import { openSay, PlayMoments, PlaySayBox, PlaySays } from "./PlayMore";
 import { OccasionLights, useOccasion, useOccasionsLab } from "./OccasionLights";
+import { HeardChip, useHeardLab } from "./HeardRing";
 import { deviceZone, localDay, occasionMomentsOf } from "./occasions";
 import type { Moment } from "./play";
 import { onSoundChange, setSoundOn, soundOn } from "./playSound";
@@ -2122,6 +2123,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const byVotes = order === "votes" && !veiled;
   // Occasions (Labs, OccasionLights.tsx): today's occasion on this device, and the group moments it adds to the moment line.
   const occasionsOn = useOccasionsLab();
+  // Everyone heard (Labs, HeardRing.tsx): the host's private ring of who is being heard, while the session runs.
+  const heardOn = useHeardLab();
   const occasion = useOccasion(occasionsOn && room !== null, hereIds.length);
   const laneIds = useMemo(() => LANES[kind].map((l) => l.id), [kind]);
   const occasionMoments = useMemo(() => (occasionsOn
@@ -3401,6 +3404,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           <ScreenPeek session={opening.session} kind={kind} entries={rs.entries} onPart={aboutOpen ? startAbout : undefined} />
         </div>
         <span class="grow" />
+        {room && heardOn && live && running && canShow && (
+          <HeardChip live={live} session={opening.session} entries={rs.entries} peers={peers} me={me} wave={playOn}
+            onRound={canRun && roundLabOn && !roundLive ? () => startRound(ROUND_MINUTES[0]) : undefined} />
+        )}
         {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHereM peers={peers} onOverflow={showPeopleList} />)}
         {room && inviteOn && room.scope.kind !== "personal" && <InviteButton open={inviting} onOpen={() => setInviting(true)} />}
         {room && <StatusPill scope={room.scope} peers={peers} status={rs.status} compact />}
