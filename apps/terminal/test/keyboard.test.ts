@@ -9,11 +9,11 @@ const k = (key: string, mods: Partial<KeyLike> = {}): KeyLike => ({ type: "keydo
 const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
 
 describe("leaving the terminal", () => {
-  it("has a chord on every system, shown in that system's keys, and leaves Tab and Ctrl+O to the shell", () => {
-    expect(shortcutFor(k("O", { metaKey: true, shiftKey: true }), "mac", false)).toBe("leave");
+  it("has a chord on every system, shown in that system's keys, and leaves Tab and Ctrl+X to the shell", () => {
+    expect(shortcutFor(k("X", { metaKey: true, shiftKey: true }), "mac", false)).toBe("leave");
     for (const os of ["win", "linux"] as const) {
-      expect(shortcutFor(k("O", { ctrlKey: true, shiftKey: true }), os, false), os).toBe("leave");
-      expect(shortcutFor(k("o", { ctrlKey: true }), os, false), os).toBeNull();
+      expect(shortcutFor(k("X", { ctrlKey: true, shiftKey: true }), os, false), os).toBe("leave");
+      expect(shortcutFor(k("x", { ctrlKey: true }), os, false), os).toBeNull();
       expect(shortcutLabel("leave", os)).toBe("Ctrl+Shift+X");
     }
     expect(shortcutFor(k("Tab"), "mac", false)).toBeNull();
