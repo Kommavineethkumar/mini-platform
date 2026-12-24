@@ -23,7 +23,7 @@ import { commands, type CommandContext } from "./commands";
 import { boardOps, holdsBesides, readBoardWords, type BoardRead } from "./copyBoard";
 import { CopyLineNote, CopyMarks, type ShownCopy, type ShownSide } from "./CopyMark";
 import { CopySheet, type SheetNow } from "./CopySheet";
-import { copiesOn, COPIES_LIMITS, dropCopy, isKept, keepCopy, KEPT_KINDS, type BoardCopy, type KeptCopy, type KeptKind } from "./copies";
+import { boardTitleOf, copiesOn, COPIES_LIMITS, dropCopy, isKept, keepCopy, KEPT_KINDS, type BoardCopy, type KeptCopy, type KeptKind } from "./copies";
 import { changeCopies, copiesIn, onCopies } from "./copiesStore";
 import type { Beside, CopyWay, OtherLook, OtherNow } from "./copyWay";
 import { boardLine, crowded, doneWords } from "./copyWords";
@@ -186,7 +186,7 @@ export function useCopies(host: CopiesHost): Copies {
     busy.current = false;
     if (out.is === "failed") { live.current.say(out.why, false); return; }
     const { now } = out, called = (now.title || title).slice(0, COPIES_LIMITS.title);
-    const kept = await changeCopies(h.kv, (all) => keepCopy(all, { id: handoffId(), board: from, workspace, frame, kind, ref: now.ref, title: called, at: Date.now(), stamp: now.stamp, lines: made.lines, ...(made.table ? { table: made.table } : {}) }));
+    const kept = await changeCopies(h.kv, (all) => keepCopy(all, { id: handoffId(), board: from, workspace, frame, kind, ref: now.ref, title: called, at: Date.now(), stamp: now.stamp, lines: made.lines, ...(made.table ? { table: made.table } : {}), ...boardTitleOf(h.title()) }));
     if (live.current.board !== from) return;
     if (!kept) { live.current.say(`The ${one} is ${kind === "table" ? "in your files" : `in ${app}`}, but this device could not keep that it belongs to this board, so it is not kept in step.`, false); return; }
     setNotice({ key: `made:${kind}:${now.ref}`, text: `“${called}” is a ${one} now`, icon, action: { label: "Open", run: () => { setNotice(null); void open({ kind, ref: now.ref }); } }, step: false });
@@ -244,7 +244,7 @@ export function useCopies(host: CopiesHost): Copies {
       mine.current = true;
       if (!live.current.commit(out.ops)) { mine.current = false; await putBack(); void lookAt(copy); return { problem: `The board did not take the changes, so the ${one} was put back as it was.` }; }
     }
-    const next: BoardCopy = { ...copy, title: (after.title || copy.title).slice(0, COPIES_LIMITS.title), at: Date.now(), stamp: after.stamp, lines: beside.after(chosen, out.made), ...(edited.table ? { table: edited.table } : {}) };
+    const next: BoardCopy = { ...copy, title: (after.title || copy.title).slice(0, COPIES_LIMITS.title), at: Date.now(), stamp: after.stamp, lines: beside.after(chosen, out.made), ...(edited.table ? { table: edited.table } : {}), ...boardTitleOf(live.current.title()) };
     setLooks((was) => new Map(was).set(copy.id, { is: "read", now: after }));
     await changeCopies(live.current.kv, (all) => keepCopy(all, next));
     const left = step.changes.filter((c) => !c.quiet && !goesTo(c, chosen)).length;

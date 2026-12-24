@@ -219,6 +219,8 @@ const LABELS: Readonly<Record<string, IntentWords>> = {
   "recipe.run": { verb: "Run a recipe on this", noun: "recipes", one: "something to run a recipe on", doing: "running a recipe" },
   // "Add to a task…" in any app (`@mini/sdk/taskLink`)
   "task.link": { verb: "Add to a task", noun: "links to tasks", one: "a link for a task", doing: "adding links to tasks" },
+  // Tables and Files open Canvas at a frame, or on what a table would look like there (`@mini/sdk/onBoards`)
+  "canvas.open": { verb: "Open the board in", noun: "boards", one: "a board", doing: "opening boards" },
 };
 /** An intent an app made up itself: its name is for apps, so a person never reads it. */
 const UNKNOWN: IntentWords = { verb: SEND_TO, noun: "this kind of request", one: "something", doing: "this kind of request" };

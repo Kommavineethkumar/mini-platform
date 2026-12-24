@@ -40,6 +40,8 @@ export interface BoardsApi {
   sidebar(): Sidebar | undefined;
   /** The name of the person's own board on screen; null on the shared one. */
   title: string | null;
+  /** The person has boards of their own besides the shared one. */
+  several: boolean;
   /** The name of the board on screen is asked for: it was just made, or the sidebar's Rename… was pressed. */
   naming: boolean;
   /** The asking is over. */
@@ -177,7 +179,7 @@ export function useBoards(host: BoardsHost): BoardsApi {
         on: (command, fn) => { handlers.current.set(command, fn); return () => { handlers.current.delete(command); }; },
       };
     },
-    title, naming: naming !== null && naming === copyBoard, named: () => setNaming(null), can: !!real() && !!host.kvApi(),
+    title, several: boards.boards.length > 0, naming: naming !== null && naming === copyBoard, named: () => setNaming(null), can: !!real() && !!host.kvApi(),
     create: () => create().catch((e) => h.current.setToast(h.current.explain(e))),
     rename: (t) => { if (copyBoard) quietly(change((b) => renamed(b, copyBoard, t))); },
     drop: (board) => quietly(change((b) => forgotten(deleted(b, board, Date.now()), [board]))),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { COPIES_LIMITS, copiesOn, copyOf, dropCopy, keepCopy, outAndBackLab, readCopies, type BoardCopy } from "../src/copies";
+import { boardTitleOf, COPIES_LIMITS, copiesOn, copyOf, dropCopy, keepCopy, outAndBackLab, readCopies, type BoardCopy } from "../src/copies";
 
 const copy = (o: Partial<BoardCopy> = {}): BoardCopy => ({
   id: "c1", board: "ws|", workspace: "ws", frame: "a:1", kind: "note", ref: "n_1", title: "Launch plan", at: 5, stamp: "9",
@@ -21,6 +21,13 @@ describe("the book of what a board became", () => {
 
   it("drops a record whole when one of its lines cannot be read, so the line never looks deleted", () => {
     expect(readCopies({ v: 1, copies: [{ ...copy(), lines: [...copy().lines, { shape: "a:3", frame: null }] }] })).toEqual([]);
+  });
+
+  it("keeps what the board was called, and only drops the name when it does not read", () => {
+    const named = copy(boardTitleOf("  Hack\n week "));
+    expect(readCopies(JSON.parse(JSON.stringify(keepCopy([], named))))[0]?.boardTitle).toBe("Hack week");
+    expect(boardTitleOf(" \n")).toEqual({});
+    for (const boardTitle of [4, "", "x".repeat(COPIES_LIMITS.title + 1)]) expect(readCopies({ v: 1, copies: [{ ...copy(), boardTitle }] })).toEqual([copy()]);
   });
 
   it("keeps one of each kind for a frame, and one for the whole board beside it", () => {

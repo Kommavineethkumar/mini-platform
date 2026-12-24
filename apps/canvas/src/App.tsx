@@ -175,6 +175,7 @@ import { listNotesLab } from "./listNotes";
 import { useListNotes } from "./useListNotes";
 import { outAndBackLab } from "./copies";
 import { useCopies } from "./useCopies";
+import { openedWith } from "./layAsk";
 import { useLayOut } from "./useLayOut";
 import { asTyped, linesPasted, pasteOffer, splitNoteOps } from "./pasteLines";
 import { speakerNotesLab } from "./speakerNotes";
@@ -351,7 +352,8 @@ export function App() {
   // One listener for view params, so a host that keeps one handler per event still reaches every use.
   useEffect(() => mini.on("command", (c) => {
     if (c.name !== "view.params") return;
-    const args = (c as { args?: unknown }).args;
+    const args = openedWith((c as { args?: unknown }).args);
+    layAsked.current(args);
     surfaceShow.current(args);
     void seamActs.current(args);
     linkOpen.current(args);
@@ -360,6 +362,8 @@ export function App() {
     meetingAsked.current(args);
     if (!sentActs.current(args, false)) void arrivalActs.current(args);
   }), []);
+  /** "Lay out on a board…" pressed in Notes, Tables or Files (useLayOut.tsx). */
+  const layAsked = useRef<(params: unknown) => void>(() => {});
   /** A board for a meeting (MeetingBoard.tsx): "Open its board" pressed in Schedule while Canvas is open. */
   const meetingAsked = useRef<(params: unknown) => void>(() => {});
   /** Put on a board, for words and pages from any app (sentBoard.ts): set each render below. False for params that carry none. */
@@ -373,6 +377,8 @@ export function App() {
   /** Everyone sees the made mark (madeIn.ts): set each render below, once the board helpers exist. */
   const madeActs = useRef<(frame: ShapeId, name: string, board: string | undefined, sketched?: readonly SketchedPart[]) => Promise<boolean> | null>(() => null);
   // A hand-off the Canvas was opened with is in its first view params.
+  // One that came with the `canvas.open` intent (layAsk.ts) is a link inside it.
+  useEffect(() => { try { const sent = openedWith(mini.view.params); if (sent !== mini.view.params) linkOpen.current(sent); } catch { /* not hosted yet */ } }, []);
   useEffect(() => { try { inStepHint.current(mini.view.params); if (!sentActs.current(mini.view.params, true)) void arrivalActs.current(mini.view.params); } catch { /* not hosted yet */ } }, []);
   // Leave as one motion (Labs, Trail; trailArrive.ts): a way back that opened the Canvas says where it came from, around what it opens.
   useEffect(() => { try { const back = backArrived(mini.view.params, trailRef.current); if (back) setBoardArrival(back); } catch { /* not hosted yet */ } }, []);
@@ -2960,7 +2966,7 @@ export function App() {
   });
   // One of the person's notes or tables laid out on the board, and kept in step from then on (useLayOut.tsx, Labs).
   const layOut = useLayOut({
-    on: outAndBackOn, kv, board: keptBoard, workspace: workspaceNow, shared: team && !copyBoard, readOnly,
+    on: outAndBackOn, kv, board: keptBoard, workspace: workspaceNow, title: boardTitleNow, several: boards.several, asked: layAsked, shared: team && !copyBoard, readOnly,
     hidden: past.open || nav.presenting, layout: () => store.current, viewMiddle, nextId, commit: (ops) => commit(ops), land: showArrival, say: sayDone,
   });
   // A frame or the board as a picture or slides in the workspace's files, and brought up to date later (useSaveToFiles.tsx, Labs).

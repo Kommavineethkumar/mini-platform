@@ -10,7 +10,7 @@ import type { TeamLook } from "@mini/types";
 import type { VNode } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { commands } from "./commands";
-import { copiesOn, copyOf, keepCopy, type BoardCopy } from "./copies";
+import { boardTitleOf, copiesOn, copyOf, keepCopy, type BoardCopy } from "./copies";
 import { changeCopies, copiesIn } from "./copiesStore";
 import { appAway } from "./copyWay";
 import { exportPng, previewPng, slidesFile } from "./exportImage";
@@ -124,7 +124,7 @@ export function useSaveToFiles(host: SaveToFilesHost): SaveToFiles {
       if (!kept) return { is: "refused", why: "Files answered something Canvas cannot read. Look in Files before you try again." };
       const made = { id: over?.id ?? handoffId(), board, workspace, scope, kind, kept, drawn: mark, at: Date.now() }, copy = fileCopy(made);
       // The file is there either way: without a record the next save makes a new one.
-      if (copy) await changeCopies(kv, (all) => keepCopy(all, copy));
+      if (copy) await changeCopies(kv, (all) => keepCopy(all, { ...copy, ...boardTitleOf(now.title()) }));
       const said = copy ?? { ...made, frame: null, ref: kept.path, title: kept.name, stamp: kept.revision, lines: [] };
       return { is: "kept", name: kept.name, standing: { is: "same", copy: said } };
     };

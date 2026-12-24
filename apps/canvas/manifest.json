@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.canvas",
   "name": "Canvas",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a personal workspace it stays on this device.",
   "icon": "icon.svg",
@@ -14,7 +14,8 @@
   ],
   "intents": [
     { "intent": "share.text", "title": "Put on a board", "view": "main" },
-    { "intent": "share.url", "title": "Put on a board", "view": "main" }
+    { "intent": "share.url", "title": "Put on a board", "view": "main" },
+    { "intent": "canvas.open", "title": "Open on the board", "view": "main" }
   ],
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your canvas, and the changes you make offline, on this device" },
@@ -79,6 +80,65 @@
       "input": { "type": "object", "properties": { "session": { "type": "string", "minLength": 1, "maxLength": 200 } }, "required": ["session"] },
       "output": { "type": "object", "properties": { "forgotten": { "type": "boolean" } }, "required": ["forgotten"] },
       "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
+      "id": "canvas.copies.where.v1",
+      "title": "Boards a note or a table is on",
+      "description": "The boards here that a note, a table or a file was made from or laid out on: the board's name, its frame's name, and the view params that open Canvas there. on is false while Boards as notes, tables and files (Labs) is turned off. Answered only to the app that owns the thing (Notes for a note, Tables and Files for a file) and to the person; every other caller, an agent run included, is refused. Read-only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "note",
+              "table",
+              "file"
+            ]
+          },
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "The note's id, or the file's path in the workspace folder."
+          }
+        },
+        "required": [
+          "kind",
+          "ref"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "boards": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "frame": {
+                  "type": "string"
+                },
+                "back": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "on",
+          "boards"
+        ]
+      },
+      "sideEffect": "none",
       "handler": "worker"
     },
     {

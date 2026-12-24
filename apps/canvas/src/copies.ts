@@ -56,6 +56,8 @@ export interface BoardCopy {
   drawn?: string;
   /** Only a part of the note or table was laid out on the board (layPlan.ts): the frames that hold all of what they are named after. */
   part?: ShapeId[];
+  /** What the board was called then, for the app that owns the note or the file (copiesWhere.ts). */
+  boardTitle?: string;
 }
 
 /** The kinds that are kept in step both ways, in the order they are shown. */
@@ -100,8 +102,13 @@ function readCopy(v: unknown): BoardCopy | null {
     ...(table ? { table } : {}),
     ...(text(c.drawn, 200) ? { drawn: c.drawn } : {}),
     ...(c.part ? { part: c.part as ShapeId[] } : {}),
+    // Only a name to show: without it the record is as good as before.
+    ...(text(c.boardTitle, COPIES_LIMITS.title) ? { boardTitle: c.boardTitle } : {}),
   };
 }
+
+/** A board's name as a record keeps it. */
+export const boardTitleOf = (title: string): Pick<BoardCopy, "boardTitle"> => { const t = title.replace(/\s+/g, " ").trim().slice(0, COPIES_LIMITS.title); return t ? { boardTitle: t } : {}; };
 
 export interface CopiesBook { v: 1; copies: BoardCopy[] }
 

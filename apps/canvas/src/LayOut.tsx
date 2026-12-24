@@ -23,6 +23,10 @@ import "./layOut.css";
 /** Where a note or a table is on this board already: its frame, or null for the whole board. */
 export interface HereAt { frame: ShapeId | null }
 export interface LayOutProps {
+  /** The note or table another app asked for (layAsk.ts): shown at once, in place of the list. */
+  start?: { kind: KeptKind; id: string } | null;
+  /** The board's name, said when the person came from another app and has more than one board; else "". */
+  on?: string;
   readOnly: boolean;
   /** Other people can open this board. */
   shared: boolean;
@@ -45,8 +49,11 @@ export const TYPING_MS = 200;
 const KIND: Record<LayKind, { icon: "note" | "grid"; says: string }> = { note: { icon: NOTE_WORDS.icon, says: "Note" }, table: { icon: TABLE_WORDS.icon, says: "Table" }, book: { icon: TABLE_WORDS.icon, says: "Excel file" } };
 const SUB: Record<LayKind, string> = { note: "Each heading becomes a frame, and each line a sticky note.", table: "Each row becomes a sticky note, in a frame with the others of its kind.", book: "" };
 
+/** What it is called until it is read: a file by its name, a note only then. */
+const startTitle = ({ kind, id }: { kind: KeptKind; id: string }): string => (kind === "table" ? (id.split("/").at(-1) ?? id).replace(/\.(?:csv|tsv)$/i, "") : "Your note");
+
 export function LayOut(p: LayOutProps) {
-  const [picked, setPicked] = useState<LayRow | null>(null), [query, setQuery] = useState(""), back = () => setPicked(null);
+  const [picked, setPicked] = useState<LayRow | null>(() => p.start ? { ...p.start, title: startTitle(p.start), words: "", at: 0 } : null), [query, setQuery] = useState(""), back = () => setPicked(null);
   return (
     <Dialog class="copy-sheet lay-out" title="Lay out a note or table" sub={picked ? SUB[picked.kind] || undefined : "Choose a note or a table to put on this board."} width={600} onClose={p.onClose} first=".canvas-cmd-input">
       {!picked ? <Choose find={p.find} openNotes={p.openNotes} query={query} setQuery={setQuery} pick={setPicked} />
@@ -122,7 +129,7 @@ function Book({ row, openTable, back }: { row: LayRow; openTable(path: string): 
 }
 
 const first = (words: string): string => words.split("\n", 1)[0] ?? "";
-function Preview({ row, kind, back, readOnly, shared, shapes, look, here, put, show, onClose }: LayOutProps & { row: LayRow; kind: KeptKind; back(): void }) {
+function Preview({ row, kind, back, on, readOnly, shared, shapes, look, here, put, show, onClose }: LayOutProps & { row: LayRow; kind: KeptKind; back(): void }) {
   const [state, setState] = useState<{ look: OtherLook; here: HereAt | null } | null>(null), [tries, setTries] = useState(0), [chosen, setChosen] = useState<Chosen | null>(null);
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState<string | null>(null), working = useRef(false), box = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -163,7 +170,7 @@ function Preview({ row, kind, back, readOnly, shared, shapes, look, here, put, s
         <div class="copy-paper copy-paper-other"><b>{title}</b><span class="copy-notes">{notes.slice(0, 4).map((w, i) => <i key={i}>{first(w)}</i>)}</span></div>
       </div>
       <div class="copy-bar">
-        <span class="copy-bar-words"><strong>{title}</strong><span role="status">{says}{shared && plan && !at && !blocked && <span class="copy-bar-tell">Everyone on this board will see them.</span>}</span></span>
+        <span class="copy-bar-words"><strong>{title}</strong><span role="status">{says}{on && plan && !at && !blocked && <span class="copy-bar-tell">On the board “{on}”.</span>}{shared && plan && !at && !blocked && <span class="copy-bar-tell">Everyone on this board will see them.</span>}</span></span>
         {at ? <Button kind="primary" onClick={() => { onClose(); show(at); }}>Show it</Button>
           : state && !laid ? again && <Button kind="primary" onClick={() => { setState(null); setTries(tries + 1); }}>Try again</Button>
             : <Button kind="primary" busy={busy} disabled={busy || !plan || !!blocked} onClick={() => void go()}>{busy ? "Putting on the board…" : "Put on the board"}</Button>}
