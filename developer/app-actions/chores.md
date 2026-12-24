@@ -552,6 +552,7 @@ const out = await ctx.invoke("chores.putoff.v1", {});
 | `by` | "few-days", "week", "month" | A few days is three; counted from today, or from its date when that is still ahead. |
 | `to` | string | A day after today, YYYY-MM-DD, in place of “by”. |
 | `clear` | boolean | Stop putting it off. |
+| `back` | object | Only for undo: give it exactly as the answer to putting it off had it. |
 
 **What comes back**
 

@@ -1311,6 +1311,10 @@
           "clear": {
             "type": "boolean",
             "description": "Stop putting it off"
+          },
+          "back": {
+            "type": "object",
+            "description": "Only for undo: give it exactly as the answer to putting it off had it"
           }
         }
       },
