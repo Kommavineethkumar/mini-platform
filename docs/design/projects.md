@@ -1,6 +1,6 @@
 # Projects
 
-Date: 2026-12-24. Status: first stage built, a Labs switch (`labs.projects`), off by default. Decision D154 in
+Date: 2026-12-24. Status: first stage built, a Labs switch (`labs.projects`), off by default. Decision D155 in
 [DECISIONS](../DECISIONS.md), on top of the workspace model in [workspaces.md](workspaces.md) (D86).
 
 A project is a **named group inside one workspace that points at things from any app**: pages, notes, chats, boards, files,
