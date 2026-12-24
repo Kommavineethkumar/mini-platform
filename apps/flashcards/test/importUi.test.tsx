@@ -75,6 +75,21 @@ it("lets the person choose the columns and the deck, and offers the way back lat
   await press("Take them back");
   expect(await decks()).toEqual([["Spanish", 1]]);
 });
+it("puts the cards of a shared deck's name in a deck of the person's own, the same one again the next time", async () => {
+  await h.host.run(worker, "flashcards.team.link.v1", { deck: "Spanish", name: "Spanish", place: "w1", where: "Studio", id: "tag000" }, { actor: { kind: "app", appId: "dev.mini.flashcards" } });
+  await act(async () => { render(null, root); render(<App />, root); }); await settle();
+  const file = "Deck,Front,Back\nSpanish,el pan,bread\nSpanish,la sal,salt\n";
+  await importing(); await give("w.csv", file);
+  expect([...find<HTMLSelectElement>("Put them in").options].map((o) => o.textContent)).toEqual(["The decks named in the file", "New deck"]);
+  expect(text()).toContain("1 card to add to Spanish (imported).");
+  expect(text()).toContain("1 card is already here");
+  expect(text()).toContain("Spanish is shared with Studio, so these cards go to a deck of your own: Spanish (imported).");
+  await press("Add 1 card");
+  expect(await decks()).toEqual([["Spanish", 1], ["Spanish (imported)", 1]]);
+  await importing(); await give("w.csv", file);
+  expect(text()).toContain("Nothing to add.");
+  expect(text()).toContain("2 cards are already here");
+});
 it("says what to do with a packed Anki file, and refuses one that is not text", async () => {
   await importing();
   await give("Spanish.apkg", "PK");

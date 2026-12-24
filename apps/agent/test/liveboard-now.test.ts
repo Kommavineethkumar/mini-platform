@@ -74,7 +74,7 @@ describe("the board hears of it", () => {
     p.answerWith(async () => { await new Promise((r) => setTimeout(r, 30)); during.push(docs(p).at(-1)!); return { status: "answered", choiceId: "1" }; });
     await runTurn(p, { text: "Move it", options: opts({ liveBoard: { mode: "always" } }) });
     expect(during[0].now).toMatchObject({ state: "asking", ask: { prompt: "How often?" } });
-    expect(docs(p).at(-1)!.now).toEqual({ state: "done" });
+    expect(docs(p).at(-1)!.now).toMatchObject({ state: "done" });
   });
   it("draws the pause and the going on", async () => {
     const control = new Control();

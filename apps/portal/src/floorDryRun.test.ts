@@ -24,7 +24,7 @@ describe("a tray rule", () => {
 
   it("is checked with the Policies editor's own rules", () => {
     expect(trayRuleProblem(newTrayRule("r1"))).toBe("Every rule needs an action, for example terminal.run git push.");
-    expect(trayRuleProblem(newTrayRule("r1", { action: "email.send", decision: "admin", slaMinutes: 0 }))).toBe("The SLA must be between 1 minute and 7 days.");
+    expect(trayRuleProblem(newTrayRule("r1", { action: "email.send", decision: "admin", slaMinutes: 0 }))).toBe("The time to answer must be between 1 minute and 7 days.");
     expect(trayRuleProblem(newTrayRule("r1", { action: "email.send", decision: "admin", slaMinutes: 30 }))).toBeNull();
     expect(trayRuleProblem(newTrayRule("r1", { action: "email.send", decision: "blocked", slaMinutes: Number.NaN }))).toBeNull();
   });

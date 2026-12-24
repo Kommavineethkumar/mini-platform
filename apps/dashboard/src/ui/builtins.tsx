@@ -4,7 +4,7 @@ import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, EmptyPanel, Icon, LinkButton, Pill, Stat, ago } from "@mini/kit";
 import type { RequestsResult, ActivityRow, AppSummary } from "../client";
-import { activityTitle, asDashError } from "../client";
+import { activityBy, activityTitle } from "../client";
 import type { QuickLink } from "../core/builtins";
 import { clock } from "../core/format";
 import type { Instance } from "../core/types";
@@ -13,11 +13,15 @@ import { modal, useStore } from "./ctx";
 import { TeamLinksView } from "./TeamLinks";
 import { buildBriefing, type AppSource, type BriefingInput, type SectionState } from "../core/briefing";
 import { audience, redact } from "./Redacted";
+import { Capture, Composer } from "./Capture";
+import { PinTile } from "./PinTiles";
 import { NEEDS_YOU_LABEL, dashboardMayAllow, needsYouOffers } from "../core/needsYouOffers";
 
 export function BuiltinView({ inst, state, id, preview }: { inst: Instance; state: WState; id: string; preview?: boolean }) {
   switch (id) {
     case "today": return <Today state={state} />;
+    case "capture": return <Capture inst={inst} preview={preview} />;
+    case "note": case "page": return <PinTile inst={inst} />;
     case "greeting": return <Greeting inst={inst} preview={preview} />;
     case "needs-you": return <NeedsYou inst={inst} state={state} preview={preview} />;
     case "activity": return <Activity state={state} />;
@@ -86,70 +90,22 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
   const store = useStore();
   const c = clock(store.minute.value);
   const name = typeof inst.input?.name === "string" ? inst.input.name.trim() : "";
-  const [text, setText] = useState("");
-  const [status, setStatus] = useState<string | null>(null);
-  const timer = useRef<number>();
-  const edit = useRef(0);
-  const sending = useRef(false);
-  const active = useRef(true);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    active.current = true;
-    return () => { active.current = false; window.clearTimeout(timer.current); };
-  }, []);
-  const send = async (prompt: string, typed = false) => {
-    const p = prompt.trim();
-    if (!p || preview || sending.current) return;
-    sending.current = true;
-    setBusy(true);
-    window.clearTimeout(timer.current);
-    const sentEdit = edit.current;
-    const restore = () => { if (typed && edit.current === sentEdit) setText(prompt); };
-    if (typed) setText("");
-    setStatus("Asking the Agent…");
-    try {
-      const how = await store.host.askAgent(p);
-      if (!active.current) return;
-      if (how === "cancelled") restore();
-      else store.noteSetup("asked");
-      setStatus(how === "intent" ? "Sent to the Agent." : how === "cancelled" ? null : how === "pending" ? "Waiting for your approval in Requests." : "Opened the Agent with your question.");
-    } catch (e) {
-      if (!active.current) return;
-      const error = asDashError(e);
-      setStatus(error.code === "not_found" ? "The Agent isn't installed. Install it from the Library to ask."
-        : error.code === "handoff_unconfirmed" ? error.message
-        : error.code === "request_denied" ? "The Agent request wasn’t approved." : "Couldn't reach the Agent. Try again.");
-      restore();
-    } finally {
-      sending.current = false;
-      if (active.current) { setBusy(false); timer.current = window.setTimeout(() => setStatus(null), 5000); }
-    }
-  };
   return (
     <div class="greet">
       <div class="g-top">
         <h2 class="g-hello">Good {c.part}{name ? `, ${name}` : ""}</h2>
         <span class="g-date num">{c.date} · {c.time}</span>
       </div>
-      <form class="composer" onSubmit={(e) => {
-        e.preventDefault();
-        const field = e.currentTarget.elements.namedItem("question");
-        if (field instanceof HTMLInputElement) void send(field.value, true);
-      }}>
-        <input name="question" class="c-in" value={text} placeholder="Ask the agent anything…" aria-label="Ask the agent anything" onInput={(e) => { edit.current++; setText(e.currentTarget.value); }}
-          onKeyDown={(e) => {
-            // A restored draft still needs a fresh Enter, not the repeat of the first press.
-            if (e.key === "Enter" && e.repeat && !e.isComposing && e.keyCode !== 229) e.preventDefault();
-          }} maxLength={4000} />
-        <div class="c-bar">
-          <div class="chips" role="group" aria-label="Suggestions">
-            {SUGGESTIONS.map((s) => <Chip key={s} disabled={preview || busy} onClick={() => void send(s)}>{s}</Chip>)}
-          </div>
-          <span class="g-status" role="status" aria-live="polite">{status}</span>
-          <span class="c-spacer" />
-          <button type="submit" class="c-send" aria-label="Send to the agent" disabled={preview || busy || !text.trim()}><Icon name="send" size={14} /></button>
-        </div>
-      </form>
+      <Composer inst={inst} preview={preview} first="ask" label="Ask the Agent, or write something down" placeholder="Ask the Agent, or write something down…"
+        idle={(ask, busy) => (
+          <>
+            <div class="chips" role="group" aria-label="Suggestions">
+              {SUGGESTIONS.map((s) => <Chip key={s} disabled={preview || busy} onClick={() => ask(s)}>{s}</Chip>)}
+            </div>
+            <span class="c-spacer" />
+            <button type="submit" class="c-send" aria-label="Send to the Agent" disabled><Icon name="send" size={14} /></button>
+          </>
+        )} />
     </div>
   );
 }
@@ -266,9 +222,9 @@ function Activity({ state }: { state: WState }) {
       <ul class="list" role="list">
         {rows.map((r) => (
           <li class="li" key={r.id}>
-            <button type="button" class="li-main" onClick={() => store.open({ app: "core", view: "activity" })} title="Open Activity">
+            <button type="button" class="li-main" onClick={() => store.open({ app: "core", view: "activity", params: { id: r.id } })} title="Open this in Activity">
               <span class="li-ic" style={{ color: r.result === "denied" || r.result === "error" ? "var(--danger)" : undefined }}><Icon name={ACTOR_ICON[r.actorKind] ?? "box"} size={14} /></span>
-              <span class="li-tx"><span class="li-t">{activityTitle(r)}</span><span class="li-s">{r.actorKind === "agent" ? "Agent" : r.actorKind === "user" ? "You" : r.appId?.replace(/^dev\.mini\./, "") ?? r.actorKind}{r.result !== "ok" ? ` · ${r.result}` : ""}</span></span>
+              <span class="li-tx"><span class="li-t">{activityTitle(r)}</span><span class="li-s">{activityBy(r)}</span></span>
               <span class="li-time num">{ago(r.at)}</span>
             </button>
           </li>

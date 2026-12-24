@@ -29,14 +29,14 @@ describe("importing recipes", () => {
     expect((await search()).dishes.map((d) => d.name)).toEqual(["dish 3"]);
     expect([...host.kv.keys()].filter((k) => k.startsWith("import:"))).toEqual([]);
   });
-  it("leaves what was changed or deleted since, and what was planned keeps its name", async () => {
+  it("leaves what was changed, deleted or planned since", async () => {
     const a = await run("cookbook.import.v1", { name: "f", dishes: dishes(4) }), ids = (await search()).dishes.map((d) => d.id);
     await run("cookbook.dish.update.v1", { id: ids[0] ?? "", notes: "Good" });
     await run("cookbook.dish.delete.v1", { id: ids[1] ?? "" });
-    await run("cookbook.week.plan.v1", { dish: ids[2] ?? "" });
-    expect(await run("cookbook.import.undo.v1", { import: a.import ?? "" })).toEqual({ removed: 2, message: "Took back 2 dishes from f. 2 you changed or deleted since were left as they are." });
-    expect((await search()).dishes.map((d) => d.name)).toEqual(["Dish 1"]);
-    expect((await run("cookbook.week.get.v1", {})).days[0]?.meals[0]?.name).toBe("Dish 3");
+    await run("cookbook.week.plan.v1", { dish: ids[2] ?? "", date: "2027-02-03" });
+    expect(await run("cookbook.import.undo.v1", { import: a.import ?? "" })).toEqual({ removed: 1, message: "Took back 1 dish from f. 3 you planned, changed or deleted since were left as they are." });
+    expect((await search()).dishes.map((d) => d.name)).toEqual(["Dish 1", "Dish 3"]);
+    expect((await run("cookbook.week.get.v1", { from: "2027-02-03" })).days[0]?.meals[0]).toMatchObject({ name: "Dish 3", dish: ids[2] });
   });
   it("nothing new leaves nothing behind, and only the last five are kept", async () => {
     await run("cookbook.import.v1", { name: "f0", dishes: dishes(1) });

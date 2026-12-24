@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Card, Field, Icon, Pill, Section, Segmented, ago, textPx } from "@mini/kit";
+import { Button, Card, Field, Icon, Pill, Section, Segmented, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini } from "../host";
 import { Async, EmptyState, LoadingRows, Note, Page, PageHead, SearchBox, confirmDialog, run, useDebounced, useNow, useResource, type Resource } from "../kitx";
@@ -352,7 +352,7 @@ function RepoPanel({ org, status, now, onChanged, onReset }: { org: string; stat
                       <Field label="User name" value={form.username} onInput={(v) => set("username", v)} placeholder="Optional" disabled={!usable} />
                     </div>
                     <fieldset disabled={!usable} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
-                      <legend style={{ padding: 0, marginBottom: "var(--sp-15)", fontSize: textPx(12.5), fontWeight: "var(--fw-semibold)" }}>Sign-in</legend>
+                      <legend style={{ padding: 0, marginBottom: "var(--sp-15)", fontSize: "var(--pt-fs-sm)", fontWeight: "var(--fw-semibold)" }}>Sign-in</legend>
                       <Segmented<RepoForm["auth"]> label="Sign-in" value={form.auth} onChange={(v) => setForm((f) => ({ ...f, auth: v, token: v === "token" ? f.token : "" }))}
                         items={[{ value: "token", label: "Token" }, { value: "sshKey", label: "SSH key" }, { value: "none", label: "None" }]} />
                     </fieldset>

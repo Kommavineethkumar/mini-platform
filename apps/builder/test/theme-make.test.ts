@@ -48,6 +48,21 @@ describe("themeMake", () => {
     }
   });
 
+  it("looks again at a theme it changed after the first look, and no more than that", async () => {
+    const at = (side: string) => JSON.stringify({ ...good, light: { ...good.light, side } });
+    const f = fake([at("#efe3d0"), at("#eee0ca"), at("#eddfc8"), at("#ecddc5")]);
+    const r = await makeTheme({ model: f.model }, "warm paper");
+    expect(f.calls()).toBe(3);
+    expect(r.ok && r.theme.light.side).toBe("#eddfc8");
+  });
+
+  it("names a colour too strong for half a window, and a dark yellow", () => {
+    const lemon = { ...good, light: { ...good.light, field: "#ffe36b" }, dark: { ...good.dark, wash: "#4a3c08" } } as MadeTheme;
+    const said = themeFaults(lemon).join(" ");
+    expect(said).toMatch(/light look, field is too strongly coloured/);
+    expect(said).toMatch(/dark yellow, which looks like mud/);
+  });
+
   it("asks again for a theme that reads well but says nothing", async () => {
     const grey = { ...good, light: { ...good.light, ground: "#fafafa", raised: "#ffffff" }, dark: { ...good.dark, ground: "#111111", raised: "#1a1a1a", accent: "#6ba9f0" } };
     expect(themeFaults(grey as MadeTheme).join(" ")).toMatch(/plain grey.*two different colours/);
@@ -79,7 +94,7 @@ describe("themeMake", () => {
     const r = await makeTheme({ model: fake([JSON.stringify(slim)]).model }, "slim");
     expect(r.ok).toBe(true);
     if (r.ok) {
-      expect(r.theme.radius).toBe(2);
+      expect(r.theme.radius).toBe(1.5); // the most a pack may say: Mini refuses a rounder one whole
       for (const k of THEME_TOKENS) expect(r.theme.light[k]).toMatch(/^#[0-9a-f]{6}$/);
       expect(themeProblems(r.theme)).toEqual([]);
     }

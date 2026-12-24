@@ -4,7 +4,7 @@ import type { BroughtFile } from "@mini/bring";
 import { decodeText, FileRefusal, fileTitle, readBytes, uniqueNames } from "@mini/bring/text";
 import { isZip, openZip, type ZipEntry } from "@mini/bring/unzip";
 import { type ZipItem, zipFile } from "@mini/bring/zip";
-import { jpegOf, type Picture, readPicture } from "./image";
+import { jpegOf, type Picture, readPictures } from "./image";
 import { LIST_BYTES, listCsv } from "./listFile";
 import { isPhoto, PHOTO_BYTES, URL_MAX } from "./photos";
 import type { Thing } from "./thing";
@@ -44,7 +44,8 @@ export function saysWhere(b: Uint8Array): boolean {
 
 /** A photo from the ZIP as it is kept. One that Belongings saved keeps its very bytes; anything else is drawn again, smaller. */
 export async function pictureFrom(entry: ZipEntry): Promise<Picture> {
-  const bytes = await entry.bytes(), made = await readPicture(new File([bytes as Uint8Array<ArrayBuffer>], entry.name));
+  const bytes = await entry.bytes(), [made] = (await readPictures([new File([bytes as Uint8Array<ArrayBuffer>], entry.name)], 1)).pictures;
+  if (!made) throw new FileRefusal("This picture cannot be opened here.", "damaged");
   if (bytes.length > PHOTO_BYTES || saysWhere(bytes)) return made;
   let text = "";
   for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));

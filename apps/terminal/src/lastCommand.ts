@@ -1,9 +1,9 @@
 // The last command of a session, kept whether or not a lab is on: Run the last command again, Ask the Agent about it and (Labs) the
-// line after a failure need its text, folder and how it ended. In memory only, one command, and nothing of what it printed: the
-// marks are the ones live.ts already keeps for Copy last command's output, so it costs no more than the text of one line. The rules
-// (what is withheld, what a replay repeats) are the log's own (cmdLog.ts).
+// line after a failure need its text, folder and how it ended; so does sharing it with a team workspace (teamShare.tsx). In memory
+// only, one command, and nothing of what it printed: the marks are the ones live.ts already keeps for Copy last command's output, so
+// it costs no more than the text of one line. The rules (what is withheld, what a replay repeats) are the log's own (cmdLog.ts).
 import type { Terminal } from "@xterm/xterm";
-import { CommandLog, readLines, type CmdEntry, type LineMark, type Spot } from "./cmdLog";
+import { CommandLog, readLines, readOutput, type CmdEntry, type LineMark, type Spot } from "./cmdLog";
 import { READ_ROWS, tellLog } from "./sessionLog";
 import type { Mark } from "./shellint";
 
@@ -12,7 +12,15 @@ export class LastCommand {
   /** For each chunk handed to xterm and not parsed yet: is it a replay (or what was missed while disconnected)? */
   private chunks: boolean[] = [];
 
-  constructor(private readonly term: Terminal, private readonly cwd: () => string) {}
+  /** The newest command that took over the screen (an editor, a pager), by its number in the log. */
+  private screenOf = 0;
+
+  constructor(private readonly term: Terminal, private readonly cwd: () => string) {
+    term.buffer.onBufferChange?.((b) => { const e = this.entry; if (b.type === "alternate" && e?.running) this.screenOf = e.n; });
+  }
+
+  /** The running or last command used the whole screen. */
+  get usedScreen(): boolean { const e = this.entry; return !!e && e.n === this.screenOf; }
 
   /** The running or last command. */
   get entry(): CmdEntry | null { return this.log.last; }
@@ -36,9 +44,20 @@ export class LastCommand {
   /** The shell ended. */
   over(): void { this.log.over(this.spot(null)); }
 
+  /** All of what it printed that is still in the terminal, or null when none is. */
+  output(e: CmdEntry): { text: string; cut: boolean } | null {
+    const b = this.term.buffer.normal, s = this.log.span(e, b.baseY + b.cursorY);
+    return s && { text: readOutput(b, s), cut: s.cut };
+  }
+
   /** What it printed, line by line (its last rows); null when that is no longer in the terminal. */
   lines(e: CmdEntry): { lines: string[]; cut: boolean } | null {
     const b = this.term.buffer.normal, s = this.log.span(e, b.baseY + b.cursorY);
     return s && { lines: readLines(b, s, READ_ROWS), cut: s.cut || s.to - s.from >= READ_ROWS };
+  }
+  /** The newest rows of the terminal, line by line, whatever printed them: a watch mode clears its screen, and with it the marks. */
+  tail(rows: number): string[] {
+    const b = this.term.buffer.normal, to = b.baseY + b.cursorY;
+    return readLines(b, { from: Math.max(0, to - rows + 1), to, cut: false, endCol: Number.POSITIVE_INFINITY }, rows);
   }
 }

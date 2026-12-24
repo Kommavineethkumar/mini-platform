@@ -54,6 +54,12 @@ function stateOf(values: Values): State {
 
 export const read = async (ctx: WorkerCtx, want: Want = {}): Promise<State> => stateOf(await getMany(ctx, keysFor(want)));
 
+/** The dishes planned for this day or later, whatever the month. */
+export async function plannedFrom(ctx: WorkerCtx, day: string): Promise<Set<string>> {
+  const { entries } = await ctx.cap<{ entries: { value: unknown }[] }>("storage.kv", "getPrefix", { prefix: PLAN, limit: 1000 });
+  return new Set(entries.flatMap((e) => readMeals(e.value)).flatMap((m) => (m.dish && m.date >= day ? [m.dish] : [])));
+}
+
 // ------------------------------------------------------------------ undo
 
 /** Records as they were before a change: `null` for one that was not there. */

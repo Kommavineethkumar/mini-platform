@@ -29,6 +29,13 @@ function action(v: unknown): ActionRef | undefined {
   if (undoId) out.undo = (v.undo as Record<string, unknown>).input === undefined ? { id: undoId } : { id: undoId, input: (v.undo as Record<string, unknown>).input };
   return out;
 }
+/** What an action answered that takes it back (`undo: {action, input}`, docs/CONTRACT.md "Undo from the bar"), or nothing. */
+export function undoAnswer(output: unknown): { id: string; input?: unknown } | undefined {
+  const u = isObj(output) && isObj(output.undo) ? output.undo : undefined;
+  if (!u || typeof u.action !== "string" || !/^[a-z0-9][a-z0-9._-]{0,127}$/i.test(u.action)) return undefined;
+  if (u.input === undefined) return { id: u.action };
+  return isObj(u.input) && JSON.stringify(u.input).length <= 8 * 1024 ? { id: u.action, input: u.input } : undefined;
+}
 /** The widget's box to type one line into (`WidgetData.add`). */
 function add(v: unknown): AddRef | undefined {
   if (!isObj(v)) return undefined;

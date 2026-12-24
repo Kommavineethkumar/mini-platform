@@ -3,7 +3,7 @@
 // through the endpoint its own page already uses; joint runs open on the Runs with partners page, which holds the money check.
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, Field, ListRow, Tile, ago, useGrantReady } from "@mini/kit";
+import { Button, Chip, ChipGroup, Field, Kbd, ListRow, Tile, ago, useGrantReady } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
 import { EmptyState, Note, confirmDialog, run, toast, useBusy } from "../kitx";
@@ -17,6 +17,7 @@ import { CapabilitiesCard, ChangesCard, ScanCard } from "./ListingFacts";
 import { ownSubmissionNote } from "../listingChanges";
 import type { Device, Listing } from "../types";
 import { answered, Rows } from "../moves";
+import { useDecline, usePageKeys, useRowKeys } from "../approvalKeys";
 
 export function QueueChips({ counts, kind, onPick, projectCountKnown = true }: { counts: QueueCounts; kind: QueueKind; onPick: (k: QueueKind) => void; projectCountKnown?: boolean }) {
   // A kind with nothing waiting is not a choice, except agent requests (their Decided list is behind that chip) and a
@@ -54,6 +55,11 @@ export function ListingRows({ list, selected, onSelect, now }: { /** Now, so a r
   );
 }
 
+/** The keys that work on the queue, said once under its count. Hidden where there is no keyboard to press them on. */
+export function QueueKeys({ yes, no }: { yes: string; no: string }) {
+  return <p class="muted pt-queue-keys"><span class="pt-queue-key"><Kbd>↑</Kbd><Kbd>↓</Kbd> Choose</span><span class="pt-queue-key"><Kbd>A</Kbd> {yes}</span><span class="pt-queue-key"><Kbd>D</Kbd> {no}</span></p>;
+}
+
 /** Scan and permissions side by side, then a reason that sending back requires. No Block here: blocking keeps no reason. */
 export function ListingDecision({ listing, onDecided, isCurrent = () => true, box }: {
   /** The panel's own element: it settles when another listing is shown. */
@@ -66,7 +72,10 @@ export function ListingDecision({ listing, onDecided, isCurrent = () => true, bo
   const composingReason = useRef(false);
   const deciding = useRef(false);
   const live = useRef(true);
-  useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const asking = useRef<AbortController>();
+  useLayoutEffect(() => { live.current = true; return () => { live.current = false; asking.current?.abort(); }; }, []);
+  const ownPanel = useRef<HTMLDivElement>(null);
+  const panel = box ?? ownPanel;
   const [err, setErr] = useState<string | null>(null);
   const [busy, wrap] = useBusy();
   const title = listingTitle(listing);
@@ -76,7 +85,7 @@ export function ListingDecision({ listing, onDecided, isCurrent = () => true, bo
   const editReason = (value: string) => {
     if (!deciding.current) { currentReason.current = value; setReason(value); if (err) setErr(null); }
   };
-  const decide = async (d: "approve" | "sendBack") => {
+  const decide = async (d: "approve" | "sendBack", byKey = false) => {
     if (!live.current || !isCurrent() || deciding.current || composingReason.current) return;
     const text = currentReason.current;
     const e = reasonError(d, text);
@@ -85,12 +94,18 @@ export function ListingDecision({ listing, onDecided, isCurrent = () => true, bo
     const note = text.trim() || undefined;
     deciding.current = true;
     try {
+      if (byKey && d === "approve") {
+        asking.current = new AbortController();
+        if (!(await confirmDialog({ title: `Approve ${title}?`, body: "People it is meant for can install it at once.", confirmLabel: "Approve", danger: false, signal: asking.current.signal })) || !live.current || !isCurrent()) return;
+      }
       await wrap(() => run({ done: d === "approve" ? `${title} approved` : `${title} sent back` },
         () => api.decideListing(listing.id, { decision: d === "approve" ? "approve" : "reject", note }), onDecided));
     } finally { deciding.current = false; }
   };
+  const decline = useDecline();
+  usePageKeys(panel, { a: !busy && ready ? () => void decide("approve", true) : undefined, d: busy ? undefined : decline.start });
   return (
-    <div ref={box} class="pt-queue-detail">
+    <div ref={panel} class="pt-queue-detail">
       <ListRow lead={<Tile icon="box" size={32} svg={listing.icon ?? undefined} />} title={title} sub={`${listingSub(listing, s.nameOf)} · asked ${ago(listing.requestedAt)}`} />
       <div class="pt-queue-split">
         <ScanCard listing={listing} />
@@ -98,10 +113,10 @@ export function ListingDecision({ listing, onDecided, isCurrent = () => true, bo
       </div>
       <ChangesCard listing={listing} />
       {own && <Note icon="user">{own}</Note>}
-      <Field label="Reason" value={reason} disabled={busy} onInput={editReason}
+      <div ref={decline.reason}><Field label="Reason" value={reason} disabled={busy} onInput={editReason} onEnter={decline.declining ? () => void decide("sendBack") : undefined}
         onCompositionStart={() => { if (!deciding.current) composingReason.current = true; }}
         onCompositionEnd={value => { editReason(value); composingReason.current = false; }}
-        placeholder="Required when sending back" error={err ?? undefined} />
+        placeholder="Required when sending back" error={err ?? undefined} hint={decline.declining ? "Press Enter to send it back with this reason, or Esc to go back." : undefined} /></div>
       <div class="pt-queue-acts">
         <span class="muted pt-queue-hint">They see your reason when you send it back</span>
         <Button disabled={busy} onClick={() => void decide("sendBack")}>Send back</Button>
@@ -121,17 +136,40 @@ export function DeviceRows({ list, onDecided, now }: { now?: number; list: Devic
   const s = useSession();
   const org = bare(s.org.id);
   const [busy, wrap] = useBusy();
+  const asking = useRef<{ controller: AbortController; id: string }>();
+  const owner = (d: Device) => d.ownerName ?? s.nameOf(d.userId);
+  useEffect(() => () => asking.current?.controller.abort(), []);
+  // Decided by someone else while the question is open: the question goes too.
+  useEffect(() => { if (asking.current && !list.some((d) => d.id === asking.current?.id)) asking.current.controller.abort(); }, [list]);
+  /** The button approves at once. A key is pressed more easily, so A asks first, and turning a device away always does. */
+  const decide = async (d: Device | undefined, approve: boolean, ask: boolean) => {
+    if (!d || busy || asking.current) return;
+    const review = { controller: new AbortController(), id: d.id }, signal = review.controller.signal, account = api.getAccount();
+    asking.current = review;
+    try {
+      if (ask && (!(await confirmDialog({
+        title: `${approve ? "Approve" : "Deny"} ${d.name}?`,
+        body: approve ? `${owner(d)} will be able to use ${s.org.name} on this device.` : `This device will stay blocked from signing in to ${s.org.name}.`,
+        confirmLabel: approve ? "Approve" : "Deny device", danger: !approve, signal,
+      })) || signal.aborted || account !== api.getAccount())) return;
+    } finally { asking.current = undefined; }
+    await wrap(() => run({ done: `${d.name} ${approve ? "approved" : "denied"}` }, () => (approve ? api.approveDevice : api.revokeDevice)(org, d.id), onDecided));
+  };
+  const find = (id: string) => list.find((d) => d.id === id);
+  const { box, current } = useRowKeys(list.map((d) => d.id), { a: (id) => void decide(find(id), true, true), d: (id) => void decide(find(id), false, true) });
   if (!list.length) return <QueueEmpty kind="devices" />;
-  const approve = (d: Device) => wrap(() => run({ done: `${d.name} approved` }, () => api.approveDevice(org, d.id), onDecided));
   return (
-    <Rows keys={list.map((d) => d.id)} class="pt-queue-list" role="list" aria-label="Devices">
+    <div ref={box}><Rows keys={list.map((d) => d.id)} class="pt-queue-list" role="list" aria-label="Devices">
       {list.map((d, i) => (
-        <li key={d.id}>
-          <ListRow icon="laptop" title={d.name} sub={[d.ownerName ?? s.nameOf(d.userId), osName(d.os), waitingWords(d.createdAt, now)].filter(Boolean).join(" · ")}
-            actions={<ApproveDevice d={d} place={i} busy={busy} onApprove={() => void approve(d)} />} />
+        <li key={d.id} data-queue-row="" tabIndex={-1} aria-current={current === d.id ? "true" : undefined}>
+          <ListRow class="decide-row" wrap selected={current === d.id} icon="laptop" title={d.name} sub={[owner(d), osName(d.os), waitingWords(d.createdAt, now)].filter(Boolean).join(" · ")}
+            actions={<>
+              <Button size="sm" disabled={busy} onClick={() => void decide(d, false, true)}>Deny</Button>
+              <ApproveDevice d={d} place={i} busy={busy} onApprove={() => void decide(d, true, false)} />
+            </>} />
         </li>
       ))}
-    </Rows>
+    </Rows></div>
   );
 }
 
@@ -163,7 +201,6 @@ export function ProjectAccessRows({ list, onDecided, now }: { now?: number; list
     const review = pending.current;
     if (review && !review.submitted && !stillListed(review.row)) review.controller.abort();
   }, [list]);
-  if (!list.length) return <QueueEmpty kind="project" />;
   const decide = async (r: api.ProjectAccessToDecide, decision: "approve" | "deny") => {
     if (pending.current || !stillListed(r)) return;
     const account = api.getAccount();
@@ -190,17 +227,20 @@ export function ProjectAccessRows({ list, onDecided, now }: { now?: number; list
       if (current()) toast(toPortalError(e).message, "error");
     } finally { pending.current = undefined; }
   };
+  const byKey = (id: string, decision: "approve" | "deny") => { const r = list.find((x) => x.id === id); if (r && !busy) void decide(r, decision); };
+  const { box, current } = useRowKeys(list.map((r) => r.id), { a: (id) => byKey(id, "approve"), d: (id) => byKey(id, "deny") });
+  if (!list.length) return <QueueEmpty kind="project" />;
   return (
-    <Rows keys={list.map((r) => r.id)} class="pt-queue-list" role="list" aria-label="Project access">
+    <div ref={box}><Rows keys={list.map((r) => r.id)} class="pt-queue-list" role="list" aria-label="Project access">
       {list.map((r) => (
-        <li key={r.id}>
-          <ListRow icon="folder" title={`${r.requester} wants back into ${r.projectName}`} sub={waitingWords(r.createdAt, now) || undefined}
+        <li key={r.id} data-queue-row="" tabIndex={-1} aria-current={current === r.id ? "true" : undefined}>
+          <ListRow class="decide-row" wrap selected={current === r.id} icon="folder" title={`${r.requester} wants back into ${r.projectName}`} sub={waitingWords(r.createdAt, now) || undefined}
             actions={<>
               <Button size="sm" disabled={busy} onClick={() => void decide(r, "deny")}>Deny</Button>
               <Button size="sm" disabled={busy} onClick={() => void decide(r, "approve")}>Approve</Button>
             </>} />
         </li>
       ))}
-    </Rows>
+    </Rows></div>
   );
 }

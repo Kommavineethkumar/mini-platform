@@ -7,7 +7,7 @@ import { call, words } from "./api";
 import { ALL_OTHERS, ANKI_PACKAGE, deckName, FILE_MAX, isAnkiPackage, openCards, readCards } from "./cardFile";
 import { counted } from "./days";
 import { type Card, type DeckRow, NAME_MAX, nameProblem, tidyName } from "./decks";
-import { addWords, behindWords, decksIn, knownWords, LEFT_WORDS, nameKey, planImport, type Target } from "./importPlan";
+import { addWords, asideWords, behindWords, decksIn, knownWords, LEFT_WORDS, placeFor, planImport, type Target } from "./importPlan";
 import type { Actions } from "./worker";
 
 const PART = 200;
@@ -40,8 +40,8 @@ export function ImportDialog({ decks, tell, refresh, onClose }: { decks: DeckRow
   const needed = useMemo(() => {
     if (!read) return [];
     if (target.to === "deck") return [target.id];
-    const names = target.to === "new" ? new Set([nameKey(target.name)]) : new Set(decksIn(read.cards, target.otherwise).keys());
-    return decks.filter((d) => names.has(nameKey(d.name))).map((d) => d.id);
+    const names = target.to === "new" ? [target.name] : [...decksIn(read.cards, target.otherwise).values()].map((d) => d.name);
+    return [...new Set(names.flatMap((n) => { const { deck, shared } = placeFor(n, decks); return [...(deck ? [deck] : []), ...shared].map((d) => d.id); }))];
   }, [read, target, decks]);
   const missing = needed.filter((id) => !cardsOf.has(id)).join(" ");
   useEffect(() => {
@@ -124,7 +124,7 @@ export function ImportDialog({ decks, tell, refresh, onClose }: { decks: DeckRow
         {read && read.cards.length > 0 && (
           <div class="bring-pair">
             <Select label="Put them in" value={to} onChange={setWhere} options={[
-              ...(named ? [{ value: IN_FILE, label: "The decks named in the file" }] : []), { value: NEW, label: "New deck" }, ...decks.map((d) => ({ value: d.id, label: d.name })),
+              ...(named ? [{ value: IN_FILE, label: "The decks named in the file" }] : []), { value: NEW, label: "New deck" }, ...decks.filter((d) => !d.team).map((d) => ({ value: d.id, label: d.name })),
             ]} />
             {to === NEW && <Field label="Name of the deck" value={name} error={blank ?? undefined} onInput={(v) => setName(v.slice(0, NAME_MAX))} />}
           </div>
@@ -133,7 +133,7 @@ export function ImportDialog({ decks, tell, refresh, onClose }: { decks: DeckRow
           <BringPreview message={addWords(plan)} head={["Front", "Back", ...(plan.groups.length > 1 ? ["Deck"] : [])]}
             sample={plan.groups.flatMap((g) => g.cards.slice(0, SHOWN).map((c) => [cut(c.front), cut(c.back), ...(plan.groups.length > 1 ? [g.name] : [])])).slice(0, SHOWN)}
             notes={[
-              knownWords(plan.known), read.progress ? "How far each card is learned comes along." : "", behindWords(read, open.kind),
+              knownWords(plan.known), asideWords(plan.aside), read.progress ? "How far each card is learned comes along." : "", behindWords(read, open.kind),
               open.unclosedAt ? `The file could be read only up to row ${open.unclosedAt}: a quotation mark there never closes.` : "",
             ]}
             left={read.left.map((l) => ({ line: l.line, text: l.text, why: LEFT_WORDS[l.why] }))} />

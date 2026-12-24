@@ -68,6 +68,22 @@ describe("importing in parts", () => {
     await run("flashcards.import.v1", input, { actor: { kind: "app", appId: "dev.mini.flashcards" } } as Caller);
     expect(await cards("D")).toMatchObject([{ plan: KNOWN, paused: true }]);
   });
+  const ME = { actor: { kind: "app", appId: "dev.mini.flashcards" } } as Caller;
+  const share = async (deck: string) => { await run("flashcards.team.link.v1", { deck, name: "Spanish", place: "w1", where: "Studio", id: "tag000" }, ME); };
+  it("never goes into a shared deck, also when it was shared between two parts", async () => {
+    const a = await run("flashcards.import.v1", { name: "f", deck: "Spanish", cards: pairs(2) });
+    await share("Spanish");
+    for (const more of [{}, { import: a.import }]) await expect(run("flashcards.import.v1", { ...more, name: "f", deck: "Spanish", cards: pairs(2, 9) })).rejects.toThrow("Spanish is shared with Studio. Import into a deck of your own instead.");
+    expect(await decks()).toEqual([["Spanish", 2]]);
+  });
+  it("takes nothing out of a deck that was shared since, for it would go for everyone", async () => {
+    const a = await run("flashcards.import.v1", { name: "f", deck: "Spanish", cards: pairs(2) });
+    await run("flashcards.import.v1", { import: a.import, name: "f", deck: "French", cards: pairs(3) });
+    await share("Spanish");
+    expect(await run("flashcards.import.undo.v1", { import: a.import ?? "" })).toEqual({ removed: 3, message: "Took back 3 cards from f. 2 cards are in a deck you shared since, so they stay for everyone." });
+    expect(await decks()).toEqual([["Spanish", 2]]);
+    expect((await run("flashcards.deck.get.v1", { deck: "Spanish" })).deck.team?.edits).toBe(1);
+  });
   it("remembers the last five", async () => {
     for (let i = 0; i < 7; i++) { host.clock.advance(1000); await run("flashcards.import.v1", { name: `f${i}`, deck: "D", cards: pairs(1, i) }); }
     expect(keys()).toHaveLength(5);

@@ -1132,6 +1132,8 @@ export async function projectSummaries(ws: string): Promise<ProjectSummary[] | n
   const r = await orMissing(req("GET", `/workspaces/${enc(ws)}/projects/summary`));
   return r === null ? null : asList(r, "projects", "summaries").map(normSummary);
 }
+/** One project's rollup, for a reader who has only its id (`GET /projects/{p}/summary`); refused without access. */
+export const projectSummary = async (p: string): Promise<ProjectSummary> => normSummary((await req<{ summary?: unknown }>("GET", `/projects/${enc(p)}/summary`))?.summary);
 
 export function normMilestone(r: any): Milestone {
   return {
@@ -1677,6 +1679,10 @@ export { bare };
 export const discussedItems = (targetAccount: string, o: string, scope: { kind: "workspace" | "project"; id: string }) =>
   mini.portal.request<unknown>(targetAccount, "GET", `/orgs/${enc(o)}/collab/${scope.kind}/${enc(scope.id)}/core/items`);
 
+/** The items a workspace or project keeps on its team shelf, from the shell too, and checked the same way. */
+export const shelvedItems = (targetAccount: string, o: string, scope: { kind: "workspace" | "project"; id: string }) =>
+  mini.portal.request<unknown>(targetAccount, "GET", `/orgs/${enc(o)}/collab/${scope.kind}/${enc(scope.id)}/core/shelf`);
+
 export const orgApps = async (o: string) => asList<AppWithSettings>(await req("GET", `/orgs/${enc(o)}/apps`), "apps");
 /** Effective settings of an app at an organisation, a workspace (`workspace`) or a project (`project`). */
 export const appConfig = (o: string, appId: string, scope: { workspace?: string; project?: string } = {}) =>
@@ -1829,7 +1835,7 @@ export const projectSearch = async (p: string, q: string, signal?: AbortSignal):
   return normSearch(signal ? await readPortalReviewFresh(account, path, signal) : await req("GET", path), p);
 };
 /** One task through the normal checks (`GET /tasks/{id}`). */
-export const task = async (id: string): Promise<OrgTask> => { const r: any = await req("GET", `/tasks/${enc(id)}`); return normTask(r?.task ?? r); };
+export const task = async (id: string): Promise<OrgTask> => { const r: any = await req("GET", `/tasks/${enc(id)}`); return normTask({ ...(r?.task ?? r), ...r?.standing }); };
 export const deleteSnapshot = (org: string, id: string, targetAccount: string) =>
   req("DELETE", `/orgs/${enc(org)}/snapshots/${enc(id)}`, undefined, targetAccount);
 /** `POST /orgs/{o}/snapshots/{id}/pin`: pin a project-scoped snapshot to its project's home, or unpin it (Prompt 21). */

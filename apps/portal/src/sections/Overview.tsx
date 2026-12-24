@@ -1,4 +1,4 @@
-import { Bars, Button, Card, ListRow, Pill, Section, SegBar, Segmented, Stat, ago, textPx } from "@mini/kit";
+import { Bars, Button, Card, ListRow, Pill, Section, SegBar, Segmented, Stat, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Avatar, EmptyState, Note, Page, RiskPill, StatusPill, useResource, PageHead } from "../kitx";
 import { Fold, ShowMore } from "../fold";
@@ -144,7 +144,7 @@ function OverviewNumbers() {
         {listings.error && <Note icon="warn">Could not check catalog approvals.{" "}
           <Button size="sm" disabled={listings.loading} onClick={listings.reload}>Retry catalog approvals</Button>
         </Note>}
-        <Async res={agent} rows={2} isEmpty={(d) => known && d.length === 0 && listings.data!.length === 0} empty={<EmptyState icon="check" title="Nothing waiting" sub="Agent requests routed to admins and catalog reviews show up here." />}>
+        <Async res={agent} rows={2} isEmpty={(d) => known && d.length === 0 && listings.data!.length === 0} empty={<EmptyState icon="check" title="Nothing waiting" sub="Agent requests sent to admins and apps waiting for review show up here." />}>
           {(rows) => (
             <div class="portal-list" data-testid="overview-waiting">
               <ShowMore items={[
@@ -170,7 +170,7 @@ function OverviewNumbers() {
               <div style={{ display: "flex", flexDirection: "column" }}>
                 {entries.map(([k, n]) => <div key={k} style={{ display: "flex", alignItems: "center", padding: "var(--sp-2) 0", borderTop: "1px solid var(--hair)", fontSize: "var(--fs-body)" }}><span style={{ flex: 1 }}><StatusPill status={k} /></span><span class="num">{n}</span></div>)}
               </div>
-            ) : <div class="muted" style={{ fontSize: textPx(12.5) }}>No listings yet.</div>;
+            ) : <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No listings yet.</div>;
           }}
         </Async>
       </Section>

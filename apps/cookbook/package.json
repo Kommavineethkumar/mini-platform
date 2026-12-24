@@ -1,9 +1,10 @@
 {
   "name": "@mini-app/cookbook",
-  "version": "0.1.0",
+  "version": "0.6.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
+  "mini": { "runtime": "everyday" },
   "scripts": {
     "dev": "vite",
     "build": "vite build",

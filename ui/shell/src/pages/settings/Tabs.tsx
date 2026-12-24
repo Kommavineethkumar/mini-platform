@@ -3,7 +3,7 @@
 // sidebar, is a core setting (state/tidyOffer.ts) and sits under More options.
 // Toggles and the choice save when changed; a number saves when you leave the field or press Enter, never per keystroke.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, ErrorNote, NumberField, Select, Toggle } from "@mini/kit";
+import { ErrorNote, NumberField, Select, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { appById, eventTaps } from "../../state/store";
 import { setTidyOfferMin, tidyOfferMin } from "../../state/tidyOffer";
@@ -12,6 +12,7 @@ import { useLoad } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { ErrorState, Loading } from "../common/ui";
 import { BROWSER_APP } from "./engineLogic";
+import { AppMissing } from "./AppMissing";
 import { MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { OFFER_CHOICES, STRIP_CHOICES, STRIP_HINTS, TAB_LIMITS, checkWhole, tabValues, type TabKey, type TabNumberKey, type TabStrip } from "./tabsModel";
 
@@ -70,13 +71,12 @@ export function TabsSettings(props: PageProps) {
       <>
         <SectionHead title="Tabs" sub="How tabs open, sleep and tidy up." />
         <SettingGroup>
-          <Setting id="tabs-missing" title="Tabs belong to the Browser" sub="The Browser is not installed."
-            control={<Button onClick={() => props.navigate("library")}>Open Library</Button>} />
+          <AppMissing id="tabs-missing" appId={BROWSER_APP} name="The Browser" to="choose how tabs open, sleep and tidy up" primary navigate={props.navigate} />
         </SettingGroup>
       </>
     );
   }
-  if (load.error && !saved) return <ErrorState error={load.error} cause={load.cause} onRetry={() => void load.reload()} />;
+  if (load.error && !saved) return <ErrorState error={load.error} cause={load.cause} onRetry={() => void load.reload()} title="Mini cannot read the tab settings" safe="Your tab settings were not changed." />;
   if (!saved) return <Loading rows={3} />;
 
   const v = tabValues({ ...saved, ...want });
@@ -106,7 +106,7 @@ export function TabsSettings(props: PageProps) {
       <SectionHead title="Tabs" sub="How tabs open, sleep and tidy up." />
       <SettingGroup>
         <Setting id="tab-layout" title="Tab layout" sub={STRIP_HINTS[v.tabStrip]}
-          control={<Select<TabStrip> ariaLabel="Tab layout" value={v.tabStrip} options={[...STRIP_CHOICES]} onChange={(x) => save("tabStrip", x)} />} />
+          control={<Select<TabStrip> width={220} ariaLabel="Tab layout" value={v.tabStrip} options={[...STRIP_CHOICES]} onChange={(x) => save("tabStrip", x)} />} />
         <Setting id="tab-new-top" title="Open new tabs at the top" sub={v.newTabsOnTop ? "A new tab goes above your other tabs." : "A new tab goes below your other tabs."}
           control={<Toggle on={v.newTabsOnTop} label="Open new tabs at the top" onChange={(x) => save("newTabsOnTop", x)} />} />
         <Setting id="tab-new-group" title="Open new tabs in the current group" sub={v.newTabsInGroup ? "A new tab joins the group you are in." : "A new tab starts outside any group."}
@@ -121,8 +121,8 @@ export function TabsSettings(props: PageProps) {
         <MoreOptions summary="More options" name="tabs-more">
           <Setting id="tab-memory" title="Tabs kept awake" sub="Idle tabs beyond this many sleep. 0 means no limit."
             control={count("maxLiveTabs", "Tabs kept awake", "tabs")} />
-          <Setting id="tab-tidy-offer" title="Offer to tidy untouched tabs" sub="A quiet line above your loose tabs. It only offers; nothing moves until you press Group all."
-            control={<Select<string> ariaLabel="Offer to tidy untouched tabs" value={String(tidyOfferMin.value)} options={[...OFFER_CHOICES]} onChange={(x) => setTidyOfferMin(Number(x))} />} />
+          <Setting id="tab-tidy-offer" title="Offer to tidy untouched tabs" sub="A quiet line above your ungrouped tabs. It only offers; nothing moves until you press Group all."
+            control={<Select<string> width={220} ariaLabel="Offer to tidy untouched tabs" value={String(tidyOfferMin.value)} options={[...OFFER_CHOICES]} onChange={(x) => setTidyOfferMin(Number(x))} />} />
         </MoreOptions>
       </SettingGroup>
       {failure && <ErrorNote error={`${failure} Your change was not saved.`} />}

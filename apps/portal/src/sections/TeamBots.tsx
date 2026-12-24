@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { BotAvatar, Button, Card, Field, IconButton, Pill, Range, Segmented, Select, Sheet, TextArea, botLook, textPx } from "@mini/kit";
+import { BotAvatar, Button, Card, Field, IconButton, Pill, Range, Segmented, Select, Sheet, TextArea, botLook } from "@mini/kit";
 import { BOT_HUES } from "@mini/types";
 import * as api from "../portal";
 import { mini } from "../host";
@@ -74,7 +74,7 @@ function ScopedTeamBots({ s }: { s: ReturnType<typeof useSession> }) {
                 <EmptyState icon="zap" title="No team bots yet" sub={canPublish ? "Publish a role your team keeps repeating: a release manager, a triager, a weekly summariser." : "When someone publishes a bot for your team it appears here."}
                   action={canPublish ? <Button kind="primary" onClick={() => setEditing({ bot: null })}>New team bot</Button> : undefined} />
               ) : shown.length === 0 ? (
-                <EmptyState icon="search" title="No bots match" sub={`Nothing matches “${q}”.`} />
+                <EmptyState icon="search" title="No bots match" sub={`Nothing matches “${q}”.`} action={<Button onClick={() => setQ("")}>Show all bots</Button>} />
               ) : (<>
                 {q.trim() !== "" && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{shown.length}</span> of {plural(bots.length, "bot")}</p>}
                 <Rows keys={shown.map((b) => b.id)} rows=":scope > li > .card" class="portal-cards" style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Team bots">
@@ -114,18 +114,18 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
       <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)" }}>
         <BotAvatar {...botFace(bot)} size="lg" />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <h3 style={{ margin: 0, fontSize: textPx(14.5), fontWeight: 650, overflowWrap: "anywhere" }}>{bot.name}</h3>
-          <div class="muted" style={{ fontSize: textPx(12.5) }}>{bot.role}</div>
-          {bot.tagline && <div class="portal-tagline" style={{ fontSize: textPx(12.5), overflowWrap: "anywhere" }}>{bot.tagline}</div>}
+          <h3 style={{ margin: 0, fontSize: "var(--pt-fs-lead)", fontWeight: 650, overflowWrap: "anywhere" }}>{bot.name}</h3>
+          <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{bot.role}</div>
+          {bot.tagline && <div class="portal-tagline" style={{ fontSize: "var(--pt-fs-sm)", overflowWrap: "anywhere" }}>{bot.tagline}</div>}
           {access && <div class="muted" data-testid="bot-access" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-05)", overflowWrap: "anywhere" }}>{access}</div>}
         </div>
-        {access && <Pill kind="ok">You can use</Pill>}
         {bot.canEdit && <>
           <IconButton icon="edit" label={`Edit ${bot.name}`} onClick={onEdit} />
           <IconButton icon="trash" label={`Delete ${bot.name}`} onClick={onDelete} />
         </>}
       </div>
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
+        {access && <Pill kind="ok">You can use</Pill>}
         <Pill kind={bot.defaultMode === "read" ? "neutral" : "agent"} icon={bot.defaultMode === "read" ? "eye" : "hand"}>{modeLabel(bot.defaultMode)}</Pill>
         {(bot.scheduleHint || bot.recommendedModel) && <span hidden={!open} style={{ display: open ? "contents" : undefined }}>
           {bot.scheduleHint && <Pill icon="clock">{bot.scheduleHint}</Pill>}
@@ -137,7 +137,7 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
         label={`${open ? "Hide details for" : "Show details for"} ${bot.name}`} onClick={() => setOpen(!open)}>
         {open ? "Hide details" : "Show details"}
       </Button>
-      <div class="muted" style={{ fontSize: textPx(12.5), lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere",
+      <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere",
         ...(open ? {} : { display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 3, overflow: "hidden" }) }}>
         <span class="sr-only">Instructions: </span>{bot.instructions}
       </div>
@@ -149,12 +149,12 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
       )}
       <div style={{ flex: 1 }} />
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
-        <span class="muted" style={{ fontSize: textPx(11.5), flex: 1, minWidth: 0 }}>{bot.createdByUser?.name ? `By ${bot.createdByUser.name} · ` : ""}{fmtTime(bot.updatedAt)}</span>
+        <span class="muted" style={{ fontSize: "var(--pt-fs-sm)", flex: 1, minWidth: 0 }}>{bot.createdByUser?.name ? `By ${bot.createdByUser.name} · ` : ""}{fmtTime(bot.updatedAt)}</span>
         <Button icon="plus" disabled={busy} label={`Add ${bot.name} to my agent`} onClick={add}>Add to my agent</Button>
       </div>
       {added !== null && (
         <div role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-          <span class="muted" style={{ fontSize: textPx(12.5), flex: 1, minWidth: 0 }}>Added to your agent.</span>
+          <span class="muted" style={{ fontSize: "var(--pt-fs-sm)", flex: 1, minWidth: 0 }}>Added to your agent.</span>
           {added && <Button icon="agent" label={`Open ${bot.name} in Agent`} onClick={() => { if (!openInAgent(added, (o) => mini.ui.openView(o))) toast("Open the Agent app to find your new bot.", "error"); }}>Open in Agent</Button>}
         </div>
       )}

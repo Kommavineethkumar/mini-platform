@@ -63,7 +63,8 @@ export function cleanRotation(v: unknown): Rotation {
 export const effectiveMode = (mode: ReadingMode, miniTheme: "light" | "dark"): "light" | "dark" | "sepia" => (mode === "auto" ? miniTheme : mode);
 /** `auto` view: reflow below this width (a phone, or a thin Mini pane). */
 export const NARROW_PX = 640;
-export const effectiveView = (view: ViewMode, width: number): "page" | "reflow" => (view === "auto" ? (width > 0 && width < NARROW_PX ? "reflow" : "page") : view);
+/** `scan`: a PDF with no text of its own. It has only its pages to show, so `auto` shows them at any width. */
+export const effectiveView = (view: ViewMode, width: number, scan = false): "page" | "reflow" => (view === "auto" ? (!scan && width > 0 && width < NARROW_PX ? "reflow" : "page") : view);
 
 /** The next preset above `current`, wrapping to the tightest after the airiest. */
 export const nextLineHeight = (current: number): number => LINE_STEPS.find((s) => s > current + 0.02) ?? LINE_STEPS[0];

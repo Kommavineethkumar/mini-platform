@@ -123,6 +123,18 @@ export function botExtras(x: BotExtrasInput, clear = false, priorTriggers?: read
   return out;
 }
 
+const V2_KEYS = ["persona", "fallbackModel", "thinking", "maxSteps", "tokenBudget", "maxRunsPerHour", "circuitThreshold", "skills", "triggers", "handoffs", "identity"] as const satisfies readonly (keyof BotConfig)[];
+
+/** What saving a whole config writes besides the role and instructions: a v2 part only when the config has it. */
+export function configExtras(cfg: BotConfig): BotExtrasInput {
+  const v2: BotExtrasInput = {};
+  for (const k of V2_KEYS) if (k in cfg) Object.assign(v2, { [k]: cfg[k] });
+  return { mode: cfg.mode, model: cfg.model, triageModel: cfg.triageModel ?? "", scopes: cfg.scopes, ...v2 };
+}
+
+/** The bot as saving this config would leave it (`BotActions.updateBot`), without saving it. */
+export const withConfig = (bot: Conversation, cfg: BotConfig): Conversation => ({ ...bot, botRole: cfg.role.trim(), botInstructions: cfg.instructions.trim(), ...botExtras(configExtras(cfg), true, bot.botTriggers) });
+
 /**
  * What this view knows of the bots' runs. `deadLetters` is the view's loaded list: it is capped and may be one bot's.
  * `botPictures` are the bots' own pictures this view has read.
@@ -266,7 +278,7 @@ const STARTER_WORDS: Record<string, string> = {
   queued: "Started from the request queue",
   deadletter: "Retry of a failed run",
   replay: "Replay of an earlier trigger",
-  playground: "Tried out in Bot Studio",
+  playground: "Tried out in the bot's settings",
   test: "Run as a test",
 };
 

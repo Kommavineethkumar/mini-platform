@@ -53,6 +53,8 @@ export async function addPart(ctx: WorkerCtx, part: PartInput): Promise<{ /** Nu
   if (part.import === undefined) for (const old of (await imports(ctx)).slice(KEEP - 1)) await ctx.cap("storage.kv", "deleteMany", { keys: [IMPORT + old.id] });
   const done = await editBooks(ctx, [{ id: deck.id, ...(part.create ? { create: deck } : {}) }], ([book], beside) => {
     if (!book) throw new Refusal("That deck is no longer here.", "gone");
+    // What is in a shared deck goes to everyone there. An import is for the person alone.
+    if (book.deck.team) throw new Refusal(`${book.deck.name} is shared with ${book.deck.team.where}. Import into a deck of your own instead.`, "conflict");
     const was = readImported(beside[key]);
     if (part.import !== undefined && !was) throw new Refusal("That import was taken back meanwhile, so nothing more was added.", "conflict");
     const all: Imported = was ?? { v: 1, id, name: part.name, at: Date.now(), decks: [] };
@@ -68,29 +70,31 @@ export async function addPart(ctx: WorkerCtx, part: PartInput): Promise<{ /** Nu
 }
 
 const taken = (n: number): string => (n === 1 ? "1 you changed, practised or deleted since was left as it is." : `${counted(n, "card")} you changed, practised or deleted since were left as they are.`);
+const sharedSince = (n: number): string => `${counted(n, "card")} ${n === 1 ? "is" : "are"} in a deck you shared since, so ${n === 1 ? "it stays" : "they stay"} for everyone.`;
 
-/** Takes out what an import added. A card that was changed, practised, moved or deleted since stays as it is. */
+/** Takes out what an import added. A card that was changed, practised, moved or deleted since stays as it is, and so does every card of
+ *  a deck that was shared since: taking it out here would take it out for the others too. */
 export async function takeBackImport(ctx: WorkerCtx, wanted: unknown): Promise<{ removed: number; message: string }> {
   const id = tidy(wanted), found = (await imports(ctx)).find((i) => i.id === id);
   if (!found) throw new Refusal("That import can no longer be taken back.", "not_found");
   const key = IMPORT + id;
-  let removed = 0;
+  let removed = 0, shared = 0;
   for (const d of found.decks) {
     const all = [...new Set(d.cards.map(([c]) => chunkOf(c) ?? -1))];
     try {
       for (let i = 0; i < all.length; i += CHUNKS) {
         const chunks = new Set(all.slice(i, i + CHUNKS)), later = new Set(all.slice(i + CHUNKS));
         const done = await editBooks(ctx, [{ id: d.id, chunks: (deck) => deck.chunks.map(([n]) => n).filter((n) => chunks.has(n)) }], ([book], beside) => {
-          if (!book) return { gone: 0, empty: false };
-          const now = new Map(allCards(book).map((c) => [c.id, markOf(c)])), same = d.cards.filter(([c, mark]) => now.get(c) === mark);
+          if (!book) return { gone: 0, empty: false, shared: 0 };
+          const now = new Map(allCards(book).map((c) => [c.id, markOf(c)])), still = d.cards.filter(([c, mark]) => now.get(c) === mark), same = book.deck.team ? [] : still;
           for (const [c] of same) removeCard(book, cardIn(book, c).id);
           // What is left to take back, in case this stops half way.
           const was = readImported(beside[key]), cards = d.cards.filter(([c]) => later.has(chunkOf(c) ?? -1));
           if (was) beside[key] = { ...was, decks: [...was.decks.filter((x) => x.id !== d.id), ...(cards.length ? [{ ...d, cards }] : [])] };
-          return { gone: same.length, empty: book.deck.total === 0 };
+          return { gone: same.length, empty: book.deck.total === 0, shared: still.length - same.length };
         }, [key]);
-        removed += done.gone;
-        if (d.made && done.empty) await deleteDeck(ctx, d.id);
+        removed += done.gone; shared += done.shared;
+        if (d.made && done.empty) await deleteDeck(ctx, d.id, true);
       }
     } catch (e) {
       // A deck deleted since took its cards along.
@@ -98,6 +102,6 @@ export async function takeBackImport(ctx: WorkerCtx, wanted: unknown): Promise<{
     }
   }
   await ctx.cap("storage.kv", "deleteMany", { keys: [key] });
-  const stayed = cardsIn(found) - removed;
-  return { removed, message: `Took back ${counted(removed, "card")} from ${found.name}.${stayed > 0 ? ` ${taken(stayed)}` : ""}` };
+  const stayed = cardsIn(found) - removed - shared;
+  return { removed, message: `Took back ${counted(removed, "card")} from ${found.name}.${shared ? ` ${sharedSince(shared)}` : ""}${stayed > 0 ? ` ${taken(stayed)}` : ""}` };
 }

@@ -9,11 +9,15 @@ import { listInputs, openLevelMeter } from "../../frame/micCapture";
 import { useAction, useLoad } from "../common/hooks";
 import { Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
+import { AppMissing } from "./AppMissing";
 import { MoreOptions, Setting, SettingGroup, SectionHead } from "./SettingsUi";
 import { engineOptions, mergeVoiceSettings, readVoicePrefs, VOICE_APP_ID, VOICE_RATES, type VoicePrefs } from "./voiceModel";
 import { HEARD_NEEDS_LOCAL, MIC_TEST_KEPT, MIC_TEST_MS, MIC_TEST_TICK_MS, levelPercent, localRecognizer, micError, micTestLanguage, smoothLevel, type LocalRecognizer } from "./micTestModel";
 
 const SAMPLE = "This is how Mini will sound.";
+
+/** One cap per key, as every other shortcut in Settings is drawn; a Mac writes its keys as one run of signs. */
+const keyCaps = (label: string, platform: string) => (platform === "mac" ? [label] : label.split("+")).map((k) => <Kbd key={k}>{k}</Kbd>);
 
 /**
  * Records a shortcut: press the keys you want, then the key itself (the physical key, so it does not move with the layout). Flow
@@ -58,7 +62,7 @@ export function ShortcutField({ value, onSave, onReset }: { value: string; onSav
   const reads = draft ? platformLabels(draft) : null;
   return (
     <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
-      {rec ? <span class="muted" role="status" aria-live="polite">Press the keys… Esc cancels</span> : <Kbd>{shortcutLabel(draft ?? value, platform)}</Kbd>}
+      {rec ? <span class="muted" role="status" aria-live="polite">Press the keys… Esc cancels</span> : <span style={{ display: "inline-flex", gap: "var(--sp-05)" }}>{keyCaps(shortcutLabel(draft ?? value, platform), platform)}</span>}
       {draft ? (
         <>
           <Button size="sm" kind="primary" disabled={busy} onClick={() => void save()}>Save</Button>
@@ -191,7 +195,7 @@ export function VoiceSettings(props: PageProps) {
       <>
         <SectionHead title="Voice" sub="Talk to Mini and hear it answer." />
         <SettingGroup>
-          <Setting id="voice-install" title="Voice is not installed" sub="Install it from the Library to talk to Mini." control={<Button kind="primary" onClick={() => props.navigate("library", { tab: "apps", sub: "" })}>Open Library</Button>} />
+          <AppMissing id="voice-install" appId={VOICE_APP_ID} name="Voice" to="talk to Mini" primary navigate={props.navigate} />
         </SettingGroup>
       </>
     );
@@ -206,7 +210,7 @@ export function VoiceSettings(props: PageProps) {
         <Setting id="voice-input" title="Input device" sub="The microphone to record from."
           control={<Select ariaLabel="Input device" width={220} value={prefs.inputDevice} options={inputOptions} onChange={(inputDevice) => save({ inputDevice })} />} />
         <MicTest deviceId={prefs.inputDevice} lang={micTestLanguage(load.data, typeof navigator === "undefined" ? undefined : navigator.language)} />
-        <Setting id="voice-engine" title="Speech recognition" sub="Who turns your voice into words (the speech engine)." help="Automatic picks a speech model from Settings › Models, else the browser's own recognition. Audio goes only to the provider you pick."
+        <Setting id="voice-engine" title="Speech recognition" sub="Who turns your voice into words." help="Automatic picks a speech model from Settings › Models, else the browser's own recognition. Audio goes only to the provider you pick."
           control={<Select ariaLabel="Speech recognition" width={220} value={prefs.provider} options={engineOptions(providers.data, prefs.provider)} onChange={(provider) => save({ provider })} />} />
         <Setting id="voice-autosend" title="Send after I stop talking" sub="Sends after two seconds of silence."
           control={<Toggle label="Send after I stop talking" on={prefs.autoSend} onChange={(autoSend) => save({ autoSend })} />} />
@@ -225,7 +229,7 @@ export function VoiceSettings(props: PageProps) {
           control={<Toggle label="Say what it is doing" on={prefs.narrate} disabled={!canSpeak || !prefs.speakReplies} onChange={(narrate) => save({ narrate })} />} />
         {prefs.labsNarrateSteps && (
           <Setting id="voice-narration" title="How much to say" sub="Labs. One line, or a short line for each step the Agent takes."
-            control={<Select ariaLabel="How much to say" width={160} value={prefs.narration} options={[{ value: "line", label: "One line" }, { value: "steps", label: "Each step" }]} disabled={!canSpeak || !prefs.speakReplies || !prefs.narrate} onChange={(n) => save({ narration: n === "steps" ? "steps" : "line" })} />} />
+            control={<Select ariaLabel="How much to say" width={220} value={prefs.narration} options={[{ value: "line", label: "One line" }, { value: "steps", label: "Each step" }]} disabled={!canSpeak || !prefs.speakReplies || !prefs.narrate} onChange={(n) => save({ narration: n === "steps" ? "steps" : "line" })} />} />
         )}
       </SettingGroup>
       {/* Simple first (docs/dev/SIMPLE_FIRST.md): rows most people never change wait here, open by themselves once one of
@@ -236,9 +240,9 @@ export function VoiceSettings(props: PageProps) {
             <Setting id="voice-noise" title="Ignore noise and echo" sub="A fan or Mini's own voice does not count as you." help="Voice learns the room's noise and raises its threshold while Mini speaks, so only you can start or interrupt a turn."
               control={<Toggle label="Ignore noise and echo" on={prefs.noiseGate} onChange={(noiseGate) => save({ noiseGate })} />} />
             <Setting id="voice-wake" title="When a session starts" sub="Listen at once, or wait for a tap."
-              control={<Select ariaLabel="When a session starts" width={160} value={prefs.wake} options={[{ value: "listen", label: "Listen at once" }, { value: "tap", label: "Wait for a tap" }]} onChange={(wake) => save({ wake: wake as VoicePrefs["wake"] })} />} />
+              control={<Select ariaLabel="When a session starts" width={220} value={prefs.wake} options={[{ value: "listen", label: "Listen at once" }, { value: "tap", label: "Wait for a tap" }]} onChange={(wake) => save({ wake: wake as VoicePrefs["wake"] })} />} />
             <Setting id="voice-after" title="After Mini answers" sub="Close, or keep listening."
-              control={<Select ariaLabel="After Mini answers" width={160} value={prefs.afterReply} options={[{ value: "close", label: "Close" }, { value: "listen", label: "Keep listening" }]} onChange={(afterReply) => save({ afterReply: afterReply as VoicePrefs["afterReply"] })} />} />
+              control={<Select ariaLabel="After Mini answers" width={220} value={prefs.afterReply} options={[{ value: "close", label: "Close" }, { value: "listen", label: "Keep listening" }]} onChange={(afterReply) => save({ afterReply: afterReply as VoicePrefs["afterReply"] })} />} />
         </SettingGroup>
       </MoreOptions>
       <ErrorNote error={act.error ?? load.error} />

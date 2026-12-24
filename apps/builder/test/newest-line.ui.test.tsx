@@ -63,4 +63,17 @@ describe("the chat's place", () => {
     await scrollTo(700);
     expect(newest()).toBeUndefined();
   });
+
+  it("goes to the end when the chat opens beside the app or folds under it, with no way down left over from before", async () => {
+    await show({ running: { ask: "Ask 3", progress: "Reading your app" } });
+    sized();
+    await scrollTo(120);
+    await show({ running: { ask: "Ask 3", progress: "Reading your app" }, docked: true });
+    expect(log().scrollTop).toBe(1000);
+    await show({ turns: [turn(1), turn(2), turn(3)], head: 2, docked: true });
+    expect(newest()).toBeUndefined();
+    await scrollTo(120);
+    await show({ turns: [turn(1), turn(2), turn(3)], head: 2 });
+    expect(log().scrollTop).toBe(1000);
+  });
 });

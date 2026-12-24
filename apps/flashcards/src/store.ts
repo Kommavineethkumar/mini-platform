@@ -92,9 +92,11 @@ export async function editBooks<T>(ctx: WorkerCtx, wants: readonly Want[], chang
   throw new Refusal("This deck is being changed somewhere else. Try again in a moment.", "conflict");
 }
 
-export async function deleteDeck(ctx: WorkerCtx, id: string): Promise<Deck> {
+/** `emptyOnly`: leaves it when somebody put a card in it, or shared it, a moment ago. */
+export async function deleteDeck(ctx: WorkerCtx, id: string, emptyOnly = false): Promise<Deck> {
   await forgetOldDecks(ctx);
   const { raw, deck } = await readRecord(ctx, id);
+  if (emptyOnly && (deck.total > 0 || deck.team)) return deck;
   const { swapped } = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", {
     checks: { [DECK + id]: { present: true, value: raw } }, entries: { [GONE + id]: { ...deck, goneAt: Date.now() } }, deleteKeys: [DECK + id],
   });

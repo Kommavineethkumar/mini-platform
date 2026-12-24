@@ -78,4 +78,24 @@ describe("an app's row in the sidebar", () => {
     await draw(store, { project: a, name: "Tally" });
     expect(on.activate?.({ id: "note:1" } as never)).toBeUndefined();
   });
+
+  it("pins, unpins and names an app from its row's menu, in the view that is asked", async () => {
+    const { store, a, b } = await twoApps();
+    let pins: string[] = [];
+    const onName = vi.fn();
+    const onPin = vi.fn((id: string, on: boolean) => { pins = on ? [...pins, id] : pins.filter((x) => x !== id); });
+    const more = () => ({ pins: [...pins], readPins: async () => pins, onPin, onName });
+    await draw(store, { project: a, name: "Tally", ...more() });
+    const act2 = (id: string, action: string) => on.action?.({ id: `app:${id}`, action } as never);
+    expect(act2(b, "pin")).toEqual({ done: true });
+    expect(onPin).toHaveBeenCalledWith(b, true);
+    await draw(store, { project: a, name: "Tally", ...more() });
+    expect(rows.get(`app:${b}`)?.actions?.[0]?.id).toBe("unpin");
+    expect(act2(b, "unpin")).toEqual({ done: true });
+    expect(pins).toEqual([]);
+    expect(act2(b, "name")).toEqual({ done: true });
+    expect(onName).toHaveBeenCalledWith(b);
+    expect(act2(b, "else")).toBeUndefined();
+    expect(on.action?.({ id: "other", action: "pin" } as never)).toBeUndefined();
+  });
 });

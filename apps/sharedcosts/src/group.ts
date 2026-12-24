@@ -5,7 +5,13 @@ import { dayCount, isDay, isMonth, monthOf } from "./days";
 import { convert, MAX_MINOR } from "./money";
 import { settle, shareOut } from "./split";
 
-export interface Person { id: string; name: string; me?: true }
+export interface Person {
+  id: string; name: string; me?: true;
+  /** In a group a team shares: the teammate this is, by their id there. */
+  user?: string;
+}
+/** A teammate, as the workspace names them. */
+export interface Teammate { id: string; name: string }
 
 /** A number for each person, by the person's id: an amount in minor units, a count of parts, or hundredths of a percent. */
 export type Share = readonly [person: string, n: number];
@@ -26,9 +32,13 @@ export interface Cost {
   /** For a cost in another currency than the group's: which, and the rate the person typed. */
   other?: { currency: string; rate: string; flipped?: true };
   note?: string;
+  /** Who wrote it down, in a group a team shares. */
+  by?: Teammate;
+  /** My share as it was written into Spending, in the group's currency (spending.ts). */
+  spent?: { amount: number; date: string; what: string };
 }
 /** Money one person gave another to settle, in the group's currency. */
-export interface Payment { id: string; date: string; at: number; from: string; to: string; amount: number; note?: string }
+export interface Payment { id: string; date: string; at: number; from: string; to: string; amount: number; note?: string; by?: Teammate }
 export type Entry = Cost | Payment;
 export const isPayment = (e: Entry): e is Payment => "from" in e;
 
@@ -45,8 +55,22 @@ export interface Group {
   changed: number;
   /** Who paid the last cost: the next one starts with the same person. */
   last?: string;
+  /** My shares are written into Spending, for costs from this day on. */
+  spend?: string;
+  /** The trip in Trips whose costs these are, by its id alone: what it is called stays there. */
+  trip?: string;
   /** Kept with every change, so a list of groups is read without their costs. */
   sums: Sums;
+  /** Shared with a team. The team's rooms have the group, and what is kept here is this person's copy of it (team.ts). */
+  team?: Team;
+}
+export interface Team {
+  /** Which workspace or project has it: the key of its scope, the project's id ("" for a whole workspace), and its name. */
+  scope: string; project: string; place: string;
+  /** Who shared it, and who the person here is. */
+  by: Teammate; self: string;
+  /** Heard of, and its costs not read yet: nothing can be said about who owes what. */
+  unread?: true;
 }
 export interface Sums { entries: number; costs: number; total: number; mine: number; payments: number }
 export const NO_SUMS: Sums = { entries: 0, costs: 0, total: 0, mine: 0, payments: 0 };
@@ -59,6 +83,13 @@ export const NOTE_MAX = 500;
 /** The most entries a group holds: far more than a flat share writes in ten years, and its sums stay exact. */
 export const ENTRIES_MAX = 5000;
 export const ME = "Me";
+/** An id as Trips makes them, whoever hands it over. */
+export const isTripId = (v: unknown): v is string => typeof v === "string" && /^[\w-]{1,64}$/.test(v);
+/** The group that keeps a trip's costs: the one a team shares before one's own, and never one that is put away. */
+export const groupOfTrip = <G extends { trip?: string; archived?: boolean; shared?: unknown }>(groups: readonly G[], trip: string): G | undefined => {
+  const its = groups.filter((g) => g.trip === trip && !g.archived);
+  return its.find((g) => g.shared) ?? its[0];
+};
 
 // ------------------------------------------------------------------ reading what was stored
 
@@ -66,6 +97,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
 const count = (v: unknown): number => (typeof v === "number" && Number.isSafeInteger(v) ? v : 0);
+const readTeammate = (v: unknown): Teammate | null => (isObj(v) && text(v.id) ? { id: text(v.id), name: text(v.name) } : null);
 const isAmount = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0 && v <= MAX_MINOR;
 
 export function readGroup(v: unknown): Group | null {
@@ -73,15 +105,22 @@ export function readGroup(v: unknown): Group | null {
   const people: Person[] = [];
   for (const p of list(v.people)) {
     if (!isObj(p) || !text(p.id) || !text(p.name).trim() || people.some((x) => x.id === p.id)) continue;
-    people.push({ id: text(p.id), name: text(p.name), ...(p.me === true && !people.some((x) => x.me) ? { me: true as const } : {}) });
+    people.push({ id: text(p.id), name: text(p.name), ...(p.me === true && !people.some((x) => x.me) ? { me: true as const } : {}), ...(text(p.user) ? { user: text(p.user) } : {}) });
   }
-  if (!people.length) return null;
+  const team = readTeam(v.team);
+  if (!people.length && !team?.unread) return null;
   const sums = isObj(v.sums) ? v.sums : {};
   return {
     id: text(v.id), name: text(v.name), currency: v.currency, people, months: [...new Set(list(v.months).filter(isMonth))].sort(),
-    ...(v.archived === true ? { archived: true as const } : {}), ...(count(v.deleted) > 0 ? { deleted: count(v.deleted) } : {}), changed: count(v.changed), ...(text(v.last) ? { last: text(v.last) } : {}),
+    ...(v.archived === true ? { archived: true as const } : {}), ...(count(v.deleted) > 0 ? { deleted: count(v.deleted) } : {}), changed: count(v.changed), ...(text(v.last) ? { last: text(v.last) } : {}), ...(isDay(v.spend) ? { spend: v.spend } : {}), ...(isTripId(v.trip) ? { trip: v.trip } : {}),
     sums: { entries: count(sums.entries), costs: count(sums.costs), total: count(sums.total), mine: count(sums.mine), payments: count(sums.payments) },
+    ...(team ? { team } : {}),
   };
+}
+
+function readTeam(v: unknown): Team | null {
+  const by = isObj(v) ? readTeammate(v.by) : null;
+  return isObj(v) && by && text(v.scope) ? { scope: text(v.scope), project: text(v.project), place: text(v.place), by, self: text(v.self), ...(v.unread === true ? { unread: true as const } : {}) } : null;
 }
 
 function readShares(v: unknown, people: readonly Person[]): Share[] | null {
@@ -94,10 +133,16 @@ function readShares(v: unknown, people: readonly Person[]): Share[] | null {
   return out.length ? out : null;
 }
 
+export const readSpent = (s: unknown): Cost["spent"] | null => (isObj(s) && isAmount(s.amount) && isDay(s.date) ? { amount: s.amount, date: s.date, what: text(s.what) } : null);
+
+/** A rate given as a number may have three decimals. Typed like that it could be thousands, so it is written with a zero more. */
+const clear = (rate: string): string => (/^[1-9]\d{0,2}\.\d{3}$/.test(rate) ? `${rate}0` : rate);
+
 /** One entry as kept, or null when it is not one, or names someone who is not in the group. */
 export function readEntry(v: unknown, people: readonly Person[]): Entry | null {
   if (!isObj(v) || !text(v.id) || !isDay(v.date) || !isAmount(v.amount)) return null;
-  const base = { id: text(v.id), date: v.date, at: typeof v.at === "number" && Number.isFinite(v.at) ? v.at : 0, amount: v.amount, ...(text(v.note) ? { note: text(v.note) } : {}) };
+  const by = readTeammate(v.by);
+  const base = { id: text(v.id), date: v.date, at: typeof v.at === "number" && Number.isFinite(v.at) ? v.at : 0, amount: v.amount, ...(text(v.note) ? { note: text(v.note) } : {}), ...(by ? { by } : {}) };
   if ("from" in v) {
     const known = (id: unknown): boolean => people.some((p) => p.id === id);
     return known(v.from) && known(v.to) && v.from !== v.to ? { ...base, from: text(v.from), to: text(v.to) } : null;
@@ -105,11 +150,12 @@ export function readEntry(v: unknown, people: readonly Person[]): Entry | null {
   const paid = readShares(v.paid, people), of = readShares(v.of, people);
   const split = SPLITS.find((s) => s === v.split);
   if (!paid || !of || !split || !text(v.what)) return null;
-  const o = v.other;
+  const o = v.other, spent = readSpent(v.spent);
   if (o !== undefined && !(isObj(o) && isCurrency(o.currency) && /^\d+(\.\d+)?$/.test(text(o.rate)) && /[1-9]/.test(text(o.rate)))) return null;
   return {
     ...base, what: text(v.what), paid, split, of,
-    ...(isObj(o) ? { other: { currency: text(o.currency), rate: text(o.rate), ...(o.flipped === true ? { flipped: true as const } : {}) } } : {}),
+    ...(isObj(o) ? { other: { currency: text(o.currency), rate: clear(text(o.rate)), ...(o.flipped === true ? { flipped: true as const } : {}) } } : {}),
+    ...(spent ? { spent } : {}),
   };
 }
 
@@ -180,6 +226,14 @@ export function sumsOf(group: Pick<Group, "people" | "currency">, entries: reado
 
 const plain = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
 export const sameName = (a: string, b: string): boolean => plain(a) === plain(b);
+
+/** `name`, or the first of "name 2", "name 3" that nobody in `taken` has: two people in a group are never called the same. */
+export function freeName(name: string, taken: readonly string[]): string {
+  for (let i = 1; ; i++) {
+    const tail = i === 1 ? "" : ` ${i}`, tried = `${name.slice(0, NAME_MAX - tail.length).trim()}${tail}`;
+    if (!taken.some((t) => sameName(t, tried))) return tried;
+  }
+}
 
 /** One line without doubled spaces or control characters. */
 export const oneLine = (s: string): string => s.replace(/[\s\p{Cc}]+/gu, " ").trim();

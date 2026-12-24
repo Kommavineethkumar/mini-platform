@@ -1,5 +1,6 @@
-// Web addresses in what people write on a task: split out of a comment so they can be pressed, and listed under the notes,
-// whose text box cannot be pressed. Only http and https. Pure.
+// Addresses in what people write on a task: split out of a comment so they can be pressed, and listed under the notes, whose
+// text box cannot be pressed. Web addresses (only http and https), and Mini's own links to an item in an app. Pure.
+import { itemLinkParts, type ItemLink } from "@mini/types/itemLink";
 
 export interface WebLink {
   href: string;
@@ -33,10 +34,14 @@ function linkOf(text: string): WebLink | null {
   return { href: url.href, where: `${url.host.replace(/^www\./, "")}${path === "/" ? "" : path}` };
 }
 
-export interface TextPart { text: string; link?: WebLink }
+export interface TextPart { text: string; link?: WebLink; /** A link to an item in an app. */ item?: ItemLink }
 
 /** The text in order, cut where an address starts and ends. Joined together the parts are the text again. */
 export function splitLinks(text: string): TextPart[] {
+  return itemLinkParts(text).flatMap((p): TextPart[] => ("link" in p ? [{ text: p.raw, item: p.link }] : splitWeb(p.text)));
+}
+
+function splitWeb(text: string): TextPart[] {
   const parts: TextPart[] = [];
   let at = 0;
   for (const m of text.matchAll(FOUND)) {
@@ -55,5 +60,12 @@ export function splitLinks(text: string): TextPart[] {
 export function linksIn(text: string): WebLink[] {
   const seen = new Map<string, WebLink>();
   for (const { link } of splitLinks(text)) if (link && !seen.has(link.href)) seen.set(link.href, link);
+  return [...seen.values()];
+}
+
+/** Each item the notes link to once, in order. */
+export function itemsIn(text: string): ItemLink[] {
+  const seen = new Map<string, ItemLink>();
+  for (const { item } of splitLinks(text)) if (item && !seen.has(`${item.app} ${item.key}`)) seen.set(`${item.app} ${item.key}`, item);
   return [...seen.values()];
 }

@@ -1,5 +1,6 @@
 import { Button, Pill } from "@mini/kit";
-import type { NeedDue, NeedItem } from "../whatNeedsMe";
+import { plural } from "../util";
+import type { NeedDue, NeedItem, UnreadMessages } from "../whatNeedsMe";
 
 // The rows of Home's "Needs you" list that are not inbox notices (those are drawn by CollaborationInbox, which owns
 // their read state): the approvals line, a task that is due, the due date on any row, and the one empty state.
@@ -25,6 +26,20 @@ export function ApprovalsRow({ count, onOpen }: { count: number; onOpen?: (() =>
   );
 }
 
+/** Messages nobody has read yet, as one line: which ones is what Messages is for. */
+export function UnreadRow({ unread, onOpen }: { unread: UnreadMessages; onOpen: () => void }) {
+  return (
+    <li class="portal-row pt-need" data-need="unread">
+      <Pill kind="neutral">Messages</Pill>
+      <div class="pt-need-body">
+        <b>{plural(unread.count, "unread message")}</b>
+        <span class="pt-need-due">In {plural(unread.conversations, "conversation")}.</span>
+      </div>
+      <Button size="sm" onClick={onOpen}>Open messages</Button>
+    </li>
+  );
+}
+
 /** A task of this person that is overdue or due this week, with no inbox notice about it. */
 export function TaskRow({ item, onOpen }: { item: Extract<NeedItem, { type: "task" }>; onOpen: () => void }) {
   const t = item.task;
@@ -42,7 +57,7 @@ export function TaskRow({ item, onOpen }: { item: Extract<NeedItem, { type: "tas
   );
 }
 
-/** The one calm empty state: nothing waits, and what will show up here when something does. */
+/** The one calm empty state: nothing waits. */
 export function NeedsEmpty() {
-  return <p class="muted pt-need-empty">You are all caught up. Mentions, tasks that are due and requests for you show up here.</p>;
+  return <p class="muted pt-need-empty">You are all caught up.</p>;
 }

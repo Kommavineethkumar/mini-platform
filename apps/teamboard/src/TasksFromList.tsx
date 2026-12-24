@@ -10,7 +10,7 @@ import { LIST_MAX, LIST_TITLE_MAX, dayWords, parseList, putBack, rowLine } from 
 import type { ListRow } from "./listTasks";
 import { mayHaveSaved } from "./severalTasks";
 
-export interface ListItem { title: string; column: string; person: string | null; due: string | null; notes: string | null; fields: FieldValues }
+export interface ListItem { title: string; column: string; person: string | null; due: string | null; notes: string | null; fields: FieldValues; labels?: string[]; /** Said to have been made by an app and not in the person's own words. */ via?: string }
 
 /** The last task whose adding went unanswered: it may be on the board all the same. `key` is its line in the list. */
 export interface UnsureItem { key: number; item: ListItem; before: ReadonlySet<string> }
@@ -96,11 +96,11 @@ export function TasksFromList(p: TasksFromListProps) {
   };
   const edit = (key: number, change: (r: ListRow) => ListRow) => { if (!running.current) setRows((list) => list?.map((r) => (r.key === key ? change(r) : r)) ?? null); };
 
-  /** Whether the task that failed is on the board after all. Null: the board could not be read. */
+  /** Whether the task that failed is on the board after all, in any column: someone may have moved it on. Null: the board could not be read. */
   const arrived = async (u: UnsureItem): Promise<Task | null | undefined> => {
     let now: Task[];
     try { now = await p.onRead(); } catch { return null; }
-    return now.find((t) => !u.before.has(t.id) && t.title === u.item.title && t.column === u.item.column && (!p.meId || t.createdBy?.id === p.meId));
+    return now.find((t) => !u.before.has(t.id) && t.title === u.item.title && (!p.meId || t.createdBy?.id === p.meId));
   };
 
   const add = async () => {

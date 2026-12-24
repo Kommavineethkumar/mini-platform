@@ -1,14 +1,15 @@
-// Line up (Labs, `labsLineUp`, off by default): one step from a loose pile of notes to a neat wall, the way a
-// facilitator tidies sticky notes after a brainstorm. Select the shapes and choose Line up: they glide into a grid in
-// the order you read them (rows top to bottom, each row left to right), keeping the spacing you already use. The note
-// that follows offers the other two ways without choosing again: By colour puts each colour in its own column (an
+// Tidy up: one step from a loose pile of notes to a neat wall, the way a
+// facilitator tidies sticky notes after a brainstorm. Select the shapes and choose Tidy up: they glide into a grid in
+// the order you read them (rows top to bottom, each row left to right), keeping the spacing you already use. With
+// Line up (Labs, `labsLineUp`, off by default) the note that follows offers the other two ways without choosing again: By colour puts each colour in its own column (an
 // affinity sort), and By votes, while a dot vote's votes are shown, puts the shapes with the most dots first. Put back
 // returns everything to where it was. Each way is one undo step and is shared like any move.
 //
 // The plan is read once, when you first line up: the order, the top-left corner and the spacing. Switching ways keeps
 // it, so Grid, By colour and Grid again lands where it began instead of reshuffling.
 import { shiftOps, tidyTargets } from "./align";
-import type { DocOp, Fill, ShapeId } from "./model";
+import { isLocked } from "./layerFlags";
+import { isBox, type DocOp, type Fill, type ShapeId } from "./model";
 import type { Layout } from "./spatial";
 
 /** The Canvas app's own Labs switch (manifest setting `labsLineUp`): only an explicit `true` turns it on. */
@@ -94,12 +95,38 @@ const itemsOf = (layout: Layout, ids: readonly ShapeId[]): Item[] => {
   return out;
 };
 
+/**
+ * What Tidy up moves for a selection: its shapes, or, with one frame selected, what is in that frame (a frame alone has
+ * nothing to be in a row with). A shape locked in place or hidden stays where it is.
+ */
+export function tidyScope(layout: Layout, ids: readonly ShapeId[]): { ids: ShapeId[]; frame: ShapeId | null } {
+  const free = (list: readonly ShapeId[]) => list.filter((id) => !isLocked(layout.doc.get(id)) && !layout.off.has(id));
+  const top = tidyTargets(layout, ids), [one] = top;
+  if (top.length === 1 && one && layout.doc.get(one)?.kind === "frame") return { ids: tidyTargets(layout, free(layout.tree.children.get(one) ?? [])), frame: one };
+  return { ids: free(top), frame: null };
+}
+
+/** The plan with as many columns as the frame is wide enough for, begun so that the grid is inside the frame where it can be. */
+function insideFrame(layout: Layout, frame: ShapeId, items: readonly Item[], plan: LineUpPlan): LineUpPlan {
+  const s = layout.doc.get(frame), f = layout.bounds(frame);
+  if (!f || !isBox(s) || s.rot) return plan;
+  const { gap } = plan, list = plan.order.flatMap((id) => items.find((i) => i.id === id) ?? []);
+  const size = (cols: number) => {
+    const spots = gridSpots(list, cols, gap, 0, 0);
+    return { w: Math.max(...list.map((i) => (spots.get(i.id)?.x ?? 0) + i.w)), h: Math.max(...list.map((i) => (spots.get(i.id)?.y ?? 0) + i.h)) };
+  };
+  let cols = plan.cols;
+  while (cols > 1 && size(cols).w > f.w - 2 * gap) cols--;
+  const { w, h } = size(cols), into = (at: number, from: number, room: number, len: number) => Math.max(from + gap, Math.min(at, from + room - gap - len));
+  return { ...plan, cols, x: into(plan.x, f.x, f.w, w), y: into(plan.y, f.y, f.h, h) };
+}
+
 /** Read the selection once: its top-level boxes in reading order, the corner they start from, the spacing and the columns. */
 export function planLineUp(layout: Layout, ids: readonly ShapeId[]): LineUpPlan | null {
-  const items = itemsOf(layout, ids);
+  const scope = tidyScope(layout, ids), items = itemsOf(layout, scope.ids);
   if (items.length < LINE_UP_MIN || items.length > LINE_UP_MAX) return null;
   const rows = readRows(items);
-  return {
+  const plan: LineUpPlan = {
     order: rows.flat().map((i) => i.id),
     x: Math.min(...items.map((i) => i.x)),
     y: Math.min(...items.map((i) => i.y)),
@@ -107,6 +134,7 @@ export function planLineUp(layout: Layout, ids: readonly ShapeId[]): LineUpPlan 
     cols: colsOf(rows, items.length),
     from: new Map(items.map((i) => [i.id, { x: i.x, y: i.y }])),
   };
+  return scope.frame ? insideFrame(layout, scope.frame, items, plan) : plan;
 }
 
 /** Where each shape goes in a grid of `cols` columns: every column as wide as its widest shape, every row as tall as its tallest. */

@@ -12,6 +12,7 @@
 // Nothing starts by itself. A person's own Focus takes their entries away once the plan is over (KEEP_MS).
 import { cleanName } from "./inFocus";
 import { BLOCK_MAX, BLOCK_MIN } from "./moreTime";
+import type { News } from "./planCare";
 
 export const PLANS_ROOM = "focus-plans";
 const MINUTE = 60_000;
@@ -44,12 +45,44 @@ export interface PlanRow {
   words: string;
   /** The person looking is in. */
   me: boolean;
-  /** They were in before anybody else who still is. */
+  /** They were in before anybody else who still is. Of a plan that repeats: they plan it. */
   first: boolean;
   /** Their being in has not reached the workspace yet. */
   waiting: boolean;
   others: { id: string; name: string }[];
   names: string[];
+  /** This is one time of a plan that repeats (repeatPlans.ts). */
+  series?: PlanSeries;
+}
+
+/** What the person looking said of a repeating plan: in every time, in this once, in every time but this one, or nothing. */
+export type MyPart = "every" | "once" | "skipped" | "none";
+export interface PlanSeries {
+  /** Its entry. */
+  id: string;
+  /** Who planned it first. */
+  of: string;
+  /** The name of who plans it now. */
+  planner: string;
+  /** The day this time is named by, where it was planned. */
+  date: string;
+  /** Its days of the week as the person looking has them. */
+  days: number[];
+  my: MyPart;
+  /** Nobody else is in it, this time or any other. */
+  alone: boolean;
+  /** The times before the next one that are left out for everyone. */
+  skipped: { date: string; start: number }[];
+  /** No more days can be left out now. */
+  full: boolean;
+  /** How many changes it has had. */
+  turn: number;
+  /** Everyone else who is in, this time or another. */
+  people: { id: string; name: string }[];
+  /** The person looking may have the plan: whoever plans it is not in it any more, or was given it by them. */
+  take?: "out" | "back";
+  /** What changed since they last said something of it. `may`: they can say that they have read it. `out`: they were in on a day that it no longer has. */
+  news?: News & { may: boolean; out: boolean };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -76,7 +109,7 @@ export const inValue = (p: { start: number; minutes: number; words: string }, na
 
 const endOf = (v: InValue) => v.start + v.minutes * MINUTE;
 
-/** Every plan that is not over, soonest first. People are in the order they said they are in. */
+/** Every plan for one time that is not over, soonest first. People are in the order they said they are in. */
 export function planRows(entries: readonly InEntry[], me: string | undefined, now: number): PlanRow[] {
   const rows = new Map<string, PlanRow>();
   const good = entries.filter((e) => e.id.slice(e.id.indexOf(":") + 1) === e.by && endOf(e.value) > now && e.value.start - now <= FARTHEST);
@@ -111,7 +144,7 @@ const midnight = (now: number, days = 1) => { const d = new Date(now); return ne
 
 /** When the lines next change by themselves; null when there are none. */
 export function nextPlanChange(rows: readonly PlanRow[], now: number): number | null {
-  const due = rows.flatMap((r) => [r.start, r.start + MINUTE, (minuteOf(r.end) - BLOCK_MIN + 1) * MINUTE, r.end]).filter((t) => t > now);
+  const due = rows.flatMap((r) => [r.start, r.start + MINUTE, (minuteOf(r.end) - BLOCK_MIN + 1) * MINUTE, r.end, ...(r.series?.skipped.map((t) => t.start) ?? [])]).filter((t) => t > now);
   // "Tomorrow at 9:00" is "9:00" from midnight on.
   return due.length ? Math.min(...due, midnight(now)) : null;
 }
@@ -161,11 +194,16 @@ export const planLengths = (own: readonly number[]): number[] =>
 
 // ------------------------------------------------------------------ the words
 
-/** "3:00 PM", "Tomorrow at 9:00 AM", or a weekday for a day after that: someone else's tomorrow can be further off than one's own. */
+/** "today", "tomorrow", the weekday for a day after that, and its date too once a week is over. */
+export function dayInLine(start: number, now: number): string {
+  if (start < midnight(now)) return "today";
+  if (start < midnight(now, 2)) return "tomorrow";
+  return new Date(start).toLocaleDateString([], { weekday: "long", ...(start < midnight(now, 7) ? {} : { month: "long", day: "numeric" }) });
+}
+/** "3:00 PM", "Tomorrow at 9:00 AM", or the day for one after that: someone else's tomorrow can be further off than one's own. */
 export function whenWords(start: number, now: number, timeOf: (ms: number) => string): string {
-  if (start < midnight(now)) return timeOf(start);
-  const day = start < midnight(now, 2) ? "Tomorrow" : new Date(start).toLocaleDateString([], { weekday: "long" });
-  return `${day} at ${timeOf(start)}`;
+  const day = dayInLine(start, now);
+  return day === "today" ? timeOf(start) : `${day.replace(/^tomorrow$/, "Tomorrow")} at ${timeOf(start)}`;
 }
 /** The same inside a sentence. */
 export const whenInLine = (start: number, now: number, timeOf: (ms: number) => string): string => whenWords(start, now, timeOf).replace(/^Tomorrow/, "tomorrow");
