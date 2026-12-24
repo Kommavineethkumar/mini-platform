@@ -64,14 +64,28 @@
 .ed .gc-said { display: contents; }
 .ed .gc-make { display: flex; flex-direction: column; gap: var(--sp-15); }
 .ed .gc-msg { width: 100%; box-sizing: border-box; height: auto; min-height: 58px; max-height: 40vh; resize: vertical; padding: var(--sp-15) var(--sp-2); font-family: inherit; line-height: 1.45; }
+.ed .gc-aside { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--hit-sm); color: var(--muted); font-size: var(--fs-meta); }
+.ed .gc-aside-l { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.ed .gc-aside-l > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .gc-aside .btn { flex: none; }
+.ed .gc-ask .say-ask { font-size: var(--fs-sm); }
+.ed .gc-none { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-1); }
+.ed .gc-none > .btn { flex: none; }
+.ed .gc-wait { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); }
+.ed .gc-wait > .btn { margin-inline-start: auto; }
 .ed .gc-hint { margin: 0; color: var(--ink2); line-height: 1.45; }
 .ed .gc-hint.need { color: var(--danger-ink); }
 .ed .gc-go { display: flex; }
-.ed .gc-go .btn { flex: 1; justify-content: center; gap: var(--sp-2); }
+.ed .gc-go .btn { flex: 1; min-width: 0; justify-content: center; gap: var(--sp-2); }
+.ed .gc-go-w { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ed .gc-go .kbd { color: inherit; border-color: currentColor; background: none; opacity: 0.75; }
 .ed .gc-send { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); color: var(--muted); line-height: 1.45; }
 .ed p.gc-send { display: block; }
 .ed .gc-send .btn { flex: none; }
+.ed .gc-send b { font-weight: var(--fw-medium); color: var(--ink); overflow-wrap: anywhere; }
+.ed .gc-answer p > span { flex: 1; min-width: 0; }
+.ed .gc-answer p > .btn { flex: none; align-self: center; margin-inline-start: auto; }
+.ed .gc-answer > .say-row { margin-top: var(--sp-15); }
 .ed .gc-answer p { margin: 0; display: flex; align-items: baseline; gap: var(--sp-15); color: var(--ink); line-height: 1.45; }
 .ed .gc-answer p svg { flex: none; color: var(--ok-ink); align-self: center; }
 .ed .gc-answer.warn { padding: var(--sp-2); border-radius: var(--r-md); background: var(--warn-wash); }
@@ -104,6 +118,18 @@
 .ed .gc-acts { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); }
 .ed .ed-commit:not(.wide) .gc-acts { flex: 1 0 100%; justify-content: flex-end; }
 .ed .gc-diff { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; outline: none; }
+/* The line over one part of the change: as wide as what is in sight, and in sight for as long as its part is. */
+.ed .gc-diff { container-type: inline-size; }
+.ed .gc-diff .dr.own { position: sticky; top: 0; z-index: 1; /* style-ok: over the line numbers of its own part */ padding: 0; background: linear-gradient(var(--fill2), var(--fill2)), var(--ground-solid); }
+.ed .gc-part { position: sticky; left: 0; box-sizing: border-box; width: 100cqw; display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-sm); padding: 0 var(--sp-1) 0 var(--sp-3); }
+.ed .gc-part .mini-check { align-items: center !important; color: var(--ink); font-size: var(--fs-sm) !important; }
+.ed .gc-part .gc-same { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .gc-part .gc-n > span { background: none; }
+.ed .gc-part > .btn { margin-inline-start: auto; }
+/* A part that stays out: its lines are read all the same, without the colour of a change that goes in. */
+.ed .gc-diff .diff .dr.quiet:is(.add, .del) { background: none; color: var(--muted); }
+.ed .gc-diff .diff .dr.quiet .gut { background: var(--cover); }
+.ed .gc-diff .diff .dr.quiet .ch { background: none; }
 /* A border that is always there: an outline goes under the line numbers, which stay in place while a long line scrolls. */
 .ed .gc-diff { border: 2px solid transparent; }
 .ed .gc-diff:focus-visible { border-color: var(--focus-ring); }

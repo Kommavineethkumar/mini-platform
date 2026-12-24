@@ -10,7 +10,8 @@
 //! `worktrees`, `worktreeAdd`, `worktreeRemove`, `stage`, `unstage`, `discard`, `commit`, `log`; a file's past in
 //! [`history`] (`show`, `commitInfo`, `blame`); moving between branches and putting changes aside in [`branches`]
 //! (`switchBranch`, `stash`); other computers in [`remote`] (`fetch`, `pull`, `pushBranch`); and a merge that stopped in
-//! [`merging`] (`conflicts`, `resolve`, `mergeState`, `mergeAbort`, `mergeContinue`). Writes need `mode: "rw"` in the grant.
+//! [`merging`] (`conflicts`, `resolve`, `mergeState`, `mergeAbort`, `mergeContinue`); the last commit, while it is only here,
+//! in [`amending`] (`amend`, `uncommit`). Writes need `mode: "rw"` in the grant.
 //!
 //! `worktreeAdd` can also seed the new worktree from the main checkout: `share` links git-ignored folders into it and
 //! `copy` copies git-ignored files. Only literal relative paths are taken, only paths git ignores, and nothing the branch
@@ -25,10 +26,13 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+mod amending;
 mod branches;
 mod history;
 mod merging;
 mod remote;
+#[cfg(test)]
+mod amending_tests;
 #[cfg(test)]
 mod branches_tests;
 #[cfg(test)]
@@ -1200,7 +1204,8 @@ impl Capability for GitCap {
     }
     fn ops(&self) -> &'static [&'static str] {
         &["status", "diff", "branches", "worktrees", "worktreeAdd", "worktreeRemove", "merge", "stage", "unstage", "discard", "commit", "log", "stageHunk", "unstageHunk", "push",
-            "show", "commitInfo", "blame", "switchBranch", "stash", "fetch", "pull", "pushBranch", "conflicts", "resolve", "mergeState", "mergeAbort", "mergeContinue"]
+            "show", "commitInfo", "blame", "switchBranch", "stash", "fetch", "pull", "pushBranch", "conflicts", "resolve", "mergeState", "mergeAbort", "mergeContinue",
+            "amend", "uncommit"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
@@ -1249,6 +1254,8 @@ impl Capability for GitCap {
                     "mergeState" => Ok(merging::merge_state(&repo)?.to_json()),
                     "mergeAbort" => merging::op_abort(&repo),
                     "mergeContinue" => merging::op_continue(&repo, &call.args),
+                    "amend" => amending::op_amend(&repo, &call.args),
+                    "uncommit" => amending::op_uncommit(&repo, &call.args),
                     other => Err(unknown_op("host.git", other)),
                 }
             })

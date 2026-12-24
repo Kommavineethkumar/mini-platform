@@ -4,17 +4,16 @@
 // line, no control characters, nothing that cannot be seen, and not a sentence. Even then it is only ever put at the prompt, after
 // a press, and the person presses Enter.
 
+import { HIDDEN, isControl } from "@mini/kit/src/askModel";
+
+export { plainText } from "@mini/kit/src/askModel";
+
 /** Longer than this is a script, not a command to read before running it. */
 export const COMMAND_MAX = 1000;
 
 export type Line = { ok: true; line: string } | { ok: false; why: string };
 
 const refuse = (why: string): Line => ({ ok: false, why });
-
-/** C0 and C1 controls, and the two characters some programs read as a line break. */
-const isControl = (c: number) => c < 32 || (c >= 127 && c < 160) || c === 0x2028 || c === 0x2029;
-/** Characters that take no room or turn the reading direction: what is shown would not be what runs. */
-const HIDDEN = /[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb]|[\u{e0000}-\u{e007f}]/u;
 
 /** How an answer in prose starts. A command with one of these names (`This`, `Sorry`) does not exist. */
 const PROSE = /^(?:you|to|the|this|that|these|here|here's|sorry|i|i'm|i'd|it|it's|there|please|unfortunately|use|using|run|running|try|simply|just|first|command|answer|sure|certainly|no|not|none|n\/a|unknown|cannot|can't|as|if)$/i;
@@ -34,19 +33,6 @@ export function commandLine(raw: unknown): Line {
   const prose = PROSE.test(first) && words.length > 1;
   const sentence = words.length > 3 && /^[A-Z][a-z]+$/.test(first) && /[a-z][.!?]$/.test(line) && !/\s-/.test(line);
   return prose || sentence ? refuse("The answer is a sentence, not a command.") : { ok: true, line };
-}
-
-/** Text from a model or a program that is only shown: one paragraph, nothing that cannot be seen, and not endless. */
-export function plainText(raw: unknown, max = 400): string {
-  if (typeof raw !== "string") return "";
-  let out = "";
-  for (const ch of raw.slice(0, max * 4)) {
-    if (isControl(ch.codePointAt(0) ?? 0)) out += " ";
-    else if (!HIDDEN.test(ch)) out += ch;
-  }
-  out = out.replace(/\s+/g, " ").trim();
-  const chars = Array.from(out);
-  return chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : out;
 }
 
 // ------------------------------------------------------------------ the prompt

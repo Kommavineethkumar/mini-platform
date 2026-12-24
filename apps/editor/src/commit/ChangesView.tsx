@@ -2,29 +2,33 @@
 /** biome-ignore-all lint/a11y/useKeyWithClickEvents: every key is handled on the list, which has the focus */
 /** biome-ignore-all lint/a11y/noNoninteractiveTabindex: a box of text that scrolls has to be reached with the keyboard */
 // Review and commit (Labs, `labsCommit`), the view: what changed since the last commit with a tick for each file, one file's
-// change beside it, and the message with one button. It covers the file and its tabs, not the status bar. In a narrow pane
-// the list and the change take turns. With the review (`labsGitChanges`) on too this is its list as well: each row says what was
-// looked at, and Review starts from here. Looking never ticks a file by itself (../gitchanges/gitFeed.ts).
-import type { ComponentChild, RefObject } from "preact";
+// change beside it with a tick for each part of it, and the message with one button (Maker.tsx). It covers the file and its tabs, not
+// the status bar. In a narrow pane the list and the change take turns. With the review (`labsGitChanges`) on too this is its list as
+// well: each row says what was looked at, and Review starts from here. Looking never ticks a file by itself (../gitchanges/gitFeed.ts).
+import type { ComponentChild } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Empty, formatShortcut, Icon, IconButton, Kbd, Spinner } from "@mini/kit";
-import { copyText } from "../clipboard";
+import { Button, Dialog, Empty, Icon, IconButton, MenuItem, Popover, Spinner } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { DiffView } from "../DiffView";
+import { explain } from "../files";
 import { fileIcon } from "../fileIcon";
 import { FileName } from "../fileName";
 import { folderTakenLine } from "../accessTaken";
 import { basename, dirname } from "../paths";
 import { askedFirst, lookedLine, sameWords } from "../gitchanges/gitFeed";
 import type { Looked } from "../gitchanges/looked";
-import { reviewable } from "../gitchanges/model";
+import { reviewable, reviewAsk } from "../gitchanges/model";
 import type { GitChanges } from "../gitchanges/useGitChanges";
 import { type PlacesLook, usePlacesIn } from "../pasted/usePlacesIn";
 import { UNDO_TTL_MS } from "../undo";
-import type { CommitHost, CommitState, PutBack, Said } from "./job";
-import { branchWord, buttonWord, type Change, commitsWord, type FileDiff, filesWord, firstChange, forgetTicks, heldBy, KIND_WORD, lineAt, locked, MOST_FILES, noteOf, setTicks, tickable, ticked } from "./model";
+import type { CommitHost, Going, PutBack, Said } from "./job";
+import { Apart, Maker } from "./Maker";
+import { asChanged, branchWord, type Change, choiceOf, type FileDiff, filesWord, firstChange, forgetTicks, halfOf, KIND_WORD, lineAt, locked, MOST_FILES, noteOf, setParts, setTicks, tickable, ticked } from "./model";
+import { PartHead } from "./PartHead";
+import { carry, type Part, pick, picked, type Picks, sameParts } from "./parts";
+import { Told } from "./Told";
 import { StoppedBox } from "./StoppedBox";
-import { suggestMessage } from "./suggest";
 import { plainTrouble, type Trouble } from "./trouble";
 import { useCommitState, type ViewMemory } from "./useCommit";
 import "./commit.css";
@@ -53,35 +57,24 @@ interface Props {
   onClose(): void;
 }
 
-/** What git refused: the sentence, then what to run, what it printed, and what git said for who asks. */
-function Told({ trouble }: { trouble: Trouble }) {
-  const [copied, setCopied] = useState(false);
-  const commands = trouble.commands?.join("\n");
-  return (
-    <>
-      {commands && <div class="gc-run"><pre>{commands}</pre><Button size="sm" onClick={() => { void copyText(commands).then(setCopied); }}>{copied ? "Copied" : "Copy"}</Button></div>}
-      {trouble.details && <details class="gc-more"><summary>What git said</summary><section class="gc-out" tabIndex={0} aria-label="What git said"><pre>{trouble.details}</pre></section></details>}
-    </>
-  );
-}
-
 function Counts({ c }: { c: Change }) {
   if (c.binary) return <span class="gc-n">not text</span>;
   if (c.added === undefined || c.kind === "conflict") return null;
   return <span class="gc-n">{!!c.added && <span class="add">+{c.added.toLocaleString("en-US")}</span>}{!!c.removed && <span class="del">−{c.removed.toLocaleString("en-US")}</span>}</span>;
 }
 
-const said = (c: Change, on: boolean, note: string, unsaved: boolean, looked?: Looked): string => [
+type Tick = "all" | "none" | "half";
+const said = (c: Change, on: Tick, note: string, unsaved: boolean, looked?: Looked): string => [
   c.path, c.from ? `renamed from ${c.from}` : KIND_WORD[c.kind],
   c.added ? `${c.added} ${c.added === 1 ? "line" : "lines"} added` : "", c.removed ? `${c.removed} ${c.removed === 1 ? "line" : "lines"} removed` : "",
-  on ? "ticked" : "not ticked", looked === "looked" ? "looked at" : looked ? "changed since you looked" : "", unsaved ? "has edits that are not saved" : "", note,
+  on === "half" ? "partly ticked" : on === "all" ? "ticked" : "not ticked", looked === "looked" ? "looked at" : looked ? "changed since you looked" : "", unsaved ? "has edits that are not saved" : "", note,
 ].filter(Boolean).join(", ");
 
-const Row = memo(function Row({ c, id, here, on, fixed, note, unsaved, looked, onAt, onTick }: { looked?: Looked; c: Change; id: string; here: boolean; on: boolean; fixed: boolean; note: string; unsaved: boolean; onAt(path: string): void; onTick(path: string): void }) {
+const Row = memo(function Row({ c, id, here, on, fixed, note, unsaved, looked, onAt, onTick }: { looked?: Looked; c: Change; id: string; here: boolean; on: Tick; fixed: boolean; note: string; unsaved: boolean; onAt(path: string): void; onTick(path: string): void }) {
   const name = basename(c.path.replace(/\/$/, "")), dir = dirname(c.path.replace(/\/$/, ""));
   return (
-    <div id={id} class={`gc-row${c.kind === "deleted" ? " gone" : ""}`} role="option" aria-selected={here} aria-checked={on} aria-label={said(c, on, note, unsaved, looked)} title={c.from ? `${c.from} → ${c.path}` : c.path} onClick={() => onAt(c.path)}>
-      <span class={`gc-tick${fixed ? " off" : ""}`} aria-hidden="true" onClick={(e) => { e.stopPropagation(); onTick(c.path); }}><span class="mini-check rep-tick"><span class="box" data-checked={on ? "" : undefined}>{on && <Icon name="check" size={11} />}</span></span></span>
+    <div id={id} class={`gc-row${c.kind === "deleted" ? " gone" : ""}`} role="option" aria-selected={here} aria-checked={on === "half" ? "mixed" : on === "all"} aria-label={said(c, on, note, unsaved, looked)} title={c.from ? `${c.from} → ${c.path}` : c.path} onClick={() => onAt(c.path)}>
+      <span class={`gc-tick${fixed ? " off" : ""}`} aria-hidden="true" onClick={(e) => { e.stopPropagation(); onTick(c.path); }}><span class="mini-check rep-tick"><span class="box" data-checked={on === "none" ? undefined : ""}>{on !== "none" && <Icon name={on === "half" ? "minus" : "check"} size={11} />}</span></span></span>
       <Icon name={c.kind === "repo" ? "folder" : fileIcon(name)} size={14} />
       <span class="gc-name"><span class="n"><FileName name={name} /></span>{dir && <span class="d">{dir}</span>}{looked === "looked" && <span class="gc-seen" title="Looked at"><Icon name="eye" size={12} /></span>}</span>
       <Counts c={c} />
@@ -90,55 +83,25 @@ const Row = memo(function Row({ c, id, here, on, fixed, note, unsaved, looked, o
     </div>
   );
 });
+const partsNote = (p: Picks): string => `${picked(p).length} of ${p.parts.length} changes ticked.`;
 
-/** The message and the button. It holds what is typed itself, so the list is not drawn again with every key. */
-function Maker({ host, s, chosen, unsaved, box, go: press, broke, onDone }: { /** Where the box says what is wrong with the message, when a check said so. */ broke?: string; host: CommitHost; s: CommitState; chosen: readonly Change[]; unsaved: readonly string[]; box: RefObject<HTMLTextAreaElement>; go: { current: () => void }; onDone(): void }) {
-  const [text, setText] = useState(host.message());
-  const [ask, setAsk] = useState(false);
-  const id = useId();
-  // A message git suggests, or one kept from before, arrives after the first look.
-  useEffect(() => host.subscribe(() => setText(host.message())), [host]);
-  const late = chosen.filter((c) => unsaved.includes(c.path)).map((c) => c.path);
-  const held = heldBy(s.changes, chosen.length, s.doing), nothing = !chosen.length && s.doing !== "merge";
-  const idea = suggestMessage(chosen);
-  const go = () => {
-    if ((s.busy && s.busy !== "putting") || held || nothing) return;
-    if (!text.trim()) { setAsk(true); box.current?.focus(); return; }
-    void host.commit(chosen.map((c) => c.path), text).then((made) => { if (made) onDone(); });
-  };
-  press.current = go; // the shortcut works from the whole view
-  const hint = ask && !text.trim() ? "Write what changed and why, in a line or two." : held && s.changes.length ? held
-    : late.length ? `${late.length === 1 ? `${basename(late[0] ?? "")} has` : `${late.length} of these files have`} edits that are not saved. A commit takes files as they are on disk, so they are saved first. To leave the edits out, untick the file.` : "";
+/** What can be done to the last commit, and asking for newer ones: rarely wanted, so behind More. */
+function MoreMenu({ at, host, onClose, onFix }: { at: { x: number; y: number }; host: CommitHost; onClose(): void; onFix(): void }) {
+  // As it was when the menu opened: rows that come and go under the pointer are worse than a press that is answered in words.
+  const s = useCommitState(host), [last] = useState(s.last), name = last?.subject ? `“${last.subject}”` : "";
+  const pressed = (fn: () => void) => () => { onClose(); fn(); };
   return (
-    <div class="gc-make">
-      <textarea ref={box} class="inp gc-msg" rows={3} aria-label="Commit message" aria-describedby={hint ? id : broke} aria-invalid={(ask && !text.trim()) || broke ? true : undefined} placeholder={idea ? `What changed, and why. For example: ${idea}` : "What changed, and why"} value={text} readOnly={s.busy === "saving" || s.busy === "committing"}
-        onInput={(e) => { const v = e.currentTarget.value; setText(v); setAsk(false); host.setMessage(v); }}
-        onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing && !e.repeat) { e.preventDefault(); e.stopPropagation(); go(); } }} />
-      {hint && <p id={id} class={`gc-hint${ask && !text.trim() ? " need" : ""}`} role="status">{hint}</p>}
-      <div class="gc-go">
-        <Button kind="primary" disabled={!!s.busy || !!held || nothing} onClick={go}>
-          {s.busy === "saving" || s.busy === "committing" ? <><Spinner label="" color="currentColor" /> {s.busy === "saving" ? "Saving…" : "Committing…"}</> : <>{buttonWord(chosen.length, late.length, s.doing)}<Kbd silent>{formatShortcut("Mod+Enter")}</Kbd></>}
-        </Button>
-      </div>
-    </div>
+    <Popover x={at.x} y={at.y} width={Math.min(300, window.innerWidth - 16)} label="More" onClose={onClose}>
+      {last && last.amend !== null && last.amend === last.takeBack ? <MenuItem icon="edit" sub={last.amend} disabled>Change the last commit</MenuItem> : last && <>
+        <MenuItem icon="edit" sub={last.amend ?? name} disabled={last.amend !== null || s.fixing || !!s.busy} onClick={pressed(onFix)}>Add to the last commit</MenuItem>
+        <MenuItem icon="rotate-left" sub={last.takeBack ?? "What it changed stays in your files"} disabled={last.takeBack !== null || !!s.busy} onClick={pressed(() => void host.takeBack())}>Take back the last commit</MenuItem>
+      </>}
+      {s.upstream && s.remote !== "none" && <MenuItem icon="download" sub={s.upstream} disabled={!!s.busy} onClick={pressed(() => void host.check())}>Check for newer commits</MenuItem>}
+    </Popover>
   );
 }
 
-/** Commits made here that the other side does not have yet. Sending is outside this computer, so it is only ever this press. */
-function Send({ host, s }: { host: CommitHost; s: CommitState }) {
-  if (!s.branch || !s.head || s.doing) return null;
-  const n = s.upstream ? s.ahead : 0;
-  if (s.upstream && !n) return null;
-  if (s.remote === "none") return null;
-  if (s.upstream && s.behind) return <p class="gc-send">{commitsWord(n)} to send. The branch on the server has {commitsWord(s.behind)} you don't have yet: get {s.behind === 1 ? "it" : "them"} first with git pull in Terminal.</p>;
-  if (s.remote === "other") return n ? <p class="gc-send">{commitsWord(n)} to send. Mini sends only to GitHub for now: run git push in Terminal.</p> : null;
-  return (
-    <div class="gc-send"><span>{n ? `${commitsWord(n)} only on this computer.` : "This branch is only on this computer."}</span>
-      <Button size="sm" disabled={!!s.busy} onClick={() => void host.send()}>{s.busy === "sending" ? "Sending…" : n ? `Send ${commitsWord(n)}` : "Send this branch"}</Button></div>
-  );
-}
-
-const undoLine = (k: PutBack): string => { const name = basename(k.path); return k.kind === "new" ? `You deleted ${name}.` : k.kind === "deleted" ? `You brought back ${name}.` : `You put ${name} back as it was.`; };
+const undoLine = (k: PutBack): string => { const name = basename(k.path); return k.part ? `You put one change in ${name} back.` : k.kind === "new" ? `You deleted ${name}.` : k.kind === "deleted" ? `You brought back ${name}.` : `You put ${name} back as it was.`; };
 
 export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen, onSave, onLibrary, onClose }: Props) {
   const s = useCommitState(host);
@@ -175,13 +138,16 @@ export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen,
   // Files another app asked for: the first of them is the one to read.
   useEffect(() => { if (first && came && !came.paths.has(memory.at ?? "")) { const c = changes[0]; if (c) setAt(c.path); } }, [came, !!first]);
   const chosen = useMemo(() => changes.filter((c) => ticked(c, ticks, doing)), [changes, ticks, doing]);
-  const free = changes.filter((c) => tickable(c, doing)), allOn = free.length > 0 && free.every((c) => ticked(c, ticks, doing));
-  const tick = useCallback((paths: readonly Change[], yes: boolean) => paintTicks((t) => { const next = setTicks(t, paths, yes); memory.ticks = next; return next; }), [memory]);
+  const going = useMemo(() => chosen.map((c): Going => { const picks = halfOf(c, ticks, doing); return picks ? { path: c.path, picks } : { path: c.path }; }), [chosen, ticks, doing]);
+  const [more, setMore] = useState<{ x: number; y: number } | null>(null), [handing, setHanding] = useState(false);
+  const free = changes.filter((c) => tickable(c, doing)), allOn = free.length > 0 && free.every((c) => choiceOf(c, ticks, doing) === "all");
+  const choose = useCallback((to: (t: ViewMemory["ticks"]) => ViewMemory["ticks"]) => paintTicks((t) => { const next = to(t); memory.ticks = next; return next; }), [memory]);
+  const tick = useCallback((paths: readonly Change[], yes: boolean) => choose((t) => setTicks(t, paths, yes)), [choose]);
   const now = useRef({ changes, ticks, doing });
   now.current = { changes, ticks, doing };
   const flip = useCallback((path: string) => {
     const { changes: all, ticks: t, doing: d } = now.current, c = all.find((x) => x.path === path);
-    if (c && tickable(c, d)) tick([c], !ticked(c, t, d));
+    if (c && tickable(c, d)) tick([c], choiceOf(c, t, d) !== "all");
   }, [tick]);
   const read = useCallback((path: string) => { setAt(path); setReading(true); }, [setAt]);
   const step = (by: number) => { const c = rows[Math.max(0, Math.min(rows.length - 1, i + by))]; if (c) setAt(c.path); };
@@ -192,7 +158,7 @@ export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen,
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [i, showsList]);
   useEffect(() => { if (!wide && reading) body.current?.focus({ preventScroll: true }); }, [reading, wide]);
   useEffect(() => { if (!changes.length) setReading(false); }, [changes.length]);
-  useEffect(() => { if (!confirm && root.current && (document.activeElement === document.body || !document.activeElement)) (list.current ?? root.current).focus({ preventScroll: true }); });
+  useEffect(() => { if (!confirm && !more && root.current && (document.activeElement === document.body || !document.activeElement)) (list.current ?? root.current).focus({ preventScroll: true }); });
   const back = () => { setReading(false); requestAnimationFrame(() => list.current?.focus({ preventScroll: true })); };
 
   // The change of the file at hand, read when it is looked at and again when git was asked again. The old one stays meanwhile.
@@ -219,6 +185,32 @@ export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen,
     return () => clearTimeout(t);
   }, [mark, reads, taken]);
   useEffect(() => { body.current?.scrollTo?.({ top: 0, left: 0 }); }, [diff?.path]);
+  // The parts are other ones now: what was kept out stays out, by the place it is in.
+  const parts = here && diff?.path === here.path && "d" in diff ? diff.d.parts : undefined;
+  useEffect(() => {
+    if (here && parts) choose((t) => { const was = t.parts.get(here.path); return was && !sameParts(was.parts, parts) ? setParts(t, here, carry(was, parts)) : t; });
+  }, [parts]);
+  // A commit that found other parts than were ticked says so, and shows them.
+  useEffect(() => { if (s.said?.look) { setAt(s.said.look); setReads((n) => n + 1); } }, [s.said]);
+  const picks = here && parts ? halfOf(here, ticks, doing) ?? carry(undefined, parts) : undefined;
+  const outs = new Set(here && picks && choiceOf(here, ticks, doing) !== "none" ? picks.off : parts?.map((p) => p.id));
+  const tickPart = (part: Part, yes: boolean) => {
+    if (!here || !picks || !parts) return;
+    choose((t) => setParts(t, here, pick({ parts: picks.parts, off: parts.flatMap((p) => (outs.has(p.id) ? [p.id] : [])) }, part.id, yes)));
+  };
+  const backPart = (part: Part) => { if (here) { void host.putBackPart(here, part); body.current?.focus({ preventScroll: true }); } };
+
+  /** The ticked changes go to the Agent's own box, where the person reads and sends them. */
+  const askAgent = async () => {
+    const files = asChanged(chosen);
+    if (!reviewable(files).length) { mini.ui.toast("The ticked files may hold passwords or keys, so they are not handed on."); return; }
+    setHanding(true);
+    try {
+      const ask = reviewAsk(await host.patchOf(going), files);
+      if (ask) await mini.intents.send(ask); else mini.ui.toast("There is nothing in the ticked files to review."); // what went wrong there, Mini has said itself
+    } catch (e) { mini.ui.toastError(`Could not hand the changes to the Agent. ${explain(e)}`); }
+    finally { setHanding(false); }
+  };
 
   /** The line at the top of what is read, or the first one that changed. */
   const openIt = () => {
@@ -264,12 +256,12 @@ export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen,
   const shut: Trouble | null = taken ? { kind: "access", text: folderTakenLine(["host.fs"]) ?? "" } : s.shut;
   const titles: Partial<Record<Trouble["kind"], string>> = { "no-repo": "Not a git repository", outside: "Part of a bigger repository", "no-git": "git is not installed", access: "Not allowed yet", undeclared: "Update the Editor first", elsewhere: "Not on this device" };
 
-  const queue = git?.look.queue ?? [], review = !!git && git.look.counted && queue.length > 0 && !shut;
+  const queue = git?.look.queue ?? [], review = !!git && git.look.counted && queue.length > 0;
   const seen = lookedLine(free, looked, (c) => ticked(c, ticks, doing)), same = came && s.counted ? came.paths.size - first : 0;
-  const acts = review && (
+  const acts = s.seen === "repo" && !shut && !!git && (review || chosen.length > 0) && (
     <span class="gc-review">
-      {reviewable(git.files).length > 0 && <Button size="sm" kind="ghost" icon="agent" disabled={git.handing} title="Puts the changes in the Agent's box, for you to read and send" onClick={() => void git.review()}>Review with the Agent</Button>}
-      <Button size="sm" icon="eye" title="Look at one file after another, and say which look fine" onClick={() => git.startReview()}>{!git.look.left ? "Look again" : seen ? "Go on reviewing" : "Review"}</Button>
+      {chosen.length > 0 && <Button size="sm" kind="ghost" icon="agent" disabled={handing} title="Puts the ticked changes in the Agent's box, for you to read and send" onClick={() => void askAgent()}>Review with the Agent</Button>}
+      {review && <Button size="sm" icon="eye" title="Look at one file after another, and say which look fine" onClick={() => git.startReview()}>{!git.look.left ? "Look again" : seen ? "Go on reviewing" : "Review"}</Button>}
     </span>
   );
 
@@ -291,7 +283,8 @@ export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen,
         {!diff || (diff.path !== here.path && !("d" in diff)) ? <Middle><Spinner color="var(--muted)" /></Middle>
           : "trouble" in diff ? <Middle><Empty icon="warn" title="Can't show this change" sub={diff.trouble.text} /></Middle>
           : diff.d.binary ? <Middle><Empty icon="file" title="Not shown as text" sub="This file is a picture or another kind that has no lines, or it is very long. It can go into a commit all the same." /></Middle>
-          : diff.d.rows.length ? <DiffView rows={diff.d.rows} note={diff.d.note} label={`Changes to ${basename(diff.path)} since the last commit`} />
+          : diff.d.rows.length ? <DiffView rows={diff.d.rows} note={diff.d.note} label={`Changes to ${basename(diff.path)} since the last commit`}
+              {...(parts ? { head: (n: number, unchanged: number) => { const p = parts[n]; return p && <PartHead part={p} on={!outs.has(p.id)} unchanged={unchanged} busy={!!s.busy} onTick={(yes) => tickPart(p, yes)} onPutBack={() => backPart(p)} />; }, quiet: new Set(parts.flatMap((p, n) => (outs.has(p.id) ? [n] : []))) } : {})} />
           : <Middle><p class="gc-quiet">{diff.d.note}</p></Middle>}
       </section>
     </div>
@@ -305,6 +298,7 @@ export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen,
           {s.seen === "repo" && !shut && <span class="gc-branch" title={s.branch ? `Branch ${s.branch}` : undefined}><Icon name="branch" size={12} /><span>{branchWord(s)}</span></span>}
           <span class="grow" />
           {wide && acts}
+          {s.seen === "repo" && !shut && (s.last || (s.upstream && s.remote !== "none")) && <IconButton icon="more" label="More" haspopup="menu" expanded={!!more} onClick={(e) => { const r = (e.currentTarget as Element).getBoundingClientRect(); setMore(more ? null : { x: r.right - 300, y: r.bottom + 4 }); }} />}
           <IconButton icon="x" label="Close changes" onClick={onClose} />
         </header>
       )}
@@ -330,22 +324,23 @@ export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen,
               {words && !rows.length ? <Middle><p class="gc-quiet">No changed file matches “{find.trim()}”.</p></Middle> : changes.length > 0 ? (
                 <div ref={list} class="gc-list" id={id} role="listbox" aria-multiselectable="true" aria-label="Changed files" tabIndex={0} aria-activedescendant={here ? `${id}-${i}` : undefined} onKeyDown={listKeys}>
                   {first > 0 && !words && <div class="gc-group" role="presentation">{came?.title ?? "What you came to see"}</div>}
-                  {rows.map((c, k) => { const on = ticked(c, ticks, doing), row = <Row key={c.path} looked={looked.get(c.path)} id={`${id}-${k}`} c={c} here={k === i} on={on} fixed={!tickable(c, doing) && !locked(c, doing)} note={noteOf(c, doing, on)} unsaved={unsaved.includes(c.path)} onAt={read} onTick={flip} />; return first > 0 && !words && k === first ? [<div key="others" class="gc-group" role="presentation">Other changes</div>, row] : row; })}
+                  {rows.map((c, k) => { const x = choiceOf(c, ticks, doing), on: Tick = typeof x === "string" ? x : "half", row = <Row key={c.path} looked={looked.get(c.path)} id={`${id}-${k}`} c={c} here={k === i} on={on} fixed={!tickable(c, doing) && !locked(c, doing)} note={typeof x === "string" ? noteOf(c, doing, on !== "none") : partsNote(x)} unsaved={unsaved.includes(c.path)} onAt={read} onTick={flip} />; return first > 0 && !words && k === first ? [<div key="others" class="gc-group" role="presentation">Other changes</div>, row] : row; })}
                 </div>
               ) : <Middle><Empty icon="check" title="Nothing to commit" sub={s.head ? "Every file reads as it did at the last commit." : "This folder has no files to commit yet."} /></Middle>}
               {s.stagedOnly.length > 0 && <p class="gc-line">{s.stagedOnly.length === 1 ? basename(s.stagedOnly[0] ?? "") : filesWord(s.stagedOnly.length)} {s.stagedOnly.length === 1 ? "has" : "have"} a staged version that is not on disk. It stays staged, and out of a commit from here.</p>}
               {unseen.length > 0 && <p class="gc-line"><span>{unseen.length === 1 ? `${basename(unseen[0] ?? "")} has edits that are not saved, so they are` : `${filesWord(unseen.length)} have edits that are not saved, so they are`} not in this list.</span> <Button size="sm" onClick={() => { for (const p of unseen) onSave(p); }}>{unseen.length === 1 ? "Save it" : "Save them"}</Button></p>}
               <div class="gc-foot">
                 <div role="status" class="gc-said">{kept && <div class="gc-send"><span>{undoLine(kept)}</span><Button size="sm" disabled={!!s.busy} onClick={() => void host.undo(kept.id)}>Undo</Button></div>}
-                  {answer && <div class={`gc-answer${answer.tone === "note" ? " warn" : ""}`}><p>{answer.tone === "done" && <Icon name="check" size={12} />}<span>{answer.text}</span></p>{output || answer.stopped ? <StoppedBox id={`${id}-stop`} output={output ?? ""} stopped={answer.stopped} here={named} changes={s.changes} ticks={ticks} doing={doing} onGo={(k) => { if (named) places.take(named, "the check", k); }} onAdd={(c) => tick(c, true)} /> : answer.trouble && <Told trouble={answer.trouble} />}</div>}</div>
-                <Send host={host} s={s} />
-                {(changes.length > 0 || doing === "merge") && <Maker host={host} s={s} chosen={chosen} unsaved={unsaved} box={box} go={go} broke={wrong} onDone={() => { paintTicks((t) => { const next = forgetTicks(t, chosen); memory.ticks = next; return next; }); list.current?.focus({ preventScroll: true }); }} />}
+                  {answer && <div class={`gc-answer${answer.tone === "note" ? " warn" : ""}`}><p>{answer.tone === "done" && <Icon name="check" size={12} />}<span>{answer.text}</span>{answer.made && s.last?.takeBack === null && !s.fixing && <Button size="sm" kind="ghost" disabled={!!s.busy} onClick={() => void host.takeBack()}>Take back</Button>}</p>{output || answer.stopped ? <StoppedBox id={`${id}-stop`} output={output ?? ""} stopped={answer.stopped} here={named} changes={s.changes} ticks={ticks} doing={doing} onGo={(k) => { if (named) places.take(named, "the check", k); }} onAdd={(c) => tick(c, true)} /> : answer.trouble && <Told trouble={answer.trouble} />}</div>}</div>
+                <Apart host={host} s={s} />
+                {(changes.length > 0 || doing === "merge" || s.fixing) && <Maker host={host} s={s} chosen={chosen} going={going} unsaved={unsaved} box={box} go={go} broke={wrong} onSave={onSave} onDone={() => { choose((t) => forgetTicks(t, chosen)); list.current?.focus({ preventScroll: true }); }} />}
               </div>
             </div>
           )}
           {(wide || reading) && about}
         </div>
       )}
+      {more && <MoreMenu at={more} host={host} onClose={() => setMore(null)} onFix={() => { host.fix(true); requestAnimationFrame(() => box.current?.focus()); }} />}
       {confirm && (
         <Dialog title={confirm.c.kind === "new" ? `Delete ${basename(confirm.c.path)}?` : `Put ${basename(confirm.c.path)} back?`} sub={confirm.c.path} width={440} alert onClose={() => setConfirm(null)}
           footer={<><Button onClick={() => setConfirm(null)}>Cancel</Button><Button kind="danger" onClick={() => { const { c, undoable } = confirm; setConfirm(null); void host.putBack(c, undoable); }}>{confirm.c.kind === "new" ? "Delete file" : "Put it back"}</Button></>}>

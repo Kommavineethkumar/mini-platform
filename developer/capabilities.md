@@ -124,6 +124,11 @@ Every call takes `repo` (a folder in the repository; default: the first root). R
 
 **A merge that stopped.** `mergeState` says whether a `merge`, `rebase`, `cherryPick` or `revert` is in progress, on which branch, what is coming in, names for the two sides and the files left to settle. `conflicts` (`path`) gives the `base`, `ours` and `theirs` versions in the shape of `show`, and the lines of the file that still are markers. `resolve` (`path`) marks the file settled as it is on disk, or as deleted if it is gone, and refuses with `markers_left` while markers are in it, unless `force: true`. `mergeContinue` (`message`, for a merge only) finishes, or answers `done: false` with the next conflict of a rebase. `mergeAbort` goes back to before it started and loses what was settled so far.
 
+**The last commit, while it is only here** (`mode: "rw"`). Both take `head`, the full id of the last commit as it was seen, and refuse with `head_moved` when there is another one by now, with `already_sent` (and `on`) once a remote has it, and while a merge or rebase is in progress. `dryRun: true` only checks.
+
+- `amend` (`message`, and `paths` or `staged: true`) adds the named files as they are on disk, or everything staged, and answers with the new commit and `was`, the id it had. With neither only the message changes, and what is staged stays staged.
+- `uncommit` moves the branch back by one commit. The files are not touched and what the commit held stays staged; `uncommitted` has its whole message. A merge is refused (`merge_commit`).
+
 ```ts
 const { ranges, commits } = await mini.git.blame({ path: "src/app.ts", text: draft });
 await mini.git.switchBranch({ branch: "fix-login" }).catch((e) => {

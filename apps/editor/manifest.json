@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -777,7 +777,11 @@
         "${workspace}"
       ],
       "mode": "rw",
-      "reason": "Show what changed in your workspace's git repository since the last commit, and commit it, put it back or send it when you press the button"
+      "reason": "Show what changed in your workspace's git repository since the last commit, and commit it, put it back, take back a commit you have not sent, get newer commits or send yours, each only when you press its button"
+    },
+    {
+      "id": "model",
+      "reason": "Labs, off unless you turn it on: Suggest a message (the lines that changed in the files you ticked, without files that may hold passwords or keys and with values that look like one taken out, go to the model you chose in Settings › Models, which writes a first version of the commit message for you to read). Only when you press it, and nothing is committed until you do"
     },
     {
       "id": "actions.invoke",
@@ -785,7 +789,7 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember which files you had open and your recent files in each workspace, and where you were in them, so a widget can show them, and for 10 minutes the text of a file you wrote over or put back, so Undo can bring it back, and a commit message you have not used yet"
+      "reason": "Remember which files you had open and your recent files in each workspace, and where you were in them, so a widget can show them, and for 10 minutes the text of a file you wrote over or put back, so Undo can bring it back, and the commit messages you have not used yet"
     },
     {
       "id": "shell.sidebar",
@@ -847,8 +851,7 @@
       "key": "labsGitChanges",
       "type": "boolean",
       "title": "Labs: Changes since your last commit",
-      "description": "For a folder kept in git. More gains a list of the files that changed since your last commit (Alt+Shift+G): press one to open it at its first change, or review them one after another, tick what looks fine and write notes for the Agent. Marks in the margin and Diff compare with that commit, and one button takes the changes to the Agent to review before you commit. Earlier versions in More compares the open file with an older commit and can put that text back into the editor. It only reads git. Off by default; also in Settings › Labs.",
-      "default": false
+      "description": "For a folder kept in git. Marks in the margin and Diff compare with your last commit. Review goes through the changed files one after another: tick what looks fine and write notes for the Agent. One button takes all the changes to the Agent, and Earlier versions in More compares the open file with an older commit. With only this on, More gains a list of the files that changed (Alt+Shift+G) and git is only read. Review and commit brings this, and then its Changes view is the list. Off by default; also in Settings › Labs."
     },
     {
       "key": "labsRunErrors",
@@ -931,7 +934,7 @@
       "key": "labsCommit",
       "type": "boolean",
       "title": "Labs: Review and commit",
-      "description": "In a folder that is a git repository, the status bar says the branch and how many files changed. Press it, or Shift+Alt+C, to see each change since the last commit, tick what goes in, write a message and commit. A file can be put back as it was, with Undo, and commits are sent to GitHub only when you press Send. With Changes since your last commit on too, both share this one list, and it says what you looked at. Off by default; also in Settings › Labs.",
+      "description": "In a folder that is a git repository, the status bar says the branch and how many files changed. Press it, or Shift+Alt+C, to see each change since the last commit, tick the files or the single changes that go in, write a message and commit. A file or one change can be put back as it was, with Undo. A commit you have not sent can be added to or taken back. Commits are sent, and newer ones fetched, only when you press the button. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

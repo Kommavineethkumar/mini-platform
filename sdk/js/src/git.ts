@@ -2,7 +2,7 @@
 import type {
   GitHunkOptions, GitBranch, GitCommit, GitDiff, GitDiffOptions, GitStatus, GitWorktree, GitWorktreeAddOptions, GitWorktreeAdded, GitWorktreeRemoveOptions, GitMergeOptions, GitMerged,
   GitBlame, GitBlameOptions, GitCommitInfo, GitConflict, GitFetched, GitFetchOptions, GitFileCommit, GitLogOptions, GitMergeContinued, GitMergeState, GitPulled, GitPushed,
-  GitPushOptions, GitShown, GitShowOptions, GitStash, GitStashRestored, GitStashSaved, GitSwitched, GitSwitchOptions,
+  GitAmended, GitAmendOptions, GitUncommitted, GitUncommitOptions, GitPushOptions, GitShown, GitShowOptions, GitStash, GitStashRestored, GitStashSaved, GitSwitched, GitSwitchOptions,
 } from "@mini/types";
 import type { CapCaller } from "./caps";
 
@@ -60,6 +60,10 @@ export interface Git {
   mergeAbort(opts?: Repo): Promise<GitStatus & { aborted: string }>;
   /** Finish the merge, or go on to the next conflict of a rebase. `message` is only for a merge. */
   mergeContinue(opts?: Repo & { message?: string }): Promise<GitMergeContinued>;
+  /** Add files to the last commit, or give it another message. Only while no remote has it (`already_sent`), and only the commit named in `head` (`head_moved`). */
+  amend(opts: GitAmendOptions): Promise<GitAmended>;
+  /** Take the last commit back and keep what it changed, staged. Under the same conditions as `amend`; a merge is refused (`merge_commit`). */
+  uncommit(opts: GitUncommitOptions): Promise<GitUncommitted>;
 }
 
 export const makeGit = (c: CapCaller): Git => ({
@@ -94,4 +98,6 @@ export const makeGit = (c: CapCaller): Git => ({
   mergeState: (o = {}) => c.cap("host.git", "mergeState", o),
   mergeAbort: (o = {}) => c.cap("host.git", "mergeAbort", o),
   mergeContinue: (o = {}) => c.cap("host.git", "mergeContinue", o),
+  amend: (o) => c.cap("host.git", "amend", o),
+  uncommit: (o) => c.cap("host.git", "uncommit", o),
 });

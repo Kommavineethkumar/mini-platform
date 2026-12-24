@@ -46,7 +46,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
     stage: git("stage", () => status()), unstage: git("unstage", (o) => { extra = extra.filter((e) => !o.paths?.includes(e.path)); return status(); }),
     commit: git("commit", (o) => { for (const p of o.paths ?? Object.keys(disk)) { if (p in disk) head[p] = disk[p] ?? ""; else delete head[p]; } extra = []; repo.ahead = repo.upstream ? repo.ahead + 1 : 0; return { short: "f00ba12" }; }),
     discard: git("discard", (o) => { for (const p of o.paths ?? []) { disk[p] = head[p] ?? ""; mtimes.set(p, ++clock); } return status(); }),
-    push: git("push", () => { repo.ahead = 0; return {}; }),
+    pushBranch: git("pushBranch", () => { repo.ahead = 0; return { remote: "origin", branch: "main" }; }), fetch: git("fetch", () => status()),
   },
   fs: {
     stat: async (p: string) => { const r = rel(p); if (!r) return { kind: "dir", size: 0, mtime: 1 }; if (!(r in disk)) throw gone(); return { kind: "file", exists: true, size: disk[r]?.length, mtime: mtimes.get(r) ?? 1 }; },
@@ -156,7 +156,7 @@ it("commits exactly the ticked files, a new one is told to git first, and what i
   expect(ops("commit")).toEqual([{ repo: "/w", message: "Say it louder", paths: ["a.ts", "new.md"] }]);
   expect(root.querySelector<HTMLTextAreaElement>(".gc-msg")?.value).toBe("");
   expect(row("b.ts")?.getAttribute("aria-checked")).toBe("false");
-  expect(ops("push")).toEqual([]);
+  expect(ops("pushBranch")).toEqual([]);
 });
 
 it("keyboard: arrows walk the files, Space ticks, Enter reads the change, Escape puts the view away", async () => {
@@ -268,13 +268,13 @@ it("sending is only ever its own press, and a refusal is said in words", async (
   repo.upstream = "origin/main"; repo.ahead = 2; dotGit.config = '[remote "origin"]\n\turl = git@github.com:a/b.git\n';
   await mount(); await chipSays("main"); await open();
   await vi.waitFor(() => expect(btn("Send 2 commits")).toBeTruthy());
-  mocks.fail.set("push", refusal({ code: "conflict", detail: { stderr: " ! [rejected] main -> main (non-fast-forward)\n", code: 1 } }));
+  mocks.fail.set("pushBranch", refusal({ code: "conflict", detail: { stderr: " ! [rejected] main -> main (non-fast-forward)\n", code: 1 } }));
   await press(btn("Send 2 commits"));
-  await answer("Someone sent commits to this branch that you don't have yet.");
+  await answer("Someone sent commits to this branch that you don't have yet, so nothing was sent.");
   mocks.fail.clear();
   await press(btn("Send 2 commits"));
   await answer("Sent 2 commits to GitHub.");
-  expect(ops("push")).toEqual([{ repo: "/w" }, { repo: "/w" }]);
+  expect(ops("pushBranch")).toEqual([{ repo: "/w" }, { repo: "/w" }]);
   expect(btn("Send")).toBeUndefined();
 });
 

@@ -129,7 +129,7 @@ try {
     await frame.waitForFunction(() => document.querySelectorAll(".gc-row .gc-n").length >= 5);
     const kinds = await frame.locator(".gc-row").evaluateAll((els) => els.map((e) => `${e.title}: ${e.querySelector(".gc-kind").textContent}`));
     assert.deepEqual(kinds, ["data/stalls.json → data/tables.json: renamed", "docs/old-map.md: deleted", "logo.bin: changed", "src/prices.ts: changed", "notes/van.md: new"]);
-    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+    // It opens at the file that is open in the Editor.
     await frame.waitForSelector('.gc-diff .dr.add:has-text("const TABLE = 15")');
     assert.equal(await frame.locator(".gc-diff .dr.gap").count(), 2);
     await snap(page, "commit-4-review-light");
@@ -295,7 +295,7 @@ try {
     execFileSync("git", ["clone", "-q", "-b", "main", server, other]);
     writeFileSync(join(other, "tomas.md"), "hello\n"); g("add", "-A"); g("commit", "-q", "-m", "From Tomas"); g("push", "-q", "origin", "main");
     await frame.click('.gc-send .btn:has-text("Send 1 commit")');
-    await answer(frame, "Someone sent commits to this branch that you don't have yet.");
+    await answer(frame, "The history has split: you made 1 commit here while 1 other commit arrived on origin/main.");
     await snap(page, "commit-12-rejected");
     git("pull", "-q", "--rebase");
     await frame.click('.gc-send .btn:has-text("Send 1 commit")');
@@ -306,9 +306,9 @@ try {
     git("switch", "-q", "-c", "spring"); put("README.md", "# Riverside market\n\nOpens at ten in spring.\n"); put("spring.md", "Spring.\n"); git("add", "-A"); git("commit", "-q", "-m", "Spring hours");
     git("switch", "-q", "main"); put("README.md", "# Riverside market\n\nOpens at seven.\n"); git("commit", "-q", "-am", "Earlier still");
     assert.throws(() => git("merge", "spring"));
-    await says(frame, "main, 1 conflict");
+    await says(frame, "main, 1 file in conflict");
     await frame.waitForSelector('.gc-row[title="README.md"] .gc-kind.conflict');
-    await frame.waitForSelector('.gc-hint:has-text("git takes no commit until it is fixed")');
+    await frame.waitForSelector('.gc-hint:has-text("git takes no commit until it is settled")');
     assert.equal(await frame.locator(".gc-go .btn").isDisabled(), true);
     await frame.click(row("README.md"));
     await frame.waitForSelector(".gc-diff .dr.add");
@@ -321,7 +321,7 @@ try {
     assert.match(await frame.locator(".gc-msg").inputValue(), /^Merge branch 'spring'/);
     await snap(page, "commit-14-merge");
     await frame.click('.gc-go .btn:has-text("Finish the merge")');
-    await answer(frame, "Finished the merge as");
+    await answer(frame, "Finished the merge");
     assert.equal(git("log", "-1", "--format=%P").trim().split(" ").length, 2);
     assert.deepEqual(status(), []);
   });
@@ -365,7 +365,7 @@ try {
     await frame.fill(".gc-msg", "Van leaves an hour earlier");
     await snap(page, `commit-16-list-${theme}-${w}`);
     if (w < 600) {
-      await frame.focus(".gc-list"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter");
+      await frame.focus(".gc-list"); await page.keyboard.press("Home"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter");
       await frame.waitForSelector(".gc-list", { state: "detached" });
       await page.keyboard.press("Alt+ArrowUp"); await page.keyboard.press("Alt+ArrowDown");
       await frame.waitForSelector('.gc-diff .dr.add:has-text("POWER = 8")');

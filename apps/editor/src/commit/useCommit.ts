@@ -42,8 +42,8 @@ export function useCommitState(host: CommitHost): CommitState {
 
 export const isCommitKey = (e: KeyboardEvent): boolean => e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyC" || (!e.code && e.key.toLowerCase() === "c"));
 
-/** `covered`: something else took the Editor's place (Quick open, Find in files), so the view goes. `rev`: counts the saves. */
-export function useCommit(side: EditorSide & { taken: boolean; covered: boolean; rev: number; back: RefObject<() => void> }): CommitView {
+/** `covered`: something else took the Editor's place (Quick open, Find in files), so the view goes. `rev`: counts the saves. `front`: the file being edited. */
+export function useCommit(side: EditorSide & { taken: boolean; covered: boolean; rev: number; front: string | null; back: RefObject<() => void> }): CommitView {
   const on = useLabSwitch("labsCommit"), { taken, covered, rev } = side;
   const now = useRef(side);
   now.current = side;
@@ -56,6 +56,8 @@ export function useCommit(side: EditorSide & { taken: boolean; covered: boolean;
   openRef.current = shown;
   const memory = useRef<ViewMemory>({ ticks: NO_TICKS, at: null });
   const running = on && !taken;
+  /** The first time it opens, it opens at the file being edited, when that one changed. */
+  const begin = useCallback(() => { const { front } = now.current; if (memory.current.at === null && front) memory.current.at = front; setOpen(true); }, []);
   const hidden = useRef(false);
   /** Hidden, nothing is asked: coming back looks once. */
   const look = useCallback(() => { if (!hidden.current) void host.look(); }, [host]);
@@ -65,11 +67,11 @@ export function useCommit(side: EditorSide & { taken: boolean; covered: boolean;
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !isCommitKey(e)) return;
       e.preventDefault();
-      if (openRef.current) { setOpen(false); now.current.back.current?.(); } else setOpen(true);
+      if (openRef.current) { setOpen(false); now.current.back.current?.(); } else begin();
     };
     window.addEventListener("keydown", key);
     return () => { window.removeEventListener("keydown", key); host.reset(); setOpen(false); setSeen(false); setMarked({ key: "", marks: undefined, folders: [] }); };
-  }, [on, host]);
+  }, [on, host, begin]);
 
   useEffect(() => {
     if (!running) return;
@@ -111,7 +113,7 @@ export function useCommit(side: EditorSide & { taken: boolean; covered: boolean;
 
   const onRef = useRef(on);
   onRef.current = on;
-  const show = useCallback(() => { if (onRef.current) setOpen(true); }, []), leave = useCallback(() => setOpen(false), []);
+  const show = useCallback(() => { if (onRef.current) begin(); }, [begin]), leave = useCallback(() => setOpen(false), []);
   const write = useCallback(() => { memory.current.write = true; show(); }, [show]);
   return { on, open: shown, host, memory: memory.current, marks: running ? marked.marks : undefined, folders: running ? marked.folders : NONE, show, write, leave, look: running ? look : nothing };
 }

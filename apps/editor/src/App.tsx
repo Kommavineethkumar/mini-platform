@@ -1670,7 +1670,7 @@ export function App() {
 
   /** Review and commit (Labs, ./commit): the branch in the status bar, marks in the file list, and the Changes view. */
   const commits = useCommit({
-    workspace: () => wsRef.current, folderTaken, taken: folderGone, unsaved: isEdited, save: (p) => save(false, p, true), rev,
+    workspace: () => wsRef.current, folderTaken, taken: folderGone, unsaved: isEdited, save: (p) => save(false, p, true), rev, front: frontFile,
     after: () => { reloadTree(true); void checkExternal(); }, covered: quick || find !== null || !!review,
     back: useRef(() => { view.current?.focus(); gridLink.focus(); }),
   });

@@ -4,7 +4,7 @@
 // wrong old text would put wrong lines back.
 
 export interface PatchLine { kind: "ctx" | "add" | "del"; /** As in the patch, a trailing CR included. */ text: string; /** The last line of its side, with no line break after it. */ bare?: boolean }
-export interface PatchHunk { a: number; an: number; b: number; bn: number; lines: PatchLine[] }
+export interface PatchHunk { a: number; an: number; b: number; bn: number; lines: PatchLine[]; /** Its first line, as it came. */ head: string; /** Where it is in the part's `text`, by line. */ from: number; to: number }
 /** One file of a patch. */
 export interface FilePatch {
   /** The names as written, still with git's `a/` and `b/` where it puts them; undefined on the side that has no file. */
@@ -63,7 +63,7 @@ export function readPatch(patch: string, cut = false): FilePatch[] {
     i++;
     for (; i < lines.length && !lines[i]?.startsWith("diff --git "); i++) {
       const l = lines[i] ?? "", h = HUNK.exec(l);
-      if (h) { i = readHunk(lines, i, h, f); continue; }
+      if (h) { i = readHunk(lines, i, h, f, start); continue; }
       if (f.hunks.length) continue;
       if (l.startsWith("new file mode")) f.added = true;
       else if (l.startsWith("deleted file mode")) f.deleted = true;
@@ -83,8 +83,8 @@ export function readPatch(patch: string, cut = false): FilePatch[] {
 }
 
 /** Read the hunk whose head is at `at`, by the counts in it, so a line that looks like a head is still a line. Returns its last line. */
-function readHunk(lines: string[], at: number, h: RegExpExecArray, f: FilePatch): number {
-  const hunk: PatchHunk = { a: Number(h[1]), an: h[2] === undefined ? 1 : Number(h[2]), b: Number(h[3]), bn: h[4] === undefined ? 1 : Number(h[4]), lines: [] };
+function readHunk(lines: string[], at: number, h: RegExpExecArray, f: FilePatch, start: number): number {
+  const hunk: PatchHunk = { a: Number(h[1]), an: h[2] === undefined ? 1 : Number(h[2]), b: Number(h[3]), bn: h[4] === undefined ? 1 : Number(h[4]), lines: [], head: lines[at] ?? "", from: at - start, to: at - start };
   f.hunks.push(hunk);
   let a = hunk.an, b = hunk.bn, i = at + 1;
   const bare = () => { const last = hunk.lines[hunk.lines.length - 1]; if (last && lines[i]?.startsWith("\\")) { last.bare = true; i++; } };
@@ -100,6 +100,7 @@ function readHunk(lines: string[], at: number, h: RegExpExecArray, f: FilePatch)
     bare();
   }
   if (a > 0 || b > 0) f.cut = true;
+  hunk.to = i - start;
   return i - 1;
 }
 

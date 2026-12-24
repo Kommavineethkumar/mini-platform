@@ -13,6 +13,8 @@ import { chromePath } from "../chrome-path.mjs";
 import { startDevHost } from "../dev-host/server.mjs";
 
 export const shots = process.env.MINI_SHOTS ?? "/tmp/mini-sdk-shots";
+/** How long a page may take for one step; more on a computer that is busy with other work. */
+const PATIENCE = Number(process.env.MINI_E2E_PATIENCE) || 8000;
 mkdirSync(shots, { recursive: true });
 const CHROME = chromePath();
 
@@ -218,7 +220,8 @@ export async function setup({ packageDir, chrome = [] } = {}) {
     const owner = fresh ? await launch() : browser;
     if (fresh) extra.push(owner);
     const page = await owner.newPage({ viewport: { width: w + 40, height: h + 160 }, deviceScaleFactor: dsf });
-    page.setDefaultTimeout(8000);
+    page.setDefaultTimeout(PATIENCE);
+    pages.add(page); page.on("close", () => pages.delete(page));
     onPage?.(page); // before the first request, so a check can watch everything the view asks the host for
     page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") errors.push(`[${app}] ${m.type()}: ${m.text()}`); });
     page.on("pageerror", (e) => errors.push(`[${app}] pageerror: ${e.message}`));
@@ -230,7 +233,7 @@ export async function setup({ packageDir, chrome = [] } = {}) {
     await page.goto(`${host.url}/shell?${q}`);
     const handle = await page.waitForSelector("#frame");
     const frame = await (await handle.elementHandle?.() ?? handle).contentFrame();
-    await frame.waitForSelector("#app > *", { timeout: 8000 });
+    await frame.waitForSelector("#app > *", { timeout: PATIENCE });
     return { page, frame };
   }
   return { host, browser, open, errors, close: async () => { for (const b of [browser, ...extra]) await b.close().catch(() => undefined); await host.close(); } };
@@ -240,8 +243,11 @@ export async function setup({ packageDir, chrome = [] } = {}) {
 export const snap = async (page, name) => { if (process.env.MINI_NOSNAP) return; await page.waitForTimeout(400); await page.screenshot({ path: join(shots, `${name}.png`) }); await page.waitForTimeout(100); };
 
 let failed = 0;
+/** The pages that are open, for a picture of what stood there when a check failed (failed-1.png, with MINI_SHOTS). */
+const pages = new Set();
+const shootFailed = async () => { let n = 0; for (const p of pages) if (!p.isClosed()) await p.screenshot({ path: join(shots, `failed-${failed}${n ? `-${n}` : ""}.png`), timeout: 5000 }).then(() => { n++; }, () => {}); };
 export async function check(name, fn) {
-  try { await fn(); console.log(`  ok   ${name}`); } catch (e) { failed++; console.log(`  FAIL ${name}\n       ${e.stack?.split("\n").slice(0, 4).join("\n       ") ?? e}`); }
+  try { await fn(); console.log(`  ok   ${name}`); } catch (e) { failed++; console.log(`  FAIL ${name}\n       ${e.stack?.split("\n").slice(0, 4).join("\n       ") ?? e}`); if (process.env.MINI_SHOTS) await shootFailed(); }
 }
 export const done = (errors) => {
   if (errors?.length) { console.log("browser console problems:\n  " + [...new Set(errors)].join("\n  ")); failed++; }

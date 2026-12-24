@@ -90,11 +90,20 @@ it("one switch alone keeps its own list and row", async () => {
   await soon(() => expect(root.querySelectorAll('.gitc [role="option"]')).toHaveLength(3));
   expect([view(), root.querySelector(".ed-branch")]).toEqual([null, null]);
   await act(() => render(null, root)); root.remove();
-  await mount({ labsCommit: true });
+  await mount({ labsCommit: true, labsGitChanges: false }); // switched off by the person: without a choice it comes along
   expect((await chord()).defaultPrevented).toBe(false);
   await soon(() => expect(root.querySelector(".ed-branch")?.textContent).toBe("main, 3 changed"));
   await press(root.querySelector(".ed-branch")); await list();
   expect([inList("Review"), inList("Review with the Agent"), root.querySelector(".gitc")]).toEqual([undefined, undefined, null]);
+});
+
+it("Review and commit alone brings the review along, in its one list", async () => {
+  change();
+  await mount({ labsCommit: true }); await chord(); await list();
+  expect([lists(), root.querySelector(".gitc")]).toEqual([1, null]);
+  await go("Review"); await showing("a.txt"); await fine(); await showing("b.txt");
+  await key("Escape", pane()); await list();
+  expect(view()?.textContent).toContain("1 of 3 looked at");
 });
 
 it("looking at a file ticks nothing by itself: the list says what was looked at, and a press puts only that in the commit", async () => {
@@ -142,7 +151,7 @@ it("from All looked at to the message with the keyboard in it, back to the revie
   expect(again.placeholder).toContain("For example: Update a.txt and gone.txt");
   await act(async () => { again.value = "Say it"; again.dispatchEvent(new Event("input", { bubbles: true })); });
   await press(named("Commit 2 files", view() as HTMLElement));
-  await soon(() => expect(view()?.querySelector(".gc-said")?.textContent).toBe("Committed 2 files to main. 1 file left."));
+  await soon(() => expect(view()?.querySelector(".gc-said")?.textContent).toBe("Committed 2 files to main. 1 file left.Take back")); // and its button
   expect(mocks.host.run("show", "--format=%s", "--name-only", "HEAD").trim().split(/\n+/)).toEqual(["Say it", "a.txt", "gone.txt"]);
   await soon(() => expect(ticks()).toEqual([]));
   await soon(() => expect(view()?.textContent).toContain("All looked at")); // b.txt was, and what is committed needs none
@@ -199,7 +208,7 @@ it("a long list can be narrowed down by typing, which changes no tick", async ()
 it("the other switch flipped while the list is open: one list stays, or none", async () => {
   change();
   await mount(); await chord(); await list();
-  mocks.settings = { labsCommit: true }; await say("settings", mocks.settings);
+  mocks.settings = { labsCommit: true, labsGitChanges: false }; await say("settings", mocks.settings);
   await soon(() => expect(inList("Review")).toBeUndefined());
   expect(rows()).toHaveLength(3);
   mocks.settings = { labsGitChanges: true }; await say("settings", mocks.settings);
