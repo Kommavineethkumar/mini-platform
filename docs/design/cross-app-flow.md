@@ -881,13 +881,27 @@ read. A request is only opened there, never allowed or refused. While presenting
 
 Pick several found things in the launcher (Shift with an arrow, Mod+Shift+X or a press with Mod) and Return, ⌘K and the actions' keys are
 about all of them (`ui/shell/src/frame/palette/groupActions.ts` is the table, `groupRun.ts` runs it, one thing after the other and each only
-while its workspace is in front). A group does to each thing what its own row does, above; three more hand them to another app:
+while its workspace is in front). A group does to each thing what its own row does, above; these hand them to another app:
 
 | Exit (file) | What is sent | To | Private state left out | Tests |
 |---|---|---|---|---|
 | `groupRun.ts` `intoNote`, "Put them in one note…" | `notes.create.v1` with `{ text, expectedWorkspace? }`: the name the person gave the note and a Markdown list of the things' titles, with the address of a page and the path of a file | Notes | not offered when one of them is `private` (a bookmark made in a private tab, an Only me event); a chat is read first (`agent.conversations.read.v1`) and left out when the Agent refuses, as it does for a private one; nothing of what is inside any of them | `groupActions.test.ts`, `palette.picks.ui.test.ts` |
 | `groupRun.ts` `intoTasks`, "Add as board tasks", after a question with the number | `teamboard.task.create.v1` for each with `{ title, notes? }`: its title, and the address or the path | Board | the same | `groupActions.test.ts` |
-| `groupRun.ts` `toAgent`, "Ask the agent about these…" | `openView` of the agent app with `params: { prompt, source: "palette" }`: the person's own question and the same list | the agent app | the same | the same |
+| `useMention.ts` `addAll`, "Ask the agent about these…" | nothing yet: the first five stand in the question as "@" names, and go as "@" in a question, below, says, on the person's own Return | the Agent, on that press | the same; one whose content cannot be handed on stays, and is named; a private chat is refused when it is read, and then nothing is sent | `mention.test.ts`, `palette.sendSeveral.ui.test.ts` |
+| `groupRun.ts` `toAgent`, the same row where none of them can stand in a question (folders, recipes) or the agent is another app | `openView` of the agent app with `params: { prompt, source: "palette" }`: the person's own question and the same list | the agent app | the same | `groupActions.test.ts` |
+| `groupSend.ts` `asOne`, "Send to…" (Mod+Shift+S), an app that opens a view for a text | one `share.text` `{ title, text }`: "3 notes and 1 page", then each under its own heading with what "Send to…" on it alone reads (the table under "Send to…"), and the way back: a page's address, a file's place, a link Mini opens for a chat or a task, a note's name for Notes, else the app it is from. As the app they are all from, or, from several apps, opened by the shell with no `from`, as `sendOwn` does | the app picked in the chooser | nothing is read before the press. An Only me event, a private chat, a bookmark from a private tab, a thing that is gone and one that does not fit in the 1 MiB with the others stay: the chooser names each with why, and the others can still go | `severalText.test.ts`, `palette.sendSeveral.ui.test.ts` |
+| `groupSend.ts` `oneByOne`, the same press, an app that does something at once | each by itself, as the app it is from: `share.text`, or `share.url` for pages. The chooser says which of the two ways it is for the app in hand | the app picked in the chooser | the same; one the app refused is named in the one notice, and Undo is there when each that went has the app's own way back on this device | `palette.sendSeveral.ui.test.ts` |
+
+## Selected text into a note or task that is there, from the launcher
+
+With text selected in an app's pane, the launcher (⌘K) has one row more, "Add the selected text to a note or task…", which lists the newest
+notes and the open tasks to choose from by typing, and the Actions menu of any found note or task has "Add the selected text to this note"
+(or task). Only in Mini's window: the floating launcher has no selection. The rows are `ui/shell/src/frame/palette/addTo.ts`.
+
+| Exit (file) | What is sent | To | Private state left out | Tests |
+|---|---|---|---|---|
+| `addTo.ts` `addVerb` on a note | `notes.append.v1` with `{ id, text, expectedWorkspace? }`: the selected words, at the end of the note | Notes; Undo is its own `notes.append.undo.v1`, which takes out only what was added | which app the words are from; a password field's or a private tab's selection is never reported (`readBarSelection`) | `palette.sendSeveral.ui.test.ts` |
+| `addTo.ts` `addVerb` on a task, after a question, since a board can be a team's | `teamboard.task.update.v1` with `{ id, notes }`: its notes as `teamboard.task.get.v1` reads them on the press, and the selected words under them. Undo puts the notes back only while nobody changed them since | Board | the same; not offered on a board the person may only read | the same |
 
 ## Send to… from the launcher
 
