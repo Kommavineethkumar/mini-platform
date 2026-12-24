@@ -38,7 +38,7 @@ export function PageLayoutItems({ tabId, onDone }: { tabId: string; onDone(): bo
  * `part`: the right-click menu shows the daily rows at rest (asking the agent) and the rest behind its "More…"; "all" (the
  * default) is every row at once, as the Browser's own menu shows them.
  * `sendAtRest`: the right-click menu has room for the selection's "Send to…" at rest; else it waits behind "More…". The Browser's own
- * menu has "Send to…" for the page.
+ * menu has "Send to…" for the page, so there the row says "Send selection to…".
  */
 export function PageActions({ tabId, selection: given, source, at, part = "all", sendAtRest = false, onDone }: { tabId: string; selection?: string; source?: PageActionSource; at?: { x: number; y: number }; part?: "daily" | "rest" | "all"; sendAtRest?: boolean; onDone(): boolean | void }) {
   const used = useRef(false);
@@ -82,6 +82,7 @@ export function PageActions({ tabId, selection: given, source, at, part = "all",
       ))}
       <MenuItem icon="file" onClick={() => run("noteSelection")}>Save selection to Notes</MenuItem>
       {part === "rest" && !sendAtRest && !isPrivate && sendSelection}
+      {part === "all" && !isPrivate && <MenuItem icon="send" onClick={() => run("sendSelection")}>Send selection to…</MenuItem>}
       <MenuItem icon="copy" onClick={() => copyWords("source")}>Copy with source</MenuItem>
       <MenuItem icon="link" onClick={() => copyWords("link")}>Copy link to this passage</MenuItem>
       <MenuItem icon="code" onClick={() => run("editor")}>Open selection in Editor</MenuItem>

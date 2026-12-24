@@ -131,6 +131,8 @@ const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: KEPT_ABOUT_ITEM, label: "Notes about this page", icon: "note" },
   { id: "page:askSelection", label: "Ask the agent about the selection", icon: "agent" },
   { id: "page:noteSelection", label: "Save selection to Notes", icon: "file" },
+  // The page's own "Send to…" is in this menu too, so this one names what it sends.
+  { id: "page:sendSelection", label: "Send selection to…", icon: "send" },
   { id: "page:editor", label: "Open selection in Editor", icon: "code" },
   { id: "page:speak", label: "Read selection aloud", icon: "speaker" },
 ];
