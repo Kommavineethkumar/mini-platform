@@ -67,6 +67,8 @@ import { useTwoFiles } from "./twofiles/useTwoFiles";
 import { ProblemCount } from "./problems/ProblemCount";
 import { useProblems } from "./problems/useProblems";
 import { useReplaceFiles } from "./replace/useReplaceFiles";
+import { RunStatus } from "./run/RunStatus";
+import { useRun } from "./run/useRun";
 import { afterComeBack, cameBack, FOLDER_CAP, folderTakenBanner, folderTakenLine, type AccessWord, type Held, libraryTarget, nextTaken, STORAGE_CAP, storageTakenLine } from "./accessTaken";
 
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
@@ -77,6 +79,9 @@ const LazyReviewPanel = lazyModule(() => import("./ReviewPanel").then((m) => m.R
 const LazyBesidePane = lazyModule(() => import("./beside/BesidePane").then((m) => m.BesidePane));
 /** Keep a second file in view (Labs, ./twofiles): loads the first time a file is kept beside. */
 const LazySecondFile = lazyModule(() => import("./twofiles/SecondFile").then((m) => m.SecondFile));
+/** Run and fix (Labs, ./run): the list to pick from and the results load with the first press. */
+const LazyRunPicker = lazyModule(() => import("./run/RunPicker").then((m) => m.RunPicker));
+const LazyRunResults = lazyModule(() => import("./run/RunViews").then((m) => m.RunResults));
 /** The Markdown renderer serves only Preview and agent answers, so it loads with the first Markdown tab or question, not with the editor. */
 const LazyMarkdown = lazyModule<{ text: string; onLink: (href: string) => void; stain?: readonly StainMark[] }>(() => import("./markdown").then((m) => function Markdown({ text, onLink, stain }) {
   const link = useRef(onLink);
@@ -469,6 +474,7 @@ export function App() {
   const activate = useCallback((path: string | null, at?: Pos, late = false) => {
     if (!mounted.current) return;
     if (!late) picks.current++;
+    if (view.current) loadedEditorCore()?.putCardsAway(view.current);
     stash();
     activeRef.current = path; setActive(path); setSel(null); setParts(null);
     const st = path ? states.current.get(path) : undefined, core = loadedEditorCore();
@@ -807,12 +813,14 @@ export function App() {
     finally { clearTimeout(slow); addOnBusy.current = false; }
   };
 
+  /** Run and fix (Labs, ./run): a save may run the command again. */
+  const runSaved = useRef<() => void>(() => {});
   /**
    * Save the file in front, or with `autoPath` autosave that file (in front or not). An autosave asks nothing and says
    * nothing when it works: it is held back wherever Save would need the person (autosave.ts `autosaveHold`), and a file
    * found changed on disk gets the changed-on-disk banner instead of being written.
    */
-  const save = useCallback(async (closeAfter = false, autoPath?: string) => {
+  const save = useCallback(async (closeAfter = false, autoPath?: string, /** Asked for now, not by the setting (Run and fix saves before it runs). */ asked = false) => {
     const auto = autoPath !== undefined;
     if (!auto) gridLink.commit();
     const p = auto ? autoPath : activeRef.current, v = view.current;
@@ -823,7 +831,7 @@ export function App() {
     if (auto) {
       const base = saved.current.get(p);
       const edited = t.dirty || !base || !doc.eq(base);
-      if (folderTaken() || autosaveHold(autosaveOn(), { ...t, dirty: edited }, autoFailed.current.has(p))) return false;
+      if (folderTaken() || autosaveHold(asked || autosaveOn(), { ...t, dirty: edited }, !asked && autoFailed.current.has(p))) return false;
     }
     // The folder was taken back on the map: nothing is written or read, the text stays in its buffer, and the banner says why.
     if (folderTaken()) { setHeld({ kind: "save", name: t.name }); return false; }
@@ -870,6 +878,7 @@ export function App() {
         setRev((r) => r + 1);
         autoFailed.current.delete(p);
         if (!auto) mini.ui.toast(`Saved ${t.name}`);
+        if (!asked) runSaved.current();
         if (pinsRef.current.has(p)) void act.current.refreshPlaces(); // a saved edit may have taken the kept spot with it
         return clean;
       } catch (e) {
@@ -1597,6 +1606,9 @@ export function App() {
     if (!v || !t || t.kind !== "text") return;
     const s = selectionOf(v.state, t.path, extname(t.name) || undefined);
     if (!s) { mini.ui.toast("Select the code to ask about first."); return; }
+    await askAbout(kind, s);
+  };
+  const askAbout = async (kind: AskKind, s: CodeSelection) => {
     const seq = contextSeq.current, mine = ++askSeq.current;
     const current = () => live(seq) && askSeq.current === mine;
     try {
@@ -1606,6 +1618,13 @@ export function App() {
       await askDirect(kind, s, r.error?.message ?? "No app took the request.", current);
     } catch (e) { await askDirect(kind, s, explain(e), current); }
   };
+
+  /** Run and fix (Labs, ./run): this project's own commands in Terminal, and what failed marked where it is. */
+  const run = useRun({
+    view, front: activeRef, tabs: tabsRef, states, saved, shows: textShows, save: (path) => save(false, path, true), open: openFile, ask: (s) => { void askAbout("fix", s); },
+    refusal: () => (noWorkspace ? "There is no workspace folder yet, so there is nothing to run." : folderTaken() ? "The Editor can't save or read this folder until access comes back, so nothing was run." : null),
+  }, active, quick || find !== null || parts !== null);
+  runSaved.current = run.saved;
 
   /** What the window-level handlers call: always the functions of the latest render. */
   const act = useRef({ openFind, openParts, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows });
@@ -2344,14 +2363,17 @@ export function App() {
           )}
 
           {dryRun && <BarDryRunView run={dryRun} />}
+          {run.picker && <LazyRunPicker run={run} desk={run.desk} held={viewsHeld} onLibrary={openLibrary} />}
           {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} held={viewsHeld} onLibrary={openLibrary} onPick={(p) => void openFile(p).catch(() => {})} onBeside={two.on ? (p) => { setQuick(false); two.keep(p); view.current?.focus(); } : undefined} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
           {find !== null && <LazyFindInFiles initial={find} run={runSearch} replace={replaceFiles} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); gridLink.focus(); }} />}
         </div>
 
+        {run.on && run.desk && <LazyRunResults run={run} desk={run.desk} />}
         {/* Not a live region: the line and column change with every key, and a save says its own words. */}
         <div class="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
           {showEditor ? <><CursorPos tracker={cursor} /><span class="sb lang" title={platformKind() === "windows" ? `UTF-8, ${crlf.current.has(tab.path) ? "Windows (CRLF)" : "Unix (LF)"} line endings` : "UTF-8"}>{kindLabel(tab.name, tab.lang)}</span><ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
           <span class="grow" />
+          <RunStatus run={run} />
           {tab && isText && (dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
         </div>
       </main>
@@ -2375,6 +2397,7 @@ export function App() {
           {showEditor && isText && canFormat(tab.lang) && <MenuItem shortcut={formatShortcut("Shift+Alt+F")} onClick={() => { setMoreMenu(null); formatDocument(); }}>Format document</MenuItem>}
           {showEditor && problems.on && problems.told.now().count > 0 && <MenuItem icon="warn" shortcut={formatShortcut("F8")} onClick={() => { setMoreMenu(null); problems.step(1); }}>Next problem</MenuItem>}
           {lines.on && showEditor && isText && <MenuItem onClick={() => { setMoreMenu(null); lines.show(); }}>Sort and tidy lines</MenuItem>}
+          {run.on && <MenuItem icon="play" shortcut={formatShortcut("Shift+F9")} onClick={() => { setMoreMenu(null); run.openPicker(); }}>Run…</MenuItem>}
           {showEditor && changes.on && changes.count.now() > 0 && <>
             <MenuItem shortcut={formatShortcut("Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(1); }}>Next change</MenuItem>
             <MenuItem shortcut={formatShortcut("Shift+Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(-1); }}>Previous change</MenuItem>

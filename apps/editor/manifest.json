@@ -568,7 +568,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Find in files and compare with checkpoints through the Files app, and ask the agent about selected code"
+      "reason": "Find in files and compare with checkpoints through the Files app, ask the agent about selected code, and run the commands you pick in Terminal"
     },
     {
       "id": "storage.kv",
@@ -649,6 +649,13 @@
       "type": "boolean",
       "title": "Labs: Replace in every file",
       "description": "Find in files gains Replace: type the new words, see each line as it is and as it will be, untick what should stay, and change them all with one button. A file that changed in the meantime is left alone and named, and Undo puts everything back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsRun",
+      "type": "boolean",
+      "title": "Labs: Run and fix",
+      "description": "Run… in the status bar lists what this project can run, such as its tests, and shows the whole command before you press it. It runs in Terminal, in a tab named after it. When it fails, the errors are listed under your text and marked on their lines, F8 goes from one to the next, and you can ask the agent about any of them. F9 runs it again, or tick Run again each time I save. Nothing runs until you press it. Needs Terminal. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],
