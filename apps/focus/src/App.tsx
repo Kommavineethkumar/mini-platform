@@ -1,7 +1,7 @@
-import { Chip, Icon, inShell } from "@mini/kit";
+import { Chip, Icon, RollingNumber, SETTLE_SM, inShell, personActed, settle, useListMotion } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { BarDryRunView, timeOfDay, useBarDryRun } from "./BarDryRun";
 import { BestHours } from "./BestHoursView";
 import { BlockPlanAhead, BlockPlanList, BlockPlanStart, useBlockPlan } from "./BlockPlanView";
@@ -70,7 +70,7 @@ const TICKS = Array.from({ length: 12 }, (_, i) => {
   return { x1: CX + r1 * Math.sin(a), y1: CX - r1 * Math.cos(a), x2: CX + r2 * Math.sin(a), y2: CX - r2 * Math.cos(a) };
 });
 
-function Dial(props: { fraction: number; time: string; caption: string; state: "idle" | "active" | "paused"; title?: string; last?: boolean; face?: ComponentChildren }) {
+function Dial(props: { fraction: number; time: string; caption: string; state: "idle" | "active" | "paused"; title?: string; last?: boolean; face?: ComponentChildren; /** The time was set, not counted down: another length rolls to its digits. */ set?: boolean }) {
   const f = Math.min(1, Math.max(0, props.fraction));
   return <div class={`dial ${props.state}${props.last ? " last" : ""}`} title={props.title}>
     <svg viewBox={`0 0 ${DIAL} ${DIAL}`} aria-hidden="true" focusable="false">
@@ -81,7 +81,7 @@ function Dial(props: { fraction: number; time: string; caption: string; state: "
       <circle class="arc" cx={CX} cy={CX} r={R} stroke-dasharray={`${C} ${C}`} stroke-dashoffset={C * (1 - f)} transform={`rotate(-90 ${CX} ${CX})`} />
     </svg>
     {props.face ?? <div class="dial-face">
-      <p class="time">{props.time}</p>
+      <p class="time">{props.set ? <RollingNumber value={props.time} /> : props.time}</p>
       <p class="dial-caption">{props.caption}</p>
     </div>}
   </div>;
@@ -559,7 +559,22 @@ export function App() {
     {taskLink.finished && <OpenTaskButton link={taskLink.finished} disabled={starting} />}
   </>;
 
-  return <main class={`focus${shell ? " in-shell" : ""}${dryRun ? " dry" : ""}`}>
+  // Motion (docs/design/design-system/motion.md): the stage settles when the person starts, finishes or cancels a block. A block
+  // that ends by itself does not move anything. What stands under the stage follows it, and a finished block joins the list.
+  const page = useRef<HTMLElement>(null), stage = useRef<HTMLElement>(null);
+  const showing = active ? "timer" : breakUntil !== undefined ? "break" : completed ? "done" : "setup", shownBefore = useRef(showing);
+  useLayoutEffect(() => {
+    // From one ready screen to another (a break after a block) only a line under the dial changes: that is no new stage.
+    const swapped = (shownBefore.current === "timer") !== (showing === "timer");
+    shownBefore.current = showing;
+    if (swapped && stage.current && personActed()) settle(stage.current, SETTLE_SM);
+  }, [showing]);
+  const hasStats = today > 0 || dayStats.streak > 1, hasRecent = recent.length > 0 || problem === "history";
+  useListMotion(page, [...(hasStats ? ["stats"] : []), ...(hasRecent ? ["recent"] : [])], { selector: ":scope > .stats, :scope > .recent", layout: `${showing}/${planning}/${composing}/${plan.blocks.length}` });
+  const blocks = useRef<HTMLUListElement>(null);
+  useListMotion(blocks, recent.map(d => d.id));
+
+  return <main ref={page} class={`focus${shell ? " in-shell" : ""}${dryRun ? " dry" : ""}`}>
     {shell
       ? <h1 class="sr-only">{heading}</h1>
       : <header class="masthead"><h1>{APP_NAME}</h1><p>Timed single-task sessions</p></header>}
@@ -569,7 +584,7 @@ export function App() {
       <button type="button" class="sec-btn" disabled={checkingStatus} onClick={retryAll}>Try again</button>
     </div>}
     <p class="sr-only" aria-live="polite">{announcement}</p>
-    {active ? <section class={`stage-card timer${dryMark ? " dry-mark" : ""}`} data-mini-region="session" data-mini-region-label="Focus session" tabIndex={0} aria-label="Focus timer" aria-keyshortcuts="Space" onKeyDown={e => { if (e.code === "Space" && e.target === e.currentTarget && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) toggle(); } }}>
+    {active ? <section ref={stage} class={`stage-card timer${dryMark ? " dry-mark" : ""}`} data-mini-region="session" data-mini-region-label="Focus session" tabIndex={0} aria-label="Focus timer" aria-keyshortcuts="Space" onKeyDown={e => { if (e.code === "Space" && e.target === e.currentTarget && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) toggle(); } }}>
       <h2 class="intent">{state?.session?.title || "Focus block"}</h2>
       <TimerDial
         paused={paused}
@@ -583,19 +598,19 @@ export function App() {
         {...(timerFace ? { timer: timerFace } : {})}
       />
       <div class="actions">
-        <button type="button" class="cta" title={paused ? "Resume the timer" : "Pause the timer"} onClick={toggle} disabled={controlling || timerUnavailable}><Icon name={paused ? "play" : "pause"} size={14} stroke={1.6} />{paused ? "Resume" : "Pause"}</button>
+        <button type="button" class="btn primary cta" title={paused ? "Resume the timer" : "Pause the timer"} onClick={toggle} disabled={controlling || timerUnavailable}><Icon name={paused ? "play" : "pause"} size={14} stroke={1.6} />{paused ? "Resume" : "Pause"}</button>
         <button type="button" class="sec-btn" title="End now and count the time focused so far" onClick={() => controlTimer("complete")} disabled={controlling || timerUnavailable}><Icon name="check" size={13} />Finish early</button>
         <button type="button" class="sec-btn quiet" title="Stop without saving this block" onClick={() => controlTimer("cancel")} disabled={controlling || timerUnavailable}><Icon name="x" size={13} />Cancel</button>
       </div>
       {parkLab && <ParkField key={draftWorkspace} parked={parked} />}
       {plan.ready && plan.rest.length > 0 && (paused || deadline !== undefined) && <BlockPlanAhead rest={plan.rest} endsAt={paused ? undefined : deadline} leftMs={(state?.remainingSeconds ?? 0) * 1000} breakMin={BREAK_MIN} timeOf={timeOfDay} />}
       <p class="hint" aria-hidden="true">Press <kbd>Space</kbd> to {paused ? "resume" : "pause"}</p>
-    </section> : <section class={`stage-card setup${dryStart ? " dry-mark" : ""}`} aria-labelledby="focus-setup-h" data-mini-region="session" data-mini-region-label="Focus session">
+    </section> : <section ref={stage} class={`stage-card setup${dryStart ? " dry-mark" : ""}`} aria-labelledby="focus-setup-h" data-mini-region="session" data-mini-region-label="Focus session">
       <h2 id="focus-setup-h" class="sr-only">Start a block</h2>
       {dryStart
         ? <Dial state="idle" fraction={Math.min(1, dryStart.minutes / 60)} time={clock(dryStart.minutes * 60)} caption="Preview" />
         : breakUntil !== undefined ? <BreakDial until={breakUntil} onEnd={() => endBreak("Break is over. Ready for the next block.")} />
-        : <Dial state="idle" fraction={Math.min(1, dialMinutes / 60)} time={clock(dialMinutes * 60)} caption={completed ? "Block complete" : composing ? preset?.title || "Ready" : "Next block"} />}
+        : <Dial state="idle" fraction={Math.min(1, dialMinutes / 60)} time={clock(dialMinutes * 60)} caption={completed ? "Block complete" : composing ? preset?.title || "Ready" : "Next block"} set />}
       {composing && <label class="intention">
         <span class="sr-only">Intention (optional)</span>
         <input ref={intentionInput} value={title} placeholder="Task or intention (optional)" readOnly={starting}
@@ -612,8 +627,8 @@ export function App() {
       </label>}
       {composing && presets.length > 0 && <Durations presets={presets} index={index} disabled={starting} onChoose={p => { presetChoiceRevision.current++; updateDraft({ chosen: p }); }} />}
       {planning
-        ? composing && !plan.full && <button type="button" class={plan.canStart ? "sec-btn" : "cta"} onClick={addToPlan} disabled={starting}><Icon name="plus" size={14} stroke={1.6} />Add to plan</button>
-        : <button type="button" class="cta" onClick={start} disabled={starting || timerUnavailable}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : completed ? `Start another ${minutes}m` : `Start ${minutes}m focus`}</button>}
+        ? composing && !plan.full && <button type="button" class={plan.canStart ? "sec-btn" : "btn primary cta"} onClick={addToPlan} disabled={starting}><Icon name="plus" size={14} stroke={1.6} />Add to plan</button>
+        : <button type="button" class="btn primary cta" onClick={start} disabled={starting || timerUnavailable}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : completed ? `Start another ${minutes}m` : `Start ${minutes}m focus`}</button>}
       {plan.ready && state && !planning && <BlockPlanStart lab={plan} disabled={starting} onOpen={() => { plan.open(); toIntention(); setAnnouncement("Planning a few blocks. Add each one with its length."); }} onUndo={toIntention} />}
       {planning && <>
         {afterBlock}
@@ -652,22 +667,22 @@ export function App() {
       {!planning && afterBlock}
     </section>}
     {parkLab && !active && state && draftWorkspace && <ParkedList key={draftWorkspace} parked={parked} workspace={draftWorkspace} project={mini.context?.project} shared={!!mini.context?.org} />}
-    {(today > 0 || dayStats.streak > 1) && <p class="stats" data-mini-region="stats" data-mini-region-label="Stats">
-      {today > 0 && <span class="stat"><b>{today}</b> {today === 1 ? "block" : "blocks"} completed today</span>}
+    {hasStats && <p class="stats" data-mini-region="stats" data-mini-region-label="Stats">
+      {today > 0 && <span class="stat"><b><RollingNumber value={today} /></b> {today === 1 ? "block" : "blocks"} completed today</span>}
       {today > 0 && dayStats.minutesToday > 0 && <span class="stat"><b>{minutesShort(dayStats.minutesToday)}</b> focused</span>}
       {dayStats.streak > 1 && <span class="stat streak"><b>{dayStats.streak}</b> days in a row</span>}
       {dayStats.streak > 1 && dayStats.minutesWeek > dayStats.minutesToday && <span class="stat"><b>{minutesShort(dayStats.minutesWeek)}</b> in the last 7 days</span>}
     </p>}
-    {(recent.length > 0 || problem === "history") && <section class="recent" aria-labelledby="recent-h" data-mini-region="recent" data-mini-region-label="Recent focus">
-      <h2 id="recent-h">Recent focus{recent.length > 0 && <span class="recent-count" aria-label={`${recent.length} ${recent.length === 1 ? "block" : "blocks"}`}>{recent.length}</span>}</h2>
+    {hasRecent && <section class="recent" aria-labelledby="recent-h" data-mini-region="recent" data-mini-region-label="Recent focus">
+      <h2 id="recent-h">Recent focus{recent.length > 0 && <span class="recent-count" aria-label={`${recent.length} ${recent.length === 1 ? "block" : "blocks"}`}><RollingNumber value={recent.length} /></span>}</h2>
       {problem === "history" && <div>
         <p role="alert" class="error">{recent.length ? "Last confirmed history shown. " : ""}Could not load recent focus: {digestError}</p>
         <button type="button" class="sec-btn" disabled={checkingDigest} onClick={() => refreshDigests.current()}>
           {checkingDigest ? "Checking…" : "Try again"}
         </button>
       </div>}
-      {recent.length > 0 && <ul>
-        {recent.map(d => <li key={d.id}><strong>{d.title || "Focus block"}</strong> · {d.focusedMin} min{d.category ? ` · ${d.category}` : ""} · <time dateTime={d.completedAt} title={new Date(d.completedAt).toLocaleString()}>{whenShort(d.completedAt)}</time>
+      {recent.length > 0 && <ul ref={blocks}>
+        {recent.map(d => <li key={d.id} data-flip-key={d.id}><strong>{d.title || "Focus block"}</strong> · {d.focusedMin} min{d.category ? ` · ${d.category}` : ""} · <time dateTime={d.completedAt} title={new Date(d.completedAt).toLocaleString()}>{whenShort(d.completedAt)}</time>
           {!active && d.title && <Chip size="sm" icon="play" class="again" disabled={starting} label={`Set up ${d.title} again`} onClick={() => setUpAgain(d)}>Again</Chip>}</li>)}
       </ul>}
     </section>}

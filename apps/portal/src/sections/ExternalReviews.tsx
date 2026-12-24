@@ -13,6 +13,7 @@ import {
   type ReviewSource,
 } from "../externalReview";
 import type { ScopeMember } from "../types";
+import { Rows } from "../moves";
 
 const meta = { fontSize: "var(--fs-meta)" } as const;
 const stack = { display: "flex", flexDirection: "column", gap: "var(--sp-3)" } as const;
@@ -76,7 +77,7 @@ function Sources({ projectId, projectName, sources, manages, onChanged }: { proj
       {sources.length === 0
         ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{manages ? "Connect a repository or project to link its items." : "No sources yet. A project manager connects them."}</div>
         : (
-          <ul class="portal-list" aria-label={`Review sources for ${projectName}`}>
+          <Rows keys={sources.map((s) => s.id)} class="portal-list" aria-label={`Review sources for ${projectName}`}>
             {sources.map((s) => (
               <li key={s.id} class="portal-row">
                 <span style={{ flex: 1, minWidth: 0 }}>
@@ -87,7 +88,7 @@ function Sources({ projectId, projectName, sources, manages, onChanged }: { proj
                 {manages && s.status !== "disconnected" && <Button size="sm" disabled={busy} label={`Disconnect ${s.scope}`} onClick={() => void disconnect(s)}>Disconnect</Button>}
               </li>
             ))}
-          </ul>
+          </Rows>
         )}
       {manages && (
         <div style={{ display: "flex", alignItems: "flex-end", gap: "var(--sp-2)" }}>
@@ -142,7 +143,7 @@ function Links({ projectId, projectName, sources, links, manages, onChanged }: {
       {links.length === 0
         ? <EmptyState icon="link" title="No linked items yet" sub={usable.length ? "Link a pull request or issue to make a review task." : "Connect a source first."} />
         : (
-          <ul class="portal-list" aria-label={`Linked items in ${projectName}`}>
+          <Rows keys={links.map((l) => l.id)} class="portal-list" aria-label={`Linked items in ${projectName}`}>
             {links.map((l) => {
               const w = externalReviewWords(l, Date.now());
               return (
@@ -157,7 +158,7 @@ function Links({ projectId, projectName, sources, links, manages, onChanged }: {
                 </li>
               );
             })}
-          </ul>
+          </Rows>
         )}
     </Section>
   );

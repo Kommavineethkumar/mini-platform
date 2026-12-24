@@ -106,6 +106,16 @@ describe("on the Dashboard", () => {
     expect(dialog()?.textContent).toContain("Couldn't refresh: Can't reach Mini right now.");
   });
 
+  it("announces a refresh, and not the minutes passing", async () => {
+    const { store: s } = await mount();
+    await press("Look closer at Pinned notes");
+    const status = () => dialog()?.querySelector('.m-sub [role="status"]')?.textContent;
+    expect(dialog()?.querySelector(".m-sub")?.textContent).toMatch(/^Updated/);
+    expect(status()).toBe("");
+    await act(async () => { s.state("a").value = { ...s.state("a").value, busy: true }; });
+    expect(status()).toBe("Refreshing…");
+  });
+
   it("L in a tile opens it, Escape closes it, and a field in a tile keeps its letters", async () => {
     const { store: s, host } = await mount();
     const at = button("Refresh Words");

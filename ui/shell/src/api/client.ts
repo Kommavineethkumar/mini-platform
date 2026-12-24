@@ -584,7 +584,9 @@ export const api = {
   setActive: (c: Context) => req<Context>("PUT", "/api/v1/contexts/active", c),
   createLocalWorkspace: (name: string, folder?: string, seedStarter?: boolean) => req<{ id: string; name: string; folder?: string }>("POST", "/api/v1/local/workspaces", { name, folder, seedStarter }),
   seedWorkspace: (id: string) => req<{ id: string; name: string; folder?: string }>("POST", `/api/v1/local/workspaces/${encodeURIComponent(id)}/seed`, {}),
-  updateLocalWorkspace: (id: string, patch: { name?: string; folder?: string }) => req("PATCH", `/api/v1/local/workspaces/${encodeURIComponent(id)}`, patch),
+  /** The folder a team workspace has on this computer; null takes it away. */
+  setTeamFolder: (context: Context, folder: string | null) => req<{ workspace: string; folder: string | null }>("PUT", "/api/v1/team/workspace-folder", { context, folder }),
+  updateLocalWorkspace: (id: string, patch: { name?: string; folder?: string | null }) => req("PATCH", `/api/v1/local/workspaces/${encodeURIComponent(id)}`, patch),
   deleteLocalWorkspace: (id: string) => req("DELETE", `/api/v1/local/workspaces/${encodeURIComponent(id)}`),
 
   // accounts
@@ -700,6 +702,11 @@ export const api = {
   started: (app: Pick<InstalledApp, "id" | "scope" | "sha256" | "installedAt">, ok: boolean, error?: string) =>
     req<{ probation: boolean; rolledBack?: boolean; kept?: string; version?: string }>("POST", `/api/v1/apps/${encodeURIComponent(app.id)}/started`, {
       scope: app.scope, sha256: app.sha256, installedAt: app.installedAt, ok, error,
+    }),
+  /** The person puts the version before back, while the host keeps it (24 hours after an update). Not a failed start: that is `started`. */
+  rollBackApp: (app: Pick<InstalledApp, "id" | "scope" | "sha256" | "installedAt">) =>
+    req<{ rolledBack: boolean; from: string; version: string }>("POST", `/api/v1/apps/${encodeURIComponent(app.id)}/rollback`, {
+      scope: app.scope, sha256: app.sha256, installedAt: app.installedAt,
     }),
   uninstall: (id: string, scope?: string, purge = false) => req("DELETE", `/api/v1/apps/${id}${q({ scope, purge: purge ? 1 : undefined })}`),
   uninstallReviewed: (id: string, scope: string, review: string, purge: boolean) =>

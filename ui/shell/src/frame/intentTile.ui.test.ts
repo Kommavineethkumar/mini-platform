@@ -110,7 +110,8 @@ describe("with the lab on", () => {
   it("previews the arrangement and its because line without moving anything, and reads the words without calling out", () => {
     const fetch = vi.spyOn(globalThis, "fetch");
     mount();
-    expect(TILE_EXAMPLES.every((x) => byText(x))).toBe(true);
+    // One pane is open: the two examples that would change the screen, not "compare these two" or "just this".
+    expect(TILE_EXAMPLES.filter((x) => byText(x))).toEqual(["write while reading", "debug with agent below"]);
     type("write the reply while reading the thread");
     expect(root.querySelector(".it-because")?.textContent).toBe("Because “write” gives Notes the most space and “reading” keeps Browser beside it.");
     expect([...root.querySelectorAll(".it-why li")].map((li) => li.textContent)).toContain("Nothing was closed: Terminal stays open out of sight, and Undo arrangement brings the old desk back.");
@@ -118,6 +119,41 @@ describe("with the lab on", () => {
     expect(byText("Arrange")?.hasAttribute("disabled")).toBe(false);
     expect(layout.value).toBe(start);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("with two panes open the other examples join in, and with nothing open the words say what is missing", () => {
+    layout.value = { mode: 2, items: [{ id: "n1", appId: NOTES_APP, viewId: "main", slot: "pane", size: 2 }, { id: "b1", appId: BROWSER_APP, viewId: "main", slot: "pane" }] };
+    focusedId.value = "n1";
+    mount();
+    expect(byText("compare these two")).toBeDefined();
+    expect(byText("just this")).toBeDefined();
+    act(() => { layout.value = { mode: 1, items: [] }; focusedId.value = null; });
+    mount();
+    expect(byText("compare these two")).toBeUndefined();
+    type("compare these two");
+    expect(root.querySelector(".it-miss")?.textContent).toBe("Nothing is open yet for “these” to mean. Open something first, or name it, like “write beside the browser”.");
+  });
+
+  it("speaks the reason in one live line that is there before you type, and only that line", () => {
+    mount();
+    const live = root.querySelector(".it [role=status]");
+    expect(live?.textContent).toBe("");
+    type("write the reply while reading the thread");
+    expect(root.querySelector(".it [role=status]")).toBe(live);
+    expect(live?.textContent).toBe("Because “write” gives Notes the most space and “reading” keeps Browser beside it.");
+    expect(live?.querySelector("button, li")).toBeNull();
+    expect(root.querySelectorAll(".it [role=status], .it [aria-live]")).toHaveLength(1);
+    type("zorblax");
+    expect(live?.textContent).toContain("Nothing open or installed matched “zorblax”");
+  });
+
+  it("the palette's row says where to go when the Arrange menu is not in view", () => {
+    vi.useFakeTimers();
+    try {
+      expect(runCommand(TILE_OPEN)).toBe(true);
+      vi.advanceTimersByTime(10);
+      expect(toasts.value.at(-1)?.text).toBe("The Arrange menu is not in view here. Type what you're about to do in the command bar instead, like “write while reading”.");
+    } finally { vi.useRealTimers(); }
   });
 
   it("Arrange sets the panes in one undo step, closes nothing, and Undo arrangement puts them back exactly", () => {

@@ -294,6 +294,65 @@ fn simple_pkg(dir: &Path, id: &str, extra_caps: Value) -> PathBuf {
 
 // ---------------------------------------------------------------- tests
 
+/// Settings of type `json` and numbers with a range (CONTRACT § 2 "Settings"): what the manifest says reaches the form, and a value
+/// it does not allow is refused in a sentence, whoever sends it, with nothing saved.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn json_settings_and_number_ranges_are_kept_and_checked_on_save() {
+    let t = start(false).await;
+    let manifest = |default: i64| json!({
+        "schema": "mini.app/v1", "id": "dev.test.typed", "name": "Typed", "version": "1.0.0", "publisher": {"id": "test", "name": "Test"},
+        "entry": {"ui": "ui/index.html"}, "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+        "settings": [
+            {"key": "templates", "type": "json", "title": "Templates", "default": {"weekly": true}},
+            {"key": "autosave", "type": "number", "title": "Autosave seconds", "default": default, "min": 2, "max": 60}
+        ]
+    });
+    let pkg = |name: &str, default: i64| build_pkg(&t.pkgs, name, &[("manifest.json", manifest(default).to_string()), ("ui/index.html", "<p>hi</p>".into())]);
+    let (st, r) = t.post("/api/v1/apps/install", &t.shell, json!({ "source": { "kind": "file", "path": pkg("typed-bad", 90) } })).await;
+    assert_eq!((st, r["error"]["code"].as_str()), (400, Some("invalid_input")), "a default outside its own range: {r}");
+    t.install(&pkg("typed", 10), json!({ "kind": "user" }), &[]).await;
+
+    let (_, app) = t.get("/api/v1/apps/dev.test.typed", &t.shell).await;
+    let defs = &app["manifest"]["settings"];
+    assert_eq!((&defs[0]["type"], defs[1]["min"].as_f64(), defs[1]["max"].as_f64()), (&json!("json"), Some(2.0), Some(60.0)), "{defs}");
+
+    let path = "/api/v1/apps/dev.test.typed/settings";
+    let own = t.app_token("dev.test.typed").await;
+    let start = json!({ "templates": { "weekly": true }, "autosave": 10 });
+    assert_eq!(t.get(path, &t.shell).await, (200, start.clone()));
+    for (who, token) in [("the person", &t.shell), ("the app", &own)] {
+        for (patch, why) in [
+            (json!({ "autosave": 90 }), "Autosave seconds must be from 2 to 60."),
+            (json!({ "templates": { "daily": true }, "autosave": 1 }), "Autosave seconds must be from 2 to 60."),
+            (json!({ "templates": "x".repeat(70_000) }), "Templates is too large: 64 KB at most."),
+        ] {
+            let (st, r) = t.put(path, token, patch).await;
+            assert_eq!((st, r["error"]["code"].as_str(), r["error"]["message"].as_str()), (400, Some("invalid_input"), Some(why)), "{who}");
+        }
+    }
+    let raw = t.url(path);
+    let auth = format!("Bearer {}", t.shell);
+    let st = tokio::task::spawn_blocking(move || {
+        agent().put(&raw).header("Authorization", &auth).header("Content-Type", "application/json").send(r#"{"templates": {"weekly": true,}}"#).unwrap().status().as_u16()
+    }).await.unwrap();
+    assert_eq!(st, 400, "text that is not JSON never gets as far as a setting");
+    assert_eq!(t.get(path, &t.shell).await.1, start, "a refused save changes nothing, not even the settings beside it");
+
+    let (st, s) = t.put(path, &t.shell, json!({ "templates": [{ "name": "Stand-up" }], "autosave": 60 })).await;
+    assert_eq!((st, &s), (200, &json!({ "templates": [{ "name": "Stand-up" }], "autosave": 60 })));
+    // null puts the app's own default back.
+    let (st, s) = t.put(path, &t.shell, json!({ "templates": null })).await;
+    assert_eq!((st, &s["templates"]), (200, &json!({ "weekly": true })));
+
+    // The remote deck gets the range, and never a json setting it could only save back as text.
+    let (st, snap) = t.get("/api/v1/remote/state", &t.shell).await;
+    assert_eq!(st, 200, "{snap}");
+    let row = snap["apps"].as_array().unwrap().iter().find(|a| a["id"] == "dev.test.typed").expect("the app is in the snapshot");
+    let keys: Vec<&str> = row["settingsSchema"].as_array().unwrap().iter().filter_map(|s| s["key"].as_str()).collect();
+    assert_eq!((keys, row["settingsSchema"][0]["max"].as_f64()), (vec!["autosave"], Some(60.0)));
+    assert_eq!(row["settingsValues"], json!({ "autosave": 60 }));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn install_review_contexts_settings_kv_uninstall() {
     let t = start(false).await;

@@ -20,8 +20,6 @@ body:not(.compact-view) { background: var(--ground); }
 .sm h2 { font-size: var(--fs-title); line-height: var(--lh-tight); margin: 0; font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .sm p { margin: 0; }
 .sm .num { font-variant-numeric: tabular-nums; }
-.sm .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
-.sm .btn.primary:hover:not(:disabled) { filter: none; opacity: .9; box-shadow: none; }
 .page-h { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); flex-wrap: wrap; padding-bottom: var(--sp-05); }
 .page-h p { margin-top: 3px; max-width: 58ch; font-size: var(--fs-sm); text-wrap: pretty; }
 html[data-in-shell="true"] .page-h { align-items: center; }
@@ -53,6 +51,12 @@ html[data-in-shell="true"] .page-h p { margin-top: 0; }
 .tile-v { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: calc(22px * var(--text-scale)); font-weight: var(--fw-semibold); letter-spacing: -.02em; line-height: 1.2; color: var(--ink); }
 .tile .t-meta { font-size: var(--fs-meta); color: var(--muted); }
 .tile .spark { margin-top: var(--sp-15); }
+
+/* Before the first numbers, and before a chart has two of them: the room the chart will take, so the page does not jump. */
+.sm-wait { display: flex; flex-direction: column; gap: var(--sp-3); }
+.sm-wait .page-h { min-height: var(--hit); }
+.sm-wait .tile { min-height: calc(125px * var(--text-scale)); box-sizing: border-box; }
+.chart-wait { min-height: 210px; display: flex; flex-direction: column; justify-content: center; }
 
 /* charts */
 .lc { position: relative; min-width: 0; }

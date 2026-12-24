@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { PtySession } from "@mini/sdk";
 import { orderSessions, sidebarEntries } from "../src/sessions";
 
 describe("sidebar entries", () => {
@@ -13,5 +14,14 @@ describe("sidebar entries", () => {
       ["p1", "session", "zsh · mini", "/home/v/mini", 10, false],
       ["p3", "session", "zsh · srv", "/srv", 20, true],
     ]);
+  });
+
+  it("names a session by its folder and program instead of the prompt, and counts names that are the same", () => {
+    const titles = (list: Record<string, unknown>[]) => sidebarEntries(orderSessions(list.map((s, i) => ({ id: `p${i}`, cwd: "/home/v/site", shell: "/bin/zsh", status: "running", startedAt: i + 1, ...s })) as PtySession[]), null).map((e) => e.title);
+    expect(titles([{ title: "ana@laptop: ~/work/site" }, { title: "ana@laptop:~" }, { title: "ana@laptop: /" }])).toEqual(["site", "~", "/"]);
+    expect(titles([{ title: "ana@laptop: ~/work/site", foreground: { name: "node" } }, { title: "ana@laptop: ~/work/site" }])).toEqual(["site · node", "site"]);
+    expect(titles([{ title: "ana@laptop: ~/site" }, { title: "vim notes.md" }, { title: "ana@laptop: ~/site/" }])).toEqual(["site 1", "vim notes.md", "site 2"]);
+    // Words that only look alike, and a name the person gave, stay.
+    expect(titles([{ title: "npm run build: done" }, { title: "ana@laptop: ~/site", customName: "ana@laptop: ~/site" }])).toEqual(["npm run build: done", "ana@laptop: ~/site"]);
   });
 });

@@ -48,6 +48,10 @@ describe("page actions are not pages looked at", () => {
     expect(headFamilies(steps)).toBe("Looked at 2 pages · 6 actions on pages");
     expect(headFamilies(steps.slice(0, 2))).toBe("Looked at 2 pages");
     expect(headFamilies([page("n", "browser.navigate.v1")])).toBe("Looked at 1 page");
+    // A page that did not open was not looked at.
+    const missed = { ...page("m", "browser.navigate.v1"), status: "error" as const };
+    expect(headFamilies([missed])).toBe("1 page not opened");
+    expect(headFamilies([page("n", "browser.navigate.v1"), missed])).toBe("Looked at 1 page · 1 page not opened");
     const run = { status: "done", startedAt: 0, endedAt: 1, steps, files: [], children: [] } as unknown as Run;
     expect(changesLine(runChanges(run))).toBe("6 actions on pages");
   });

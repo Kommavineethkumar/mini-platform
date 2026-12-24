@@ -113,7 +113,7 @@ describe("the chat's header", () => {
   });
 
   describe("Following chats started from another device", () => {
-    const ROW = "Switch to chats started from another device";
+    const ROW = "Chats from other devices";
     afterEach(() => localStorage.removeItem("mini.agent.followRemote"));
 
     it("is a checked row of More, not a button of the bar, and the row flips the setting", async () => {

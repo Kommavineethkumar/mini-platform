@@ -107,6 +107,17 @@ describe("in the Browser layout", () => {
     expect(root.querySelector('[aria-label="Roadmap"]')).not.toBeNull();
   });
 
+  it("folds a long list of open items, of an app on screen and of one that is not, and keeps the one on screen in sight", () => {
+    const many = Array.from({ length: 9 }, (_, i) => board(`B${i}`, { state: { active: true }, ownerInstance: `v${i}`, lastActiveAt: now.value - i * 60_000 }));
+    const shown = () => many.map((e) => e.title).filter((t) => root.querySelector(`[aria-label="${t}"]`));
+    sidebarEntries.value = many;
+    act(() => render(h(ArcList, { onMenu: vi.fn() }), root));
+    expect(shown()).toEqual(["B0", "B1", "B2", "B3", "B4"]);
+    act(() => open("canvas"));
+    act(() => { sidebarEntries.value = many.map((e, i) => (i === 8 ? { ...e, ownerInstance: layout.value.items[0]?.id } : e)); });
+    expect(shown()).toEqual(["B0", "B1", "B2", "B3", "B8"]);
+  });
+
   it("closes an app from its row", () => {
     open("notes", "canvas");
     act(() => render(h(ArcList, { onMenu: vi.fn() }), root));
@@ -138,5 +149,23 @@ describe("in the other layouts", () => {
     press(row("notes").querySelector(".sb-r"));
     expect(layout.value.items.map((i) => i.appId)).toEqual(["notes"]);
     expect(row("notes").querySelector(".sb-r")?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("says how many rows it draws, and keeps the app in front in sight once the rows scroll", () => {
+    sidebarLayout.value = "thread";
+    open("canvas", "builder", "agent", "notes");
+    act(() => render(h(Sidebar, { sheet: true }), root));
+    const box = root.querySelector<HTMLElement>(".sb-openapps");
+    if (!box) throw new Error("no open apps");
+    // openApps.css: the box gives up height to the list, down to two of these.
+    expect(box.style.getPropertyValue("--rows")).toBe("4");
+    // Room for two of the four: rows of 40 in a box from 0 to 80.
+    const span = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 200, width: 200, height: bottom - top, x: 0, y: top, toJSON: () => ({}) });
+    box.getBoundingClientRect = () => span(0, 80);
+    for (const [i, id] of ["canvas", "builder", "agent", "notes"].entries()) row(id).getBoundingClientRect = () => span(i * 40 - box.scrollTop, (i + 1) * 40 - box.scrollTop);
+    press(row("agent").querySelector(".sb-r"));
+    expect(box.scrollTop).toBe(40);
+    press(row("canvas").querySelector(".sb-r"));
+    expect(box.scrollTop).toBe(0);
   });
 });

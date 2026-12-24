@@ -502,7 +502,6 @@ export function LibraryPage(props: PageProps) {
         {/* The chips count the whole catalog, so on Updates ("26 apps" over "Everything is up to date") they only mislead; they stay while a kind is picked, to undo it. */}
         {tab !== "installed" && (tab !== "updates" || kind !== "all") && (kindChips.length > 2 || kind !== "all") && (
           // Left and Right (Home, End) move between the chips, so a keyboard person need not Tab through each one.
-          // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys between the chip buttons inside the group
           <div class="kind-chips" role="group" aria-label="Kind" onKeyDown={(ev) => {
             const chips = [...(ev.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>(".kind-chip")];
             const at = chips.indexOf(ev.target as HTMLButtonElement);
