@@ -8,6 +8,9 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
 
 - In a team workspace or project, a chat's More menu and its menu in the chat list have **Share with \<workspace\>…**. The dialog shows the
   name, an optional note, and every message exactly as it would go, each with its own tick. **Share chat** puts the copy there.
+- **One answer**: an answer's own More menu has the same **Share with \<workspace\>…**. The dialog then starts with only that answer and what
+  was asked for it ticked, says how many other messages stay with the person, and shows them on **Show them**. In a chat that is shared
+  already it adds to what teammates have and takes nothing back.
 - **How long** in that dialog: until the person stops it, or for a day, a week or a month. The chat says until when. After that it is on no
   one's list, no agent finds it, and its messages are removed the next time the person who shared it opens the Agent there. Updating the
   chat can change it. What a teammate added to a chat of their own by then stays with them.

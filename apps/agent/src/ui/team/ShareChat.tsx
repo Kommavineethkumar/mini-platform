@@ -21,12 +21,22 @@ type Term = "open" | "as" | (typeof TERMS)[number]["value"];
 export const endDay = (at: number, now = Date.now()): string => new Date(at).toLocaleString(undefined, at - now < 2 * DAY_MS ? { weekday: "long", hour: "numeric", minute: "2-digit" } : { day: "numeric", month: "long" });
 type Ready = { title: string; choices: Extract<Choices, { ok: true }>; before?: { chat: SharedChat; mine: Mine }; from?: SharedChat };
 
-export function ShareChat({ host, chatId, onDone, onClose }: { host: TeamHost; chatId: string; onDone: (chat: SharedChat, updated: boolean, /** What did not go along, for the person. */ missed?: string) => void; onClose: () => void }) {
+/** One answer with what was asked for it: every message of the person's own right before it. */
+export function withQuestion(turns: readonly Pick<Choice, "id" | "who">[], answer: string): string[] {
+  const at = turns.findIndex((t) => t.id === answer && t.who === "agent");
+  let first = at;
+  while (first > 0 && turns[first - 1]?.who === "person") first--;
+  return at < 0 ? [] : turns.slice(first, at + 1).map((t) => t.id);
+}
+
+export function ShareChat({ host, chatId, answer, onDone, onClose }: { host: TeamHost; chatId: string; /** Start from this answer, and what is shared already. */ answer?: string; onDone: (chat: SharedChat, updated: boolean, /** What did not go along, for the person. */ missed?: string) => void; onClose: () => void }) {
   const [found, setFound] = useState<Ready | string>();
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
   const [term, setTerm] = useState<Term>("open");
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  /** The messages on screen while the rest is folded away: those that go when it opens. */
+  const [few, setFew] = useState<ReadonlySet<string>>();
   /** Undefined until the person changes it. */
   const [carries, setCarries] = useState<boolean>();
   const [sending, setSending] = useState(false);
@@ -46,7 +56,11 @@ export function ShareChat({ host, chatId, onDone, onClose }: { host: TeamHost; c
       setTitle(before?.chat.title ?? (cleanLine(redactSecrets(next.title).text, NAME_MAX) || "Chat"));
       setNote(before?.chat.note ?? "");
       setTerm(before?.chat.until ? "as" : "open");
-      setTicked(new Set([...choices.turns.map((t) => t.id), STANDS].filter((id) => !kept.has(id))));
+      const one = answer === undefined ? [] : withQuestion(choices.turns, answer), sent = new Set(before?.mine.sent);
+      if (answer !== undefined && !one.length) { setFound("There is nothing in this answer that can be shared."); return; }
+      const start = new Set([...choices.turns.map((t) => t.id), STANDS].filter((id) => one.length ? sent.has(id) || one.includes(id) : !kept.has(id)));
+      setTicked(start);
+      if (one.length && choices.turns.some((t) => !start.has(t.id))) setFew(start);
       setFound({ title: next.title, choices, ...(before ? { before } : {}), ...(from ? { from } : {}) });
     }, () => { if (live) setFound("This chat can't be opened right now. Try again in a moment."); });
     return () => { live = false; };
@@ -86,10 +100,12 @@ export function ShareChat({ host, chatId, onDone, onClose }: { host: TeamHost; c
   };
   const tick = (id: string, on: boolean) => setTicked((now) => { const next = new Set(now); if (on) next.add(id); else next.delete(id); return next; });
   const all = turns.length > 0 && going.length === turns.length;
+  const listed = few ? turns.filter((t) => few.has(t.id)) : turns, folded = turns.length - listed.length;
+  const list = useRef<HTMLUListElement>(null);
 
-  return <Dialog title={before ? "Update shared chat" : `Share with ${host.team}`} class="tc-dialog" width={620} onClose={onClose}
+  return <Dialog title={before ? "Update shared chat" : answer !== undefined ? `Share an answer with ${host.team}` : `Share with ${host.team}`} class="tc-dialog" width={620} onClose={onClose}
     footer={<><Button onClick={onClose}>{typeof found === "string" ? "Close" : "Cancel"}</Button>
-      {typeof found !== "string" && <Button kind="primary" disabled={!ready || sending || !!wait || tooLong || !going.length || !name} onClick={() => void go()}>{sending ? (before ? "Updating…" : "Sharing…") : before ? "Update shared chat" : "Share chat"}</Button>}</>}>
+      {typeof found !== "string" && <Button kind="primary" disabled={!ready || sending || !!wait || tooLong || !going.length || !name} onClick={() => void go()}>{sending ? (before ? "Updating…" : "Sharing…") : before ? "Update shared chat" : answer !== undefined ? "Share answer" : "Share chat"}</Button>}</>}>
     {found === undefined ? <div class="tc-wait" role="status"><Spinner /><p>Opening the chat…</p></div>
       : typeof found === "string" ? <EmptyPanel size="compact" icon="lock" title="This chat can't be shared" body={found} />
         : <div class="tc-share">
@@ -110,9 +126,10 @@ export function ShareChat({ host, chatId, onDone, onClose }: { host: TeamHost; c
           <section class="tc-pick" aria-label="Messages to share">
             <div class="tc-pick-head">
               <h3>{all ? messages(turns.length) : `${going.length.toLocaleString("en-US")} of ${messages(turns.length)}`}</h3>
-              <Button size="sm" kind="ghost" disabled={sending} onClick={() => setTicked((now) => new Set([...(all ? [] : turns.map((t) => t.id)), ...(now.has(STANDS) ? [STANDS] : [])]))}>{all ? "Untick all" : "Tick all"}</Button>
+              {!folded && <Button size="sm" kind="ghost" disabled={sending} onClick={() => setTicked((now) => new Set([...(all ? [] : turns.map((t) => t.id)), ...(now.has(STANDS) ? [STANDS] : [])]))}>{all ? "Untick all" : "Tick all"}</Button>}
             </div>
-            <ul class="tc-choices">{turns.map((t) => <Message key={t.id} turn={t} on={ticked.has(t.id)} fresh={!!known && !known.has(t.id)} disabled={sending} onTick={tick} />)}</ul>
+            <ul ref={list} class="tc-choices">{listed.map((t) => <Message key={t.id} turn={t} on={ticked.has(t.id)} fresh={!!known && !known.has(t.id)} disabled={sending} onTick={tick} />)}</ul>
+            {folded > 0 && <p class="tc-note"><span>{folded === 1 ? "1 other message stays" : `${folded.toLocaleString("en-US")} other messages stay`} with you. <LinkButton size="sm" onClick={() => { setFew(undefined); requestAnimationFrame(() => list.current?.querySelector<HTMLElement>("input")?.focus({ preventScroll: true })); }}>{folded === 1 ? "Show it" : "Show them"}</LinkButton></span></p>}
           </section>
           {ready?.choices.writing && <p class="tc-note"><Icon name="info" size={14} /><span>The answer being written now isn't included. Update the shared chat when it is done.</span></p>}
           {hidden > 0 && <p class="tc-note"><Icon name="shield" size={14} /><span>{hidden === 1 ? "Something that looks like a password or key is" : `${hidden} things that look like passwords or keys are`} replaced with [redacted]. Read the messages for anything else that is private.</span></p>}
