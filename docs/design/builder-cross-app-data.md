@@ -9,7 +9,7 @@ lives, `mini.show` ([builder-app-opens.md](builder-app-opens.md)).
 
 - **The route.** One app invokes another app's action: capability `actions.invoke`. A view's own token may call
   `POST /api/v1/actions/invoke` for another app's action when the app's grant covers it (docs/HOST_API.md).
-- **Scoping.** The manifest entry takes `actions: [...]`, 1 to 24 exact ids or `*.` tail patterns
+- **Scoping.** The manifest entry takes `actions: [...]`, 1 to 32 exact ids or `*.` tail patterns
   (`crates/mini-contract/src/invoke_scope.rs`). The host checks the declaration and the grant on every call; anything
   else is `forbidden`, `detail.reason: "action_not_declared"`.
 - **What the person is asked.** Mini's install review reads "Can use only these actions of other apps: …". An update
