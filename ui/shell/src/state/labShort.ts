@@ -139,6 +139,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   typeevent: "Turns one typed line into a filled event form for you to check.",
   dayload: "Shows how much of each weekday is booked, in the Week view.",
   endearly: "Starts new events a little shorter, to leave a gap before the next.",
+  sharefree: "Copies the times you are free, days and hours only, for you to paste.",
+  everyonesday: "One column for each person in Day, with the time that is open for all of them.",
   pond: "Shows how hard each part of Mini is working, as a living picture.",
   moldtalk: "Say how a table or chart should change, and it changes.",
   policyread: "Read your organisation's rules in plain sentences.",
@@ -299,6 +301,16 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   relatednotes: "Shows other notes that share this one's unusual words, ready to link.",
   followup: "Turns meeting notes into a message with what was decided and who does what.",
   notetables: "Add rows and columns to a table in a note, and move between cells with Tab.",
+  // Files
+  comparefiles: "See which of two files is newer and what differs between them.",
+  foldernote: "Shows a folder's README beside its files, or offers to start one.",
+  tidyfolder: "Sorts loose files into folders by kind, month or name, after you have looked.",
+  filetree: "Opens folders in place, so you see the whole tree at once.",
+  // Editor
+  twofiles: "Keep one file open to read beside the one you are writing.",
+  fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
+  replacefiles: "See each change first, then replace a word across the whole folder in one press.",
+  filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */

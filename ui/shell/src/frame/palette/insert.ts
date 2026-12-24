@@ -40,6 +40,13 @@ export function caretSpot(el: Element | null): CaretSpot | null {
   return null;
 }
 
+/** Apps where a line break typed at the caret runs the line. */
+const RUNS_LINES: ReadonlySet<string> = new Set(["dev.mini.terminal"]);
+/** Where text an app wrote may be typed: `spot`, but not several lines into a terminal, which would run them unread. Then it is copied. */
+export function spotForAppText(spot: CaretSpot | null, text: string, appOf: (itemId: string) => string | undefined): CaretSpot | null {
+  return spot?.kind === "pane" && /[\r\n]/.test(text) && RUNS_LINES.has(appOf(spot.itemId) ?? "") ? null : spot;
+}
+
 export interface PutDeps {
   /** Ask the pane's app to insert; true when it says a field took it. */
   askPane: (itemId: string, frame: HTMLIFrameElement, text: string) => Promise<boolean>;

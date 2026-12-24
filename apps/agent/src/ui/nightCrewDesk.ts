@@ -23,7 +23,7 @@ export interface NightCrewHost {
   watch?: (fn: () => void) => () => void;
 }
 
-const OFF = "The night crew is off. Turn it on in Settings › Labs › The night crew.";
+const OFF = "The night crew is off. Turn it on in Settings › Labs › Overnight tasks for helpers.";
 
 export class NightCrewDesk {
   board: CrewBoard = readBoard(undefined);
