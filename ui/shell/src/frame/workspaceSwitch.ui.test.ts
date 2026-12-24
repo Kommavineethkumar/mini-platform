@@ -219,17 +219,17 @@ describe("the two kinds of workspace on screen (docs/design/workspaces.md)", () 
 
   it("New personal workspace refuses a taken name and a half path beside their fields, and makes nothing", async () => {
     act(() => render(h(NewWorkspaceDialog, {}), root));
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
     expect(dialog.textContent).toContain("New personal workspace");
-    const [name, folder] = [...dialog.querySelectorAll("input")];
+    const [name, folder] = [...dialog.querySelectorAll("input")] as [HTMLInputElement, HTMLInputElement];
     const type = (el: HTMLInputElement, v: string) => act(() => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); });
-    const create = () => [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Create")!;
-    type(name!, "atlas"); type(folder!, "projects/mini");
+    const create = () => [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Create") as HTMLButtonElement;
+    type(name, "atlas"); type(folder, "projects/mini");
     await act(async () => { create().click(); });
     expect(dialog.textContent).toContain("You already have a workspace with that name.");
     expect(dialog.textContent).toContain("Use a full folder path");
     expect(api.createLocalWorkspace).not.toHaveBeenCalled();
-    type(name!, "Research"); type(folder!, "~/projects/mini");
+    type(name, "Research"); type(folder, "~/projects/mini");
     await act(async () => { create().click(); });
     expect(api.createLocalWorkspace).toHaveBeenCalledWith("Research", "~/projects/mini");
   });
