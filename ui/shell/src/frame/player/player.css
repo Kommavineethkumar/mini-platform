@@ -26,7 +26,7 @@
 .pl-main { justify-content: center; }
 .pl-row > .btn.ghost:first-child { margin-inline-start: calc(-1 * var(--sp-2)); }
 .pl-label { color: var(--muted); }
-.pl-note { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: 1.4; }
+.pl-note { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); }
 .pl-said { color: var(--ink2); }
 .pl-said:empty { display: none; }
 .pl-others { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: var(--sp-2) 0 0; list-style: none; border-top: 1px solid var(--hair); }

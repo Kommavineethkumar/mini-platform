@@ -814,7 +814,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
         Only the first {PACKET_MAX_ENTRIES} eligible pages go in this packet. The review below shows what was left out.
       </div>}
       {plan ? (
-        <section aria-label="What will be sent" style={{ fontSize: "var(--fs-sm)", lineHeight: 1.45 }}>
+        <section aria-label="What will be sent" style={{ fontSize: "var(--fs-sm)", lineHeight: "var(--lh)" }}>
           {plan.confirm.slice(0, -1).map((l, i) => <div key={i} style={{ paddingTop: "var(--sp-05)" }}>{l}</div>)}
           <div style={{ paddingTop: "var(--sp-05)" }}>{revisionLink ? "The earlier revision will stay exactly as it was." : target?.versionedPackets ? "This starts a new packet, even if another has the same title." : "This Portal shares a standalone copy, not a revision history."}</div>
           <ol style={{ paddingInlineStart: "var(--sp-5)" }}>

@@ -3,6 +3,7 @@
 // `storage.kv` keys the app writes through its collab rooms (see widgets.ts). It never reads or writes a team's server.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 import { ONLY_ME_ROOM, READ_CAP, busyRoom, calendarChoices, chosenEvents, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, talkRoom, whichRoom, type NextChosen, type ScheduleWidget } from "./widgets";
 import { daysChoices, daysUntilWidget } from "./daysUntil";
@@ -10,7 +11,7 @@ import { eventWhen, type EventWhen } from "./eventWhen";
 import { ORIGINS_KEY, readOrigins } from "./origin";
 import { originEvents, type OriginEvents } from "./originEvents";
 import { riverLab } from "./river";
-import { byRecipes, listEvents, mayReadPrivate, recipesReadPrivate } from "./agentEvents";
+import { byRecipes, chatReadsPrivate, listEvents, mayReadPrivate, recipesReadPrivate } from "./agentEvents";
 import { withText } from "./eventsText";
 import { type EventAsk, type OneEvent, oneEvent } from "./oneEvent";
 import { listBlocks, mayReadBlocks, mayReadTodos, type BlockList } from "./blocksList";
@@ -27,6 +28,7 @@ import { datesDay, mayAskDates, type DatesDay } from "./datesDay";
 import { nextScreen } from "./launcherScreen";
 import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime";
 import { mayAskAbout, mayAskToday, plannedFor, plannedToday, type PlannedEvents, type PlannedToday } from "./about";
+import { eventPageLinks } from "./pageLinks";
 import { dayFor, mayReadDay, showsTitles, type DayList } from "./day";
 import { AFTER_SHOWN_MS, afterCard, asksAfter, justEnded, meetingOf, notesActionId, offersNotes, readAsked, soonStarts, withAsked, withNotes, type Asked } from "./aroundMeeting";
 import { countReady, opensReady, readyActionId, readyKey, readyLabel, scheduleKey } from "./readyCard";
@@ -50,11 +52,12 @@ export type ScheduleActions = {
   "schedule.launcher.next.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
   "schedule.time.open.v1": { input: { minutes: number; from?: string; until?: string; days?: number; limit?: number }; output: OpenTimes };
   "schedule.hours.read.v1": { input: { from?: string; to?: string } | undefined; output: HoursList };
-  "schedule.about.list.v1": { input: { app: string; tasks: string[] }; output: PlannedEvents };
+  "schedule.about.list.v1": { input: { app: string; tasks: string[]; todos?: { id: string; noteId: string; text: string }[] }; output: PlannedEvents };
   "schedule.dates.day.v1": { input: { from: string; to: string }; output: DatesDay };
   "schedule.event.when.v1": { input: { id: string; day?: string }; output: EventWhen };
   "schedule.origin.events.v1": { input: { app: string; params: Record<string, string>; ids?: string[] }; output: OriginEvents };
   "schedule.about.today.v1": { input: Record<string, never> | undefined; output: PlannedToday };
+  "schedule.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
   "schedule.meetings.next.v1": { input: Record<string, never> | undefined; output: { meetings: NextMeeting[] } };
 };
 
@@ -436,6 +439,14 @@ export default defineWorker<ScheduleActions>({
     const now = Date.now();
     const replies = me ? await readAnswers(ctx, keys, events, sharedAhead(events, now)).catch(() => undefined) : undefined;
     return { meetings: nextMeetings(events, now, { me, onlyMe, replies }) };
+  },
+
+  // The events that name a web page (interface `page.links`, pageLinks.ts), for the Browser acting for the person and nobody
+  // else. An Only me event stays out unless the person lets other readers have those; their own personal schedule is in it.
+  async "schedule.page.links.v1"(_input, ctx) {
+    if (!isPageLinksActor(ctx.actor, ctx.task)) return { items: [] };
+    const { events, capped, onlyMe } = await readEvents(ctx, { cap: ALL_CAP });
+    return eventPageLinks(chatReadsPrivate(ctx.settings) ? events : events.filter((s) => !onlyMe.has(s)), Date.now(), capped);
   },
 
   // "Show what's next" in Mini's launcher. Only the person sees their Only me events in full; anyone else as in the list above.

@@ -26,6 +26,15 @@ describe("the list of ready-made apps", () => {
     expect(Object.keys(READY_CARDS).sort()).toEqual(WORK_STARTERS.map((s) => s.picture).sort());
     for (const s of WORK_STARTERS) expect(READY.find((r) => r.id === READY_CARDS[s.picture])?.name).toBe(s.label);
   });
+  it("keeps a board card's second line in the flow: laid out as a grid, WebKit drew it over a name of two lines", () => {
+    const board = ALL.filter((s) => Object.values(s.views).some((v) => v.kind === "board"));
+    expect(board.length).toBeGreaterThan(0);
+    for (const s of board) {
+      const css = composeApp(s).html.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? "";
+      expect(css, s.id).toContain(".lane .mk-card[data-move] .mk-open");
+      expect(css, s.id).not.toMatch(/\.lane \.mk-foot \{[^}]*contents/);
+    }
+  });
   it("has words for the box, what is in each and three asks for later", () => {
     for (const r of READY) {
       expect(r.text.length, r.id).toBeGreaterThan(30);

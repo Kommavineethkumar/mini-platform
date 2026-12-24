@@ -280,10 +280,11 @@ export function briefSystemPrompt(): string {
  * from the request when there is one (see `briefMessages`), and the page structure for the app's style (`pageText`). The
  * page is counted first and the brief trimmed to what is left, so the whole prompt holds its token budget. The brief's
  * STYLE line never reaches the builder: code writes the style, and the builder only sees the structure it resolves to.
+ * `background` is what the project it is for is about (core/forProject.ts), below the person's own words.
  * `others` is how the app may hand things to other apps (`sendsText`, sends.ts), when it may.
  */
-export function createMessages(request: string, notes?: Minded, brief?: string, style: Style = DEFAULT_STYLE, others = ""): PromptMessage[] {
-  const asked = fitAsk(request) + notesText(notes) + (others ? `\n\n${others}` : "");
+export function createMessages(request: string, notes?: Minded, brief?: string, style: Style = DEFAULT_STYLE, others = "", background?: string): PromptMessage[] {
+  const asked = fitAsk(request) + notesText(notes) + (background ? `\n\n${background}` : "") + (others ? `\n\n${others}` : "");
   const page = `\n\n${pageText(style)}`;
   const used = estimateTokens(SYSTEM_PROMPT) + estimateTokens(asked) + estimateTokens(page) + estimateTokens(`\n\n${BRIEF_INTRO}\n`);
   const fitted = brief ? fitBrief(withoutStyle(brief), used) : "";
@@ -313,9 +314,9 @@ export interface BriefAsk {
 }
 
 /** The planning turn before a new app is written: the meta-prompt, then the person's request and notes. */
-export function briefMessages(request: string, notes?: Minded, ask: BriefAsk = {}, catalog?: string): PromptMessage[] {
+export function briefMessages(request: string, notes?: Minded, ask: BriefAsk = {}, catalog?: string, background?: string): PromptMessage[] {
   // The other apps' actions this Mini has (`catalogText`, core/app/crossApp.ts), shown when there are any.
-  const others = catalog ? `\n\n${catalog}` : "";
+  const others = (background ? `\n\n${background}` : "") + (catalog ? `\n\n${catalog}` : "");
   const rule = ask.answered
     ? `You asked the person: "${ask.answered}" Their answer is the last line of the request above. You may not ask another question: decide everything else yourself.\n\n`
     : ask.mayAsk

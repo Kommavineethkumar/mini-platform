@@ -159,7 +159,11 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
     if (!book.page(page.id)?.snippets.some((s) => s.id === id)) return;
     landing.current = { id };
     seen?.putBack(c.id, id);
-    say("Put the snippet back.", () => { focusAfter(() => onPage(".sf-news button") ?? part(page.snippets[0]?.id ?? "")); book.removePart(page.id, id); seen?.deleted(id); say(""); });
+    say("Put the snippet back.", () => {
+      const kept = book.removePart(page.id, id, words);
+      if (kept) { focusAfter(() => part(id)); return say(kept); }
+      focusAfter(() => onPage(".sf-news button") ?? part(page.snippets[0]?.id ?? "")); seen?.deleted(id); say("");
+    });
   };
   const news = seen?.changes ?? [];
   const exportMarkdown = async () => say((await copy(toMarkdown(page))) ? "Copied the page as markdown." : "Could not copy to the clipboard.");
