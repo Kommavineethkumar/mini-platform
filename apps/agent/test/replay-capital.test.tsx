@@ -162,7 +162,7 @@ describe("Replay: a planned hour comes back off the calendar through Capital", (
 
     await click(inPanel("Take back this step"));
     await settleUntil(() => !!inPanel("Take it back"));
-    expect(panel()?.textContent).toContain("Capital takes it back with its own action, Delete an hour: Take “Write the Q3 summary” at 14:00 on 2026-12-12 off the plan.");
+    expect(panel()?.textContent).toContain("Capital takes it back with its own action, Delete one planned hour: Take “Write the Q3 summary” at 14:00 on 2026-12-12 off the plan.");
     // The check only read.
     expect(calls).toEqual([]);
     expect(app.hours()).toHaveLength(1);

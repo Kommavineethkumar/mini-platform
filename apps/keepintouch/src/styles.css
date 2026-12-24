@@ -18,7 +18,17 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .kt-sum { flex: 1; min-width: 0; padding-top: max(0px, calc((var(--hit) - 1lh) / 2)); font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
 .kt-filters { display: flex; flex-direction: column; gap: var(--sp-25); }
 .kt-first { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); }
-.kt-starters { justify-content: center; }
+/* The first names, and under them a line for each with when they last talked. */
+.kt-first, .keepintouch .mini-empty-panel-extra { width: 100%; }
+.kt-names { display: flex; flex-direction: column; gap: var(--sp-3); width: min(480px, 100%); text-align: start; }
+.kt-names > .muted, .kt-every { font-size: var(--fs-sm); }
+.kt-every { display: flex; align-items: center; gap: var(--sp-2); }
+.kt-asks { display: flex; flex-direction: column; }
+.kt-asks > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-15) var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--hair-0); }
+.kt-ask-who { display: flex; flex: 1 1 9em; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.kt-ask-who b { font-weight: var(--fw-medium); }
+.kt-ask-who .muted { font-size: var(--fs-sm); }
+.kt-do { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 
 /* ---------------------------------------------------------------- lists */
 .kt-groups { container: kt / inline-size; display: flex; flex-direction: column; gap: var(--sp-5); }
@@ -65,6 +75,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .kt-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .kt-acts .kt-did { min-height: var(--hit); }
 .kt-grow { flex: 1; }
+.kt-adds { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .kt-facts { display: grid; gap: var(--sp-15); margin: 0; }
 /* The labels share a column: as wide as they need, up to about a third, so a long one is not a tower of short words. */
 .kt-facts { grid-template-columns: fit-content(31%) minmax(0, 1fr); }
@@ -104,12 +115,17 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .kt-field .hint { margin: 0; }
 /* Day, month and year stay on one line as long as each can be read: the month and the year give way together. */
 .kt-date { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.kt-date > :not(:first-child) { flex: 1 1 104px; min-width: 0; }
-.kt-date > :nth-child(2) { max-width: 128px; }
-.kt-date > :nth-child(3) { max-width: 118px; }
+.kt-date > :not(:first-child) { flex: 1 1 calc(104px * var(--text-scale)); min-width: 0; }
+.kt-date > :nth-child(2) { max-width: calc(128px * var(--text-scale)); }
+.kt-date > :nth-child(3) { max-width: calc(118px * var(--text-scale)); }
 .kt-add { display: flex; box-sizing: border-box; width: 100%; align-items: flex-start; gap: var(--sp-2); }
 .kt-add > :first-child { flex: 1; min-width: 0; }
 .kt-other { display: flex; width: 100%; flex-direction: column; gap: var(--sp-2); padding-bottom: var(--sp-3); }
 .kt-foot-start { margin-inline-end: auto; }
 .kt-tickhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); }
 .kt-ticks { display: flex; flex-direction: column; gap: var(--sp-25); margin-top: calc(-1 * var(--sp-2)); padding: var(--sp-3); border-radius: var(--r-md); background: var(--fill); }
+
+/* Forced colours drop shadows and fills: the cards keep an edge. */
+@media (forced-colors: active) {
+  .kt-card, .kt-beside-card { border: 1px solid CanvasText; }
+}

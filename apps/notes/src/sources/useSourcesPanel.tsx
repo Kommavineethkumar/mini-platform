@@ -6,7 +6,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { SourceRef } from "@mini/sdk";
 import { formatReferences } from "@mini/sdk/cite";
-import { Button, ListRow, Portal, Segmented, Sheet } from "@mini/kit";
+import { Button, ListRow, Portal, Segmented, Sheet, useMakesRoom } from "@mini/kit";
 import { MAX_TEXT } from "../core";
 import type { Edit } from "../insert/rules";
 import { applyEdit } from "../insert/textEdit";
@@ -14,7 +14,8 @@ import { lineStart, showSpot } from "../placeView";
 import { focusMore } from "../ui/EditorMenus";
 import type { Ref, Sel } from "../ui/types";
 import { PANEL_FROM, detailOf, hasList, listEdit, listMarkdown, listSources, type ListedSource } from "./list";
-import { citesOf, type Quote } from "./parse";
+import { listBooks, type ListedBook } from "./books";
+import { booksOf, citesOf, type Quote } from "./parse";
 import { ReferencesList } from "./ReferencesList";
 import { hasReferences, referenceLines, referencesEdit } from "./references";
 import { useReferences } from "./useReferences";
@@ -22,6 +23,13 @@ import "./sources.css";
 
 /** Quotes shown under a source before "Show all". */
 const QUOTES = 4;
+
+/** The rest of a source's quotes come in under the first few, and the sources below make room. */
+function Quotes({ label, all, children }: { label: string; all: boolean; children: ComponentChildren }) {
+  const list = useRef<HTMLUListElement>(null);
+  useMakesRoom(list, all ? "all" : "", `:scope > :nth-child(n + ${QUOTES + 1})`);
+  return <ul ref={list} class="sources-quotes" aria-label={label}>{children}</ul>;
+}
 
 export interface SourcesPanelProps {
   sel: Sel;
@@ -35,12 +43,14 @@ export interface SourcesPanelProps {
   previewing: boolean;
   onInput: (text: string) => void;
   onOpen: (source: SourceRef) => void;
+  /** Ask the Agent about exactly these (askset/ask.ts). Answers whether it opened. */
+  onAsk?: (sources: readonly ListedSource[]) => Promise<boolean>;
 }
 
-export function useSourcesPanel({ sel, draft, text, taRef, previewRef, composition, fixed, previewing, onInput, onOpen }: SourcesPanelProps): { start?: () => void; sheet: ComponentChildren } {
+export function useSourcesPanel({ sel, draft, text, taRef, previewRef, composition, fixed, previewing, onInput, onOpen, onAsk }: SourcesPanelProps): { start?: () => void; sheet: ComponentChildren } {
   const key = sel.kind === "note" ? sel.id : sel.kind;
   const [open, setOpen] = useState<string | null>(null);
-  const offered = useMemo(() => citesOf(text).length >= PANEL_FROM, [text]) && (sel.kind === "note" || sel.kind === "new") && !previewing;
+  const offered = useMemo(() => citesOf(text).length + booksOf(text).length >= PANEL_FROM, [text]) && (sel.kind === "note" || sel.kind === "new") && !previewing;
   // A new note gets its id on its first save: the sheet over it stays.
   const was = useRef(key);
   useEffect(() => {
@@ -75,32 +85,32 @@ export function useSourcesPanel({ sel, draft, text, taRef, previewRef, compositi
     start: offered ? () => setOpen(key) : undefined,
     sheet: shown && (
       <Portal>
-        <SourcesSheet text={draft} now={() => taRef.current?.value ?? draft} write={fixed ? undefined : write} goTo={goTo} onOpen={onOpen}
+        <SourcesSheet text={draft} now={() => taRef.current?.value ?? draft} write={fixed ? undefined : write} goTo={goTo} onOpen={onOpen} onAsk={onAsk && ((list) => void onAsk(list).then((ok) => { if (ok) setOpen(null); }))}
           onClose={() => { setOpen(null); setTimeout(focusMore, 0); }} />
       </Portal>
     ),
   };
 }
 
-function SourcesSheet({ text, now, write, goTo, onOpen, onClose }: {
+function SourcesSheet({ text, now, write, goTo, onOpen, onAsk, onClose }: {
   text: string; now: () => string;
   /** Make an edit of the note; answers what it was and became, or null when it was not made. Absent where the note is view only. */
   write?: (edit: Edit) => { before: string; after: string } | null;
-  goTo: (q: Quote) => void; onOpen: (source: SourceRef) => void; onClose: () => void;
+  goTo: (q: Quote) => void; onOpen: (source: SourceRef) => void; onAsk?: (sources: readonly ListedSource[]) => void; onClose: () => void;
 }) {
-  const sources = useMemo(() => listSources(citesOf(text)), [text]);
+  const sources = useMemo(() => listSources(citesOf(text)), [text]), books = useMemo(() => listBooks(booksOf(text)), [text]), total = sources.length + books.length;
   const [all, setAll] = useState<ReadonlySet<string>>(new Set());
   const [said, setSaid] = useState("");
   const [made, setMade] = useState<{ before: string; after: string } | null>(null);
   const [side, setSide] = useState<"sources" | "references">("sources");
-  const refs = useReferences(sources, side === "references"), citing = side === "references";
+  const refs = useReferences(sources, side === "references", books), citing = side === "references";
   const listed = useMemo(() => (citing ? hasReferences(text, refs.works, refs.wrote) : hasList(text)), [text, citing, refs.works, refs.wrote]);
-  const current = citing ? !referencesEdit(text, refs.works, refs.style, refs.wrote) : listed && !listEdit(text, sources);
+  const current = citing ? !referencesEdit(text, refs.works, refs.style, refs.wrote) : listed && !listEdit(text, sources, books);
   // The offer to take it back stands while the note is as the list left it.
   const undo = made && write && text === made.after ? made : null;
 
   const add = () => {
-    const at = now(), edit = listEdit(at, listSources(citesOf(at)));
+    const at = now(), edit = listEdit(at, listSources(citesOf(at)), listBooks(booksOf(at)));
     if (!edit || !write) return;
     const had = hasList(at), done = write(edit);
     setMade(done);
@@ -110,7 +120,7 @@ function SourcesSheet({ text, now, write, goTo, onOpen, onClose }: {
   const addReferences = async () => {
     if (!write || adding) return;
     setAdding(true);
-    const works = await refs.settled(listSources(citesOf(now())));
+    const works = await refs.settled(listSources(citesOf(now())), listBooks(booksOf(now())));
     setAdding(false);
     // The note as it is now: it may have changed while the Reader was asked.
     const at = now(), edit = referencesEdit(at, works, refs.style, refs.wrote), had = hasReferences(at, works, refs.wrote);
@@ -134,7 +144,7 @@ function SourcesSheet({ text, now, write, goTo, onOpen, onClose }: {
     setSaid("Taken back. The note is as it was.");
   };
   const copy = async () => {
-    const list = citing ? formatReferences(refs.works, refs.style).join(refs.style === "bibtex" ? "\n\n" : "\n") : listMarkdown(sources);
+    const list = citing ? formatReferences(refs.works, refs.style).join(refs.style === "bibtex" ? "\n\n" : "\n") : listMarkdown(sources, books);
     try {
       try { await navigator.clipboard.writeText(list); }
       catch { if (!copyByHand(list)) throw new Error("copy blocked"); }
@@ -142,35 +152,45 @@ function SourcesSheet({ text, now, write, goTo, onOpen, onClose }: {
     } catch { setSaid("Could not copy. Add the list to the note and copy it from there."); }
   };
 
-  const row = (s: ListedSource) => {
-    const quotes = all.has(s.key) ? s.quotes : s.quotes.slice(0, QUOTES);
-    return (
-      <li key={s.key}>
-        <ListRow wrap icon={s.open.kind === "page" ? "globe" : "doc"} title={s.title} sub={detailOf(s)} trail={s.open.kind === "page" ? "Open" : "Open in Reader"} onClick={() => onOpen(s.open)} />
-        {quotes.length > 0 && (
-          <ul class="sources-quotes" aria-label={`Quotes from ${s.title}`}>
-            {quotes.map(({ quote }) => (
-              <li key={quote.from}><button type="button" class="sources-quote" title="Go to this quote in the note" onClick={() => goTo(quote)}><span>{quote.text}</span></button></li>
-            ))}
-            {quotes.length < s.quotes.length && <li><Button size="sm" kind="ghost" onClick={() => setAll(new Set([...all, s.key]))}>{`Show all ${s.quotes.length} quotes`}</Button></li>}
-          </ul>
-        )}
-      </li>
+  const quotesOf = (key: string, title: string, list: readonly Quote[]) => {
+    const quotes = all.has(key) ? list : list.slice(0, QUOTES);
+    return quotes.length > 0 && (
+      <Quotes label={`Quotes from ${title}`} all={all.has(key)}>
+        {quotes.map((quote) => (
+          <li key={quote.from}><button type="button" class="sources-quote" title="Go to this quote in the note" onClick={() => goTo(quote)}><span>{quote.text}</span></button></li>
+        ))}
+        {quotes.length < list.length && <li><Button size="sm" kind="ghost" onClick={() => setAll(new Set([...all, key]))}>{`Show all ${list.length} quotes`}</Button></li>}
+      </Quotes>
     );
   };
+  const row = (s: ListedSource) => (
+    <li key={s.key}>
+      <ListRow wrap icon={s.open.kind === "page" ? "globe" : "doc"} title={s.title} sub={detailOf(s)} trail={s.open.kind === "page" ? "Open" : "Open in Reader"} onClick={() => onOpen(s.open)} />
+      {quotesOf(s.key, s.title, s.quotes.map((q) => q.quote))}
+    </li>
+  );
+  // A book cannot be opened from here, so its row is no button.
+  const bookRow = (b: ListedBook) => (
+    <li key={b.key}>
+      <ListRow wrap icon="book" title={b.title} sub={[b.author, `${b.quotes.length} ${b.quotes.length === 1 ? "quote" : "quotes"}`].filter(Boolean).join(" · ")} />
+      {quotesOf(b.key, b.title, b.quotes)}
+    </li>
+  );
   return (
-    <Sheet title="Sources in this note" sub={`${sources.length} ${sources.length === 1 ? "source" : "sources"}`} width={440} scrim onClose={onClose} footer={
+    <Sheet title="Sources in this note" sub={`${total} ${total === 1 ? "source" : "sources"}`} width={440} scrim onClose={onClose} footer={
       <>
         <span class="sources-said" role="status">{said}</span>
         {undo && <Button kind="ghost" onClick={takeBack}>Undo</Button>}
-        <Button icon="copy" disabled={!sources.length} onClick={() => void copy()}>{citing ? "Copy references" : "Copy sources"}</Button>
-        {write && !current && sources.length > 0 && (citing
+        <Button icon="copy" disabled={!total} onClick={() => void copy()}>{citing ? "Copy references" : "Copy sources"}</Button>
+        {write && !current && total > 0 && (citing
           ? <Button kind="primary" disabled={adding} onClick={() => void addReferences()}>{listed ? "Update the reference list" : "Add a reference list"}</Button>
           : <Button kind="primary" onClick={add}>{listed ? "Update the source list" : "Add a source list at the end"}</Button>)}
       </>}>
-      {sources.length ? <>
-        <div class="sources-sides"><Segmented label="Show" items={[{ value: "sources", label: "Sources" }, { value: "references", label: "References" }]} value={side} onChange={(v) => { setSide(v); setSaid(""); }} /></div>
-        {citing ? <ReferencesList refs={refs} canAdd={!!write} /> : <ul class="sources-list">{sources.map(row)}</ul>}
+      {total ? <>
+        <div class="sources-sides"><Segmented label="Show" items={[{ value: "sources", label: "Sources" }, { value: "references", label: "References" }]} value={side} onChange={(v) => { setSide(v); setSaid(""); }} />
+          {!citing && onAsk && sources.length > 0 && <Button size="sm" kind="ghost" icon="agent" title="Opens the Agent with these sources. Nothing is sent until you ask." onClick={() => onAsk(sources)}>Ask about these</Button>}
+        </div>
+        {citing ? <ReferencesList refs={refs} canAdd={!!write} /> : <ul class="sources-list">{sources.map(row)}{books.map(bookRow)}</ul>}
       </> : <p class="muted">This note names no sources now.</p>}
     </Sheet>
   );

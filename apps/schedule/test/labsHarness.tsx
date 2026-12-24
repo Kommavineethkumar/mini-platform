@@ -94,6 +94,15 @@ export const lab = {
   replies: new RepliesFake({}),
   busy: new RepliesFake({}),
   which: new RepliesFake({}),
+  away: new RepliesFake({}),
+  open: new RepliesFake({}),
+  kept: new RepliesFake({}),
+  /** Set to refuse the room of the time kept free of meetings. */
+  keptError: undefined as Error | undefined,
+  /** Set to refuse the room of the open hours. */
+  openError: undefined as Error | undefined,
+  /** Set to refuse the room of the days people are away. */
+  awayError: undefined as Error | undefined,
   talk: new RepliesFake({}),
   /** Set to refuse the room of what to talk about, or to keep it from opening. */
   talkError: undefined as Error | undefined,
@@ -112,7 +121,11 @@ export const lab = {
   privateError: undefined as Error | undefined,
   /** The item the view names for the team, each time it said another, and whoever opens a teammate's key. */
   sharedItems: [] as ({ key: string; title: string } | null)[],
+  /** The event the view says it has open, for an Agent beside it, each time it said another. */
+  besideItems: [] as unknown[],
   onShared: undefined as ((key: string) => void) | undefined,
+  /** The item the view says can be linked to other apps' items, each time it said another. */
+  linkable: [] as ({ key: string; title: string } | null)[],
   kv: new Map<string, unknown>(),
   kvFails: false,
   cap: vi.fn(async (_cap: string, op: string, input: { key: string; value?: unknown }): Promise<unknown> => {
@@ -172,6 +185,18 @@ export const sdkMock = (real: object) => ({
           if (lab.busyError) throw lab.busyError;
           return lab.busy;
         }
+        if (name === "schedule-away") {
+          if (lab.awayError) throw lab.awayError;
+          return lab.away;
+        }
+        if (name === "schedule-kept") {
+          if (lab.keptError) throw lab.keptError;
+          return lab.kept;
+        }
+        if (name === "schedule-open") {
+          if (lab.openError) throw lab.openError;
+          return lab.open;
+        }
         if (name === "schedule-talk") {
           await lab.talkOpens;
           if (lab.talkError) throw lab.talkError;
@@ -187,9 +212,10 @@ export const sdkMock = (real: object) => ({
       onScope: () => () => {},
       scope: () => lab.shared.scope,
     },
-    get ui() { return { setTitle: () => {}, openView: lab.openView, ...(lab.toast ? { toast: lab.toast, toastError: lab.toast } : {}) }; },
+    get ui() { return { setTitle: () => {}, openView: lab.openView, besideItem: (item: unknown) => { lab.besideItems.push(item); return () => {}; }, ...(lab.toast ? { toast: lab.toast, toastError: lab.toast } : {}) }; },
     shared: {
       show: (item: { key: string; title: string } | null) => { lab.sharedItems.push(item); },
+      linkable: (item: { key: string; title: string } | null) => { lab.linkable.push(item); },
       onOpen: (fn: (key: string) => void) => { lab.onShared = fn; return () => { lab.onShared = undefined; }; },
     },
     activeInterval: (fn: () => void, _ms: number, o?: { immediate?: boolean }) => { if (o?.immediate) fn(); return () => {}; },
@@ -236,16 +262,23 @@ export function setUp(now: number, width = 1200) {
   lab.replies = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
   lab.busy = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
   lab.which = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
+  lab.away = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
+  lab.open = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
+  lab.openError = undefined;
   lab.talk = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
   lab.talkError = undefined;
   lab.talkOpens = undefined;
   lab.repliesError = undefined;
   lab.whichError = undefined;
   lab.busyError = undefined;
+  lab.kept = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
+  lab.keptError = undefined;
+  lab.awayError = undefined;
   lab.opened = [];
   lab.openedWith = {};
   lab.privateError = undefined;
-  lab.sharedItems = [];
+  lab.sharedItems = []; lab.linkable = [];
+  lab.besideItems = [];
   lab.onShared = undefined;
   lab.kv.clear();
   lab.kvFails = false;

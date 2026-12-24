@@ -6,9 +6,10 @@ import { BOT_CLEARABLE_FIELDS, type BotField } from "./bot-fields";
 import { clampBotIdentity } from "./bot-limits";
 import { botLastActiveAt, ensureDeadLetter, fenceDeletedBotDeadLetters, noteTriggerFired, recordTriggerIdempotency, settleRetryingDeadLetter, updateBotHealthAfterRun } from "./bot-engine";
 import { botMemoryKey, botStateKey } from "./bot-state";
+import { deepCopy } from "./copy";
 import { dropPictures } from "./liveboard/pictures";
 import { ISSUES_KEY, RING_KEY, alertBotKey, bookOf, bookWithoutRuns, ringOf, ringWithoutRuns, runStampKey, type Ring } from "./run-health-records";
-import { HOOK_LOG_KEY, withoutChat } from "./hook-log";
+import { HOOK_LOG_KEY, withoutChat, withoutRun } from "./hook-log";
 import type { IssueBook } from "./run-health-issues";
 import { isReference } from "./brought";
 import { scrubRuns, type HintStore } from "./skillHints";
@@ -270,6 +271,8 @@ export const K = {
   worktreeTrust: "worktree-trust",
   /** What the Agent counts to offer a skill for a task typed again and again (`HintStore`, `core/skillHints.ts`): hashes of words, never text. */
   skillHints: "skillHints",
+  /** Which skills the person turned off, and the fingerprint of each they read and allowed (`SkillChoices`, core/skillChoices.ts). */
+  skillChoices: "skill-choices",
   /** Set by anyone to ask the view that owns the run to stop it (the UI polls it). */
   stop: (runId: string) => `stop:${runId}`,
   /** Pause or resume a run from another view (the Tasks view): `{cmd: "pause" | "resume", at}`; the owner polls it. */
@@ -2307,6 +2310,34 @@ export class AgentStore {
   }
 
   /**
+   * Deletes what one finished run's steps read, wrote and sent, its helpers' too, and what the automatic checks noted about
+   * it. The run stays in its chat with its answer, its time and its cost; the copies that undo its changes belong to the
+   * chat's checkpoints and stay as well. Answers with the run as it is now, or nothing when it is gone or still going.
+   */
+  async clearRunRecord(id: string, now = Date.now()): Promise<Run | undefined> {
+    const seen = new Set<string>();
+    const clear = async (rid: string): Promise<Run | undefined> => {
+      if (seen.has(rid)) return undefined;
+      seen.add(rid);
+      const run = await this.getRun(rid);
+      if (!run || !TERMINAL.has(run.status)) return undefined;
+      // The parts go before the record that names them: cut off halfway, the record still leads to what is left.
+      for (const child of childRunIds(run)) await clear(child);
+      await deleteRefs(this.kv, runRefs(run));
+      await this.deleteKey(K.moments(rid));
+      await dropPictures(this.kv, rid);
+      const last = run.segments.map((g) => g.type).lastIndexOf("step");
+      const answer = run.segments.slice(last + 1).filter((g) => g.type === "text");
+      const { todo: _t, plan: _p, review: _r, attempts: _a, changeSet: _c, consumedContext: _x, bgTasks: _b, childJobs: _j, deliveries: _d, guard, ...rest } = run;
+      const next: Run = { ...rest, steps: [], segments: answer.length ? answer : run.segments.filter((g) => g.type === "text").slice(-1), cleared: now, ...(guard ? { guard: { ...guard, reasons: [] } } : {}) };
+      await this.saveRun(next);
+      if (withoutRun(await this.kv.get<unknown>(HOOK_LOG_KEY), rid)) await updateKv<unknown>(this.kv, HOOK_LOG_KEY, (log) => withoutRun(log, rid));
+      return next;
+    };
+    return clear(id);
+  }
+
+  /**
    * Run health keeps nothing of a deleted chat (every caller of `removeRuns` is a deletion): the runs' stamps, their ring
    * rows, the Issues and alert state of the chat when it is a bot (`subject`), and the runs' ids in other Issues (the `chats` ones). With no
    * `subject` (a filed chat of a bot that lives on) the bot's own Issues stay, and only the deleted runs' ids leave them.
@@ -2676,9 +2707,7 @@ export class AgentStore {
         const index = indexRaw as ConversationSummary[] | undefined;
         const prevIdx = Array.isArray(index) ? index.findIndex((x) => x.id === id) : -1;
         if (Array.isArray(index) && prevIdx >= 0) {
-          const clone = typeof globalThis.structuredClone === "function"
-            ? globalThis.structuredClone(stored)
-            : (JSON.parse(JSON.stringify(stored)) as Conversation);
+          const clone = deepCopy(stored) as Conversation;
           const next = edit(clone);
           if (next === false) return stored;
           const fences = fencesOf(observed);
@@ -2712,9 +2741,7 @@ export class AgentStore {
         await unmark();
         return undefined;
       }
-      const clone = typeof globalThis.structuredClone === "function"
-        ? globalThis.structuredClone(stored)
-        : (JSON.parse(JSON.stringify(stored)) as Conversation);
+      const clone = deepCopy(stored) as Conversation;
       const next = edit(clone);
       if (next === false) {
         await unmark();
@@ -3143,16 +3170,11 @@ export class AgentStore {
 /** In-memory KvStore (tests, previews). */
 /** Object keys sorted, recursively: how Mini's host hands back stored JSON (serde_json without preserve_order). */
 const sortKeys = (v: unknown): unknown => Array.isArray(v) ? v.map(sortKeys) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys((v as Record<string, unknown>)[k])])) : v;
-/**
- * A deep copy of a stored value. Mini's worker runtime (QuickJS) has no `structuredClone`, and a bot's dry run keeps its
- * working memory in a MemoryKv inside that worker; host storage holds JSON only, so a JSON copy is the same value there.
- */
-const cloneStored: (v: unknown) => unknown = typeof structuredClone === "function" ? (v) => structuredClone(v) : (v) => JSON.parse(JSON.stringify(v)) as unknown;
 export class MemoryKv implements KvStore {
   data = new Map<string, unknown>();
   /** `sortKeys`: store values the way the real host does, keys sorted, so key-order assumptions show up in tests. */
   constructor(private readonly o: { sortKeys?: boolean } = {}) {}
-  private sorted = (v: unknown) => (this.o.sortKeys ? sortKeys(cloneStored(v)) : cloneStored(v));
+  private sorted = (v: unknown) => (this.o.sortKeys ? sortKeys(deepCopy(v)) : deepCopy(v));
   async compareExchange(key: string, expected: unknown | undefined, replacement: unknown | undefined): Promise<boolean> {
     if (JSON.stringify(this.data.get(key)) !== JSON.stringify(this.o.sortKeys ? sortKeys(expected) : expected)) return false;
     if (replacement === undefined) this.data.delete(key);
@@ -3161,7 +3183,7 @@ export class MemoryKv implements KvStore {
   }
   async get<T>(key: string): Promise<T | undefined> {
     const v = this.data.get(key);
-    return v === undefined ? undefined : (cloneStored(v) as T);
+    return v === undefined ? undefined : (deepCopy(v) as T);
   }
   async set(key: string, value: unknown): Promise<void> {
     this.data.set(key, this.sorted(value));

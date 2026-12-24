@@ -9,12 +9,12 @@ import { fakeCtx } from "./fake-ctx";
 import { file, KEEP, NOTION, zip } from "./bring.files";
 
 type Handler = (e: unknown) => void;
-const sdk = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn(), on: new Map<string, Set<(e: unknown) => void>>(), call: vi.fn() }));
+const sdk = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn(), on: new Map<string, Set<(e: unknown) => void>>(), call: vi.fn(), handled: {} as Record<string, (input: unknown) => unknown> }));
 vi.mock("@mini/sdk", () => ({
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { params: {}, slot: "pane" },
     on: (name: string, h: Handler) => { const all = sdk.on.get(name) ?? new Set(); all.add(h); sdk.on.set(name, all); return () => { all.delete(h); }; },
-    handle: () => () => {}, sidebar: { on: () => () => {} }, typed: () => ({ call: sdk.call }),
+    handle: (name: string, fn: (input: unknown) => unknown) => { sdk.handled[name] = fn; return () => {}; }, sidebar: { on: () => () => {} }, typed: () => ({ call: sdk.call }),
     ui: { setTitle: vi.fn(), toast: sdk.toast, toastError: sdk.toastError, openView: vi.fn() },
   },
 }));
@@ -55,6 +55,37 @@ async function choose(...files: { file: File }[]) {
 const toastAction = async (action: string) => { await act(async () => { for (const h of sdk.on.get("command") ?? []) h({ name: "toast.action", args: { action } }); }); await tick(); };
 
 describe("importing notes", () => {
+  it("brings a Kindle's highlights in through a window of their own, from Mini and from the button, and takes them back", async () => {
+    const clips = "Dune (Herbert, Frank)\n- Your Highlight on page 12 | location 170-172 | Added on Sunday, March 3, 2019 8:24:11 PM\n\nFear is the mind-killer.\n==========\nDune (Herbert, Frank)\n- Your Bookmark on page 14 | Added on Sunday, March 3, 2019 8:24:11 PM\n\n\n==========\n";
+    await mount();
+    await act(async () => { sdk.handled["file.bring"]?.({ id: "k", file: file("My Clippings.txt", clips).file }); });
+    await vi.waitFor(() => { if (!button("Add 1 highlight")) throw new Error(said()); }, 5_000);
+    expect(said()).toContain("1 highlight from 1 book to add.");
+    expect(said()).toContain("1 entry is a bookmark with no words.");
+    expect(said()).toContain("Line 6");
+    expect(live()).toEqual([]);
+    await press(button("Add 1 highlight"));
+    await vi.waitFor(() => { expect(live().map((n) => n.text)).toEqual(["# Dune\n\nby Frank Herbert\n\n> Fear is the mind-killer.\n\n> — Source: Dune, by Frank Herbert · page 12, location 170-172 · via Kindle"]); });
+    await vi.waitFor(() => expect(sdk.toast).toHaveBeenCalledWith("1 highlight added from Kindle", "Take them back"));
+    // Chosen in the window for notes, the file goes to the same place, and nothing is new.
+    await press(host.querySelector<HTMLElement>(".list .item"));
+    await openMore(); await openImport();
+    await choose(file("My Clippings.txt", clips));
+    await vi.waitFor(() => { if (!said().includes("These highlights are already here")) throw new Error(said()); }, 5_000);
+    expect(dialog()?.getAttribute("aria-label") ?? said()).toContain("Import highlights");
+    await press(button("Close"));
+    await toastAction("Take them back");
+    await vi.waitFor(() => expect(live()).toEqual([]));
+  });
+  it("opens the window with files brought in from Mini, each with its place in the folder, and adds nothing by itself", async () => {
+    await mount();
+    let said: unknown;
+    const files = ["Trip/Day 1.md", "Trip/Day 2.md"].map((path) => ({ file: new File([`# ${path.slice(5, 10)}\n\nWords of ${path}.`], path.slice(5)), path }));
+    await act(async () => { said = sdk.handled["file.bring"]?.({ id: "1", file: files[0]?.file, files }); });
+    expect(said).toEqual({ taken: true });
+    await vi.waitFor(() => { if (!button("Add 2 notes")) throw new Error(said ? dialog()?.textContent ?? "no window yet" : ""); }, 5_000);
+    expect(live()).toEqual([]);
+  });
   it("shows what it would add before anything changes, adds it with one press, and the toast takes it back", async () => {
     await mount();
     await openImport();

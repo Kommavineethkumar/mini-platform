@@ -4,12 +4,13 @@
 // its place, and the goals follow it.
 import { goalMissing, searchGoals, startGoal } from "@mini/types";
 import { loadBundledApps } from "../state/bundledApps";
-import { launchable } from "../state/store";
+import { launchable, openView } from "../state/store";
+import { DASHBOARD_APP_ID } from "../state/startPage";
 import { OTHER_WORDS } from "../state/otherWords";
 import type { PaletteItem } from "../state/rank";
 import type { PaletteGroup } from "./palette/bar";
 import { focusFrontView } from "./focusReturn";
-import { goalAdds, goalsNow, startGoalWithToast } from "../state/startGoals";
+import { goalAdds, goalMakesFolder, goalSub, goalsNow, startGoalWithToast } from "../state/startGoals";
 
 export const GOAL_PREFIX = "goal.";
 export const GOALS_GROUP_KEY = "goals";
@@ -25,7 +26,7 @@ export function goalPaletteItems(query: string): PaletteItem[] {
   if (!query.trim()) return [];
   return searchGoals(query, goalsNow()).map((g) => {
     const adds = goalAdds(g);
-    return { id: `${GOAL_PREFIX}${g.id}`, kind: "view", title: g.title, sub: adds ? `Adds ${adds} first, then opens` : g.sub, icon: g.icon, data: { command: `${GOAL_PREFIX}${g.id}` } };
+    return { id: `${GOAL_PREFIX}${g.id}`, kind: "view", title: g.title, sub: adds ? `Adds ${adds}${goalMakesFolder(g) ? " and a folder for your files" : ""} first, then opens` : goalSub(g), icon: g.icon, data: { command: `${GOAL_PREFIX}${g.id}` } };
   });
 }
 
@@ -34,6 +35,21 @@ export function runGoalCommand(name: string): boolean {
   const g = name.startsWith(GOAL_PREFIX) ? startGoal(name.slice(GOAL_PREFIX.length)) : undefined;
   if (!g) return false;
   void startGoalWithToast(g).then((open) => { if (open) focusFrontView(); });
+  return true;
+}
+
+/**
+ * `openView` of the Library with a `goal`: the Dashboard's first card naming a goal whose app is not installed yet. Only the
+ * Dashboard may ask, and only for a goal of Mini's own list whose apps come with Mini; everything else opens the Library as asked.
+ */
+export function startGoalFor(from: string, view: string, params: unknown): boolean {
+  if (from !== DASHBOARD_APP_ID || view !== "library" || !params || typeof params !== "object") return false;
+  const g = startGoal(String((params as { goal?: unknown }).goal));
+  if (!g || !goalMissing(g, launchable.peek().map((a) => a.id)).length) return false;
+  void loadBundledApps().then(async () => {
+    if (!goalsNow().includes(g)) openView({ appId: "core", viewId: view, params });
+    else if (await startGoalWithToast(g, false)) focusFrontView();
+  });
   return true;
 }
 
@@ -48,7 +64,9 @@ export function withGoals(groups: PaletteGroup[], goals: readonly PaletteItem[],
   const at = groups.findIndex((g) => g.kind !== "calc" && g.kind !== "quicklink");
   if (at < 0) return [...groups, mine];
   const typed = words(query), said = query.trim().toLowerCase();
-  const own = (i: PaletteItem | undefined) => !!i && i.kind !== "agent" && i.kind !== "verb" && i.kind !== "web" && (names(i.title, typed) || !!OTHER_WORDS[i.id]?.includes(said));
+  // A whole sentence that found an installed app by what it is for: the goal opens that same app, so the app keeps its place.
+  const itsApp = (i: PaletteItem | undefined) => typed.length > 3 && i?.kind === "app" && goals.every((x) => startGoal(x.id.slice(GOAL_PREFIX.length))?.open.every((o) => i.id === o.app || i.id === `app:${o.app}`));
+  const own = (i: PaletteItem | undefined) => itsApp(i) || !!i && i.kind !== "agent" && i.kind !== "verb" && i.kind !== "web" && (names(i.title, typed) || !!OTHER_WORDS[i.id]?.includes(said));
   let to = at;
   // Two groups at most, so a common word ("focus") does not bury them.
   while (to < Math.min(groups.length, at + 2) && own(groups[to]?.items[0])) to++;

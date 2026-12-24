@@ -1,12 +1,15 @@
 // Bringing in a CSV file: choose it, see what would be added and what is left out and why, then one button. When a file can be
 // read in two ways, the person chooses, and sees the result at once.
 import { BusyButton, Button, Dialog, Disclosure, ErrorNote, FilePicker, LinkButton, Segmented } from "@mini/kit";
+import { useGiven } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
 import { useRef, useState } from "preact/hooks";
 import { nameOf } from "./answers";
 import type { FileChoices } from "./csv";
 import { dayInWords, dayOf } from "./days";
 import { entriesWord, knownWords } from "./importPlan";
 import { type Desk, messageOf, signedOf, spending } from "./shared";
+import { columnDecimals } from "./viewMoney";
 import type { PreviewOut } from "./worker";
 
 /** Bank files are often in the old Windows encoding: when the text is not good UTF-8, it is read as that. */
@@ -17,7 +20,7 @@ async function textOf(file: File): Promise<string> {
 
 const leftOutWords = (n: number): string => `${n} ${n === 1 ? "row is" : "rows are"} left out`;
 
-export function ImportDialog({ desk, onClose }: { desk: Desk; onClose: () => void }) {
+export function ImportDialog({ desk, brought, onClose }: { desk: Desk; /** A file chosen already, in Mini's "Bring something in". */ brought?: BroughtFile[] | undefined; onClose: () => void }) {
   const { money, today, setup } = desk;
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
   const [choices, setChoices] = useState<FileChoices>({});
@@ -46,6 +49,7 @@ export function ImportDialog({ desk, onClose }: { desk: Desk; onClose: () => voi
     setPreview(null);
     await look(next, {});
   }
+  useGiven(brought, (files) => choose(files.map((f) => f.file)));
   async function run(): Promise<void> {
     if (!file) return;
     setBusy(true);
@@ -64,7 +68,7 @@ export function ImportDialog({ desk, onClose }: { desk: Desk; onClose: () => voi
     try { desk.tell((await spending.call("spending.import.undo.v1", { id })).message); await desk.refresh(); } catch (e) { desk.fail(e); }
   }
 
-  const adds = preview?.adds ?? 0;
+  const adds = preview?.adds ?? 0, decimals = columnDecimals(preview?.sample.map((e) => signedOf(e, money)) ?? [], money.cash);
   return (
     <Dialog title="Import a file" width={480} typed={adds ? [file?.name, choices] : []} onClose={onClose} sub="A CSV file from your bank, or one that Spending exported. You see what it would add before anything changes." footer={
       <>
@@ -95,7 +99,7 @@ export function ImportDialog({ desk, onClose }: { desk: Desk; onClose: () => voi
             {preview.sample.length > 0 && (
               <table class="sample">
                 <caption class="sr-only">The first entries</caption>
-                <tbody>{preview.sample.map((e, i) => <tr key={i}><td class="num">{dayInWords(e.date, today)}</td><td class="ell">{nameOf(e)}</td><td class="muted">{e.category}</td><td class="num">{money.say(signedOf(e, money))}</td></tr>)}</tbody>
+                <tbody>{preview.sample.map((e, i) => <tr key={i}><td class="num">{dayInWords(e.date, today)}</td><td class="ell">{nameOf(e)}</td><td class="muted">{e.category}</td><td class="num">{money.column(signedOf(e, money), decimals)}</td></tr>)}</tbody>
               </table>
             )}
             {preview.newCategories.length > 0 && <p>{`${preview.newCategories.length === 1 ? "New category" : "New categories"}: ${preview.newCategories.join(", ")}.`}</p>}

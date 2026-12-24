@@ -14,6 +14,7 @@ import {
   FIRE_ACTION,
   KEY,
   PAUSE_AFTER_FAILURES,
+  type PausedNow,
   type RecipesActions,
   type Recipe,
   type Routine,
@@ -24,13 +25,15 @@ import {
   defaultCatchUp,
   type ListPart,
 } from "../core";
+import { isLookedFor } from "../appLooks";
 
 import type { Answer } from "../asking";
 import { tellWaiting } from "../waitingRuns";
 import { isCalendarKind } from "../calendar";
 import { onceMissedWords, onceOver } from "../once";
+import { ended } from "../skip";
 import { chainProblem, mayOf } from "../chain";
-import { FINISHED } from "../events";
+import { FINISHED, knownEvent } from "../events";
 import { type DeletedItem, deletedItems, deletedReason } from "../recentlyDeleted";
 import { KEPT_RECIPE, type KeptRoutine } from "../undo";
 import { type EarlierVersion, earlierVersions } from "../versions";
@@ -44,7 +47,7 @@ export interface ActionInfo { id: string; appId: string; appName?: string; title
 /** Host view of a schedule (schedule/list). */
 export interface HostSchedule { id: string; nextAt: number | null; lastAt?: number | null; lastStatus?: string | null; lastError?: string | null; runs: number; describe: string; enabled: boolean; consecutiveFailures?: number; pausedReason?: string | null }
 
-export type RoutineRow = Routine & { history: RunRecord[]; host?: HostSchedule };
+export type RoutineRow = Routine & { history: RunRecord[]; host?: HostSchedule; /** It is on, and waits while all routines are paused (../pauseAll.ts). */ held?: { until?: number } };
 
 /** A routine deleted from its row, held for the toast's Undo. */
 export interface DeletedRoutine { routine: Routine; history: RunRecord[] }
@@ -83,6 +86,11 @@ export const api = {
     if (!res.deleted) throw new Error("That recipe was already gone.");
     return live.length;
   },
+  /** For whom the routines that Recipes still keeps after a delete covered, and when each was deleted. */
+  keptCovers: async (): Promise<{ cover?: Routine["cover"]; keptAt: number }[]> => (await keptUnder(KEY.kept)).flatMap((v) => {
+    const k = v as Partial<KeptRoutine<Routine>> | null;
+    return k?.routine?.cover && typeof k.keptAt === "number" ? [{ cover: k.routine.cover, keptAt: k.keptAt }] : [];
+  }),
   /** "Recently deleted": what can still be put back, latest first (../recentlyDeleted.ts). `now`: what is there, when the caller has just read it. */
   deleted: async (now: { recipes?: readonly Recipe[]; routines?: readonly RoutineRow[] } = {}): Promise<DeletedItem[]> => {
     const [keptRecipes, keptRoutines, list, rows] = await Promise.all([keptUnder(KEPT_RECIPE), keptUnder(KEY.kept), now.recipes ?? api.list(), now.routines ?? api.routines()]);
@@ -118,11 +126,15 @@ export const api = {
   },
   remove: (id: string) => recipes.call("recipes.delete.v1", { id }),
   /** `confirmed`: the steps that ask first which the person said yes to for this run. `list`: the list it is one of (../listRuns.ts). `next`: the run it goes on from (../eachRest.ts). */
-  run: (id: string, inputs: Record<string, string>, headless = false, confirmed: number[] = [], /** The inputs that hold what teammates answered. */ fromTeam: string[] = [], list?: ListPart, next?: string): Promise<RunOutput> =>
+  run: (id: string, inputs: Record<string, string>, headless = false, confirmed: number[] = [], /** The inputs that hold what teammates answered. */ fromTeam: string[] = [], list?: ListPart & { again?: true }, next?: string): Promise<RunOutput> =>
     recipes.call("recipes.run.v1", { id, inputs, headless, tzOffsetMinutes: deviceTzOffset(), ...(confirmed.length ? { confirmed } : {}), ...(fromTeam.length ? { fromTeam } : {}), ...(list ? { list } : {}), ...(next ? { next } : {}) }),
   /** The kept runs of a recipe's last list (../listRuns.ts), as storage has them now: `kv.get` may answer from a moment ago, before an undo. */
   listRuns: async (id: string): Promise<unknown> => mini.kv.getPrefix
     ? (await mini.kv.getPrefix<unknown>(KEY.listRuns + id, 20)).find((e) => e.key === KEY.listRuns + id)?.value : mini.kv.get<unknown>(KEY.listRuns + id),
+  /** Every recipe, to look one up by its id. */
+  allRecipes: async (): Promise<Recipe[]> => (await recipes.call("recipes.list.v1", {})).recipes,
+  /** What is left of a recipe's last list (../listRest.ts), read afresh as above. */
+  listRest: async (id: string): Promise<unknown> => { const key = KEY.listRest + id; return mini.kv.getPrefix ? (await mini.kv.getPrefix<unknown>(key, 20)).find((e) => e.key === key)?.value : mini.kv.get<unknown>(key); },
   /** What is kept of an undo of this run that is going, or was cut off (../undoLock.ts), read afresh as above. */
   undoLock: async (runId: string): Promise<unknown> => { const key = UNDOING + runId; return mini.kv.getPrefix ? (await mini.kv.getPrefix<unknown>(key, 2)).find((e) => e.key === key)?.value : mini.kv.get<unknown>(key); },
   /** The person's answer to a run that stopped to ask, or their Stop (../waitingRuns.ts). The run as it went on. */
@@ -176,6 +188,10 @@ export const api = {
     return routines as RoutineRow[];
   },
 
+  /** Pause every routine at once, or turn them back on (../pauseAll.ts). No routine is changed by either. */
+  pauseAll: (until?: number) => mini.call<{ paused: PausedNow; on: number }>("recipes.routines.pause.v1", until === undefined ? {} : { until }),
+  turnAllOn: () => mini.call<{ on: number }>("recipes.routines.resume.v1", {}),
+
   /**
    * (Re)schedule the routine with the host, then keep it in kv. The host fires recipes.routine.fire.v1. Scheduling goes
    * first, so a schedule the host refuses (or a Mini that cannot run routines) leaves no routine behind; if keeping it
@@ -188,12 +204,13 @@ export const api = {
     savingRoutines.add(id);
     try {
       // Rows carry their history and host entry for display; only the routine itself is stored.
-      const { history: _h, host: _s, ...r } = row as Routine & { history?: unknown; host?: unknown };
+      const { history: _h, host: _s, held: _p, ...r } = row as Routine & { history?: unknown; host?: unknown; held?: unknown };
       if (r.enabled) { delete r.pausedReason; delete r.ranOnce; }
+      if (r.enabled && ended(r, Date.now())) { delete r.endsAt; delete r.cover; }
       // A deleted one-time routine put back after its day has nothing to run for: it comes back off, and says so.
       if (r.enabled && onceOver(r, Date.now())) { r.enabled = false; r.pausedReason = onceMissedWords(r, Date.now()); }
       // Checked against what is there now, whatever the sheet knew: another window may have made the other half of a circle.
-      if (r.enabled && r.triggerOnEvent === FINISHED) {
+      if (r.enabled && (r.triggerOnEvent === FINISHED || knownEvent(r.triggerOnEvent)?.causes)) {
         const circle = chainProblem(r, await api.routines(), mayOf(await api.list()));
         if (circle) throw new Error(circle);
       }
@@ -210,7 +227,8 @@ export const api = {
         await (before ? mini.cap("schedule", "set", hostSchedule(before)) : mini.cap("schedule", "remove", { id: r.id })).catch(() => {});
         throw e;
       }
-      if (before?.when) await arm(r.id).catch(() => {}); // it has a time now: what it waited for is let go
+      // It has a time now, or waits for something else: what it waited for is let go. And one that Recipes looks for is looked for.
+      if (before?.when || isLookedFor(r) || isLookedFor(before)) await arm(r.id).catch(() => {});
       return res.schedule;
     } finally { savingRoutines.delete(id); }
   },
@@ -255,7 +273,7 @@ export const api = {
    * list shows only the latest runs). Nothing is kept if the delete fails.
    */
   deleteRoutine: async (row: RoutineRow): Promise<DeletedRoutine> => {
-    const { history: _h, host: _s, ...shown } = row;
+    const { history: _h, host: _s, held: _p, ...shown } = row;
     const [stored, history] = await Promise.all([
       mini.kv.get<Routine>(KEY.routine + row.id),
       mini.kv.get<RunRecord[]>(KEY.history + row.id),
@@ -281,7 +299,7 @@ export const api = {
     const was = await mini.kv.get<Routine>(KEY.routine + id).catch(() => null);
     await mini.kv.delete(KEY.routine + id);
     await mini.kv.delete(KEY.history + id);
-    if (was?.when) await arm(id).catch(() => {}); // it is gone, so this only tidies up (the worker does it later otherwise)
+    if (was?.when || was?.triggerOnEvent) await arm(id).catch(() => {}); // it is gone, so this only tidies up (the worker does it later otherwise)
   },
 };
 
@@ -332,8 +350,9 @@ export function handOff(out: RunOutput) {
   mini.ui.openView({ app: out.handoff.app, view: out.handoff.view, slot: "pane", params: out.handoff.params });
 }
 
-export function openLibrary(q: string) {
-  mini.ui.openView({ app: "core", view: "library", params: { q } });
+/** An app's page in Library, at its switch; one that is not installed is shown there to get. */
+export function openLibrary(appId: string) {
+  mini.ui.openView({ app: "core", view: "library", params: { appId, section: "data", show: appId } });
 }
 
 /** Say what went wrong in plain words. */

@@ -190,11 +190,14 @@ function discoverAndHashInputs(root, prevStats, nextStats, dirtyFlag) {
     pkg.deps = [...deps].sort();
   }
 
-  // Apps that share a runtime (build-esbuild.mjs) are built from what all of them import, so each depends on the others' sources.
+  // Apps that share a runtime (build-esbuild.mjs) are built from what all of them import, and what the libraries they use
+  // import, so each depends on the others' sources and on those libraries'.
+  const own = new Map(ownHashes);
   for (const group of new Set(pkgs.map((p) => p.runtime).filter(Boolean))) {
-    const members = pkgs.filter((p) => p.runtime === group);
-    const together = createHash("sha256").update(members.map((p) => `${p.relDir}\0${ownHashes.get(p.relDir)}`).join("\0")).digest("hex");
-    for (const p of members) ownHashes.set(p.relDir, ownHashes.get(p.relDir) + together);
+    const members = pkgs.filter((p) => p.runtime === group), read = new Set(members.map((p) => p.relDir));
+    for (const relDir of read) for (const dep of byRelDir.get(relDir)?.deps ?? []) read.add(dep);
+    const together = createHash("sha256").update([...read].sort().map((relDir) => `${relDir}\0${own.get(relDir)}`).join("\0")).digest("hex");
+    for (const p of members) ownHashes.set(p.relDir, own.get(p.relDir) + together);
   }
 
   // Release builds set VITE_MINI_RELEASE_REPO, which is embedded in About.

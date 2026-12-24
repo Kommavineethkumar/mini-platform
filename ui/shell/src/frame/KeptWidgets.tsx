@@ -13,9 +13,9 @@
 // What a card draws has been through the shared redaction function as on the sidebar; while Mini is locked there is none.
 import { effect } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AppIcon, Icon, IconButton, MenuItem, MenuSep, Popover, useCountdown, WidgetCard, WidgetSkeleton, WidgetStateLine, widgetThemeAttrs, type WgActions, type WgData } from "@mini/kit";
+import { Icon, IconButton, MenuItem, MenuSep, Popover, useCountdown, WidgetCard, WidgetSkeleton, WidgetStateLine, widgetThemeAttrs, type WgActions, type WgData, useExit } from "@mini/kit";
 import { normalizeWidgetStyle, widgetPreset, type WidgetData, type WidgetOpen } from "@mini/types";
-import { api } from "../api/client";
+import { WidgetIcon } from "./widgetIcon";
 import { announce } from "../state/announce";
 import { keepClearBoxes, keepClearRev } from "../state/keepClear";
 import { boxOf, CORNERS, KEPT_MARGIN, moveBy, placeAt, placeWords, roomFor, samePlace, stepAside, type Box, type KeptPlace, type KeptSize, type KeptWidget } from "../state/keptModel";
@@ -25,11 +25,12 @@ import { overlapsAny, seamHoldWanted } from "../state/seamsOcclusion";
 import { appById, islandOpen, layout, sidebarMode, sidebarSheet, sidebarWidth, toasts } from "../state/store";
 import { visibleInterval } from "../state/visibleInterval";
 import { audienceFilter } from "../state/widgetAudience";
-import { runWidgetButton } from "../state/widgetButton";
+import { runWidgetButton, runWidgetMany } from "../state/widgetButton";
 import { fixWidget, widgetLine } from "../state/widgetLine";
 import { canChoose, openChoices, titleWithChoice } from "../state/widgetOptions";
 import { openWidgetTarget, readWidget, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "../state/widgets";
 import { instanceKey, topbarChip } from "../state/widgetsModel";
+import { ChoiceName } from "./ChoiceName";
 import { frontPane, giveFocus } from "./focusKeeper";
 import { trafficRoom } from "./frames/actions";
 import { restingToasts } from "./toastLift";
@@ -51,7 +52,7 @@ const TRAFFIC: Box = { x: 0, y: 0, w: 80, h: 40 };
 
 const rectOf = (el: Element): Box => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
 /** Those that can be seen: a view that is open and not in front keeps its frame, unseen, in its place. */
-const seen = (sel: string): Box[] => [...document.querySelectorAll(sel)].filter((el) => getComputedStyle(el).visibility !== "hidden").map(rectOf).filter((b) => b.w > 0 && b.h > 0);
+const seen = (sel: string): Box[] => [...document.querySelectorAll(sel)].filter((el) => !el.hasAttribute("data-exit") && getComputedStyle(el).visibility !== "hidden").map(rectOf).filter((b) => b.w > 0 && b.h > 0);
 const nativePages = (): Box[] => seen("iframe[data-native]");
 function standing(): Box[] {
   const notices = restingToasts();
@@ -251,6 +252,7 @@ function useMover(w: KeptWidget, desk: Desk, card: { current: HTMLElement | null
 
 function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behind: boolean; tight: boolean }) {
   const ref = useRef<HTMLElement>(null);
+  useExit(ref);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const { said, say, clear } = useSaid();
   const mover = useMover(w, desk, ref);
@@ -277,7 +279,7 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
     "data-wpreset": theme["data-wpreset"], "data-wmode": theme["data-wmode"], "data-wtint": theme["data-wtint"], style: theme.style as Record<string, string>,
   };
   const cls = `kw wg-themed${theme.class ? ` ${theme.class}` : ""}`;
-  const icon = <AppIcon src={api.iconUrl(w.app)} size={16} fallback="box" />;
+  const icon = <WidgetIcon app={w.app} widget={w.widget} size={16} />;
   const swap = (to: boolean) => { refocus.current = !!ref.current?.contains(document.activeElement); if (!to) desk.open(w.id); if (!!w.folded !== to) changeKept(w.id, { folded: to }); };
 
   if (folded) {
@@ -301,6 +303,7 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
   const act = f?.interactive ? {
     open: (to: WidgetOpen) => openWidgetTarget(to),
     run: (a: Parameters<typeof runWidgetButton>[1]) => { clear(); return runWidgetButton(w.app, a, () => void readWidget(w, true), say); },
+    runMany: (list: Parameters<typeof runWidgetMany>[1]) => { clear(); return runWidgetMany(w.app, list, () => void readWidget(w, true), say); },
   } as unknown as WgActions : undefined;
   const body = full ? undefined
     : f?.level === "redacted" && f.data ? <RedactedView data={f.data} limitedBy={f.limitedBy} rows={rows} />
@@ -320,8 +323,8 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
       <header class="kw-h">
         {/* The top is what the card is held by. Enter opens the menu, which has the corners for anyone who cannot drag. */}
         <button type="button" class="kw-move" aria-label={`${title}. Move with the arrow keys, Enter for more`} title="Drag to move it" aria-haspopup="menu" {...mover.on as object}
-          onClick={(e) => { if (!mover.wasDrag() && e.detail === 0) openMenu(e.currentTarget); }} onContextMenu={(e) => { e.preventDefault(); openMenu(e.currentTarget); }}>
-          {icon}<span class="t">{title}</span>
+          onClick={(e) => { if (mover.wasDrag()) return; if (e.detail === 0) openMenu(e.currentTarget); else if ((e.target as Element).closest("[data-choose]")) openChoices("screen", w.id); }} onContextMenu={(e) => { e.preventDefault(); openMenu(e.currentTarget); }}>
+          {icon}<span class="t"><ChoiceName w={w} title={def.title} place="screen" drag /></span>
         </button>
         <span class="kw-tools">
           <button type="button" class="ib mini-ib" aria-label={`${title} options`} title="Options" aria-haspopup="menu" aria-expanded={!!menu} onClick={(e) => openMenu(e.currentTarget)}><Icon name="more" size={14} /></button>
@@ -330,7 +333,7 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
         </span>
       </header>
       <WidgetCard class="kw-card" size={w.size} title={title} bare style={{ ...style, split: false }} preset={preset} data={full as unknown as WgData | undefined} body={body} act={act} rows={rows} now={widgetNow.value} />
-      {line && <WidgetStateLine tone={line.tone === "info" ? "muted" : line.tone} text={line.text} action={line.action && line.actionLabel ? { label: line.actionLabel, onClick: () => fixWidget(w, state) } : undefined} />}
+      {line && <WidgetStateLine tone={line.tone === "info" ? "muted" : line.tone} text={line.said ? "" : line.text} action={line.action && line.actionLabel ? { label: line.actionLabel, onClick: () => fixWidget(w, state) } : undefined} />}
       <div class="kw-said" role="status">{said && act && <><Icon name="check" size={13} /><span class="t">{said.text}</span></>}
         {act && said?.undo && <button type="button" class="btn ghost sm" onClick={() => { const undo = said.undo; clear(); undo?.(); }}>Undo</button>}
       </div>

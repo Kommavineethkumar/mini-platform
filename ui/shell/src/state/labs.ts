@@ -4,7 +4,7 @@
 // by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
-import { labsKnown, labMakeApp, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labPhoneToday, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labSiteCards, labLibRollBack, labTypedFields, labWentTo, labSendPlace, labMolt, labUnfold, labProjects, labPagesAcross, labOtherSchedules, labTilt, labFledge, labTabCards, labWinPicture, labSitesWait, labWidgetGlance, labKeepWidget, labAcrossDay } from "./labSignals";
+import { labsKnown, labMakeApp, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labPhoneToday, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labSiteCards, labFileDrag, labPieces, labLibRollBack, labTypedFields, labWentTo, labSendPlace, labMolt, labUnfold, labProjects, labProjectEvents, labPagesAcross, labOtherSchedules, labTilt, labFledge, labTabCards, labWinPicture, labSitesWait, labWidgetGlance, labKeepWidget, labAcrossDay, labKeptOnHome } from "./labSignals";
 import { formatShortcut, isApplePlatform, keyClick, keyWord, platformKind, dockName } from "@mini/kit";
 import { api } from "../api/client";
 import type { LabGuestApp, LabPart } from "./labPlaces";
@@ -37,7 +37,6 @@ export type LabId =
   | "journal"
   | "pair"
   | "stream"
-  | "gathered"
   | "talkpoint"
   | "receipt"
   | "mise"
@@ -57,7 +56,6 @@ export type LabId =
   | "ports"
   | "loops"
   | "tallies"
-  | "gaps"
   | "sprout"
   | "turn"
   | "borrow"
@@ -76,7 +74,6 @@ export type LabId =
   | "focusframe"
   | "dotvote"
   | "tidyup"
-  | "boardfind"
   | "listnotes"
   | "outandback"
   | "speakernotes"
@@ -86,7 +83,6 @@ export type LabId =
   | "backdrop"
   | "setuptalk"
   | "a11ypreview"
-  | "downloads"
   | "seasons"
   | "glance"
   | "glide"
@@ -175,8 +171,18 @@ export type LabId =
   | "attention"
   | "exthole"
   | "designpick"
+  | "partcode"
+  | "editwords"
+  | "pagelook"
+  | "yourpage"
+  | "pageafter"
   | "practice"
-  | "pagemarkup"
+  | "pagechecks"
+  | "pagecalls"
+  | "testrows"
+  | "testcompare"
+  | "testwatch"
+  | "testpretend"
   | "islandcc"
   | "runcard"
   | "street"
@@ -191,6 +197,10 @@ export type LabId =
   | "coversecrets"
   | "termsetups"
   | "termsay"
+  | "termatwork"
+  | "runtime"
+  | "notesteps"
+  | "termcard"
   | "libblocked"
   | "addonperf"
   | "enginesites"
@@ -223,8 +233,10 @@ export type LabId =
   | "projects"
   | "otherschedules"
   | "pagesacross"
+  | "projectevents"
   | "closedtabs"
   | "sitecards"
+  | "pieces"
   | "stepnarrate"
   | "librollback"
   | "typedfields"
@@ -254,9 +266,7 @@ export type LabId =
   | "jsonview"
   | "logview"
   | "database"
-  | "readaloud"
-  | "formblanks"
-  | "chaptertime"
+  | "readaloud" | "formblanks" | "chaptertime"
   | "liveahead"
   | "findtime"
   | "holdfocus"
@@ -278,6 +288,7 @@ export type LabId =
   | "filetables"
   | "pickseveral"
   | "filespace"
+  | "filedrag"
   | "grid"
   | "parts"
   | "bothviews"
@@ -315,7 +326,7 @@ export type LabId =
   | "sharedfiles"
   | "askfolder"
   | "twofiles"
-  | "fileproblems"
+  | "fileproblems" | "codehelp"
   | "replacefiles"
   | "filelines"
   | "linecomments"
@@ -328,6 +339,7 @@ export type LabId =
   | "whatholds"
   | "dayparts"
   | "notetodos"
+  | "restofday"
   | "plannednext"
   | "saidanddone"
   | "nexttotasks"
@@ -352,8 +364,9 @@ export type LabId =
   | "player"
   | "translate"
   | "comparepages"
+  | "pagelinks"
+  | "videonotes"
   | "newsshort"
-  | "pagechecks"
   | "pageguide"
   | "siteswait"
   | "picturesready"
@@ -376,6 +389,7 @@ export type LabId =
   | "editpicture"
   | "morekinds"
   | "filefinder"
+  | "filemake"
   | "focusgoal"
   | "pagewatch"
   | "sessionnote"
@@ -439,14 +453,9 @@ export type LabId =
   | "crmotion"
   | "livewindow"
   | "livewindownotes"
-  | "pagecalls"
-  | "testrows"
-  | "testcompare"
-  | "testwatch"
   | "testagent"
   | "phonetoday"
   | "carryapp"
-  | "otherschedules"
   | "wentto"
   | "sendplace"
   | "appsends"
@@ -464,17 +473,19 @@ export type LabId =
   | "bring"
   | "taskseverywhere"
   | "branchwork"
-  | "pagelinks"
   | "sametab"
   | "keepwidget"
   | "appdates"
   | "datetime"
   | "datedone"
   | "workhours"
+  | "daysaway"
+  | "weekahead"
   | "fileflags"
   | "foldersetup"
   | "newhere"
   | "recipewhen"
+  | "readinside"
   | "notecomments"
   | "notereads"
   | "todowho"
@@ -483,13 +494,17 @@ export type LabId =
   | "makeapp"
   | "darkpages"
   | "filldetails"
+  | "typedkept"
+  | "pagewords"
+  | "hideparts"
+  | "workspacehistory"
   | "lookphotos"
   | "pdfpages"
+  | "copyacross"
   | "fillsign"
   | "tablemath"
   | "pdfechoes"
   | "learnwords"
-  | "collectpage"
   | "earliertimes"
   | "afterwards"
   | "during"
@@ -500,7 +515,9 @@ export type LabId =
   | "filestory"
   | "filestable"
   | "smallpdf"
-  | "coverpdf" | "acrossday";
+  | "coverpdf"
+  | "acrossday"
+  | "pointSets" | "keptonhome";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -840,13 +857,6 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: AGENT_APP, key: "labsStream" },
   },
   {
-    id: "gathered",
-    name: "Gathered highlights",
-    sentence: "Mark passages while you read in Reader and add a thought to any of them. They gather beside the article and across everything you read, to copy, send to Notes, ask the Agent about or jump back to.",
-    where: "Browser, in Reader",
-    switch: { kind: "app", app: BROWSER_APP, key: "labsGathered" },
-  },
-  {
     id: "talkpoint",
     name: "Talk and point",
     sentence: "While you talk to Mini, click to pin things and draw around them, and the Agent gets your words with the marks.",
@@ -990,13 +1000,6 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: CANVAS_APP, key: "labsTallies" },
   },
   {
-    id: "gaps",
-    name: "Even gaps",
-    sentence: "While you move a shape, see how far it is from the nearest ones. In a row or a column it settles where the spaces are equal, and marks them. On unless you turn it off.",
-    where: "Canvas, moving shapes",
-    switch: { kind: "app", app: CANVAS_APP, key: "labsGaps" },
-  },
-  {
     id: "sprout",
     name: "Add the next shape",
     sentence: "One selected shape shows a + on each side; point at one to see the next shape, click to add it joined by an arrow.",
@@ -1125,13 +1128,6 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: CANVAS_APP, key: "labsLineUp" },
   },
   {
-    id: "boardfind",
-    name: "Find on the board",
-    sentence: "Press Mod+F, type a word, and every note that holds it lights up while the view glides from one to the next.",
-    where: "Canvas, the board",
-    switch: { kind: "app", app: CANVAS_APP, key: "labsFind" },
-  },
-  {
     id: "listnotes",
     name: "Notes from a list",
     sentence: "Paste a list or spreadsheet cells onto the board and each line becomes a sticky note, grouped the way you wrote them.",
@@ -1162,8 +1158,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "boardthings",
     name: "Cards from your other apps",
-    sentence: "Put a task, a note, an event or a file on a board as a card that shows how it is now and opens the real thing. On a board other people can open, only tasks from its own Board can be added.",
-    where: "Canvas, the shapes menu or a right-click on the board",
+    sentence: "Put a task, a note, an event or a file on a board as a card that shows how it is now, more of it when you make it larger, and opens the real thing. On a board other people can open, only tasks from its own Board can be added.",
+    where: "Canvas, the shapes menu; or drag a row from the sidebar onto a board",
     switch: { kind: "app", app: CANVAS_APP, key: "labsThings" },
   },
   // Not from the hub's ranking: a reference of an agent's background task shown as a card in chat.
@@ -1221,13 +1217,6 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "core", key: "labs.a11ypreview" },
     place: "look",
     defaultOn: true,
-  },
-  {
-    id: "downloads",
-    name: "A card for finished downloads",
-    sentence: "A finished download lands as a card at the bottom of the Browser pane that started it: one press keeps a copy in your workspace, in the project's folder, and opens it in Tables, Reader or Editor, or shows it in Files. You can also drag it or copy its location. A shelf keeps recent ones.",
-    where: "Browser, under the page when a download finishes",
-    switch: { kind: "app", app: BROWSER_APP, key: "labsDownloads" },
   },
   {
     id: "seasons",
@@ -1389,7 +1378,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "pdfreviewmarks",
     name: "Review notes on the page",
-    sentence: "With a review open, the passages people wrote about are underlined on the page, with a numbered marker in the margin. Press one to open the comment, or press a comment to see its place. You can also ask teammates to look at a review, see who says it looks good or needs changes, and make a task of a comment.",
+    sentence: "With a review open, the passages people wrote about are underlined on the page, with a numbered marker in the margin. Press one to open its comment. You can also ask teammates to look, see who says it looks good or needs changes, make a task of a comment, resolve it, and go through those still open.",
     where: "Reader, with a review open: a marker in the margin, or a comment in the panel, and \"Ask teammates to look…\" at its top; what waits for you is on Reader's start screen in a project",
     switch: { kind: "app", app: READER_APP, key: "labsReviewMarks" },
   },
@@ -1507,7 +1496,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "rim",
     name: "Light on busy panes",
-    sentence: "Orange means the pane is working, blue that it waits on you, green that it listens, each with its own small mark. The light goes out while you are Presenting, sharing or away, and keeps still with reduced motion.",
+    sentence: "A thin line in the pane's header: orange means the pane is working, blue that it waits on you, green that it listens, each with its own small mark. It goes out while you are Presenting, sharing or away.",
     where: "Pane headers, or the top bar when one view fills the window; the command bar: \"Light on busy panes\"",
     switch: { kind: "core", key: "labs.rim" },
     place: "panes",
@@ -2300,6 +2289,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: DASHBOARD_APP, key: "labsDayparts" },
   },
   {
+    id: "weekahead",
+    name: "The week ahead",
+    sentence: "Your week in one look: how full each day is, which Board tasks are due and what does not fit. From Thursday noon it shows the coming week. Press a day or a task to open it, or hide the card until next week.",
+    where: "The top of the Dashboard",
+    switch: { kind: "app", app: DASHBOARD_APP, key: "labsWeekahead" },
+  },
+  {
     id: "leftoff",
     name: "Pick up where you left off",
     sentence: "The Up next and Blockers lines of your own last check-in wait above the form, so you can mark each one done, still going or dropped as you write the new one.",
@@ -2421,7 +2417,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "plantoday",
     name: "Plan today",
-    sentence: "Pick the few tasks you mean to do today, in order, and see whether they fit in the time you have left. Tasks that slipped are added or given a new date in one press. What you pick stays on this device.",
+    sentence: "Pick the few tasks you mean to do today, in order, and see whether they fit in the time you have left. Tasks that slipped are added or given a new date in one press, and on your own board dated to-dos from your notes can be picked too. What you pick stays on this device.",
     where: "Board, More menu: Plan today, or press T",
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsPlanToday" },
   },
@@ -2664,6 +2660,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsWorkHours" },
   },
   {
+    id: "daysaway",
+    name: "Days away",
+    sentence: "Mark whole days of yours with “I'm away then” and see what falls in them: meetings, tasks due and your own time. Say you can't come, change a date or move your time, each with one press and an Undo.",
+    where: "Schedule, a whole-day event of yours: \"I'm away then\"",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsAway" },
+  },
+  {
     id: "bring",
     name: "Have things ready for a meeting",
     sentence: "Put notes, files, pages and apps on an event and open them all with one press when it starts. Only you see the list, also on a team's event. For a repeating event, a thing can come every time.",
@@ -2690,6 +2693,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Once a meeting is over, plan a follow-up with the same people in one press. Its notes start with the next steps and what was not reached. You can also send what came of it to Notes or another app you pick.",
     where: "Schedule, in an event that is over: \"Plan a follow-up\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsAfterwards" },
+  },
+  {
+    id: "restofday",
+    name: "Move the rest of the day",
+    sentence: "When a block takes longer than planned, see where the rest of today would go, then move it in one press. Only time you set aside moves; meetings stay.",
+    where: "Schedule, More menu: Running late…",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsRestOfDay" },
   },
   {
     id: "during",
@@ -2725,6 +2735,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Add an event to a task on the Board. The task lists the meeting with when it is next, and says so when it comes after the due date; the event says which tasks it is on. An Only me event in a team stays off the Board.",
     where: "Schedule, an open event: \"Add to a task…\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsEventTasks" },
+  },
+  {
+    id: "pointSets",
+    name: "Points to start from",
+    sentence: "Start from… under what to talk about in an event offers a short agenda for that kind of meeting, and the sets of points you kept from other ones. What you pick goes into the box, for you to change before you add it. Your sets stay on this device.",
+    where: "Schedule, in an event, under what to talk about",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsPointSets" },
   },
   {
     id: "todos",
@@ -2806,7 +2823,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "notetemplates",
     name: "Your own templates",
-    sentence: "Make a template out of a note you already have. Mini marks what changes each time by comparing it with your other notes like it, fills in today's date, and Tab goes from blank to blank. Your templates stay on this device.",
+    sentence: "Make a template out of a note you already have. Mini marks what changes each time by comparing it with your other notes like it, fills in today's date, and Tab goes from blank to blank. Your templates stay on this device until you share one with your team, who then find it in the same menu.",
     where: "Open note: More, \"Make a template…\", then \"Start from\" in a new note",
     switch: { kind: "app", app: NOTES_APP, key: "labsTemplates" },
   },
@@ -2995,7 +3012,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "sharedfiles",
     name: "Shared files",
-    sentence: "Put a copy of a file where your team can look at it, comment on it and save their own copy. Your file stays where it is, nothing is shared until you press Share, and you can stop at any time. Teammates see what changed when you update it, and you can ask them for a file. Send to… in other apps puts words there too.",
+    sentence: "Put a copy of a file where your team can look at it, comment and save their own copy. Nothing is shared until you press Share, and you can stop at any time. Files can go in groups, everyone sees who opened one and what an update changed, and you can ask for a file. Send to… in other apps puts words there too.",
     where: "Files, in a team workspace: a file's More, \"Share with …\"; the folder's More, \"Shared files\", with \"Ask for a file…\" in it; and \"Share with …\" under the list with several files picked",
     switch: { kind: "app", app: FILES_APP, key: "labsShelf" },
   },
@@ -3063,6 +3080,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: FILES_APP, key: "labsFolderCheckpoint" },
   },
   {
+    id: "filemake",
+    name: "Make something from a file",
+    sentence: "Start a note, a task or an event from a file or a folder. It takes the file's name and a link that opens the file again, also after you rename or move it in Files. The link works on this computer only and does not say where the file is kept.",
+    where: "Files: a file's or folder's menu, \"Make from this…\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsMakeFrom" },
+  },
+  {
     id: "picturesready",
     name: "Pictures ready to send",
     sentence: "Makes copies of your photos that are small enough for a message or a form, and takes out what they say about you, like where they were taken. You see each copy beside the original, which stays as it is.",
@@ -3096,6 +3120,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Puts several PDFs and pictures into one, takes pages out, turns them, changes their order or splits a PDF up, on this device. It always makes a new file, and the text in it can still be searched.",
     where: "Files: a PDF's More, \"Arrange pages…\", or with PDFs picked, their More: \"Put into one PDF…\"",
     switch: { kind: "app", app: FILES_APP, key: "labsPdfPages" },
+  },
+  {
+    id: "copyacross",
+    name: "Copy files to another workspace",
+    sentence: "Copy a file or a folder to another workspace of yours. You choose which, and Mini says what goes along and what stays. The original does not change, and one Undo takes the copies back.",
+    where: "Files: a file's or folder's menu, or picked files, \"Copy to another workspace…\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsOtherWorkspace" },
   },
   {
     id: "filestory",
@@ -3170,9 +3201,18 @@ export const LABS: readonly Lab[] = [
   {
     id: "runerrors",
     name: "Errors from your last run, in the code",
-    sentence: "When a command in Terminal fails and names lines in your files, those lines are marked in the Editor and the status bar counts them. Go from one to the next with a key, also across files, and see what is left after the next run. Commands are never run from the Editor.",
+    sentence: "When a command in Terminal fails and names lines in your files, those lines are marked in the Editor and the status bar counts them. Go from one to the next with a key, also across files, and see what is left after the next run. It never runs a command by itself.",
     get where() { return `Editor status bar: "Last run: 2 errors", or ${formatShortcut("F8")}`; },
     switch: { kind: "app", app: EDITOR_APP, key: "labsRunErrors" },
+  },
+  // The Editor's own setting: the pages from this computer that are open in the Browser tell their errors, which are marked on their
+  // lines, and each save has them looked at again (apps/editor src/site, apps/browser src/sites, link `coding.page`). No model.
+  {
+    id: "yourpage",
+    name: "Your page, checked as you save",
+    sentence: "Keep the page you are building open in Browser. When it has an error, the Editor marks the line it comes from, also when the page is built from many files, and after each save it says whether the page took it in without errors. A plain page is loaded again by itself. Nothing is sent anywhere.",
+    get where() { return `Editor status bar: "1 error on your page", or ${formatShortcut("F8")}`; },
+    switch: { kind: "app", app: EDITOR_APP, key: "labsYourPage" },
   },
   {
     id: "twofiles",
@@ -3187,6 +3227,13 @@ export const LABS: readonly Lab[] = [
     sentence: "When JSON, a table or a settings block has a mistake, the status bar says so. Press it to go to the place and read what is wrong in plain words, with a repair button where there is only one right answer.",
     where: "Editor status bar: \"1 problem\"",
     switch: { kind: "app", app: EDITOR_APP, key: "labsProblems" },
+  },
+  {
+    id: "codehelp",
+    name: "Code help",
+    sentence: "TypeScript, JavaScript, Rust, Python and Go files show mistakes as you type, in plain words with repairs. Rest on a name to see what it is, press F12 to go to where it is defined, or F2 to rename it in every file. It asks before it starts a language program you have installed.",
+    where: "Editor, a code file: the question above the text, then \"Code help\" in the status bar",
+    switch: { kind: "app", app: EDITOR_APP, key: "labsCode" },
   },
   {
     id: "replacefiles",
@@ -3226,7 +3273,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "linecomments",
     name: "Comments on a line",
-    sentence: "Leave your team a comment on a line of a file, or suggest a change they can put into their own copy. Name someone with @, or make a task of a comment. The file is not sent, only the lines you see in the box. While a file has comments, teammates can see its name and that you have it open.",
+    sentence: "Leave your team a comment on a line of a file, or suggest a change they can put into their own copy. Or ask teammates to look at a change you made: they comment on its lines and say if it looks good. Only the lines you are shown are sent, not the file. Teammates see a commented file's name and that you have it open.",
     where: "Editor, in a team workspace: More, \"Comment on this line\"",
     switch: { kind: "app", app: EDITOR_APP, key: "labsComments" },
   },
@@ -3254,14 +3301,14 @@ export const LABS: readonly Lab[] = [
   {
     id: "runandfix",
     name: "Run and fix",
-    sentence: "The errors are listed under your text and marked on their lines, and you can hand any of them to the Agent. Tests and other commands run in a Terminal tab you can open, and nothing runs until you press it.",
-    get where() { return `Editor status bar: "Run…" (${formatShortcut("Shift+F9")})`; },
+    sentence: "The errors are listed under your text and marked on their lines, and you can hand any of them to the Agent. Tests, also one alone from the mark beside its line number, and other commands run in a Terminal tab you can open, and nothing runs until you press it.",
+    get where() { return `Editor status bar: "Run…" (${formatShortcut("Shift+F9")}); the margin beside a test (${formatShortcut("Mod+F9")})`; },
     switch: { kind: "app", app: EDITOR_APP, key: "labsRun" },
   },
   {
     id: "findnames",
     name: "Go to where a name is defined",
-    get sentence() { return `Press F12, or ${keyClick("Mod")} a name, to go to where it is defined; Back in the status bar returns you. You can also give a name a new one in this file, and find any function or heading in the folder.`; },
+    get sentence() { return `Press F12, or ${keyClick("Mod")} a name, to go to where it is defined; Back in the status bar returns you. You can also give a name a new one, and find any function or heading in the folder. Code help turns this on too, and makes its answers exact.`; },
     get where() { return `Editor: F12 on a name; Quick open (${formatShortcut("Mod+P")}), then "@" and a name`; },
     switch: { kind: "app", app: EDITOR_APP, key: "labsNames" },
   },
@@ -3463,6 +3510,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Besides what happens in an app, a routine can start when a file arrives in a folder, before an event on your Schedule or when a download finishes. Try it first to see what would have started it. Every run says why it started, and it works while Mini is open.",
     where: "Recipes, a routine: When",
     switch: { kind: "app", app: RECIPES_APP, key: "labsWhen" },
+  },
+  {
+    id: "readinside",
+    name: "Let a recipe read what a document says",
+    sentence: "A recipe can read a PDF, Word, Excel or PowerPoint file and find the date, the sender and the total on an invoice, with no AI. Ready-made ones file each invoice by who it is from, keep a list of your bills, or have the Agent summarise each document that arrives. Turn on “Start a recipe from a file, an event or a download” too, so that they start by themselves. An agent can’t read documents this way.",
+    where: "Recipes, Routines: Start from a ready-made one",
+    switch: { kind: "app", app: RECIPES_APP, key: "labsReadInside" },
   },
   // Hub: "From sentence to app" (portal.html#sentence). It lives entirely in Builder, so its switch is Builder's own setting.
   {
@@ -3736,6 +3790,29 @@ export const LABS: readonly Lab[] = [
     where: "Browser menu: \"Point out part of page to the Agent…\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsDesignPick" },
   },
+  // Open the code for this part: the Browser's own setting. Only on a page served from this computer; the page is asked what one of
+  // its parts is, and the Editor looks for the lines that draw it (apps/browser src/partcode, apps/editor src/frompage). No model.
+  {
+    id: "partcode",
+    name: "Open the code for this part",
+    sentence: "On a page you are building, served from this computer, press the code button beside the address and then any part of the page. The Editor opens beside it at the lines that draw that part, and a small card says where it is styled and where its words come from. Nothing is sent anywhere, and what you typed into the page is not read.",
+    where: "Browser, the code button beside the address on a page from this computer",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsPartCode" },
+  },
+  {
+    id: "editwords",
+    name: "Change the words on your page",
+    sentence: "On a page you are building on this computer, right-click words and type others where they stand. The file that has them is changed, with Undo. When it is not clear which file that is, nothing is written and Mini shows you the code.",
+    where: "Browser, right-click on your page or its menu",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsEditWords" },
+  },
+  {
+    id: "pagelook",
+    name: "Change how it looks",
+    sentence: "On a page you are building on this computer, right-click a part and change its colors, text size, room or corners. The page shows it as you press, and Keep writes it into your style sheet, or your Tailwind classes, with Undo.",
+    where: "Browser, right-click on your page or its menu",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsPageLook" },
+  },
   // Practice copy: the Browser's own setting too. A page's fields and buttons as an outline the person can use, to build an action
   // for the site and save it as a recipe (apps/browser core/practice.ts, practice.ts, ui/PracticeDialog.tsx). The site is asked
   // nothing. Off, no menu entry is shown and no page is read.
@@ -3791,6 +3868,15 @@ export const LABS: readonly Lab[] = [
     where: "Tests: a collection's More, \"Runs and ways to run\", then \"Run by itself\"",
     switch: { kind: "app", app: TESTING_APP, key: "labsWatchTests" },
   },
+  // Pretend server: Tests' own setting (apps/testing src/core/pretend.ts, src/pretend.ts, src/ui/Pretend.tsx) over the host's `net.listen`
+  // (crates/mini-caps/src/listen.rs). Off, no server can be started and one that runs stops.
+  {
+    id: "testpretend",
+    name: "Pretend server",
+    sentence: "A collection in Tests answers your own program in place of the real server, with answers you kept. Make it slow, failing or down on purpose, and see each call. Only this computer can reach it, only while Tests is open, and only you can start it.",
+    where: "Tests: a collection's More, \"Runs and ways to run\", then \"Pretend to be this server\"",
+    switch: { kind: "app", app: TESTING_APP, key: "labsPretend" },
+  },
   // Let the Agent run your tests: Tests' own setting (apps/testing src/core/agentRun.ts). The host asks before every run and refuses
   // everyone but Mini's Agent in an attended chat (crates/mini-host/src/ask_every.rs). Off, the Agent is refused as before.
   {
@@ -3817,6 +3903,15 @@ export const LABS: readonly Lab[] = [
     sentence: "On a web page, the Browser's bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Words from their titles also find the page in the address field, History and Bookmarks. Mini compares on this computer, so neither the page nor any app is told what you are looking at.",
     where: "Browser, beside the address",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPageLinks" },
+  },
+  // Notes on a video (docs/design/video-notes.md): the Browser's own setting (apps/browser videoNotesGate.ts, videoNotes.ts,
+  // core/videoNotes*, ui/VideoNotes.tsx). Off, no page is looked at for a video and nothing is kept.
+  {
+    id: "videonotes",
+    name: "Notes on a video",
+    sentence: "Write notes beside a long video while it plays. Each keeps its time, and a press takes the video there. Set the speed, repeat a part, keep a picture, or put it all in Notes. Notes stay on this device; a private tab keeps nothing, and the Agent's tabs are never read.",
+    where: "Browser, beside the address while a page has a video longer than three minutes; Browser menu: \"Notes on this video\"",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsVideoNotes" },
   },
   // A link goes to the page you already have open (docs/design/page-links.md): the Browser's own setting (apps/browser core/sameTab.ts,
   // sameTab.ts). Off, a link matches only a tab at the very same address, or opens one more.
@@ -3854,12 +3949,42 @@ export const LABS: readonly Lab[] = [
     where: "Browser, beside the address while a form asks for them; Browser menu: \"Fill in your details…\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsDetails" },
   },
+  // Keep what you type (docs/design/typed.md): the Browser's own setting (apps/browser typedGate.ts, typed.ts, core/typed*,
+  // ui/Typed*.tsx). Off, nothing typed is read, nothing is offered and nothing is kept.
   {
-    id: "pagemarkup",
-    name: "Mark up a page",
-    sentence: "Take a picture of a page, what shows or all of it, and number what you mean with arrows and boxes. Your remarks stay text, covers hide what is private, and it goes to the Agent, a note, a task or Files.",
-    where: "Browser: the page menu, \"Take a picture of this page…\"",
-    switch: { kind: "app", app: BROWSER_APP, key: "labsMarkup" },
+    id: "typedkept",
+    name: "Keep what you type",
+    sentence: "A long reply isn't lost when a page reloads or a tab closes: Mini offers your words back. Text in larger boxes is kept on this device, sealed, for 14 days. Never passwords, cards, codes, ID numbers, sign-in or payment forms, private tabs or the Agent's tabs. Turning this off deletes what was kept.",
+    where: "Browser, beside the address when you come back to a page; Browser menu: \"Things you typed…\"; Site information, for one site",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsTyped" },
+  },
+  // Find pages by what they said (docs/design/find-by-words.md): the Browser's own setting (apps/browser pageWordsLab.ts, pageWords.ts,
+  // core/pageWords*, ui/PageWords*.tsx). Off by default: it keeps the text of pages. Turning it off deletes what it kept.
+  {
+    id: "pagewords",
+    name: "Find pages by what they said",
+    sentence: "Search History for a phrase and open the page that said it. The words of pages you read stay on this device, sealed, and go with their history or when you turn this off. Never from private tabs, the Agent's tabs, sign-in, mail, bank or health pages. No Agent or other app can read them.",
+    where: "Browser: History's search, and Site information",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsPageWords" },
+  },
+  // Hide parts of a site (docs/design/hide-parts.md): the Browser's own setting (apps/browser hidePartsLab.ts, hideParts.ts, hidePartsPick.ts,
+  // core/hideParts*, ui/Hide*.tsx). Off by default: it changes how other people's pages look. Off, no page is touched.
+  {
+    id: "hideparts",
+    name: "Hide parts of a site",
+    sentence: "Press a bar, a chat bubble or a box on a page, and it stays away on that site. A mark by the address shows it again. Password and payment forms, and parts that ask you to subscribe or sign in always stay. Kept on this device; in a private tab only until it closes.",
+    where: "Browser menu: \"Hide parts of this page…\"; the mark by the address, and Site information",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsHideParts" },
+  },
+  // History by workspace (docs/design/history-by-workspace.md): the Browser's own setting (apps/browser core/historyWhere.ts, historyWhere.ts,
+  // ui/HistoryWhere.tsx). Off, History lists every workspace's pages together, no visit says its workspace, and the shell tells the
+  // Browser no workspace's name (frame/workspaceNamesFrames.ts).
+  {
+    id: "workspacehistory",
+    name: "History by workspace",
+    sentence: "History in the Browser opens on the pages of the workspace you are in, and \"All workspaces\" shows the rest, each with the workspace it was opened in. From then on Mini notes the workspace of each page you visit, on this computer. No Agent or other app can read which workspace a page was opened in.",
+    where: "Browser: History, over the list",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsWorkspaceHistory" },
   },
   // Lives entirely in the Browser (apps/browser src/guide/). Off, no menu entry is shown and no page is listened to.
   {
@@ -3868,14 +3993,6 @@ export const LABS: readonly Lab[] = [
     sentence: "Do something on a website once, and Mini writes the guide: a sentence and a picture for each step, with a ring around what to press. What you type is never kept, and personal details are covered. Save it to Notes, or as a page to send. Turn on Pictures in notes too, to see the pictures in the note.",
     where: "Browser: the page menu, \"Make a how-to guide…\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsGuide" },
-  },
-  // Lives in the Browser (apps/browser src/collect/); Files keeps what it hands over (files.page.keep.v1). Off, no menu entry is shown and no page is read.
-  {
-    id: "collectpage",
-    name: "Save what's on this page",
-    sentence: "See every document, picture and recording a page holds, tick what you want, and save it all to one folder in Files. Files get readable names, nothing is replaced, and a note says where they are from. Come back later and only what is new is ticked.",
-    where: "Browser: the page menu, \"Save what's on this page…\"",
-    switch: { kind: "app", app: BROWSER_APP, key: "labsCollect" },
   },
   // Command hub, "One island (for an unfocused window)" (command.html#island): the island is a controller, not only a status
   // light. A click still opens the card; a press and hold (or a held Enter, with a visible hint) turns the island into a small
@@ -3909,6 +4026,16 @@ export const LABS: readonly Lab[] = [
     sentence: "The home page shows what is left of today in each of your workspaces on one line of hours, says when two events are at the same time, and counts your Board tasks that are due. Mini reads Schedule and Board as you while that page is in front, and keeps nothing.",
     where: "The home page, when you have two or more workspaces",
     switch: { kind: "core", key: "labs.acrossDay" },
+    place: "history",
+  },
+  // Keep things on Home (state/homeKept.ts, state/homeKeptStore.ts, frame/HomeKept.tsx): core, because the list is the shell's and
+  // no app reads it. Off by default: it adds a row to every menu in the sidebar.
+  {
+    id: "keptonhome",
+    name: "Keep things on Home",
+    sentence: "Keep the pages, notes, chats and tasks you are working from on the home page, from any app and any of your workspaces, in your order and with a line of your own, and up to three widgets in each workspace. The list stays on this computer, and only you see it.",
+    where: "The menu of a row or a widget in the sidebar: \"Keep on Home\", or drag the row onto the home page",
+    switch: { kind: "core", key: "labs.keptOnHome" },
     place: "history",
   },
   // Keep a widget on screen (state/keptWidgets.ts, frame/KeptWidgets.tsx): core, because the shell draws the card over its panes.
@@ -4071,6 +4198,38 @@ export const LABS: readonly Lab[] = [
     sentence: "Your own commands and common failures need no model. For the rest, when you press, your model gets your words with your system, shell and folder name, or the failed command and the end of what it printed. Mini takes out what looks like secrets but can miss some. Nothing runs until you press Enter.",
     get where() { return `Terminal, More › Say what you want done…, or ${formatShortcut("Mod+Shift+I")}, and the button beside the status pill after a command fails`; },
     switch: { kind: "app", app: TERMINAL_APP, key: "labsSayIt" },
+  },
+  // Terminal: a session is called by what runs in it (apps/terminal/src/atwork). Read from the shell's own marks and the command's
+  // output on this computer; the short names alone are kept, sealed with the app's other data, so the launcher has them too.
+  {
+    id: "termatwork",
+    name: "Sessions by what they are doing",
+    sentence: "Each terminal is called by what runs in it, such as Vite, localhost:5173 or Tests: 2 failed, and grouped by project and branch, what needs you first. One press shows all of them as small pictures: find words in what they printed, run a command again, or close several. Only the short names are kept.",
+    get where() { return `Terminal: the tabs and the Sessions list, and ${formatShortcut("Mod+Shift+R")} for all sessions at once`; },
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsAtWork" },
+  },
+  {
+    id: "runtime",
+    name: "Time left, and a time to run it later",
+    sentence: "While a command runs that has run before, its status says about how much time is left. You can also put a command on your Schedule at an open time: open that event and Terminal puts the command at the prompt, in its folder. Nothing runs until you press Enter.",
+    where: "Terminal, the status in the tab bar, and More › Plan the last command…",
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsRunTime" },
+  },
+  {
+    id: "notesteps",
+    name: "Work through a note's commands",
+    sentence: "Open a note that has commands in it as steps beside the terminal. Press a step to put its command at the prompt, press Enter yourself, and how it ended and how long it took shows beside it. At the end you can save the results to the note. Nothing runs until you press Enter.",
+    where: "Terminal, More › Work through a note…, and Notes, a note's More menu when it has commands",
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsNoteSteps" },
+  },
+  // Terminal: what a finished command left behind, and where it can go on (apps/terminal/src/runcard). A table is written by Files as a
+  // new file and opened in Tables; a run goes to Notes' own sheet. Both only by a press, with values that look like secrets covered.
+  {
+    id: "termcard",
+    name: "A card for the last command",
+    sentence: "Press the status pill for a small card about the last command: how long it took, when it ended and where. When the output holds a table, such as docker ps, a CSV file or JSON, open it in Tables or copy it into any spreadsheet. Save the run to Notes, run it again, or ask the Agent when it failed. Nothing is saved or sent until you press.",
+    where: "Terminal, the status pill beside the tabs, or More › About the last command…",
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsRunCard" },
   },
   // Portal flow LIB-23: App blocked by an admin or yanked (portal.html, FLOWS.md LIB-23). Core, not the Portal's own setting,
   // because the card it changes is the shell's Library (pages/library). Words only: who blocked or yanked it and when, and a
@@ -4393,6 +4552,15 @@ export const LABS: readonly Lab[] = [
     where: "Agent chats, with Canvas installed",
     switch: { kind: "app", app: AGENT_APP, key: "labsLiveBoard" },
   },
+  // What a run did to the page the person is building: the Browser keeps how it looked and looks again (`coding.look`,
+  // apps/agent/src/ui/pageafter, apps/browser/src/sites/looks.ts).
+  {
+    id: "pageafter",
+    name: "Your page after a change",
+    sentence: "When the Agent changed files, its chat shows the page you are building before and now, and how many errors it has. Only for a page from this computer that is open in the Browser. The pictures are for you: no model gets them.",
+    where: "Agent, under an answer that changed files",
+    switch: { kind: "app", app: AGENT_APP, key: "labsPageAfter" },
+  },
   // The same boards for agents that connect to Mini over MCP. A switch of Canvas's own: it answers them, and cannot read the Agent's settings
   // (apps/canvas/src/outside.ts).
   {
@@ -4420,6 +4588,17 @@ export const LABS: readonly Lab[] = [
     where: "Sidebar: Projects, above the list",
     switch: { kind: "core", key: "labs.projects" },
     place: "sidebar",
+  },
+  // Core, because which project a thing is in is the shell's to know: it tells Schedule only its own events' ids (frame/projectFrames.ts). Off
+  // by default: with it on, the shell asks Schedule when a project's events are, once a minute while that project is open.
+  {
+    id: "projectevents",
+    name: "Events in projects",
+    sentence: "Put events of your schedule in the projects of your sidebar, and see there when each one is next. In Schedule, one press shows only the project's events. It stays on this device: nobody else sees which events you put in, and the Agent is not told of them. It needs Projects to be on.",
+    where: "Schedule: open an event, More, Add to project…",
+    switch: { kind: "core", key: "labs.projectEvents" },
+    place: "sidebar",
+    alsoNeeds: "projects",
   },
   // Pages across workspaces (state/pagesAcross.ts, frame/sidebar/AcrossMenu.tsx; docs/design/pages-across-workspaces.md): core, because the
   // shell does both parts as the person. A Browser view only ever reaches its own workspace.
@@ -4465,6 +4644,26 @@ export const LABS: readonly Lab[] = [
     where: "Sidebar: website tabs and pinned icons",
     switch: { kind: "core", key: "labs.sitecards" },
     place: "sidebar",
+  },
+  // Take a file along (state/fileCarry.ts, frame/FileDrop.tsx; CONTRACT § 5, "Files dropped on a view"): the shell carries what is
+  // dragged out of Files to another pane. Core, because the drag crosses apps; Files and Notes hear it as `labs.filedrag {on}`.
+  {
+    id: "filedrag",
+    name: "Drag a file into another app",
+    sentence: "Drag files out of Files onto an app open beside it. A note shows the picture or a link, a message to the Agent gets the file attached and waits for you to send it, and Editor, Tables and Reader open it. Without a mouse, use Add to an open app… in the file's More menu. A note shared with others never gets the file.",
+    where: "Files: drag a file from the list onto a note, a chat or an editor beside it",
+    switch: { kind: "core", key: "labs.filedrag" },
+    place: FILES_APP,
+  },
+  // Live pieces (docs/design/live-pieces.md): the real part of a page, used elsewhere. Core, because the sidebar and the windows are the
+  // shell's; the Browser hears it from frame/piecesBrowser.ts. Off by default: each piece is a whole page kept open.
+  {
+    id: "pieces",
+    name: "Live pieces of websites",
+    sentence: "Choose Use part of this page… in the Browser's More menu and pick a part, like a search bar. It keeps working and stays signed in, in a small window, in the sidebar, or at the edge of another website. That website can't see what you type in it. Results open in a new tab.",
+    where: "Browser menu: \"Use part of this page…\"",
+    switch: { kind: "core", key: "labs.pieces" },
+    place: BROWSER_APP,
   },
   // Make an app from this (frame/makeApp.ts; sdk/js/src/makeApp.ts; apps/builder/src/core/seed.ts; docs/design/cross-app-flow.md).
   // One switch for every app that offers it: the shell tells each app, and only while Builder is here.
@@ -4723,9 +4922,9 @@ export function appLabOn(lab: Lab, settings: Record<string, unknown>): boolean {
 export const labCameOn = (lab: Lab): boolean => (lab.comesWith ? labById(lab.comesWith) : lab)?.defaultOn === true;
 
 /** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
-export { labsKnown, labMakeApp, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labPhoneToday, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labSiteCards, labLibRollBack, labTypedFields, labWentTo, labSendPlace, labMolt, labUnfold, labProjects, labPagesAcross, labOtherSchedules, labTilt, labFledge, labTabCards, labWinPicture, labSitesWait, labWidgetGlance, labKeepWidget, labAcrossDay };
+export { labsKnown, labMakeApp, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labPhoneToday, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labSiteCards, labFileDrag, labPieces, labLibRollBack, labTypedFields, labWentTo, labSendPlace, labMolt, labUnfold, labProjects, labProjectEvents, labPagesAcross, labOtherSchedules, labTilt, labFledge, labTabCards, labWinPicture, labSitesWait, labWidgetGlance, labKeepWidget, labAcrossDay, labKeptOnHome };
 
-const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, makeapp: labMakeApp, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, tidesnooze: labTideSnooze, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, a11ypreview: labA11yPreview, seasons: labSeasons, glance: labGlance, glide: labGlide, tideline: labTideLine, agentids: labAgentIds, reel: labReel, quiet: labQuiet, zoomout: labZoomOut, rim: labRim, rehearse: labRehearse, fifteen: labFifteen, intenttile: labIntentTile, kind: labKind, cables: labCables, nextthing: labNextThing, door: labDoor, dashwrite: labDashWrite, materials: labMaterials, focusdim: labFocusDim, lanes: labLanes, deskhour: labDeskHour, sayit: labSayIt, grow: labGrow, recdo: labRecdo, surface: labSurface, fork: labFork, pointlive: labPointLive, tabletrooms: labTabletRooms, sayland: labSayLand, baranswers: labBarAnswers, chromeond: labChromeOnDemand, remotehand: labRemoteHand, circleit: labCircleIt, baton: labBaton, desktab: labDeskTab, commons: labCommons, pointertail: labPointerTail, cuesheet: labCueSheet, drift: labDrift, attention: labAttention, islandcc: labIslandControls, runcard: labRunCard, phonetoday: labPhoneToday, street: labStreet, phoneshell: labPhoneShell, libblocked: labLibBlocked, addonperf: labAddonPerf, enginesites: labEngineSites, closedtabs: labClosedTabs, sitecards: labSiteCards, librollback: labLibRollBack, typedfields: labTypedFields, wentto: labWentTo, sendplace: labSendPlace, molt: labMolt, unfold: labUnfold, projects: labProjects, pagesacross: labPagesAcross, otherschedules: labOtherSchedules, tilt: labTilt, fledge: labFledge, tabcards: labTabCards, winpicture: labWinPicture, siteswait: labSitesWait, widgetglance: labWidgetGlance, keepwidget: labKeepWidget, acrossday: labAcrossDay };
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, makeapp: labMakeApp, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, tidesnooze: labTideSnooze, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, a11ypreview: labA11yPreview, seasons: labSeasons, glance: labGlance, glide: labGlide, tideline: labTideLine, agentids: labAgentIds, reel: labReel, quiet: labQuiet, zoomout: labZoomOut, rim: labRim, rehearse: labRehearse, fifteen: labFifteen, intenttile: labIntentTile, kind: labKind, cables: labCables, nextthing: labNextThing, door: labDoor, dashwrite: labDashWrite, materials: labMaterials, focusdim: labFocusDim, lanes: labLanes, deskhour: labDeskHour, sayit: labSayIt, grow: labGrow, recdo: labRecdo, surface: labSurface, fork: labFork, pointlive: labPointLive, tabletrooms: labTabletRooms, sayland: labSayLand, baranswers: labBarAnswers, chromeond: labChromeOnDemand, remotehand: labRemoteHand, circleit: labCircleIt, baton: labBaton, desktab: labDeskTab, commons: labCommons, pointertail: labPointerTail, cuesheet: labCueSheet, drift: labDrift, attention: labAttention, islandcc: labIslandControls, runcard: labRunCard, phonetoday: labPhoneToday, street: labStreet, phoneshell: labPhoneShell, libblocked: labLibBlocked, addonperf: labAddonPerf, enginesites: labEngineSites, closedtabs: labClosedTabs, sitecards: labSiteCards, filedrag: labFileDrag, pieces: labPieces, librollback: labLibRollBack, typedfields: labTypedFields, wentto: labWentTo, sendplace: labSendPlace, molt: labMolt, unfold: labUnfold, projects: labProjects, projectevents: labProjectEvents, pagesacross: labPagesAcross, otherschedules: labOtherSchedules, tilt: labTilt, fledge: labFledge, tabcards: labTabCards, winpicture: labWinPicture, siteswait: labSitesWait, widgetglance: labWidgetGlance, keepwidget: labKeepWidget, acrossday: labAcrossDay, keptonhome: labKeptOnHome };
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {
@@ -4803,14 +5002,19 @@ export async function readLab(lab: Lab): Promise<boolean> {
   return appLabOn(lab, await api.settings(lab.switch.app));
 }
 
+/** A core lab was just saved: its signal follows at once, and a read that started before the save does not undo it. */
+export function noteCoreLab(lab: Lab, on: boolean): void {
+  savedDuringRead?.add(lab.id);
+  const sig = CORE_SIGNALS[lab.id];
+  if (sig) sig.value = on;
+}
+
 /** Turn a lab on or off, or (null) let one that comes with another lab follow it again. Core labs also update their signal at once. */
 export async function setLab(lab: Lab, to: boolean | null, saveCore: (key: string, value: unknown) => Promise<void>): Promise<void> {
   if (lab.switch.kind === "core") {
     const on = to ?? lab.defaultOn === true;
     await saveCore(lab.switch.key, on);
-    savedDuringRead?.add(lab.id);
-    const sig = CORE_SIGNALS[lab.id];
-    if (sig) sig.value = on;
+    noteCoreLab(lab, on);
     return;
   }
   await api.saveSettings(lab.switch.app, { [lab.switch.key]: to });

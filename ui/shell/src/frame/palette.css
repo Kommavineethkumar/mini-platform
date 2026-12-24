@@ -197,6 +197,8 @@ html.mini-linux .palette.standalone { box-sizing: border-box; background: var(--
 .pal-detail-sub { font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
 
 /* A symbol's own glyph in the place of a row's picture. */
+/* Another program's own picture: whatever its shape, whole. */
+.pal-sysapp { flex: none; object-fit: contain; }
 .pal-symbol { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; font-size: calc(18px * var(--text-scale)); line-height: 1; } /* style-ok: the row picture's 24px box, the glyph sized to it */
 .pal-symbol.big { width: 34px; height: 34px; font-size: calc(28px * var(--text-scale)); } /* style-ok: the detail picture's 34px box */
 
@@ -251,3 +253,18 @@ html.mini-linux .palette.standalone { box-sizing: border-box; background: var(--
 
 /* Should the foot still need a second line (very large text), what moves down stays at the end, under what it belongs with. */
 .pal-foot { justify-content: flex-end; }
+
+/* A short group stands without its heading (picker/kind.ts). After one with a heading it would read as more of that group, so a
+   hairline sets it apart. */
+.pal-list > [role="group"]:has(> .pal-sec:not([hidden])) + [role="group"]:has(> .pal-sec[hidden]) { margin-top: var(--sp-15); padding-top: var(--sp-15); border-top: var(--bw) solid var(--hair); }
+/* With a preview beside it the list has little room: the row in hand gives the key's place to its own words, since the foot names
+   the same key beside what it does. */
+@container pal-list (max-width: 32em) { .pal-item[aria-selected="true"] > .kbd[aria-hidden="true"] { display: none; } }
+/* In a very narrow window the foot stays on one line: the hints for a keyboard step out, then the name of the group gives way, then a
+   long word for Return. */
+@container pal-root (max-width: 36em) {
+  .pal-root > .pal-foot > :is(.pal-tip, .pal-tip-esc, .pal-call-toggle) { display: none; }
+  .pal-root > .pal-foot { flex-wrap: nowrap; }
+  .pal-foot > .lp-foot-name { flex-basis: 0; }
+  .pal-foot > .pal-foot-main.pal-foot-main:not(.pal-retry) { min-width: 0; flex: 0 1 auto; }
+}

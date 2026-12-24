@@ -280,7 +280,8 @@
               "host.desktop",
               "skills.write",
               "shell.launcher",
-              "web.pdf"
+              "web.pdf",
+              "net.listen"
             ]
           },
           "reason": {
@@ -951,7 +952,8 @@
           "host.desktop",
           "skills.write",
           "shell.launcher",
-          "web.pdf"
+          "web.pdf",
+          "net.listen"
         ]
       },
       "type": "array",
@@ -1542,6 +1544,10 @@
                 },
                 "min": {
                   "type": "number"
+                },
+                "title": {
+                  "description": "A choice, at most one of the options: what is chosen is the card's title, in place of the widget's own.",
+                  "type": "boolean"
                 }
               },
               "required": [

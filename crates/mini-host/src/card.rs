@@ -9,7 +9,7 @@ use crate::state::HostState;
 use crate::trust_model::{self, middle_ellipsis, offers_for, OfferOpts};
 use mini_contract::card::{CardBecause, CardPreview, CardWho, CellSource};
 use mini_contract::{
-    ActionDef, ActionKind, Actor, ApprovalCard, ApprovalRequest, CardCell, CardFlag, Context, InstalledApp, OfferId, RequestKind, Risk, SideEffect, Stain,
+    ActionDef, ActionKind, Actor, ApprovalCard, ApprovalRequest, CardCell, CardFlag, Context, InstalledApp, OfferId, PrivateNote, RequestKind, Risk, SideEffect, Stain,
     UndoCell, UndoState,
 };
 use serde_json::Value;
@@ -76,6 +76,18 @@ pub fn stain_note(s: &Stain, to_self: bool) -> String {
     }
     let also = if also.is_empty() { String::new() } else { format!(" ({})", also.join("; ")) };
     format!("Has text from {} that would be sent to {}{also}", s.from.join(", "), s.to.as_deref().unwrap_or("another site"))
+}
+
+/// The line of a card for a call that would show others something private: `Has “Dentist, Dr Rao” from your Schedule. Everyone
+/// in Launch would see it.` Worded as `privateWords` in apps/agent/src/core/private-facts.ts.
+pub fn private_note(n: &PrivateNote) -> String {
+    let mut parts: Vec<String> = n.facts.iter().map(|f| format!("“{}” from {}", safe_text(&f.text), safe_text(&f.from))).collect();
+    if let Some(m) = n.more.filter(|m| *m > 0) {
+        parts.push(format!("{m} more"));
+    }
+    let last = parts.pop().unwrap_or_default();
+    let list = if parts.is_empty() { last } else { format!("{} and {last}", parts.join(", ")) };
+    format!("Has {list}. {} would see it.", safe_text(&n.seen_by))
 }
 
 /// The longest site a Stain hint names (`STAIN_HINT_SITE_MAX` in the shell's trustModel.ts).
@@ -191,17 +203,26 @@ pub fn safe_text(text: &str) -> String {
     }
 }
 
-/// The answers that go with a question: the ones teammates get to pick from, or the one that is picked. "" for any other words.
+/// When a question closes by itself, on this computer's clock. "" for anything that is not a moment.
+fn closes_at(input: &Value) -> String {
+    match input["closes"].as_str().and_then(|t| t.trim().parse::<jiff::Timestamp>().ok()) {
+        Some(t) => format!("\nCloses {}", t.to_zoned(jiff::tz::TimeZone::system()).strftime("%a, %b %-d, %Y at %H:%M")),
+        None => String::new(),
+    }
+}
+
+/// The answers that go with a question: the ones teammates get to pick from, or the one that is picked, and when it closes. "" for any
+/// other words.
 fn answers_of(input: &Value) -> String {
     let list = |k: &str| input[k].as_array().map(|l| l.iter().filter_map(text_of).collect::<Vec<_>>());
     if let Some(all) = list("answers") {
         let rows: String = all.iter().enumerate().map(|(i, a)| format!("\n{}. {a}", i + 1)).collect();
-        return if input["several"] == true { format!("{rows}\nEach person can pick several.") } else { rows };
+        return format!("{rows}{}{}", if input["several"] == true { "\nEach person can pick several." } else { "" }, closes_at(input));
     }
     match list("pick") {
         Some(p) if p.is_empty() => "\nTakes your answer back".into(),
         Some(p) => format!("\nYour answer: {}", p.join(", ")),
-        None => String::new(),
+        None => closes_at(input),
     }
 }
 
@@ -322,6 +343,26 @@ fn duration_words(ms: u64) -> String {
 }
 
 // ---------------------------------------------------------------- what the host can see in a request
+
+/// "Mon, Dec 28, 2026 at 14:00, for 30 minutes", when the input is a `start` on this computer's clock and `minutes`; with an `answer`
+/// instead, the time of the meeting that is answered and what is said to it. One that moves says when it `was`, and one that is called off
+/// has only its time.
+fn meeting_time(input: &Value) -> Option<String> {
+    let on = |v: &Value| Some(v.as_str()?.trim().parse::<jiff::civil::DateTime>().ok()?.strftime("%a, %b %-d, %Y at %H:%M").to_string());
+    let day = on(&input["start"])?;
+    if let Some(said) = text_of(&input["answer"]) {
+        return Some(format!("{day}\nYour answer: {said}"));
+    }
+    if input["minutes"].is_null() && input["event"].is_string() && input["to"].is_array() {
+        return Some(if input["onlyThisTime"] == true { format!("{day}\nOnly this time, the others stay") } else { day });
+    }
+    let minutes = input["minutes"].as_u64()?;
+    let (h, m) = (minutes / 60, minutes % 60);
+    let many = |n: u64, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
+    let long = match (h, m) { (0, _) => many(m, "minute"), (_, 0) => many(h, "hour"), _ => format!("{} {}", many(h, "hour"), many(m, "minute")) };
+    let was = on(&input["was"]).map(|w| format!("Instead of {w}:\n")).unwrap_or_default();
+    Some(format!("{was}{day}, for {long}"))
+}
 
 fn text_of(v: &Value) -> Option<String> {
     v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from)
@@ -466,6 +507,13 @@ fn day_words(s: &str) -> String {
     s.to_string()
 }
 
+/// A thing of a list by its name, with its time of day when it starts at one: "Write the report at 09:30".
+fn named_with_time(item: &Value) -> Option<String> {
+    let name = item_names::name_in(item)?;
+    let clock = item["start"].as_str().filter(|t| t.len() == 5 && t.bytes().enumerate().all(|(i, b)| if i == 2 { b == b':' } else { b.is_ascii_digit() }));
+    Some(clock.map(|t| format!("{name} at {t}")).unwrap_or(name))
+}
+
 /// One value on one line, or `None` when there is nothing to say (empty, off, not given).
 fn value_words(v: &Value, names: Option<&Known>) -> Option<String> {
     const LONGEST: usize = 120;
@@ -481,7 +529,7 @@ fn value_words(v: &Value, names: Option<&Known>) -> Option<String> {
         }
         Value::Array(list) if list.is_empty() => None,
         Value::Array(list) => {
-            let words: Vec<String> = list.iter().take(8).filter_map(|x| if x.is_object() { item_names::name_in(x) } else { value_words(x, names) }).collect();
+            let words: Vec<String> = list.iter().take(8).filter_map(|x| if x.is_object() { named_with_time(x) } else { value_words(x, names) }).collect();
             if words.len() < list.len().min(8) {
                 return Some(format!("{} {}", list.len(), if list.len() == 1 { "item" } else { "items" }));
             }
@@ -734,6 +782,8 @@ pub struct CardInputs<'a> {
     /// Who asks, by name (`app_words::asker`). `None`: worked out from the request alone.
     pub asker: Option<&'a str>,
     pub stain: Option<&'a Stain>,
+    /// What the call would show to others that only the person sees now.
+    pub private: Option<&'a PrivateNote>,
     pub own: Option<&'a Own>,
     /// Agent IDs (Labs): who an MCP tool call signs in to its server as (`McpHub::agent_id_for`). Shown on the card as
     /// information only; it never changes the offers.
@@ -1126,6 +1176,11 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                         let old = was.as_deref().unwrap_or_default();
                         words_preview(&format!("Instead of “{}”:\n{t}", middle_ellipsis(old, 100)))
                     }
+                    // An answer to one message says which: “yes” to what is what the person agrees to.
+                    _ if s.text.is_some() && input["answering"].is_string() => {
+                        let one = input["answering"].as_str().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+                        words_preview(&format!("Answers “{}”:\n{t}", middle_ellipsis(&one, 100)))
+                    }
                     // Whoever is named to look after the person's work, and what they are told, are said yes to as well.
                     (Some(until), _) => match (text_of(&input["cover"]), text_of(&input["note"])) {
                         (Some(who), note) => words_up_to(&format!("{t}\nUntil {until}\n{} covers{}", middle_ellipsis(&who, 60), note.map(|n| format!(": {n}")).unwrap_or_default()), 800),
@@ -1135,6 +1190,15 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                     // The answers are what is said yes to: a question and five of them fit whole.
                     (None, answers) => words_up_to(&format!("{t}{answers}"), 800),
                 });
+                // A time others are asked to keep is said yes to first of all: when, how long, and that somebody is busy then.
+                if let Some(when) = meeting_time(input) {
+                    let busy = if input["anyway"] == true { "\nAlso if somebody is busy then" } else { "" };
+                    preview = Some(words_up_to(&format!("{when}{busy}{}", s.text.as_deref().map(|t| format!("\n{t}")).unwrap_or_default()), 800));
+                    if let Some(all) = input["to"].as_array().filter(|l| l.len() > 1) {
+                        let names: Vec<String> = all.iter().filter_map(text_of).map(|n| middle_ellipsis(&n, 40)).collect();
+                        where_ = cell(&format!("{app} · {}", names.join(", ")), None, false, 400);
+                    }
+                }
                 preview = preview.or_else(|| written(def, input, &["title", "name", "to"], inp.known));
             } else {
                 what = about(&titled(title_word.as_deref().unwrap_or(&r.summary)));
@@ -1206,6 +1270,9 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
     if inp.stain.is_some() {
         flags.push(CardFlag::Stained);
     }
+    if inp.private.is_some() {
+        flags.push(CardFlag::Private);
+    }
     // A send whose every recipient is one of the person's own addresses (not merely their organization's domain).
     let to_self = kind == ActionKind::Send
         && s.to.as_ref().is_some_and(|to| !to.is_empty() && to.iter().all(|a| own.addresses.contains(&a.trim().to_ascii_lowercase())));
@@ -1276,6 +1343,7 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
         blocked,
         flags,
         note,
+        private: inp.private.map(private_note),
         via: r.via.clone(),
         routed_to: r.routed_to.clone(),
         expires_at: r.expires_at,
@@ -1483,6 +1551,7 @@ pub fn harness(r: &ApprovalRequest, call: &HarnessCall<'_>) -> ApprovalCard {
         blocked: None,
         flags: Vec::new(),
         note,
+        private: None,
         via: r.via.clone(),
         routed_to: r.routed_to.clone(),
         expires_at: r.expires_at,
@@ -1567,7 +1636,7 @@ mod tests {
         }
         let actor = Actor::Agent { app_id: "dev.test.agent".into(), run_id: "run_1".into() };
         let r = dispatch::new_request(RequestKind::Action, &actor, Some(&a.id), Some(&d.id), None, "x".into(), detail, dispatch::risk_for(d.side_effect), task);
-        build(&r, &CardInputs { app: Some(a), def: Some(d), asker: None, stain, own: Some(own), agent_id: None, known: None }).unwrap()
+        build(&r, &CardInputs { app: Some(a), def: Some(d), asker: None, stain, private: None, own: Some(own), agent_id: None, known: None }).unwrap()
     }
 
     /// [`card_for`] with names for the ids in the input, or for the element its `ref` is.
@@ -1646,6 +1715,11 @@ mod tests {
         let p = preview_of(&c).unwrap();
         assert!(["Amount: 450", "Paid with: cash", "Date: 29 Dec 2026", "Tags: food, work"].iter().all(|l| p.lines().any(|x| x == *l)), "{p}");
         assert_eq!(p.lines().count(), 4, "ids, plumbing, an answer of no and what the title says are left out: {p}");
+
+        // A list of things is shown by their names, with the time each starts at.
+        let plan = def("schedule.day.save.v1", SideEffect::Local, json!({}), json!(null));
+        let c = named_card(&app("Schedule", vec![plan.clone()]), &plan, json!({ "date": "2026-12-29", "blocks": [{ "title": "Write the report", "start": "09:30", "minutes": 60, "task": "board:t1" }, { "title": "Call the bank", "start": "soon" }] }), &[], None);
+        assert_eq!(preview_of(&c), Some("Blocks: Write the report at 09:30, Call the bank\nDate: 29 Dec 2026"));
 
         // A short text is in the title; a long one is under it, whole up to the cut, and a secret in it is hidden.
         let mut remember = def("memos.remember.v1", SideEffect::Local, json!({}), json!(null));
@@ -1856,10 +1930,35 @@ mod tests {
         let words = |input: Value| card_for(&team, &hand, input, Some("run_1"), None, &Own::default()).preview.map(|p| p.text);
         assert_eq!(words(json!({ "text": "Blue or green?", "answers": ["Blue", "Green"] })).as_deref(), Some("Blue or green?\n1. Blue\n2. Green"));
         assert_eq!(words(json!({ "text": "Which?", "answers": ["A", "B"], "several": true })).as_deref(), Some("Which?\n1. A\n2. B\nEach person can pick several."));
+        // When it closes by itself stands on this computer's clock, whatever zone it was given in.
+        let here = "2026-12-29T09:00:00+01:00".parse::<jiff::Timestamp>().unwrap().to_zoned(jiff::tz::TimeZone::system()).strftime("%a, %b %-d, %Y at %H:%M").to_string();
+        let by = json!({ "text": "Which?", "answers": ["A", "B"], "closes": "2026-12-29T09:00:00+01:00" });
+        assert_eq!(words(by), Some(format!("Which?\n1. A\n2. B\nCloses {here}")));
+        assert_eq!(words(json!({ "text": "Which?", "closes": "2026-12-29T08:00:00Z" })), Some(format!("Which?\nCloses {here}")));
+        assert_eq!(words(json!({ "text": "Which?", "closes": "soon" })).as_deref(), Some("Which?"));
         assert_eq!(words(json!({ "text": "Blue or green?", "pick": ["Green"] })).as_deref(), Some("Blue or green?\nYour answer: Green"));
         assert_eq!(words(json!({ "text": "Blue or green?", "pick": [] })).as_deref(), Some("Blue or green?\nTakes your answer back"));
         assert_eq!(words(json!({ "text": "See you Thursday", "was": "See you Tursday" })).as_deref(), Some("Instead of “See you Tursday”:\nSee you Thursday"));
         assert_eq!(words(json!({ "was": "See you Thursday" })).as_deref(), Some("See you Thursday"));
+        assert_eq!(words(json!({ "text": "Yes", "replyTo": 3, "answering": "Can you\ncome at one?" })).as_deref(), Some("Answers “Can you come at one?”:\nYes"));
+        // A meeting others are asked to: when and how long stand above the note, and everybody it goes to is named.
+        let meet = json!({ "to": ["Ben", "Vic"], "title": "Launch check", "start": "2026-12-28T14:00", "minutes": 90, "note": "Bring the list" });
+        assert_eq!(words(meet.clone()).as_deref(), Some("Mon, Dec 28, 2026 at 14:00, for 1 hour 30 minutes\nBring the list"));
+        assert_eq!(card_for(&team, &hand, meet, Some("run_1"), None, &Own::default()).r#where.text, "Platform tools · Ben, Vic");
+        assert_eq!(words(json!({ "to": ["Ben"], "title": "T", "start": "2026-12-28T09:05", "minutes": 60, "anyway": true })).as_deref(), Some("Mon, Dec 28, 2026 at 09:05, for 1 hour\nAlso if somebody is busy then"));
+        // An invitation that is answered: which time of it, and what is said.
+        let yes = json!({ "event": "e1", "title": "Launch check", "start": "2026-12-28T14:00", "answer": "Maybe", "note": "10 minutes late" });
+        assert_eq!(words(yes).as_deref(), Some("Mon, Dec 28, 2026 at 14:00\nYour answer: Maybe\n10 minutes late"));
+        // One that moves shows both times; one that is called off its time, and whether the others stay. Everybody on it is named.
+        let mut on = json!({ "event": "e1", "title": "Launch check", "to": ["Ben", "Vic"], "was": "2026-12-28T14:00", "start": "2026-12-29T09:30", "minutes": 30 });
+        assert_eq!(words(on.clone()).as_deref(), Some("Instead of Mon, Dec 28, 2026 at 14:00:\nTue, Dec 29, 2026 at 09:30, for 30 minutes"));
+        for gone in ["was", "minutes"] {
+            on.as_object_mut().unwrap().remove(gone);
+        }
+        assert_eq!(words(on.clone()).as_deref(), Some("Tue, Dec 29, 2026 at 09:30"));
+        on["onlyThisTime"] = json!(true);
+        assert_eq!(words(on.clone()).as_deref(), Some("Tue, Dec 29, 2026 at 09:30\nOnly this time, the others stay"));
+        assert_eq!(card_for(&team, &hand, on, Some("run_1"), None, &Own::default()).r#where.text, "Platform tools · Ben, Vic");
         // However long the old words are, the new ones are in sight.
         assert!(words(json!({ "text": "Short", "was": "x".repeat(900) })).unwrap().ends_with("x”:\nShort"));
         assert_eq!(ids(&c), OD);
@@ -1926,6 +2025,27 @@ mod tests {
         // a dotfile is high
         let c = card_for(&files, &edit, json!({ "path": "/Users/ada/.ssh/config" }), Some("run_1"), None, &Own::default());
         assert_eq!((c.risk, ids(&c)), (Risk::High, OD.to_vec()));
+    }
+
+    #[test]
+    fn a_call_that_shows_others_something_private_says_what_and_who_and_takes_only_once() {
+        let edit = def("files.write.v1", SideEffect::Local, json!({ "path": { "type": "string" }, "text": { "type": "string" } }), json!(null));
+        let files = app("Files", vec![edit.clone()]);
+        let actor = Actor::Agent { app_id: "dev.mini.agent".into(), run_id: "run_1".into() };
+        let r = dispatch::new_request(RequestKind::Action, &actor, Some(&files.id), Some(&edit.id), None, "x".into(), json!({ "input": { "path": "/w/a.md", "text": "hi" } }), Risk::Low, Some("run_1"));
+        let card = |n: Option<&PrivateNote>| build(&r, &CardInputs { app: Some(&files), def: Some(&edit), private: n, own: Some(&Own::default()), ..Default::default() }).unwrap();
+        let fact = |text: &str, from: &str| mini_contract::PrivateFact { text: text.into(), from: from.into() };
+        let one = PrivateNote { facts: vec![fact("Dentist, Dr Rao", "your Schedule")], more: None, seen_by: "Everyone in Launch".into() };
+        let c = card(Some(&one));
+        assert!(c.flags.contains(&CardFlag::Private), "{:?}", c.flags);
+        assert_eq!(c.private.as_deref(), Some("Has “Dentist, Dr Rao” from your Schedule. Everyone in Launch would see it."));
+        assert_eq!((ids(&c), c.note.clone()), (OD.to_vec(), None));
+        let many = PrivateNote { facts: vec![fact("Dentist, Dr Rao", "your Schedule"), fact("€61,000", "Spending")], more: Some(2), seen_by: "Everyone in Launch".into() };
+        assert_eq!(card(Some(&many)).private.as_deref(), Some("Has “Dentist, Dr Rao” from your Schedule, “€61,000” from Spending and 2 more. Everyone in Launch would see it."));
+        // the same call with nothing private in it: the low-risk edit's full set
+        let c = card(None);
+        assert!(!c.flags.contains(&CardFlag::Private) && c.private.is_none());
+        assert_eq!(ids(&c), [OfferId::Deny, OfferId::Once, OfferId::Task, OfferId::Always]);
     }
 
     #[test]
@@ -2137,7 +2257,7 @@ mod tests {
         let detail = json!({ "input": input, "appName": a.manifest.name, "actionTitle": send.title, "where": site });
         let actor = agent();
         let r = dispatch::new_request(RequestKind::Action, &actor, Some(&a.id), Some(&send.id), None, "x".into(), detail, dispatch::risk_for(send.side_effect), Some("t1"));
-        let with = build(&r, &CardInputs { app: Some(&a), def: Some(&send), asker: None, stain: None, own: Some(&Own::default()), agent_id: id.clone(), known: None }).unwrap();
+        let with = build(&r, &CardInputs { app: Some(&a), def: Some(&send), asker: None, stain: None, private: None, own: Some(&Own::default()), agent_id: id.clone(), known: None }).unwrap();
         assert_eq!(with.agent_id, id);
         assert_eq!((with.offers.clone(), with.flags.clone(), with.risk, with.blocked.clone()), (plain.offers.clone(), plain.flags.clone(), plain.risk, plain.blocked.clone()));
         let v = serde_json::to_value(&with).unwrap();
@@ -2182,5 +2302,34 @@ mod tests {
         assert_eq!(site.chars().count(), STAIN_HINT_SITE_MAX);
         assert!(site.starts_with('…') && site.ends_with("claims-desk.example"), "{site}");
         assert_eq!(stain_hint(&s, 12).as_deref(), Some("Carries a value from …esk.example"), "the same words as the shell's stainHint");
+    }
+
+    /// The Browser's page watches, as its manifest declares them: the card holds the sentence and the name the person says yes to,
+    /// and offers that one yes only, so no earlier yes can be spent on a watch that a page talked the agent into.
+    #[test]
+    fn a_page_watch_is_shown_in_full_and_allowed_once_only() {
+        let manifest: Value = serde_json::from_str(include_str!("../../../apps/browser/manifest.json")).unwrap();
+        let action = |id: &str| -> ActionDef {
+            let raw = manifest["actions"].as_array().unwrap().iter().find(|a| a["id"] == id).unwrap_or_else(|| panic!("no {id}"));
+            serde_json::from_value(raw.clone()).unwrap()
+        };
+        let browser = app("Browser", Vec::new());
+        let note = "Reads the page for \u{201c}when tickets are on sale\u{201d}, with your AI service. Looks every hour for 90 days, and stops when it has told you. You hear of it right away.";
+        let calls = [
+            ("browser.watch.create.v1", json!({ "url": "https://hall.example/spring", "title": "Concert tickets", "ask": "when tickets are on sale", "note": note }), Some(note)),
+            ("browser.watch.edit.v1", json!({ "id": "w_1", "name": "Concert tickets", "every": "day", "note": note }), Some(note)),
+            ("browser.watch.pause.v1", json!({ "id": "w_1", "name": "Concert tickets", "note": "Looks at the page again." }), Some("Looks at the page again.")),
+            ("browser.watch.remove.v1", json!({ "id": "w_1", "name": "Concert tickets" }), None),
+        ];
+        for (id, input, words) in calls {
+            let d = action(id);
+            assert_ne!(d.side_effect, SideEffect::Local, "{id}: Full would let it through unasked");
+            let c = card_for(&browser, &d, input, Some("run_1"), None, &Own::default());
+            assert!(c.what.text.contains("Concert tickets"), "{id}: {}", c.what.text);
+            assert_eq!(c.preview.as_ref().map(|p| p.text.as_str()), words, "{id}");
+            assert_eq!(c.offers.iter().map(|o| o.decision).collect::<Vec<_>>(), [Decision::Deny, Decision::AllowOnce], "{id}");
+        }
+        let c = card_for(&browser, &action("browser.watch.create.v1"), json!({ "url": "https://hall.example/spring", "title": "T", "note": note }), Some("run_1"), None, &Own::default());
+        assert!(c.r#where.text.contains("hall.example"), "{}", c.r#where.text);
     }
 }

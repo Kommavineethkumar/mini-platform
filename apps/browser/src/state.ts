@@ -6,8 +6,11 @@ import { historyScope, historyTitle, historyUrlKey, historyWindow, lastTitle, ow
 import { fromHost, hostHistoryReadScope, hostHistoryRows, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
+import { openedJustNow, setTabs, setsDue } from "./core/pageSets";
+import { returnsAt } from "./core/snooze";
 import { emptyTabs, findTab, findTabIndex, restoreTabs, splitPrivate, tabsReducer, tabSummary, groupOpens, topOpens, type TabAction } from "./core/tabs";
-import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type SearchChoice, type Settings, type Tab, type TabsState } from "./core/types";
+import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type PageSet, type SearchChoice, type Settings, type Tab, type TabsState } from "./core/types";
+import { unseen } from "./unseen";
 import { isInternal, isWebUrl, parseCustomSearch, parseInput, parseUrl, searchName } from "./core/url";
 import { loadIcons } from "./icons";
 import { loadAskedFrom, loadDownloads, loadSitePerms, quietToast } from "./live";
@@ -64,6 +67,9 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
 
   if (typeof raw.labsExtHole === "boolean") s.labsExtHole = raw.labsExtHole;
   if (typeof raw.labsDesignPick === "boolean") s.labsDesignPick = raw.labsDesignPick;
+  if (typeof raw.labsPartCode === "boolean") s.labsPartCode = raw.labsPartCode;
+  if (typeof raw.labsEditWords === "boolean") s.labsEditWords = raw.labsEditWords;
+  if (typeof raw.labsPageLook === "boolean") s.labsPageLook = raw.labsPageLook;
   if (typeof raw.labsPractice === "boolean") s.labsPractice = raw.labsPractice;
   if (typeof raw.labsMarkup === "boolean") s.labsMarkup = raw.labsMarkup;
   if (typeof raw.labsCollect === "boolean") s.labsCollect = raw.labsCollect;
@@ -79,13 +85,18 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.labsDarkPages === "boolean") s.labsDarkPages = raw.labsDarkPages;
   if (typeof raw.labsDetails === "boolean") s.labsDetails = raw.labsDetails;
   if (typeof raw.labsPageLinks === "boolean") s.labsPageLinks = raw.labsPageLinks;
+  if (typeof raw.labsTyped === "boolean") s.labsTyped = raw.labsTyped;
+  if (typeof raw.labsPageWords === "boolean") s.labsPageWords = raw.labsPageWords;
+  if (typeof raw.labsHideParts === "boolean") s.labsHideParts = raw.labsHideParts;
+  if (typeof raw.labsVideoNotes === "boolean") s.labsVideoNotes = raw.labsVideoNotes;
   if (typeof raw.labsSameTab === "boolean") s.labsSameTab = raw.labsSameTab;
+  if (typeof raw.labsWorkspaceHistory === "boolean") s.labsWorkspaceHistory = raw.labsWorkspaceHistory;
   return s;
 }
 
 let customSearchWarned = false;
 /** Take saved settings. A custom search address that is refused is said once a session (never echoed), so a typo is never silent. */
-function applySettings(raw: Record<string, unknown> | undefined): void {
+export function applySettings(raw: Record<string, unknown> | undefined): void {
   const s = readSettings(raw);
   const typed = typeof raw?.customSearchUrl === "string" && raw.customSearchUrl.trim() !== "";
   if (typed && !s.customSearch && !customSearchWarned) {
@@ -196,7 +207,7 @@ function combineTabs(shared: TabsState, priv: SavedPrivate, local: TabsState): T
   }
   const active = local.activeId ? findTab(all, local.activeId) : undefined;
   const keep = active && !active.snoozedUntil ? local.activeId : null;
-  return { tabs: all, groups: shared.groups, activeId: keep, rev: Math.max(shared.rev, priv.rev, local.rev) };
+  return { tabs: all, groups: shared.groups, activeId: keep, rev: Math.max(shared.rev, priv.rev, local.rev), ...(shared.sets ? { sets: shared.sets } : {}) };
 }
 
 const lastWrittenShard = new Map<string, readonly Tab[]>();
@@ -256,7 +267,7 @@ async function saveTabs(actions: TabAction[], local: TabsState): Promise<TabsSta
     const rev = Math.max(base.rev + 1, next.rev);
     let savedShared = shared;
     if (!sharedCommitted) {
-      const { tabs: publicTabs, groups } = split.shared;
+      const { tabs: publicTabs, groups, sets } = split.shared;
       const storedActive = shared.activeId;
       const selected = next.activeId !== base.activeId || actions.some((a) => a.type === "activate" && a.id === next.activeId);
       const splitActive = selected && split.shared.activeId ? findTab(publicTabs, split.shared.activeId) : undefined;
@@ -271,8 +282,8 @@ async function saveTabs(actions: TabAction[], local: TabsState): Promise<TabsSta
         }
         activeId = best?.id ?? null;
       }
-      if (!same(publicTabs, shared.tabs) || !same(groups, shared.groups) || activeId !== storedActive) {
-        savedShared = { tabs: publicTabs, groups, activeId, rev };
+      if (!same(publicTabs, shared.tabs) || !same(groups, shared.groups) || !same(sets, shared.sets) || activeId !== storedActive) {
+        savedShared = { tabs: publicTabs, groups, activeId, rev, ...(sets ? { sets } : {}) };
         if (!await writeMaybeSharded(writeTabs, KV.tabs, rawShared, savedShared, workspace)) continue;
       }
       sharedCommitted = { before: shared };
@@ -307,7 +318,7 @@ function publishTabs(base: TabsState) {
   settledTabs = base;
   const next = pendingTabs.reduce((state, actions) => actions.reduce(tabsReducer, state), base);
   const cur = tabs.peek();
-  if (next.activeId !== cur.activeId || !same(next.tabs, cur.tabs) || !same(next.groups, cur.groups)) {
+  if (next.activeId !== cur.activeId || !same(next.tabs, cur.tabs) || !same(next.groups, cur.groups) || !same(next.sets, cur.sets)) {
     tabs.value = { ...next, rev: Math.max(next.rev, cur.rev) };
   }
 }
@@ -411,6 +422,8 @@ function historyWorkspace() {
 /** Record a visit. Private tabs are dropped here and nowhere else gets to see them (not the Browser's list, not the host's). */
 export function noteVisit(tab: Tab, url: string, title?: string) {
   if (tab.private || tab.peek) return;
+  // A page of a set that loaded by itself was not visited by the person yet (pageSets.ts notes it once they look).
+  if (unseen.peek().has(tab.id)) return;
   historyWorkspace();
   const v: PendingVisit = { url, title: title && historyTitle(title), at: Date.now(), ...visitOwner(tab) };
   unsavedVisits.push(v); pendingVisits.push(v);
@@ -552,7 +565,7 @@ async function mirrorToHost(visits: PendingVisit[], titles: PendingTitle[]) {
       const said = latestTitle.size ? latestTitle.get(historyScope(v) + v.url) ?? v.title : v.title;
       // History shows the host's row for this visit, so a page with no title yet keeps its last good name there too.
       const title = ownTitle(said, v.url) || lastTitle(history.peek(), v.url, v) || said;
-      const r = await mini.request<{ recorded?: boolean; entry?: HostHistoryRow }>("POST", "/api/v1/history", toHostBody({ ...v, title }));
+      const r = await mini.request<{ recorded?: boolean; entry?: HostHistoryRow }>("POST", "/api/v1/history", toHostBody({ ...v, title }, settings.peek().labsWorkspaceHistory ? workspace : undefined));
       if (workspace !== mini.context?.workspace) return;
       if (r?.recorded && r.entry) posted.push(fromHost(r.entry));
     } catch { return; /* no host, locked, or an older host: the Browser's own list still has it */ }
@@ -735,6 +748,47 @@ export function clearHistorySince(since: number): Promise<RangeClear> {
   });
 }
 
+/**
+ * Labs, History by workspace: delete this workspace's visits, all of them or those from `since` on. The host does it, for its own rows
+ * and this workspace's list together, so nothing goes when it can't; a Mini that does not know how refuses and deletes nothing.
+ * `left`: visits in that time that Mini noted no workspace for are still kept.
+ */
+export function clearWorkspaceHistory(since?: number): Promise<RangeClear & { left: boolean }> {
+  const workspace = historyWorkspace(), from = since ?? Number.NEGATIVE_INFINITY;
+  const keep = (v: PendingVisit) => v.at < from;
+  unsavedVisits = unsavedVisits.filter(keep);
+  pendingVisits = pendingVisits.filter(keep);
+  if (since === undefined) pendingTitles = [];
+  return enqueueHistory(async () => {
+    requireHistoryWorkspace(workspace);
+    if (!workspace) return { ok: false, removed: [], host: null, left: false };
+    const removed = readHistory(await mini.kv.get<unknown>(KV.history, workspace)).filter((h) => h.visitedAt >= from);
+    requireHistoryWorkspace(workspace);
+    let reply: { host?: unknown; left?: unknown };
+    try {
+      const q = new URLSearchParams({ workspace, ...(since === undefined ? {} : { since: String(Math.floor(since)) }) });
+      reply = await mini.request<{ host?: unknown; left?: unknown }>("DELETE", `/api/v1/history?${q}`);
+    } catch { return { ok: false, removed: [], host: null, left: false }; }
+    requireHistoryWorkspace(workspace);
+    // The host rewrote the list. What it had to leave (the Browser was being updated just then) goes here.
+    const cur = readHistory(await mini.kv.get<unknown>(KV.history, workspace));
+    requireHistoryWorkspace(workspace);
+    const next = cur.filter((h) => h.visitedAt < from);
+    if (next.length !== cur.length) await mini.kv.set(KV.history, next, workspace);
+    requireHistoryWorkspace(workspace);
+    history.value = next;
+    const exact = (h: HistoryEntry) => `${h.visitedAt}\u0000${h.url}\u0000${h.by}\u0000${h.profile ?? ""}`;
+    const mine = new Set(removed.map(exact));
+    hostHistoryRead++;
+    hostHistory.value = hostHistory.value.filter((h) => h.visitedAt < from || (h.workspace ? h.workspace !== workspace : !mine.has(exact(h))));
+    let trail: TrailTaken | undefined;
+    try { if (since === undefined) await forgetTrails(); else trail = await forgetTrailSince(since); }
+    catch { return { ok: false, removed, host: null, left: false }; }
+    await forgetProjectTabs((r) => r.closedAt >= from);
+    return { ok: true, removed, host: typeof reply?.host === "number" ? reply.host : null, left: typeof reply?.left === "number" && reply.left > 0, ...(trail?.size ? { trail } : {}) };
+  });
+}
+
 /** Undo of a range deletion that touched only the Browser's own list: those entries go back where they were. */
 export function restoreHistory(back: HistoryEntry[], workspace = mini.context?.workspace, trail?: TrailTaken): Promise<void> {
   return enqueueHistory(async () => {
@@ -850,7 +904,7 @@ export async function boot(opts: { wipePrivate: boolean }) {
   // The focus hint only picks which tab is active; without it the saved active tab is used.
   const focus = await mini.kv.get<{ tabId?: unknown }>(KV.focus).catch(() => undefined);
   const active = [wanted, shared.activeId, focus?.tabId].find((id) => id && all.some((t) => t.id === id && !t.snoozedUntil)) as string | undefined ?? null;
-  tabs.value = { tabs: all, groups: shared.groups, activeId: active, rev: shared.rev };
+  tabs.value = { tabs: all, groups: shared.groups, activeId: active, rev: shared.rev, ...(shared.sets ? { sets: shared.sets } : {}) };
   await Promise.all([loadHistory().catch(() => {}), loadBookmarks().catch(() => {}), loadIcons(), loadThumbs(), loadDownloads(), loadSitePerms(), loadAskedFrom()]);
   noteSnoozed();
   ready.value = true;
@@ -861,15 +915,30 @@ export async function boot(opts: { wipePrivate: boolean }) {
 let snoozedSeen = new Map<string, number>();
 const snoozedNow = () => new Map(tabs.value.tabs.flatMap((t) => (t.snoozedUntil ? [[t.id, t.snoozedUntil] as const] : [])));
 
+let setsOpened: PageSet[] = [];
+/** The sets of pages (core/pageSets.ts) that the last `wakeSnoozed` opened, once. */
+export const takeOpenedSets = (): PageSet[] => { const out = setsOpened; setsOpened = []; return out; };
+
 /**
  * Bring back tabs whose time has come (this view's own check; the headless worker does the same on a schedule so tabs
  * return with no Browser view open). Returns the tabs that came back because their time passed, from either source;
  * a tab the person opened early is not reported.
  */
 export async function wakeSnoozed(now = Date.now()): Promise<Tab[]> {
-  if (tabs.value.tabs.some((t) => t.snoozedUntil && t.snoozedUntil <= now)) await dispatch({ type: "wakeDue", now });
+  // By the clock where the person is now: a repeating tab's time moves with it, so it can be due before the time noted here.
+  const due = new Set<string>();
+  let moved = false;
+  for (const t of tabs.value.tabs) {
+    const at = returnsAt(t);
+    if (at !== null && at <= now) due.add(t.id);
+    else if (at !== null && at !== t.snoozedUntil) moved = true;
+  }
+  if (due.size || moved || setsDue(tabs.value.sets, now)) await dispatch({ type: "wakeDue", now });
+  // Only what this view's own save opened: when the worker was first, it has said so. A set speaks for its pages.
+  setsOpened = openedJustNow(tabs.value, now);
+  const ofSets = new Set((tabs.value.sets ?? []).flatMap((set) => (set.opened && set.opened.at >= now - 120_000 ? setTabs(tabs.value, set).map((t) => t.id) : [])));
   const cur = snoozedNow();
-  const back = tabs.value.tabs.filter((t) => snoozedSeen.has(t.id) && !cur.has(t.id) && snoozedSeen.get(t.id)! <= now + 2000);
+  const back = tabs.value.tabs.filter((t) => !ofSets.has(t.id) && snoozedSeen.has(t.id) && !cur.has(t.id) && (due.has(t.id) || snoozedSeen.get(t.id)! <= now + 2000));
   snoozedSeen = cur;
   return back;
 }

@@ -73,7 +73,8 @@ function world() {
       entries.set(id, e);
       return e;
     },
-    async remove(id, o) { if (o && entries.get(id)?.seq !== o.ifSeq) throw conflict(); entries.delete(id); },
+    // As the SDK has it: what only this device keeps has no number yet, so it stands on what was there before it.
+    async remove(id, o) { const had = entries.get(id); if (o && (had?.pending ? 0 : had?.seq) !== o.ifSeq) throw conflict(); entries.delete(id); },
   };
   const id = entryId("drv_1", "drc_1");
   const go = (over: Partial<Parameters<typeof makeTask>[0]> = {}) => makeTask({ room, id, name: "Mina", find: async () => board[0] ?? null, create: async () => { board.push(`t${board.length + 1}`); return board.at(-1) ?? null; }, ...over });
@@ -118,6 +119,14 @@ describe("one task, never two", () => {
     expect(create).not.toHaveBeenCalled();
     expect(w.entries.size).toBe(0);
   });
+  it("takes a place only this device kept back on top of what was there, never a teammate's", async () => {
+    const w = world(), taken: unknown[] = [];
+    const lost: Room = { ...w.room, status: "live", get: () => undefined, update: async (id, value) => ({ id, value, by: "me", at: 1, seq: 0.5, pending: true }), remove: async (_, o) => { taken.push(o); } };
+    expect(await w.go({ room: lost })).toEqual({ is: "refused", why: OFFLINE });
+    const old: Entry = { id: w.id, value: { v: 1, state: "making", name: "Ben" }, by: "ben", at: Date.now() - MAKING_MS, seq: 7 };
+    await w.go({ room: { ...lost, get: () => old } });
+    expect(taken).toEqual([{ ifSeq: 0 }, { ifSeq: 7 }]);
+  });
   it("gives the Portal's reason and the place back when the task is refused", async () => {
     const w = world(), no = (status: number, message: string) => w.go({ create: () => Promise.reject(Object.assign(new Error(message), { status })) });
     expect(await no(422, "A title is needed")).toEqual({ is: "refused", why: "No task was made. A title is needed." });
@@ -136,10 +145,12 @@ describe("one task, never two", () => {
 describe("for an agent", () => {
   it("lists what the panel shows, in parts, and marks whose words they are", () => {
     const many = Array.from({ length: 60 }, (_, i) => note({ id: `c${i}`, createdAt: i, replies: i === 0 ? [{ id: "r", body: "Done", author: { id: "me", name: "Mina" }, createdAt: 9, cites: {} }] as never : [] }));
-    const got = commentsForAgent(view(many), 2, "me", (id) => (id === "c1" ? { is: "made", task: "t1", by: { id: "ben", name: "Ben" } } : null));
+    const got = commentsForAgent(view(many), 2, "me", {
+      mark: (id) => (id === "c1" ? { is: "made", task: "t1", by: { id: "ben", name: "Ben" } } : null), done: (id) => id === "c1", resolved: (id) => (id === "c2" ? { by: { id: "ben", name: "Ben" }, at: 7 } : null) });
     expect(got).toMatchObject({ total: 60, next: 50, review: { title: "Launch plan", revision: 2, latestRevision: 2 }, untrusted: { source: "teammates in this review" } });
-    expect(got.comments[0]).toMatchObject({ page: 3, passage: "The launch is on Monday.", text: "Fix the date", by: "Ben", open: false, hasTask: false });
-    expect(got.comments[1]).toMatchObject({ open: true, hasTask: true });
+    expect(got.comments[0]).toMatchObject({ page: 3, passage: "The launch is on Monday.", text: "Fix the date", by: "Ben", waitsForYou: false, open: true, hasTask: false });
+    expect(got.comments[1]).toMatchObject({ waitsForYou: true, open: true, hasTask: true, taskDone: true });
+    expect(got.comments[2]).toMatchObject({ waitsForYou: false, open: false, resolved: { by: "Ben", at: 7 } });
     expect(JSON.stringify(got)).not.toContain("t1");
     expect(commentsForAgent(view(many), 2, "me", undefined, { from: 50, limit: 999 })).toMatchObject({ comments: { length: 10 }, note: expect.stringContaining("cannot tell") });
     expect(commentsForAgent(view(many), 2, "me", undefined, { from: "x", limit: -3 }).comments).toHaveLength(1);

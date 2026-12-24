@@ -54,10 +54,23 @@ it("shows the widget's card for its name, and a tick there is done in place", as
   expect(invoke).toHaveBeenCalledWith(expect.objectContaining({ action: "board.done.v1", input: { id: "t1" } }));
   expect(paletteOpen.value).toBe(true);
   act(() => render(null, root));
+  await settle();
   expect(watch).toHaveBeenLastCalledWith("palette", []);
 });
 
 it("has no row for someone without a widget", () => {
   sidebarWidgets.value = [];
   expect(widgetPaletteCommands()).toEqual([]);
+});
+
+// An app's own command keeps the whole command in the row, not a name: the bar has to open on it all the same.
+it("opens, and stays open, on a row that is an app's own command", async () => {
+  const [board] = apps.value;
+  apps.value = [{ ...must(board), manifest: { ...must(board).manifest, launcher: { commands: [{ id: "tidy", title: "Tidy the board", mode: "run", action: "board.done.v1" }] } } }] as never;
+  await settle();
+  const f = must(root.querySelector<HTMLInputElement>('[role="combobox"]'));
+  act(() => { f.value = "tidy the board"; f.dispatchEvent(new Event("input", { bubbles: true })); });
+  await settle();
+  expect(root.querySelector('[aria-selected="true"] .a')?.textContent).toBe("Tidy the board");
+  expect(root.querySelector('[data-testid="palette-widget"]')).toBeNull();
 });

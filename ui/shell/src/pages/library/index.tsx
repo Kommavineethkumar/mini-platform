@@ -257,8 +257,8 @@ export function LibraryPage(props: PageProps) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
-  // A chip, a scope or another order puts other cards in the same places, so the panel settles for those too; a search never moves it.
-  useSettleSm(panel, tab === "installed" ? tab : [tab, streetMode, kind, purpose, scope, sort].join("|"));
+  // A chip, a scope, another order, or cards that become a list put other things in the same places, so the panel settles for those too; a search never moves it.
+  useSettleSm(panel, (tab === "installed" ? [tab, growView] : [tab, streetMode, kind, purpose, scope, sort, view]).join("|"));
   // Apps that grow reads the host's own app counters too (opens in its last few days), to size a tile it has not seen opened yet.
   // Library › Installed reads them too, for each row's "Opened N× in the last 7 days" (LIB-11).
   useEffect(() => { if (tab === "installed") void loadUsage(); }, [tab]);
@@ -397,8 +397,10 @@ export function LibraryPage(props: PageProps) {
     ? browserUpdate : entries.find(e => catalogKey(e) === selected);
 
   // An id that is not installed here may be a pack to get: wait for the catalogue's first answer before showing app settings.
+  // `{appId, show: <the same id>}` (a routine whose app is off or gone): the app's own page when it is here, else its details, to get it.
+  const notHere = appId !== undefined && p.show === appId && !!apps.data && !apps.data.some((a) => a.id === appId);
   if (appId && !packToGet && !apps.data?.some((a) => a.id === appId) && !catalog.data && catalog.loading) return <Page><Body><Loading /></Body></Page>;
-  if (appId && !packToGet && !(backToEngine && flow)) {
+  if (appId && !packToGet && !notHere && !(backToEngine && flow)) {
     // "Change it by pointing" opens an app's settings at a section, with a row to light (frame/layoutEdit/pointFrame.ts).
     // Round one hundred and forty-five: Open in Library on a stopped widget also names the areas it stopped for (ids, never shown).
     const focus = typeof p.section === "string" ? { section: p.section, row: typeof p.row === "string" ? p.row : undefined, at: p.at, areas: focusAreas(p.areas) } : undefined;

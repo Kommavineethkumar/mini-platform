@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { pagesWord, PROJECT_PAGES_COMMAND, projectFolder, projectKey, projectWord } from "./projectFrames";
+import { onSchedule, pagesWord, PROJECT_PAGES_COMMAND, projectFolder, projectKey, projectWord } from "./projectFrames";
 import { PROJECT_COMMAND } from "./projectFrames";
-import { parseProjectPages, PROJECT_COMMAND as HEARD, PROJECT_PAGES_COMMAND as HEARD_PAGES } from "@mini/kit";
+import { parseProjectHere, parseProjectPages, PROJECT_COMMAND as HEARD, PROJECT_PAGES_COMMAND as HEARD_PAGES } from "@mini/kit";
 import type { Project } from "../state/projects";
 
 const B = "dev.mini.browser", N = "dev.mini.notes";
@@ -46,6 +46,17 @@ describe("what an app is told of the project", () => {
   });
 });
 
+describe("what the Dashboard is told", () => {
+  const D = "dev.mini.dashboard";
+  it("is which project it is, its name and colour, and nothing of what is in it, its own items included", () => {
+    const word = projectWord({ ...p, about: "A week off", items: [...p.items, { appId: D, id: "d1", kind: "app" as const, title: "Dashboard", addedAt: 0 }] } as Project, D, "/work");
+    expect(word).toEqual({ name: "Trip", color: expect.any(String), key: "pj_1", ids: [] });
+    expect(parseProjectHere(word)).toMatchObject({ name: "Trip", key: "pj_1", pages: [] });
+    expect(projectWord({ ...p, items: [] }, D)).toMatchObject({ key: "pj_1" });
+    expect(projectWord(null, D)).toEqual({});
+  });
+});
+
 describe("what the Browser is told of every project's pages", () => {
   it("is the ids of its own tabs and nothing else, once each, and nothing with the switch off", () => {
     expect(HEARD_PAGES).toBe(PROJECT_PAGES_COMMAND);
@@ -74,5 +85,21 @@ describe("what Files is told", () => {
     expect(projectFolder("app/web/", undefined)).toBe("app/web");
     expect(projectFolder("C:\\work\\app", "C:\\work\\")).toBe("app");
     for (const [f, root] of [["/a/b", undefined], ["~/a", "/home/v"], ["/work2/a", "/work"], ["/work", "/work"], ["/work/", "/work"], ["/", "/work"], [".", "/work"], ["", "/work"]] as const) expect(projectFolder(f, root)).toBe("");
+  });
+});
+
+describe("what Schedule is told (Labs: Events in projects)", () => {
+  const S = "dev.mini.schedule", ev = (id: string, place?: string) => ({ appId: S, id, kind: "item" as const, title: `Event ${id}`, addedAt: 0, ...(place ? { place } : {}) });
+  const withEvents = { ...p, items: [...p.items, ev("e1"), ev("e2", "web"), ev("me:e3")] };
+  it("is the ids of the events on the schedule it shows, and no title", () => {
+    const word = (context: { workspace: string; project?: string }) => projectWord(onSchedule(withEvents, context, "w1"), S);
+    expect(word({ workspace: "w1" })).toEqual({ name: "Trip", color: expect.stringMatching(/^#/), ids: ["e1", "me:e3"] });
+    expect(word({ workspace: "w1", project: "web" })).toMatchObject({ ids: ["e2", "me:e3"] });
+    expect(JSON.stringify(word({ workspace: "w1" }))).not.toMatch(/Event|Tram|n1/);
+  });
+  it("is nothing for a Schedule of another workspace, or when the project has none of its events", () => {
+    expect(projectWord(onSchedule(withEvents, { workspace: "w2" }, "w1"), S)).toEqual({});
+    expect(projectWord(onSchedule(withEvents, null, "w1"), S)).toEqual({});
+    expect(projectWord(onSchedule(p, { workspace: "w1" }, "w1"), S)).toEqual({});
   });
 });

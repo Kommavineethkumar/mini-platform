@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Three people in one workspace, each with their own Mini and one Portal between them: tools/e2e/two-people.ts.
+import { mineKey } from "@mini/sdk/linked";
 import type { Mini } from "@mini/sdk";
 import { afterEach, expect, it, vi } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
@@ -16,7 +17,7 @@ async function pageOf(mini: Mini): Promise<Page> {
   vi.resetModules();
   const shown: unknown[] = [], did: string[] = [];
   let opener: (key: string) => void = () => {};
-  const shared = { show: (i: unknown) => { shown.push(i); }, did: (words: string) => { did.push(words); }, onOpen: (f: (key: string) => void) => { opener = f; return () => {}; } };
+  const shared = { show: (i: unknown) => { shown.push(i); }, did: (words: string) => { did.push(words); }, linkable: () => {}, onOpen: (f: (key: string) => void) => { opener = f; return () => {}; } };
   const seen = new Proxy(mini, { get: (t, k) => (k === "shared" ? shared : Reflect.get(t, k)) });
   vi.doMock("@mini/sdk", async (orig) => ({ ...await orig<object>(), mini: seen }));
   const [{ render, h }, { act: acting }, { App }] = await Promise.all([import("preact"), import("preact/test-utils"), import("../src/App")]);
@@ -67,7 +68,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     const [a, b, v] = await Promise.all([asha.mini(APP), ben.mini(APP), vic.mini(APP)]);
     const pa = await pageOf(a), pb = await pageOf(b), pv = await pageOf(v);
     await pa.says("Lisbon");
-    await pa.opens(lisbon);
+    await pa.opens(mineKey(lisbon));
     await pa.press("More");
     await pa.press("Share with Studio…");
     await pa.press("Share trip");
@@ -108,6 +109,18 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     await pb.says("Asha sits this out");
     await until("it is next for Ben again", async () => JSON.stringify(await ben.action("trips.next.v1", {})).includes("Boat trip"));
     expect(JSON.stringify(await asha.action("trips.next.v1", {}))).not.toContain("Boat trip");
+
+    // Ben deletes what Asha added. She finds it, sees whose doing it was, and it is there again for both.
+    await pb.press("More for Castle");
+    await pb.press(/^Delete/);
+    await until("no Castle with Asha", () => !pa.text().includes("Castle"));
+    await pa.press("More");
+    await pa.press("Recently deleted…");
+    await until("whose doing it was", () => /CastleDeleted by Ben, .*An idea/.test(document.querySelector(".past-deleted")?.textContent ?? ""));
+    await pa.press("Bring back Castle");
+    for (const p of [pa, pb]) await p.says("Castle");
+    await pa.press("Close");
+    await closed();
 
     // Asha's code and packing list reached nobody.
     const room = await b.collab.room(`trip.${lisbon}`, { scope: "team" });
@@ -182,8 +195,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     expect(pv.shown.at(-1)).toEqual({ key: lisbon, title: "Lisbon" });
 
     // Everyone hears of what each of them did by hand, and of nothing that only came to them.
-    expect(pa.did).toEqual(["shared it", "added to the plan", "picked an idea", "added to the plan", "sits something out", "added something to bring", "changed a booking", "added something to book", "added something to do", "changed who does what", "added something to do", "finished something to do"]);
-    expect(pb.did).toEqual(["is going", "added to the plan", "picked an idea", "sits something out", "changed who brings what", "changed a booking", "changed who books what", "finished something to do", "changed who does what"]);
+    expect(pa.did).toEqual(["shared it", "added to the plan", "picked an idea", "added to the plan", "sits something out", "brought something back to the plan", "added something to bring", "changed a booking", "added something to book", "added something to do", "changed who does what", "added something to do", "finished something to do"]);
+    expect(pb.did).toEqual(["is going", "added to the plan", "picked an idea", "sits something out", "took something off the plan", "changed who brings what", "changed a booking", "changed who books what", "finished something to do", "changed who does what"]);
     expect(pv.did).toEqual([]);
 
     // The other trip reached nobody, not even its name.
@@ -215,7 +228,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     const porto: string = (await asha.action("trips.add.v1", { name: "Porto" })).trip.id;
     await pa.press("All trips");
     await until("Porto", () => pa.text().includes("Porto"));
-    await pa.opens(porto);
+    await pa.opens(mineKey(porto));
     await pa.press("More");
     await pa.press("Share with Studio…");
     await pa.press("Share trip");

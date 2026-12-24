@@ -20,6 +20,13 @@ describe("the wire", () => {
     for (const bad of [null, {}, { ...w, mates: 2 }, { ...w, place: "" }, { ...w, to: "user:u b" }, { ...w, text: " \n" }, { ...w, press: "delete" }, { ...w, cmd: 4 }]) expect(parseMatesWire(bad)).toBeNull();
     expect(parseMatesWire({ ...w, text: "x".repeat(MATES_TEXT_MAX + 9) })).toMatchObject({ text: "x".repeat(MATES_TEXT_MAX) });
   });
+  it("carries an ask, and what can be asked, and drops what does not fit", () => {
+    const w: MatesWire = { mates: 1, place: "p-1", press: "ask", to: "m-1", item: "i-1", cmd: "c1" };
+    expect([parseMatesWire({ ...w, text: "x" }), parseMatesWire({ ...w, item: "a b" }), parseMatesWire({ ...w, to: 1 })]).toEqual([w, null, null]);
+    const d = digest({ people: [{ ...ben, ask: true }], item: { id: "i-1", title: "Launch plan", shows: true }, heard: "Ben is coming." });
+    expect(parseMatesDigest(d)).toEqual(d);
+    expect(parseMatesDigest({ ...d, people: [{ ...ben, ask: 1 }], item: { id: "i-1", title: "" }, heard: 3 })).toEqual(digest({ people: [ben] }));
+  });
   it("is taken out of the status items, so the top bar never shows it, and keeps only people", () => {
     const other = { appId: "dev.mini.mail", appName: "Mail", text: "3" };
     const snap = normalizeSnapshot({ shell: { statusItems: [other, matesItem(digest())] } });
@@ -133,6 +140,57 @@ describe("the card", () => {
     expect(root.textContent).toContain("Nobody here by that name.");
     await show(digest({ read: "part", last: { cmd: "c1", ok: true, say: "" } }));
     expect(root.textContent).toContain("Not everyone could be read.");
+  });
+  it("asks one who is here to look at what is open on the computer", async () => {
+    const item = { id: "i-1", title: "Launch plan", shows: true as const }, d = digest({ read: "all", people: [{ ...ben, ask: true }, priya], item });
+    await show(d);
+    await press("Write to someone");
+    await show({ ...d, last: { cmd: "c1", ok: true, say: "" } });
+    await press("Priya");
+    expect(button("to look at it with you")).toBeUndefined();
+    await press("Back");
+    await press("Ben");
+    expect([document.activeElement, root.querySelector("#mt-ask")?.textContent]).toEqual([button("Ask Ben to look at it with you"), "You have Launch plan open on your computer. Ben will see that."]);
+    await press("Ask Ben to look at it with you");
+    expect(sent[1]).toEqual({ mates: 1, place: "p-1", cmd: "c2", press: "ask", to: "m-1", item: "i-1" });
+    await show(digest({ read: "all", last: { cmd: "c2", ok: true, say: "Asked Ben to look at Launch plan." }, heard: "Ben is coming." }));
+    expect([root.querySelector("textarea"), said()]).toEqual([null, "Asked Ben to look at Launch plan. Ben is coming."]);
+  });
+  it("opens on the computer what a teammate has open, and says it once", async () => {
+    const d = digest({ read: "all", people: [{ ...ben, at: { id: "i-7", title: "Launch plan" } }, priya] });
+    expect([parseMatesDigest(d), parseMatesDigest({ ...d, people: [{ ...ben, at: { id: "i 7", title: "x" } }] })?.people]).toEqual([d, [ben]]);
+    await show(d);
+    await press("Write to someone");
+    await show({ ...d, last: { cmd: "c1", ok: true, say: "" } });
+    await press("Ben");
+    expect(root.textContent?.match(/Launch plan/g)).toHaveLength(1);
+    await press("Open it on your computer");
+    expect(sent[1]).toEqual({ mates: 1, place: "p-1", cmd: "c2", press: "go", to: "m-1", item: "i-7" });
+    expect(parseMatesWire(sent[1])).toEqual(sent[1]);
+    await show(digest({ read: "all", last: { cmd: "c2", ok: true, say: "Launch plan is open on your computer." } }));
+    expect([root.querySelector("textarea"), said()]).toEqual([null, "Launch plan is open on your computer."]);
+  });
+  it("has the computer follow one who is here, says so on the card, and stops", async () => {
+    const all = digest({ read: "all" });
+    await show(all);
+    await press("Write to someone");
+    await show({ ...all, last: { cmd: "c1", ok: true, say: "" } });
+    await press("Priya");
+    expect(button("Follow Priya on your computer")).toBeUndefined();
+    await press("Back");
+    await press("Ben");
+    await press("Follow Ben on your computer");
+    expect(sent[1]).toEqual({ mates: 1, place: "p-1", cmd: "c2", press: "follow", to: "m-1" });
+    expect([parseMatesWire(sent[1]), parseMatesWire({ ...sent[1], to: "a b" })]).toEqual([sent[1], null]);
+    const led = digest({ read: "all", follows: "m-1", last: { cmd: "c2", ok: true, say: "Ben is in Launch plan in Canvas." } });
+    expect([parseMatesDigest(led), parseMatesDigest({ ...led, follows: "m-9" })?.follows]).toEqual([led, undefined]);
+    await show(led);
+    expect(root.querySelector("#mt-led")?.textContent).toBe("Your computer follows Ben.");
+    await press("Stop following");
+    expect(sent[2]).toEqual({ mates: 1, place: "p-1", cmd: "c3", press: "stop" });
+    expect(parseMatesWire(sent[2])).toEqual(sent[2]);
+    await show({ ...led, follows: undefined, last: { cmd: "c3", ok: true, say: "Your computer no longer follows Ben." } });
+    expect([root.querySelector("#mt-led"), said()]).toEqual([null, "Your computer no longer follows Ben."]);
   });
   it("cannot be opened while the computer is away", async () => {
     await show(digest(), false);

@@ -2,11 +2,12 @@
 // was only opened, found in a search or linked from a page is kept apart under "Also came up" (core/sources.ts says which is
 // which). A page's chip is a plain link, opened by the chat's one link listener (openLink.ts); anything else opens in its own
 // app at the place, on the person's press.
-import { Icon } from "@mini/kit";
+import { Icon, useMakesRoom } from "@mini/kit";
 import { sourceOpenLabel, sourceView } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
-import { useId, useState } from "preact/hooks";
-import { shownSources, siteOf, sourceName } from "../core/sources";
+import { useId, useState, useRef } from "preact/hooks";
+import { REF_ICON, shownSources, siteOf, sourceId, sourceName } from "../core/sources";
+import { TABLES_APP } from "../core/tableAsks";
 import type { Run, Source } from "../core/types";
 import { SourceIcon } from "./AnswerLink";
 import { toastError } from "./common";
@@ -17,22 +18,25 @@ const CHIPS = 8;
 /** Most rows the "Also came up" list draws: a run that read many pages passed hundreds of links. */
 const ALSO_ROWS = 40;
 
-const ICON = { document: "book", file: "image", note: "note", chat: "chat" } as const;
+const iconOf = (ref: NonNullable<Source["ref"]>) => (ref.kind === "file" && /\.(png|jpe?g|gif|webp|svg|avif|heic|bmp|tiff?)$/i.test(ref.path) ? "image" : REF_ICON[ref.kind as keyof typeof REF_ICON]);
 
-/** Open a PDF at its page, a note or a chat. A page is a link and never comes here. */
+/** Tables at the answer, with the rows behind it marked. It checks the question against the file as it is now. */
+const tableView = ({ path, sheet, ask }: NonNullable<Source["table"]>) => ({ app: TABLES_APP, view: "main", slot: "pane", params: { path, ...(sheet ? { sheet } : {}), ...(ask ? { ask } : {}) } });
+
+/** Open a PDF at its page, a note, a task… in the workspace and project it is in, or a table at its answer. A page is a link and never comes here. */
 export function openSource(c: Pick<Controller, "mini"> | undefined, s: Source): void {
-  if (!s.ref || !c) return;
-  try { c.mini.ui.openView(sourceView(s.ref) as never); } catch { toastError(c, "Could not open that source."); }
+  if (!(s.ref || s.table) || !c) return;
+  try { c.mini.ui.openView((s.table ? tableView(s.table) : s.ref && sourceView(s.ref, c.mini.context)) as never); } catch { toastError(c, "Could not open that source."); }
 }
 
 /** A source as something to press: a link for a page, a button for anything else. */
 export function SourceLink({ s, c, class: cls, children }: { s: Source; c?: Pick<Controller, "mini">; class?: string; children: ComponentChildren }) {
-  return s.ref
-    ? <button type="button" class={cls} title={`${sourceName(s)}\n${sourceOpenLabel(s.ref)}`} onClick={() => openSource(c, s)}>{children}</button>
+  return s.ref || s.table
+    ? <button type="button" class={cls} title={`${sourceName(s)}\n${s.ref ? sourceOpenLabel(s.ref) : "Open in Tables"}`} onClick={() => openSource(c, s)}>{children}</button>
     : <a class={cls} href={s.url} target="_blank" rel="noopener noreferrer" title={s.title ?? s.url}>{children}</a>;
 }
 
-const lead = (s: Source) => (s.ref ? <Icon name={ICON[s.ref.kind]} size={12} /> : <SourceIcon url={s.url ?? ""} />);
+const lead = (s: Source) => (s.table ? <Icon name="grid" size={12} /> : s.ref ? <Icon name={iconOf(s.ref)} size={12} /> : <SourceIcon url={s.url ?? ""} />);
 
 /** A name cut to fit a chip; a PDF keeps its page, which is what the chip goes to. */
 function chipName(s: Source): string {
@@ -64,7 +68,7 @@ function Group({ title, items, max, c }: { title: string; items: readonly Source
     <>
       <p class="sources-head muted" id={id}>{title}</p>
       <ul class="sources-list" aria-labelledby={id}>
-        {shown.map((s) => <Row key={s.url ?? sourceName(s)} s={s} c={c} />)}
+        {shown.map((s) => <Row key={s.table ? sourceId(s) : s.url ?? sourceName(s)} s={s} c={c} />)}
         {items.length > shown.length && <li class="muted">{items.length - shown.length} more</li>}
       </ul>
     </>
@@ -74,6 +78,8 @@ function Group({ title, items, max, c }: { title: string; items: readonly Source
 export function Sources({ sources, steps, c }: { sources: readonly Source[]; steps?: Run["steps"]; c?: Pick<Controller, "mini"> }) {
   const [open, setOpen] = useState(false);
   const listId = useId();
+  const box = useRef<HTMLDivElement>(null);
+  useMakesRoom(box, open ? "all" : "", ":scope > .sources-all");
   const { read, other } = shownSources({ sources, steps });
   // Nothing was read: what a search found or the run opened still says where the answer looked. Links alone say nothing.
   const looked = read.length ? read : other.filter((s) => s.how !== "linked");
@@ -81,11 +87,11 @@ export function Sources({ sources, steps, c }: { sources: readonly Source[]; ste
   const chips = looked.slice(0, CHIPS);
   const more = read.length + other.length - chips.length;
   return (
-    <div class="ag-sources">
+    <div ref={box} class="ag-sources">
       {/* biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset */}
       <div class="chips sources" role="group" aria-label="Sources">
         <span class="sources-label muted">{read.length ? "Sources" : "Looked at"} ({looked.length})</span>
-        {!open && chips.map((s) => <SourceLink key={s.url ?? sourceName(s)} s={s} c={c} class="chip">{lead(s)}{chipName(s)}</SourceLink>)}
+        {!open && chips.map((s) => <SourceLink key={s.table ? sourceId(s) : s.url ?? sourceName(s)} s={s} c={c} class="chip">{lead(s)}{chipName(s)}</SourceLink>)}
         {more > 0 && (
           <button type="button" class="chip sources-more" aria-expanded={open} aria-controls={open ? listId : undefined} onClick={() => setOpen(!open)}>
             {open ? "Show fewer" : `+${more} more`}

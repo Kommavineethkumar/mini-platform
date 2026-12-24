@@ -22,6 +22,7 @@ export const TOUCH_AREAS: readonly TouchAreaDef[] = [
     { id: "system.read", name: "Resource use", icon: "chart" },
     { id: "host.metrics", name: "Mini's resource use", icon: "cpu" },
     { id: "host.desktop", name: "Other programs", icon: "window" },
+    { id: "net.listen", name: "Answer other programs", icon: "send" },
   ] },
   { id: "network", name: "Out there", tiles: [
     { id: "net.fetch", name: "Network", icon: "globe" },

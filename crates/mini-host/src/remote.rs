@@ -453,6 +453,7 @@ pub async fn execute_remote_command_for(
                 task: None,
                 wait_ms: 15_000,
                 stain: None,
+                private: None,
                 claim: None,
                 idempotency_key: None,
                 attended: false,

@@ -7,12 +7,11 @@
 // ADDING A SHAPE KIND: give it a shape in `SLIDE_SHAPES`. A kind with no entry is left out of the slide; it never throws.
 import { isSourceLine } from "./fromLine";
 import { flat, WIDE, type BoxShape as SlideShape, type Deck, type Item, type Rect, type Slide } from "@mini/deck";
-import type { ExportScope } from "./exportScope";
-import { descendants, isBox, isConnector, textOf, type BoxKind, type BoxShape, type Doc, type ShapeId, type Tree } from "./model";
-import { lineWeight, TEXT_SIZE, type Palette } from "./render";
-import { slideOrder, slidesShown, slidesSkipped } from "./slides";
+import { descendants, isBox, isConnector, textOf, type BoxKind, type BoxShape, type Doc, type ShapeId } from "./model";
+import { lineWeight, type Palette } from "./render";
 import { Layout } from "./spatial";
 import { notesOf } from "./speakerNotes";
+import { checkText } from "./checklist";
 import { FRAME_LABEL, labelPad, LINE, textPx, type TextMeasure } from "./textLayout";
 import { timelineItems } from "./timelineDraw";
 import { apply, invert, multiply, turnOf, type Mat, type Pt } from "./transform";
@@ -21,17 +20,6 @@ import { apply, invert, multiply, turnOf, type Mat, type Pt } from "./transform"
 export const SLIDE_SHAPES: Record<BoxKind, SlideShape> = {
   rect: "rect", sticky: "rect", text: "rect", frame: "rect", ellipse: "ellipse", diamond: "diamond", pill: "pill", hexagon: "hexagon", cylinder: "cylinder",
 };
-
-/**
- * The frames an export makes slides of: with the whole board, the deck as it presents; with a selection, its frames in
- * the deck's order; with one frame, that one. A frame picked by hand is a slide even when presenting skips it.
- */
-export function slidesIn(doc: Doc, tree: Tree, scope: ExportScope): ShapeId[] {
-  if (scope.kind === "frame") return doc.get(scope.id)?.kind === "frame" ? [scope.id] : [];
-  const order = slideOrder(doc, tree);
-  if (scope.kind === "selection") { const ids = new Set(scope.ids); return order.filter((id) => ids.has(id)); }
-  return slidesShown(order, slidesSkipped(doc, order));
-}
 
 /** Frames that all have one shape keep it; frames of different shapes go on a wide slide, whole, with room at the sides. */
 function slideSize(frames: readonly BoxShape[]): { w: number; h: number } {
@@ -56,8 +44,8 @@ function slideOf(layout: Layout, frame: ShapeId, f: BoxShape, m: Mat, size: { w:
   // From the board to the slide: the frame turned upright, made to fit, in the middle.
   const k = Math.min(size.w / f.w, size.h / f.h), dx = (size.w - f.w * k) / 2, dy = (size.h - f.h * k) / 2, back = invert(m);
   const at = (p: Pt): Pt => { const q = apply(back, p); return { x: q.x * k + dx, y: q.y * k + dy }; };
-  const pt = TEXT_SIZE * k, items: Item[] = [], held = new Set(descendants(layout.tree, frame));
-  const centred = (words: string, r: Rect, turn: number, fill?: string): Item => ({ kind: "box", shape: "rect", ...r, turn, ...(fill ? { fill } : {}), text: { paragraphs: words, size: pt, color: pal.ink, align: "center", anchor: "middle" } });
+  const items: Item[] = [], held = new Set(descendants(layout.tree, frame));
+  const centred = (words: string, r: Rect, turn: number, size: number, fill?: string): Item => ({ kind: "box", shape: "rect", ...r, turn, ...(fill ? { fill } : {}), text: { paragraphs: words, size: size * k, color: pal.ink, align: "center", anchor: "middle" } });
 
   // A timeline's ruler is on its frame, so on the slide it is behind everything (timelineDraw.ts).
   const width = (t: string, px: number) => measure.width(t, px);
@@ -71,8 +59,8 @@ function slideOf(layout: Layout, frame: ShapeId, f: BoxShape, m: Mat, size: { w:
       if (!line || !color) continue;
       items.push({ kind: "line", points: line.points.map(at), color, width: 1.5 * lineWeight(s.line) * k, dashed: s.line === "dashed", start: s.fromHead === "arrow", end: s.toHead === "arrow", name: "Connector" });
       if (s.text) {
-        const mid = at(line.mid), w = (measure.width(s.text, TEXT_SIZE) + 8) * k, h = TEXT_SIZE * LINE * k;
-        items.push(centred(s.text, { x: mid.x - w / 2, y: mid.y - h / 2, w, h }, 0, pal.ground));
+        const px = textPx(s), mid = at(line.mid), w = (measure.width(s.text, px) + 8) * k, h = px * LINE * k;
+        items.push(centred(s.text, { x: mid.x - w / 2, y: mid.y - h / 2, w, h }, 0, px, pal.ground));
       }
       continue;
     }
@@ -82,10 +70,10 @@ function slideOf(layout: Layout, frame: ShapeId, f: BoxShape, m: Mat, size: { w:
     const r = { x: mid.x - w / 2, y: mid.y - h / 2, w, h };
     const fill = s.fill === "none" ? undefined : pal.fills[s.fill]?.fill, line = s.stroke === "none" ? undefined : pal.fills[s.stroke]?.stroke;
     // A frame's words are its name, drawn above it.
-    const words = s.kind === "frame" ? "" : s.text ?? "";
+    const list = checkText(s), words = s.kind === "frame" ? "" : list ?? s.text ?? "";
     items.push({
       kind: "box", shape, ...r, turn, ...(fill ? { fill } : {}), ...(line ? { line, lineWidth: k } : {}),
-      ...(words ? { text: { paragraphs: words, size: textPx(s) * k, color: isSourceLine(s) ? pal.muted : pal.ink, ...(s.kind === "text" ? {} : { align: "center" as const, anchor: "middle" as const, inset: labelPad(s.w) * k }) } } : {}),
+      ...(words ? { text: { paragraphs: words, size: textPx(s) * k, color: isSourceLine(s) ? pal.muted : pal.ink, ...(s.kind === "text" ? {} : { align: list === null ? "center" as const : "left" as const, anchor: "middle" as const, inset: labelPad(s.w) * k }) } } : {}),
     });
     if (s.kind === "frame" && s.timeline !== undefined && !turn) items.push(...timelineItems(s, k, (p) => ({ x: r.x + p.x * k, y: r.y + p.y * k }), pal, width));
     if (s.kind === "frame" && !turn) {

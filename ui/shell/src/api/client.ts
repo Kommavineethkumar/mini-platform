@@ -444,8 +444,8 @@ export type RestoreSection = { restored: number; skipped: number };
 export interface RestoreLeftOut { id: string; name: string; entries: number; reason: "updating" | "backup_newer" | "backup_older"; why: string }
 /** What a restore did. In `kv`: `added` and `replaced` make up `restored`; `kept` are the values here that differ and stayed. `undo` is the id of its way back. */
 export interface RestoreReport {
-  /** `names`: the workspaces that were added. */
-  workspaces?: RestoreSection & { names?: string[] };
+  /** `names` and `ids`: the workspaces that were added, in the same order. */
+  workspaces?: RestoreSection & { names?: string[]; ids?: string[] };
   kv?: RestoreSection & { added?: number; replaced?: number; same?: number; kept?: number; appsLeftOut?: { appId: string; name?: string; reason?: string; why: string }[] };
   activity?: RestoreSection; requests?: RestoreSection; history?: RestoreSection; vault?: RestoreSection;
   undo?: string | null;
@@ -469,6 +469,18 @@ export type RestoreSectionName = "workspaces" | "kv" | "activity" | "requests" |
 export interface RestoreChoice { apps?: string[]; sections?: RestoreSectionName[]; whenDifferent?: "keep" | "newer"; withoutWayBack?: boolean }
 export interface RestoreUndoInfo { id: string; at: number; until: number; added: number; replaced: number; madeAt?: number | null }
 export interface BackupStatus { lastAt: number | null; undo: RestoreUndoInfo | null }
+export type BackupEvery = "day" | "week";
+/** Automatic backups. `locked`: Mini is locked and nothing else is said. `problem` is why there is no new one, in words. */
+export interface AutoBackupStatus {
+  locked?: boolean; canChange: boolean;
+  on: boolean; every: BackupEvery; /** The full path; left out where Mini runs on another computer. */ folder?: string; folderName: string; keep: number; includeVault: boolean;
+  opensWith: "passphrase" | "recovery" | null; running: boolean;
+  last: { at: number; name: string; folderName: string; /** `locked`: wanted, but the vault was locked. */ vault: "in" | "locked" | "off" } | null;
+  nextAt: number | null;
+  problem: { reason: string; message: string } | null;
+}
+/** Without a secret the one there is stays. The host makes a key from it and keeps only that. */
+export type AutoBackupChange = { on: false } | ({ on: true; every: BackupEvery; folder: string; keep: number; includeVault: boolean } & BackupSecret);
 export interface RestoreUndone { removed: number; putBack: number; changed: number; workspacesKept: number }
 export type RetentionClass = "transcripts" | "audit" | "history";
 export interface RetentionInfo { days: number; personDays: number; default: number; source: "default" | "setting" | "org_max" | "org_hold"; orgMax: number | null; orgMin: number | null; locked: boolean }
@@ -500,6 +512,8 @@ export interface DetectedAgent {
   state: DetectedState;
   /** Why the last check failed, when `state` is `unreachable`. */
   reason: string | null;
+  /** Its own sign-in is on this computer, whatever Mini has made of it so far (`state`). */
+  signedIn?: boolean;
   /** The ACP registration it became, if any (absent when removed, locked or not signed in). */
   registration: AcpRegistration | null;
   /** How to launch it, for registering a not-yet-signed-in agent so it can be signed in. */
@@ -519,6 +533,7 @@ export function normalizeDetected(raw: unknown): DetectedView {
     id: x.id, name: str(x.name) ?? x.id, binaryPath: str(x.binaryPath) ?? "",
     state: DETECTED_STATES.includes(x.state) ? x.state : "installed",
     reason: str(x.reason),
+    ...(x.detectedStatus === "signedIn" ? { signedIn: true } : {}),
     registration: x.registration && typeof x.registration.id === "string" ? (x.registration as AcpRegistration) : null,
     command: str(x.command) ?? "",
     args: Array.isArray(x.args) ? x.args.filter((a: unknown): a is string => typeof a === "string") : [],
@@ -856,8 +871,13 @@ export const api = {
 
   // actions, grants, rules, requests, activity
   actions: () => req<ActionInfo[]>("GET", "/api/v1/actions?context=current"),
+  /** What agents may do with one app, or one connected tool (`mcp.<server>`). The host keeps it and holds every agent to it. */
+  setAgentUse: (appId: string, use: "all" | "read" | "off") => {
+    invalidateCoreSettingsCache();
+    return req<{ apps: Record<string, string> }>("PUT", `/api/v1/agent/apps/${encodeURIComponent(appId)}`, { use });
+  },
   // The invocation id is noted (only the id), so Activity can tell this window's calls from a terminal's (state/windowCalls.ts).
-  invoke: (r: InvokeRequest) => req<InvokeResponse>("POST", "/api/v1/actions/invoke", r).then((res) => { noteWindowCall(res?.invocation); return res; }),
+  invoke: (r: InvokeRequest, init?: { signal: AbortSignal }) => req<InvokeResponse>("POST", "/api/v1/actions/invoke", r, init).then((res) => { noteWindowCall(res?.invocation); return res; }),
   uiResult: (invocation: string, result: { output?: unknown; error?: MiniError }) => req("POST", "/api/v1/actions/ui-result", { invocation, ...result }),
   grants: (app?: string) => req<Grant[]>("GET", `/api/v1/grants${q({ app })}`),
   revokeGrant: (id: string) => req("DELETE", `/api/v1/grants/${id}`),
@@ -963,6 +983,8 @@ export const api = {
   /** Make the next Agent IDs key ahead of a rotation (published now, signs after the next planned rotation). */
   prepareNextAgentIdsKey: () => req<AgentIdsStatus>("POST", "/api/v1/mcp/agent-ids/next", {}),
   mcpPut: (name: string, body: Record<string, unknown>) => req<McpServer>("PUT", `/api/v1/mcp/servers/${encodeURIComponent(name)}`, body),
+  /** One tool on or off, or the person's yes to tools that changed, each named by exactly what they read (`fp`). */
+  mcpTools: (name: string, body: { tool: string; on: boolean } | { agree: Record<string, string> }) => req<McpServer & { agreed?: number }>("POST", `/api/v1/mcp/servers/${encodeURIComponent(name)}/tools`, body),
   mcpDelete: (name: string) => req("DELETE", `/api/v1/mcp/servers/${encodeURIComponent(name)}`),
   mcpAction: (name: string, action: "start" | "stop" | "enable" | "disable") => req<McpServer>("POST", `/api/v1/mcp/servers/${encodeURIComponent(name)}/${action}`),
   policy: () => req<OrgPolicyInfo>("GET", "/api/v1/policy?context=current"),
@@ -1062,6 +1084,10 @@ export const api = {
   dpBackupInspect: (file: string) => req<BackupInfo>("POST", "/api/v1/data/backup/inspect", { file }),
   /** When a backup was last made and which restore can be undone. */
   dpBackupStatus: () => req<BackupStatus>("GET", "/api/v1/data/backup"),
+  dpAutoBackup: () => req<AutoBackupStatus>("GET", "/api/v1/data/backup/auto"),
+  dpAutoBackupSet: (b: AutoBackupChange) => req<AutoBackupStatus>("PUT", "/api/v1/data/backup/auto", b),
+  /** Makes one now and answers with the state after it: a failure is in `problem`. */
+  dpAutoBackupRun: () => req<AutoBackupStatus>("POST", "/api/v1/data/backup/auto/run", {}),
   dpRestorePreview: (file: string, secret: BackupSecret) => req<RestorePreview>("POST", "/api/v1/data/restore/preview", { file, ...secret }),
   dpRestore: (file: string, secret: BackupSecret, choice: RestoreChoice = {}) => req<{ restored: RestoreReport }>("POST", "/api/v1/data/restore", { file, ...secret, ...choice }),
   /** Takes the last restore back; with its id, so a second press never undoes an earlier one. */
@@ -1113,8 +1139,8 @@ export class HandHeldError extends Error {
   constructor() { super("That needs your hand on your computer."); this.name = "HandHeldError"; }
 }
 const HAND_HELD = [
-  "decide", "allowGrant", "stainSwap", "stainUnswap", "acceptLeash", "createRule", "updateRule", "deleteRule", "createTrustLine", "renewTrust", "keepTrust", "restoreTrust",
-  "confirmInstall", "mcpPut", "mcpAction", "mcpDelete", "autoConnectProvider", "uninstall", "uninstallReviewed",
+  "decide", "allowGrant", "stainSwap", "stainUnswap", "acceptLeash", "createRule", "updateRule", "deleteRule", "setAgentUse", "createTrustLine", "renewTrust", "keepTrust", "restoreTrust",
+  "confirmInstall", "mcpPut", "mcpAction", "mcpTools", "mcpDelete", "autoConnectProvider", "uninstall", "uninstallReviewed",
 ] as const satisfies readonly (keyof typeof api)[];
 for (const k of HAND_HELD) {
   const call = api[k] as (...a: unknown[]) => Promise<unknown>;

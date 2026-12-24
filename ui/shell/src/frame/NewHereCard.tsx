@@ -2,8 +2,9 @@
 // thing to do first. When it shows is in state/newHereStore.ts. It is for the reader alone, goes with "Got it" or after three days,
 // and the page's other suggestions wait while it is up (newHere.css).
 import { useEffect } from "preact/hooks";
-import { AppIcon, Avatar, Button, Icon, ago, markWords } from "@mini/kit";
+import { AppIcon, Avatar, Button, Icon, markWords } from "@mini/kit";
 import { api } from "../api/client";
+import { openCanDo } from "../state/canDoStore";
 import { teamPlace } from "../state/homeTeamStore";
 import type { Thing } from "../state/newHere";
 import { gotIt, helloCame, joinThem, lookIfNew, newHere, openThing, takeThing } from "../state/newHereStore";
@@ -14,8 +15,12 @@ import { aboutOf, abouts, lookAbout, notSaidYet, openTeam } from "../state/about
 import { aboutWords, topicsOf } from "../state/whoToAsk";
 import { explained } from "../state/teamWords";
 import { openWord, openWords, teamWords, wordsIn } from "../state/teamWordsStore";
+import { addAllWords } from "../state/teamApps";
+import { addTeamApps, addingApps, appsMissing } from "../state/teamAppsStore";
 import { asks, lookAsk, openAsk } from "../state/whoToAskStore";
 import { focusFrontView } from "./focusReturn";
+import { since } from "./KickOffCard";
+import { LookOnly } from "./LookOnly";
 import { keepHomeFocus } from "./NextThingCard";
 import "./newHere.css";
 
@@ -27,15 +32,16 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
   const up = !!it;
   useEffect(() => { if (up) { void lookAsk(); void lookAbout(); } }, [up, place, online]);
   if (!it || quiet) return null;
-  const { scope, started, people, words, things, first, join, past } = it;
+  const { scope, started, people, words, things, first, join, past, guest } = it;
   const others = (abouts.value ?? []).some((a) => a.who !== scope.self?.id);
+  const nothingYet = abouts.value !== null && !others && !first && !join && !past && !asks.value.length && !appsMissing.value.length;
   const open = (t: Thing) => { if (openThing(t)) focusFrontView(); };
   return (
     <section class="new-here" aria-labelledby="new-here-title">
       <h2 class="new-here-title" id="new-here-title">Welcome to {placeName(scope)}</h2>
       <p class="new-here-sub">
         {it.description || (scope.kind === "project" ? `A project in ${scope.label.workspace}` : `A workspace at ${scope.label.org ?? "your organisation"}`)}
-        {started && <span>{started.by.name} started it with “{started.name}” {ago(started.at)}.</span>}
+        {started && <span>{started.by.name} started it with “{started.name}” {since(started.at)}.</span>}
       </p>
       {words.length > 0 && <ul class="new-here-words" aria-label="From your teammates">{words.map((w) => <li key={w.key}>{markWords(w.words, wordsIn(scope), openWord)}<small>{w.by}</small></li>)}</ul>}
       <ul class="new-here-people" aria-label="Who is here">
@@ -63,12 +69,17 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
           ))}
         </ul>
       )}
+      {/* On a first day this is how the place works, not something that is missing: what they can do comes first. */}
+      {!scope.capabilities.canWrite && <LookOnly scope={scope} class="in-welcome">{guest ? `You are a guest of ${scope.label.org ?? "this organisation"}. You can open and read everything that is shared here, but not change it or write messages.` : "You can open and read everything that is shared here, but not change it."}</LookOnly>}
       <div class="new-here-acts">
         {first && <Button size="sm" kind="primary" onClick={() => { if (first.kind !== "task" || !first.take) open(first); else if (takeThing(first)) focusFrontView(); }}>{first.kind !== "task" ? "Read what the team keeps" : first.take ? "Take the first task" : "Open the first task"}</Button>}
         {join && <Button size="sm" kind="primary" onClick={() => { if (joinThem(join.id)) focusFrontView(); }}>See what {join.name} has open</Button>}
         {past && <Button size="sm" onClick={() => openStory(scope)}>Read the story so far</Button>}
+        {appsMissing.value.length > 0 && <Button size="sm" disabled={addingApps.value} onClick={() => void addTeamApps()}>{addingApps.value ? "Adding…" : addAllWords(appsMissing.value)}</Button>}
         {/* The list of people says who to ask about what too, so one of the two is enough here. */}
         {others ? <Button size="sm" onClick={() => openTeam()}>Meet your team</Button> : asks.value.length > 0 && <Button size="sm" onClick={() => openAsk(scope)}>See who to ask</Button>}
+        {/* Nothing here to open, read or ask about yet: say once what a team does in Mini. */}
+        {nothingYet && <Button size="sm" onClick={() => openCanDo()}>See what your team can do</Button>}
         {notSaidYet.value && <Button size="sm" onClick={() => openTeam({ write: true })}>Introduce yourself</Button>}
         {explained(teamWords.value ?? []).length > 0 && <Button size="sm" onClick={() => openWords()}>Look up the words we use</Button>}
         <Button size="sm" kind="ghost" onClick={() => { gotIt(); keepHomeFocus(); }}>Got it</Button>

@@ -24,6 +24,7 @@ import {
   addChildOps, addSiblingOps, arrowTarget, carried, detachOps, directionOps, dropTarget, foldOps, newMapOps, outlineOf, outlineOps,
   nodeTextSizeOps, removeNodeOps, reorderOps, reparentOps, textOps, type Arrow, type MindCtx, type MindEdit,
 } from "./mindOps";
+import { stayedWords } from "./layerFlags";
 import { isMindNode, mindForest } from "./mindTree";
 import { frameAt, toLocal, type DocOp, type MindDir, type ParentId, type Rect, type ShapeId, type World } from "./model";
 import { copyText, isTyping } from "./navigation";
@@ -93,6 +94,9 @@ export function looksLikeOutline(text: string): boolean {
   const lines = text.split(/\r?\n/).filter((l) => l.trim()), mark = /^\s*([-*+•]|\d+[.)]|#{1,6})\s+\S/;
   return lines.length > 1 && lines.every((l, i) => mark.test(l) || (i === 0 && !/^\s/.test(l)));
 }
+
+/** The letters of FLAG_KEYS (layerFlags.ts). */
+const FLAG_LETTER = /^[lh]$/i;
 
 export type PasteStatus = "pending" | "unconfirmed" | EditReceipt;
 interface PasteNotice {
@@ -282,13 +286,18 @@ export function useMindMap(host: MindMapHost): MindMap {
       const h = live.current, id = node();
       // Delete takes every selected node's branch, so several selected nodes go as one step too.
       const all = !id && h.ready && !h.readOnly && h.selection.length > 1 && h.selection.every((s) => isMindNode(h.layout().doc.get(s)));
+      // Shift+L and Shift+H lock and hide a node as they do any shape (keymap.ts). A map typed with any other letter starts with it.
+      if (id && FLAG_LETTER.test(e.key) && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) return false;
       const k = id || all ? mindKey(e) : null;
       if (!k || (!id && k.do !== "remove")) return false;
       // Read only: the arrows still walk the map, and every other key is left to do what it does on any shape.
       if (h.readOnly && k.do !== "go") return false;
       e.preventDefault();
       const c = ctx();
-      if (k.do === "remove") run(removeNodeOps(c, h.selection));
+      if (k.do === "remove") {
+        const edit = removeNodeOps(c, h.selection), stay = edit?.kept.length ?? 0, none = !edit?.ops.length;
+        if ((stay && none) || (run(edit) && stay)) h.say(stayedWords(stay, none), true);
+      }
       else if (!id) return true;
       else if (k.do === "child") run(addChildOps(c, id));
       else if (k.do === "sibling") run(addSiblingOps(c, id, k.where));

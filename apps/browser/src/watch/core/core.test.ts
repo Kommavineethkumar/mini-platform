@@ -23,7 +23,7 @@ describe("the words", () => {
     ["when the page doesn't say 'Closed' any more", { kind: "meaning" }],
     ["when tickets go on sale", { kind: "meaning" }],
     ["when it says tickets are on sale", { kind: "meaning" }],
-    ["when the price drops below 5000", { kind: "meaning" }],
+    ["when the price drops below 5000", { kind: "price", below: 5000 }],
     ["when “Sold out” is no longer next to size M", { kind: "meaning" }],
     ["जब टिकट मिलने लगें", { kind: "meaning" }],
   ])("reads %j", (ask, rule) => { expect(ruleOf(ask)).toEqual(rule as never); });
@@ -49,6 +49,13 @@ describe("what is different", () => {
     expect(d.quote).toBe("Price €24 for adults");
     expect(d.added).toEqual(["Price €24 for adults", "Buy tickets"]);
     expect(diffLines(prose, [...prose, "Buy tickets"])).toMatchObject({ added: ["Buy tickets"], worth: false });
+  });
+  it("one short line in the place of another is news, as it is for a page snoozed until it changes", () => {
+    expect(diffLines([...prose, "Sold out", "Price: $40"], [...prose, "Buy tickets", "Price: $40"])).toEqual({ added: ["Buy tickets"], gone: ["Sold out"], worth: true, quote: "Buy tickets" });
+    expect(diffLines([...prose, "Sold out"], [...prose, "Buy tickets"]).worth).toBe(true);
+    // Gone here and new there is two small things, and a counter in its place is none.
+    expect(diffLines(["Menu", ...prose, "Terms"], [...prose, "Terms", "Help"]).worth).toBe(false);
+    expect(diffLines([...prose, "12 views"], [...prose, "31 views"]).worth).toBe(false);
   });
   it("a sentence that no longer stands there is true only without the words", () => {
     const rule = { kind: "says", words: "Sold out", not: true } as const;
@@ -92,7 +99,8 @@ describe("which addresses", () => {
 
 describe("whether it is the page at all", () => {
   it("knows a robot check, a sign-in, a shell and a page that moved", () => {
-    expect(readingProblem(page(["Just a moment...", "Checking if the site connection is secure"]))).toBe("refused");
+    expect(readingProblem(page(["Just a moment...", "Checking if the site connection is secure"]))).toBe("human_check");
+    expect(readingProblem(page(["Access denied"]))).toBe("refused");
     expect(readingProblem(page(["Sign in to go on"], { password: true }))).toBe("sign_in");
     expect(readingProblem(page(["You need to enable JavaScript to run this app."]))).toBe("empty");
     expect(readingProblem(page([]))).toBe("empty");
@@ -122,7 +130,9 @@ describe("the schedule", () => {
   it("tries again sooner after a failure, then less and less, and does what the site asks", () => {
     const w = { every: 60 };
     expect([1, 2, 3, 4, 9].map((n) => nextAfterFail(w, n, "offline", 0) / MINUTE)).toEqual([20, 40, 120, 240, 1440]);
-    expect(nextAfterFail(w, 1, "gone", 0)).toBe(DAY);
+    expect([1, 2, 3].map((n) => nextAfterFail(w, n, "gone", 0) / MINUTE)).toEqual([20, 1440, 1440]); // once more to be sure, then once a day
+    expect(nextAfterFail(w, 7, "gone", 0, 0, 1)).toBe(20 * MINUTE); // sure of this one, not of what came before it
+    expect([nextAfterFail(w, 9, "no_connection", 0), nextAfterFail(w, 9, "blocked", 0)]).toEqual([15 * MINUTE, HOUR]);
     expect(nextAfterFail(w, 1, "slow_down", 0, 3 * DAY)).toBe(3 * DAY);
     expect(nextAfterFail({ every: 10080 }, 9, "offline", 0)).toBe(7 * DAY);
     expect([retryAfterMs("120", 0), retryAfterMs(undefined, 0), retryAfterMs("nonsense", 0)]).toEqual([120_000, 0, 0]);
@@ -131,6 +141,7 @@ describe("the schedule", () => {
     expect(tickMinutes([])).toBeNull();
     expect(tickMinutes([{ status: "paused", every: 15, nextAt: null }])).toBeNull();
     expect(tickMinutes([{ status: "on", every: 60, nextAt: 1 }])).toBe(15);
+    expect(tickMinutes([{ status: "on", every: 60, nextAt: 1 }], true)).toBe(5);
     expect(tickMinutes([{ status: "on", every: 30, nextAt: 1 }])).toBe(5);
   });
 });

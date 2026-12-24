@@ -10,6 +10,7 @@ import { roleFromBot } from "./roles";
 import { AgentStore } from "./store";
 import { matchesAllowedAction, parseModelKey } from "./tools";
 import type { ActionInfo, AgentPlatform, ContextAttachment, Conversation, InteractionMode, QueuedMessage, RunContext, RunOptions } from "./types";
+import { spelledAs } from "./workspaceId";
 
 type LoopModule = typeof import("./engine-entry");
 type ResumeModule = typeof import("./resume-entry");
@@ -41,7 +42,7 @@ export function errMessage(e: unknown): string {
 
 /** The context a chat's calls run in: its project's when it is scoped to one, a bot's view context, else the caller's scope. */
 export function chatScope(conv: Pick<Conversation, "bot" | "projectId" | "projectWorkspace"> | undefined, opts: RunOptions): RunContext | undefined {
-  if (conv?.projectId) return { workspace: conv.projectWorkspace ?? opts.context?.workspace, project: conv.projectId };
+  if (conv?.projectId) return { workspace: spelledAs(conv.projectWorkspace, opts.context?.workspace) ?? opts.context?.workspace, project: conv.projectId };
   if (conv?.bot) return { workspace: opts.context?.workspace, project: opts.context?.project };
   return opts.scope;
 }
@@ -88,6 +89,8 @@ export interface Queued {
   liveBoard?: LiveBoardOptions;
   /** The person typed this message in the composer and sent it unchanged (`RunOptions.typed`). Never set on a steering message handed back as a queued one. */
   typed?: boolean;
+  /** The message is the person's own ask (`RunOptions.asked`). */
+  asked?: boolean;
   queuedAt?: number;
 }
 
@@ -115,6 +118,8 @@ export interface SendOptions {
   admit?: Admit;
   /** The person typed this message in the composer and sent it unchanged: its run may count toward a skill offer. */
   typed?: boolean;
+  /** The message is the person's own ask (`RunOptions.asked`). */
+  asked?: boolean;
 }
 
 export interface SessionState {
@@ -251,6 +256,7 @@ export class AgentSession {
       ...(o.reviewedModelRoute ? { reviewedModelRoute: o.reviewedModelRoute } : {}),
       ...(o.liveBoard ? { liveBoard: o.liveBoard } : {}),
       ...(o.typed ? { typed: true } : {}),
+      ...(o.asked ? { asked: true } : {}),
       queuedAt: this.p.now ? this.p.now() : Date.now(),
     };
     // A message for another mode or another bot, or one with board choices, is a turn of its own: it never steers the running one.
@@ -451,6 +457,10 @@ export class AgentSession {
     return this.drainP;
   }
 
+  /** Whether the run in this session can still be moved to another model, and the move (`Control.useModel`). */
+  get running() { return !!this.ctl && this.state.running; }
+  useModel(m: { provider?: string; model: string }) { this.ctl?.useModel(m); }
+
   resumeRun() {
     this.ctl?.resume();
     if (this.state.pauseRequested) this.set({ pauseRequested: false });
@@ -493,6 +503,7 @@ export class AgentSession {
     if (q.liveBoard) o = { ...o, liveBoard: q.liveBoard };
     // a message to a bot runs under that bot's role and actions, so it is not the person's own work
     if (q.typed && !q.targetBotId) o = { ...o, typed: true };
+    if (q.asked && !q.targetBotId) o = { ...o, asked: true };
     if (q.targetBotId) {
       const bot = await new AgentStore(this.p.store).getConversation(q.targetBotId).catch(() => undefined);
       if (!bot?.bot) throw Object.assign(new Error("That bot no longer exists."), { code: "not_found", detail: { conversation: q.targetBotId } });
@@ -510,6 +521,7 @@ export class AgentSession {
         ...(roleSpec.maxSteps ? { maxSteps: Math.min(o.maxSteps || 25, roleSpec.maxSteps) } : {}),
         ...(budget ? { tokenBudget: o.tokenBudget && o.tokenBudget > 0 ? Math.min(o.tokenBudget, budget) : budget } : {}),
         ...(bot.botModel ? parseModelKey(bot.botModel) : {}),
+        ...(bot.botFallbackModel ? { fallbackModel: bot.botFallbackModel } : {}),
       };
     }
     return q.reviewedGoalRoute

@@ -66,7 +66,7 @@ describe("pause and resume answer with one undo", () => {
 
   it("a resume answers with a pause, and offers none when the routine was already on", async () => {
     const { ctx, routine } = await made();
-    expect((await worker["recipes.routine.resume.v1"]({ id: routine.id }, ctx)).undo).toBeUndefined();
+    expect((await worker["recipes.routine.resume.v1"]({ id: routine.id }, ctx)).undo).toBeNull();
     await worker["recipes.routine.pause.v1"]({ id: routine.id }, ctx);
     const resumed = await worker["recipes.routine.resume.v1"]({ id: routine.id }, ctx);
     expect(must(resumed.undo).title).toBe("Pause “Morning sweep” again");
@@ -75,7 +75,7 @@ describe("pause and resume answer with one undo", () => {
   it("pausing a routine already paused offers no undo", async () => {
     const { ctx, routine } = await made();
     await worker["recipes.routine.pause.v1"]({ id: routine.id }, ctx);
-    expect((await worker["recipes.routine.pause.v1"]({ id: routine.id }, ctx)).undo).toBeUndefined();
+    expect((await worker["recipes.routine.pause.v1"]({ id: routine.id }, ctx)).undo).toBeNull();
   });
 
   it("refuses, changing nothing, once the routine changed since", async () => {
@@ -124,8 +124,8 @@ describe("the dry run says whether Undo can take it back", () => {
     expect(undoLine("recipes.routine.pause.v1", [])).toBeNull(); // refused: no such routine
   });
 
-  it("a run can't be taken back", () => {
-    expect(undoLine("recipes.routine.run.v1", [routine()])).toMatch(/^Undo in the bar can't take a run back/);
-    expect(dryUndo(must(recipesDryRun({ action: "recipes.run.v1", input: { id: "inbox-sweep" } }, ctx([]))).run)).toMatch(/can't take a run back/);
+  it("of a run, only what its steps can take back", () => {
+    expect(undoLine("recipes.routine.run.v1", [routine()])).toMatch(/takes back the steps that can be undone/);
+    expect(dryUndo(must(recipesDryRun({ action: "recipes.run.v1", input: { id: "inbox-sweep" } }, ctx([]))).run)).toMatch(/The others stay as they are/);
   });
 });

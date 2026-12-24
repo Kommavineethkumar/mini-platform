@@ -305,7 +305,10 @@ pub struct OfferOpts {
     pub task: Option<bool>,
 }
 
-/// Middle ellipsis so a path keeps its file name and an address keeps its domain (`middleEllipsis` in the shell).
+/// Middle ellipsis so a path keeps its file name and an address keeps its domain (`middleEllipsis` in the shell, the same rule).
+/// Between words the cut falls on a space, so no part of a word is left on either side of it; a path, an address or a long word
+/// has none near and is cut where it is. A hidden number ("•••• 4242") keeps its dots: the space in it is no place to cut. Never
+/// longer than `max`.
 pub fn middle_ellipsis(s: &str, max: usize) -> String {
     let chars: Vec<char> = s.chars().collect();
     if chars.len() <= max {
@@ -313,9 +316,20 @@ pub fn middle_ellipsis(s: &str, max: usize) -> String {
     }
     let keep = max.saturating_sub(1);
     let tail = (keep * 6).div_ceil(10);
-    let head: String = chars[..keep - tail].iter().collect();
-    let end: String = chars[chars.len() - tail..].iter().collect();
-    format!("{head}…{end}")
+    let (mut head, mut end) = (keep - tail, chars.len() - tail);
+    if chars[head] != ' ' {
+        if let Some(i) = chars[..head].iter().rposition(|c| *c == ' ').filter(|i| *i > 0 && i * 2 >= head) {
+            head = i;
+        }
+    }
+    if end > 0 && chars[end - 1] != ' ' {
+        if let Some(i) = chars[end..].iter().position(|c| *c == ' ').filter(|i| chars[end + i - 1] != '•' && i * 2 <= tail) {
+            end += i;
+        }
+    }
+    let before: String = chars[..head].iter().collect();
+    let after: String = chars[end..].iter().collect();
+    format!("{}…{}", before.trim_end_matches(' '), after.trim_start_matches(' '))
 }
 
 fn offer(id: OfferId, decision: Decision, label: impl Into<String>) -> Offer {
@@ -334,7 +348,7 @@ pub fn offers_for(kind: ActionKind, risk: Risk, opts: &OfferOpts) -> Vec<Offer> 
     let risk = risk_for_kind(kind, risk);
     let cell = matrix(kind, risk);
     let mut out = vec![deny, offer(OfferId::Once, Decision::AllowOnce, if connect { "Connect" } else { "Allow once" })];
-    let flagged = opts.flags.iter().any(|f| matches!(f, CardFlag::Injection | CardFlag::Stained));
+    let flagged = opts.flags.iter().any(|f| matches!(f, CardFlag::Injection | CardFlag::Stained | CardFlag::Private));
     if !flagged && opts.task.unwrap_or(true) {
         if cell.contains("T*") {
             // A bound task yes needs a place to bind to; without one there is no task yes (never an unbound one in its stead).
@@ -550,7 +564,7 @@ mod tests {
                 if lasting_needs_ledger(kind) {
                     assert!(!ids.contains(&OfferId::Always));
                 }
-                for flag in [CardFlag::Injection, CardFlag::Stained] {
+                for flag in [CardFlag::Injection, CardFlag::Stained, CardFlag::Private] {
                     let flagged = OfferOpts { flags: vec![flag], ..bound.clone() };
                     let ids: Vec<OfferId> = offers_for(kind, risk, &flagged).into_iter().map(|o| o.id).collect();
                     assert_eq!(ids, [OfferId::Deny, OfferId::Once], "{kind:?} {risk:?} {flag:?}");

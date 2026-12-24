@@ -66,9 +66,9 @@ const ID = /^[A-Za-z0-9._-]{1,120}$/;
 
 /** A record to put back, checked: a plain JSON object with an id and the fields its kind needs. Throws otherwise. */
 export function restorable(kind: Kind, value: unknown, check: { categories: readonly string[]; modes: readonly string[]; energies: readonly string[] }): Row {
-  if (!isObj(value) || typeof value.id !== "string" || !ID.test(value.id)) throw new Error(`Invalid ${FIELD[kind]}`);
+  if (!isObj(value) || typeof value.id !== "string" || !ID.test(value.id)) throw Object.assign(new Error(`Invalid ${FIELD[kind]}`), { code: "invalid_input" });
   let row: Row;
-  try { row = JSON.parse(JSON.stringify(value)) as Row; } catch { throw new Error(`Invalid ${FIELD[kind]}`); }
+  try { row = JSON.parse(JSON.stringify(value)) as Row; } catch { throw Object.assign(new Error(`Invalid ${FIELD[kind]}`), { code: "invalid_input" }); }
   const text = (f: string) => typeof row[f] === "string" && (row[f] as string).trim() !== "";
   const among = (f: string, list: readonly string[]) => typeof row[f] === "string" && list.includes(row[f] as string);
   const ok = kind === "hour"
@@ -76,6 +76,6 @@ export function restorable(kind: Kind, value: unknown, check: { categories: read
       && among("category", check.categories) && among("workMode", check.modes) && among("status", ["planned", "completed"])
     : text("title") && among("category", check.categories) && among("energy", check.energies) && among("status", ["open", "completed"])
       && Number.isInteger(row.minutes) && Number(row.minutes) >= 1;
-  if (!ok) throw new Error(`Invalid ${FIELD[kind]}`);
+  if (!ok) throw Object.assign(new Error(`Invalid ${FIELD[kind]}`), { code: "invalid_input" });
   return row;
 }

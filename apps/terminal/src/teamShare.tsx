@@ -1,7 +1,7 @@
 // Sharing a command, a snippet or a runbook with the workspace, the app's part: App.tsx calls `useTeamShare` once and places what it returns.
 // In a personal workspace all of it is absent and no room is opened. The dialogs and the list are loaded when one is first opened.
 import { mini, type CollabScope, type MiniShared, type SharedInfo, type SharedItem } from "@mini/sdk";
-import { IconButton } from "@mini/kit";
+import { IconButton, MenuItem } from "@mini/kit";
 import type { JSX } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { CmdEntry } from "./cmdLog";
@@ -10,16 +10,19 @@ import { bookId, draftOfCommands, looksLikeBook, newStep, type BookDraft } from 
 import { putAtPrompt } from "./commandLabs";
 import { copyToClipboard, type LiveSession } from "./live";
 import { newsAt, openShareRoom, type ShareRoom, type TeamShare, type TeamSnippet } from "./shareRoom";
+import { keepFollowed, openEvent, scheduleHere, toSchedule, usePlannedEvent, wasFollowed } from "./onSchedule";
+import { wayBack } from "./plan";
+import type { Planning } from "./PlanTime";
 import type { NoteDraft } from "./RunThroughs";
 import { maskedText } from "./secretCover";
 import type { SuggestDraft } from "./suggest";
 
 type Views = Pick<typeof import("./ShareDialog"), "ShareDialog" | "ShareSnippetDialog"> & Pick<typeof import("./SharedPanel"), "SharedPanel" | "ReadShare">
-  & Pick<typeof import("./RunbookPanel"), "RunbookPanel"> & Pick<typeof import("./RunbookDialog"), "RunbookDialog"> & Pick<typeof import("./RunbookPick"), "RunbookPick">;
+  & Pick<typeof import("./RunbookPanel"), "RunbookPanel"> & Pick<typeof import("./RunbookDialog"), "RunbookDialog"> & Pick<typeof import("./RunbookPick"), "RunbookPick"> & Pick<typeof import("./PlanTime"), "PlanDialog">;
 let views: Views | null = null;
 const loadViews = async (): Promise<void> => {
-  const [a, b, c, d, e] = await Promise.all([import("./ShareDialog"), import("./SharedPanel"), import("./RunbookPanel"), import("./RunbookDialog"), import("./RunbookPick")]);
-  views = { ShareDialog: a.ShareDialog, ShareSnippetDialog: a.ShareSnippetDialog, SharedPanel: b.SharedPanel, ReadShare: b.ReadShare, RunbookPanel: c.RunbookPanel, RunbookDialog: d.RunbookDialog, RunbookPick: e.RunbookPick };
+  const [a, b, c, d, e, f] = await Promise.all([import("./ShareDialog"), import("./SharedPanel"), import("./RunbookPanel"), import("./RunbookDialog"), import("./RunbookPick"), import("./PlanTime")]);
+  views = { ShareDialog: a.ShareDialog, ShareSnippetDialog: a.ShareSnippetDialog, SharedPanel: b.SharedPanel, ReadShare: b.ReadShare, RunbookPanel: c.RunbookPanel, RunbookDialog: d.RunbookDialog, RunbookPick: e.RunbookPick, PlanDialog: f.PlanDialog };
 };
 
 /** When this person last looked, by workspace: the time the newest thing they saw reached it, by the workspace's own clock. */
@@ -74,12 +77,16 @@ export interface TeamShareApp {
   shareText(text: string): void;
   /** Pick from what this terminal ran, for a new runbook. */
   bookOfCommands(): void;
+  /** New params of this view: they may lead to a runbook. */
+  openFrom(params: unknown): void;
   /** Absent in a personal workspace. */
   snippets: TeamSnippets | undefined;
   /** Put a teammate's command at the prompt, where it waits for Enter. False when it was not, and the person has been told why. */
   put(command: string, before?: () => void): Promise<boolean>;
   /** "Shared by your team", for the tab bar: how the list is reached, and where it says that something is new. */
   button: JSX.Element | null;
+  /** The same in More, where a narrow tab bar has no room for the button. */
+  row(close: () => void): JSX.Element | null;
   panel: JSX.Element | null;
   dialog: JSX.Element | null;
 }
@@ -100,6 +107,8 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   const [writingBook, setWritingBook] = useState<BookDraft | null>(null);
   /** The commands that steps are picked from. */
   const [picking, setPicking] = useState<{ entries: readonly CmdEntry[]; cover: ((text: string) => string) | undefined; /** The runbook they are added to, as it is written. */ into?: BookDraft | undefined } | null>(null);
+  /** The runbook a time is being picked for. */
+  const [planning, setPlanning] = useState<Planning | null>(null);
   /** Runbooks being written, by workspace: moving to another one and back does not lose the words. They stay on this device. */
   const unsent = useRef(new Map<string, BookDraft>());
   /** Suggestions being written, by the command they are for. */
@@ -148,7 +157,7 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
     opening.current = wait.catch(() => { if (live) setFailed(true); return null; });
     return () => { live = false; for (const off of offs) off(); mine?.close(); setRoom(null); };
   }, [key, tries]);
-  useEffect(() => () => { setOpen(false); setDraft(null); setSnippet(null); setReading(null); setBookAt(null); setWritingBook(null); setPicking(null); undo.current = []; }, [key]);
+  useEffect(() => () => { setOpen(false); setDraft(null); setSnippet(null); setReading(null); setBookAt(null); setWritingBook(null); setPicking(null); setPlanning(null); undo.current = []; }, [key]);
   useEffect(() => {
     const kept = key ? unsent.current.get(key) : undefined;
     let live = true;
@@ -224,7 +233,7 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   useEffect(() => (found ? mini.onActive(setLooking) : undefined), [found]);
   const book = open && bookAt ? books.find((b) => b.key === bookAt) : undefined;
   const item = read ? { key: read.key, waiting: read.waiting, title: shareTitle(read, 80) } : reading ? undefined : book;
-  const named = item && !item.waiting && !draft && !snippet && !writingBook && !picking && looking && room?.scope === key ? item : undefined;
+  const named = item && !item.waiting && !draft && !snippet && !writingBook && !picking && !planning && looking && room?.scope === key ? item : undefined;
   const itemKey = named?.key, title = named?.title;
   useEffect(() => { sharedApi()?.show(itemKey && title ? { key: itemKey, title } : null); }, [itemKey, title]);
   useEffect(() => () => sharedApi()?.show(null), []);
@@ -232,15 +241,31 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   useEffect(() => sharedApi()?.onInfo(setInfo), []);
   // A teammate's link. It can come before the room has loaded: what opens says so until then. A share being written stays on top.
   const writing = useRef(false);
-  writing.current = !!draft || !!snippet || !!writingBook || !!picking;
-  useEffect(() => sharedApi()?.onOpen((k) => {
+  writing.current = !!draft || !!snippet || !!writingBook || !!picking || !!planning;
+  const openShared = (k: string) => {
     const what = looksLikeBook(k) ? "runbook" : "command";
     if (!teamScope()) { mini.ui.toastError(`That ${what} is shared with a team. Switch to that workspace, then open it again.`); return; }
     if (writing.current) mini.ui.toast(`The shared ${what} opens when you are done here`);
     if (what === "command") { inDialog(() => setReading(k)); return; }
     takeFocus.current = !writing.current;
     inDialog(() => { now.current.opening(); setReading(null); setBookAt(k); setOpen(true); });
-  }), []);
+  };
+  useEffect(() => sharedApi()?.onOpen(openShared), []);
+  // From the event in Schedule. It carries ids only, and leads to what is shared here now, or says that it is not.
+  const newest = useRef<unknown>(null);
+  /** `first`: what this pane was opened with. A press is followed once, so a pane that Mini brings back later does not go there again. */
+  const openFrom = async (params: unknown, first = false) => {
+    newest.current = params;
+    const to = wayBack(params, undefined)?.key;
+    if (!to || (first && (await wasFollowed(to) || newest.current !== params))) return;
+    void keepFollowed(to);
+    const at = wayBack(params, teamScope()?.projectId);
+    if (at && (at.here || !teamScope())) openShared(at.key); // which says so in a personal workspace
+    else if (at) mini.ui.toastError("That runbook is shared somewhere else in this workspace. Switch there, then open it again.");
+  };
+  useEffect(() => { void openFrom(mini.view.params, true); return () => { newest.current = null; }; }, []);
+  const myPlan = book?.plans.find((p) => p.mine && p.when > Date.now());
+  const event = usePlannedEvent(canShare ? book?.key : undefined, myPlan?.when);
   const talk = named && info?.available ? { count: info.comments, open: () => sharedApi()?.discuss() } : undefined;
   const reach = async (): Promise<ShareRoom> => {
     const to = room ?? await opening.current;
@@ -267,7 +292,14 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
     const back = await f();
     if (back) { undo.current = [...undo.current.slice(-3), back]; mini.ui.toast(said, "Undo"); }
   });
-  const takeBack = (s: Pick<TeamShare, "key">) => undoable(() => room?.stop(s.key), "Stopped sharing");
+  const takeBack = (s: Pick<TeamShare, "key">) => undoable(async () => {
+    const was = room?.list().find((x) => x.key === s.key), title = was ? shareTitle(was, 80) : room?.runbooks().find((b) => b.key === s.key)?.title;
+    const back = await room?.stop(s.key);
+    if (!back || !title) return back;
+    // The team's What changed list still holds this person's line with the command in it: a line for the same thing takes its place.
+    did("stopped sharing it", { key: s.key, title: "Something from Terminal" });
+    return async () => { await back(); did("shared it again", { key: s.key, title }); };
+  }, event && s.key === book?.key ? "Stopped sharing. The event is still on your Schedule" : "Stopped sharing");
   /** One that is open closes at the press: it is gone from the room before the answer comes. */
   const stop = (s: Pick<TeamShare, "key">) => { setReading(null); setBookAt((k) => (k === s.key ? null : k)); void takeBack(s); };
   const suggest = async (to: string, what: SuggestDraft) => {
@@ -306,8 +338,25 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
     if (b) did("added a note to a step", { key: k, title: b.title });
     mini.ui.toast(sent(waits, old ? `Changed for ${name}` : undefined));
   };
+  /** `f` puts it in Schedule's form, when the person has no event for it yet. */
+  const inSchedule = (b: { key: string; title: string }, when: number) => changing(() => toSchedule(b, when, scope?.projectId));
+  const plan = async (p: Planning, when: number) => {
+    const waits = await (await reach()).plan(p.key, when);
+    if (teamScope()?.key !== key) return;
+    setPlanning((now) => (now === p ? null : now));
+    if (!waits) did(p.was ? "changed when it is planned" : "planned a time for it", { key: p.key, title: p.title });
+    mini.ui.toast(sent(waits, p.was ? `Changed for ${name}` : `Planned for ${name}`));
+    if (p.schedule && !p.event) void inSchedule(p, when);
+  };
+  const openPlan = async (b: { key: string; title: string }, was: number | undefined) => {
+    const schedule = await scheduleHere();
+    // The person may have moved on while Mini answered.
+    if (teamScope()?.key === key) inDialog(() => setPlanning({ key: b.key, title: b.title, was, event: event ?? undefined, schedule }));
+  };
   const state = failed ? "failed" : room?.status ?? "loading";
   const unseen = listed ? 0 : news.filter((t) => t > last).length;
+  /** Someone who may only look has no use for the button before there is something to see. */
+  const offered = !!key && (canShare || open || shares.length + books.length > 0);
   const put = async (command: string, before = () => setReading(null)) => {
     const pane = d.session();
     // A tab in a line would ask the shell to complete it.
@@ -320,17 +369,17 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
 
   return {
     canShare: !!key && canShare, open: open && !!key && !!V, hide: () => setOpen(false),
-    shareLast, shareEntry, shareText: (text) => compose(draftOfText(text)), bookOfCommands: () => bookOfCommands(), put,
+    shareLast, shareEntry, shareText: (text) => compose(draftOfText(text)), bookOfCommands: () => bookOfCommands(), openFrom: (params) => void openFrom(params), put,
     snippets: key ? {
       name, list: snippets, canShare, onStop: (s) => void takeBack(s), onRetry: failed ? retry : undefined,
       onShare: (s) => inDialog(() => setSnippet(draftOfSnippet(s))), onChange: ({ key: at, name: called, text }) => inDialog(() => setSnippet({ key: at, name: called, text, covered: 0 })),
     } : undefined,
-    // Someone who may only look has no use for it before there is something to see.
-    button: key && (canShare || open || shares.length + books.length > 0) ? (
+    button: offered ? (
       <span class="teambtn" data-new={unseen ? "" : undefined}>
         <IconButton icon="users" label={unseen ? `Shared by your team, ${unseen} new` : "Shared by your team"} expanded={open} onClick={() => { if (open) close(); else show(); }} />
       </span>
     ) : null,
+    row: (done) => (offered ? <MenuItem icon="users" sub={unseen ? `${unseen} new` : undefined} onClick={() => { done(); show(); }}>Shared by your team</MenuItem> : null),
     panel: !open || !key || !V || !looked ? null : bookAt ? <V.RunbookPanel key={bookAt} book={book} state={state} canShare={canShare} over={d.over} focus={takeFocus.current} discuss={talk}
       onTick={(s, on) => void tick(bookAt, s.id, on)}
       onStartOver={() => void startOver(bookAt)}
@@ -339,6 +388,13 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
         onWrite: (d) => { if (d) noting.current.set(bookAt, d); else { noting.current.delete(bookAt); setTurn((n) => n + 1); } },
         onShare: (step, text) => note(bookAt, step, text),
         onTake: (step) => void undoable(() => room?.takeNote(bookAt, step), "Took back your note"),
+      } : undefined}
+      plans={canShare && book ? {
+        team: name, event,
+        onPlan: () => void openPlan(book, book.plans.find((p) => p.mine)?.when),
+        onTakeOff: () => void undoable(() => room?.unplan(book.key), event ? "Took your plan off. The event is still on your Schedule" : "Took your plan off"),
+        onTell: (when) => void changing(() => plan({ key: book.key, title: book.title, was: when, schedule: false }, when)),
+        onSchedule: () => { if (event) openEvent(event); else if (myPlan) void inSchedule(book, myPlan.when); },
       } : undefined}
       onForget={(run) => void undoable(() => room?.forget(bookAt, run), "Removed")}
       onPut={d.activeId ? (command) => void put(command, () => {}) : undefined}
@@ -350,6 +406,7 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
       : draft ? <V.ShareDialog draft={draft} team={name} offline={room?.status === "offline"} makesWay={room?.makesWay ?? none} onShare={send} onClose={() => setDraft(null)} />
       : snippet ? <V.ShareSnippetDialog draft={snippet} team={name} offline={room?.status === "offline"} mine={snippets.filter((s) => s.mine)} onShare={sendSnippet} onClose={() => setSnippet(null)} />
       : picking ? <V.RunbookPick entries={picking.entries} cover={picking.cover} steps={picking.into && written(picking.into).length} onPick={(c) => picked(c, picking.into)} onClose={() => setPicking(null)} />
+      : planning ? <V.PlanDialog plan={planning} team={name} offline={room?.status === "offline"} onPlan={(when) => plan(planning, when)} onClose={() => setPlanning(null)} />
       : writingBook ? <V.RunbookDialog key={key} draft={writingBook} kept={unsent.current.get(key) === writingBook} team={name} offline={room?.status === "offline"} onWrite={(b) => unsent.current.set(key, b)} onCommands={bookOfCommands} onShare={sendBook} onClose={doneWriting} />
       : reading ? <V.ReadShare key={reading} share={read} state={state} discuss={talk}
           onRetry={retry} onStop={stop} onClose={() => setReading(null)}

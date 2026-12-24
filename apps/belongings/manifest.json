@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.belongings",
   "name": "Belongings",
-  "version": "0.16.0",
+  "version": "0.22.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2840,9 +2840,79 @@
       "handler": "worker"
     },
     {
+      "id": "belongings.linked.items.v1",
+      "title": "Name belongings for a link",
+      "description": "For links between items of different apps: what the person's things with these keys are called and where they are kept, or which things a few words find. Never a price or a serial number, and never what a team shares. Only Mini's own linking asks this. To find out more, use belongings.get.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "belongings.remind.v1",
-      "title": "Morning reminder",
-      "description": "Scheduled each morning by Belongings itself, when the person turned the reminder on: at most one notice a day about something to return, a warranty that ends, something due back, or something of a team that was booked or needs its regular care. Nobody else can call it.",
+      "title": "For Mini's own timer: send the morning reminder",
+      "description": "For Mini's own timer: runs once a day while the person has the morning reminder on. At most one notice a day about something to return, a warranty that ends, something due back, or something of a team that was booked or needs its regular care. Only Belongings itself can run it. To remind the person each morning, use belongings.reminder.set.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -2938,6 +3008,13 @@
                 },
                 "keptIn": {
                   "type": "string"
+                },
+                "goesWith": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The names of the shared things that go together with it, like a tripod with the camera"
                 },
                 "about": {
                   "type": "string"
@@ -3115,6 +3192,76 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "belongings.reminder.set.v1",
+      "title": "Turn the morning reminder for belongings on or off",
+      "description": "Turns Belongings' own morning reminder on or off, and sets its time. It says when something is due: a last day to return it, the end of a warranty, or a thing lent, borrowed or booked. Use this when the person asks to be told each morning about returns, warranties or things lent. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "title": "On",
+            "description": "True turns the reminder on, false turns it off."
+          },
+          "time": {
+            "type": "string",
+            "title": "Time",
+            "description": "When, on a 24-hour clock (HH:MM), like 09:00. Left out, it stays as it was; 09:00 at first."
+          }
+        },
+        "required": [
+          "on"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "time": {
+            "type": "string",
+            "description": "HH:MM, on a 24-hour clock"
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Belongings' own actions and its input, with what it does in words",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "on",
+          "time",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui",
+      "view": "main",
+      "preview": {
+        "kind": "text",
+        "template": "Turns Belongings' morning reminder on or off, or changes its time"
+      }
     }
   ],
   "launcher": {
@@ -3196,7 +3343,8 @@
       "preview": {
         "kind": "list",
         "title": "Belongings",
-        "value": 2, "subtitle": "coming up",
+        "value": 2,
+        "subtitle": "coming up",
         "glance": {
           "icon": "box",
           "text": "2 coming up"
@@ -3262,6 +3410,10 @@
     },
     {
       "id": "dates.items",
+      "version": "1.0.0"
+    },
+    {
+      "id": "linked.items",
       "version": "1.0.0"
     }
   ],

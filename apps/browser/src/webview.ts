@@ -126,14 +126,14 @@ export const wv = {
   /** `engine` is `"system"` or an engine pack's id (CONTRACT § 3.6); without it the host uses `browser.engine`. `scale` is the display's pixel ratio for off-screen engines. */
   // Through the SDK's `mini.webview.create` (no container, so no iframe fallback: `unsupported_role` reaches pages.ts).
   // The page is then driven by id; the SDK handle is dropped, which leaves nothing behind (it listens only when subscribed).
-  create: async (a: { url: string; bounds: Bounds; visible?: boolean; private?: boolean; agent?: boolean; project?: string; engine?: string; scale?: number; thirdPartyCookies?: "allow" | "block"; startGround?: string }): Promise<WebviewCreated> => {
+  create: async (a: { url: string; bounds: Bounds; visible?: boolean; private?: boolean; agent?: boolean; project?: string; engine?: string; scale?: number; thirdPartyCookies?: "allow" | "block"; startGround?: string; startHold?: string[] }): Promise<WebviewCreated> => {
     const made = await mini.webview.create({
       url: a.url, bounds: toBounds(a.bounds), visible: !!a.visible, private: !!a.private, agent: !!a.agent, viewInstance: viewInstance(),
       // Every download of a Browser page waits for its answer where the engine can (pages.ts answers at once, by the
       // organization's rule); an engine that cannot ignores it and the download runs as before.
       holdDownloads: true,
       ...(a.project ? { project: a.project } : {}),
-      ...(a.engine ? { engine: a.engine } : {}), ...(a.scale ? { scale: a.scale } : {}), ...(a.thirdPartyCookies ? { thirdPartyCookies: a.thirdPartyCookies } : {}), ...(a.startGround ? { startGround: a.startGround } : {}),
+      ...(a.engine ? { engine: a.engine } : {}), ...(a.scale ? { scale: a.scale } : {}), ...(a.thirdPartyCookies ? { thirdPartyCookies: a.thirdPartyCookies } : {}), ...(a.startGround ? { startGround: a.startGround } : {}), ...(a.startHold ? { startHold: a.startHold } : {}),
     });
     return made.created ?? { id: made.id };
   },
@@ -177,7 +177,8 @@ export const wv = {
     }
     return call("setBounds", { id, bounds, ...(scale ? { scale } : {}), ...(radius !== undefined ? { radius } : {}) });
   },
-  show: (id: string) => call("show", { id }),
+  /** `front`: above the window's other pages too (a live piece over the page it lies on). A desktop without it only shows the page. */
+  show: (id: string, opts?: { front?: boolean }) => call("show", opts?.front ? { id, front: true } : { id }),
   /** `reason: "occluded"`: the window is off screen or behind another; the host throttles the page and never hibernates it for that. */
   hide: (id: string, opts?: { reason?: "occluded" }) => call("hide", opts?.reason ? { id, reason: opts.reason } : { id }),
   back: (id: string) => call<NavigationResult>("back", { id }),
@@ -242,7 +243,7 @@ export const wv = {
   /** Delete every bit of site data of one project profile, in every engine (Prompt 33). The Browser closes its tabs first. */
   clearStore: (store: string) => call<{ store: string; cleared: string[] }>("clearStore", { store }),
   /**
-   * Clear browsing data (CONTRACT § 3.1.1 `data.clear`, PAR10): cookies, cached files or site data of one store, for every site
+   * Clear cookies and site data (CONTRACT § 3.1.1 `data.clear`, PAR10): cookies, cached files or site data of one store, for every site
    * or the origins named, from `since` on or for all time; in `engine`, else the host's default. An engine that cannot do what
    * was asked refuses with `unsupported` and `detail.reason` (core/clearData.ts says it in words); it never pretends.
    */

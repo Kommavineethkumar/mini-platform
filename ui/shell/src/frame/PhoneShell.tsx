@@ -10,7 +10,7 @@
 // and the host decides every run (approval, refusal), exactly as from the palette. It adds no command of its own.
 import type { ActionInfo } from "@mini/types";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Icon, useOverlayHold } from "@mini/kit";
+import { Button, Icon, useOverlayHold, useLeaving } from "@mini/kit";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
 import { CORE, type ViewItem } from "../state/layout";
@@ -26,6 +26,7 @@ import { palettePins } from "./palette/pins";
 import { isRisky } from "./palette/barRows";
 import { confirmWhy, fullAction, paneActions, planRun, runAction, runsAsLine } from "./paneRun";
 import { FieldInput } from "./PaneField";
+import { useFanLift } from "./toastLift";
 import "./phoneShell.css";
 
 // ---------------------------------------------------------------- the strip
@@ -123,6 +124,8 @@ function PaneFan() {
   const appName = pane ? itemTitle(pane).app : null;
   const btn = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  const leaving = useLeaving(box);
+  const scrim = useLeaving<HTMLDivElement>();
   const [view, setView] = useState<FanView>({ kind: "stops" });
   const [at, setAt] = useState(0);
   // The host's full list (input schemas), asked for once each time the fan opens; the slim rows show until it lands.
@@ -130,6 +133,7 @@ function PaneFan() {
   const fullList = useRef<Promise<ActionInfo[]> | null>(null);
   // Native pages are drawn above the shell: while the fan is open they step aside, as for the palette.
   useOverlayHold("phone-fan", open);
+  useFanLift();
 
   useEffect(() => {
     if (!open) return;
@@ -209,9 +213,9 @@ function PaneFan() {
   const label = fanButtonLabel(appName);
   return (
     <div class="phone-fan" data-hand={hand} data-open={open ? "" : undefined}>
-      {open && <div class="pf-scrim" aria-hidden="true" onClick={() => close()} />}
+      {open && <div ref={scrim} class="pf-scrim" aria-hidden="true" onClick={() => close()} />}
       {open && (
-        <div ref={box} id="phone-fan" class="pf-box">
+        <div ref={leaving} id="phone-fan" class="pf-box">
           {view.kind === "stops" && (
             <fieldset class="pf-stops" aria-label={label} onKeyDown={onKey}>
               {stops.map((s, i) => {

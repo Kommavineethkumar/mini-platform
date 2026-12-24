@@ -160,10 +160,23 @@ export function typedWords(query: string): string[] {
   return (long.length ? long : all).slice(0, 12);
 }
 
+/** Up to this many letters stand in the middle of any word, and "do" is in every "To do". */
+const SHORT = 2;
+/** Longer words that say nothing by themselves, and are in every text. */
+const LITTLE: ReadonlySet<string> = new Set(["the", "and", "for", "with", "from", "that", "this", "are", "was"]);
+/** The typed words worth marking: what was typed for its own sake, so the little words of a longer query are left. */
+export function markWords(query: string): string[] {
+  const words = typedWords(query).filter((w) => /[\p{L}\p{N}]/u.test(w)), long = words.filter((w) => !LITTLE.has(w) && (w.length > SHORT || !/^\p{Script=Latin}+$/u.test(w)));
+  return long.length ? long : words;
+}
+const quoted = (w: string): string => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A short word is marked only where a word starts with it. Some languages put no space between words, so theirs are marked anywhere. */
+const asMark = (w: string): string => (w.length <= SHORT && /^\p{Script=Latin}+$/u.test(w) ? `(?<![\\p{L}\\p{N}])${quoted(w)}` : quoted(w));
+
 /** `text` cut where the typed words stand in it, so they can be marked. */
 export function markParts(text: string, words: readonly string[]): { t: string; hit: boolean }[] {
   if (!words.length || !text) return [{ t: text, hit: false }];
-  const any = [...words].sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  const any = [...words].sort((a, b) => b.length - a.length).map(asMark).join("|");
   const out: { t: string; hit: boolean }[] = [];
   let at = 0;
   for (const m of text.matchAll(new RegExp(any, "giu"))) {
@@ -218,7 +231,7 @@ function cutLine(line: string, words: readonly string[]): string {
  * The part of a file around its matched line (the first lines when there is none), numbered as the file numbers them. An
  * app that only says the file holds the words leaves the line to be found here.
  */
-export function excerpt(text: string, o: { line?: number; query: string; most: number }): PeekBlock[] {
+export function excerpt(text: string, o: { line?: number; query: string; most: number; before?: number }): PeekBlock[] {
   const lines = text.replace(/\r?\n$/, "").split(/\r?\n/);
   const words = typedWords(o.query);
   const whole = o.query.trim().toLowerCase();
@@ -226,7 +239,7 @@ export function excerpt(text: string, o: { line?: number; query: string; most: n
   let hit = o.line && o.line <= lines.length ? o.line - 1 : -1;
   if (hit < 0 && whole) hit = find((l) => l.includes(whole));
   if (hit < 0 && words.length) hit = find((l) => words.every((w) => l.includes(w)));
-  const from = Math.max(0, Math.min(hit - BEFORE, lines.length - o.most));
+  const from = Math.max(0, Math.min(hit - (o.before ?? BEFORE), lines.length - o.most));
   const shown = lines.slice(from, from + o.most).map((l) => cutLine(l, words));
   return [
     { is: "code", lines: shown, from: from + 1, ...(hit >= 0 ? { hit: hit + 1 } : {}) },

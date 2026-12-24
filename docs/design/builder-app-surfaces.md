@@ -56,7 +56,8 @@ The app's list stays the app's: neither side rewrites `app:reminders`. A reminde
   marks of reminders the app removed are cleared. At most 100 reminders are read, 200 characters each.
 - **Consent.** `interval` and `startup` triggers need no capability, but a package from outside Mini starts with its
   background work **off** (`developer/background.md`). Builder says so before "Add to my Mini", and Mini's install
-  review says "Does nothing until you turn it on in Settings, Running". Until then reminders show only while the app
+  review says "Does nothing until you turn it on in Settings, Running". The window that says it was added offers the switch
+  ([builder-settle-in.md](builder-settle-in.md)). Until then reminders show only while the app
   is open, and ones that came due meanwhile show when it is next opened.
 - Background work runs in the workspace it was turned on in, and never while Mini itself is quit.
 
@@ -83,7 +84,7 @@ model writes nothing for it, and none of its code runs. The code is `core/app/la
 The view opens with the params `{ table, record }`: from the launcher, from a widget row that carries `"table"` and `"record"`, or any link to the
 view. A view that is open already gets them as `view.params`. The page checks that the table is declared and the record is there (up to 2.5 s, for
 one just added), then calls the app's `mini.onOpen(function (record, table) { ... })`. Without one, or when it returns `false` or fails, Mini draws
-the record in a small window of its own: fields in words, links to what it belongs to and what belongs to it, and Edit. It is a closed shadow
+the record in a small window of its own: fields in words, links to what it belongs to and what belongs to it, Edit, and in a shared app **Comment**. It is a closed shadow
 root, so the app's page is not touched. A record that is gone says "That customer was deleted". A page that takes over from another
 (`resume`) opens nothing again.
 

@@ -1,12 +1,13 @@
 // Several events from what another app sent (sentMany.ts): the lines that name a day, each ticked, with its name, day and time to
 // change. Nothing is made until Add, and one Undo takes all of it back.
 import { Button, Checkbox, Dialog, Icon, Segmented } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Draft, Visibility } from "./form";
 import type { Person } from "./model";
 import { OriginLine } from "./OriginLine";
 import type { AppHere, Origin } from "./origin";
 import type { CopyAnswer, CopyAsk } from "./RepeatWeekDialog";
+import { pageSaid, rowRepeats } from "./fromPage";
 import { manySaid, rowEvent, rowProblem, type Many, type ManyRow } from "./sentMany";
 import { LIMITS, dayFromKey, daysBetween } from "./model";
 import { partSaid } from "./repeatWeek";
@@ -15,15 +16,19 @@ export interface SeveralEventsProps {
   many: Many;
   /** The person pasted it, so nothing was sent. */
   pasted?: boolean | undefined;
+  /** The dates of a web page, of which the person ticks the ones they want. */
+  page?: boolean | undefined;
   /** What it came with: its name and the way back to it. */
   title: string; from: Draft["from"];
   me: Person; apps: AppHere[] | null;
   visibility: Visibility; chooseVisibility: boolean; audienceOf: (v: Visibility) => string;
   onOpenOrigin: (o: Origin) => void;
   onAdd: (asks: CopyAsk[]) => Promise<CopyAnswer>;
-  /** The New event form instead, with all of it in its notes. */
-  onOne: () => void;
+  /** The New event form instead, with all of it in its notes. Left out where the list is not one thing. */
+  onOne?: (() => void) | undefined;
   onClose: () => void;
+  /** The list as it stands when it is closed by a press beside it, Escape or the ✕, which are easy to do by mistake. */
+  onKeep?: ((rows: ManyRow[]) => void) | undefined;
 }
 const VISIBILITY = [{ value: "everyone" as const, label: "Everyone here" }, { value: "me" as const, label: "Only me" }];
 const daysOn = (r: ManyRow): number => daysBetween(dayFromKey(r.date) ?? 0, dayFromKey(r.last) ?? 0) + 1;
@@ -33,17 +38,21 @@ export function SeveralEvents(p: SeveralEventsProps) {
   const [rows, setRows] = useState<ManyRow[]>(p.many.rows);
   const [visibility, setVisibility] = useState(p.visibility);
   const [adding, setAdding] = useState(false), [tried, setTried] = useState(false), [said, setSaid] = useState("");
+  // A press on Add with something missing goes to the first field to put right, which says what is wrong with it.
+  const list = useRef<HTMLUListElement>(null), [wrong, setWrong] = useState(0);
+  useLayoutEffect(() => { if (wrong) list.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, [wrong]);
   const busy = useRef(false), alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   // The same id at every try, so one that was added though its answer was lost is not added again.
   const ids = useRef(new Map<number, string>());
-  const chosen = rows.filter((r) => r.include), problems = chosen.filter((r) => rowProblem(r));
-  const audience = p.audienceOf(visibility);
+  // What is on the schedule already is left out of "All".
+  const offered = rows.filter((r) => !r.there), chosen = rows.filter((r) => r.include), problems = chosen.filter((r) => rowProblem(r));
+  const audience = p.audienceOf(visibility), now = Date.now();
   const edit = (key: number, change: Partial<ManyRow>) => { if (!busy.current) { setSaid(""); setRows((list) => list.map((r) => (r.key === key ? { ...r, ...change } : r))); } };
   const add = async () => {
     if (busy.current || chosen.length === 0) return;
     setTried(true);
-    if (problems.length > 0) return;
+    if (problems.length > 0) { setWrong((n) => n + 1); return; }
     busy.current = true; setAdding(true); setSaid("");
     const asks = chosen.flatMap((r) => {
       const value = rowEvent(r, { host: p.me, from: p.from }), id = `${ids.current.get(r.key) ?? crypto.randomUUID()}`;
@@ -61,32 +70,34 @@ export function SeveralEvents(p: SeveralEventsProps) {
     setSaid(partSaid({ added: answer.added.length, queued: answer.queued.length, of: asks.length, why: answer.why }));
   };
   return (
-    <Dialog title={p.title ? `Events from “${p.title}”` : p.pasted ? "Events from what you pasted" : "Events from this text"} class="several" width={600} first=".df .btn.primary"
+    <Dialog title={p.page ? (p.title ? `Dates on “${p.title}”` : "Dates on this page") : p.title ? `Events from “${p.title}”` : p.pasted ? "Events from what you pasted" : "Events from this text"} class="several" width={600} first=".df .btn.primary"
       sub={<span class="audience"><Icon name={audience.startsWith("Only") ? "lock" : "users"} size={12} /> {audience}</span>}
-      onClose={() => { if (!busy.current) p.onClose(); }}
+      onClose={() => { if (!busy.current) { p.onKeep?.(rows); p.onClose(); } }}
       footer={<>
-        <Button kind="ghost" onClick={p.onOne} disabled={adding}>Make one event</Button>
+        {p.onOne && <Button kind="ghost" onClick={p.onOne} disabled={adding}>Make one event</Button>}
         <span class="grow" />
         <Button onClick={p.onClose} disabled={adding}>Cancel</Button>
         <Button kind="primary" onClick={() => void add()} disabled={adding || chosen.length === 0}>{adding ? "Adding…" : chosen.length ? `Add ${eventsWord(chosen.length)}` : "Add"}</Button>
       </>}>
       <div class="event-form">
         {p.from && <OriginLine origin={p.from} apps={p.apps} beside={p.title} onOpen={p.onOpenOrigin} />}
-        <p class="when-said">{manySaid(p.many, p.pasted ? "what you pasted" : undefined)}</p>
+        <p class="when-said">{p.page ? pageSaid(p.many) : manySaid(p.many, p.pasted ? "what you pasted" : undefined)}</p>
         {p.chooseVisibility && <div class="kind-row"><span class="lbl">Who can see them</span><Segmented label="Who can see them" items={VISIBILITY} value={visibility} onChange={(v) => { if (!busy.current) setVisibility(v); }} /></div>}
-        <ul class="sv-rows" aria-label={p.pasted ? "Events in what you pasted" : "Events in what was sent"}>{rows.map((r) => {
-          const problem = tried && r.include ? rowProblem(r) : null, hint = `sv-${r.key}`;
+        {p.page && offered.length > 3 && <Checkbox checked={offered.every((r) => r.include)} disabled={adding} label={`All ${offered.length}`}
+          onChange={(include) => { if (!busy.current) { setSaid(""); setRows((list) => list.map((r) => (r.there ? r : { ...r, include }))); } }} />}
+        <ul ref={list} class="sv-rows" aria-label={p.page ? "Dates on this page" : p.pasted ? "Events in what you pasted" : "Events in what was sent"}>{rows.map((r) => {
+          const problem = tried && r.include ? rowProblem(r) : null, hint = `sv-${r.key}`, bad = !problem ? "" : !r.title.trim() ? "title" : dayFromKey(r.date) === null ? "date" : r.last ? "last" : "time";
           return <li key={r.key} class="sv-row" data-off={r.include ? undefined : ""}>
             <Checkbox checked={r.include} disabled={adding} label={<span class="sr-only">Add “{r.title}”</span>} onChange={(include) => edit(r.key, { include })} />
             <div class="sv-main">
               <div class="sv-fields">
-                <input class="inp sv-title" aria-label={`Title of event ${r.key}`} aria-describedby={hint} value={r.title} maxLength={LIMITS.title} readOnly={adding} aria-invalid={problem && !r.title.trim() ? true : undefined} onInput={(e) => edit(r.key, { title: e.currentTarget.value })} />
-                <input class="inp sv-date" type="date" aria-label={`Date of “${r.title}”`} value={r.date} readOnly={adding} onInput={(e) => edit(r.key, { date: e.currentTarget.value })} />
+                <input class="inp sv-title" aria-label={`Title of event ${r.key}`} aria-describedby={hint} value={r.title} maxLength={LIMITS.title} readOnly={adding} aria-invalid={bad === "title" || undefined} onInput={(e) => edit(r.key, { title: e.currentTarget.value })} />
+                <input class="inp sv-date" type="date" aria-label={`Date of “${r.title}”`} aria-describedby={bad === "date" ? hint : undefined} aria-invalid={bad === "date" || undefined} value={r.date} readOnly={adding} onInput={(e) => edit(r.key, { date: e.currentTarget.value })} />
                 {/* Several whole days: when they end. Emptied, it is one day, which can have a time. */}
-                {r.last ? <><span class="sv-to" aria-hidden="true">to</span><input class="inp sv-date" type="date" aria-label={`Last day of “${r.title}”`} value={r.last} min={r.date} readOnly={adding} onInput={(e) => edit(r.key, { last: e.currentTarget.value })} /></>
-                  : <input class="inp sv-time" type="time" aria-label={`Start of “${r.title}”, empty for the whole day`} value={r.start} readOnly={adding} onInput={(e) => edit(r.key, { start: e.currentTarget.value })} />}
+                {r.last ? <><span class="sv-to" aria-hidden="true">to</span><input class="inp sv-date" type="date" aria-label={`Last day of “${r.title}”`} aria-describedby={bad === "last" ? hint : undefined} aria-invalid={bad === "last" || undefined} value={r.last} min={r.date} readOnly={adding} onInput={(e) => edit(r.key, { last: e.currentTarget.value })} /></>
+                  : <input class="inp sv-time" type="time" aria-label={`Start of “${r.title}”, empty for the whole day`} aria-describedby={bad === "time" ? hint : undefined} aria-invalid={bad === "time" || undefined} value={r.start} readOnly={adding} onInput={(e) => edit(r.key, { start: e.currentTarget.value })} />}
               </div>
-              <p id={hint} class={`sv-line${problem ? " bad" : ""}`}>{problem ?? <>{r.there ? "On your schedule already. " : ""}{r.last ? `${daysOn(r)} days. ` : r.start ? "" : "Whole day. "}{r.under && <><q>{r.under}</q>, </>}<q>{r.line}</q></>}</p>
+              <p id={hint} class={`sv-line${problem ? " bad" : ""}`}>{problem ?? <>{r.there ? "On your schedule already. " : ""}{r.check && <strong>{r.check} </strong>}{r.last ? `${daysOn(r)} days. ` : r.start ? "" : "Whole day. "}{p.page && `${rowRepeats(r, now)} `}{r.said && `${r.said} `}{r.under && <><q>{r.under}</q>, </>}{r.line && <q>{r.line}</q>}</>}</p>
             </div>
           </li>;
         })}</ul>

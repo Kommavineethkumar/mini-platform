@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   /** What this device's storage holds, and the view's listeners (the last one of each). */
   stored: new Map<string, unknown>(), on: new Map<string, (value: unknown) => void>(),
   toastError: vi.fn(),
+  /** What Notes does with files carried over from Files, while it takes them. */
+  files: undefined as import("@mini/sdk/fileDrop").TakeFiles | undefined,
   openView: vi.fn(),
   sidebar: new Map<string, (value: { id: string; action: string }) => Promise<unknown>>(),
   /** What Notes named as the item it shows, newest last; and how Mini hands it a teammate's key. */
@@ -35,6 +37,7 @@ vi.mock("@mini/sdk", async (actual) => ({
       return () => { mocks.sidebar.delete(name); };
     } },
     ui: { setTitle: vi.fn(), toast: mocks.toast, toastError: mocks.toastError, openView: mocks.openView },
+    files: { take: (how: import("@mini/sdk/fileDrop").TakeFiles) => { mocks.files = how; return () => { mocks.files = undefined; }; } },
     shared: {
       show: (item: unknown) => { mocks.shared.shown.push(item); },
       onOpen: (cb: (key: string) => unknown) => {
@@ -142,6 +145,7 @@ function fakeKv() {
   };
 }
 
+const beside = new WeakMap<object, ReturnType<typeof relay>>();
 /** A `mini.collab` whose team rooms go through `net`, with a `mini.kv` of its own (one device). */
 function fakeCollab(scope: CollabScope, net: ReturnType<typeof relay>) {
   let cur = scope;
@@ -149,6 +153,13 @@ function fakeCollab(scope: CollabScope, net: ReturnType<typeof relay>) {
   const kv = fakeKv();
   const host: CollabHost = { kv: kv as unknown as CollabHost["kv"], scope: () => cur, onScope(cb) { subs.add(cb); return () => { subs.delete(cb); }; }, workspace: () => "ws_1", appId: () => "dev.mini.notes" };
   const rooms: string[] = [];
+  /** What is kept of the notes is in a room beside them, with a log of its own. */
+  const through = (name: string) => {
+    if (!name.endsWith("-past")) return net.driver;
+    const kept = beside.get(net) ?? relay();
+    beside.set(net, kept);
+    return kept.driver;
+  };
   const collab: MiniCollab = {
     scope: () => cur,
     teamScope: () => cur.kind === "personal" && scope.kind !== "personal" ? scope : cur.kind === "personal" ? undefined : cur,
@@ -159,10 +170,10 @@ function fakeCollab(scope: CollabScope, net: ReturnType<typeof relay>) {
         const team = collab.teamScope?.();
         if (!team) throw new Error("No team room.");
         return createCollabRoom({ ...host, scope: () => collab.teamScope?.() ?? cur,
-          onScope: cb => host.onScope(() => cb(collab.teamScope?.() ?? cur)) }, name, { ...opts, driver: net.driver });
+          onScope: cb => host.onScope(() => cb(collab.teamScope?.() ?? cur)) }, name, { ...opts, driver: through(name) });
       }
       const personal = cur.kind === "personal" || opts.scope === "personal";
-      return createCollabRoom(host, name, personal ? opts : { ...opts, driver: net.driver });
+      return createCollabRoom(host, name, personal ? opts : { ...opts, driver: through(name) });
     }) as MiniCollab["room"],
     setMode: vi.fn(),
   };
@@ -888,7 +899,7 @@ describe("A note's kind in a team workspace", () => {
   const menuItem = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Change kind"] [role="menuitem"]')].find((m) => m.textContent === name);
   const pick = async (name: string) => { await click(kindButton()); await click(menuItem(name)); };
   /** A plain note's kind is changed from the toolbar's More menu. */
-  const pickFromMore = async (name: string) => { await click(more()); await click(moreRow("Change kind…")); await click(menuItem(name)); };
+  const pickFromMore = async (name: string) => { await click(more()); await click(moreRow("More…")); await click(moreRow("Change kind…")); await click(menuItem(name)); };
 
   it("changes a shared note's kind for everyone, and a plain note keeps no `kind` key", async () => {
     const asha = await teammate();
@@ -911,6 +922,7 @@ describe("A note's kind in a team workspace", () => {
     // a plain note can be given a kind here too
     await click([...host.querySelectorAll(".item")].find((r) => r.querySelector(".title")?.textContent === "Plain"));
     await click(more());
+    await click(moreRow("More…"));
     expect(must(moreRow("Change kind…")).disabled).toBe(false);
     await click(more());
     await pickFromMore("Recipe");
@@ -961,6 +973,24 @@ describe("A note's kind in a team workspace", () => {
     expect(must(kindButton()).textContent).toBe("Notebook");
     expect(net.log.length).toBe(sent);
     expect(asha.get("n_a")?.value.kind).toBe("clip");
+  });
+
+  it("a file dropped on a team note is refused in words and its place never reaches the team; a personal copy takes it", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Release plan"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    const drop = async () => { let out: unknown; await act(async () => { out = await mocks.files?.onFiles({ files: [{ path: "HR/Salaries.xlsx", name: "Salaries.xlsx", kind: "file" }] }); }); await tick(); return out; };
+    const sent = net.log.length;
+    expect(await drop()).toEqual({ ok: false, reason: "Other people read this note, so your file was not added to it." });
+    expect(textarea().value).toBe("Release plan");
+    await click(host.querySelector(".collab-pill"));
+    await click(byText("Switch to my personal copy"));
+    await click(host.querySelector(".item"));
+    expect(await drop()).toEqual({ ok: true });
+    expect(textarea().value).toContain("[Salaries.xlsx](HR/Salaries.xlsx)");
+    await vi.waitFor(() => expect(net.log.length).toBe(sent));
+    expect(JSON.stringify(net.log)).not.toContain("Salaries");
   });
 });
 
@@ -1530,7 +1560,8 @@ describe("Personal isolation", () => {
     expect(c.rooms).toEqual([]);
     expect(mocks.api.list).toHaveBeenCalled();
     expect(titles()).toEqual(["Only mine"]);
-    expect(host.querySelector(".collab-pill")?.textContent).toContain("Personal");
+    // Alone, the bar that would only say "Personal" is not drawn.
+    expect(host.querySelector(".collab-pill")).toBeNull();
     expect(host.querySelector(".presence-stack")).toBeNull();
     expect(host.querySelector('[role="note"]')).toBeNull();
     await asha.update("n_b", note("n_b", "More team", false, 5));
@@ -1776,14 +1807,14 @@ describe("Add to a task… from a team note", () => {
     await click(byText("Switch to my personal copy"));
     await click(host.querySelector(".item"));
     await click(more());
-    expect(moreRow("Copy as Markdown")).toBeTruthy();
+    expect(moreRow("Copy with formatting")).toBeTruthy();
     expect(moreRow(ADD)).toBeUndefined();
-    await click(moreRow("Copy as Markdown"));
+    await click(moreRow("Copy with formatting"));
     await click(host.querySelector(".collab-pill"));
     await click(byText("Back to team"));
     await click(byLabel("New note"));
     await click(more());
-    expect(moreRow("Copy as Markdown")).toBeTruthy();
+    expect(moreRow("Copy with formatting")).toBeTruthy();
     expect(moreRow(ADD)).toBeUndefined();
   });
 

@@ -4,7 +4,9 @@ import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, type RunRecord, type StepResult, AGENT_APP, KNOWN_EVENTS, appInfo, eventChoice, eventGroups, formatWhen, deviceTzOffset, looksLikeEvent, runFailed, stepName } from "../core";
 import { maskSecrets } from "../readable";
-import { plainWhy } from "../whyFailed";
+import { fixStep, plainWhy } from "../whyFailed";
+import { howItWent, ownWords } from "../whyStopped";
+import { FIX_ICON, OwnWords, doFix } from "./FixIt";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { isQuestion } from "../question";
 import { isRetired, knownEvent } from "../events";
@@ -228,23 +230,31 @@ function stepLine(s: StepResult) {
   );
 }
 
+/** A step without what its app said, which is among the details. */
+const withoutWords = ({ error: _said, ...s }: StepResult): StepResult => s;
+
 /** After a run whose step did only the first part of a long list. Focus lands on the run's result, so it is reached next. */
 export const RunNext = ({ n, disabled, onRun }: { n: number; disabled: boolean; onRun: () => void }) => (
   <div class="rdid-undo"><Button size="sm" icon="play" disabled={disabled} onClick={onRun}>{n === 1 ? "Run the last one" : `Run the next ${n}`}</Button><span class="rc-sub rdid-plan">Runs the recipe again for the ones it did not come to.</span></div>
 );
 
 /** `actions`: the host's list, for "What this run did" under the result; without it every step is a line. */
-export function RunResult({ run, actions = [], onUndone, share, next }: { /** Go on with the rest of a list (`RunNext`). */ next?: ComponentChildren; run: RunRecord; actions?: readonly ActionInfo[]; onUndone?: () => unknown; /** The button that shares what it made (Results.tsx). */ share?: ComponentChildren }) {
+export function RunResult({ run, actions = [], onUndone, share, next, after, fix }: { /** Where the step that puts it right is offered: the recipe and its answers as they are now, and how to go to one. */ fix?: { recipe: Recipe; inputs: Readonly<Record<string, string>>; installed: ReadonlySet<string>; edit: (input: string, was: string) => void }; /** RunDid.tsx */ after?: (run: RunRecord) => ComponentChildren; /** Go on with the rest of a list (`RunNext`). */ next?: ComponentChildren; run: RunRecord; actions?: readonly ActionInfo[]; onUndone?: () => unknown; /** The button that shares what it made (Results.tsx). */ share?: ComponentChildren }) {
   const did = actions.length > 0;
+  // Why it stopped is the line itself, and the step's own words are under it. Running it again is the sheet's own button.
+  const why = run.fail, stopped = why?.step ? run.steps[why.step - 1] : undefined;
+  const step = why && fix ? fixStep({ reason: "", fail: why }, fix.recipe, fix) : null;
   const tone = run.status === "ok" || run.status === "handoff" ? "good" : run.status === "skipped" || run.status === "waiting" || (run.stopped && !runFailed(run)) ? "" : "bad";
   return (<>
     <div class={`rc-result ${tone}`} role="status">
       <div class="rc-result-h">
-        <StatusPill status={run.status} />
+        <StatusPill status={howItWent(run)} />
         <span class="sum">{did ? resultLine(run) : run.summary}</span>
         <span class="rc-sub">{formatWhen(run.at, deviceTzOffset(), Date.now())}</span>
       </div>
-      {(did ? stepsToSay(run) : run.steps).map((s, i) => (did && s.status === "ok" && !isQuestion(s) ? null : <div key={i}>{stepLine(s)}</div>))}
+      {(did ? stepsToSay(run) : run.steps).map((s, i) => (did && s.status === "ok" && !isQuestion(s) ? null : <div key={i}>{stepLine(s === stopped ? withoutWords(s) : s)}</div>))}
+      {why && fix && step && step.kind !== "none" && step.kind !== "deleted" && <div class="rs-acts"><Button size="sm" icon={FIX_ICON[step.kind]} onClick={() => doFix(step, { edit: (input) => { if (input) fix.edit(input, why.value ?? ""); } })}>{step.label}</Button></div>}
+      {why && <OwnWords words={ownWords(run)} action={stopped?.action} />}
       {next}
       {run.started?.length ? <div class="rc-sub">Started {namesOf(run.started.map((t) => `“${t.label}”`))}, which {run.started.length === 1 ? "runs" : "run"} after this.</div> : null}
       {run.text && <div style={{ whiteSpace: "pre-wrap" }}>{run.text}</div>}
@@ -256,7 +266,7 @@ export function RunResult({ run, actions = [], onUndone, share, next }: { /** Go
         </div>
       )}
     </div>
-    {did && <RunDid run={run} actions={actions} onUndone={onUndone} />}
+    {did && <RunDid run={run} actions={actions} onUndone={onUndone} after={after} />}
   </>);
 }
 

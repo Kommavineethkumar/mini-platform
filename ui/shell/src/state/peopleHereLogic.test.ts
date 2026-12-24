@@ -27,7 +27,7 @@ describe("what this window says", () => {
     expect(Object.keys(liveOf(mine({ item: { appId: CANVAS, viewId: "main", key: "plan", title: "Sprint plan", ownPresence: true } as Mine["item"] })))).toEqual(["v", "since", "app", "view", "key", "title"]);
   });
   it("names no app that is private, personal, or not the team's", () => {
-    for (const id of ["core", "dev.mini.vault", "dev.mini.capital"]) expect(liveOf(mine({ app: { id } }))).toEqual({ v: 1, since: 5 });
+    for (const id of ["core", "dev.mini.vault", "dev.mini.capital", "dev.mini.spending", "dev.mini.keepintouch", "dev.mini.sysmon"]) expect(liveOf(mine({ app: { id } }))).toEqual({ v: 1, since: 5 });
     expect(liveOf(mine({ personalCopy: true }))).toEqual({ v: 1, since: 5 });
     expect(liveOf(mine({ app: undefined }))).toEqual({ v: 1, since: 5 });
     expect(mayName({ id: "com.me.diary", scope: { kind: "user" } })).toBe(false);
@@ -116,6 +116,16 @@ describe("who is here", () => {
   it("gives a person without a name a plain one, and cuts one without end", () => {
     expect(here(bookOf(beat({ name: "  " })))[0]?.name).toBe("A teammate");
     expect(here(bookOf(beat({ name: "x".repeat(5000) })))[0]?.name).toHaveLength(NAME_MAX);
+  });
+});
+
+describe("a name that hides or reorders text", () => {
+  it("is shown as plain words, from a heartbeat and from another room", () => {
+    const evil = "\u202eevil\u2066 \u200bPriya\u061c\u3164\n";
+    expect(here(bookOf(beat({ name: evil })))[0]?.name).toBe("evil Priya");
+    expect(peopleIn(new Map(), active as never, NOW, appOf, [{ id: "bo", name: evil, seenAt: 1 }])[0]?.name).toBe("evil Priya");
+    expect(here(bookOf(beat({ name: "\u3164\u2800" })))[0]?.name).toBe("A teammate");
+    expect(here(bookOf(beat({ name: "O'Néill-பிரியா 🚀" })))[0]?.name).toBe("O'Néill-பிரியா 🚀");
   });
 });
 

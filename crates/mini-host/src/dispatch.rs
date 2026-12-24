@@ -929,7 +929,9 @@ fn check_surface(r: &ApprovalRequest, decision: Decision, via: &str) -> MiniResu
         return Err(trust_refusal("From here this can be allowed once or not at all. A longer yes is made in Mini's main window.", "once_only_here"));
     }
     // What the person decides on (the servers, the names) shows whole only in Mini's own window.
-    if crate::ask_every::once_only(r) && decision != Decision::Deny {
+    // So does what is private in a call and who would see it.
+    let private = r.detail.get("private").is_some_and(|v| !v.is_null());
+    if (crate::ask_every::once_only(r) || private) && decision != Decision::Deny {
         return Err(trust_refusal("Open this in Mini to see what it does before you allow it.", "needs_full_card"));
     }
     if via == CLI_SURFACE && decision != Decision::Deny {
@@ -1042,7 +1044,7 @@ pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits:
     let is_mcp_consent = r.kind == RequestKind::Capability && r.capability.as_deref() == Some("mcp");
     if is_mcp_consent && decision != Decision::Deny {
         if let (Some(server), Some(hash)) = (r.detail["server"].as_str(), r.detail["hash"].as_str()) {
-            state.mcp.grant_for_request(state, server, hash);
+            state.mcp.grant_for_request(state, server, hash, &r.detail);
         }
     }
     // An org admin's decision decides this one request and makes no lasting yes on the person's Mac (T7): `lasting` is
@@ -1221,6 +1223,9 @@ fn check_trust_limits(r: &ApprovalRequest, decision: Decision, limits: Option<&V
     }
     if (task_yes || decision == Decision::AllowAlways) && r.detail.get("stain").is_some_and(|v| !v.is_null()) {
         return Err(trust_refusal("This has text from other sites, so it can only be allowed once.", "stained"));
+    }
+    if (task_yes || decision == Decision::AllowAlways) && r.detail.get("private").is_some_and(|v| !v.is_null()) {
+        return Err(trust_refusal("This shows others something private, so it can only be allowed once.", "private"));
     }
     if task_yes {
         let bind = &r.detail["bind"];
@@ -1602,6 +1607,7 @@ pub fn end_task(state: &HostState, caller: &Actor, task: &str) -> MiniResult<()>
         ended.insert(task.to_string());
         ended.len()
     };
+    crate::together::end(state, task);
     let closed = state.store.requests_expire_for_task(task)?;
     if !closed.is_empty() {
         state.emit(Event::new("trust.changed", json!({ "task": task })));
@@ -1756,7 +1762,7 @@ pub(crate) fn effective_actor(state: &HostState, actor: Actor, task: Option<&str
 /// How strictly undeclared input keys are treated for this caller: agents and external agents may
 /// not pass keys the schema does not declare (unless it says `additionalProperties`); apps may not
 /// pass undeclared "where" keys (url, href, path, cwd, domain, host). People are not limited.
-fn check_undeclared(def: &ActionDef, input: &Value, actor: &Actor) -> MiniResult<()> {
+pub(crate) fn check_undeclared(def: &ActionDef, input: &Value, actor: &Actor) -> MiniResult<()> {
     let strict = actor.is_agentic();
     let where_only = matches!(actor, Actor::App { .. });
     if !strict && !where_only {
@@ -1783,7 +1789,7 @@ fn check_undeclared(def: &ActionDef, input: &Value, actor: &Actor) -> MiniResult
     Ok(())
 }
 
-fn validate_input(def: &ActionDef, input: &Value) -> MiniResult<()> {
+pub(crate) fn validate_input(def: &ActionDef, input: &Value) -> MiniResult<()> {
     let schema = &def.input;
     if schema.get("type").and_then(|t| t.as_str()) == Some("object") {
         let obj = match input {
@@ -1830,7 +1836,7 @@ pub async fn invoke(state: &S, actor: Actor, req: InvokeRequest) -> MiniResult<I
 }
 
 /// The mode value for a call the caller wants asked about whatever a lasting rule says ([`call_mode`]).
-const CONFIRM: &str = "confirm";
+pub(crate) const CONFIRM: &str = "confirm";
 
 /// The mode of an `actions.invoke` body. `mustAsk: true` (a check the person turned on wants their yes for this very call)
 /// becomes `confirm`: Ask, and a lasting allow rule does not cover it. It only ever tightens, so Read stays Read.
@@ -1914,6 +1920,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     let invocation = new_id("inv");
     // MCP tools (CONTRACT § 3.10): the server must be allowed and started before its tools are known.
     if req.action.starts_with("mcp.") {
+        if let Some(error) = crate::app_limits::refuse_server(state, &actor, &req.action)? {
+            return Ok(InvokeResponse::Denied { error, invocation });
+        }
         if let crate::mcp_client::Prepared::Pending(r) = state.mcp.prepare(state, &actor, &req.action, req.wait_ms).await? {
             return Ok(InvokeResponse::Pending { request: r.id, expires_at: r.expires_at, invocation });
         }
@@ -1922,6 +1931,25 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     let task = req.task.as_deref();
     if let Some(t) = task {
         claim_task(state, &actor, t);
+    }
+    // What the person lets agents do with this app (app_limits.rs): before rules, modes and cards, which cannot widen it.
+    let over_limit = || -> MiniResult<Option<InvokeResponse>> {
+        let Some(error) = crate::app_limits::refuse(state, &actor, &app, &def, &req.input, &ctx)? else { return Ok(None) };
+        state.log(
+            &actor,
+            Some(&app.id),
+            "action.denied",
+            Some(&def.id),
+            format!("Blocked: {}", app_words::wants(state, &app, &def, &actor)),
+            "denied",
+            json!({ "invocation": invocation, "error": error, "sideEffect": side_effect_str(def.side_effect) }),
+            task,
+            Some(&ctx),
+        );
+        Ok(Some(InvokeResponse::Denied { error, invocation: invocation.clone() }))
+    };
+    if let Some(denied) = over_limit()? {
+        return Ok(denied);
     }
 
     // An app calling another app's action needs actions.invoke, and, when it lists `actions`, one that names this action.
@@ -1946,6 +1974,13 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     let mut stain = match req.stain.as_ref() {
         Some(v) => Some(Stain::parse(v).map_err(|m| MiniError::invalid(m).with_detail(json!({ "reason": "bad_stain" })))?),
         None => None,
+    };
+    // Private facts on their way to others: only Mini's own Agent keeps what a run read, so only its word is taken.
+    let private = match req.private.as_ref() {
+        Some(v) if matches!(&actor, Actor::Agent { app_id, .. } if app_id == crate::stain_origins::AGENT_APP) => {
+            Some(mini_contract::card::PrivateNote::parse(v).map_err(|m| MiniError::invalid(m).with_detail(json!({ "reason": "bad_private" })))?)
+        }
+        _ => None,
     };
     // What the person washed or vouched for is counted by Mini's Agent on its own card; any other caller's count is dropped,
     // so the host's card never repeats a count, and the ledger never keeps a vouch, it has no reason to take.
@@ -2002,6 +2037,8 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     let mode_cap = if must_ask { Some("ask") } else { mode.as_deref() };
     let (mut verdict, allowed_by_rule) = evaluate_call(state, &actor, &def.id, def.side_effect, target.as_deref(), &ctx, mode_cap, &facts)?;
     let rule_verdict_allowed = matches!(verdict, Verdict::Allow);
+    // Only the mode asks: a yes to a list that holds this very call covers it (together.rs). Whatever asks below takes that back.
+    let mut mode_asks = matches!(verdict, Verdict::Ask) && !must_ask && stain.is_none() && private.is_none() && crate::together::covered_by_mode(state, &actor, &def, target.as_deref(), &ctx, mode_cap, &facts)?;
     // Org policy `agent.highRisk` & `agent.domains`: fetch effective policy once per invoke.
     let mut routed: Option<(Value, String)> = None;
     let org_eff = if ctx.org.is_some() && actor.is_agentic() {
@@ -2011,6 +2048,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     };
     if let Some(eff) = &org_eff {
         if let Some(hit) = crate::policy::high_risk(eff, &actor, &def.id, &req.input) {
+            mode_asks = false;
             use crate::policy::RiskDecision;
             match hit.decision {
                 RiskDecision::Blocked => {
@@ -2098,7 +2136,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     }
     // A stained call, or one a check of the person's wants a yes for, asks whatever a rule or the mode says (the person's
     // own calls are never asked). A yes for the task still covers the second kind.
-    if (stain.is_some() || must_ask) && !matches!(actor, Actor::User | Actor::System) && matches!(verdict, Verdict::Allow) {
+    if (stain.is_some() || private.is_some() || must_ask) && !matches!(actor, Actor::User | Actor::System) && matches!(verdict, Verdict::Allow) {
         verdict = Verdict::Ask;
     }
     // An action that asks every time (ask_every.rs): after every rule, mode and policy, so none of them can answer for the person.
@@ -2157,13 +2195,15 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             // The call's place, also for a call routed to the org's admins: an admin's "Allow for this task, {place} only"
             // (TRUST-SPEC.md 5.11) covers only that place. Only a yes the org gave covers a routed call (`scope.routed_to`).
             let place = bind.as_ref().map(|(kind, value)| CallPlace { kind, value });
-            if let Some(used) = allowance_for_opts(state, &actor, &def.id, task, Some(&hash), place, Some(scope), stain.is_some() || asked.is_some())? {
+            if let Some(used) = allowance_for_opts(state, &actor, &def.id, task, Some(&hash), place, Some(scope), stain.is_some() || private.is_some() || asked.is_some())? {
                 approved_by = Some("allowance".into());
                 if mini_store::task_yes_end(&used).is_some() {
                     trust_use = Some(format!("req:{}", used.id));
                     task_line = trust_use.clone();
                 }
                 leash_use = used.detail["leash"]["line"].as_str().map(String::from);
+            } else if let Some(list) = if mode_asks && routed.is_none() && asked.is_none() { crate::together::take(state, &actor, task, &app.id, &def.id, &hash, &ctx)? } else { None } {
+                approved_by = Some(list);
             } else {
                 // A password in the input (Vault's "save login") is never kept, announced or sent to an org's admins. The
                 // request is bound to the whole input (`hash`), so the yes still covers exactly what was sent.
@@ -2185,13 +2225,18 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 if let Some(k) = def.card.as_ref().and_then(|c| c.kind) {
                     detail["cardKind"] = json!(k);
                 }
-                let held_in = stain.is_none() && held_in_check(state, &app.id, &def, &req.input).await;
+                let held_in = stain.is_none() && private.is_none() && held_in_check(state, &app.id, &def, &req.input).await;
                 if held_in {
                     detail["heldIn"] = json!(true);
                 }
                 let risk = if held_in { Risk::Medium } else { risk_for(def.side_effect) };
                 if let Some(st) = &stain {
                     detail["stain"] = json!(st);
+                }
+                // A card that goes to the organization's admins asks as well, and does not point out what is private in it.
+                let shown_private = private.as_ref().filter(|_| routed.is_none());
+                if let Some(n) = shown_private {
+                    detail["private"] = json!(n);
                 }
                 // Guests (TRUST-HOST.md Part 5): what the agent says the call is for, quoted on the card as its words, and
                 // when its MCP session started.
@@ -2205,7 +2250,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 }
                 // Earned leash: the request remembers the ask line that raised it, and that line's level. At level 2 the
                 // card offers only the bound task yes and Don't allow (6.12).
-                let asking = if stain.is_none() && routed.is_none() && asked.is_none() { asking_line(state, &actor, &def.id, def.side_effect, target.as_deref(), &ctx, &facts) } else { None };
+                let asking = if stain.is_none() && private.is_none() && routed.is_none() && asked.is_none() { asking_line(state, &actor, &def.id, def.side_effect, target.as_deref(), &ctx, &facts) } else { None };
                 let leash_level = asking.as_ref().map(|r| crate::leash::ask_level(state, r));
                 if let (Some(r), Some(level)) = (&asking, leash_level) {
                     detail["leash"] = json!({ "line": format!("rule:{}", r.id), "level": level });
@@ -2232,7 +2277,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 // The names behind the ids in the input, for the card's words. Not on a card that goes to the organization's admins:
                 // it says what the call says and nothing the agent read beside it.
                 let known = routed.is_none().then(|| crate::item_names::known(state, &actor, &ctx, &def.id, &req.input));
-                crate::card::attach(&mut nr, &crate::card::CardInputs { app: Some(&app), def: Some(&def), asker: Some(&asker), stain: stain.as_ref(), own: Some(&own), agent_id, known: known.as_ref() });
+                crate::card::attach(&mut nr, &crate::card::CardInputs { app: Some(&app), def: Some(&def), asker: Some(&asker), stain: stain.as_ref(), private: shown_private, own: Some(&own), agent_id, known: known.as_ref() });
                 if leash_level == Some(2) {
                     crate::leash::narrow_to_task(&mut nr);
                 }
@@ -2295,6 +2340,10 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         }
     }
 
+    // The card may have waited a while: a limit the person set meanwhile holds for this call too.
+    if let Some(denied) = over_limit()? {
+        return Ok(denied);
+    }
     // The receipt is written here and nowhere earlier, so only a call that runs holds its key. Of two calls racing
     // with one key, one runs and the other is answered from the winner's receipt.
     let running = match &receipt {
@@ -2326,7 +2375,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         "invocation": invocation,
         "sideEffect": side_effect_str(def.side_effect),
         "durationMs": now_ms() - started,
-        "approvedBy": approved_by,
+        "approvedBy": &approved_by,
     });
     // Which line let the call run, beyond `approvedBy`: a task yes (`trustLine: "req:<id>"`) and the ask line whose question
     // was answered yes (`leashLine: "rule:<id>"`). A rewind reads these from the row (earned leash).
@@ -2345,6 +2394,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             // The names beside the ids it gave the agent, so a later card says which note or bill is meant (item_names.rs).
             crate::item_names::note(state, &actor, &ctx, &def.id, &output);
             if def.side_effect != SideEffect::None {
+                crate::together::answered(state, &actor, req.task.as_deref(), &def.id, &req.input, &output);
                 state.widgets.touched(&app.id);
             }
             // A read (`sideEffect: none`) an app's own view makes of its own action is not worth a row: any view that
@@ -2355,11 +2405,15 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             // can name it. What the bridge does that acts (the ask, a stop) has a side effect, and is logged.
             let channel_quiet_read = def.side_effect == SideEffect::None && actor == Actor::User && via == Some("channel");
             // Nor is what Mini's own sheet asks to list the choices of a widget (`widgets[].options[].from`): it is asked when
-            // the sheet opens and again after each change, as a widget's own data is, and the person pressed none of it.
+            // the sheet opens and again after each change, as a widget's own data is, and the person pressed none of it. Only the
+            // window's own call (`via` names the command line and every other way in) with nothing but the widget's settings, and
+            // never one that somebody had to say yes to: what an app calls a list of choices must not hide any other use of it.
             let choices_quiet_read = def.side_effect == SideEffect::None
                 && actor == Actor::User
+                && via.is_none()
+                && approved_by.is_none()
                 && req.task.is_none()
-                && app.manifest.widgets.iter().filter_map(|w| w.ext.options.as_ref()).any(|o| mini_contract::widget_options::asks_for_choices(o, &def.id));
+                && app.manifest.widgets.iter().any(|w| w.ext.options.as_ref().is_some_and(|o| mini_contract::widget_options::asks_for_choices(o, w.input.as_ref(), &def.id, &req.input)));
             // Another app's read of this app's action, outside any task, is logged once per window for the same caller,
             // action and place (CR KI3): one row still says that the caller read this app's data, without a row for every
             // page Notes' "Kept about this" panel asks about. A failure, a write and a read inside a task are always logged.
@@ -2570,6 +2624,9 @@ pub fn ui_result(state: &HostState, app_id: Option<&str>, invocation: &str, resu
 #[cfg(test)]
 #[path = "invoke_scope_tests.rs"]
 mod invoke_scope_tests;
+#[cfg(test)]
+#[path = "agent_calls_tests.rs"]
+mod agent_calls_tests;
 
 #[cfg(test)]
 mod tests {
@@ -3461,7 +3518,7 @@ mod tests {
         state.store.app_upsert(&app("com.acme.notes", &["notes.make.v1"], user(), "file", true)).unwrap();
         let ext = Actor::External { agent_id: "ag-check".into(), name: "Some agent".into() };
         let call = |mode: Option<String>| {
-            let req = InvokeRequest { action: "notes.make.v1".into(), input: json!({ "title": "t" }), task: None, context: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false };
+            let req = InvokeRequest { action: "notes.make.v1".into(), input: json!({ "title": "t" }), task: None, context: None, wait_ms: 0, stain: None, private: None, claim: None, idempotency_key: None, attended: false };
             invoke_with_mode(&state, ext.clone(), req, mode)
         };
         let rule = json!({ "id": "rule_keep", "actorKind": "external", "actionPattern": "notes.make.v1", "decision": "allow", "source": "local", "createdAt": now_ms() });
@@ -3484,7 +3541,7 @@ mod tests {
         let state = host.state.clone();
         state.store.app_upsert(&app("com.acme.notes", &["notes.make.v1"], user(), "file", true)).unwrap();
         let ext = Actor::External { agent_id: "ag-cancel".into(), name: "Some agent".into() };
-        let req = |wait_ms| InvokeRequest { action: "notes.make.v1".into(), input: json!({ "title": "t" }), task: None, context: None, wait_ms, stain: None, claim: None, idempotency_key: None, attended: false };
+        let req = |wait_ms| InvokeRequest { action: "notes.make.v1".into(), input: json!({ "title": "t" }), task: None, context: None, wait_ms, stain: None, private: None, claim: None, idempotency_key: None, attended: false };
         let pending = |state: &S| state.store.request_list(Some(RequestStatus::Pending), 10).unwrap();
 
         let call = tokio::spawn({

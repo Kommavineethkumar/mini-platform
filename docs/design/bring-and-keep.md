@@ -26,11 +26,52 @@ Mini. The shared parts are in `ui/bring` (`@mini/bring`).
 * Text that a spreadsheet would run as a formula is kept as text (`toCsv`), and read back as it was (`unguard`).
 * A file with secrets in it asks first and says whether the file is encrypted.
 
+## Bring something in
+
+One sheet in the shell (`ui/shell/src/frame/bringIn/`) takes any files, folders and ZIPs, says what each thing is and which app takes
+it, and opens that app's own import window with it. Ways in: "Bring something in" in the command bar, a drop on an empty pane, Settings,
+General, and the last step of setup. It is on for everyone and not a lab: nobody sees it until they look for it, and every step after it is an
+app's own import.
+
+* **A new kind of file** goes in `ui/bring/src/kinds.ts`, told by what is in it and then by its name, with a made-up file in
+  `kinds.test.ts`. When the content does not settle it, say `sure: false` and name the likely apps: the sheet then says it is not sure and puts
+  the choice that changes nothing first. ZIPs and folders are `look.ts`.
+* **A new app that takes files** calls `useBrought` with `onBroughtFiles`, gives its import window the files (`useGiven`, or `brought` on
+  `ImportWindow`), and is added to `HANDS` in `frame/bringIn/things.ts` and `APP` in `places.ts`. It says "not yet" while its data is read, and why
+  not when something half written is open. CONTRACT § 5, `file.bring`.
+* A Google Takeout holds several things: each is a row of its own, and each app gets only its part, unpacked.
+* Of a password file the sheet says how many entries it has and that anyone who opens it can read them. It goes to Vault or nowhere.
+* An app that is not here is named, and is added only on the person's press, through its usual review.
+
+## What a person read
+
+Highlights, saved pages and references come in through the same sheet; which file is which is told in `ui/bring/src/readings.ts`.
+
+* **Highlights go to Notes** (`apps/notes/src/highlights/`): Kindle's "My Clippings.txt" in ten languages, Readwise's CSV, Instapaper's
+  "Selection" column, Hypothesis as CSV or JSON. One note for each book or page, each highlight a quote with its source line
+  ([sources.md](sources.md), "In Notes"), the person's own words under theirs. "Import notes…" in Notes opens the same window for such a file.
+  * Kindle only ever adds to its file. The last version of a highlight stands for the ones before it, and a note goes to the highlight
+    that ends where the note is. Bookmarks, highlights past the publisher's limit and entries that cannot be read are named with their line.
+  * **The same file again adds only what is new**, at the end of the note the book has, before its list of sources. What came is remembered by
+    a short mark of each highlight (`bring:read:<book>`, never words), so one the person took out of the note stays out. A book is the same
+    one whichever tool names it. A book whose note is in Trash starts again.
+  * This is the one import that adds to something that is there. It only puts words in, and "Take them back" takes exactly those out
+    again: the text before is known by its mark, and a note changed since stays as it is.
+* **References go to Reader** (`apps/reader/src/refsfile/`): BibTeX and RIS from Zotero, Mendeley, EndNote or JabRef. A reference is one of the
+  person's PDFs by DOI or arXiv id, by the name of the file it had in that program, or by its whole title when that says enough.
+  That PDF gets the details for its citation, before what Reader found in the file and never before what the person typed. The others can
+  open in Notes as a reading list with boxes to tick, in the style they choose; they save it there. Which works were listed is
+  remembered by a mark. An entry that never closes is named by its line and the next one is still read.
+* **Saved pages go to the Browser** (`apps/browser/src/core/savedPages.ts`): lists from Pocket, Instapaper and Readwise Reader become bookmarks,
+  in a folder named after the tool or the one they were in.
+
 ## Shared parts
 
 | Need | Use |
 | --- | --- |
 | Choose or drop files and folders | `BringFiles` (`drop.tsx`) |
+| Files handed over by Mini | `useBrought`, `useGiven` (`brought.ts`) |
+| What a file is and who takes it | `kindOfText`, `kindOfName`, `kindOfBytes` (`kinds.ts`), `lookAt` (`look.ts`) |
 | Bytes and text with a size limit, old encodings | `readBytes`, `readText`, `decodeText` |
 | Why a file was refused, in words | `FileRefusal`, `refusalWords` |
 | CSV in and out | `readTable`, `parseCsv`, `toCsv`, `unguard` |

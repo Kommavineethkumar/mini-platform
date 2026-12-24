@@ -130,8 +130,9 @@ export class LinkBroker {
   hello(frame: BrokerFrame, msg: Extract<LinkIn, { type: "link.hello" }>) {
     if (!this.declared(frame.appId, msg.link, msg.role)) { frame.post({ type: "link.status", link: msg.link, state: "down", reason: "refused" }); return; }
     const k = key(frame.frameId, msg.link, msg.role);
-    const prev = this.regs.get(k);
-    prev?.cancelRetry?.();
+    // The same frame again: its app was loaded anew (updated, or reloaded), and knows nothing of who was on the other side. The old
+    // side ends first, so that a provider is asked to open again and is told that a consumer it had is gone.
+    this.remove(k, "stopped");
     this.silent.delete(k);
     const reg: Reg = { frameId: frame.frameId, appId: frame.appId, link: msg.link, role: msg.role, lastSeen: this.env.now(), buckets: { t: this.env.now(), pub: 0, sig: 0, calls: 0 } };
     if (msg.role === "provider") { reg.version = msg.version; reg.features = msg.features; }
@@ -163,6 +164,15 @@ export class LinkBroker {
     }
     this.reconcile();
     this.onChange();
+  }
+  /**
+   * This window was away (hidden, or the computer slept) and the frames' clocks stood still with it, so what they did not say
+   * meanwhile says nothing about them: each has the usual time again from now. Without it the sweep on the way back takes a
+   * healthy Island app for a crashed one, and the shell's own island flashes in the top bar until the next ping.
+   */
+  awake() {
+    const now = this.env.now();
+    for (const r of this.regs.values()) r.lastSeen = now;
   }
   /** Heartbeat sweep: a frame that stopped pinging is treated as crashed. Call about once a second. */
   tick() {
@@ -311,4 +321,16 @@ export class LinkBroker {
 
   /** For tests and diagnostics. */
   snapshot() { return [...this.regs.values()].map((r) => ({ frame: r.frameId, app: r.appId, link: r.link, role: r.role, state: r.state, reason: r.reason, bound: r.bound?.appId })); }
+}
+
+/** A sweep this long after the last one means that this window's own clock stood still: it was hidden, or the computer slept. */
+export const AWAY_MS = 5000;
+/** The once-a-second sweep. After a gap the frames are given their time again before any is taken for gone. */
+export function heartbeat(b: Pick<LinkBroker, "tick" | "awake">): (now: number) => void {
+  let last: number | null = null;
+  return (now) => {
+    if (last !== null && now - last > AWAY_MS) b.awake();
+    last = now;
+    b.tick();
+  };
 }

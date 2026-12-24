@@ -1,8 +1,8 @@
-// End-to-end check of the Browser's lab "Mark up a page" (`labsMarkup`) against the real Mini host. The fake shell has no native page, so
+// End-to-end check of the Browser's "Mark up a page" (setting `labsMarkup`, on by default) against the real Mini host. The fake shell has no native page, so
 // `host.webview` is answered here by a second page of the same Chrome: its scripts and pictures are real, the site is made up.
 // `--binary <mini>` or MINI_E2E_BINARY; pictures go to MINI_SHOTS.
 import assert from "node:assert/strict";
-import { check, done, setup, snap } from "./lib.mjs";
+import { browserMenuRow, check, done, setup, snap } from "./lib.mjs";
 
 const t = await setup();
 const APP = "dev.mini.browser", URL_ = "https://harbour-roastery.example/wholesale?account=marta%40sousafilhos.example";
@@ -13,13 +13,13 @@ try {
   const site = await t.browser.newPage({ viewport: { width: 1180, height: 720 } });
   await site.setContent(SITE);
   const engine = async (op, a) => {
-    if (op === "create") return { id: "wv_1", engine: "system", kind: "native" };
+    if (op === "create") return { id: "wv_1", engine: "system", kind: "native", loading: false };
     if (op === "eval") return { result: await site.evaluate(a.script) };
     if (op === "capture") return { mime: "image/png", data: (await site.screenshot({ fullPage: a.area === "fullPage" })).toString("base64") };
-    return op === "list" ? { webviews: [{ id: "wv_1" }] } : {};
+    return op === "list" ? { webviews: [{ id: "wv_1", loading: false }] } : {};
   };
   const open = async (o = {}) => {
-    const v = await t.open(APP, { w: 1180, h: 760, settings: { labsMarkup: true }, params: { url: URL_ }, ...o, onPage: (page) => {
+    const v = await t.open(APP, { w: 1180, h: 760, params: { url: URL_ }, ...o, onPage: (page) => {
       const json = (route, body, status = 200) => route.fulfill({ status, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body) });
       void page.route("**/api/v1/cap/host.webview/*", async (route) => { const op = new URL(route.request().url()).pathname.split("/").pop(); await json(route, await engine(op, route.request().postDataJSON() ?? {})); });
       void page.route("**/api/v1/status", async (route) => { const r = await route.fetch(); await json(route, { ...(await r.json()), role: "desktop" }); });
@@ -30,23 +30,25 @@ try {
   const menu = (f) => f.getByRole("button", { name: "More", exact: true }).first().click();
 
   await check("switch off: no row in the menu", async () => {
-    const { page, frame } = await open({ settings: {} });
+    const { page, frame } = await open({ settings: { labsMarkup: false } });
     await menu(frame);
-    await frame.getByRole("menuitem", { name: "Select part of the page…" }).waitFor();
-    assert.equal(await frame.getByRole("menuitem", { name: "Take a picture of this page…" }).count(), 0);
+    assert.ok(await browserMenuRow(frame, "Select part of the page…"));
+    assert.equal(await browserMenuRow(frame, "Take a picture of this page…"), undefined);
     await page.close();
   });
 
   await check("a numbered box, a cover, the whole page, and what the Agent is handed", async () => {
     const { page, frame } = await open();
     await menu(frame);
-    await frame.getByRole("menuitem", { name: "Take a picture of this page…" }).click();
+    await (await browserMenuRow(frame, "Take a picture of this page…")).click();
     const editor = frame.getByRole("dialog", { name: "Mark up this page" });
     await editor.waitFor();
     const at = await editor.locator(".mkp-svg").boundingBox(), k = at.width / 1180, price = await site.locator("#price").boundingBox();
     await editor.getByRole("button", { name: "Box" }).click();
     await page.mouse.move(at.x + (price.x - 8) * k, at.y + (price.y - 4) * k); await page.mouse.down();
     await page.mouse.move(at.x + (price.x + price.width) * k, at.y + (price.y + price.height) * k, { steps: 4 }); await page.mouse.up();
+    // The remark's field takes the keyboard once the box is drawn; a person types after that, a script would start before it.
+    await frame.waitForFunction(() => document.activeElement?.closest(".mkp-remark, [role=dialog]") && document.activeElement.matches("input, textarea"));
     await page.keyboard.type("Ours is 23.50");
     await editor.getByRole("button", { name: "Cover personal details (1)" }).click();
     await snap(page, "markup-light-wide");
@@ -68,7 +70,7 @@ try {
     await check(`looks right: ${theme}, ${w} px`, async () => {
       const { page, frame } = await open({ theme, w });
       await menu(frame);
-      await frame.getByRole("menuitem", { name: "Take a picture of this page…" }).click();
+      await (await browserMenuRow(frame, "Take a picture of this page…")).click();
       await frame.locator(".mkp").waitFor();
       await page.keyboard.press("b"); await page.keyboard.press("Enter");
       await snap(page, `markup-${theme}-${w}`);

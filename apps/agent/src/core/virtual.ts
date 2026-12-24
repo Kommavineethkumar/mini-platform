@@ -5,7 +5,9 @@ import { REPORT_KINDS } from "./run-health-reports";
 import { projectAskSpec } from "./project-ask";
 import { projectsLookSpec } from "./project-names";
 import { teamChatsSpec } from "./team/look";
+import { searchAppsSpec } from "./search-apps";
 import { surfaceToolSpec } from "./surface";
+import { togetherSpec } from "./together";
 // The loop's own tools: a checklist the model keeps (H19), questions to the person (H32), sub-agents (H19), the plan and
 // review artifacts of plan and review mode, and hand-offs to bots. They are not Mini actions: the loop handles them.
 // Everything a sub-agent or an answer leads to still goes through the dispatcher, so mode, rules and approvals are the host's.
@@ -15,24 +17,26 @@ import type { RoomTag } from "./memory/rooms";
 import type { AskQuestion, AskQuestionPart, BotMemoryEntry, KvStore, PlanArtifact, PlanStep, ReviewFinding, ReviewReport, SubagentRoleId, Thinking, TodoItem, TodoStatus, ToolSpec, WaitFor } from "./types";
 
 import { SHORT_PLAN } from "./plan-first";
-import { TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN, START_PLAN, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, BOT_STATE_SET, BOT_STATE_GET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN, BOT_MEMORY_TOOLS, READ_ONLY_VIRTUAL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL, WAKE_TOOLS, BRING_UPDATE, KEEP_JOB, SHOW_UI_TOOL, PROJECTS_LOOK, PROJECT_ASK, REPORT_ISSUE, BOARD_TOOLS, TEAM_CHATS } from "./virtual-names";
+import { scriptSpec } from "./script";
+import { SEARCH_APPS, CHANGE_TOGETHER, TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN, START_PLAN, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, BOT_STATE_SET, BOT_STATE_GET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN, BOT_MEMORY_TOOLS, READ_ONLY_VIRTUAL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL, WAKE_TOOLS, BRING_UPDATE, KEEP_JOB, SHOW_UI_TOOL, PROJECTS_LOOK, PROJECT_ASK, REPORT_ISSUE, RUN_SCRIPT, BOARD_TOOLS, TEAM_CHATS } from "./virtual-names";
 export * from "./virtual-names";
 export const VIRTUAL_TOOLS = new Set([
   ...BG_NAMES,
   "agent_status", "agent_cancel", "agent_send", "agent_wait",
   TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN, START_PLAN, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, REPORT_ISSUE,
   ...BOT_MEMORY_TOOLS, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL,
-  ...WAKE_TOOLS, BRING_UPDATE, KEEP_JOB, SHOW_UI_TOOL, PROJECTS_LOOK, PROJECT_ASK, TEAM_CHATS,
+  ...WAKE_TOOLS, BRING_UPDATE, KEEP_JOB, SHOW_UI_TOOL, CHANGE_TOGETHER, PROJECTS_LOOK, PROJECT_ASK, TEAM_CHATS, SEARCH_APPS, RUN_SCRIPT,
   ...BOARD_TOOLS,
 ]);
 /**
  * The loop's own tools a run that mail started may use without its owner: reads, its own checklist, questions to the owner,
  * and `mail_send` (which decides itself what needs approval). Every other one (memory writes, hand-offs, sub-agents,
- * background commands) changes something beyond the run, so the owner approves it first.
+ * background commands) changes something beyond the run, so the owner approves it first. A script only looks and lists: each
+ * change on its list is a call of its own and is asked for like any other.
  */
 export const MAIL_RUN_FREE_TOOLS = new Set([
   ...READ_ONLY_VIRTUAL, "task_output", "task_wait", "agent_status", "agent_wait",
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, FINISH_QUIET_CHECK, MAIL_SEND_TOOL, REPORT_ISSUE,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, FINISH_QUIET_CHECK, MAIL_SEND_TOOL, REPORT_ISSUE, RUN_SCRIPT,
   ...BOARD_TOOLS,
 ]);
 /** How many bot-to-bot hand-offs one task may chain. */
@@ -59,6 +63,8 @@ export interface VirtualSpecOptions {
   background?: boolean;
   activate?: boolean;
   escalate?: boolean;
+  /** Offer `run_script` (core/script.ts): there are apps' actions for it to call. */
+  script?: boolean;
   /** Offer `report_issue` (the run-health self-report). */
   report?: boolean;
   bot?: boolean;
@@ -92,8 +98,12 @@ export interface VirtualSpecOptions {
   surface?: boolean;
   /** Labs (Projects): offer `projects_look` (core/project-names.ts). */
   projects?: boolean;
+  /** Offer `change_together` (core/together.ts). */
+  together?: boolean;
   /** Offer `team_chats`: the run is a person's own, in a team's workspace (core/team/look.ts). */
   teamChats?: boolean;
+  /** Offer `search_apps`: more than one app here can be searched (core/search-apps.ts). */
+  searchApps?: boolean;
 }
 
 const TODO_ITEM_PROPS = {
@@ -228,10 +238,13 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
       },
     });
   }
+  if (o.together) specs.push(togetherSpec());
+  if (o.script) specs.push(scriptSpec());
   if (o.surface) specs.push(surfaceToolSpec());
   if (o.projects) specs.push(projectsLookSpec());
   if (o.projects && o.ask && o.delegate) specs.push(projectAskSpec());
   if (o.teamChats) specs.push(teamChatsSpec());
+  if (o.searchApps) specs.push(searchAppsSpec());
   for (const name of ["agent_status", "agent_cancel", "agent_send", "agent_wait"]) specs.push({ name, description: "Inspect, cancel, steer or wait for this run's async children.", inputSchema: { type: "object", properties: { id: { type: "string" }, text: { type: "string" }, ids: { type: "array", items: { type: "string" } }, timeoutMs: { type: "integer", minimum: 0, maximum: 60000 } }, ...(name === "agent_cancel" ? { required: ["id"] } : name === "agent_send" ? { required: ["id", "text"] } : {}) } });
   if (o.delegate) {
     specs.push({

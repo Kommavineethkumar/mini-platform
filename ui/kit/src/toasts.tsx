@@ -8,6 +8,7 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "./components";
+import { useExit } from "./exit";
 import { focusFree, focusNear, focusPlace, type FocusPlace } from "./focusPlace";
 import { BusyButton } from "./pending";
 import { ariaKeyShortcuts } from "./platform";
@@ -300,6 +301,8 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, pause
   const drag = useRef<{ x0: number; dx: number; id: number } | null>(null);
   const el = useRef<HTMLElement | null>(null);
   const gone = useRef(false);
+  // One taken away by its own action (Undo) or by the app fades where it stood; one that slid out is clear by then.
+  useExit(el);
   const leave = (dir: 1 | -1 = 1, reason: DismissReason = "closed") => {
     if (gone.current) return;
     gone.current = true; setLeaving(dir); setTimeout(() => onDismiss(reason), 150);

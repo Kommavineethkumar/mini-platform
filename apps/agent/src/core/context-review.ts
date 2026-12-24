@@ -118,6 +118,8 @@ export interface RunSources {
   memoryPages?: readonly ScopedPage[];
   skills?: readonly { name: string; body: string }[];
   unverifiedSkills?: readonly string[];
+  /** The person's own rules (person-rules.ts). Taking one out keeps its words from the model; what Mini checks by itself still holds. */
+  rules?: readonly { id: string; text: string }[];
 }
 
 const encoder = new TextEncoder();
@@ -159,6 +161,7 @@ export async function contextItems(src: RunSources): Promise<ContextItem[]> {
   attachments.forEach((a, i) => { raw.push({ kind: "attachment", local: attachmentKey(a, i), label: attachmentDisplayName(attachments, i), reason: "Attached to this message", body: attachmentBody(a), sent: `${a.text}\n${a.excerpt ?? ""}`, size: attachmentSize(a) }); });
   for (const x of src.pinned ?? []) raw.push({ kind: "pinned", local: x.id, label: x.label, reason: "Pinned to this chat", body: x.content, sent: x.content });
   for (const f of projectInstructionBodies(src.project)) raw.push({ kind: "instruction", local: f.path, label: f.path, reason: f.path === GUIDE_NAME ? "Guidelines your team wrote and you turned on" : "Instruction file of this project", body: f.body, sent: f.body });
+  for (const r of src.rules ?? []) raw.push({ kind: "instruction", local: `your-rule/${r.id}`, label: r.text.slice(0, 80), reason: "Your rule, for every chat", body: r.text, sent: r.text });
   for (const m of src.memoryCore ?? []) raw.push({ kind: "memory", local: m.id, label: m.text.slice(0, 80), reason: "Saved note always shown in this scope", body: m.text, sent: m.text });
   for (const m of src.memoryRecalled ?? []) raw.push({ kind: "memory", local: m.id, label: m.text.slice(0, 80), reason: "Saved note recalled as relevant to this message", body: m.text, sent: m.text });
   for (const m of src.memoryProfile ?? []) raw.push({ kind: "memory", local: m.id, label: m.text.slice(0, 80), reason: "Saved note in the memory summary", body: m.text, sent: m.text });
@@ -274,6 +277,10 @@ export function sendablePinned(list: readonly PinnedContextItem[] | undefined, s
   return (list ?? []).filter((x) => allowed.has(contextItemId("pinned", scope, x.id))).map((x) => ({ ...x, content: redactSecrets(x.content).text }));
 }
 
+export function sendableRules<R extends { id: string; text: string }>(list: readonly R[], scope: ContextScope, allowed: ReadonlySet<string>): R[] {
+  return list.filter((r) => allowed.has(contextItemId("instruction", scope, `your-rule/${r.id}`))).map((r) => ({ ...r, text: redactSecrets(r.text).text }));
+}
+
 /** The instruction files the person kept, as a fresh info object (the chat's cached copy is left as it is). */
 export function sendableProject(info: ProjectContextInfo | undefined, scope: ContextScope, allowed: ReadonlySet<string>): ProjectContextInfo | undefined {
   if (!info) return undefined;
@@ -297,17 +304,24 @@ export const MAX_BOT_SKILL_CHARS = 8_000;
 export const MAX_BOT_SKILLS_TOTAL = 20_000;
 
 /** Skills a bot always works with, read in full (bounded). */
-export async function readBotSkills(p: Pick<AgentPlatform, "readSkill" | "listSkills">, names: readonly string[] | undefined, listed?: SkillInfo[], scope?: RunContext): Promise<{ skills: BotSkill[]; unverified: string[] }> {
+export async function readBotSkills(p: Pick<AgentPlatform, "readSkill" | "listSkills">, names: readonly string[] | undefined, listed?: SkillInfo[], scope?: RunContext): Promise<{ skills: BotSkill[]; unverified: string[]; waiting: string[]; off: string[] }> {
   const skills: BotSkill[] = [];
   const unverified: string[] = [];
-  if (!names?.length) return { skills, unverified };
+  /** Named for the bot, but someone else's words that the person has not read (core/skillChoices.ts). */
+  const waiting: string[] = [];
+  const off: string[] = [];
+  if (!names?.length) return { skills, unverified, waiting, off };
   // An empty catalog captured by the run is still a snapshot; do not replace it with a later list.
   const known = listed ?? await p.listSkills?.(scope).catch(() => []) ?? [];
   let total = 0;
   for (const raw of names.slice(0, MAX_BOT_SKILLS)) {
     const name = raw.replace(/^\/+/, "").trim();
     if (!name) continue;
-    const info = known.find(x => x.id === name) ?? known.find(x => !x.shadowed && x.name === name);
+    const info = known.find(x => x.id === name) ?? known.find(x => !x.shadowed && x.name === name) ?? known.find(x => x.name === name && x.state !== undefined && x.state !== "on");
+    if (info?.state && info.state !== "on") {
+      (info.state === "off" ? off : waiting).push(info.name);
+      continue;
+    }
     const body = await p.readSkill?.(info?.id ?? name, scope).catch(() => undefined);
     if (!matchesRunSkillRead({ name: info?.id ?? name }, body, known)) {
       unverified.push(info?.name ?? name);
@@ -319,7 +333,7 @@ export async function readBotSkills(p: Pick<AgentPlatform, "readSkill" | "listSk
     skills.push({ name: body?.name || name, body: text, skill: body! });
     if (total >= MAX_BOT_SKILLS_TOTAL) break;
   }
-  return { skills, unverified };
+  return { skills, unverified, waiting, off };
 }
 
 /** A bot skill read into the system prompt; `skill` is the host's record of it (id, version), for the run's skill use. */

@@ -191,6 +191,20 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("in a project a group is shared with tha
     await pb.press("Ben");
     await pb.says("Shared with the project Launch by Asha");
     await pb.says("You owe €40");
+    // Ben deletes the only cost. Asha finds it, sees whose doing it was, and it is there again for both.
+    await pb.press("More for Train");
+    await pb.press(/^Delete/);
+    await pa.says("No costs yet");
+    await pa.press("More");
+    await pa.press("Recently deleted…");
+    await until("whose doing it was", () => /TrainDeleted by Ben, .*€80, today/.test(document.querySelector(".past-deleted")?.textContent ?? ""));
+    await pa.press("Bring back Train");
+    for (const p of [pa, pb]) await p.says("Train");
+    await pb.says("You owe €40");
+    await pa.press("Close");
+    await closed();
+    // Said once the Portal has it, which can be after the page shows it.
+    await until("the words about it", () => pa.did.at(-1) === "brought back a cost");
     await pb.leave();
     await until("the Agent’s answer", async () => (await ben.action("sharedcosts.balances.v1", { group: "Offsite" })).people?.some((p: { me: boolean; balance: number }) => p.me && p.balance === -40));
   } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }

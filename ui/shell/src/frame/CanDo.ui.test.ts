@@ -1,0 +1,123 @@
+// @vitest-environment happy-dom
+// "What your team can do": who is offered the list, what is in it for them, and that each line opens what it names.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { closeTeam, teamSheet } from "../state/aboutStore";
+import { rankItems } from "../state/rank";
+import { canDoSheet, closeCanDo, openCanDo, teamJobs } from "../state/canDoStore";
+import { awaySheet, closeAway } from "../state/coverStore";
+import { closeGoals, goalsSheet } from "../state/goalsStore";
+import { closeDiscussions, discussionSheet } from "../state/itemDiscussions";
+import { peopleOpen } from "../state/peopleHere";
+import { sharedForgot, sharedInfos, sharedRef, sharedSaid, sharedViews } from "../state/sharedItems";
+import { apps, contexts, focusedId, layout, paletteOpen } from "../state/store";
+import { activitySheet, closeActivity } from "../state/teamActivity";
+import { lookAlone, resetAloneForTests } from "../state/teamSize";
+import { closeShelf, shelfSheet } from "../state/teamShelf";
+import { closeWhoSees, seeSheet } from "../state/whoCanSeeStore";
+import { askSheet, closeAsk } from "../state/whoToAskStore";
+import { must } from "../testSupport";
+import { CanDoDialog } from "./CanDoDialog";
+import { paletteCommands, runCommand } from "./commands";
+
+const portal = vi.hoisted(() => ({ members: [] as { userId: string; name: string; role: string }[] }));
+vi.mock("../api/client", async (orig) => {
+  const m = await orig<typeof import("../api/client")>();
+  return { ...m, req: async () => ({ head: 0, entries: {} }), api: { ...m.api, portal: async (_a: string, _m: string, path: string) => (path.includes("members") ? { members: portal.members } : {}) } };
+});
+
+let root: HTMLElement;
+const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+const dialog = () => document.querySelector<HTMLElement>("[role=dialog]");
+const row = (title: string) => must([...must(dialog()).querySelectorAll<HTMLButtonElement>(".team-list button")].find((b) => b.textContent?.startsWith(title)));
+const groups = () => teamJobs.value.map((g) => [g.title, ...g.jobs.map((j) => j.title)]);
+const offered = () => paletteCommands().some((c) => c.name === "canDo" && c.available?.() !== false);
+const be = (role: string, workspace = "acc/ws") => {
+  contexts.value = { active: workspace === "acc/ws" ? { account: "acc", org: "org", workspace } : { workspace }, local: [{ id: "local:me", name: "Mine" }],
+    accounts: [{ id: "acc", status: "online", user: { id: "u_me", name: "Ben" }, orgs: [{ id: "org", name: "Acme", role: "member", workspaces: [{ id: "acc/ws", name: "Design", role, projects: [] }] }] }] } as never;
+};
+const ASHA = { userId: "u_asha", name: "Asha", role: "admin" }, ME = { userId: "u_me", name: "Ben", role: "member" };
+
+beforeEach(async () => {
+  root = document.createElement("div"); document.body.appendChild(root);
+  resetAloneForTests(); portal.members = [ME, ASHA]; be("member");
+  act(() => render(h(CanDoDialog, {}), root)); await flush();
+});
+afterEach(() => { act(() => { closeCanDo(); closeTeam(); closeAway(); closeGoals(); closeDiscussions(); closeActivity(); closeShelf(); closeWhoSees(); closeAsk(); peopleOpen.value = false; paletteOpen.value = false; render(null, root); }); root.remove(); contexts.value = null; layout.value = { ...layout.value, items: [] }; });
+
+describe("What your team can do", () => {
+  it("is found by the question as people ask it", () => {
+    const rows = paletteCommands().map((c) => ({ id: c.name, kind: "view" as const, title: c.title, sub: c.sub, keywords: c.keywords }));
+    for (const q of ["what can my team do", "what can we do", "what can the team do", "team help", "collaborate"]) expect([q, rankItems(rows, q)[0]?.id]).toEqual([q, "canDo"]);
+  });
+  it("lists nine everyday jobs in three groups, and the command bar opens it", () => {
+    expect(offered()).toBe(true);
+    paletteOpen.value = true;
+    act(() => { runCommand("canDo"); });
+    expect([paletteOpen.value, must(dialog()).getAttribute("aria-label")]).toEqual([false, "What your team can do in Design"]);
+    expect(groups()).toEqual([
+      ["Work together", "Find what your team talks about", "See who is here now", "Open what your team works from"],
+      ["Keep up", "See what changed", "See what you are working toward", "Say you are going away"],
+      ["Know your team", "Meet your team", "Find out who to ask", "Check who can see this"],
+    ]);
+  });
+
+  it.each<[string, () => boolean]>([
+    ["Find what your team talks about", () => discussionSheet.value?.mode === "list"], ["See who is here now", () => peopleOpen.value], ["Open what your team works from", () => shelfSheet.value !== null],
+    ["See what changed", () => activitySheet.value !== null], ["See what you are working toward", () => goalsSheet.value !== null], ["Say you are going away", () => awaySheet.value !== null],
+    ["Meet your team", () => teamSheet.value !== null], ["Find out who to ask", () => askSheet.value !== null], ["Check who can see this", () => seeSheet.value !== null],
+  ])("%s opens it and puts the list away", (title, up) => {
+    act(() => openCanDo());
+    expect(up()).toBe(false);
+    act(() => row(title).click());
+    expect([dialog(), canDoSheet.value, up()]).toEqual([null, null, true]);
+  });
+
+  it("starts with what is in front, when the team can talk about it", async () => {
+    const app = "dev.mini.notes";
+    await act(async () => {
+      apps.value = [{ id: app, enabled: true, manifest: { id: app, name: "Notes", version: "1", contributes: {} } }] as never;
+      layout.value = { ...layout.value, items: [{ id: "p", appId: app, viewId: "main", slot: "pane" }] } as never; focusedId.value = "p";
+      sharedSaid("p", { appId: app, viewId: "main", key: "plan", title: "Launch plan", bound: contexts.value?.active as never });
+    });
+    await flush();
+    const it = must(sharedViews.value.get("p"));
+    act(() => { sharedInfos.value = new Map([[sharedRef(it.scope.key, app, "plan"), { available: true, comments: 0, unread: 0, resolved: false }]]); });
+    expect(groups()[0][1]).toBe("Talk about “Launch plan”");
+    act(() => openCanDo());
+    act(() => row("Talk about").click());
+    expect([dialog(), discussionSheet.value !== null]).toEqual([null, true]);
+    act(() => { sharedForgot("p"); sharedInfos.value = new Map(); focusedId.value = null; apps.value = []; });
+  });
+
+  it("offers somebody who may only look nothing they cannot do", () => {
+    act(() => be("viewer"));
+    expect(groups().flat()).not.toContain("Say you are going away");
+    expect(groups().flat()).toContain("Find out who to ask");
+  });
+
+  it("opens Labs at the switches for a team", () => {
+    act(() => openCanDo());
+    act(() => must([...must(dialog()).querySelectorAll("button")].find((b) => b.textContent === "Try new things for teams…")).click());
+    const at = layout.value.items.find((i) => JSON.stringify(i).includes("labs-set-team"));
+    expect([dialog(), at !== undefined]).toEqual([null, true]);
+  });
+
+  it("is not there for somebody alone, or in a workspace of one's own", async () => {
+    portal.members = [ME];
+    await act(() => lookAlone());
+    expect(offered()).toBe(false);
+    act(() => openCanDo());
+    expect(dialog()).toBeNull();
+    act(() => be("member", "local:me"));
+    expect([offered(), teamJobs.value]).toEqual([false, []]);
+  });
+
+  it("goes away when another place comes to the front", () => {
+    act(() => openCanDo());
+    expect(dialog()).not.toBeNull();
+    act(() => be("member", "local:me"));
+    expect([dialog(), canDoSheet.value]).toEqual([null, null]);
+  });
+});

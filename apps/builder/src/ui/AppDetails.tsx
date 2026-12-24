@@ -1,6 +1,7 @@
-import { BusyButton, Button, Icon, Sheet } from "@mini/kit";
+import { BusyButton, Button, Icon, Sheet, useMakesRoom } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { problemLines } from "../core/app/problemWords";
 import type { SmokeResult } from "../core/app/smoke";
 import type { AppFace } from "../core/appIcon";
 import { inMini, keptThings, reachOf, screensOf, whatItDoes } from "../core/appDetails";
@@ -9,7 +10,6 @@ import { aboutScreen, screensSeen } from "../core/screens";
 import { FaceTile } from "./AppFace";
 import { AppHero } from "./AppHero";
 import { SHOT_HEIGHT, SHOT_WIDTH, ScreenPictureFrame, type ScreenPicture } from "./ScreenPictures";
-import { useFolds } from "./motion";
 import type { DownloadSaid } from "./useDownload";
 
 // More › About this app (docs/design/builder-no-code.md, part 2): one sheet that answers what the app does, what it keeps, what
@@ -46,6 +46,8 @@ export interface AppDetailsProps {
   check: (html: string, signal: AbortSignal) => Promise<SmokeResult>;
   /** Write this in the chat box. Nothing is sent. */
   onAsk: (ask: string) => void;
+  /** Opens the fields of a list, to change them by hand. Absent: a press starts an ask instead. */
+  onFields?: (list: string) => void;
   /** Save the app as a file. */
   onDownload: () => void;
   /** The file is being made, or how that went. The message itself shows over the working screen (ui/useDownload.tsx). */
@@ -76,13 +78,15 @@ function Part({ name, about, act, title, onPress }: { name: string; about: strin
 }
 
 /** One list the app keeps: its name, what it holds of each, and the way to keep more. */
-function List({ name, fields, onPress }: { name: string; fields: string; onPress: () => void }) {
+function List({ name, fields, byHand, onPress }: { name: string; fields: string; byHand: boolean; onPress: () => void }) {
   return (
     <div>
       <dt>{name}</dt>
       <dd>
         <ul class="bd-about-fields">{fields.split(", ").map((f) => <li key={f}>{f}</li>)}</ul>
-        <Button kind="ghost" size="sm" label={`Keep one more detail in ${name}`} title={STARTS} onClick={onPress}>Add a detail</Button>
+        {byHand
+          ? <Button kind="ghost" size="sm" label={`Change what ${name} keeps`} title="Add, rename or hide what is kept" onClick={onPress}>Change</Button>
+          : <Button kind="ghost" size="sm" label={`Keep one more detail in ${name}`} title={STARTS} onClick={onPress}>Add a detail</Button>}
       </dd>
     </div>
   );
@@ -125,10 +129,11 @@ function Screens({ screens, pictures, onScreen, onChange, onAdd }: {
 }
 
 /** What the app is, what it keeps, what it does in Mini, what it can use, a check and a copy to keep. */
-export function AppDetails({ name, face, version, description, app, pictures, names = [], onScreen, check, onAsk, onDownload, downloading = false, downloaded, onName, origin, onClose }: AppDetailsProps) {
+export function AppDetails({ name, face, version, description, app, pictures, names = [], onScreen, check, onAsk, onFields, onDownload, downloading = false, downloaded, onName, origin, onClose }: AppDetailsProps) {
   const [state, setState] = useState<Check>({ kind: "idle" });
   const [all, setAll] = useState(false);
-  const fold = useFolds();
+  const lines = useRef<HTMLUListElement>(null);
+  useMakesRoom(lines, all ? "all" : "", `:scope > li:nth-child(n + ${SHOWN_LINES + 1})`);
   const run = useRef<AbortController | null>(null);
   useEffect(() => () => run.current?.abort(), []);
 
@@ -172,8 +177,8 @@ export function AppDetails({ name, face, version, description, app, pictures, na
         {origin}
         {does.length > 0 && (
           <Section title="What you can do">
-            <ul class="bd-about-list">{(all ? does : does.slice(0, SHOWN_LINES)).map((l) => <li key={l}>{l}</li>)}</ul>
-            {does.length > SHOWN_LINES && <Button kind="ghost" size="sm" expanded={all} onClick={(e) => { fold((e.currentTarget as HTMLElement).previousElementSibling as HTMLElement | null, all, `:scope > li:nth-child(n+${SHOWN_LINES + 1})`); setAll(!all); }}>{all ? "Show less" : `Show all ${does.length}`}</Button>}
+            <ul ref={lines} class="bd-about-list">{(all ? does : does.slice(0, SHOWN_LINES)).map((l) => <li key={l}>{l}</li>)}</ul>
+            {does.length > SHOWN_LINES && <Button kind="ghost" size="sm" expanded={all} onClick={() => setAll(!all)}>{all ? "Show less" : `Show all ${does.length}`}</Button>}
           </Section>
         )}
         <Section title={pictures && screens.length === 0 ? "Its screen" : "Its screens"}>
@@ -194,7 +199,7 @@ export function AppDetails({ name, face, version, description, app, pictures, na
         {kept.length > 0 && (
           <Section title="What it keeps">
             <dl class="bd-about-kept">
-              {kept.map((k) => <List key={k.name} name={k.name} fields={k.fields} onPress={() => ask(`In ${k.name}, also keep `)} />)}
+              {kept.map((k) => <List key={k.name} name={k.name} fields={k.fields} byHand={Boolean(onFields)} onPress={() => { if (onFields) { onClose(); onFields(k.name); } else ask(`In ${k.name}, also keep `); }} />)}
             </dl>
           </Section>
         )}
@@ -223,7 +228,7 @@ export function AppDetails({ name, face, version, description, app, pictures, na
               <div role="status">
                 <b>{state.kind === "running" ? "Checking the app…" : state.kind === "passed" ? "No problems found" : state.kind === "failed" ? "It has a problem" : "Check that it works"}</b>
                 {state.kind === "failed"
-                  ? <ul class="bd-about-list">{state.problems.slice(0, 3).map((p) => <li key={p}>{p}</li>)}</ul>
+                  ? <ul class="bd-about-list">{problemLines(state.problems).slice(0, 3).map((p) => <li key={p.words} title={p.exact}>{p.words}</li>)}</ul>
                   : <span class="muted">{state.kind === "passed" ? "It started and its buttons ran without an error." : "Opens the app out of sight and looks for errors."}</span>}
               </div>
               {state.kind === "failed"

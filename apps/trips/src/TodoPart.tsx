@@ -1,6 +1,6 @@
 // What has to be done before the trip, over its plan. A tick is one press anywhere on the line. On a shared trip each thing says who does it,
 // or that everyone does it for themselves, with how many have and who has not yet.
-import { Avatar, BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Select } from "@mini/kit";
+import { Avatar, BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Select, textPx } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { dateText } from "./days";
 import { AddSection, dots, enterSaves, useSaving, useTicks } from "./parts";
@@ -20,7 +20,7 @@ export function TodoForm({ item, people, onSave, onClose }: { item: TodoOut; /**
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
       <div class="tr-form" onKeyDown={enterSaves(save)}>
         <Field label="What" {...wrong(text)} value={text} onInput={setText} onEnter={save} autoFocus />
-        <DateField label="Do it by (optional)" value={day} onInput={setDay} width={170} />
+        <DateField label="Do it by (optional)" value={day} onInput={setDay} width={textPx(170)} />
         {people.length > 0 && <Select label="Who does it" value={who} onChange={setWho} options={[...people.map((p) => ({ value: p.id, label: p.you ? "You" : p.name })), { value: EVERYONE, label: "Everyone, each for themselves" }, { value: "", label: "Nobody yet" }]} />}
         <ErrorNote id={errorId} error={error} />
       </div>
@@ -49,7 +49,7 @@ export function TodoPart({ data, desk, asked, onAsked }: { data: TripOut; desk: 
   const read = (typed: string) => parseTodoLine(typed, today, trip.to);
   const add = async (typed: string) => { await trips.call("trips.todo.add.v1", { trip: trip.id, ...read(typed) }); await desk.reload(); };
   const give = (t: TodoOut, say: string, change: { who?: string; done?: boolean; instead?: boolean }) => attempt(desk, async () => {
-    try { const r = await trips.call("trips.todo.update.v1", { trip: trip.id, item: t.id, ...change }); desk.tell(`${say}: ${t.text}`, r.undo); } finally { await desk.reload(); }
+    try { const r = await trips.call("trips.todo.update.v1", { trip: trip.id, item: t.id, ...change }, change.instead ? trips.reading(`j.${t.id}`, t) : undefined); desk.tell(`${say}: ${t.text}`, r.undo); } finally { await desk.reload(); }
   });
   const remove = (t: TodoOut) => attempt(desk, async () => {
     const r = await trips.call("trips.remove.v1", { trip: trip.id, items: [t.id] });
@@ -91,10 +91,10 @@ export function TodoPart({ data, desk, asked, onAsked }: { data: TripOut; desk: 
       </AddSection>}
     {menu && at && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${at.text}`} onClose={() => setMenu(null)}>
       <MenuItem icon="edit" onClick={ask(() => setEditing(at))}>Edit…</MenuItem>
-      {shared && !at.everyone && (at.who === me ? <MenuItem icon="x" onClick={ask(() => void give(at, "Nobody does it now", { who: "" }))}>I can’t do it</MenuItem>
+      {shared && !at.everyone && !at.done && (at.who === me ? <MenuItem icon="x" onClick={ask(() => void give(at, "Nobody does it now", { who: "" }))}>I can’t do it</MenuItem>
         : at.who ? <MenuItem icon="check" onClick={ask(() => void give(at, "You do it", { who: me, instead: true }))}>I’ll do it instead</MenuItem>
         : <MenuItem icon="check" onClick={ask(() => void give(at, "Done", { done: true }))}>I did it</MenuItem>)}
-      {shared && !at.everyone && <MenuItem icon="users" onClick={ask(() => void give(at, "Everyone does it", { who: EVERYONE, instead: true }))}>Everyone does it</MenuItem>}
+      {shared && !at.everyone && !at.done && <MenuItem icon="users" onClick={ask(() => void give(at, "Everyone does it", { who: EVERYONE, instead: true }))}>Everyone does it</MenuItem>}
       <MenuSep />
       <MenuItem icon="trash" danger onClick={ask(() => void remove(at))}>Delete</MenuItem>
     </Popover>}

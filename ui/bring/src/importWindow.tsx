@@ -3,6 +3,7 @@
 import { BusyButton, Button, Dialog, Disclosure, ErrorNote, LinkButton, Segmented, Select } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
+import { useGiven } from "./brought";
 import { BringFiles, type BroughtFile } from "./drop";
 import type { Found } from "./found";
 import "./importWindow.css";
@@ -38,6 +39,8 @@ export interface ImportWindowProps<F, C extends object, P extends Found> {
   onTakeBack?: () => void;
   explain: (e: unknown) => string;
   onClose: () => void;
+  /** Files chosen already, in Mini's "Bring something in" (`useBrought`). */
+  brought?: BroughtFile[] | undefined;
 }
 
 export function ImportWindow<F, C extends object, P extends Found>(p: ImportWindowProps<F, C, P>) {
@@ -77,6 +80,7 @@ export function ImportWindow<F, C extends object, P extends Found>(p: ImportWind
       if (mine === asked.current) setError(words(e));
     }
   }
+  useGiven(p.brought, choose);
   async function run(): Promise<void> {
     if (!file) return;
     setBusy(true);
@@ -117,7 +121,7 @@ function FoundView({ found }: { found: Found }) {
       {found.notes.map((n) => <p key={n}>{n}</p>)}
       {leftOut > 0 && (
         <Disclosure title={`${leftOut} left out`} sub={found.leftReasons.join(" ")}>
-          <ul class="bring-left">{leftRows.map((r, i) => <li key={i}>{r.line !== undefined && <span class="num muted">{`Row ${r.line} `}</span>}<span>{r.text || "(empty)"}</span> <span class="muted">{r.reason}</span></li>)}</ul>
+          <ul class="bring-left">{leftRows.map((r, i) => <li key={i}>{r.line !== undefined && <span class="num muted">{`${found.counted ?? "Row"} ${r.line} `}</span>}<span>{r.text || "(empty)"}</span> <span class="muted">{r.reason}</span></li>)}</ul>
           {leftOut > leftRows.length && <p class="muted">{`And ${leftOut - leftRows.length} more.`}</p>}
         </Disclosure>
       )}

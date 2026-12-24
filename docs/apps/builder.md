@@ -18,7 +18,7 @@ work for one person alone, and Request desk and Team leave also for a team that 
 home in place, and `Surprise me` puts a random idea in the box.
 
 `Your apps` lists every kept app, with search and sorting from four apps on. The app that is open now comes first, marked
-`Open now`, and pressing it goes back to it; it can be renamed, duplicated and deleted there like the others. An app kept within
+`Last open`, and pressing it goes back to it; it can be renamed, duplicated and deleted there like the others. An app kept within
 the last day says `New` before when it was edited. `Continue <name>` shows only for work that is not an app yet. With no apps, one
 line says where they will be. `Start from a template`, which opens the developer studio's template picker, and `Keyboard
 shortcuts` are at the foot of the page. An app this Mini has installed says `In your Mini`, and its menu has `Open the app`.
@@ -73,7 +73,8 @@ button: `Add to my Mini`, or `Update in my Mini` with `Open` beside it. When the
 **After it is published** an app can go on changing. `Change in Builder`, in the app's own menu and in its Library settings, opens it
 here. People keep the version they have until you publish again: the header says which one that is, and Publish lists what is new
 since. When a version would hide something people have put in, Publish and Share say what, and `Ask Builder to keep it` writes the ask
-for you. `Earlier versions` in Publish puts one you published before back on screen; publish it to give it to people
+for you. When people have an earlier version, Share also asks `What is new in it?`; they read your words once, at the top of the app,
+after they update. `Earlier versions` in Publish puts one you published before back on screen; publish it to give it to people
 ([how it works](../design/builder-updates.md)).
 For an app that a teammate makes, `Change in Builder` offers `Suggest a change…` instead: the maker reads it when they open the app, and
 tells you once it is in ([how it works](../design/builder-team-apps.md)).
@@ -92,7 +93,7 @@ Words typed in `Notes` or `Try another way` are still there after Esc or a press
 they are saved.
 
 Each change in the chat ends with one quiet line: `Version 3`, whether it is `On screen` or `Undone`, when, `Show changes` and
-`Go back`. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An
+`Go back`, or `Bring back` on one that is undone. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An
 ask that comes to nothing stays in the chat with why, `Try again` and `Change what I asked`. Once an app has seven changes, all
 but the last four fold into `8 earlier changes`: one line each, and a press opens a change in full. The version on screen never
 folds.

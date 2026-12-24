@@ -508,6 +508,8 @@ pub struct HostState {
     pub ended_tasks: Mutex<HashSet<String>>,
     /// Apps whose stored data is being moved to a new version or put back (Task 13): other writes to it are refused meanwhile.
     pub moving: crate::apps::migrate::Moving,
+    /// The changes agent runs listed first, and what the person's one yes to each list still covers (together.rs).
+    pub together: crate::together::Lists,
     /// Sessions apps publish with `notify/sessions` (chats, runs, anything with a view to reopen): app id → rows. In memory only: a
     /// session is a thing that is happening now, and an app republishes when it starts.
     pub app_sessions: Mutex<HashMap<String, Vec<Value>>>,
@@ -1103,18 +1105,23 @@ const TEAM_FOLDERS: &str = "core:team-folders";
 
 /// A folder as the person typed it, checked: a leading `~` is their home folder, and what is stored is the full path.
 pub fn folder_from(raw: &str) -> MiniResult<String> {
+    let folder = expand_home(raw)?;
+    let folder = folder.to_str().ok_or_else(|| MiniError::invalid("Folder must be a path Mini can read."))?.to_string();
+    validate_folder(&folder)?;
+    Ok(folder)
+}
+
+/// A typed path with a leading `~` made the person's home folder. Not checked.
+pub(crate) fn expand_home(raw: &str) -> MiniResult<PathBuf> {
     let raw = raw.trim();
-    let folder = match raw.strip_prefix('~') {
+    Ok(match raw.strip_prefix('~') {
         Some(rest) if rest.is_empty() || rest.starts_with(std::path::is_separator) => {
             let home = std::env::home_dir().ok_or_else(|| MiniError::invalid("Your home folder could not be found."))?;
             let rest = rest.trim_start_matches(std::path::is_separator);
             if rest.is_empty() { home } else { home.join(rest) }
         }
         _ => PathBuf::from(raw),
-    };
-    let folder = folder.to_str().ok_or_else(|| MiniError::invalid("Folder must be a path Mini can read."))?.to_string();
-    validate_folder(&folder)?;
-    Ok(folder)
+    })
 }
 
 pub fn validate_folder(f: &str) -> MiniResult<()> {

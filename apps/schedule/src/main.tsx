@@ -1,17 +1,22 @@
-import { watchContactPick, watchMakeApp } from "@mini/kit";
+import { watchContactPick, watchMakeApp, watchProjectHere, watchProjectPick } from "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { App } from "./App";
 import { watchGravity } from "./gravitySoon";
 import { watchOthers } from "./useOtherPlaces";
 import { JOIN_ACTION, joinAndSay } from "./joinAction";
-import { CREATE_ACTION, UNDO_ACTION, aboutRefused, addTyped, isPerson, runCreate, runUndo, takeBackTyped, withWayBack, type Say } from "./askedEvent";
+import { CHANGE_ACTION, REMOVE_ACTION, addedWayBack, beforeStore, runChange, runRemove } from "./askedChange";
+import { CREATE_ACTION, UNDO_ACTION, aboutRefused, addTyped, fromRefused, isPerson, runCreate, runUndo, takeBackTyped, withWayBack, type Say } from "./askedEvent";
+import { DAY_SAVE_ACTION, runSave } from "./daySave";
+import { FREE_ACTION, RESTORE_ACTION, runFree, runRestore } from "./freeForApp";
 import { TypedLine, UNDO, addedWords } from "./typedAsk";
+import { POINT_ADD, POINT_UNDO, runAddPoint, runTakePoint } from "./sharePoint";
 import { TYPE_ACTION } from "./typedLine";
 import { localeHour12, localeWeekStart } from "./locale";
 import { watchReminderJoin } from "./reminderJoin";
 import { watchCardNotes } from "./aroundPress";
 import { watchCardReady } from "./readyPress";
+import { watchCardFocus } from "./focusCard";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
@@ -24,6 +29,9 @@ watchMakeApp(mini);
 watchOthers();
 // "Choose from People" beside a box for names: whether Mini offers it, heard as early.
 watchContactPick(mini);
+// Events in projects (labs): whether "Add to project…" may be offered, and which events the project in the sidebar has.
+watchProjectPick(mini);
+watchProjectHere(mini);
 // "Join meeting" (joinAction.ts): registered here, not in App, so it is there when the first command arrives; it waits for the
 // open schedule to be ready (a press right after Mini opens Schedule can come first). A refusal is also said as a failure toast (it did not work), since the
 // sidebar and the Dashboard show nothing of the answer.
@@ -31,11 +39,22 @@ mini.handle(JOIN_ACTION, (input: unknown) => joinAndSay(input, (text) => mini.ui
 // "Add an event" from Chat (askedEvent.ts): registered here for the same reason. It answers in words Chat can say, so nothing more is shown.
 // Who asks is what the host says, never what the input says: an app may say which of its own tasks an event is for, and take that event back.
 mini.handle(CREATE_ACTION, (input: unknown, ctx) => {
-  const message = aboutRefused(input, ctx.actor);
+  const message = aboutRefused(input, ctx.actor) ?? fromRefused(input, ctx.actor);
   if (message) return { created: false, message };
-  return runCreate(input).then((made) => (isPerson(ctx.actor, ctx.task) ? withWayBack(made) : made));
+  return runCreate(input).then((made) => (isPerson(ctx.actor, ctx.task) ? withWayBack(made) : ctx.actor?.kind === "app" && !ctx.task ? made : addedWayBack(made, beforeStore(mini.kv))));
 });
+// A point for a team event's shared list from Board or Check-ins, and taking it back (sharePoint.ts).
+mini.handle(POINT_ADD, (input: unknown, ctx) => runAddPoint(input, ctx.actor, ctx.task));
+mini.handle(POINT_UNDO, (input: unknown, ctx) => runTakePoint(input, ctx.actor, ctx.task));
 mini.handle(UNDO_ACTION, (input: unknown, ctx) => runUndo(input, ctx.actor, undefined, undefined, ctx.task));
+// Moving one of the person's own events, or taking it off (askedChange.ts).
+mini.handle(CHANGE_ACTION, (input: unknown, ctx) => runChange(input, ctx.actor, ctx.task));
+mini.handle(REMOVE_ACTION, (input: unknown, ctx) => runRemove(input, ctx.actor, ctx.task));
+// A day plan the Agent worked out (dayPlan.ts), once the person agreed to it.
+mini.handle(DAY_SAVE_ACTION, (input: unknown) => runSave(input));
+// Board frees the time of a task that is done, and puts it back (freeForApp.ts).
+mini.handle(FREE_ACTION, (input: unknown, ctx) => runFree(input, ctx.actor, ctx.task));
+mini.handle(RESTORE_ACTION, (input: unknown, ctx) => runRestore(input, ctx.actor, ctx.task));
 // A line typed in the Up next widget (typedAsk.ts), and the Undo of the notice that says what was added.
 const say: Say = (text, undo) => mini.ui.toast(text, undo ? UNDO : undefined);
 mini.handle(TYPE_ACTION, (input: unknown, ctx) => {
@@ -52,6 +71,8 @@ watchReminderJoin(mini, (text) => mini.ui.toastError(text));
 watchCardNotes(mini, (text) => mini.ui.toastError(text));
 // And the button that opens what was wanted ready (readyPress.ts, Labs).
 watchCardReady(mini, (text, wrong) => { if (wrong) mini.ui.toastError(text); else mini.ui.toast(text); });
+// And "Start focus" for a block of a day plan (focusCard.ts).
+watchCardFocus(mini, (text, wrong) => { if (wrong) mini.ui.toastError(text); else mini.ui.toast(text); });
 mini.ready().then(
   () => render(<App />, root),
   (e) => { root.innerHTML = ""; const p = document.createElement("p"); p.className = "boot-error"; p.textContent = e instanceof Error ? e.message : String(e); root.append(p); },

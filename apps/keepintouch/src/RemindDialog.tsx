@@ -1,6 +1,6 @@
 // "Remind me in the morning": a switch, a time, and Mondays. What it may say and when is in remind.ts.
 import { mini } from "@mini/sdk";
-import { BusyButton, Button, Dialog, ErrorNote, SettingRow, TimeField, Toggle } from "@mini/kit";
+import { BusyButton, Button, Dialog, ErrorNote, SettingRow, TimeField, Toggle, textPx } from "@mini/kit";
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { isClock, keepReminder, readReminder, type Reminder } from "./remind";
 import { explain } from "./usePeople";
@@ -46,9 +46,9 @@ export function RemindDialog({ was, onSave, onClose }: { was: Reminder; onSave: 
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
       <form class="kt-form" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) { e.preventDefault(); void save(); } }}>
         <div>
-          <SettingRow first title="Morning reminder" sub="Says when there is a birthday or another date today or tomorrow, without the name. Only while Mini is open." control={<Toggle on={on} onChange={setOn} label="Morning reminder" />} />
+          <SettingRow first title="Morning reminder" sub="Says when there is a birthday, another date or a promise for today or tomorrow, without the name. Only while Mini is open." control={<Toggle on={on} onChange={setOn} label="Morning reminder" />} />
           {on && <>
-            <SettingRow title="Time" control={<TimeField ariaLabel="Time" value={at} onInput={setAt} width={130} />} />
+            <SettingRow title="Time" control={<TimeField ariaLabel="Time" value={at} onInput={setAt} width={textPx(130)} />} />
             <SettingRow title="Also tell me on Mondays who I have not talked to in a while" sub="Says how many people are under Say hello." control={<Toggle on={hello} onChange={setHello} label="Also tell me on Mondays who I have not talked to in a while" />} />
           </>}
         </div>

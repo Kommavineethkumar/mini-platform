@@ -7,13 +7,26 @@ at its passage has to be searched for by hand, so the apps share one shape for t
 |---|---|---|
 | `page` | `url`, `title?`, `quote?` | the Browser at the page; at the passage when `quote` is given (`{ url, quote }`) |
 | `document` | `path` (in the workspace), `page?`, `title?`, `quote?` | the Reader at the page, with the words lit (`{ path, page, quote }`) |
-| `file` | `path` (in the workspace), `title?` | Files, at the file: a picture, a table, plain text. An app older than this kind reads it as no source |
+| `file` | `path` (in the workspace), `line?`, `title?` | Files, at the file: a picture, a table, plain text; the Editor, at the line, when there is one. An app older than this kind reads it as no source |
 | `note` | `id`, `title?` | the note |
 | `chat` | `id`, `title?` | the chat |
+| `task` | `id`, `title?` | the task on its board |
+| `event` | `id`, `day` (`YYYY-MM-DD`, the day it starts on), `title?` | Schedule at the event on that day |
+| `board` | `id?` (a copy board of this device), `go?` (the shapes, as a Canvas link names them), `title?` | Canvas, at those shapes |
+| `session` | `id`, `title?` | the session in Creative |
+| `app` | `id` (its project in Builder), `title?` | the app in Builder |
+
+Every kind but `page` may also say where the thing is: `place`, `{ workspace, project? }`, ids as `mini.context` has them. It is what
+lets a chip in one project open a task of another: `sourceView(from, mini.context)` adds `context` when the thing is somewhere else, and
+Mini goes there first (it checks that the place is one of the person's). A chat, a file, a PDF and an app belong to the whole workspace, so
+they never move the person out of a project. A sender may leave `place` out; whoever keeps the source adds where it was read
+(`placedSource`). It is ids about this person's workspaces, so it is never written where other people can read it.
 
 * **Read it with `parseSource`, always.** It is the boundary between apps: only these fields, cut to size, and an address loses
   its user name, password, fragment, and the query fields that can carry a session or a campaign.
-* **Open it with `sourceView`**, on the person's own press, and name it with `sourceLabel` and `sourceOpenLabel`.
+* **Open it with `sourceView(from, mini.context)`**, on the person's own press, and name it with `sourceLabel` and `sourceOpenLabel`.
+* **A view's own params are a way back too.** An intent may carry `back` (`{ view, params }`, `parseIntentBack`): `sourceOfView(app, params)`
+  turns it into a source, with the app the host named as the sender. A view that shows no one thing gives none.
 * **A private tab has no source.** The Browser refuses before it reads the tab (cross-app-flow.md).
 * **A file's or a PDF's path is about this computer.** It never goes onto a board, a session or a page other people can see. A page's
   address may.
@@ -30,7 +43,12 @@ A note keeps a source as readable Markdown and nothing else, so its text is all 
   beside it is the title of a file picked from the computer, which has no path, so it is not a source. A PDF that came from the web
   has its address before the file, `> — Source: Title · https://… · papers/a.pdf, page 3 · via Reader`: still one source, the file,
   and "Kept about this" for that page finds the note too;
+* `> — Source: march.pdf · Bills/march.pdf, page 2 · via Files`, for any file of the workspace: a PDF opens in the Reader, another file
+  in Files. The agent writes these when it sums up a folder ([folder-facts.md](folder-facts.md));
 * `> [Title · site](https://…)` as the last line of a quote, after an empty quoted line (a quote taken from the pane beside it);
+* `> — Source: Title, by Author · page 12, location 170-172 · via Kindle`, for a book (`sources/books.ts`). Nothing here opens it, so
+  it has no chip and is no `SourceRef`. Its quotes still show in Your sources under the book, opening the note, and the book is in "Sources
+  in this note", the source list and the references. An author after ", by", or a page or location in a part of its own, is what makes it one;
 * `## Title` with the page's address under it, for the highlights the Browser gathers from several pages. Highlights carry their
   colour mark, which is taken off the words that are looked for.
 
@@ -61,11 +79,51 @@ A line that names no place (`Source: Voice`, a chat, a page number without a fil
   In a note other people can open, a PDF is named by its title and page, never its path, and what an app keeps for the person
   alone with no page or PDF behind it (Agent memory) is not offered. The same quote can start a note, or go into one the person
   picks, from a row opened in the sources list.
+* **Find support for this** (`apps/notes/src/support/`), in More while words are chosen or the caret is in a sentence, beside
+  Reword in the bar at chosen words, or Ctrl- or Cmd-Shift-6, lists passages the person already has that say something close to that
+  sentence, the closest first: from their PDFs, the pages they highlighted, Read later and saved articles, and their other notes. The
+  panel does not say that a passage backs the sentence; the person judges. A press opens the passage at its place. "Add under the
+  sentence" writes the quote and its source line right after the paragraph, under what was added there before, with Undo; another note
+  is named by a link to it. The sentence is followed while the note is written on.
+  **No model.** `@mini/sdk/passages` takes the words of the sentence that say something (small words go by its language, numbers and
+  names weigh more) and finds them in their other everyday forms. A passage counts by how much of the sentence it says, and how close
+  together; it needs two of the words and about a third of their weight. The words stand in the panel's search field, to change.
+  **From what is kept.** The Reader answers from the text "Find in all PDFs" kept (`reader.passages.find.v1`, a part every half
+  second) and says how many PDFs that is; it opens no file. The `kept.items` apps are asked for two of the words at a time, since they
+  find a thing only when every word is in it, so a passage without two of the four weightiest words is missed there. An app that is
+  slow or refuses is named. In a note other people can open, a PDF is named by its title and page, and what an app keeps for the
+  person alone is never listed.
+* **Ask about these**, in Sources in this note and under ticked rows of Your sources, opens the Agent beside the note with exactly those
+  sources attached and the question left to the person. "Put in the note" under the answer brings it back as text with a source line for
+  each place, where the person was writing (`apps/notes/src/askset/`; cross-app-flow.md, "Ask about these sources").
 * **A quote added to a note** whose last quote is from the same place (the same citation to the letter) joins it above that one
   line, so the citation stays the last line, where Stream reads it (`apps/notes/src/capture/add.ts`).
 * **On the PDF itself** (Labs, the Reader's `labsEchoes`): the Reader asks Notes which notes quote the open PDF and marks those
   passages in its margin. `apps/notes/src/about/echoes.ts` reads the same source lines back and answers the Reader alone
   ([cross-app-flow.md](cross-app-flow.md), "What the Reader sends out").
+
+## The note beside what you read
+
+"Take notes beside this" (under More… in the page's menus and in the Reader's More menu; "Take notes beside this page" or "this PDF" in
+the command bar) opens Notes beside the page or PDF, view `beside`. Words selected there then go into that note with one press, "Add to
+“Harbour notes”": in the right-click menu on a page and in Reader mode, on Mini's selection card and in More for a PDF. No sheet
+opens. A toast says which note they went to, with Undo add and Open note.
+
+* **Which note.** With no note that quotes the place yet, one named after it is made at once. When some do, they are offered first,
+  then a new note, then any other. "Change note" chooses again and "Stop" forgets the choice; a note that was made for it and is
+  still empty goes to Trash. The choice is one record for each page or PDF in Notes' own storage on this device
+  (`beside:notes`, `apps/notes/src/beside/model.ts`), so it is there after a restart, also with the pane closed.
+* **Notes does the writing**, with the rules of "Save to Notes" (`capture/add.ts`): the same quote and source line, and a quote from
+  the same place joins the one before it over one source line. The same words from the same place are added once. Undo takes out
+  exactly what was put in, also when the note went on, and leaves words that were changed.
+* **The apps only hand over** (`@mini/sdk/readingNote`). They ask Notes which places have a note, and ask for one by its key only when it
+  is among them, so Notes does not hear of the other pages someone selects words in. `notes.beside.find.v1`, `.add.v1` and
+  `.undo.v1` answer the person, the Browser (pages) and the Reader (PDFs); an agent's run and any other app hear that nothing is chosen.
+* **A team's note** lives in the team's room, which only a view of Notes can write. The worker answers `view`, and the words are added by
+  the pane beside, which opens for it. The strip and the choice say "Shared with everyone in …", the row says "(shared)", and a
+  PDF is named by its title and page, never its path. Someone who may only view the notes is offered nothing.
+* A note marked so that other apps only read it is left alone, and the toast says so. A private tab and a PDF picked from the
+  computer are never offered.
 
 ## Where you used it
 
@@ -102,9 +160,14 @@ pure, and `parseCiteDetails` is its boundary.
   the file name, the text or a computer's user name), the DOI from the metadata or the one DOI the first page is about, the arXiv
   stamp, and a year that is printed. The year the file was made counts only when the page has it too; otherwise the form names it
   as a hint. *Properties* shows the citation, the style and "Edit details"; *Copy citation* there and in More uses the same. What a
-  person wrote stands for the whole until "Use what the PDF says".
+  person wrote stands for the whole until "Use what the PDF says". Between the two stands what a file of references the person brought in
+  says of the PDF (`given`, [bring-and-keep.md](bring-and-keep.md), "What a person read"), part by part over what was found.
 * **Kept** by workspace and path in the Reader's storage (`mini.reader.cite.v1:`): what was found, and the person's own beside it.
   A renamed PDF takes the person's own along, and its old path leads to the new one.
+* **The papers a PDF points to** (`apps/reader/src/refs/`): *More › References* lists the entries of the PDF's own reference
+  section. `parse.ts` reads the authors, title, year and ids of an entry only where its style marks them off; otherwise the entry is
+  shown, and saved, as printed. An entry is one of the person's PDFs by DOI or arXiv id, or else by its whole title, and the list
+  says which. *Save to Notes* writes the ticked ones in the same style as *Copy citation*, each with a to-do box.
 * **References** in Notes, the other side of "Sources in this note" (`apps/notes/src/sources/references.ts`), writes "References" at
   the end of the note: one line for each work, in order of author. It asks the Reader for the note's PDFs
   (`reader.cite.details.v1`) while it is open and makes do with the source line when there is no answer. An update writes only
@@ -130,3 +193,6 @@ pure, and `parseCiteDetails` is its boundary.
   card (`mini.creative.sources.v1`, the newest 500). Reading follows the same rule. A card whose source does not read stands without one.
 * **Stickies** put on a board from the Browser, the Reader, Notes and the Agent each carry the place they came from
   (cross-app-flow.md, "Put on a board from research apps").
+* **Flashcards** (`apps/flashcards/src/source.ts`): the optional field `source` on a card, a `SourceRef` with the words the card rests on,
+  and `made`, the two sides as they came from there, which tell a card the person changed from one they did not. Making cards from the same
+  place again (`sourceKey`) updates them. A card never takes its source into a deck that teammates share.

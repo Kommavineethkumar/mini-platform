@@ -21,7 +21,7 @@ type Parts = typeof import("./load");
 let loaded: Parts | null = null;
 const load = async (): Promise<Parts> => { loaded ??= await import("./load"); return loaded; };
 
-export const SAY_KEY = "Mod+Shift+I";
+const SAY_KEY = "Mod+Shift+I";
 const ASK_KEY = "mini.editor.ask.v1";
 /** What was said yes to is one record for the whole Editor: a yes to one thing keeps the others. */
 const host: ModelHost = {

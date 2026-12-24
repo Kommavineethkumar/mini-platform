@@ -2,6 +2,7 @@
 import { Button, IconButton, MenuItem, MenuSep, Popover, useKeepFocus, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { perYear } from "./core";
+import { withWish } from "./limit";
 import { capital } from "./outlook";
 import { sayPrice } from "./Price";
 import { rhythmText } from "./days";
@@ -18,7 +19,7 @@ export interface WishActs {
 }
 
 export function WishPage({ row, today, subs, onStart, onRefuse, onAgain, onRewish, onWithdraw, onUse }: WishActs & { row: WishRow; today: string; subs: TeamSubs }) {
-  const { me, can, team } = subs, { wish } = row, mine = wish.by.id === me.id, price = (n: number) => sayPrice(n, wish.currency);
+  const { me, can, team } = subs, { wish } = row, mine = wish.by.id === me.id, price = (n: number) => sayPrice(n, wish.currency), left = subs.limit && !wish.no ? withWish(subs.limit.limit, subs.rows, wish, sayPrice) : "";
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const page = useRef<HTMLDivElement>(null);
   useKeepFocus(page);
@@ -29,6 +30,7 @@ export function WishPage({ row, today, subs, onStart, onRefuse, onAgain, onRewis
       <div class="bi-top">
         <p class="bi-price-now"><b class="num">{capital(price(wish.amount))}</b> <span class="muted">{rhythmText(wish.every, wish.unit)}</span></p>
         <p>{wishText(row, me, today)}{`. ${capital(price(perYear(wish, wish.amount)))} a year.`}</p>
+        {left && <p>{left}</p>}
       </div>
       {can && <div class="bi-acts">
         {!wish.no && <Button icon="check" haspopup="dialog" onClick={() => onStart(row)}>We pay for it now</Button>}

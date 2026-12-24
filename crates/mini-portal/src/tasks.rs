@@ -14,6 +14,8 @@
 pub mod discussion;
 #[path = "task_given.rs"]
 pub mod given;
+#[path = "task_deleted.rs"]
+pub mod deleted;
 #[path = "task_work.rs"]
 pub mod work;
 #[path = "task_run_control.rs"]
@@ -828,6 +830,8 @@ pub fn get_board(
         // `columns` is "may change this board's setup" (columns and fields); `force` is "may move a card past its
         // unfinished blockers"; `levels` says where a template may be applied
         "can": {"write": can_write, "delete": can_write && can_manage, "columns": can_columns,
+                // a deleted task is kept for a while: `GET …/board/deleted`, `POST /tasks/{id}/restore`
+                "restore": can_write,
                 "force": can_write && can_columns,
                 "levels": {"org": can_org, "workspace": can_manage, "project": sc.project_id.is_some() && can_columns}},
     }))
@@ -3549,6 +3553,7 @@ pub fn delete_task(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> 
 fn delete_task_row(tx: &mut Tx<'_>, user: &User, t: TaskRow) -> MiniResult<Value> {
     let sc = Scope::of_task(&t);
     let board = board_or_default(tx, &sc)?;
+    let kept_until = deleted::keep(tx, user, &t, now_ms())?;
     tx.delete_task(&t.id)?;
     compact(tx, &board, &t.column_id)?;
     audit(
@@ -3561,7 +3566,7 @@ fn delete_task_row(tx: &mut Tx<'_>, user: &User, t: TaskRow) -> MiniResult<Value
         &t.id,
         json!({"title": t.title, "column": column_name(&board, &t.column_id), "createdBy": t.created_by, "workspaceId": t.workspace_id, "projectId": t.project_id}),
     )?;
-    Ok(json!({"ok": true}))
+    Ok(json!({"ok": true, "keptUntil": kept_until}))
 }
 
 pub fn list_comments(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
@@ -3589,8 +3594,15 @@ pub fn read_comments(tx: &mut Tx<'_>, user: &User, id: &str, input: ReadIn) -> M
 const TAKEN: &str = "I have this.";
 /// And how the two answers to work they were asked to look at start: "not yet" (`sentBackBody`) and "it is fine" (`looksGoodBody`).
 const LOOKED: [&str; 2] = ["Sent back.", "Looks good."];
+/// How the request itself starts (`readyBody`).
+const ASKED_TO_LOOK: &str = "Ready for review.";
 
 pub fn add_comment(tx: &mut Tx<'_>, user: &User, id: &str, input: CommentIn) -> MiniResult<Value> {
+    add_comment_to(tx, user, id, input, None)
+}
+
+/// `answered`: the comment on this task that it answers.
+fn add_comment_to(tx: &mut Tx<'_>, user: &User, id: &str, input: CommentIn, answered: Option<&TaskComment>) -> MiniResult<Value> {
     let t = find_task(tx, id)?;
     require(tx, user, Perm::WriteTasks, &Scope::of_task(&t))?;
     let body = input.body.trim().to_string();
@@ -3629,7 +3641,8 @@ pub fn add_comment(tx: &mut Tx<'_>, user: &User, id: &str, input: CommentIn) -> 
         tx.notifications_taken(&t.id, &user.id)?;
     }
     if c.from.is_none() && LOOKED.iter().any(|w| c.body.starts_with(w)) {
-        tx.notifications_reviewed(&t.id, &user.id)?;
+        // An answer to an earlier request says nothing of what was asked since.
+        tx.notifications_reviewed(&t.id, &user.id, answered.filter(|a| a.body.starts_with(ASKED_TO_LOOK)).map(|a| a.created_at))?;
     }
     discussion::mentions(tx, user, &t, &c)?;
     // a bot's comment is `via` its name: in the event every board reader hears, only while the org shares bots

@@ -22,6 +22,10 @@ describe("searchSettings", () => {
     expect(searchSettings(all, "pair")[0]).toMatchObject({ value: "relay", row: "relay-pair-link" });
     expect(searchSettings(all, "pair").map((h) => h.value)).toContain("labs");
   });
+  it("finds what teammates see of this window by the name of the list it is about, as that is called now and as it was", () => {
+    for (const w of ["here now", "who is here"]) expect(searchSettings(SECTIONS, w)[0], w).toMatchObject({ value: "privacy", row: "show-open-to-team" });
+    expect(searchSettings(SECTIONS, "here now")[0].match).toBe("Here now");
+  });
   it("finds what round 1 renamed by its old words, on the row it is now", () => {
     const all = [...SECTIONS, { value: "accounts", label: "Accounts and organisations", icon: "org" }, { value: "engine", label: "Browser engine", icon: "cpu" }, { value: "diagnostics", label: "Diagnostics", icon: "cpu" }];
     for (const old of ["Thread + Lens", "Tab Zero", "Classic layout", "To do layout"]) expect(searchSettings(all, old)[0], old).toMatchObject({ value: "appearance", row: "sidebar-layout" });
@@ -34,6 +38,10 @@ describe("searchSettings", () => {
     expect(searchSettings(all, "engine options")[0]).toMatchObject({ value: "engine", row: "engines-list" });
     expect(searchSettings(all, "how mini browses")[0]).toMatchObject({ value: "engine", row: "engines-list" });
     for (const w of ["Clear caches", "Open cache folder", "Show as table", "Measure disk", "Technical details", "Event loop lag"]) expect(searchSettings(all, w)[0], w).toMatchObject({ value: "diagnostics", row: "system-monitor" });
+  });
+  it("finds connecting an AI service by the key and the app it needs, and checking one", () => {
+    for (const w of ["get a key", "LM Studio"]) expect(searchSettings(SECTIONS, w)[0], w).toMatchObject({ value: "models", row: "add-provider" });
+    expect(searchSettings(SECTIONS, "check a service")[0]).toMatchObject({ value: "models", row: "providers" });
   });
   it("settings search finds the row by \"slow\", \"lag\" and \"record\"", () => {
     const all = [...SECTIONS, { value: "diagnostics", label: "Diagnostics", icon: "cpu" }];
@@ -150,7 +158,7 @@ describe("words people try first", () => {
 // exists in those files. Rows whose ids are built from data (`release-${key}`) are listed by hand.
 const FILES: Record<string, string[]> = {
   appearance: ["Appearance", "AccessibilityPreview", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass", "ThemePacks"], general: ["General", "ChangedSettings", "Background", "PalettePins", "YourLauncher", "LinkApps", "TipsSoFar"], shortcuts: ["Shortcuts", "Gestures"], notifications: ["Notifications", "DoNotDisturb", "NotificationApps", "InboxBell", "AgentSound"], voice: ["Voice"], tabs: ["Tabs"], menubar: ["MenuBar", "../../frame/MenubarCustomize"], lasso: ["Lasso"], handoff: ["Handoff"], relay: ["../relay/index", "../relay/Pairing", "../relay/PersistentLink", "../relay/FollowHostApps", "../relay/Devices"],
-  workspaces: ["Workspaces"], engine: ["engine"], diagnostics: ["Diagnostics", "DiagnosticsSummary", "SlowMomentRow", "LogActions"], running: ["Running"], about: ["About", "AboutData"], agent: ["AgentAccess", "TrustLedger"],
+  workspaces: ["Workspaces"], engine: ["engine"], diagnostics: ["Diagnostics", "DiagnosticsSummary", "SlowMomentRow", "LogActions"], running: ["Running"], about: ["About", "AboutData"], agent: ["AgentAccess", "AgentApps", "TrustLedger"],
   models: ["Models", "RunCosts", "AgentHarness"], agents: ["Agents", "PlatformTools"], "mcp-servers": ["McpServers", "AgentIds"], vault: ["Vault"], accounts: ["Accounts"], developer: ["Developer"],
   privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup", "PrivacyJournal", "PrivacyReceipt", "PrivacyTape", "PrivacyGlance", "PrivacyClipboard", "PrivacyRecall", "PrivacyTeam", "PrivacyTouch"],
 };

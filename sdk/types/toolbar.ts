@@ -7,7 +7,7 @@ export const TOOLBAR_ITEMS_PREFIX = "toolbar.items.";
 /** Core setting: keep the address bar in the band while several panes are open (follows the focused Browser). */
 export const TOOLBAR_MULTIPANE_KEY = "toolbar.multipane";
 
-export const TOOLBAR_LIMITS = { url: 2048, text: 200, items: 24, menu: 64, suggestions: 12, id: 80, color: 64 } as const;
+export const TOOLBAR_LIMITS = { url: 2048, text: 200, items: 24, menu: 96, suggestions: 12, id: 80, color: 64 } as const;
 
 /** A page colour the app may hand over: hex or rgb()/hsl() only, no names, no `var()`, no `url()`. Anything else is dropped. */
 const TOOLBAR_COLOR = /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgb|hsl)a?\([0-9a-z.,%\s/+-]{1,48}\))$/i;
@@ -33,6 +33,9 @@ export interface ToolbarItem {
   live?: boolean;
   /** An empty place rather than a thing: the button is drawn with a dashed outline (the Browser's extension-shaped hole, until it is filled). */
   hollow?: boolean;
+  /** Seldom needed: while it waits in the menu it goes with the rows behind "More…", so the everyday rows stand first. Its place in the
+   *  bar and in Customize toolbar is the same. A shell that does not know the field lists it with the other items, as before. */
+  rare?: boolean;
   shortcut?: string;
 }
 
@@ -49,6 +52,9 @@ export interface ToolbarMenuEntry {
   check?: boolean;
   /** `sep`: a separator; `title`: a small heading; `zoom`: the zoom row (value in `sub`, presses `zoom:out`, `zoom:reset`, `zoom:in`). */
   kind?: "sep" | "title" | "zoom";
+  /** On a `title`: the rows under it, up to the next `title` or `sep`, wait behind it as a group that opens in place ("For developers").
+   *  Its `icon` is the group's own. A shell that does not know the field draws the heading with its rows under it, as before. */
+  fold?: boolean;
 }
 
 /**
@@ -168,6 +174,7 @@ function parseItem(raw: unknown): ToolbarItem | null {
   if (r.dot === "busy" || r.dot === "new") it.dot = r.dot;
   if (r.live === false) it.live = false;
   if (r.hollow === true) it.hollow = true;
+  if (r.rare === true) it.rare = true;
   const sc = str(r.shortcut, 24); if (sc) it.shortcut = sc;
   return it;
 }
@@ -210,6 +217,7 @@ function parseEntry(raw: unknown): ToolbarMenuEntry | null {
   if (r.disabled === true) e.disabled = true;
   if (r.danger === true) e.danger = true;
   if (r.check === true) e.check = true;
+  if (r.fold === true && e.kind === "title") e.fold = true;
   if (!e.kind && !e.label) return null;
   return e;
 }

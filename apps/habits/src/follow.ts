@@ -61,7 +61,7 @@ export async function follow(ctx: WorkerCtx, today: number): Promise<Followed[]>
   const found = habits.flatMap((h) => [...countsFor(h, done.get(h.ticksWith?.app as Ticker) ?? [], today)].map(([day, n]) => ({ id: h.id, day, n })));
   if (!found.length) return [];
   const out: Followed[] = [];
-  for (const { id, day, n } of await claim(ctx, found, today - DAYS + 1)) {
+  for (const { id, day, n } of await claim(ctx, habits.map((h) => h.id), found, today - DAYS + 1)) {
     const h = habits.find((x) => x.id === id) as Habit, plan = planOn(h, day);
     let was = 0, amount = 0;
     await changeMark(ctx, h, day, (mark) => { const next = followed(h, day, mark, n); was = mark.n; amount = next.n; return next; });

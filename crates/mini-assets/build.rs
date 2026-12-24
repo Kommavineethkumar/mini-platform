@@ -46,9 +46,9 @@ fn main() {
         }
     }
 
-    let out = out_dir.join("catalog.json");
-    write_if_changed(&out, &embedded_catalog(Path::new(&packages), &mut stat_cache));
-    println!("cargo:rustc-env=MINI_LOCAL_CATALOG={}", out.display());
+    let catalog = embedded_catalog(Path::new(&packages), &mut stat_cache);
+    let catalog_gz = if catalog.is_empty() { Vec::new() } else { gzip_cached(&catalog, &out_dir, is_release) };
+    write_if_changed(&out_dir.join("catalog.json.gz"), &catalog_gz);
 
     let licences = format!("{manifest_dir}/../../third-party-licenses.json");
     println!("cargo:rerun-if-changed={licences}");

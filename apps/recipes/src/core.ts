@@ -7,23 +7,31 @@ import { type BotLookInfo, botLookOf } from "@mini/types";
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { NoteScheduleForm, NoteScheduleView } from "@mini/sdk/runs";
 import type { ExpectedRoutine, RecipesUndo } from "./undo";
+import type { RunFail } from "./whyStopped";
 import { HOME } from "./ready/home";
+import { READING } from "./ready/reading";
 import { PLAN } from "./ready/plan";
 import { AHEAD } from "./ready/ahead";
 import { EVERYDAY } from "./ready/everyday";
+import { AFTER } from "./ready/happened";
 import { TEAM } from "./ready/team";
 import { TIDY } from "./ready/tidy";
 import { WORK } from "./ready/work";
 import type { RunUndone, StepMade, StepUndo } from "./runHints";
 import type { RunUndoInput, RunUndoOutput } from "./runUndo";
+import type { BarResult } from "./typedResult";
 import { type When, waitWords } from "./when";
+import type { WatchRef } from "./pageChange";
 import type { Missed, RunAgain } from "./whenAgain";
+import { checkLength } from "./longList";
 import type { TextListInput, TextListOutput } from "./textList";
 import type { TextJoinInput, TextJoinOutput, TextLinesInput, TextLinesOutput } from "./textParts";
+import { TEXT_FIND, type TextFindInput, type TextFindOutput, saysOfDocument } from "./readInside";
 import { type AfterRef, afterWords } from "./chainWords";
 import { EVENTS, eventLabel } from "./events";
 import { type StepWhen, checkEachAsks, stepExtras, wholePath } from "./stepEach";
 import type { Asked } from "./asking";
+import { didWithout, plainWhy } from "./whyFailed";
 import { QUESTION, answerParams, isQuestion, questionStep, waitingIn } from "./question";
 import type { RunAnswerInput } from "./waitingRuns";
 import { calendarProblem, calendarWords, daysBack, daysFrom, isCalendarKind, readMonthOn, writeMonthOn } from "./calendar";
@@ -180,9 +188,13 @@ export interface Routine {
   triggerOnEvent?: string;
   /** With `triggerOnEvent` `recipes.recipe.finished`: which recipe or routine it runs after (chain.ts). */
   after?: AfterRef;
+  /** With `triggerOnEvent` `browser.page.changed`: only this one of the pages the person watches (pageChange.ts). Absent: any of theirs. */
+  watch?: WatchRef;
   /** Answers taken from what happened, for a run its event starts: the input's name and the payload's key (events.ts). */
   eventInputs?: Record<string, string>;
   cooldownSec?: number;
+  /** The most times something may start it in 24 hours (eventRest.ts). Absent: the usual number. */
+  perDay?: number;
   tzOffsetMinutes: number;
   /** Also trigger this Bot after each run (event `recipes.routine.fired` unless set). */
   botTrigger?: BotRef;
@@ -192,6 +204,10 @@ export interface Routine {
   nextSlot?: number;
   /** Scheduled runs due before this (unix ms) are skipped, as the person asked (skip.ts); it runs again by itself from then on. */
   skipUntil?: number;
+  /** Nothing scheduled starts from here on (unix ms), and it goes off by itself (skip.ts `ended`): it covers for a teammate until then. */
+  endsAt?: number;
+  /** Whom it covers for, and which ask of theirs it answers (teamCover.ts). */
+  cover?: { item: string; person: string; name: string; ask: string; day: string };
   /** Failed scheduled runs in a row, kept here only for routines whose host entry is re-registered each time (time zones). */
   failures?: number;
   /** When a one-time routine ran (unix ms): it is off since then, because it is done (calendar.ts, kind `once`). */
@@ -260,6 +276,8 @@ export interface RunRecord {
   prompt?: string;
   text?: string;
   error?: string;
+  /** Why it stopped, when that is known for sure: `summary` then says it in a sentence, and the one step that puts it right follows from this (whyStopped.ts, whyFailed.ts). */
+  fail?: RunFail;
   /** Why a scheduled run did not happen on purpose (`DEFERRED_NOTE`). */
   note?: string;
   /** When a deferred run will be tried again (unix ms). */
@@ -286,6 +304,8 @@ export const TEXT_LINES = "recipes.text.lines.v1";
 export const TEXT_JOIN = "recipes.text.join.v1";
 /** Does this action do without a result it was to use? One that puts parts together leaves the missing ones out. */
 export const takesGaps = (action: string): boolean => action === TEXT_JOIN;
+/** What `recipes.text.find.v1` answers, as the editor offers it. Its manifest says the same. */
+const FOUND = { type: "object", properties: Object.fromEntries(["line", "date", "sender", "total", "amount", "currency", "number", "after", "name", "folder", "missing", "note"].map((k) => [k, { type: "string" }]).concat([["complete", { type: "boolean" }]])) };
 /** This app's own step actions, which a run does itself (worker.ts `OWN`), and what the editor calls them. */
 export const OWN_ACTIONS: readonly { id: string; appId: string; title: string; sideEffect: SideEffect; output: unknown }[] = [
   { id: "recipes.activity.v1", appId: APP_ID, title: "Summarise a day of activity", sideEffect: "none", output: { type: "object", properties: { text: { type: "string" }, count: { type: "integer" } } } },
@@ -293,6 +313,7 @@ export const OWN_ACTIONS: readonly { id: string; appId: string; title: string; s
   { id: QUESTION, appId: APP_ID, title: "Ask me a question", sideEffect: "none", output: { type: "object", properties: { answer: { type: "string" } } } },
   { id: TEXT_LINES, appId: APP_ID, title: "Split text into lines", sideEffect: "none", output: { type: "object", properties: { items: { type: "array", items: { type: "string" } }, count: { type: "integer" }, note: { type: "string" } } } },
   { id: TEXT_JOIN, appId: APP_ID, title: "Put texts together under headings", sideEffect: "none", output: { type: "object", properties: { text: { type: "string" }, count: { type: "integer" } } } },
+  { id: TEXT_FIND, appId: APP_ID, title: "Find the date, amount and sender", sideEffect: "none", output: FOUND },
 ];
 const isOwn = (action: string): boolean => OWN_ACTIONS.some((a) => a.id === action);
 export const BOT_TRIGGER = "agent.bot.trigger.v1";
@@ -306,7 +327,7 @@ export const SKIPPED_NOTE = "Skipped, as you asked";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", listRuns: "list-runs:", waitingRun: "waiting-run:", waitingRuns: "waiting-runs", team: "team:", teamRuns: "team-runs:", teamDealt: "team-dealt:" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", listRuns: "list-runs:", listRest: "list-rest:", waitingRun: "waiting-run:", waitingRuns: "waiting-runs", day: "event-day:", next: "event-turn:", appTold: "event-told:", appMisses: "event-misses:", team: "team:", teamRuns: "team-runs:", teamDealt: "team-dealt:" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },
@@ -332,6 +353,7 @@ export const APP_INFO: Record<string, { name: string; icon: string }> = {
   "dev.mini.checkin": { name: "Check-ins", icon: "check" },
   "dev.mini.sysmon": { name: "System Monitor", icon: "chart" },
   "dev.mini.platform": { name: "Mini", icon: "box" },
+  "dev.mini.articles": { name: "Articles", icon: "reader" },
   "dev.mini.belongings": { name: "Belongings", icon: "tag" },
   "dev.mini.bills": { name: "Bills", icon: "bell" },
   "dev.mini.chores": { name: "Chores", icon: "check" },
@@ -341,6 +363,20 @@ export const APP_INFO: Record<string, { name: string; icon: string }> = {
   "dev.mini.sharedcosts": { name: "Shared costs", icon: "users" },
   "dev.mini.spending": { name: "Spending", icon: "chart" },
   "dev.mini.trips": { name: "Trips", icon: "map" },
+  "dev.mini.flashcards": { name: "Flashcards", icon: "layers" },
+  "dev.mini.tables": { name: "Tables", icon: "box" },
+  "dev.mini.canvas": { name: "Canvas", icon: "box" },
+  "dev.mini.people": { name: "People", icon: "users" },
+  "dev.mini.voice": { name: "Voice", icon: "box" },
+  "dev.mini.builder": { name: "Builder", icon: "box" },
+  "dev.mini.capital": { name: "Capital", icon: "box" },
+  "dev.mini.creative": { name: "Creative", icon: "box" },
+  "dev.mini.dashboard": { name: "Dashboard", icon: "box" },
+  "dev.mini.moldable": { name: "Moldable", icon: "box" },
+  "dev.mini.portal": { name: "Portal", icon: "box" },
+  "dev.mini.remote": { name: "Remote", icon: "box" },
+  "dev.mini.testing": { name: "Tests", icon: "box" },
+  "dev.mini.vault": { name: "Vault", icon: "box" },
 };
 export const appInfo = (id: string) => APP_INFO[id] ?? { name: id.split(".").pop() ?? id, icon: "box" };
 
@@ -402,10 +438,14 @@ export const BUILTIN: Recipe[] = [
     prompt: "",
     steps: [
       { label: "Collect activity", action: "recipes.activity.v1", input: { day: "{{day}}" } },
-      { label: "Write the note", action: "notes.create.v1", input: { text: "Standup {{today}}\n\nDone ({{day}}):\n{{steps.0.output.text}}\n\nToday:\n{{focus}}" } },
+      { label: "Put it together", action: "recipes.text.join.v1", input: { parts: [
+        { heading: "Done {{day}}", text: "{{steps.0.output.text}}", count: "{{steps.0.output.count}}" },
+        { heading: "Today", text: "{{focus}}" },
+      ] } },
+      { label: "Write the note", action: "notes.create.v1", input: { text: "Standup, {{date}}\n\n{{steps.1.output.text}}" }, when: { value: "{{steps.1.output.count}}", is: "some" } },
     ],
     apps: ["dev.mini.notes"],
-    actions: ["recipes.activity.v1", "notes.create.v1"],
+    actions: ["recipes.activity.v1", "recipes.text.join.v1", "notes.create.v1"],
     mode: "ask",
     builtin: true,
     suggested: { kind: "weekdays", at: "09:00" },
@@ -491,6 +531,8 @@ export const BUILTIN: Recipe[] = [
   ...TIDY,
   ...WORK,
   ...HOME,
+  ...AFTER,
+  ...READING,
   ...EVERYDAY,
   ...PLAN,
   ...AHEAD,
@@ -560,32 +602,32 @@ const onFailOf = (v: unknown): { onFail?: OnFail } => (v === "retry" || v === "c
  * step that would send something out for each thing in a list is refused unless it asks first.
  */
 export function validateRecipe(raw: unknown, side?: (action: string) => SideEffect | undefined): Recipe {
-  if (!isRecord(raw)) throw new Error("A recipe must be an object.");
+  if (!isRecord(raw)) throw Object.assign(new Error("A recipe must be an object."), { code: "invalid_input" });
   const str = (k: string, max: number, required = false): string => {
     const v = raw[k];
     if (v === undefined || v === null) {
-      if (required) throw new Error(`${k} is required.`);
+      if (required) throw Object.assign(new Error(`${k} is required.`), { code: "invalid_input" });
       return "";
     }
-    if (typeof v !== "string") throw new Error(`${k} must be text.`);
-    if (v.length > max) throw new Error(`${k} is longer than ${max} characters.`);
+    if (typeof v !== "string") throw Object.assign(new Error(`${k} must be text.`), { code: "invalid_input" });
+    if (v.length > max) throw Object.assign(new Error(`${k} is longer than ${max} characters.`), { code: "invalid_input" });
     return v;
   };
   const title = str("title", 80, true).trim();
-  if (!title) throw new Error("Give the recipe a title.");
+  if (!title) throw Object.assign(new Error("Give the recipe a title."), { code: "invalid_input" });
   const id = str("id", 48) || slugify(title);
-  if (!ID_RE.test(id)) throw new Error("The recipe id may use lower-case letters, digits and dashes.");
+  if (!ID_RE.test(id)) throw Object.assign(new Error("The recipe id may use lower-case letters, digits and dashes."), { code: "invalid_input" });
   const category = (CATS.includes(raw.category as Category) ? raw.category : "other") as Category;
   const mode = (MODES.includes(raw.mode as Mode) ? raw.mode : "ask") as Mode;
   const inputs: RecipeInput[] = [];
   for (const i of Array.isArray(raw.inputs) ? raw.inputs : []) {
-    if (!isRecord(i)) throw new Error("Each input needs a name and a type.");
+    if (!isRecord(i)) throw Object.assign(new Error("Each input needs a name and a type."), { code: "invalid_input" });
     const name = String(i.name ?? "");
-    if (!INPUT_RE.test(name)) throw new Error(`Input name "${name}" may use letters, digits and _ and must start with a letter.`);
-    if (inputs.some((x) => x.name === name)) throw new Error(`Two inputs are called "${name}".`);
+    if (!INPUT_RE.test(name)) throw Object.assign(new Error(`Input name "${name}" may use letters, digits and _ and must start with a letter.`), { code: "invalid_input" });
+    if (inputs.some((x) => x.name === name)) throw Object.assign(new Error(`Two inputs are called "${name}".`), { code: "invalid_input" });
     const type = TYPES.includes(i.type as InputType) ? (i.type as InputType) : "text";
     const options = type === "choice" ? (Array.isArray(i.options) ? i.options.map(String).map((o) => o.trim()).filter(Boolean).slice(0, 20) : []) : undefined;
-    if (type === "choice" && !options!.length) throw new Error(`Input "${name}" is a choice: give it some options.`);
+    if (type === "choice" && !options!.length) throw Object.assign(new Error(`Input "${name}" is a choice: give it some options.`), { code: "invalid_input" });
     inputs.push({
       name,
       label: String(i.label ?? name).slice(0, 60) || name,
@@ -597,16 +639,16 @@ export function validateRecipe(raw: unknown, side?: (action: string) => SideEffe
       ...(SEVERAL_TYPES.has(type) && i.multiline === true ? { multiline: true as const } : {}),
     });
   }
-  if (inputs.length > 8) throw new Error("A recipe can have at most 8 inputs.");
+  if (inputs.length > 8) throw Object.assign(new Error("A recipe can have at most 8 inputs."), { code: "invalid_input" });
   const actions = (Array.isArray(raw.actions) ? raw.actions : []).map(String).map((a) => a.trim()).filter((a) => a && a !== QUESTION);
-  for (const a of actions) if (!ACTION_RE.test(a)) throw new Error(`"${a}" is not an action id (like notes.create.v1 or notes.*).`);
+  for (const a of actions) if (!ACTION_RE.test(a)) throw Object.assign(new Error(`"${a}" is not an action id (like notes.create.v1 or notes.*).`), { code: "invalid_input" });
   const steps: RecipeStep[] = [];
   for (const s of Array.isArray(raw.steps) ? raw.steps : []) {
-    if (!isRecord(s) || typeof s.action !== "string") throw new Error("Each step needs an action.");
-    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.v\d+$/.test(s.action)) throw new Error(`"${s.action}" is not an action id.`);
-    if (!stepAllowed(actions, s.action)) throw new Error(`Step ${s.action} is not in the recipe's list of actions.`);
+    if (!isRecord(s) || typeof s.action !== "string") throw Object.assign(new Error("Each step needs an action."), { code: "invalid_input" });
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.v\d+$/.test(s.action)) throw Object.assign(new Error(`"${s.action}" is not an action id.`), { code: "invalid_input" });
+    if (!stepAllowed(actions, s.action)) throw Object.assign(new Error(`Step ${s.action} is not in the recipe's list of actions.`), { code: "invalid_input" });
     if (isQuestion({ action: s.action })) { steps.push(questionStep(s, steps.length)); continue; }
-    if (s.input !== undefined && !isRecord(s.input)) throw new Error(`The input of ${s.action} must be an object.`);
+    if (s.input !== undefined && !isRecord(s.input)) throw Object.assign(new Error(`The input of ${s.action} must be an object.`), { code: "invalid_input" });
     if (s.action === BOT_TRIGGER) {
       const ref = cleanBotRef(s.input, STEP_EVENT);
       if (typeof ref === "string") throw new Error(`Step ${steps.length + 1}: ${ref}`);
@@ -616,9 +658,9 @@ export function validateRecipe(raw: unknown, side?: (action: string) => SideEffe
     steps.push({ action: s.action, ...(s.input ? { input: s.input as Record<string, unknown> } : {}), ...(typeof s.label === "string" && s.label ? { label: s.label.slice(0, 60) } : {}), ...(s.ask === true ? { ask: true } : {}), ...onFailOf(s.onFail), ...stepExtras(s, steps.length, false) });
   }
   if (side) checkEachAsks(steps, side);
-  if (steps.length > 10) throw new Error("A recipe can have at most 10 steps.");
+  if (steps.length > 10) throw Object.assign(new Error("A recipe can have at most 10 steps."), { code: "invalid_input" });
   const prompt = str("prompt", 8000);
-  if (!prompt.trim() && !steps.length) throw new Error("A recipe needs a prompt for the agent, steps, or both.");
+  if (!prompt.trim() && !steps.length) throw Object.assign(new Error("A recipe needs a prompt for the agent, steps, or both."), { code: "invalid_input" });
   const apps = (Array.isArray(raw.apps) ? raw.apps : []).map(String).filter((a) => /^[a-z0-9.-]{3,100}$/.test(a)).slice(0, 8);
   const r: Recipe = {
     id,
@@ -656,24 +698,28 @@ export function folderPath(raw: string): string | null {
 }
 
 /** Fill defaults and check required inputs and types. Returns the values to render with. */
+/** An answer a recipe can't run with. It names its input, so a routine that stops there can say which one to change (whyStopped.ts). */
+const badAnswer = (i: Pick<RecipeInput, "name">, message: string): Error => Object.assign(new Error(message), { code: "invalid_input", detail: { input: i.name } });
+
 export function resolveInputs(recipe: Recipe, given: Record<string, unknown> = {}): Record<string, string> {
   const out: Record<string, string> = {};
   for (const i of recipe.inputs) {
     const raw = given[i.name];
     let v = typeof raw === "string" ? raw.trim() : raw === undefined || raw === null ? "" : String(raw);
     if (!v && i.default) v = i.default;
-    if (!v && i.required) throw new Error(`${i.label} is required.`);
+    if (!v && i.required) throw badAnswer(i, `${i.label} is required.`);
+    if (v && i.multiline && i.type === "path") checkLength(i.label, v);
     if (v && i.multiline && i.type !== "text") for (const line of v.split(/\r\n?|\n/)) if (line.trim()) resolveInputs({ inputs: [{ ...i, multiline: undefined }] } as unknown as Recipe, { [i.name]: line });
-    if (v && i.type === "url" && !i.multiline && !/^https?:\/\/\S+$/i.test(v)) throw new Error(`${i.label} must be a web address (https://…).`);
-    if (v && i.type === "choice" && i.options && !i.options.includes(v)) throw new Error(`${i.label} must be one of: ${i.options.join(", ")}.`);
-    if (v && i.type === "path" && (v.includes("\0") || v.split("/").includes(".."))) throw new Error(`${i.label} must be a path inside the workspace.`);
-    if (v && i.type === "note" && !NOTE_ID.test(v)) throw new Error(`${i.label} must be one of your notes. Choose it from the list.`);
-    if (v && i.type === "task" && !TASK_ID.test(v)) throw new Error(`${i.label} must be a task on your Board. Choose it from the list.`);
-    if (v && i.type === "event" && !EVENT_ID.test(v)) throw new Error(`${i.label} must be an event on your Schedule. Choose it from the list.`);
-    if (v && i.type === "day" && (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v)) || new Date(v).toISOString().slice(0, 10) !== v)) throw new Error(`${i.label} must be a day, like 2027-01-31.`);
+    if (v && i.type === "url" && !i.multiline && !/^https?:\/\/\S+$/i.test(v)) throw badAnswer(i, `${i.label} must be a web address (https://…).`);
+    if (v && i.type === "choice" && i.options && !i.options.includes(v)) throw badAnswer(i, `${i.label} must be one of: ${i.options.join(", ")}.`);
+    if (v && i.type === "path" && (v.includes("\0") || v.split("/").includes(".."))) throw badAnswer(i, `${i.label} must be a path inside the workspace.`);
+    if (v && i.type === "note" && !NOTE_ID.test(v)) throw badAnswer(i, `${i.label} must be one of your notes. Choose it from the list.`);
+    if (v && i.type === "task" && !TASK_ID.test(v)) throw badAnswer(i, `${i.label} must be a task on your Board. Choose it from the list.`);
+    if (v && i.type === "event" && !EVENT_ID.test(v)) throw badAnswer(i, `${i.label} must be an event on your Schedule. Choose it from the list.`);
+    if (v && i.type === "day" && (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v)) || new Date(v).toISOString().slice(0, 10) !== v)) throw badAnswer(i, `${i.label} must be a day, like 2027-01-31.`);
     if (v && i.type === "folder") {
       const folder = folderPath(v);
-      if (folder === null) throw new Error(`${i.label} must be a folder inside the workspace, like docs/plans.`);
+      if (folder === null) throw badAnswer(i, `${i.label} must be a folder inside the workspace, like docs/plans.`);
       v = folder;
     }
     out[i.name] = v.slice(0, i.multiline ? 20_000 : 4000);
@@ -685,6 +731,9 @@ export function resolveInputs(recipe: Recipe, given: Record<string, unknown> = {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** A day as people write it, for words a person reads: "24 December 2026". */
+const spelled = (p: { y: number; m: number; d: number }) => `${p.d} ${MONTHS[p.m - 1]} ${p.y}`;
 
 /** Local calendar fields of `ms` at a fixed UTC offset (minutes east of UTC). */
 export function localParts(ms: number, tzOffsetMinutes: number) {
@@ -699,7 +748,8 @@ export function dateVars(now: number, tz: number): Record<string, string> {
   const [dayStart, dayEnd] = dayRange("today", now, tz);
   return {
     today: ymd(p), yesterday: ymd(localParts(now - DAY_MS, tz)), now: `${ymd(p)} ${pad(p.h)}:${pad(p.min)}`, time: `${pad(p.h)}:${pad(p.min)}`, weekday: DAYS[p.wd]!, nowMs: String(now), weekAgoMs: String(now - 7 * DAY_MS),
-    tomorrow: ymd(localParts(now + DAY_MS, tz)), weekAgo: ymd(localParts(now - 7 * DAY_MS, tz)), weekAhead: ymd(localParts(now + 6 * DAY_MS, tz)), monthAgoMs: String(now - 30 * DAY_MS),
+    date: spelled(p), tomorrowDate: spelled(localParts(now + DAY_MS, tz)),
+    tomorrow: ymd(localParts(now + DAY_MS, tz)), weekAgo: ymd(localParts(now - 7 * DAY_MS, tz)), weekAhead: ymd(localParts(now + 6 * DAY_MS, tz)), monthAgo: ymd(localParts(now - 30 * DAY_MS, tz)), monthAgoMs: String(now - 30 * DAY_MS),
     // The day and the week (Monday to Sunday) as they are where the person is; each ends where the next one starts.
     dayStartMs: String(dayStart), dayEndMs: String(dayEnd), weekEndMs: String(dayEnd + ((7 - p.wd) % 7) * DAY_MS),
   };
@@ -835,14 +885,21 @@ export function dayRange(which: "today" | "yesterday", now: number, tz: number):
   return which === "today" ? [start, start + 86_400_000] : [start - 86_400_000, start];
 }
 
-export function digestActivity(rows: ActivityRow[], from: number, to: number, tz: number): { text: string; count: number; apps: string[] } {
+/** Mini's own upkeep, which nobody did: a worker's log lines and the sweep of old records. */
+const UPKEEP = /^(?:schedule|worker|retention)\.|^capability\.call$/;
+/** What happened, as the person would say it: not who did it when that was them, nor an app's version and where it was put. */
+const happened = (r: ActivityRow): string => (r.kind === "app.installed" ? r.summary.replace(/ \S+ \([\w-]+\)$/, "") : r.summary.replace(/^You: /, ""))
+  + (r.result === "ok" || (r.result === "error" && /\bfailed$/.test(r.summary)) ? "" : ` (${r.result === "error" ? "failed" : r.result})`);
+
+/** What was done that day, by app. `looks`: is this an action that only reads? Looking at something is not told as work. */
+export function digestActivity(rows: ActivityRow[], from: number, to: number, tz: number, looks: (action: string) => boolean = () => false): { text: string; count: number; apps: string[] } {
   const by = new Map<string, ActivityRow[]>();
   let count = 0;
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i]!;
-    if (r.at < from || r.at >= to || r.kind.startsWith("schedule.") || r.kind === "capability.call" || r.appId === APP_ID) continue;
+    if (r.at < from || r.at >= to || UPKEEP.test(r.kind) || r.appId === APP_ID || (r.action && looks(r.action))) continue;
     count++;
-    const k = r.appId ?? "mini";
+    const k = r.appId ?? "dev.mini.platform";
     let list = by.get(k);
     if (!list) { list = []; by.set(k, list); }
     list.push(r);
@@ -853,16 +910,17 @@ export function digestActivity(rows: ActivityRow[], from: number, to: number, tz
   for (let e = 0; e < entries.length; e++) {
     const [app, list] = entries[e]!;
     list.sort((a, b) => a.at - b.at);
-    lines.push(`- ${app === "mini" ? "Mini" : appInfo(app).name}: ${list.length} ${list.length === 1 ? "event" : "events"}`);
+    lines.push(`- ${appInfo(app).name}: ${list.length} ${list.length === 1 ? "event" : "events"}`);
     const seen = new Set<string>();
     let picked = 0;
     for (let i = 0; i < list.length && picked < 6; i++) {
       const r = list[i]!;
-      if (seen.has(r.summary)) continue;
-      seen.add(r.summary);
+      const said = happened(r);
+      if (seen.has(said)) continue;
+      seen.add(said);
       picked++;
       const p = localParts(r.at, tz);
-      lines.push(`  - ${pad(p.h)}:${pad(p.min)} ${r.summary}${r.result !== "ok" ? ` (${r.result})` : ""}`);
+      lines.push(`  - ${pad(p.h)}:${pad(p.min)} ${said}`);
     }
   }
   return { text: lines.join("\n"), count, apps: [...by.keys()] };
@@ -1140,7 +1198,7 @@ export function scheduleArgs(f: ScheduleForm): Record<string, unknown> {
 export const hostOn = (r: Pick<Routine, "enabled" | "schedule">): boolean => r.enabled && r.schedule.kind !== "event";
 
 /** When a routine runs, in words: its times, "Runs when a page is bookmarked", or both. */
-export function describeWhen(r: Pick<Routine, "schedule" | "triggerOnEvent" | "after" | "when">): string {
+export function describeWhen(r: Pick<Routine, "schedule" | "triggerOnEvent" | "after" | "when" | "watch">): string {
   const when = waitWords(r), after = afterWords(r).replace(/^A/, "a");
   if (after) return r.schedule.kind === "event" ? `Runs ${after}` : `${describeSchedule(r.schedule)}, and ${after}`;
   if (r.schedule.kind === "event") return when ? `Runs when ${when}` : "Waits for something to happen";
@@ -1164,12 +1222,17 @@ export function describeSchedule(f: ScheduleForm): string {
   }
 }
 
-/** Where to look for a routine's next run from: now, or the end of the runs the person skipped (`skipUntil`, itself a time it runs at). */
-export const runsFrom = (r: Pick<Routine, "skipUntil">, now: number): number => Math.max(now, (r.skipUntil ?? 0) - 1);
+/**
+ * Where to look for a routine's next run from: now, or the end of the runs the person skipped (`skipUntil`, itself a time it
+ * runs at) or of the pause of all routines (`held`, pauseAll.ts). Past everything that is planned while nobody knows when that ends.
+ */
+export const runsFrom = (r: Pick<Routine, "skipUntil"> & { held?: { until?: number } }, now: number): number => Math.max(now, (r.skipUntil ?? 0) - 1, r.held ? (r.held.until ?? NEVER) - 1 : 0);
+/** Later than any date a routine can have. */
+const NEVER = Date.UTC(9000, 0, 1);
 
 /** The next `n` run times (unix ms) for a form, to preview before saving (the host is the source of truth). */
 export function nextRuns(f: ScheduleForm, tz: number, from: number, n = 3): number[] {
-  if (validateSchedule(f) || f.kind === "cron" || f.kind === "event") return [];
+  if (validateSchedule(f) || f.kind === "cron" || f.kind === "event" || from >= NEVER - 1) return [];
   const out: number[] = [];
   if (isCalendarKind(f.kind)) {
     const zone = effectiveZone(f);
@@ -1265,8 +1328,8 @@ export interface RunInput {
    * person or from Recipes itself; from anyone else it is ignored, so those steps are skipped.
    */
   confirmed?: number[];
-  /** The list this run is one of, from Recipes' own view (listRuns.ts). */
-  list?: ListPart;
+  /** The list this run is one of, from Recipes' own view (listRuns.ts). `again`: the person said to run this thing again, though it may have finished (listRest.ts). */
+  list?: ListPart & { again?: true };
   /** Go on from this kept run: what its steps tried of their lists is left out (eachRest.ts). From the person or Recipes' own view. */
   next?: string;
   /** The inputs, by name, that hold what teammates answered (teamAsks.ts): the agent is told that these are data. */
@@ -1291,7 +1354,8 @@ export interface RoutinesWidget {
 }
 
 /** What went wrong in a run, in one line: the step that failed and why, else the run's own words. */
-export function whyFailed(rec: Pick<RunRecord, "steps" | "error" | "summary">): string {
+export function whyFailed(rec: Pick<RunRecord, "steps" | "error" | "summary" | "fail">): string {
+  if (rec.fail) return cutText(rec.summary, 200);
   const bad = rec.steps?.find((s) => s.status === "error" || s.status === "denied");
   const why = (bad?.error || rec.error || rec.summary || "it did not say why").replace(/\s+/g, " ").trim();
   const text = bad?.label ? `${bad.label}: ${why}` : why;
@@ -1312,7 +1376,7 @@ export function nextRoutinesWidget(routines: (Routine & { history?: RunRecord[] 
   const rows = shown.map((r) => {
     const last = lastRan(r.history), failed = last && (last.status === "error" || last.status === "partial") ? last : undefined;
     const waits = waitingIn(r.history, now); // it stopped to ask, and goes on once the person answers
-    return { r, last, waits, failed, next: r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0] : undefined, rank: waits ? 0 : !r.enabled ? (r.pausedReason || r.ranOnce !== undefined ? 0 : 2) : failed ? 0 : 1 };
+    return { r, last, waits, failed, next: r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1).find((t) => t < (r.endsAt ?? Infinity)) : undefined, rank: waits ? 0 : !r.enabled ? (r.pausedReason || r.ranOnce !== undefined ? 0 : 2) : failed ? 0 : 1 };
   }).sort((a, b) => a.rank - b.rank || (a.next ?? Infinity) - (b.next ?? Infinity) || a.r.createdAt - b.r.createdAt);
   const on = rows.filter((x) => x.r.enabled).length, look = rows.filter((x) => x.rank === 0).length;
   const soonest = rows.find((x) => x.rank === 1 && x.next !== undefined), id = soonest?.r.id;
@@ -1354,6 +1418,11 @@ export function nextRoutinesWidget(routines: (Routine & { history?: RunRecord[] 
   };
 }
 
+/** All routines paused: since when, and until when if a day was chosen (unix ms). */
+export interface PausedNow { since: number; until?: number }
+/** `held`: it is on, and waits while all routines are paused. */
+export interface RoutineListOutput { routines: (Routine & { history: RunRecord[]; held?: { until?: number } })[]; paused?: PausedNow }
+
 /** `recipes.routine.create.v1`: a recipe routine (`recipeId` + `inputs`) or a heartbeat (`conversationId` + `prompt`), and when. */
 export interface RoutineCreateInput {
   label?: string;
@@ -1384,9 +1453,13 @@ export interface RoutineCreateInput {
   triggerOnEvent?: string;
   /** For `recipes.recipe.finished`: the recipe (however it is run) or the one routine to run after, only when it worked unless told otherwise. */
   after?: { recipeId?: string; routineId?: string; evenIfFailed?: boolean };
+  /** For `browser.page.changed`: only this one of the pages the person watches. Left out: any they set up themselves. */
+  watch?: { id: string; title?: string };
   /** Answers taken from what happened: input name → the payload's key ("url", "title"…). */
   eventInputs?: Record<string, string>;
   cooldownSec?: number;
+  /** The most times something may start it in 24 hours. */
+  perDay?: number;
   /** IANA zone for daily / weekday schedules (wins over `tzOffsetMinutes`). */
   timeZone?: string;
   /** Hold scheduled runs while a Focus session is on. */
@@ -1402,34 +1475,43 @@ export type RecipesActions = {
   "recipes.save.v1": { input: { recipe: Recipe }; output: { recipe: Recipe; undo?: RecipesUndo } };
   "recipes.delete.v1": { input: { id: string; expectedUpdatedAt?: number }; output: { deleted: boolean; reset?: boolean; undo?: RecipesUndo } };
   "recipes.restore.v1": { input: { id: string; keptAt: number; expectedUpdatedAt?: number }; output: { recipe: Recipe; undo?: RecipesUndo } };
-  "recipes.run.v1": { input: RunInput; output: RunOutput };
-  "recipes.trigger.event.v1": { input: { event: string; payload?: Record<string, unknown>; conversationId?: string }; output: { records: RunRecord[]; started?: number } };
-  "recipes.run.undo.v1": { input: RunUndoInput; output: RunUndoOutput };
+  /** To the person, from Mini: with what the bar says of it, and its way back (typedResult.ts). */
+  "recipes.run.v1": { input: RunInput; output: RunOutput & Partial<BarResult> };
+  "recipes.trigger.event.v1": { input: { event: string; payload?: Record<string, unknown>; conversationId?: string }; output: { records: RunRecord[]; started?: number; busy?: number; later?: number } };
+  "recipes.run.undo.v1": { input: RunUndoInput; output: RunUndoOutput & { message?: string } };
+  "recipes.run.undo.delete.v1": { input: Pick<RunUndoInput, "runId" | "recipeId" | "routineId">; output: RunUndoOutput & { message?: string } };
   "recipes.run.answer.v1": { input: RunAnswerInput; output: RunOutput };
   /** The names of the events some routine that is on waits for: an app asks before it tells Recipes anything. */
   "recipes.events.wanted.v1": { input: Record<string, never>; output: { events: string[] } };
   /** Register a stored routine with the host again. Without an id: read Schedule again for the routines that wait for an event on it. */
   "recipes.routine.arm.v1": { input: { id?: string }; output: { armed: boolean } };
   "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number; calendarRefresh?: boolean; alone?: boolean; /** Set by the host: the files that arrived in the folder it watches (whenFire.ts `fileFacts`). */ event?: Record<string, unknown> }; output: RunRecord };
-  "recipes.routines.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
-  "recipes.routine.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
+  "recipes.routines.list.v1": { input: Record<string, never>; output: RoutineListOutput };
+  "recipes.routine.list.v1": { input: Record<string, never>; output: RoutineListOutput };
+  /** Every routine at once (pauseAll.ts). `expected`: for an undo, the pause as the change left it. */
+  "recipes.routines.pause.v1": { input: { until?: number; expected?: string }; output: { paused: PausedNow; on: number; undo: RecipesUndo; message: string } };
+  "recipes.routines.resume.v1": { input: { expected?: string }; output: { on: number; undo?: RecipesUndo; message?: string } };
   "recipes.routine.create.v1": { input: RoutineCreateInput; output: { routine: Routine; schedule?: unknown; timeZone: { offsetMinutes: number; source: TzSource; zone?: string }; note?: string; undo?: RecipesUndo } };
+  /** Change one in place: only what is given (routineUpdate.ts). `runs`: when it runs now, in words. `schedule`: the host's entry, when it changed. */
+  "recipes.routine.update.v1": { input: import("./routineUpdate").RoutineUpdateInput; output: { routine: Routine; runs: string; schedule?: unknown; note?: string; undo?: RecipesUndo } };
   "recipes.routine.skip.v1": { input: { id: string; skip?: boolean; until?: number; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo: RecipesUndo } };
-  "recipes.routine.pause.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
-  "recipes.routine.resume.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
-  "recipes.routine.run.v1": { input: { id: string; wait?: boolean; alone?: boolean }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } };
+  "recipes.routine.pause.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; /** Null: it was so already. */ undo?: RecipesUndo | null } };
+  "recipes.routine.resume.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; /** Null: it was so already. */ undo?: RecipesUndo | null } };
+  "recipes.routine.run.v1": { input: { id: string; wait?: boolean; alone?: boolean }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } & Partial<BarResult> };
   /** Run it once more on what a kept run was for: only the person (whenAgain.ts). */
   "recipes.routine.again.v1": { input: { id: string; runId: string }; output: { record: RunRecord } };
   "recipes.routine.delete.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { deleted: boolean; undo?: RecipesUndo } };
-  "recipes.routine.restore.v1": { input: { id: string; keptAt: number }; output: { routine: Routine; undo?: RecipesUndo } };
+  "recipes.routine.restore.v1": { input: { id: string; keptAt: number; /** From the undo of a change: the routine is there, and gets back how it was. */ expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
   "recipes.activity.v1": { input: { day?: "today" | "yesterday"; tzOffsetMinutes?: number }; output: { text: string; count: number; apps: string[] } };
   "recipes.text.list.v1": { input: TextListInput; output: TextListOutput };
   "recipes.text.lines.v1": { input: TextLinesInput; output: TextLinesOutput };
   "recipes.text.join.v1": { input: TextJoinInput; output: TextJoinOutput };
+  "recipes.text.find.v1": { input: TextFindInput; output: TextFindOutput };
   "recipes.widget.next.v1": { input: { limit?: number } | undefined; output: RoutinesWidget };
   /** "Run a recipe" (oneRecipe.ts): one recipe with its button, and what there is to choose from. */
   "recipes.widget.run.v1": { input: { recipe?: string } | undefined; output: import("@mini/types").WidgetData };
-  "recipes.widget.recipes.v1": { input: { recipe?: string } | undefined; output: { choices: import("@mini/types").WidgetChoice[]; none?: string } };
+  "recipes.widget.recipes.v1": { input: { recipe?: string; find?: string } | undefined; output: { choices: import("@mini/types").WidgetChoice[]; more?: true; none?: string } };
+  "recipes.launcher.search.v1": { input: { query: string }; output: import("@mini/types").LauncherAnswer };
   "recipes.launcher.recipes.v1": { input: { app?: string; all?: boolean; query?: string } | undefined; output: import("@mini/types").LauncherAnswer };
   "recipes.page.links.v1": { input: Record<string, never> | undefined; output: import("@mini/sdk/page-links").PageLinks };
   "recipes.launcher.routines.v1": { input: Record<string, never> | undefined; output: import("@mini/types").LauncherAnswer };
@@ -1477,7 +1559,7 @@ export function handoffFor(prompt: string, recipe: Recipe, steps: StepResult[]):
 }
 
 /** Actions that work on many things at once and say in one line what came of it: "Moved 12 files in “Downloads” into 4 folders." */
-const SAYS: ReadonlySet<string> = new Set(["files.tidy.apply.v1", "files.write.many.v1"]);
+const SAYS: ReadonlySet<string> = new Set(["files.tidy.apply.v1", "files.write.many.v1", "files.move.v1"]);
 /** What an action that works on many things could not do, as it says itself (`skippedCount`, `skipped`): how many and the first one's reason. */
 export function missedOf(output: unknown): { missed: number; note: string } | undefined {
   if (!isRecord(output) || typeof output.skippedCount !== "number" || !(output.skippedCount > 0)) return undefined;
@@ -1500,7 +1582,10 @@ export function summarizeRun(status: RunRecord["status"], steps: StepResult[], r
   const listed = (some: boolean) => steps.filter((s) => s.status === "ok" && s.times && (s.times.done < s.times.of) === some).map((s) => `${stepName(s)}: ${s.note}`);
   const skipped = steps.filter((s) => s.status === "skipped" && !s.quiet).map((s) => `Skipped ${stepName(s)}: ${s.error ?? "not run"}`);
   const asked = steps.filter((s) => !s.quiet).length;
-  const head = asked ? `${ok}/${asked} steps done` : "";
+  const without = status === "ok" ? didWithout(steps) : [];
+  const head = asked ? `${ok}/${asked} ${asked === 1 ? "step" : "steps"} done${without.length ? `, without ${without.length > 1 ? `${without.slice(0, -1).join(", ")} and ` : ""}${without.at(-1)}` : ""}` : "";
+  // The one thing to know of a step whose app is not here.
+  const gone = (s: StepResult) => { const why = s.error ?? "", said = plainWhy(why).replace(/\.$/, ""); return /^No installed app provides /.test(why) && said !== why ? `: ${said}` : ""; };
   switch (status) {
     case "handoff": return [head, "handed to the agent", ...passed, ...again, ...skipped].filter(Boolean).join(", ");
     case "skipped": return "Skipped";
@@ -1509,10 +1594,10 @@ export function summarizeRun(status: RunRecord["status"], steps: StepResult[], r
     case "partial": {
       const missed = steps.filter((s) => s.status === "ok" && s.missed).map((s) => `${saidOf(s) || stepName(s)} ${s.note ?? ""}`.trim());
       if (missed.length && steps.every((s) => (s.status === "ok" && !(s.times && s.times.done < s.times.of)) || s.quiet)) return missed.join(" ");
-      const notes = [...passed, ...missed.map((m) => m.replace(/\.$/, "")), ...listed(true), ...skipped, ...bad.map((b) => (b.times?.done ? `${stepName(b)}: ${b.note}` : `${stepName(b)} ${b.status === "denied" ? "was not allowed" : "failed"}`)), ...again];
+      const notes = [...passed, ...missed.map((m) => m.replace(/\.$/, "")), ...listed(true), ...skipped, ...bad.map((b) => (b.times?.done ? `${stepName(b)}: ${b.note}` : `${stepName(b)} ${b.status === "denied" ? "was not allowed" : `failed${gone(b)}`}`)), ...again];
       return `${notes.join("; ") || head}${notes.length && head ? ` (${head})` : ""}`;
     }
-    default: { const notes = [...listed(false), ...again], said = steps.map(saidOf).filter(Boolean).join(" "); if (said && !notes.length) return said; return notes.length ? `${notes.join("; ")} (${head})` : head || "Done"; }
+    default: { const notes = [...listed(false), ...again], said = steps.map((s) => saidOf(s) || saysOfDocument(s, steps)).filter(Boolean).join(" "); if (said && !notes.length) return said; return notes.length ? `${notes.join("; ")} (${head})` : head || "Done"; }
   }
 }
 
@@ -1526,12 +1611,12 @@ function everyForm(v: unknown): ScheduleForm {
   if (typeof v === "number") minutes = v;
   else if (typeof v === "string") {
     const m = /^\s*(\d+)\s*(m|min|mins|minutes?|h|hrs?|hours?|d|days?)?\s*$/i.exec(v);
-    if (!m) throw new Error('"every" looks like 15m, 2h or 1d.');
+    if (!m) throw Object.assign(new Error('"every" looks like 15m, 2h or 1d.'), { code: "invalid_input" });
     const n = Number(m[1]);
     const u = (m[2] ?? "m").toLowerCase()[0];
     minutes = u === "h" ? n * 60 : u === "d" ? n * 1440 : n;
-  } else throw new Error('"every" looks like 15m, 2h or 1d.');
-  if (!Number.isInteger(minutes) || minutes < 1) throw new Error('"every" must be a whole number of minutes, hours or days.');
+  } else throw Object.assign(new Error('"every" looks like 15m, 2h or 1d.'), { code: "invalid_input" });
+  if (!Number.isInteger(minutes) || minutes < 1) throw Object.assign(new Error('"every" must be a whole number of minutes, hours or days.'), { code: "invalid_input" });
   return minutes % 60 === 0 && minutes >= 60 ? { kind: "hours", every: minutes / 60 } : { kind: "minutes", every: minutes };
 }
 
@@ -1541,7 +1626,7 @@ export const hasSchedule = (a: Record<string, unknown>): boolean => SCHEDULE_KEY
 /** The schedule form from the simple arguments an agent gives: exactly one of `every`, `daily` (+ `days` / `weekdays`), `cron`, `monthly`, `weeks` (+ `from`) or `once`; the last three take `at`. */
 export function scheduleFromArgs(a: Record<string, unknown>): ScheduleForm {
   const given = SCHEDULE_KEYS.filter((k) => a[k] !== undefined && a[k] !== null && a[k] !== "");
-  if (given.length !== 1) throw new Error("Give exactly one of every (like 30m or 2h), daily (like 08:30, with days or weekdays), monthly (like 15 or first monday), weeks (with from), once (a date) or cron.");
+  if (given.length !== 1) throw Object.assign(new Error("Give exactly one of every (like 30m or 2h), daily (like 08:30, with days or weekdays), monthly (like 15 or first monday), weeks (with from), once (a date) or cron."), { code: "invalid_input" });
   let form: ScheduleForm;
   if (given[0] === "every") form = everyForm(a.every);
   else if (given[0] === "cron") form = { kind: "cron", cron: String(a.cron).trim() };
@@ -1549,14 +1634,14 @@ export function scheduleFromArgs(a: Record<string, unknown>): ScheduleForm {
     const at = String(a.at ?? "09:00").trim();
     if (given[0] === "monthly") {
       const on = readMonthOn(a.monthly);
-      if (!on) throw new Error('"monthly" is a day of the month: a date like 15, "last day", "first monday" or "last working day".');
+      if (!on) throw Object.assign(new Error('"monthly" is a day of the month: a date like 15, "last day", "first monday" or "last working day".'), { code: "invalid_input" });
       form = { kind: "monthly", on: writeMonthOn(on), at };
     } else if (given[0] === "weeks") form = { kind: "weeks", every: Number(a.weeks), date: String(a.from ?? "").trim(), at };
     else form = { kind: "once", date: String(a.once).trim(), at };
   } else {
     const at = String(a.daily).trim();
     const days = Array.isArray(a.days) ? a.days.map(Number) : [];
-    if (days.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) throw new Error("days are 0 (Sunday) to 6 (Saturday).");
+    if (days.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) throw Object.assign(new Error("days are 0 (Sunday) to 6 (Saturday)."), { code: "invalid_input" });
     form = a.weekdays === true ? { kind: "weekdays", at } : days.length ? { kind: "days", at, days } : { kind: "daily", at };
   }
   const bad = validateSchedule(form);
@@ -1673,18 +1758,22 @@ export interface RunFailure {
   reason: string;
   /** The step was refused (not allowed, or nobody answered), rather than erroring. */
   denied?: boolean;
+  /** Why, when it is known for sure, and the sentence that says it. */
+  fail?: RunFail;
+  say?: string;
 }
 
 /** The failure in a run record, or null for a run that finished (done, handed off, skipped on purpose, or only partly done by a mode's skips or a step it was told to go on without). */
 export function runFailure(rec?: RunRecord | null): RunFailure | null {
   if (!rec) return null;
+  const known = rec.fail ? { fail: rec.fail, say: rec.summary } : {};
   const i = rec.steps.findIndex((s) => (s.status === "error" || s.status === "denied") && (!s.passedOver || rec.status === "error"));
   const s = rec.steps[i];
   if (s) {
     const denied = s.status === "denied";
-    return { step: i + 1, label: stepName(s), action: s.action, reason: s.error?.trim() || (denied ? "It was not allowed." : "It stopped with an error."), ...(denied ? { denied: true } : {}) };
+    return { step: i + 1, label: stepName(s), action: s.action, reason: s.error?.trim() || (denied ? "It was not allowed." : "It stopped with an error."), ...(denied ? { denied: true } : {}), ...known };
   }
-  if (rec.status === "error" || (rec.status === "partial" && rec.error)) return { reason: (rec.error ?? rec.summary ?? "").trim() || "It stopped with an error." };
+  if (rec.status === "error" || (rec.status === "partial" && rec.error)) return { reason: (rec.error ?? rec.summary ?? "").trim() || "It stopped with an error.", ...known };
   return null;
 }
 

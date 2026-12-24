@@ -74,7 +74,7 @@ const SURFACE_ID = /\.(?:launcher|widgets?|kept)\.|^platform\.(?:guide|store)\./
 const NOT_FOR_APPS: readonly RegExp[] = [
   /^(?:labs|diagnostics?)\b/i,
   /\bMini's own (?:window|screens|card)\b|\bin the top bar\b/i,
-  /^For an app that\b|^\w+ only:|\bAnswered only to\b|\bfor [A-Z]\w+ to show\b|^Whether\b/,
+  /^For Mini itself\b|^For an app that\b|^\w+ only:|\bAnswered only to\b|\bfor [A-Z]\w+ to show\b|^Whether\b/,
   /\bonly for the person\b|\bitself and the person\b|\bthe person and \w+ itself\b/i,
   /\bapps?\b[^.,:;]*\b(?:is|are) refused\b|\bnever (?:an agent or )?another app\b/i,
 ];
@@ -140,6 +140,16 @@ const CATALOG_OUTRO = [
 ].join("\n");
 /** Only a planner writes a brief. */
 const CATALOG_BRIEF = "In the brief's MINI line write each call (mini.watch or mini.use) with its id, the input sent and the fields read from the answer.";
+
+/** A long note on a field ("local time, YYYY-MM-DDTHH:mm") is written out once in a line; the next fields say "same". */
+function sayOnce(returns: string): string {
+  let last = "";
+  return returns.replace(/ \(([^()]{16,})\)/g, (all, note: string) => {
+    if (note === last) return " (same)";
+    last = note;
+    return all;
+  });
+}
 
 function catalogLine(a: CatalogAction): string {
   const about = a.about && a.about.toLowerCase() !== a.title.toLowerCase() ? ` ${a.about}.` : "";
@@ -351,6 +361,7 @@ const DETAILS: readonly Detail[] = [
   { outer: 6, inner: 10, hints: "forms" },
   { outer: 5, inner: 8, hints: "forms" },
   { outer: 4, inner: 6, hints: "forms" },
+  { outer: 3, inner: 5, hints: "forms" },
   { outer: 3, inner: 5, hints: "none" },
 ];
 
@@ -358,7 +369,7 @@ const DETAILS: readonly Detail[] = [
 function returnsOf(schema: unknown): string {
   let text = "";
   for (const detail of DETAILS) {
-    text = shape(schema, 0, detail);
+    text = sayOnce(shape(schema, 0, detail));
     if (text.length <= RETURNS_MAX) return text === "{}" ? "" : text;
   }
   return "";

@@ -2,6 +2,14 @@
 .rem-field { display: flex; gap: var(--sp-2); }
 .rem-field > .inp { flex: 1; min-width: 0; }
 .rem-said { min-height: calc(18px * var(--text-scale)); margin-top: var(--sp-15); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.rem-timers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+.rem-watch { padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-lg); }
+.rem-watch-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.rem-watch-time { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.rem-watch-acts { display: flex; gap: var(--sp-15); }
+.rem-laps { margin: var(--sp-3) 0 0; padding: var(--sp-2) 0 0; border-top: 1px solid var(--hair); list-style: none; display: grid; gap: var(--sp-1); font-size: var(--fs-sm); }
+.rem-watch > .btn { margin-top: var(--sp-2); }
+.rem-laps > li { display: flex; justify-content: space-between; gap: var(--sp-3); }
 .rem-examples { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 .rem-groups { display: grid; gap: var(--sp-5); }
 .rem-groups h2 { margin: 0 0 var(--sp-1); }
@@ -33,3 +41,4 @@
 .rem-edit-acts { display: flex; gap: var(--sp-2); margin-inline-start: auto; }
 .rem-wrong { font-size: var(--fs-sm); color: var(--danger-ink); }
 .rem-count { margin: 0; font-size: var(--fs-sm); }
+@media (forced-colors: active) { .rem-days button { border: 1px solid ButtonBorder; } .rem-days button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }

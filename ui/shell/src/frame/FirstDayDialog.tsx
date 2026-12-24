@@ -2,7 +2,7 @@
 // words. Nothing is chosen for the person, and nothing is written until they press; the button says what it will do. All of it
 // can be taken back from the notice.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, Radio, Select, Skeleton, TextArea, ago } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, Radio, Select, Skeleton, TextArea } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { WORDS_MAX, cleanWords, doneWord, freeTasks, helloSaid, mayTake, pressWord, tasksOf } from "../state/firstDay";
 import { aboutOf, lookAbout } from "../state/aboutStore";
@@ -15,6 +15,7 @@ import { STARTER_APPS } from "../state/starterApps";
 import { placeName, placeWord, starterAppHere } from "../state/starters";
 import { dayFromKey } from "../state/starterSets";
 import { appById, toast } from "../state/store";
+import { since } from "./KickOffCard";
 import "./firstDay.css";
 
 /** Where a meeting can be held in Mini itself. */
@@ -22,12 +23,12 @@ const MEETS_IN = "dev.mini.creative";
 
 export function FirstDayDialog() {
   const it = helpSheet.value;
-  return it ? <Help key={it.scope.key} scope={it.scope} to={it.to ?? ""} /> : null;
+  return it ? <Help key={it.scope.key} scope={it.scope} to={it.to ?? ""} next={it.next === true} /> : null;
 }
 
 const dueLine = (due: string | null): string => { const at = due ? dayFromKey(due) : null; return at ? `Due ${new Date(at).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}` : "No due date"; };
 
-function Help({ scope, to }: { scope: CollabScope; to: string }) {
+function Help({ scope, to, next }: { scope: CollabScope; to: string; next: boolean }) {
   const place = placeName(scope), word = placeWord(scope), me = scope.self?.id ?? "", board = starterAppHere(STARTER_APPS.task.id), meets = starterAppHere(STARTER_APPS.event.id);
   const [read, setRead] = useState<{ day: FirstDay; steps: Steps; now: number } | null>(null), [failed, setFailed] = useState(false), [turn, setTurn] = useState(0);
   const [who, setWho] = useState(to), [taskId, setTask] = useState<string | null>(null), [start, setStart] = useState<number | null>(null), [words, setWords] = useState("");
@@ -51,7 +52,7 @@ function Help({ scope, to }: { scope: CollabScope; to: string }) {
   const news = joined.value?.scope.key === scope.key ? joined.value.who.length : 0;
   const tasks = useMemo(() => (read ? freeTasks(read.day.board) : { shown: [], more: 0 }), [read]);
   const myHours = aboutOf(me)?.hours, theirHours = them ? aboutOf(them.userId)?.hours : undefined;
-  const times = useMemo(() => (read && them && meets ? helloTimes({ events: read.day.events, busy: read.day.busy, me: { id: me, name: scope.self?.name || "A teammate", hours: myHours }, them: { id: them.userId, name: them.name, hours: theirHours }, now: read.now }) : null), [read, them?.userId, meets, myHours, theirHours]);
+  const times = useMemo(() => (read && them && meets ? helloTimes({ events: read.day.events, busy: read.day.busy, missing: read.day.missing, me: { id: me, name: scope.self?.name || "A teammate", hours: myHours }, them: { id: them.userId, name: them.name, hours: theirHours }, now: read.now }) : null), [read, them?.userId, meets, myHours, theirHours]);
   const has = read && them ? tasksOf(read.day.board, them.userId) : [], taking = !!them && board && mayTake(them);
   const said = read && them ? read.day.hellos.filter((h) => h.to === them.userId).sort((a, b) => b.at - a.at).slice(0, 3) : [];
   const list = read?.steps.list?.steps ?? [], begun = read?.steps.progress.find((p) => p.who.id === them?.userId), n = countDone(list, begun?.done ?? []);
@@ -64,11 +65,11 @@ function Help({ scope, to }: { scope: CollabScope; to: string }) {
     setBusy(true); setError(undefined);
     try {
       const mine = { id: me, name: scope.self?.name || "A teammate" };
-      const event = slot && helloEvent({ me: mine, them: { id: them.userId, name: them.name }, slot: { start: slot.start, end: slot.end }, words: left, live: appById.peek().get(MEETS_IN)?.enabled === true });
+      const event = slot && helloEvent({ me: mine, them: { id: them.userId, name: them.name }, slot: { start: slot.start, end: slot.end }, words: left, ...(next ? { title: `${them.name.slice(0, 50)} and ${mine.name.slice(0, 50)}` } : {}), live: appById.peek().get(MEETS_IN)?.enabled === true });
       const given = await giveFirstDay(scope, them, { ...(task ? { task } : {}), ...(event ? { event } : {}), words: left });
       settled(scope, [them.userId]);
       if (live.current) closeHelp();
-      toast(doneWord(chosen, them.name), { action: "Undo", undo: true, onAction: () => { void undoFirstDay(scope, given); } });
+      toast(doneWord(chosen, them.name, next), { action: "Undo", undo: true, onAction: () => { void undoFirstDay(scope, given); } });
     } catch (e) {
       const why = (e as Error).message;
       // Somebody else may have changed the board or the times: what is offered next is what is there now.
@@ -77,9 +78,9 @@ function Help({ scope, to }: { scope: CollabScope; to: string }) {
   };
 
   return (
-    <Dialog class="first-day-help" title={them ? `Get ${them.name} started in ${place}` : `Get a teammate started in ${place}`} sub={`They see it on Home in this ${word}. Nothing is sent until you say so.`} width={560} onClose={busy ? undefined : closeHelp} footer={<>
+    <Dialog class="first-day-help" title={next && them ? `What comes next for ${them.name} in ${place}` : them ? `Get ${them.name} started in ${place}` : `Get a teammate started in ${place}`} sub={`They see it on Home in this ${word}. Nothing is sent until you say so.`} width={560} onClose={busy ? undefined : closeHelp} footer={<>
       <Button onClick={closeHelp} disabled={busy}>Cancel</Button>
-      <Button kind="primary" onClick={() => void give()} disabled={busy || !them || !any}>{busy ? "Saving…" : pressWord(chosen)}</Button>
+      <Button kind="primary" onClick={() => void give()} disabled={busy || !them || !any}>{busy ? "Saving…" : pressWord(chosen, next)}</Button>
     </>}>
       {failed && !read ? (
         <Empty icon="warn" title={`Mini could not read this ${word}`} sub="Check your connection, then try again." action={<Button onClick={() => setTurn(turn + 1)}>Try again</Button>} />
@@ -91,12 +92,12 @@ function Help({ scope, to }: { scope: CollabScope; to: string }) {
         {(!to || news > 1) && others.length > 1 && <Select label="Teammate" value={them?.userId ?? ""} disabled={busy} onChange={choose} options={[...(them ? [] : [{ value: "", label: "Choose a teammate" }]), ...others.map((m) => ({ value: m.userId, label: m.name }))]} />}
         {them && <>
           {(!!said.length || (n > 0 && !!begun)) && <ul class="first-day-said" aria-label="Done already">
-            {said.map((h) => <li key={h.id}>{helloSaid(h, them.name, me)} {ago(h.at)}.</li>)}
-            {n > 0 && begun && <li>First steps: {doneWords(n, list.length).toLowerCase()}, the last one {ago(begun.at)}.</li>}
+            {said.map((h) => <li key={h.id}>{helloSaid(h, them.name, me)} {since(h.at)}.</li>)}
+            {n > 0 && begun && <li>First steps: {doneWords(n, list.length).toLowerCase()}, the last one {since(begun.at)}.</li>}
           </ul>}
           {board && (
             <fieldset class="first-day-pick" disabled={busy}>
-              <legend class="lbl">A first task</legend>
+              <legend class="lbl">{next ? "Another task" : "A first task"}</legend>
               {!taking ? <p>{them.name} can look at this {word} but not change it, so a task is of no use to them.</p> : <>
                 {!!has.length && <p>{them.name} has {has.length === 1 ? `“${has[0].title}”` : `${has.length} tasks`} already.</p>}
                 {tasks.shown.length ? <>
@@ -109,7 +110,7 @@ function Help({ scope, to }: { scope: CollabScope; to: string }) {
           )}
           {times && (
             <fieldset class="first-day-pick" disabled={busy}>
-              <legend class="lbl">A hello, 30 minutes with you</legend>
+              <legend class="lbl">{next ? "30 minutes with you" : "A hello, 30 minutes with you"}</legend>
               {times.slots.length ? <>
                 <div class="first-day-times">
                   {times.slots.map((s) => <Radio key={s.start} name="first-day-time" checked={s.start === slot?.start} onChange={() => setStart(s.start)} label={s.label} sub={s.theirs} disabled={busy} />)}
@@ -119,7 +120,7 @@ function Help({ scope, to }: { scope: CollabScope; to: string }) {
               </> : <p>No open half hour was found in the next days. Set one in Schedule instead.</p>}
             </fieldset>
           )}
-          <TextArea label="A few words" rows={2} value={words} maxLength={WORDS_MAX} disabled={busy} onInput={setWords} placeholder="Where to find things, or who to ask" hint={`Everyone in this ${word} can read them.`} />
+          <TextArea label="A few words" rows={2} value={words} maxLength={WORDS_MAX} disabled={busy} onInput={setWords} placeholder={next ? "What went well, or what to look at next" : "Where to find things, or who to ask"} hint={`Everyone in this ${word} can read them.`} />
         </>}
       </>}
       <ErrorNote error={error} />

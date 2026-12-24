@@ -37,8 +37,8 @@ export interface TeamAsks {
   /** What is asked for: first what was made for the person, then what no app is shown for yet, and there what most people want. */
   asks(): TeamAsk[];
   ask(text: string, about?: AboutApp): Promise<void>;
-  /** Take one's own ask back, with what the others said to it. */
-  unask(id: string): Promise<void>;
+  /** Take one's own ask back, with what the others said to it. Answers with the way to put the ask itself back. */
+  unask(id: string): Promise<(() => Promise<void>) | undefined>;
   want(id: string, yes: boolean): Promise<void>;
   /** The teammates who wait for the app that the person makes in this project, by name. */
   waitingFor(projectId: string): string[];
@@ -106,9 +106,11 @@ export function teamAsks({ room, me, called, keyOf, list, run }: Here): TeamAsks
     },
     async ask(text, about) { const to = readAbout(about), value: AskValue = { v: 1, text: words(text, MAX_ASK), by: called, ...(to ? { about: to } : {}) }; if (value.text) await run(() => room.update(`ask~${newId()}~${me}`, value)); },
     async unask(id) {
-      if (!ASK_ID.test(id) || ownerOf(id) !== me) return;
+      const was = ASK_ID.test(id) && ownerOf(id) === me ? readAsk(room.get(id)?.value) : undefined;
+      if (!was) return undefined;
       const said = room.entries().filter((e) => /^(?:want|make)~/.test(e.id) && (e.value as { ask?: unknown } | null)?.ask === id);
       await run(() => room.batch([...said, { id }].map((e) => ({ op: "del", id: e.id }))));
+      return () => run(() => room.update(id, was));
     },
     async want(id, yes) {
       if (!yes) return remove(wantId(id));

@@ -49,9 +49,9 @@ describe("Capital in plain sentences: the sentences", () => {
       ...many(5, "2026-12-04", { category: "Automation & Leverage" }), hour("2026-12-05", { category: "Learning" }), hour("2026-12-06", { category: "Learning" }),
       ...many(4, "2026-11-28", { category: "Learning" }), hour("2026-11-28", { category: "Automation & Leverage" }),
     ];
-    expect(sentenceText(byId(hours, "lead")!)).toBe("More than half went to automation & leverage: 5 of 7 hours.");
-    expect(sentenceText(byId(hours, "move")!)).toBe("Automation & leverage rose from 1 hour to 5.");
-    expect(sentenceText(byId([...many(3, "2026-12-04", { category: "Learning" }), ...many(3, "2026-11-28", { category: "Reflection & Optimization" })], "move")!)).toMatch(/^(Learning went from none to 3 hours|Reflection & optimization went from 3 hours to none)\.$/);
+    expect(sentenceText(byId(hours, "lead")!)).toBe("More than half went to saving time later: 5 of 7 hours.");
+    expect(sentenceText(byId(hours, "move")!)).toBe("Saving time later rose from 1 hour to 5.");
+    expect(sentenceText(byId([...many(3, "2026-12-04", { category: "Learning" }), ...many(3, "2026-11-28", { category: "Reflection & Optimization" })], "move")!)).toMatch(/^(Learning went from none to 3 hours|Thinking and improving went from 3 hours to none)\.$/);
     // A tie for first names no leader.
     expect(byId([...many(2, "2026-12-04", { category: "Learning" }), ...many(2, "2026-12-05", { category: "Artifact Creation" })], "lead")).toBeUndefined();
   });

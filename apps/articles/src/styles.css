@@ -7,10 +7,10 @@ body { overflow: hidden; }
 .boot-error { padding: var(--sp-6); color: var(--danger-ink); }
 
 .articles {
-  --gut: 46px; --gap: var(--sp-35); --edge: var(--sp-5);
+  --gut: calc(46px * var(--text-scale)); /* style-ok: the ages are in it, so it grows with the text */ --gap: var(--sp-35); --edge: var(--sp-5);
   position: relative; display: flex; height: 100%; min-width: 0; overflow: hidden; background: var(--ground); color: var(--ink);
 }
-.articles[data-size="s"] { --gut: 38px; --gap: var(--sp-25); --edge: var(--sp-4); }
+.articles[data-size="s"] { --gut: calc(38px * var(--text-scale)); /* style-ok: "24 min" and "Nov 30" fill it, so it grows with the text */ --gap: var(--sp-25); --edge: var(--sp-4); }
 :where(.articles) :is(p, h1, h2, h3, h4, ul, ol, pre, figure, blockquote) { margin: 0; padding: 0; }
 :where(.side) ul { list-style: none; }
 .grow { flex: 1; min-width: 0; }
@@ -28,6 +28,8 @@ body { overflow: hidden; }
 .top { position: relative; flex: none; display: flex; align-items: center; gap: var(--sp-15); min-height: 52px; padding: var(--safe-top) var(--edge) 0; background: var(--cover); }
 .side > .top { padding-right: var(--sp-4); }
 .pane > .top { padding-inline: var(--sp-4); }
+/* The arrow of Back stands over the first letter of the text. */
+.articles[data-layout="over"] .pane > .top { padding-inline-start: var(--sp-25); }
 .top .mini-tabs { box-shadow: none; }
 .top .mini-tabs > button { font-size: var(--fs-title); }
 .top-title { flex: 1; min-width: 0; padding-inline: var(--sp-2); font: var(--fw-medium) var(--fs-title)/var(--lh) var(--read); color: var(--muted); opacity: 0; transition: opacity var(--dur-base) var(--ease); }
@@ -69,8 +71,8 @@ body { overflow: hidden; }
 .head { grid-template-columns: var(--gut) minmax(0, 1fr); padding-block: var(--sp-1); }
 .head-side { color: var(--muted); display: flex; }
 .head > .head-side { padding-top: var(--sp-05); }
-.head-title { display: inline; font-size: var(--fs-sm); font-weight: var(--fw-semibold); letter-spacing: 0; color: var(--ink2); overflow-wrap: anywhere; }
-.head-sub { font-size: var(--fs-sm); color: var(--muted); margin-inline-start: var(--sp-2); }
+.head-title { display: inline; font-size: var(--fs-sm); font-weight: var(--fw-semibold); letter-spacing: 0; color: var(--ink2); margin-inline-end: var(--sp-2); overflow-wrap: anywhere; }
+.head-sub { display: inline-block; font-size: var(--fs-sm); color: var(--muted); }
 .rhythm { display: block; overflow: visible; fill: color-mix(in srgb, var(--faint) 62%, transparent); }
 .rhythm [data-now] { fill: var(--ink2); }
 .sun { display: block; flex: none; color: var(--ink2); }
@@ -98,7 +100,9 @@ body { overflow: hidden; }
 .cover { box-sizing: border-box; display: block; width: var(--gut); height: var(--gut); border-radius: var(--r-md); object-fit: cover; box-shadow: inset 0 0 0 1px var(--hair-0); }
 .cover.letter { display: grid; place-items: center; background: var(--fill); color: var(--muted); font: var(--fw-regular) var(--fs-head)/var(--lh-flat) var(--read); }
 .row-facts, .row-where { font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.row-facts > span + span::before { content: "·"; padding-inline: var(--sp-15); color: var(--faint); }
+/* A fact is never broken in the middle ("4 / minutes left"), and a line ends with the dot instead of starting with it. */
+:is(.row-facts, .art-from, .art-by) > * { display: inline-block; }
+:is(.row-facts, .art-from, .art-by) > :not(:last-child)::after { content: "·"; padding-inline: var(--sp-15); color: var(--faint); }
 .row-main .row-facts + .row-where { margin-top: calc(-1 * var(--sp-05)); }
 .row-end { position: relative; align-self: start; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .row:hover .row-end, .row-end:focus-within, .row:focus-within .row-end { opacity: 1; }
@@ -179,7 +183,6 @@ body { overflow: hidden; }
 .articles[data-size="s"] .art { padding-inline: var(--sp-5); font-size: calc(var(--fs-lg) * 1.06 * var(--step)); }
 .art > header { padding-bottom: var(--sp-8); }
 .art-from, .art-by { font-family: var(--font); font-size: var(--fs-body); line-height: 1.5; color: var(--muted); }
-.art-from > * + *::before, .art-by > * + *::before { content: "·"; padding-inline: var(--sp-15); color: var(--faint); }
 .art-from > :first-child { color: var(--ink2); font-weight: var(--fw-medium); }
 .art h1 { font-family: var(--read); font-size: calc(var(--fs-head) * 1.7 * var(--step)); font-weight: var(--fw-semibold); line-height: 1.18; letter-spacing: -.008em; color: var(--ink); margin-block: var(--sp-25) var(--sp-3); transform-origin: 0 0; text-wrap: balance; overflow-wrap: anywhere; }
 .art h1:focus { outline: none; }
@@ -276,9 +279,11 @@ body { overflow: hidden; }
 .welcome .btn + .btn { margin-top: calc(-1 * var(--sp-1)); }
 
 /* ------------------------------------------------------------------ find in an article */
-.find { flex: none; display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-15) var(--sp-4); box-shadow: inset 0 -1px 0 var(--hair-0); }
-.find-field { position: relative; flex: 0 1 320px; min-width: 0; margin-inline-end: var(--sp-1); }
+.find { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); padding: var(--sp-15) var(--sp-4); box-shadow: inset 0 -1px 0 var(--hair-0); }
+.find-field { position: relative; flex: 1 1 calc(190px * var(--text-scale)); /* style-ok: the least room for a few words beside the count */ max-width: 320px; min-width: 0; margin-inline-end: var(--sp-1); }
 .find-field .inp { width: 100%; padding-inline: calc(var(--sp-2) + 14px + var(--sp-15)) calc(88px * var(--text-scale)); } /* style-ok: the 14px glass drawn in the field, and room for the count, which grows with the text */
+/* Where the field has no room beside them, the buttons go under it together. */
+.find-go { flex: 1 0 auto; display: flex; align-items: center; gap: var(--sp-1); }
 .find-glass { position: absolute; inset-block: 0; inset-inline-start: var(--sp-2); display: flex; align-items: center; color: var(--faint); pointer-events: none; }
 .find-count { position: absolute; inset-block: 0; inset-inline-end: var(--sp-25); display: flex; align-items: center; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--muted); pointer-events: none; }
 .pane > .scroll { position: relative; }
@@ -326,13 +331,24 @@ body { overflow: hidden; }
 .mark-color:hover { background: var(--hover); }
 .mark-color[aria-checked="true"] { background: var(--sel); }
 .mark-color[aria-checked="true"] .mark-ink { outline: 2px solid var(--ink2); outline-offset: 1px; }
+@media (forced-colors: active) { .mark-chip { border: 1px solid CanvasText; } .mark-pen, .mark-ink { forced-color-adjust: none; border: 1px solid CanvasText; box-sizing: border-box; box-shadow: none; } .mark-color[aria-checked="true"] .mark-ink { outline-color: Highlight; } }
 .mark-note { display: flex; gap: var(--sp-2); margin: 0; padding: var(--sp-2) var(--sp-25) var(--sp-15); font-size: var(--fs-body); line-height: var(--lh); color: var(--ink2); white-space: pre-line; overflow-wrap: anywhere; }
 .mark-note > svg { flex: none; height: 1lh; color: var(--muted); }
 .mark-note-edit { display: flex; flex-direction: column; gap: var(--sp-4); }
 .mark-quote { margin: 0; padding-inline-start: var(--sp-3); border-inline-start: 3px solid var(--mark); font-family: var(--read); font-size: var(--fs-title); line-height: 1.5; color: var(--ink2); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .to-marks { display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-05) var(--sp-4); }
 .to-marks > span { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.to-marks:has(+ .to-marks) { padding-bottom: var(--sp-1); }
 .marks { display: flex; flex-direction: column; flex: 1; }
+/* what a team reads together: a person's words about an article are set in the reading face, between quotes */
+.team-why { font-family: var(--read); font-size: var(--fs-body); line-height: 1.5; color: var(--ink2); overflow-wrap: anywhere; }
+.row .team-why { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.team-line { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-4); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--fill); font-family: var(--font); font-size: var(--fs-body); line-height: var(--lh); color: var(--muted); }
+.team-read { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-top: calc(var(--sp-12) * 1.4); font-family: var(--font); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
+.team-share { display: flex; flex-direction: column; gap: var(--sp-4); }
+.team-title { font-family: var(--read); font-size: var(--fs-title); line-height: 1.4; color: var(--ink); overflow-wrap: anywhere; }
+.team-address { margin-top: var(--sp-1); max-height: calc(4 * 1lh); overflow: auto; font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); overflow-wrap: anywhere; }
+.team-note { font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
 .marks-head { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25) var(--sp-6); }
 .marks-head .site-title:focus { outline: none; }
 .marks .filter { padding-top: 0; }
@@ -347,7 +363,7 @@ body { overflow: hidden; }
 
 /* ------------------------------------------------------------------ reading aloud */
 .listen { flex: none; display: flex; align-items: center; gap: var(--sp-1); min-height: 48px; padding: var(--sp-1) var(--sp-4) calc(var(--sp-1) + var(--bottom-inset)); box-shadow: inset 0 1px 0 var(--hair-0); animation: mini-fade var(--dur-base) var(--ease); }
-.listen-where { flex: 1; min-width: 0; padding-inline: var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); font-variant-numeric: tabular-nums; }
+.listen-where { white-space: nowrap; flex: 1; min-width: 0; padding-inline: var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); font-variant-numeric: tabular-nums; }
 .listen-speed { min-width: 48px; font-variant-numeric: tabular-nums; }
 .listen-light { position: absolute; box-sizing: content-box; z-index: -1; /* style-ok: behind the words being read */ padding: var(--sp-1) var(--sp-3); margin: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-3)); border-radius: var(--r-lg); background: var(--sel); animation: mini-fade var(--dur-settle) var(--ease); }
 @media (forced-colors: active) { .listen-light { outline: 1px solid Highlight; } }
@@ -355,10 +371,6 @@ body { overflow: hidden; }
 /* ------------------------------------------------------------------ the person's words */
 .row-why { color: var(--ink2); }
 .row[data-dim] .row-why { color: var(--faint); }
-/* A line ends with the dot, and never in the middle of "You watch for: ferry". */
-:is(.row-why, .word .row-facts) > span { display: inline-block; }
-:is(.row-why, .word .row-facts) > span + span::before { content: none; }
-:is(.row-why, .word .row-facts) > span:not(:last-child)::after { content: "·"; padding-inline: var(--sp-15); color: var(--faint); }
 /* Over the end of the title, so the words keep the whole width while nobody points at them. */
 .row-more { position: absolute; inset: var(--sp-15) var(--sp-1) auto auto; border-radius: var(--r-md); background: var(--ground); }
 .row-more[data-open] { opacity: 1; }
@@ -401,3 +413,5 @@ body { overflow: hidden; }
 .plays > p { font-size: var(--fs-body); line-height: 1.5; color: var(--muted); margin-top: calc(-1 * var(--sp-2)); }
 .notes :is(p, li) { white-space: pre-line; }
 .notes > .plays-none { color: var(--muted); }
+/* In the narrowest windows the names of the three tabs come first: Add keeps its plus, and its name for whoever hears it. */
+@media (max-width: 360px) { .side > .top { gap: 0; } .side > .top > .btn.primary { font-size: 0; gap: 0; padding-inline: var(--sp-2); } }

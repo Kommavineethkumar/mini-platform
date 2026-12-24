@@ -1,11 +1,12 @@
 // A view that people use together, drawn from what the team put in it and drawn again when that changes. The script answers with data;
 // the buttons are the app's, so nothing changes without a press, and only what the press asked for is sent (core/together.ts).
+import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Banner, Button, Field, Icon, IconButton, Spinner } from "@mini/kit";
+import { Banner, Button, Field, Icon, IconButton, Spinner, LinkButton } from "@mini/kit";
 import { cleanLine } from "../core/teamPages";
 import { draw, lookedAt, pressed, WORDS_MOST, type Drawing, type Choice, type Place, type Running } from "../core/together";
-import { errorText } from "../core/lang/errors";
+import { errorText } from "@mini/moldscript";
 import type { TeamAccess } from "../services";
 import type { Inspect } from "./BasicViews";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -70,7 +71,7 @@ export function Together({ script, place, where, title, onInspect }: { script: S
       {refused && <Banner tone="danger" role="alert" onDismiss={() => { setProblem(""); place.dismiss(); }}>{refused}</Banner>}
       {waiting ? <p class="sf-muted" role="status">You are offline. Your changes wait for a connection.</p>
         : place.status === "offline" && <p class="sf-muted" role="status">{can ? "You are offline. What you do here goes to the team when you are back." : "You are offline. This is how it was last."}</p>}
-      {!can && <p class="sf-muted">You can see this, but not change it. Your access is view only.</p>}
+      {!can && <p class="sf-muted">You can see this, but not change it. Your access is view only. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>}
       {say && <p class="sf-p" dir="auto">{say}</p>}
       {picks.length > 0 && (
         <ul class="sf-picks">

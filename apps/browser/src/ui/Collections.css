@@ -34,7 +34,7 @@
 .co-card .co-name, .co-card .co-price { padding-inline: var(--sp-3); }
 .co-card .co-name { margin-top: var(--sp-15); }
 .co-pic { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; object-position: top center; background: var(--fill); border-start-start-radius: inherit; border-start-end-radius: inherit; }
-.co-card > .co-open > .co-pic { border-radius: var(--c-card-r, var(--r-xl)) var(--c-card-r, var(--r-xl)) 0 0; }
+.co-card > .co-open > .co-pic { border-radius: var(--c-card-r, var(--r-xl)); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 /* A picture kept for itself is shown whole. */
 .co-card.picture .co-pic { object-fit: contain; object-position: center; }
 .co-nopic { display: flex; align-items: center; justify-content: center; }
@@ -85,6 +85,7 @@
 .cp-row { flex: none; display: flex; align-items: center; gap: var(--sp-25); min-height: 40px; box-sizing: border-box; padding: var(--sp-1) var(--sp-2); border-radius: var(--c-row-r, 7px); cursor: pointer; }
 .cp-row:hover { background: var(--hover); }
 .cp-row[aria-selected="true"] { background: var(--sel); }
+@media (forced-colors: active) { .cp-row[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
 .cp-pic { flex: none; width: 40px; height: 30px; box-shadow: 0 0 0 1px var(--hair); border-radius: var(--r-sm); object-fit: cover; object-position: top center; background: var(--fill); color: var(--muted); display: flex; align-items: center; justify-content: center; }
 .cp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-sub { flex: none; color: var(--muted); font-size: var(--fs-sm); }

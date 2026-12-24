@@ -7,6 +7,7 @@
 import { MESSAGE_LIMITS, addressOwner, defangUntrusted, isBotAddress, isLocalAddress, isSystemAddress, parseAddress, type Address, type BotAddress, type Message, type PersonMessage, type SystemAddress } from "@mini/types";
 import { scanText } from "./guard";
 import { BOT_TASK_FIELDS } from "./bot-fields";
+import { deepCopy } from "./copy";
 import type { Conversation } from "./types";
 
 // ---------------------------------------------------------------- who is the owner
@@ -542,8 +543,7 @@ export function syncWorkSettings(bot: Conversation, chat: Conversation): void {
   chat.memoryOff = true;
   for (const k of WORK_SETTINGS) {
     if (bot[k] === undefined) delete chat[k];
-    // a JSON copy: the host's worker runtime has no structuredClone
-    else (chat as unknown as Record<string, unknown>)[k] = JSON.parse(JSON.stringify(bot[k]));
+    else (chat as unknown as Record<string, unknown>)[k] = deepCopy(bot[k]);
   }
 }
 

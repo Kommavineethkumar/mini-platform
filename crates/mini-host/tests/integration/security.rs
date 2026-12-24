@@ -239,7 +239,9 @@ impl T {
     }
     async fn ws(&self) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
         let url = format!("ws://{}/api/v1/events?token={}", self.host.addr, self.shell);
-        let (ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+        let (mut ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+        // The host says hello once it has subscribed this stream: what happens after it is not missed.
+        assert!(ws.next().await.unwrap().unwrap().to_string().contains("hello"));
         ws
     }
 }
@@ -674,8 +676,9 @@ async fn another_publisher_cannot_take_over_an_app_id_or_its_actions() {
     assert_eq!(r["review"]["replaces"]["publisherId"], "test");
     let (st, r) = t.post("/api/v1/apps/install/confirm", &t.shell, json!({ "reviewId": r["review"]["id"], "grants": [] })).await;
     assert_eq!(st, 200, "{r}");
-    let (st, _) = t.post("/api/v1/cap/storage.kv/get", &app, json!({ "key": "secret" })).await;
+    let (st, r) = t.post("/api/v1/cap/storage.kv/get", &app, json!({ "key": "secret" })).await;
     assert_eq!(st, 401, "the old app's tokens are gone");
+    assert_eq!(r["error"]["detail"]["reason"], "token_refused", "{r}");
     let app2 = t.app_token("dev.test.tools").await;
     let (_, v) = t.post("/api/v1/cap/storage.kv/get", &app2, json!({ "key": "secret" })).await;
     assert!(v["value"].is_null(), "the new app starts empty: {v}");
@@ -1418,6 +1421,7 @@ async fn platform_host() -> (T, String, PathBuf, PathBuf) {
         .capability(Arc::new(mini_caps::process::ProcessCap::default()))
         .capability(Arc::new(mini_caps::net::NetCap))
         .capability(Arc::new(mini_caps::git::GitCap))
+        .capability(Arc::new(mini_caps::listen::ListenCap))
         .capability(Arc::new(mini_caps::fs::FsCap))
         .worker(Arc::new(EchoWorker))
         .ui_dir(None)
@@ -1730,6 +1734,43 @@ async fn platform_tools_cannot_fetch_loopback_or_private_addresses() {
     t.host.stop().await.unwrap();
 }
 
+/// (e) `actions.invoke` narrowed to `*.linked.items.v1`: the platform app may ask any app what one of its items is called, and
+/// nothing else of theirs. Another action, one that only looks like it, and one of that name that changes something are refused
+/// before a worker runs; and naming a run does not make the call the assistant's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn platform_tools_ask_other_apps_only_what_their_items_are_called() {
+    let real = platform_manifest();
+    let cap = platform_cap(&real, "actions.invoke");
+    assert_eq!(cap["actions"], json!(["*.linked.items.v1"]), "a wider list needs its own refusal tests here first");
+    assert!(cap.get("as").is_none(), "the platform app must not act as the assistant");
+
+    let (t, app, _ws, _outside) = platform_host().await;
+    let action = |id: &str, effect: &str| json!({ "id": id, "title": id, "sideEffect": effect, "handler": "worker", "input": { "type": "object" } });
+    let keeper = json!([
+        action("keeper.linked.items.v1", "none"),
+        action("keeper.linked.items.v2", "none"),
+        action("keeper.linked.items.all.v1", "none"),
+        action("keeper.secret.list.v1", "none"),
+        action("keeper.note.delete.v1", "destructive"),
+    ]);
+    t.install(&pkg(&t.pkgs, "keeper", manifest("dev.test.keeper", "test", keeper, json!([]))), &["storage.kv"]).await;
+    // Only its name says that it reads: a pattern never reaches an action that changes something.
+    t.install(&pkg(&t.pkgs, "sly", manifest("dev.test.sly", "test", json!([action("sly.linked.items.v1", "local")]), json!([]))), &["storage.kv"]).await;
+
+    for task in [Value::Null, json!("run_1")] {
+        let (st, r) = t.post("/api/v1/cap/actions.invoke/invoke", &app, json!({ "action": "keeper.linked.items.v1", "input": {}, "task": task, "waitMs": 5000 })).await;
+        assert_eq!((st, &r["output"]["action"]), (200, &json!("keeper.linked.items.v1")), "{r}");
+        assert_eq!(r["output"]["actor"]["kind"], "app", "asked as itself, whatever run it names: {r}");
+    }
+    for refused in ["keeper.linked.items.v2", "keeper.linked.items.all.v1", "keeper.secret.list.v1", "keeper.note.delete.v1", "sly.linked.items.v1"] {
+        let (st, e) = t.post("/api/v1/cap/actions.invoke/invoke", &app, json!({ "action": refused, "input": {}, "waitMs": 0 })).await;
+        assert_eq!((st, code(&e), &e["error"]["detail"]["reason"]), (403, "forbidden", &json!("action_not_declared")), "{refused}: {e}");
+    }
+    let (_, waiting) = t.get("/api/v1/requests", &t.shell).await;
+    assert!(!waiting.to_string().contains("keeper.") && !waiting.to_string().contains("sly."), "nobody was asked about a refused action: {waiting}");
+    t.host.stop().await.unwrap();
+}
+
 /// (d) `host.git` is confined to the workspace folder, and `host.fs` is not declared at all. A repository outside the
 /// workspace is refused by name, through `..` and through a link inside the workspace; so is a path that leaves the
 /// repository. The workspace's own repository answers, so the refusals are the provider's.
@@ -1737,7 +1778,7 @@ async fn platform_tools_cannot_fetch_loopback_or_private_addresses() {
 async fn platform_tools_reach_git_only_inside_the_workspace_and_no_files_outside_it() {
     let real = platform_manifest();
     assert_eq!(platform_cap(&real, "host.git")["roots"], json!(["${workspace}"]));
-    for wide in ["host.fs", "host.pty", "host.desktop", "vault", "actions.invoke"] {
+    for wide in ["host.fs", "host.pty", "host.desktop", "vault"] {
         assert!(!real["capabilities"].as_array().unwrap().iter().any(|c| c["id"] == wide), "apps/platform declares {wide}: add its refusal tests here first");
     }
 
@@ -2242,6 +2283,69 @@ async fn a_servers_own_certificate_is_accepted_only_when_asked_for() {
     let (req, (st, r)) = s.answered(json!({ "url": format!("https://localhost:{port}/"), "ownCertificate": true }), "allow_once").await;
     assert_eq!((req["action"].as_str(), st), (Some("cap:net.fetch.local"), 200), "{r}");
     s.t.host.stop().await.unwrap();
+}
+
+/// `net.listen` opens a port, so only a view the person has open here may ask: with the permission, not from a worker or a
+/// routine, not over Relay, and never an agent. The port goes with the view's stream, and with the app.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_answers_other_programs_only_from_an_open_view_and_only_as_long() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (t, _, _, _) = platform_host().await;
+    let caps = json!([{ "id": "net.listen", "reason": "Stands in for a server" }]);
+    t.install(&tools_pkg(&t.pkgs), &[]).await;
+    let (st, e) = t.post("/api/v1/cap/net.listen/serve", &t.app_token("dev.test.tools").await, json!({})).await;
+    assert_eq!((st, code(&e)), (403, "capability_not_declared"), "{e}");
+    t.install(&pkg(&t.pkgs, "asks", manifest("dev.test.asks", "test", json!([]), caps.clone())), &[]).await;
+    let (st, e) = t.post("/api/v1/cap/net.listen/serve", &t.app_token("dev.test.asks").await, json!({})).await;
+    assert_eq!((st, code(&e)), (403, "capability_not_granted"), "{e}");
+
+    let id = "dev.test.stands";
+    t.install(&pkg(&t.pkgs, "stands", manifest(id, "test", json!([]), caps)), &["net.listen"]).await;
+    // The app's token with no view behind it, and a view opened in a remote session.
+    let (_, bare) = t.post(&format!("/api/v1/apps/{id}/token"), &t.shell, json!({})).await;
+    let (_, far) = t.post(&format!("/api/v1/apps/{id}/token"), &t.relay_session(), json!({ "instance": "remote" })).await;
+    for (token, why) in [(&bare, "background"), (&far, "remote")] {
+        for op in ["serve", "update", "stop"] {
+            let (st, e) = t.post(&format!("/api/v1/cap/net.listen/{op}"), token["token"].as_str().unwrap(), json!({ "id": "x" })).await;
+            assert_eq!((st, &e["error"]["detail"]["reason"]), (403, &json!(why)), "{op}: {e}");
+        }
+    }
+    // An open view: its stream is the server's life.
+    let token = t.app_token(id).await;
+    let body = json!({ "answers": [{ "id": "a", "method": "GET", "path": ["a"], "body": "hello" }] }).to_string();
+    let open = async || {
+        let mut conn = tokio::net::TcpStream::connect(t.host.addr).await.unwrap();
+        conn.write_all(format!("POST /api/v1/cap/net.listen/serve HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+        let (mut seen, mut buf) = (String::new(), [0u8; 4096]);
+        while !seen.contains("listening") {
+            let n = tokio::time::timeout(std::time::Duration::from_secs(10), conn.read(&mut buf)).await.expect("an answer").unwrap();
+            assert!(n > 0, "{seen}");
+            seen.push_str(&String::from_utf8_lossy(&buf[..n]));
+        }
+        let port: u16 = seen.split("\"port\":").nth(1).unwrap().split([',', '}']).next().unwrap().parse().unwrap();
+        (conn, port)
+    };
+    let gone = async |port: u16| {
+        for _ in 0..100 {
+            if tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_err() { return true; }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        false
+    };
+    let (conn, port) = open().await;
+    let mut call = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    call.write_all(format!("GET /a HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").as_bytes()).await.unwrap();
+    let mut out = String::new();
+    call.read_to_string(&mut out).await.unwrap();
+    assert!(out.starts_with("HTTP/1.1 200 OK") && out.ends_with("hello"), "{out}");
+    drop(conn);
+    assert!(gone(port).await, "the view is gone and the port is not");
+
+    let (_conn, port) = open().await;
+    let (st, r) = t.delete(&format!("/api/v1/apps/{id}"), &t.shell).await;
+    assert_eq!(st, 200, "{r}");
+    assert!(gone(port).await, "the app is gone and the port is not");
+    t.host.stop().await.unwrap();
 }
 
 // ---------------------------------------------------------------- allowing a declined access later

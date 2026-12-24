@@ -4,6 +4,7 @@
 // What is in the lines comes from the note's own source lines and, for a PDF, from what the Reader knows of it (askReader.ts).
 import { citeKey, detailsFromSource, formatCitation, formatReferences, type CiteDetails, type CiteStyle } from "@mini/sdk/cite";
 import type { Edit } from "../insert/rules";
+import { detailsOfBook, type ListedBook } from "./books";
 import { REFERENCES, sectionOf, type ListedSource } from "./list";
 
 /** The styles a list in a note can be in: BibTeX is a file for another program, so it is only copied. */
@@ -11,9 +12,11 @@ const PROSE = ["apa", "mla", "chicago"] as const satisfies readonly CiteStyle[];
 export const inNote = (style: CiteStyle): boolean => style !== "bibtex";
 
 /** The works a note quotes. A paper quoted from its page and from its PDF is one work, when both say the same DOI, arXiv id or address. */
-export function worksOf(sources: readonly ListedSource[], known: ReadonlyMap<string, CiteDetails> = new Map()): CiteDetails[] {
+export function worksOf(sources: readonly ListedSource[], known: ReadonlyMap<string, CiteDetails> = new Map(), books: readonly ListedBook[] = []): CiteDetails[] {
   const by = new Map<string, CiteDetails>();
   for (const s of sources) {
+    // An invoice or a letter in the workspace is no work to cite.
+    if (s.open.kind === "file") continue;
     // `where` is empty when the title only repeats the site or the file's name.
     const line = detailsFromSource(s.where ? { ...s.open, title: s.title } : s.open);
     const more = s.open.kind === "document" ? known.get(s.open.path) : undefined;
@@ -21,7 +24,7 @@ export function worksOf(sources: readonly ListedSource[], known: ReadonlyMap<str
     // What a reference is made of comes first from the one that names its authors.
     by.set(key, was ? (was.authors || !d.authors ? { ...d, ...was } : { ...was, ...d }) : d);
   }
-  return [...by.values()];
+  return [...by.values(), ...books.map(detailsOfBook)];
 }
 
 const lineOf = (reference: string): string => `- ${reference}`;

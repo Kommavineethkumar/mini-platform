@@ -24,15 +24,15 @@ export interface FitColumn<T> {
 
 const empty = (v: ComponentChildren): boolean => v === null || v === undefined || v === "" || v === false;
 
-/** The first column names the row and always stays. A value that is empty takes no line under it. */
-export function FitTable<T>({ label, columns, rows, at }: { label: string; columns: FitColumn<T>[]; rows: T[]; at?: number }) {
+/** The first column names the row and always stays, with all the width the kept ones leave. A value that is empty takes no line under it. */
+export function FitTable<T>({ label, columns, rows, at, compact }: { label: string; columns: FitColumn<T>[]; rows: T[]; /** Narrower than this many pixels, when three short columns still fit under the usual 600. */ at?: number; compact?: boolean }) {
   const [box, narrow] = useNarrow(at);
   const [first, ...others] = columns;
   const under = others.filter((c) => c.narrow !== "keep");
-  const shown = narrow && first ? [{ ...first, render: (row: T) => <div class="portal-cell">{first.render(row)}
+  const shown = narrow && first ? [{ ...first, width: undefined, render: (row: T) => <div class="portal-cell">{first.render(row)}
     <dl class="portal-fit">{under.map((c) => {
       const value = c.blank?.(row) ? null : c.render(row);
       return empty(value) ? null : <div key={c.key}><dt class={c.narrow === "bare" ? "sr-only" : "muted"}>{c.title}</dt><dd>{value}</dd></div>;
     })}</dl></div> }, ...others.filter((c) => c.narrow === "keep")] : columns;
-  return <div ref={box} style={{ minWidth: 0 }}><Table label={label} rows={rows} columns={shown} /></div>;
+  return <div ref={box} style={{ minWidth: 0 }}><Table label={label} rows={rows} columns={shown} compact={compact} /></div>;
 }

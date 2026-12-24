@@ -63,6 +63,9 @@ function put(scope: CollabScope, change: Partial<Activity>): void {
 }
 
 const reads = new Map<string, Promise<void>>();
+/** What teammates last did to one item, as far as this window knows. */
+export const changesTo = (item: { appId: string; key: string; scope: Pick<CollabScope, "key"> }): ActivityEntry[] => entriesOf(activityOf(item.scope)).filter((e) => e.app === item.appId && e.key === item.key);
+
 /** Read what the room holds since it was last read; the whole of it the first time and after a failure. One read at a time. */
 export function loadActivity(scope: CollabScope): Promise<void> {
   const under = reads.get(scope.key), have = rooms.peek().get(scope.key), since = have?.status === "ready" ? have.head : 0;
@@ -126,8 +129,10 @@ const session = `activity-${selfWindowId()}`.replace(/[^A-Za-z0-9_-]/g, "-").sli
 export const SETTLE_MS = 2000;
 /** One item is written at most this often from one window. */
 export const EVERY_MS = 60_000;
-/** Items with something to tell at once; more than a person does, so an app that never stops is left out. */
-const DUE_MAX = 40;
+/** Different items one app has told of in `APP_MS`: more than a person does, and a fifth of what the room keeps, so an app that never
+ *  stops cannot push out what the team did. Another app is not held up by it. */
+const APP_ITEMS = 40;
+const APP_MS = 10 * 60_000;
 /** Tries while the Portal is out of reach, one every `EVERY_MS`. After that the change is old news. */
 const TRIES = 10;
 const CONFLICTS = 3;
@@ -135,6 +140,13 @@ const CONFLICTS = 3;
 interface Due { item: DoneItem; did: string[]; tries: number; timer: ReturnType<typeof setTimeout> }
 const due = new Map<string, Due>();
 const wrote = new Map<string, number>();
+/** The items each app told of lately. */
+const told = new Map<string, { app: string; at: number }>();
+function tooMany(ref: string, app: string): boolean {
+  const now = Date.now();
+  for (const [r, t] of told) if (now - t.at >= APP_MS) told.delete(r);
+  return !told.has(ref) && [...told.values()].filter((t) => t.app === app).length >= APP_ITEMS;
+}
 
 /** Not for someone who may only look, nor for someone who keeps what they have open to themselves: an entry says who and what. */
 const may = (scope: CollabScope): boolean => scope.kind !== "personal" && scope.capabilities.canWrite && !!scope.self && showOpen.peek() === true;
@@ -143,7 +155,8 @@ function tell(item: DoneItem, words?: string): void {
   const clean = parseSharedItem(item);
   if (!clean || !may(item.scope)) return;
   const ref = sharedRef(item.scope.key, item.appId, item.key), had = due.get(ref);
-  if (!had && due.size >= DUE_MAX) return;
+  if (!had && tooMany(ref, item.appId)) return;
+  told.set(ref, { app: item.appId, at: Date.now() });
   if (had) { had.item = { ...item, ...clean }; if (words) had.did = addDid(had.did, [words]); return; }
   wait(ref, { item: { ...item, ...clean }, did: words ? [words] : [], tries: 0 });
 }
@@ -181,7 +194,9 @@ async function write({ item, did }: Due): Promise<void> {
     if (room?.status !== "ready") throw new Error("out of reach");
     const was = room.slots.get(id);
     const next = nextEntry(was?.entry, { app: item.appId, view: item.viewId, key: item.key, title: item.title, by, did }, Date.now());
-    const r = await writeCoreRoom(scope, "activity", session, [{ op: "set", id, value: activityValue(next), ifSeq: was?.seq ?? 0 }]);
+    const go = () => writeCoreRoom(scope, "activity", session, [{ op: "set", id, value: activityValue(next), ifSeq: was?.seq ?? 0 }]);
+    // No place left in the room: make it short first, or nobody's changes would be told of again.
+    const r = await go().catch(async (e) => { if (!(e instanceof HostError && e.status === 413) || !(await thin(scope))) throw e; return go(); });
     const done = r?.applied[0];
     if (done) {
       const now = rooms.peek().get(scope.key);
@@ -195,16 +210,17 @@ async function write({ item, did }: Due): Promise<void> {
   }
 }
 
-/** Whoever writes keeps the room short. What another window took out first is out. */
-async function thin(scope: CollabScope): Promise<void> {
+/** Whoever writes keeps the room short. What another window took out first is out. True when something went. */
+async function thin(scope: CollabScope): Promise<boolean> {
   const ops = thinned(rooms.peek().get(scope.key)?.slots.values() ?? []);
-  if (!ops.length) return;
+  if (!ops.length) return false;
   const r = await writeCoreRoom(scope, "activity", session, ops).catch(() => null);
   const now = rooms.peek().get(scope.key);
-  if (!r?.applied.length || !now) return;
+  if (!r?.applied.length || !now) return !!r?.applied.length;
   const slots = new Map(now.slots);
   for (const a of r.applied) slots.delete(ops[a.i]?.id ?? "");
   put(scope, { slots });
+  return true;
 }
 
 // ---------------------------------------------------------------- wiring
@@ -258,5 +274,5 @@ export function wireActivity(): void {
 /** For tests: a window that has just opened, with what is stored on this computer. */
 export function resetActivityForTests(): void {
   for (const d of due.values()) clearTimeout(d.timer);
-  due.clear(); wrote.clear(); reads.clear(); rooms.value = new Map(); marks.value = storedMarks() ?? {}; activitySheet.value = null;
+  due.clear(); wrote.clear(); told.clear(); reads.clear(); rooms.value = new Map(); marks.value = storedMarks() ?? {}; activitySheet.value = null;
 }

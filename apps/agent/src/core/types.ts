@@ -1,6 +1,6 @@
 // Core types for Mini's agent loop. Pure: no DOM, no SDK, so the loop runs in the UI and in the worker.
 import type { ActionInfo, Address, BotAddress, InvokeResponse, MiniError, SideEffect, TrustStain } from "@mini/types";
-import type { PageSource, SourceRef } from "@mini/sdk";
+import type { AskedIn, AskedPart, PageSource, SourceRef } from "@mini/sdk";
 import type { MemoryConfig } from "./memory/config";
 import type { SkillOffer } from "./skillHints";
 import type { WashRecord } from "./stain-wash";
@@ -25,7 +25,7 @@ export type ContentBlock =
   | { type: "text"; text: string }
   | ImageContentBlock
   | { type: "tool_use"; id: string; name: string; input: unknown }
-  | { type: "tool_result"; toolUseId: string; content: string | ToolResultContentBlock[]; isError?: boolean; /** The tools this result loaded, by name (`laterTools`). */ tools?: string[]; /** For the question under way only (one-question.ts); never sent. */ oneQuestion?: true }
+  | { type: "tool_result"; toolUseId: string; content: string | ToolResultContentBlock[]; isError?: boolean; /** The tools this result loaded, by name (`laterTools`). */ tools?: string[]; /** For the question under way only (one-question.ts); never sent. */ oneQuestion?: true | "table" }
   // Reasoning blocks go back to the provider unchanged (signature included) while thinking stays on (PAR15).
   | { type: "thinking"; thinking: string; signature: string }
   | { type: "redacted_thinking"; data: string };
@@ -63,6 +63,10 @@ export interface CompleteRequest {
   thinking?: Thinking;
   /** Groups requests of one conversation for OpenAI prompt caching (host ignores it elsewhere). */
   promptCacheKey?: string;
+  /** The host says when it waits for a busy service (`waiting` chunks), so the person can be told. */
+  tellWaits?: boolean;
+  /** The host waits at most this long at a time before it tries again: there is another model to turn to. */
+  maxWaitMs?: number;
   /** The project folder a coding agent (Claude Code, Codex) works in for this chat, and whether it may change files there without asking. */
   project?: { folder: string; edit?: boolean };
   stream: true;
@@ -89,7 +93,9 @@ export type ModelChunk =
   | { type: "tool_use"; id?: string; index?: number; name?: string; input?: unknown; inputJson?: string; partialJson?: string }
   | { type: "tool_use_delta"; id?: string; index?: number; partialJson?: string; inputJson?: string }
   | { type: "done"; stopReason?: string; usage?: Partial<Usage> & Record<string, unknown> }
-  | { type: "error"; error?: MiniError | string; message?: string }
+  | { type: "error"; error?: MiniError | string; message?: string; code?: string; detail?: Record<string, unknown> }
+  /** The host waits before it asks the service again. */
+  | { type: "waiting"; reason?: string; waitMs?: number; attempt?: number }
   /** A local agent's report on one of its own tool calls. A later report with the same id carries only what changed. */
   | { type: "agent_tool"; id: string; title?: string; kind?: string; status?: string; text?: string }
   /** A local agent's plan for the turn. Each one replaces the one before it. */
@@ -104,7 +110,20 @@ export interface ModelInfo {
   contextWindow?: number;
   default?: boolean;
   note?: string;
+  /** It answers on the person's own computer or network: what is sent to it goes to no company. */
+  local?: boolean;
+  /** It is reached through the organization's own gateway. */
+  gateway?: boolean;
 }
+
+/**
+ * What is wrong with a model that did not answer: `busy` (no room, or trouble on their side), `limit` (too many requests from
+ * this account), `spent` (no credit, or a spending limit reached), `down` (never reached), `gone` (no such model for this
+ * account), `key` (the key was not accepted).
+ */
+export type ModelTrouble = "busy" | "limit" | "spent" | "down" | "gone" | "key";
+/** A run that waits for its model: since when, and when it asks again. Clock times. */
+export interface ModelWait { model?: string; trouble?: ModelTrouble; since: number; until: number; tries: number }
 
 /** A provider the model picker groups by: one in effect (`available`), or one the person turned on
  * that cannot be used right now, shown disabled with its `reason`. */
@@ -128,11 +147,16 @@ export type StepStatus = "running" | "ok" | "waiting" | "denied" | "error" | "st
 export type SourceHow = "read" | "opened" | "found" | "linked";
 
 /** Something an answer rests on, or came past on the way (core/sources.ts). A web page has a `url`; anything else has a `ref`. */
+export interface TableSource { path: string; sheet?: string; /** The question as Tables keeps it, and the sentence it reads as. */ ask?: Record<string, unknown>; say?: string }
+
 export interface Source {
   url?: string;
   title?: string;
   /** A PDF, a note or a chat, and the way back to it. */
   ref?: Exclude<SourceRef, PageSource>;
+  /** A table file, and what opens Tables at the answer that came from it (core/tableAsks.ts). Its path is about this computer, so it is
+   *  no `SourceRef` and leaves the Agent with nothing. */
+  table?: TableSource;
   /** Absent on runs saved before it was recorded. */
   how?: SourceHow;
   /** The person attached it to their message. */
@@ -183,9 +207,13 @@ export interface Step {
    * `handoff` passes the task to another bot; `escalate` switches from triage to primary model; `surface` shows the
    * person a surface in the chat (Labs: generative UI).
    */
-  virtual?: "ask" | "delegate" | "plan" | "review" | "handoff" | "surface";
+  virtual?: "ask" | "delegate" | "plan" | "review" | "handoff" | "surface" | "together";
   /** Sub-classification for loop steps (`"fanout"` for `delegate_parallel`, `"escalate"` for `escalate_model`, `"report"` for `report_issue`, `"upkeep"` for the run keeping its own checklist, plan or goal: `UPKEEP_TOOLS`). */
   virtualKind?: "fanout" | "escalate" | "report" | "upkeep";
+  /** The step of the script (`run_script`) this call was made for: it is shown under it, and the script as a whole took the one step. */
+  batch?: string;
+  /** For a script's own step: every change on its list, a line each, before any of them was made. */
+  listed?: string[];
   /** The sub-agent run of a delegate step; its steps are grouped under this one. */
   subRunId?: string;
   /** Child sub-agent runs of a parallel `fanout` step (`delegate_parallel`). */
@@ -207,6 +235,12 @@ export interface Step {
   blocked?: boolean;
   /** The action answered `settled: false` or `outcome: "unknown"`: it was started, and whether it took effect is not known. */
   unsettled?: boolean;
+  /** What speaks against a change its app answered with "ok" (core/change-held.ts). Taken off once it was put right. */
+  check?: import("./change-held").ChangeCheck;
+  /** The call was refused for its input (a wrong date, a missing field), so it never ran. */
+  malformed?: true;
+  /** The app's answer, or the file read back, shows what this change saved. */
+  shown?: true;
   /** For an ask step: what it waits for (sign-in, MFA, captcha) and the question. `questions` carries several at once. */
   ask?: { prompt: string; choices?: { id: string; label: string }[]; allowText?: boolean; waitFor?: WaitFor; questions?: AskQuestionPart[] };
   /** What the sub-agent of this step waits on the person for right now. Written only for a chat's own board (liveboard/now.ts). */
@@ -261,7 +295,8 @@ export type Segment =
   /** The person steered the run with a new message while it was going (H2). */
   | { type: "steer"; text: string; /** The id it was sent with from outside the chat (`agent.run.steer.v1`). */ id?: string }
   /** A line Mini adds to the run, e.g. that a page tried to instruct the agent and the run went to Ask mode (H7). */
-  | { type: "notice"; kind: "guard" | "info"; text: string };
+  /** `rules`: about one of the person's rules, so the line offers the way to them. */
+  | { type: "notice"; kind: "guard" | "info"; text: string; rules?: true };
 
 export type TodoStatus = "pending" | "in_progress" | "done" | "blocked";
 export interface TodoItem {
@@ -372,7 +407,11 @@ export interface Run {
   sources: Source[];
   error?: string;
   /** Who started it: "ui" or "worker" (CLI / external agents through agent.ask.v1). */
+  /** It answered the person's own message (`RunOptions.asked`), so sending that message again is their ask too. */
+  asked?: true;
   origin: "ui" | "worker";
+  /** A message it was given carried something private (`ContextAttachment.private`): it counts as a run that read it (`runWasPrivate`). */
+  private?: true;
   /** Someone else's work whose results the bot's rules hold for the owner (`HandoffTrust`): only the owner reads its answer and files. */
   resultsHeld?: true;
   context?: unknown;
@@ -402,6 +441,8 @@ export interface Run {
   attempts?: RunAttempt[];
   /** The model the run falls back to when its own keeps failing. */
   fallbackModel?: string;
+  /** Set while the run waits for a model that is busy or cannot be reached. */
+  modelWait?: ModelWait;
   /** Nothing is written or sent: writes are recorded as what they would have done. */
   dryRun?: boolean;
   /** What started the run when it was not a person: `trigger:<id>`, `webhook`, `heartbeat`, `handoff:<botId>`. */
@@ -479,19 +520,24 @@ export interface ContextAttachment {
    * sees it under the same notice as a web page (`userContent`), an image included.
    */
   untrusted?: true;
+  /** It holds what only the person can see, and says so itself (a private event from Schedule): a run that is given it counts as private (`runWasPrivate`). */
+  private?: true;
   /** Of a `terminal` attachment: the command that failed, to offer it again (ui/afterChanges.tsx). Not part of the prompt. */
   ran?: RanCommand;
   /** Who waits for the answer (ui/answerBack.tsx). */
   reply?: ReplyTo;
   /** When the note a `doc` chip from the split holds last changed (`notes.get.v1`'s `updatedAt`), so a write to it can be guarded. */
   updatedAt?: number;
+  /** Of a source gathered in a note or on a board and asked about ("Ask about these", askSet.ts): where, and how much of it the text holds. */
+  askedIn?: AskedIn;
+  part?: AskedPart | "start" | "whole";
 }
 
 /** Longest excerpt kept as provenance on a saved chat item (the full text still goes to the model). */
 export const MAX_PROVENANCE_EXCERPT = 2_000;
 
 export type ConvItem =
-  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef; ran?: RanCommand; reply?: ReplyTo; /** Of a teammate's shared chat: which one it is. */ refId?: string }[] }
+  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef; private?: true; ran?: RanCommand; reply?: ReplyTo; /** Of a teammate's shared chat: which one it is. */ refId?: string; askedIn?: AskedIn; part?: ContextAttachment["part"] }[] }
   | { kind: "run"; id: string; runId: string; at: number }
   /** A line in the thread that is not a message, e.g. "Earlier messages were summarized". */
   | { kind: "note"; id: string; text: string; at: number };
@@ -831,8 +877,17 @@ export interface RunAttempt {
   error?: string;
   /** The history was compacted before this attempt. */
   compacted?: boolean;
-  /** This attempt used the fallback model. */
+  /** This attempt used the backup model the person chose. */
   fallback?: boolean;
+  /** The person moved the run to this model while the one before did not answer. */
+  asked?: true;
+  /** What was wrong with the model, when that is known, and when it said to come back. */
+  trouble?: ModelTrouble;
+  until?: number;
+  /** The chosen backup was not used, and why. */
+  notUsed?: { model: string; why: import("./backup-model").BackupRefusal };
+  /** Another model took over: it read this many tokens of chat anew, for about this much. */
+  reread?: { tokens: number; usd?: number };
   /** How often this model call has waited for a model that cannot be reached or is busy, this time included. */
   waits?: number;
 }
@@ -883,6 +938,8 @@ export interface RoleSpec {
   mode?: Mode;
   thinking?: Thinking;
   model?: string;
+  /** A bot's own backup model. */
+  fallbackModel?: string;
   maxSteps?: number;
   research?: boolean;
   instructions: string;
@@ -1326,18 +1383,23 @@ export interface AgentPlatform {
   listSkills?(context?: RunContext): Promise<SkillInfo[]>;
   /** The current Portal-backed catalog, never an offline fallback. */
   listSkillsForResume?(context: RunContext): Promise<SkillInfo[]>;
+  /** The text of a skill in use. Rejects (`skill_not_in_use`) for one that is off or that the person has not read. */
   readSkill?(id: string, context?: RunContext): Promise<SkillBody | undefined>;
+  /** Any skill's text, for the person to read. Never for a run. */
+  peekSkill?(id: string, context?: RunContext): Promise<SkillBody | undefined>;
   /** Whether the host would take a skill saved from here (the `skills.write` grant, a personal workspace). False on any error. */
   canSaveSkills?(): Promise<boolean>;
   /** Save a skill the person has read to the profile. Rejects with the host's refusal (see `saveRefusal` in skillDraft). */
-  saveSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string }>;
+  saveSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string; hash?: string }>;
   /**
    * Change the description and steps of a skill the person has saved; for a starter skill, save their own copy that wins its
    * name. `copied` says which. Rejects with the host's refusal (see `saveRefusal`).
    */
-  updateSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string; copied: boolean }>;
+  updateSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string; copied: boolean; hash?: string }>;
   /** Remove the person's copy of a starter skill so the original shows again. `reset` is false when there was no copy. */
   resetSkill?(name: string): Promise<{ name: string; reset: boolean }>;
+  /** Remove a skill the person saved. Answers with its words, so it can be put back. */
+  removeSkill?(name: string): Promise<import("./skillDraft").SkillDraft>;
   /** Ask the person whether a run that reached its token or cost budget may go on. Headless platforms omit it: the run stops. */
   askBudget?(q: BudgetQuestion, signal?: AbortSignal): Promise<"continue" | "stop">;
   /** Display labels for an exact match with the foreground scope. Never persisted on the run. */
@@ -1409,7 +1471,16 @@ export interface SkillInfo {
   /** A team skill's portal scope and that scope's portal id. */
   scope?: SkillScope;
   scopeId?: string;
+  /** The host's fingerprint of its name, description and text. */
+  hash?: string;
+  /** It came with Mini. */
+  bundled?: boolean;
+  /** What the person decided about it (core/skillChoices.ts). A skill that is not `on` is also `shadowed`: it answers to no name. */
+  state?: SkillState;
 }
+
+/** `new`: someone else's, not read yet. `changed`: its words are not the ones the person read. Neither is used until they say so. */
+export type SkillState = "on" | "off" | "new" | "changed";
 
 /** How a skill governed a run: offered in its prompt, read in full (by the model, a bot or a delegation), or invoked as `/name`. */
 export type SkillUseKind = "listed" | "read" | "invoked";
@@ -1453,6 +1524,11 @@ export interface RunOptions {
   rememberTasks?: boolean;
   /** The message that started this run was typed by the person in the composer and sent unchanged. Set per message, never for the whole session. */
   typed?: boolean;
+  /**
+   * The message is the person's own ask: they typed it in the composer (a skill's name too), changed an earlier message, or pressed
+   * to send one of their own again. Set per message like `typed`, never saved for a resumed run; what it allows is in core/tableAsks.ts.
+   */
+  asked?: boolean;
   /** Count finished typed runs, to offer a skill for a task typed again and again (default true). */
   suggestSkills?: boolean;
   /** Summarise older messages when the context nears 75% of the window (default true). */
@@ -1473,6 +1549,8 @@ export interface RunOptions {
   memoryConfig?: MemoryConfig;
   /** Minutes east of UTC on the person's device, for actions that take a time zone (routines). */
   tzOffsetMinutes?: number;
+  /** The name of the time zone on the person's device, like `Europe/Paris`: with it a day after a clock change is right too. */
+  timeZone?: string;
   origin?: "ui" | "worker";
   /**
    * Which view of the app runs this (`RunOwnerView`): kept on the run's checkpoint (`ResumePoint.options`), so another
@@ -1497,7 +1575,7 @@ export interface RunOptions {
   keepPermission?: Mode | null;
   /** The chat is a worktree thread: work in this folder and branch (the system prompt says so). */
   worktree?: Pick<WorktreeInfo, "path" | "branch" | "base">;
-  /** The model to switch to when the run's own keeps failing. */
+  /** The backup model the person chose, for when the run's own keeps failing (core/backup-model.ts). */
   fallbackModel?: string;
   /** Silence from the model stream, in ms, after which the call is retried: before its first chunk, and between chunks. */
   modelFirstChunkMs?: number;
@@ -1561,6 +1639,8 @@ export interface AgentHooks {
   inheritedProjectInstructions?: ProjectContextInfo;
   /** A line for the person at the start of the run, such as a project's commands waiting for their yes (hook-config.ts). */
   notice?: string;
+  /** The person's own rules (person-rule-run.ts). The gate asks them about every call, whatever the hooks said; a child keeps its parent's. */
+  rules?: import("./person-rule-run").RuleGuard;
   onEvent?: (event: HookEvent, payload: Record<string, unknown>) => MaybePromise<HookOutput | void>;
   beforeToolCall?: (ctx: { mode?: Mode; action: string; input: unknown; risk: RiskClass; run: Run }) => MaybePromise<{ decision?: PermissionDecision; input?: unknown; reason?: string; hookId?: string } | void>;
   afterToolResult?: (ctx: { mode?: Mode; action: string; input: unknown; result: InvokeResponse; step: Step; run: Run }) => MaybePromise<void>;
@@ -1599,6 +1679,9 @@ export interface RunControl {
   hasSteers(): boolean;
   /** A listener fires when a steer message arrives (to stop the model reply at once). Returns the off function. */
   onSteer(fn: () => void): () => void;
+  /** Take the model the person moved this run to while it waited for its own, and hear when they do. */
+  takeModel?(): { provider?: string; model: string } | undefined;
+  onModel?(fn: () => void): () => void;
 }
 
 export interface ParentLink {
@@ -1982,6 +2065,8 @@ export interface AgentPlatform {
   asyncChildren?: boolean;
   /** Host invocation deadline. Leave time for cancellation and durable saves before it. */
   deadlineAt?: number;
+  /** Runs a script in a thread that can be ended (core/script-thread.ts). Absent: the loop runs it itself. */
+  runScript?: import("./script-engine").ScriptEngine;
   createWorktree?(input: { branch: string; base?: string }): Promise<{ path: string; branch: string; head?: string; repo: string; workspaceFolder?: string }>;
   finishChildWorktree?(worktree: { path: string; branch: string; head?: string; repo: string }): Promise<boolean>;
 }
@@ -2249,13 +2334,31 @@ export type StartFreshResult = { ok: true; past: BotPastChatSummary; conversatio
  * What else goes with an `actions.invoke`: a stained call's `stain`, in the shape the host accepts (TRUST-HOST.md Part 2),
  * and the call's retry key (core/invoke-key.ts), with which the host never runs a side-effecting action twice.
  */
+export interface Step {
+  /** Of a `change_together` step: its list (core/together.ts). */
+  together?: import("./together").Together;
+  /** What this step changed was put back with the rest of its group: it is not there to undo again. */
+  takenBack?: true;
+}
+export interface AgentPlatform {
+  /**
+   * List several changes and, when the mode would ask about any of them, raise the one request for all (`actions.invoke/together`,
+   * CONTRACT § 4.3). `itself`: that one still asks when it is made. Rejects with code `not_found` when the host has no such op.
+   */
+  changeTogether?(task: string, o: { mode: Mode; changes: { action: string; input: unknown; stays?: true }[] }, context?: RunContext): Promise<{ request?: string; expiresAt?: number; changes: { asks: "no" | "list" | "itself" }[] }>;
+}
+
 export interface InvokeExtra {
   stain?: TrustStain;
   idempotencyKey?: string;
+  /** Tables (core/tableAsks.ts): this call is for the person's own message. Only the loop says so; the platform tells Tables. */
+  askedByPerson?: true;
   /** The person is in this chat and can answer: for an action that asks before every run (`asks: "every-time"`, CONTRACT § 4.2). */
   attended?: boolean;
   /** A hook or a rule wants the person's yes for this very call: the host asks even where they allowed the action for good. */
   mustAsk?: true;
+  /** The call would show others something private the task read (core/private-facts.ts): the host asks, and its card says what and to whom. */
+  private?: import("./private-facts").PrivateNote;
   /** Mini's own read of what this call is about to replace, not one the model asked for (core/shared-work.ts). Never sent to the host. */
   beforeWrite?: true;
 }
@@ -2349,9 +2452,14 @@ export interface RunOptions {
 export interface Run {
   /** What a running comparison was asked; taken off when the run ends. */
   comparing?: import("./compare").CompareAsk;
+  /** The answer is about sources gathered in a note or on a board: where, so it can go back there (askSet.ts). */
+  askedIn?: AskedIn;
   /** The finished table, every quote already looked for in its source on this device. */
   comparison?: import("./compare").Comparison;
 }
 
 /** What was said in a chat the person brought in from another assistant (core/brought.ts). It is never part of `items`. */
 export interface Conversation { brought?: import("./brought").BroughtChat }
+
+/** When the person deleted what this run's steps read, wrote and sent (`AgentStore.clearRunRecord`). Its answer, time and cost stay. */
+export interface Run { cleared?: number }

@@ -4,6 +4,7 @@ import { createTestHost, type TestCaller } from "@mini/sdk/testing";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { WorkerCtx } from "@mini/sdk/worker";
 import type { Contact, Draft, PeopleActions } from "../src/types";
 
 export const manifest = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../manifest.json"), "utf8"));
@@ -21,6 +22,8 @@ export interface FakeOptions {
    * the change that docs/design/people.md, "Asked by the Agent", asks of it.
    */
   lends?: boolean;
+  /** Other apps' actions. One that is not here is of an app that is not installed. */
+  others?: Record<string, (input: never, ctx: WorkerCtx) => unknown>;
   /** Throw to make a write fail. */
   onWrite?: (op: string, key: string) => void;
 }
@@ -61,11 +64,11 @@ export function fakeHost(worker: object, options: FakeOptions = {}) {
         throw no("not_found", `storage.person has no operation ${op}.`);
       },
     },
-    actions: Object.fromEntries(Object.keys(actions).map((id) => [id, (input, ctx) => {
+    actions: { ...(options.others as Record<string, (input: unknown, ctx: WorkerCtx) => unknown>), ...Object.fromEntries(Object.keys(actions).map((id) => [id, (input, ctx) => {
       const actor = ctx.actor as { kind: string };
       const as = actor.kind === "agent" || actor.kind === "external" ? { actor: ctx.actor } : APP_CALLER;
       return actions[id]?.(input, host.ctxFor({ ...as, context: ctx.context }));
-    }])),
+    }])) },
   });
   const run = <K extends keyof PeopleActions>(id: K, input?: PeopleActions[K]["input"], caller?: TestCaller): Promise<PeopleActions[K]["output"]> =>
     host.run(worker, id, input, caller);

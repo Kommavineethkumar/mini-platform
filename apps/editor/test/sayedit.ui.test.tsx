@@ -108,7 +108,7 @@ it("asks before the first time, sends little and nothing secret, shows the lines
 
 it("is in the menu beside the file too, and says less of saving when files save themselves", async () => {
   await mount({ labsSayEdit: true, autosave: true }); await open("note.txt"); await caret(1);
-  await press("Ask Agent about the selection"); await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes("Change it here"))?.click(); }); await settle();
+  await press("Ask the Agent about the selection"); await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes("Change it here"))?.click(); }); await settle();
   expect(document.activeElement).toBe(field()); await words("bye"); await key("Enter"); await answer("bye"); await says("1 line removed, 1 added"); await press("Keep");
   expect(text()).toBe("bye\n"); expect([...root.querySelectorAll('[role="status"]')].some((r) => r.textContent === "Kept: 1 line removed, 1 added.")).toBe(true);
 });

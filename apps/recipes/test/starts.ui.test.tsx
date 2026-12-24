@@ -71,21 +71,23 @@ it("with no routines there is one list: what suits a schedule first, then what s
   await show();
   expect(document.querySelectorAll(".rc-tab .mini-empty")).toHaveLength(1);
   expect(cards().map((c) => c.textContent)).toEqual([
-    "All my open to-dos in one noteEvery day at 08:00", "Make a note for each meetingWhen an event starts in 10 minutes", "Put new files on your to-do listWhen a file arrives in a folder",
-    "Keep a folder sortedWhen a file arrives in a folder", "Write up each transcriptWhen a transcript arrives in a folder. Uses the Agent", "Add bank files to SpendingWhen a CSV file arrives in a folder",
+    "All my open to-dos in one noteEvery day at 08:00", "Look at my money when I pass my limitWhen you pass your limit for the month", "Make a note for each meetingWhen an event starts in 10 minutes", "Put new files on your to-do listWhen a file arrives in a folder",
+    "Keep a folder sortedWhen a file arrives in a folder", "Write up each transcriptWhen a transcript arrives in a folder. Uses the Agent",
   ]);
   expect(document.querySelectorAll(".rc-tab .btn.primary")).toHaveLength(0);
-  await press("Show 3 more");
-  expect(cards()).toHaveLength(9);
+  await press("Show 4 more");
+  expect(cards()).toHaveLength(10);
   expect(document.activeElement).toBe(cards()[6]);
 });
 
-it("nothing of it shows with the lab off, or where no app it needs is here", async () => {
-  data.recipes = [BUILTIN.find((r) => r.id === "open-todos")];
+it("with the lab off only what happens in the everyday apps shows, and nothing where no app it needs is here", async () => {
+  data.recipes = [BUILTIN.find((r) => r.id === "open-todos"), BUILTIN.find((r) => r.id === "money-this-month")];
   settings = {};
   await show();
-  expect(cards()).toHaveLength(1);
-  expect(document.querySelector(".mini-empty")?.textContent).toContain("Choose one to set its days and time.");
+  expect(cards().map((c) => c.querySelector(".pk-t")?.textContent)).toEqual(["All my open to-dos in one note", "Look at my money when I pass my limit"]);
+  await act(async () => { cards()[1]?.click(); }); await settle();
+  expect(dialog()?.textContent).toContain("You pass your limit for the month");
+  expect((document.querySelector('[role="dialog"] input') as HTMLInputElement).value).toBe("Look at my money when I pass my limit");
   await act(() => render(null, root));
   settings = { labsWhen: true }; data.installed = new Set(["dev.mini.notes"]);
   await show();
@@ -175,4 +177,33 @@ it("a folder that is not there yet is made on the spot, and why not is said", as
   expect(made).toHaveBeenCalledWith("Bank files");
   expect(document.querySelector('[aria-label="What this routine does"]')?.textContent).toContain("arrives in Bank files");
   expect(nameOf(document.activeElement as Element)).toBe("Change");
+});
+
+it("the search on the Recipes tab finds them by what starts them, after the recipes, and opens the same sheet", async () => {
+  vi.spyOn(mini, "view", "get").mockReturnValue({ id: "main", instance: "test", slot: "full-page", params: {} });
+  data.recipes = BUILTIN;
+  await show();
+  const look = async (q: string) => { const f = document.querySelector<HTMLInputElement>(".rc-search input"); if (!f) throw new Error("no search"); await act(() => { f.value = q; f.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
+  const found = () => cards().map((c) => c.querySelector(".pk-t")?.textContent);
+  expect(document.querySelector(".st-found")).toBeNull();
+  await look("arrive");
+  expect(found()).toEqual(STARTS.filter((s) => s.when.on === "file").map((s) => s.title));
+  expect(document.querySelector(".mini-empty")).toBeNull();
+  await look("download"); expect(found()[0]).toBe(start("downloads").title);
+  await look("meeting"); expect(found().slice(0, 2)).toEqual([start("meeting-note").title, start("meeting-brief").title]);
+  expect(document.querySelectorAll(".rc-card").length).toBeGreaterThan(0);
+  await look("table"); expect(found()).toEqual([]);
+  await look("transcript arrives");
+  await act(() => { document.querySelector(".rc-search input")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }); await settle();
+  expect(dialog()?.textContent).toContain(start("transcript").recipe.description);
+});
+
+it("with the lab off the search finds none of them", async () => {
+  settings = {};
+  vi.spyOn(mini, "view", "get").mockReturnValue({ id: "main", instance: "test", slot: "full-page", params: {} });
+  data.recipes = BUILTIN;
+  await show();
+  const f = document.querySelector<HTMLInputElement>(".rc-search input") as HTMLInputElement;
+  await act(() => { f.value = "arrive"; f.dispatchEvent(new Event("input", { bubbles: true })); }); await settle();
+  expect(cards()).toEqual([]);
 });

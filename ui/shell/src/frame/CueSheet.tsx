@@ -11,7 +11,7 @@
 // Nothing here acts on its own: every change is a press, and the Agent is only handed a brief as a draft or, on "Draft
 // minutes with the Agent", asked in read mode for lines that wait here to be kept, edited or dropped.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon, Portal, useOverlayHold } from "@mini/kit";
+import { Icon, Portal, useOverlayHold, useExit } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
@@ -107,6 +107,7 @@ function CueSheetPanel() {
   const s = cueSheet.value;
   const roomName = cueRoom.value?.name ?? "";
   const wrap = useRef<HTMLDivElement>(null);
+  useExit(wrap);
   const opener = useRef<{ button: HTMLElement; room: Room }>();
   const [style, setStyle] = useState<Record<string, string>>(anchorStyle);
   useLayoutEffect(() => {
@@ -428,7 +429,7 @@ function FindCard({ c }: { c: Cue }) {
 function SourcePick({ c, value, onChange, label }: { c: Cue; value: CueObject | null | undefined; onChange: (o: CueObject | null) => void; label: string }) {
   const idx = value ? c.objects.findIndex((o) => sameObject(o, value)) : -1;
   return (
-    <select class="cs-pick" aria-label={label} value={String(idx)} onChange={(e) => { const k = Number((e.currentTarget as HTMLSelectElement).value); onChange(k >= 0 ? c.objects[k] ?? null : null); }}>
+    <select class="inp cs-pick" aria-label={label} value={String(idx)} onChange={(e) => { const k = Number((e.currentTarget as HTMLSelectElement).value); onChange(k >= 0 ? c.objects[k] ?? null : null); }}>
       <option value="-1">No source</option>
       {c.objects.map((o, k) => <option key={`${o.kind}:${o.ref}`} value={String(k)}>{o.label}</option>)}
       {value && idx < 0 && <option value="-2" disabled>{value.label}</option>}
