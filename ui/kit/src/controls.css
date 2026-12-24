@@ -23,9 +23,9 @@ select.inp {
   --select-chev: var(--muted); transition: box-shadow var(--dur-fast) var(--ease), --select-chev var(--dur-fast) var(--ease);
 }
 /* The strokes are as fine as the themed list's chevron (Listbox, a 13 px icon) and sit where it sits, so the two kinds of select look
-   alike side by side: a one pixel line with a soft edge, 8 px wide. With hard stops it was a heavy, stepped mark. */
+   alike side by side: a one pixel line with a soft edge, 7 px wide. With hard stops it was a heavy, stepped mark. */
 select.inp {
-  background-size: 5px 5px, 5px 5px; background-position: calc(100% - 16px) 50%, calc(100% - 12px) 50%;
+  background-size: 4px 4px, 4px 4px; background-position: calc(100% - 16px) 50%, calc(100% - 13px) 50%;
   background-image:
     linear-gradient(45deg, transparent calc(50% - 1.1px), var(--select-chev) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px)),
     linear-gradient(135deg, transparent calc(50% - 1.1px), var(--select-chev) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px));
