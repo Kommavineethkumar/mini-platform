@@ -1501,6 +1501,12 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   title, a blank first line left out) is never sent back as an edit. Text longer than a sticky holds (4000 characters) is
   refused, never cut. No new network calls, no manifest change, nothing from the Rust host, and nothing an agent can call (the
   shell → app commands `surface.state` and `surface.take` stay shell-only).
+- Two places changed at once: both versions are kept. The newest shows everywhere; the shell keeps the one it overtook and says
+  so once ("“Launch plan” was changed in two places at once. Both versions are kept: open it to choose one."), and the note, the
+  selected sticky and the card's sheet show one line with one press, "Choose a version", which opens both whole ("Shown now",
+  "From Launch canvas"; the kit's `VersionsPrompt`). A renamed workspace renames its canvas in every "Also on"; a deleted
+  workspace, note, sticky or card leaves it, also when its app was closed. A linked note or card that grows past 4,000
+  characters says so on its own side and on the others.
 - Rules held in code: only notes and boards on this device take part. The Team board takes part only with its personal board
   (a local workspace's, kept in `storage.kv` on this device); in an organisation's workspace the board is a team's, so it
   answers the take with "This is your team's board, and a linked card stays on this device. Only your personal board, in a
