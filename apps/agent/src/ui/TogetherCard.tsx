@@ -2,7 +2,7 @@
 // of each, and one Undo for all of it.
 import { Button, Icon, Spinner } from "@mini/kit";
 import { useState } from "preact/hooks";
-import { togetherLine, undoable, type ChangeState } from "../core/together";
+import { changeCallId, togetherLine, undoable, type ChangeState } from "../core/together";
 import type { Run, Step } from "../core/types";
 import type { Controller } from "./controller";
 import { shownMasked } from "./numbersShown";
@@ -17,6 +17,8 @@ export function TogetherCard({ step, run, c }: { step: Step; run: Run; c: Contro
   if (!t) return null;
   const live = run.status === "running" || run.status === "waiting";
   const going = live && (t.status === "making" || t.status === "putting-back");
+  // Mini was closed while this one waited for a yes: it was not made.
+  const asked = (i: number) => run.steps.some((s) => s.status === "waiting" && !!s.request && s.toolUseId === changeCallId(step.id, i + 1));
   // Kept half made when Mini was closed: still there to undo.
   const can = !live && !step.simulated && undoable(t).length > 0;
   const undo = async () => {
@@ -35,7 +37,7 @@ export function TogetherCard({ step, run, c }: { step: Step; run: Run; c: Contro
       <ol class="plan-steps">
         {t.changes.map((x, i) => {
           // The line above says it when it is the same for all.
-          const word = t.changes.every((y) => y.state === x.state) || (x.state === "back" && t.status === "none") ? undefined : WORD[x.state] ?? (x.state === "making" && !live ? "Check it" : undefined);
+          const word = t.changes.every((y) => y.state === x.state) || (x.state === "back" && t.status === "none") ? undefined : WORD[x.state] ?? (x.state === "making" && !live ? (asked(i) ? "Waits for your yes" : "Check it") : undefined);
           // Said before it is done, and again once it is asked to go back.
           const note = x.reason ? shownMasked(x.reason) : x.stays && x.state !== "back" && x.state !== "not-made" && x.state !== "failed" ? "Can't be put back" : "";
           return (
