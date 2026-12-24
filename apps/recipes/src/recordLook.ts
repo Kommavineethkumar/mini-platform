@@ -114,7 +114,7 @@ export async function look(before: LookState, d: LookDeps): Promise<Look> {
     // Days Mini was closed for are made up, for dates that are still to come.
     const last = dayPlus(today, days), floor = dayPlus(today, Math.min(0, days));
     const missed = before.day && before.day < today ? dayPlus(before.day, days + 1) : last;
-    const late = missed < last ? missed : last, from = late > floor ? late : floor;
+    const [early = last] = [missed, last].sort(), [, from = last] = [floor, early].sort();
     const told = new Set(before.known.filter((k) => k.slice(-10) >= floor));
     for (let page = 0; page < PAGES; page++) {
       const got = await read(d, { [`${field}From`]: from, [`${field}To`]: last, sort: field }, page * PAGE);
