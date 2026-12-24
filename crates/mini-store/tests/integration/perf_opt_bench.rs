@@ -129,6 +129,7 @@ fn bench_store_hot_paths() {
                 } else {
                     format!("Documentation Reference Page #{i}")
                 },
+                workspace: None,
             })
             .unwrap();
     }

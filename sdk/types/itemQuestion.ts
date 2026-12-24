@@ -54,6 +54,30 @@ export function parseQuestion(m: Pick<Message, "from" | "subject" | "body">): Qu
   return answers.some((a) => !a) || sameWords(answers) ? null : { text: text.trim(), answers, several };
 }
 
+/** The words of a question without the people it starts with. */
+export const withoutPeople = (text: string): string => text.replace(/^(?:@\{[^{}\s]+\}[,:]?\s*)+/, "") || text;
+
+/** Who a question names, by user id and in the order it names them, without whoever asks. */
+export const askedOf = (m: Pick<Message, "from" | "mentions" | "body">): string[] =>
+  [...new Set(m.mentions.filter((a) => a.startsWith("user:") && a !== m.from))].sort((a, b) => m.body.indexOf(`{${a}}`) - m.body.indexOf(`{${b}}`)).map((a) => a.slice(5));
+
+// ------------------------------------------------------------------ asking people to look at the item
+
+// "Ask for a look" is a question with these two answers that names somebody. Being one, it is answered in the inbox, by an older
+// Mini and by an agent for its person, without any of them knowing of looks.
+export const LOOKS_GOOD = "Looks good";
+export const NEEDS_CHANGES = "Needs changes";
+export const LOOK_NOTE_MAX = 200;
+/** The most people one look is asked of. */
+export const LOOK_PEOPLE_MAX = 8;
+
+export const lookQuestion = (people: readonly string[], note: string): Question => {
+  const more = questionText(note.replace(/\s+/g, " "), LOOK_NOTE_MAX);
+  return { text: `${people.map((id) => `@{user:${id}}`).join(" ")} Does this look good?${more ? ` ${more}` : ""}`, answers: [LOOKS_GOOD, NEEDS_CHANGES], several: false };
+};
+export const isLook = (m: Pick<Message, "from" | "mentions" | "body">, q: Question): boolean =>
+  !q.several && q.answers.length === 2 && q.answers[0] === LOOKS_GOOD && q.answers[1] === NEEDS_CHANGES && askedOf(m).length > 0;
+
 // ------------------------------------------------------------------ the room
 
 /** One entry, by the question it is about. `unusable`: it says nothing, and is only here to be taken out. */

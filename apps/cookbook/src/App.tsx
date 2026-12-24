@@ -1,6 +1,8 @@
 // The three places of the app and the screens inside them. App holds what is on screen and what was read; every change goes
 // through the worker's actions, and what the worker answers is what is shown.
+import { type BroughtFile, useBrought } from "@mini/bring";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { asksFirstStep, Button, Dialog, EmptyPanel, ErrorNote, Skeleton, type StackToast, Tabs, ToastStack, UNDO_WINDOW_MS, useKeepFocus, Waiting } from "@mini/kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type DishOut, toBuyText } from "./answers";
@@ -88,7 +90,7 @@ export function App() {
   /** Goes up whenever something may have changed: an open dish reads itself again. */
   const [stamp, setStamp] = useState(0);
   /** Recipes coming in or going out as a file; `dish`: only this one. */
-  const [files, setFiles] = useState<{ way: "import" } | { way: "export"; dish?: { id: string; name: string } } | null>(null);
+  const [files, setFiles] = useState<{ way: "import"; brought?: BroughtFile[] } | { way: "export"; dish?: { id: string; name: string } } | null>(null);
   const [planning, setPlanning] = useState<{ id: string; name: string; serves: number; /** One of the team's: it can only go on the shared week. */ team?: true } | null>(null);
   /** Asking before dishes go to the team: those the person chooses, or the one it was opened from. */
   const [sharing, setSharing] = useState<{ one?: { id: string; name: string } } | null>(null);
@@ -106,6 +108,12 @@ export function App() {
   useRowStops(root);
   /** What another part of Mini asked to open while a dish was being written: it waits for an answer. */
   const [held, setHeld] = useState<{ screen: Screen; tab?: Tab } | null>(null), unsaved = useRef(false);
+  useBrought((take) => onBroughtFiles(mini, take), (brought) => {
+    // Which dishes are here already is part of the preview, and something half done stays.
+    if (!data) return false;
+    if (files?.way === "export" || planning || sharing || held) return "Finish or close what is open in Cookbook first.";
+    setFiles({ way: "import", brought });
+  });
   const notes = useNotes(), weekly = useEveryWeek(), reminding = useReminder(), noting = useRef(false);
   const arrive = ({ screen: to, tab: on }: { screen: Screen; tab?: Tab }): void => { setHeld(null); setPlanning(null); setSharing(null); if (on) setTab(on); go(to); };
   // A teammate's link to the shared list, the shared week, the shared dishes, or one of either.
@@ -294,7 +302,7 @@ export function App() {
           : <ShoppingTab list={data.list} shared={shared} trips={trips} side={side} onSide={onSide} desk={desk} onList={(list) => setData({ ...data, list })} hasPlan={!!week?.days.some((d) => d.meals.some((m) => m.dish))} onPlan={() => setTab("week")} />}
         </div>
       </div>
-      {files?.way === "import" && <ImportDialog dishes={data?.dishes ?? []} desk={desk} onClose={() => setFiles(null)} />}
+      {files?.way === "import" && <ImportDialog dishes={data?.dishes ?? []} brought={files.brought} desk={desk} onClose={() => setFiles(null)} />}
       {files?.way === "export" && <ExportDialog dishes={data?.dishes ?? []} dish={files.dish} desk={desk} onClose={() => setFiles(null)} />}
       {planning && data && <PlanDialog dish={planning} side={planning.team ? "shared" : side} weeks={{ ...(planning.team ? {} : { yours: { plan: ownWeek(data.week, desk).plan, notFor: namedText(data.week.avoid ?? []) } }), ...(dinners?.plan?.mayWrite ? { shared: { plan: dinners.plan.plan, place: dinners.place, notFor: eaters?.notFor } } : {}) }} dishes={planning.team ? teamRows : data.dishes} desk={desk} onClose={() => setPlanning(null)} />}
       {sharing && pot && data && <ShareDishesDialog one={sharing.one} dishes={data.dishes} shared={pot} rows={teamRows} desk={desk} onClose={() => setSharing(null)} onDone={() => { setSharing(null); if (screen.at === "tab") setSide("shared"); }} />}

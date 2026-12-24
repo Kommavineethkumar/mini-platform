@@ -1,0 +1,13 @@
+/* "Your projects" on the home page (frame/HomeProjects.tsx). The rows are home.css's; their one accent is the band under the name, the
+   sidebar's, in the colours of the apps where something changed. The words say the same, so the band may go in forced colours. */
+.home-news { align-items: flex-start; }
+.home-news > .pj-tile { margin-top: var(--sp-05); }
+.home-news .pj-layers { margin-block: var(--sp-05) var(--sp-1); }
+.home-news .home-row-sub { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+.home-news[data-waits] .home-row-sub { color: var(--warn-ink); }
+.home-news-at { flex: none; font-size: var(--fs-sm); line-height: 1.6; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Inside a project, at the end of the line of what to start. */
+.home-startline { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.home-startline:empty { display: none; }
+.home-startline > .btn.home-elsewhere { max-width: 100%; height: auto; min-height: var(--hit-sm); white-space: normal; text-align: start; color: var(--muted); }

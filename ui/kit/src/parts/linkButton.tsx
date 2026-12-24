@@ -27,7 +27,7 @@
 // The stylesheet is imported here, like widgets.tsx imports widgets.css, so any bundle that renders either part carries it.
 import type { ComponentChildren, JSX } from "preact";
 import { Icon } from "../components";
-import type { IconName } from "../icons";
+import type { IconOf } from "../icons";
 import "./linkButton.css";
 
 export type LinkButtonTone = "accent" | "muted" | "danger" | "inherit";
@@ -35,16 +35,16 @@ export type LinkButtonSize = "sm" | "md" | "inline";
 export type LinkButtonUnderline = "always" | "hover";
 type AriaCurrent = boolean | "page" | "step" | "location" | "date" | "time";
 
-export interface LinkButtonProps {
+export interface LinkButtonProps<N extends string = string> {
   children?: ComponentChildren;
   tone?: LinkButtonTone;
   size?: LinkButtonSize;
   /** Defaults to "hover" for the muted tone and "always" for the others. */
   underline?: LinkButtonUnderline;
   /** Leading icon. */
-  icon?: IconName | string;
+  icon?: IconOf<N>;
   /** Trailing icon (an arrow out, a chevron). Decorative, like the leading one. */
-  trailingIcon?: IconName | string;
+  trailingIcon?: IconOf<N>;
   /** Accessible name when the visible text alone is ambiguous ("Open" → "Open trace of sub-agent 3"). */
   label?: string;
   title?: string;
@@ -74,7 +74,7 @@ export function linkButtonClass(tone: LinkButtonTone = "accent", size: LinkButto
   return ["btn", "mini-linkbtn", `mini-linkbtn-${tone}`, `mini-linkbtn-${size}`, `mini-linkbtn-ul-${ul}`, extra].filter(Boolean).join(" ");
 }
 
-export function LinkButton(props: LinkButtonProps) {
+export function LinkButton<N extends string>(props: LinkButtonProps<N>) {
   const { tone, size, underline, icon, trailingIcon, class: extra } = props;
   // The icon classes key the inline size's margins on which side of the text an icon sits, not on element order.
   const cls = linkButtonClass(tone, size, underline, [icon && "mini-linkbtn-lead", trailingIcon && "mini-linkbtn-trail", extra].filter(Boolean).join(" "));
@@ -88,13 +88,13 @@ export function LinkButton(props: LinkButtonProps) {
   );
 }
 
-export interface ButtonLinkProps {
+export interface ButtonLinkProps<N extends string = string> {
   href: string;
   children?: ComponentChildren;
   kind?: "" | "primary" | "ghost" | "danger";
   size?: "" | "sm" | "lg";
   /** Leading icon. */
-  icon?: IconName | string;
+  icon?: IconOf<N>;
   /** Accessible name when the visible text alone is ambiguous ("Open" → "Open the linked document"). */
   label?: string;
   title?: string;
@@ -119,7 +119,7 @@ export function linkRel(target?: string, rel?: string): string | undefined {
   return tokens.length ? tokens.join(" ") : undefined;
 }
 
-export function ButtonLink(props: ButtonLinkProps) {
+export function ButtonLink<N extends string>(props: ButtonLinkProps<N>) {
   const cls = ["btn", "mini-btnlink", props.kind, props.size, props.class].filter(Boolean).join(" ");
   return (
     <a href={props.disabled ? undefined : props.href} class={cls} aria-label={props.label} title={props.title} target={props.disabled ? undefined : props.target} rel={linkRel(props.target, props.rel)}
