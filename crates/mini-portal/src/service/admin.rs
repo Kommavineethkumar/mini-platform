@@ -197,7 +197,14 @@ pub fn write_template_creation(tx: &mut Tx<'_>, user: &User, org_key: &str, oper
 pub fn list_templates(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
-    Ok(json!({"templates": tx.templates_for_org(&org.id)?}))
+    // The org's own templates apply to everyone in it; a workspace's are for the people who can open that workspace.
+    let mut templates = Vec::new();
+    for t in tx.templates_for_org(&org.id)? {
+        if t.scope_kind != ScopeKind::Workspace || perm::can(tx, user, Perm::ViewWorkspace, &Target::Workspace(t.scope_id.clone()))? {
+            templates.push(t);
+        }
+    }
+    Ok(json!({"templates": templates}))
 }
 
 #[derive(Debug, Deserialize)]
@@ -313,10 +320,12 @@ pub fn effective_template(tx: &mut Tx<'_>, user: &User, org_key: &str, ws: Optio
 pub fn list_policies(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    // A draft is for the people who write it; everyone reads what is published.
+    let editor = perm::can(tx, user, Perm::EditPolicies, &Target::Org(org.id.clone()))?;
     let mut out = Vec::new();
     for area in PolicyArea::ALL {
         let published = tx.policy_published(&org.id, *area)?;
-        let draft = tx.policy_draft(&org.id, *area)?;
+        let draft = if editor { tx.policy_draft(&org.id, *area)? } else { None };
         out.push(json!({"area": area, "published": published, "draft": draft}));
     }
     Ok(json!({"policies": out}))

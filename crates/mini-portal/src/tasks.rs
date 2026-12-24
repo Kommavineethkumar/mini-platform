@@ -347,21 +347,24 @@ pub fn request_approval(tx: &mut Tx<'_>, user: &User, id: &str, input: ApprovalI
     approval_response(tx, user, &t)
 }
 
-/// Whether the org member may approve or reject the task's high-risk approval: an active org owner, admin or approver, or a
-/// non-guest who is the task's workspace admin or project manager.
+/// Whether the org member may approve or reject the task's high-risk approval: an active org owner or admin, an org approver
+/// with any seat in the task's workspace or project, or a non-guest who is the workspace's admin or the project's manager.
 fn can_decide_approval(tx: &mut Tx<'_>, m: &OrgMember, t: &TaskRow) -> MiniResult<bool> {
     if m.status != MemberStatus::Active {
         return Ok(false);
     }
-    if matches!(m.role, OrgRole::Owner | OrgRole::Admin | OrgRole::Approver) {
+    if matches!(m.role, OrgRole::Owner | OrgRole::Admin) {
         return Ok(true);
     }
     if m.role == OrgRole::Guest {
         return Ok(false);
     }
-    Ok(tx.scope_member_role(MemberScope::Workspace, &t.workspace_id, &m.user_id)?.as_deref() == Some(WsRole::Admin.as_str())
-        || t.project_id.as_deref().map(|p| tx.scope_member_role(MemberScope::Project, p, &m.user_id)).transpose()?.flatten().as_deref()
-            == Some(ProjectRole::Manager.as_str()))
+    let workspace = tx.scope_member_role(MemberScope::Workspace, &t.workspace_id, &m.user_id)?;
+    let project = t.project_id.as_deref().map(|p| tx.scope_member_role(MemberScope::Project, p, &m.user_id)).transpose()?.flatten();
+    if m.role == OrgRole::Approver {
+        return Ok(workspace.is_some() || project.is_some());
+    }
+    Ok(workspace.as_deref() == Some(WsRole::Admin.as_str()) || project.as_deref() == Some(ProjectRole::Manager.as_str()))
 }
 
 /// Whether `user` may decide the task's high-risk approval now.
