@@ -96,7 +96,7 @@ try {
     assert.deepEqual((await call("list")).watches, []);
   });
   await check("a watch looks once right away and is on the host's schedule", async () => {
-    const r = await call("create", { url: `${SITE}/shop`, ask: 'when it no longer says "Sold out"', every: "15m", ref: "lamp" });
+    const r = await call("create", { url: `${SITE}/shop`, ask: 'when it no longer says "Sold out"', every: "15m", ref: "lamp", tell: "notice" });
     shop = r.watch.id;
     assert.equal(r.created, true); assert.equal(r.alreadyTrue, false); assert.ok(["first", "no"].includes(r.check.result), JSON.stringify(r.check)); assert.equal(r.watch.title, "Lamp");
     assert.equal((await call("create", { url: `${SITE}/shop`, ask: 'when it no longer says "Sold out"', ref: "lamp" })).created, false);
