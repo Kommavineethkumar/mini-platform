@@ -4,6 +4,7 @@
 import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { Button, Icon, MenuItem, MenuSep, Popover, Skeleton } from "@mini/kit";
+import { BY_KEY } from "@mini/kit/src/rowStops";
 import { countWords, type RailEntry, type RailGroup } from "./model";
 import "./shelf.css";
 
@@ -32,7 +33,7 @@ export function walkRows(e: KeyboardEvent, root: HTMLElement | null, selector: s
   const row = rows[to];
   if (!row) return;
   e.preventDefault();
-  row.focus();
+  row.focus(BY_KEY);
 }
 
 const isApp = (g: RailGroup) => g.id.startsWith("app:");

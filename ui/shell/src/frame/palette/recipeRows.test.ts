@@ -6,7 +6,7 @@ import type { AppSearch } from "../picker/appThings";
 import type { PaletteGroup } from "./bar";
 import { SAID_GROUP_KEY, currentRecipes, placeSaid, withoutSaid } from "./recipeRows";
 
-const search = (appId: string): AppSearch => ({ appId, appName: appId, label: "Recipes", action: "x.v1", asked: true });
+const search = (appId: string): AppSearch => ({ appId, appName: appId, label: "Recipes", action: "x.v1", asked: true, ours: true });
 const thing = (id: string, title: string, key?: string, appId = "dev.mini.recipes"): PaletteItem => ({ id: `thing:${appId}:${id}`, kind: "thing", title, data: { search: search(appId), item: { id, title, ...(key ? { keywords: [key] } : {}) } } });
 const group = (kind: PaletteItem["kind"], ...items: PaletteItem[]): PaletteGroup => ({ kind, title: kind, items });
 const row = (kind: PaletteItem["kind"], title: string): PaletteItem => ({ id: `${kind}:${title}`, kind, title });

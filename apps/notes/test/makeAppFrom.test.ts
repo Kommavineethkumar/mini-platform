@@ -1,8 +1,9 @@
 // What Builder is handed for a note ("Make an app from this…"): its words, its list or its one table, and the way back.
 import { describe, expect, it } from "vitest";
 import { makeAppRequest } from "@mini/sdk";
-import { makeAppFrom } from "../src/makeAppFrom";
+import { makeAppFrom, makeAppFromTable } from "../src/makeAppFrom";
 import { opensAgain } from "../src/makeAppThis";
+import { spotAt } from "../src/tables/model";
 
 const types = (text: string) => makeAppFrom(text).table?.columns.map((c) => c.type);
 
@@ -90,6 +91,28 @@ describe("a note that is a table", () => {
     const wordy = makeAppFrom(`T\none\ntwo\nthree\nfour\n\n${table}`);
     expect(wordy.table).toBeUndefined();
     expect(wordy.text).toContain("| 1 | 2 |");
+  });
+});
+
+describe("one table of a note, from its own menu", () => {
+  const from = (text: string, noteId?: string) => { const at = text.indexOf("|---"), spot = spotAt(text, at); return spot && makeAppFromTable(text, spot.table, noteId); };
+  const TABLE = "| Item | Packed | Shop |\n|---|---|---|\n| **Tent** | [x] | [Alpine](https://alpine.example/t) |\n| Rope \\| cord | [ ] | <https://rope.example> |";
+  it("goes alone, under the heading right over it, with the way back to the note", () => {
+    const out = from(`# Trip to Rome\n\nSecret words\n\n## Packing\n\n${TABLE}\n\nMore words`, "n1");
+    expect(out).toMatchObject({ kind: "note", title: "Trip to Rome", back: { view: "main", params: { noteId: "n1" } }, sheet: { name: "Packing", count: 2 } });
+    expect(out?.table?.rows[0]).toEqual(["Tent", "[x]", "Alpine"]);
+    expect(out?.sheet?.rows).toEqual([["Tent", "[x]", "https://alpine.example/t"], ["Rope | cord", "[ ]", "https://rope.example"]]);
+    expect(out).not.toHaveProperty("text");
+    expect(JSON.stringify(out)).not.toMatch(/Secret|More words/);
+    if (out) expect(makeAppRequest(out).data.sheet).toEqual(out.sheet);
+  });
+  it("goes by the note when words stand over it, and is nothing without a named column", () => {
+    expect(from(`# Trip\n\n## Packing\n\nTake these:\n\n${TABLE}`)?.sheet).not.toHaveProperty("name");
+    expect(from("|  |  |\n|---|---|\n| a | b |")).toBeNull();
+  });
+  it("carries 2,000 rows", () => {
+    const out = from(`Stock\n\n| Name | Left |\n|---|---|\n${Array.from({ length: 2000 }, (_, i) => `| Thing ${i} | ${i} |`).join("\n")}`);
+    expect(out && makeAppRequest(out).data.sheet?.rows.length).toBe(2000);
   });
 });
 
