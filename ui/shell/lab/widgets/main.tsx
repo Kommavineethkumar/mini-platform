@@ -1,20 +1,23 @@
 // A page that renders the shell's widget surfaces without a host: the sidebar's widget block, the Widget Gallery page and a top-bar
 // chip, with every widget of apps/*/manifest.json and its static preview. For screenshots only; not part of the shipped bundle.
-// Query: ?dark=1
+// Query: ?dark=1   ?one=1 (the sidebar shows one widget at a time)   ?glance=1 (Widgets at a glance, over the page)   ?rtl=1
 import { render } from "preact";
 import "@mini/kit";
 import "../../src/styles.css";
 import "../../src/sidebar.css";
 import { api } from "../../src/api/client";
 import * as store from "../../src/state/store";
-import { sidebarWidgets, topbarWidgets, widgetStates } from "../../src/state/widgets";
+import { sidebarStack, sidebarWidgets, topbarWidgets, widgetStates } from "../../src/state/widgets";
 import { instanceKey } from "../../src/state/widgetsModel";
 import { SidebarWidgets } from "../../src/frame/sidebar/Widgets";
 import { TopbarWidgets } from "../../src/frame/TopbarWidgets";
 import { WidgetsPage } from "../../src/pages/widgets";
+import { WidgetGlance } from "../../src/frame/WidgetGlance";
 
 const q = new URLSearchParams(location.search);
 document.documentElement.classList.toggle("dark", q.get("dark") === "1");
+if (q.get("rtl") === "1") document.documentElement.dir = "rtl";
+sidebarStack.value = q.get("one") === "1";
 const manifests = import.meta.glob("../../../../apps/*/manifest.json", { eager: true, import: "default" }) as Record<string, any>;
 const ms = Object.values(manifests).filter((m) => m.widgets?.length);
 const installed = ms.filter((m) => m.id !== "dev.mini.capital");
@@ -48,6 +51,7 @@ function Lab() {
         <SidebarWidgets />
       </aside>
       <main style={{ flex: 1, minWidth: 0, overflow: "auto", background: "var(--ground)" }}><WidgetsPage navigate={() => {}} openApp={() => {}} toast={() => {}} /></main>
+      {q.get("glance") === "1" && <WidgetGlance />}
     </div>
   );
 }
