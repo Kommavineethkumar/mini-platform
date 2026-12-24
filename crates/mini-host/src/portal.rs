@@ -1951,6 +1951,9 @@ const FAILURE_BACKOFF_MAX_MS: i64 = 60_000;
 /// A portal says something on an open event stream at least every 15 s (its keepalive). Quiet for three of those: the
 /// connection is dead, as after sleep or a change of network, and nothing will ever arrive on it, so it is opened again.
 const STREAM_SILENCE: Duration = Duration::from_secs(45);
+/// The wait while the portal cannot be reached at all goes no further than this (jitter aside). A try that finds nothing
+/// there asks nothing of a portal, and every team room on this Mini shows itself offline until one gets through.
+const UNREACHABLE_BACKOFF_MAX_MS: i64 = 10_000;
 /// The shortest wait before the stream is tried again because another call just reached the portal.
 const RETRY_FLOOR: Duration = Duration::from_secs(1);
 /// A portal without the events endpoint (`404`) is asked again this much later (it may be upgraded).
@@ -2963,6 +2966,7 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
         }
         let cursor = event_cursor(&state, &key.0, &key.1);
         let opened = open_event_stream(&state, &acct, &key.1, cursor).await;
+        let unreachable = opened.is_err() && state.cached_account(&key.0).ok().flatten().is_some_and(|a| a.status == "offline");
         if matches!(opened, Ok(Some(_))) {
             hear_people(&state, &key, Some(now_ms()));
             crate::botwork::on_resync(&state, &key.0, &key.1);
@@ -3052,7 +3056,7 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
             }
         }
         let base = (poll_interval_ms() << failures.saturating_sub(1).min(10))
-            .clamp(100, FAILURE_BACKOFF_MAX_MS);
+            .clamp(100, if unreachable { UNREACHABLE_BACKOFF_MAX_MS } else { FAILURE_BACKOFF_MAX_MS });
         // Full jitter on non-loopback portals prevents 100k-Mini thundering herds after a portal restart.
         let wait_ms = if portal_is_loopback(&last_portal_url) {
             base as u64 + (rand::random::<u64>() % (base as u64 / 4 + 1))
@@ -4632,11 +4636,11 @@ mod tests {
         .await;
     }
 
-    /// The apps' own copy of `portal.feed`: `open` of the next one, for the account under test.
-    async fn next_feed(rx: &mut tokio::sync::broadcast::Receiver<Event>, account: &str) -> bool {
+    /// `open` of the next `portal.feed`, for the account under test (this host has no apps, so only the shell's copy goes out).
+    async fn next_feed(rx: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<Event>>, account: &str) -> bool {
         loop {
             let e = tokio::time::timeout(Duration::from_secs(10), rx.recv()).await.expect("a portal.feed").unwrap();
-            if e.kind == "portal.feed" && e.app_id.is_some() {
+            if e.kind == "portal.feed" && e.app_id.is_none() {
                 assert_eq!((e.payload["account"].as_str(), e.payload["orgId"].as_str()), (Some(account), Some("org_1")));
                 return e.payload["open"].as_bool().unwrap();
             }
