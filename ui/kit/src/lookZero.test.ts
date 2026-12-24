@@ -516,6 +516,11 @@ const ADDED_RULES: readonly string[] = [
   '@media (pointer: coarse){:root:not([data-pointer="fine"]){--field-mono-fs: var(--field-fs);}}',
   ':root[data-pointer="coarse"] .mi:not(.mini-opt, .mi-stack) > .t{display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;white-space: normal;line-height: var(--lh-tight);overflow-wrap: anywhere;}',
   ".mini-dialog, .mini-sheet{overflow: clip;}",
+  // An empty date or time field says "Day" or "Time" where WebKit shows today's date and the time now, as if it were filled in (controls.css).
+  '@supports (-webkit-nbsp-mode: space){.mini-datetime[data-empty]:is(:valid, [required]):not(:focus)::-webkit-datetime-edit{position: absolute;opacity: 0;}}',
+  '@supports (-webkit-nbsp-mode: space){.mini-datetime[data-empty]:is(:valid, [required]):not(:focus)::before{content: "Day";color: var(--muted);}}',
+  '@supports (-webkit-nbsp-mode: space){.mini-datetime[type="time"][data-empty]:is(:valid, [required]):not(:focus)::before{content: "Time";}}',
+  '@supports (-webkit-nbsp-mode: space){.mini-datetime[type="datetime-local"][data-empty]:is(:valid, [required]):not(:focus)::before{content: "Day and time";}}',
   // Under a finger a checkbox is level with its label's first line, a menu row has no key hint and a stepped number keeps its room; a dialog with no body leaves none (tokens.css, controls.css).
   ".mini-num[data-steppers]{min-width: calc(var(--hit-sm) * 2 + var(--sp-10));}",
   ':root[data-pointer="coarse"] .mi > .mi-k[aria-hidden="true"]{display: none;}',
