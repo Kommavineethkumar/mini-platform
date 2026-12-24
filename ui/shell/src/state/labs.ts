@@ -459,8 +459,6 @@ export type LabId =
   | "tablemath"
   | "pdfechoes"
   | "learnwords"
-  | "collectpage" | "earliertimes" | "afterwards" | "during";
-  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps";
   | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps" | "findSaid" | "catchUp";
 
 export type LabSwitch =

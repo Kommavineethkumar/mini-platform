@@ -101,8 +101,8 @@ describe("manifest and code agree", () => {
     const apps = new URL("../../", import.meta.url), manifests = readdirSync(apps).map((app) => new URL(`${app}/manifest.json`, apps)).filter((file) => existsSync(file));
     const does = new Map(manifests.flatMap((file) => (JSON.parse(readFileSync(file, "utf8")) as { actions?: { id: string; sideEffect?: string }[] }).actions ?? []).map((a) => [a.id, a.sideEffect]));
     for (const id of actions) expect([id, does.get(id)]).toEqual([id, expect.stringMatching(/^(none|local|external)$/)]);
-    // What Files may be asked to do is to make something new: a filled copy, a table's cells, their folder. Nothing that writes over, moves or deletes.
-    expect(actions.filter((id) => id.startsWith("files.")).sort()).toEqual(["files.create.v1", "files.folder.create.v1", "files.pdf.keep.v1"]);
+    // What Files may be asked to do is to make something new: a filled copy, a table's cells, their folder, a picture cut out. Nothing that writes over, moves or deletes.
+    expect(actions.filter((id) => id.startsWith("files.")).sort()).toEqual(["files.create.v1", "files.folder.create.v1", "files.pdf.keep.v1", "files.picture.keep.v1"]);
     // The reason is one paragraph that names every switch, and says where the PDF's own path goes.
     const reason = manifest.capabilities[2]?.reason ?? "";
     expect(reason).not.toMatch(/\n/);
