@@ -8,7 +8,7 @@ import { changedFields, type CostFields, costFrom, fieldsOf, paymentFrom, type P
 import { guessCurrency, isCurrency } from "./currencies";
 import { dayInWords, dayOf, isDay } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
-import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, tally } from "./group";
+import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, sumsOf, tally } from "./group";
 import { costDates } from "./forSchedule";
 import { toDecimal } from "./money";
 import { comingUp, nextOf } from "./monthly";
@@ -386,6 +386,8 @@ export default defineWorker<Actions>({
         const day = settleFrom(input.settleBy), { settleBy: had, ...rest } = d.group;
         before.settleBy = had ?? "";
         d.group = day ? { ...rest, settleBy: day } : rest;
+        // Else the day would be set and never show. Putting back an older one is fine.
+        if (day && day >= today()) { const sums = sumsOf(d.group, d.entries); if (sums.payments && sums.met) throw refuse("What is owed now is for costs after that day. Pick a later day.", "conflict"); }
         said = day ? `To settle by ${dayInWords(day, today())}:` : "No day to settle up by any more:";
       }
       if (input.intoSpending !== undefined) {

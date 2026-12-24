@@ -1,9 +1,10 @@
 // The editor's quieter menus. `EditorMore`: the one "More" button at the end of the note toolbar, holding what used to be a
 // row of buttons (change kind, copy with its formatting or as Markdown, Also on…, share as a brief, a task on Board, its to-dos on Board, a session about it, delete), the note as a file: export as
-// Markdown, as a web page or as slides, all notes as a ZIP, import notes (NoteFiles.tsx), run a recipe on it (runs/recipeThis.ts), its words as stickies in Canvas (sources/board.ts), and what agents may do with it. `StartFromMenu`: the empty editor's
+// Markdown, as a web page or as slides, all notes as a ZIP, import notes (NoteFiles.tsx), run a recipe on it (runs/recipeThis.ts), its words as stickies in Canvas (sources/board.ts), make an app from it (makeAppThis.ts), and what agents may do with it. `StartFromMenu`: the empty editor's
 // "Start from a template…", holding the starters that used to be a row of buttons. Both are kit menus (Popover + MenuItem).
 import { deckWorthy } from "@mini/deck/markdown";
-import { mini } from "@mini/sdk";
+import { MAKE_APP_LABEL, mini } from "@mini/sdk";
+import { ON_BOARD_ICON } from "@mini/sdk/onBoards";
 import { Button, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ADD_WORK_ICON, ADD_WORK_LABEL } from "../addWork";
@@ -12,6 +13,7 @@ import { KIND_ICON } from "../kinds";
 import { copyWords, linkTo } from "../noteLink";
 import type { Surface } from "../labs/useSurface";
 import { SESSION_ICON, SESSION_ONE_LABEL } from "../sessionAbout";
+import type { GoWay } from "../gothrough/useGoThrough";
 import type { TemplateMenu } from "../templates/useTemplates";
 import { MOVE_KEY } from "../movewords/key";
 import { RUN_STARTERS } from "../runs/starters";
@@ -33,7 +35,7 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, onCopyNote, onChecklist, files, find, comments, onAskRead, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, boardWords, onRunRecipe, onSources, onAddToTask, onStickies, onSession, onGather, onArrange, onTemplate, onConnections, onBringBack, onMoveWords, selected, sendTo }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, onCopyNote, onChecklist, files, find, comments, onAskRead, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, boardWords, onRunRecipe, onSources, onAddToTask, onStickies, layOut, onSession, onMakeApp, onGather, onArrange, onTemplate, onConnections, onBringBack, onMoveWords, going, selected, sendTo }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
@@ -62,6 +64,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   onSources?: () => void;
   /** Put the note's words on a board as stickies (sources/board.ts). Absent when nothing stands under its title: not offered. */
   onStickies?: () => void;
+  /** Lay the note out on a board and keep the two in step, or open the board it is on (OnBoards.tsx, Canvas's Labs). It stands in for "Put on a board", which copies the same words once. */
+  layOut?: { label: string; sub?: string; run: () => void } | undefined;
   /** What the note holds as cards for a live session (sessionAbout.ts). Absent without Creative. */
   onSession?: (() => void) | undefined;
   /** "Your sources" beside the note (gather/): add a quote from what the person kept. Absent where the text cannot be changed. */
@@ -72,8 +76,12 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   onBringBack?: () => void;
   /** Move the chosen lines to another note (labs, movewords/). Absent: not offered. */
   onMoveWords?: () => void;
+  /** Go through the note's list one step at a time (labs, gothrough/). Absent: no list, or the switch is off. */
+  going?: GoWay | undefined;
   /** Open Recipes with this note to run one on (runs/recipeThis.ts). Absent: not offered. */
   onRunRecipe?: () => void;
+  /** Hand the note to Builder to make an app from (makeAppThis.ts). Absent: not offered. */
+  onMakeApp?: () => void;
   /** The words selected in the note's text, "" for none: they are what "Send to…" sends then. */
   selected: () => string;
   sendTo: (selection: string) => void;
@@ -111,12 +119,12 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   // least first, and only as many as it takes.
   const count = (...on: unknown[]) => on.filter(Boolean).length;
   const groups = [
-    count(true, true, true, slides, files.pick, onStickies, onSession, link, onChecklist),
+    count(true, true, true, slides, files.pick, layOut ?? onStickies, onSession, onMakeApp, link, onChecklist),
     count(canAlso, canShare, onAddToTask, onBoard || (board && !onAddToTask)),
     count(onFollowUp, onTemplate, onRunRecipe, onSources, onPublish && current),
     count(onArrange, onMoveWords, onBringBack, onConnections, files.print),
   ];
-  const front = count(canKind, find, onGather, comments, onAskRead, true, true, true, setAgentAccess && current, canDelete);
+  const front = count(canKind, going, find, onGather, comments, onAskRead, true, true, true, setAgentAccess && current, canDelete);
   let wait = 0;
   let shown = front + groups.reduce((n, g) => n + g, 0);
   for (; shown + (wait ? 1 : 0) > MENU_MOST && wait < groups.length; wait++) shown -= groups[wait] ?? 0;
@@ -152,7 +160,9 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
     {link && <MenuItem icon="link" onClick={() => { close(); void copyWords(link).then((ok) => { if (ok) void mini.ui.toast("Copied. Paste it in another note to link to this one."); else void mini.ui.toastError("Could not copy"); }); }}>Copy a link to this note</MenuItem>}
   </>;
   // The words say what lands, so it is not taken for the Team board, or for "Also on…", which keeps the note whole.
-  const stickyRow = onStickies && <MenuItem icon="grid" sub="Its points as stickies in Canvas" onClick={() => { close(); onStickies(); }}>Put on a board</MenuItem>;
+  const stickyRow = layOut ? <MenuItem icon={ON_BOARD_ICON} sub={layOut.sub} onClick={() => { close(); layOut.run(); }}>{layOut.label}</MenuItem>
+    : onStickies && <MenuItem icon="grid" sub="Its points as stickies in Canvas" onClick={() => { close(); onStickies(); }}>Put on a board</MenuItem>;
+  const makeAppRow = onMakeApp && <MenuItem icon="puzzle" disabled={!draft.trim()} onClick={() => { close(); onMakeApp(); }}>{MAKE_APP_LABEL}</MenuItem>;
   const sessionRow = onSession && <MenuItem icon={SESSION_ICON} disabled={!draft.trim()} onClick={() => { close(); onSession(); }}>{SESSION_ONE_LABEL}</MenuItem>;
   const placeRows = <>
     {canAlso && <MenuItem icon="sync" disabled={!current} onClick={() => { close(); if (!at) return; setFollow("also"); setAlsoMenu({ x: at.x, y: at.y }); }}>Also on…</MenuItem>}
@@ -180,6 +190,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
       {open && at && (
         <Popover x={at.x} y={at.y} width={MORE_WIDTH} label="More" onClose={close}>
           {canKind && <MenuItem icon={KIND_ICON.note} disabled={deleting !== null} onClick={() => { close(); setFollow("kind"); }}>Change kind…</MenuItem>}
+          {going && <MenuItem icon="play" onClick={() => { close(); setTimeout(going.go, 0); }}>{going.label}</MenuItem>}
           {/* The menu gives the keyboard back to its button as it closes; the bar takes it after that. */}
           {find && <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { close(); setTimeout(find, 0); }}>Find in this note</MenuItem>}
           {onGather && <MenuItem icon="bookmark" shortcut={formatShortcut(GATHER_KEYS)} onClick={() => { close(); setTimeout(onGather, 0); }}>Add from your sources…</MenuItem>}
@@ -199,6 +210,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           <MenuItem icon="send" disabled={!draft.trim() || deleting !== null} sub={selection.trim() ? "The selected text" : undefined} onClick={() => { close(); sendTo(selection); }}>Send to…</MenuItem>
           {wait < 3 && makeRows}
           {!long && stickyRow}
+          {!long && makeAppRow}
           {!long && sessionRow}
           {wait < 2 && placeRows}
           {wait < 3 && publishRow}
@@ -206,7 +218,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {wait < 2 && boardRow}
           {setAgentAccess && current && <MenuItem icon="lock" check={agentsOnlyRead(current)} disabled={deleting !== null}
             onClick={() => { close(); void setAgentAccess(agentsOnlyRead(current) ? "change" : "read"); }}>Agents can only read</MenuItem>}
-          {long && (all ? <div ref={revealed} style={{ display: "contents" }}>{wait > 3 && <>{arrangeRow}{moveRow}{bringBackRow}{connectionsRow}{printRow}</>}{wait > 2 && sourcesRow}{noteRows}{fileRows}{wait > 2 && makeRows}{stickyRow}{sessionRow}{wait > 1 && placeRows}{wait > 2 && publishRow}{wait > 1 && <>{taskRow}{boardRow}</>}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>)}
+          {long && (all ? <div ref={revealed} style={{ display: "contents" }}>{wait > 3 && <>{arrangeRow}{moveRow}{bringBackRow}{connectionsRow}{printRow}</>}{wait > 2 && sourcesRow}{noteRows}{fileRows}{wait > 2 && makeRows}{stickyRow}{sessionRow}{makeAppRow}{wait > 1 && placeRows}{wait > 2 && publishRow}{wait > 1 && <>{taskRow}{boardRow}</>}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>)}
           {canDelete && <MenuSep />}
           {canDelete && <MenuItem icon="trash" danger disabled={!current || deleting !== null} onClick={() => { close(); onDelete(); }}>Delete note</MenuItem>}
         </Popover>

@@ -111,7 +111,7 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onFinishWithoutEd
       const notes = patch.notes?.replace(/\p{White_Space}+$/gu, "");
       if (task?.id !== base.id || task.boardId !== latest.task.boardId ||
           (title !== undefined && task.title !== title) || (notes !== undefined && task.notes !== notes)) {
-        throw new Error("Team Board could not confirm these edits. Your draft is still here.");
+        throw new Error("Board could not confirm these edits. Your draft is still here.");
       }
       onSaved(task);
     } catch (e) {

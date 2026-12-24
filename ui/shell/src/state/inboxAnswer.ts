@@ -10,7 +10,7 @@ import { HostError, api, explain } from "../api/client";
 import { announce } from "./announce";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { inboxItems, markInboxRead } from "./inbox";
-import { COMMENT_LIMIT, NOD, answerBody, answersFor, arrived, backBody, commentIn, commentTarget, givenTarget, handedOver, haveBody, heldTarget, holderOf, linesOfTalk, linesOfTask, messageTarget, movedOn, pickable, type Line, type Target, type TaskNow } from "./inboxAnswerLogic";
+import { COMMENT_LIMIT, NOD, answerBody, answersFor, arrived, backBody, commentIn, commentTarget, givenTarget, goodBody, handedOver, haveBody, heldTarget, holderOf, linesOfTalk, linesOfTask, messageTarget, movedOn, pickable, type Line, type Target, type TaskNow } from "./inboxAnswerLogic";
 import { inboxGiven, refreshGiven } from "./inboxGiven";
 import { ASK } from "./inboxGivenLogic";
 import { bare, type InboxItem } from "./inboxLogic";
@@ -22,15 +22,15 @@ import { contexts } from "./store";
 export interface Answer {
   open: boolean;
   text: string;
-  /** `taking`: "I have this" is on its way. `giving`: the task is going back. `nodding`: a thumbs up is. `picking`: an answer of their question is. */
-  phase: "idle" | "sending" | "taking" | "giving" | "nodding" | "picking" | "done";
+  /** `taking`: "I have this" is on its way. `looking`: "Looks good" is. `giving`: the task is going back. `nodding`: a thumbs up is. `picking`: an answer of their question is. */
+  phase: "idle" | "sending" | "taking" | "looking" | "giving" | "nodding" | "picking" | "done";
   /** Why it did not go, or why it cannot be answered here. */
   notice: string;
   target?: Target | undefined;
   /** What was said around it, read with who can read the answer. */
   lines?: readonly Line[] | undefined;
   /** Said in the row once it is done. */
-  done?: "Replied" | "You have this" | "Given back" | "Thanks sent" | "Got it" | "Asked" | `You picked ${string}` | undefined;
+  done?: "Replied" | "You have this" | "Said it looks good" | "Given back" | "Thanks sent" | "Got it" | "Asked" | `You picked ${string}` | undefined;
   /** The question was closed before the reader picked: what came of it, where its answers were. */
   over?: string | undefined;
   /** Giving the task back was tried, and may have gone through. */
@@ -112,7 +112,7 @@ export const typeAnswer = (key: string, text: string): void => set(key, { text }
 const unclear = (e: unknown): boolean => !(e instanceof HostError) || e.status === 0 || e.status === 408 || e.status >= 500;
 
 /** Send one answer. `body` is made from what was just read, so an answer never goes to somebody the row only remembered. */
-async function send(key: string, phase: "sending" | "taking", done: "Replied" | "You have this", bodyOf: (n: Note, t: Target) => string): Promise<boolean> {
+async function send(key: string, phase: "sending" | "taking" | "looking", done: "Replied" | "You have this" | "Said it looks good", bodyOf: (n: Note, t: Target) => string): Promise<boolean> {
   const it = itemAt(key), me = it && readerOf(it.account), before = now(key);
   if (!it || !me || before.phase !== "idle") return false;
   set(key, { phase, notice: "" });
@@ -120,7 +120,7 @@ async function send(key: string, phase: "sending" | "taking", done: "Replied" | 
   const finish = (): true => {
     const held = givenAt(key);
     set(key, { ...NEW, phase: "done", done: held ? "Asked" : done });
-    announce(held ? `${held.who.name} is asked.` : done === "Replied" ? "Reply sent." : "They know you have this.");
+    announce(held ? `${held.who.name} is asked.` : done === "Replied" ? "Reply sent." : done === "Said it looks good" ? "They know it looks good to you." : "They know you have this.");
     // The row says itself that they were asked once it is read again, and can be asked about another day.
     if (held) { void refreshGiven().then((ok) => { if (ok) set(key, NEW); }); return true; }
     // Something newer about the same work came while this was written: nobody has seen it yet.
@@ -130,7 +130,7 @@ async function send(key: string, phase: "sending" | "taking", done: "Replied" | 
   try {
     const { target, known } = await look(it, me);
     if (target.closed) return stop(target.closed, { target });
-    if (phase === "taking" && target.taken) return finish();
+    if (phase !== "sending" && target.taken) return finish();
     if (phase === "taking" && target.moved) return stop(target.moved, { target });
     const body = bodyOf(it.note, target), again = before.sent?.body === body ? before.sent : undefined;
     if (it.note.kind === "message") {
@@ -160,6 +160,9 @@ export const sendAnswer = async (key: string): Promise<boolean> => { const { tex
 export const sendWords = (key: string, text: string): Promise<boolean> => (text.trim() ? send(key, "sending", "Replied", (n, t) => answerBody(n, t, text)) : Promise.resolve(false));
 /** "I have this": whoever gave it is told. The task or the item is read first, so nobody takes what has moved on. */
 export const takeIt = (key: string): Promise<boolean> => send(key, "taking", "You have this", haveBody);
+
+/** "Looks good": whoever asked for a look is told, once. The task stays where it is. */
+export const saysGood = (key: string): Promise<boolean> => send(key, "looking", "Said it looks good", (_, t) => goodBody(t));
 
 /** Gives the task to whoever asked for it back. The task is read first, so one that somebody else has by now stays with them. */
 export async function giveBack(key: string): Promise<boolean> {

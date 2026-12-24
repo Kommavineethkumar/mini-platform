@@ -9,6 +9,7 @@ import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { LIST_ID, cleanSteps, countDone, doneId, doneValue, isOn, listValue, oldDone, parseDone, parseList, parseStepsBook, putMine, ticked, type Mine, type Progress, type Step, type StepList, type StepsBook } from "./firstSteps";
 import { activeTeamScope, eventIn, openItemOf } from "./itemDiscussions";
 import { CORE } from "./layout";
+import { waitingIn, type Missing } from "./stepsMissing";
 import { newHere } from "./newHereStore";
 import { randomWord } from "./starterValues";
 import { appById, connection, toast } from "./store";
@@ -29,10 +30,10 @@ export function whyNotKept(e: unknown, scope: CollabScope): NotKept {
 
 // ------------------------------------------------------------------ reading
 
-export interface Steps { list: StepList | null; progress: Progress[] }
+export interface Steps { list: StepList | null; progress: Progress[]; /** What somebody new missed in it, until it is looked at. */ missing: Missing[] }
 export async function readSteps(scope: CollabScope): Promise<Steps> {
   const entries = (await readCoreRoom(scope, "starters"))?.entries ?? [];
-  return { list: entries.flatMap((e) => parseList(e) ?? [])[0] ?? null, progress: entries.flatMap((e) => parseDone(e) ?? []) };
+  return { list: entries.flatMap((e) => parseList(e) ?? [])[0] ?? null, progress: entries.flatMap((e) => parseDone(e) ?? []), missing: waitingIn(entries) };
 }
 
 const KEY = "mini.firststeps.v1";
@@ -48,6 +49,8 @@ const placeOf = (scope: CollabScope | null): string | null => (scope?.self && sc
 
 /** What was read last, for the place it was read in. */
 export const stepsRead = signal<(Steps & { place: string }) | null>(null);
+/** The same, only while that place is in front. */
+export const stepsHere = computed(() => { const r = stepsRead.value; return r && r.place === placeOf(activeTeamScope.value) ? r : null; });
 /** The place in front is known to have no list yet, and this person could write one. */
 export const noStepsYet = computed(() => { const s = activeTeamScope.value, r = stepsRead.value; return !!s?.capabilities.canWrite && !!r && r.place === placeOf(s) && !r.list; });
 const asked = new Map<string, number>();
