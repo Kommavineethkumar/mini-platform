@@ -28,6 +28,8 @@ export class SiteProblem extends Error {
 
 export const DID_NOT_ANSWER = "Didn't answer";
 export const NO_POSTS = "The address no longer has posts";
+/** Said after a few checks of a page that found no list of posts on it. */
+export const PAGE_CHANGED = "Mini no longer finds the posts on this page";
 
 /** One request that ends after `ms`, whatever the site does. The host itself waits up to 30 seconds. */
 export async function ask(ctx: Ctx, url: string, headers: Record<string, string>, ms: number): Promise<Answer> {

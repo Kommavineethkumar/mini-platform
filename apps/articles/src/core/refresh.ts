@@ -4,7 +4,9 @@ import { postsPerWeek } from "./cadence";
 import { describePost, parseFeed, type ParsedFeed, type PostText } from "./feed";
 import { ACCEPT_FEED, datesOf } from "./find";
 import { hash } from "./hash";
-import { ask, CANNOT_READ_LETTERS, NO_POSTS, refusal, SiteProblem, textOfAnswer, type Ctx } from "./net";
+import { ACCEPT_PAGE, LOST_AFTER, pageNews, pageRest } from "./pageCheck";
+import { postsFromPage } from "./pagePosts";
+import { ask, CANNOT_READ_LETTERS, NO_POSTS, PAGE_CHANGED, refusal, SiteProblem, textOfAnswer, type Ctx } from "./net";
 import { change, deletePosts, set, siteList, syncFresh, type StoredPost, type StoredSite } from "./store";
 import { KEYS, LIMITS } from "./types";
 import { addressKey } from "./url";
@@ -30,7 +32,7 @@ export const NEW_ON_FOLLOW = 3;
  * What of it is under New: on following, the three newest. Later, what was published in the last LIMITS.newDays days. When Mini was
  * closed for longer than that, the three newest of what it missed; the rest waits under its site.
  */
-export async function takePosts(ctx: Ctx, siteId: string, feed: ParsedFeed, o: { first: boolean; okAt?: number; now: number }): Promise<number> {
+export async function takePosts(ctx: Ctx, siteId: string, feed: ParsedFeed, o: { first: boolean; /** Found on the site's page, not in a feed. */ page?: boolean; okAt?: number; now: number }): Promise<number> {
   const { now } = o;
   const texts = new Map<string, PostText>();
   const describe = (p: ParsedFeed["posts"][number]) => { const known = texts.get(p.id); if (known) return known; const t = describePost(p); texts.set(p.id, t); return t; };
@@ -42,13 +44,14 @@ export async function takePosts(ctx: Ctx, siteId: string, feed: ParsedFeed, o: {
     // A site that renumbers its posts still has them at the same addresses.
     const byAddress = new Map(ownAddresses ? cur.map((p) => [addressKey(p.url), p]) : []);
     const full = cur.length >= LIMITS.postsPerSite, oldest = cur[cur.length - 1]?.at ?? 0;
+    const news = o.page && !o.first ? pageNews(feed.posts, cur, o) : undefined;
     const next = new Map(byId), bodies = new Map<string, PostText>();
     added = 0;
     let unseen = 0;
     feed.posts.forEach((p, i) => {
-      const known = byId.get(p.id) ?? byAddress.get(addressKey(p.url));
+      const known = byId.get(p.id) ?? byAddress.get(addressKey(p.url)) ?? news?.moved.get(p.id);
       if (known) {
-        if (known.stamp === p.stamp) return;
+        if (known.stamp === p.stamp && !news?.moved.has(p.id)) return;
         const t = describe(p);
         const { partial: _partial, author: _author, ...rest } = known;
         next.set(known.id, { ...rest, title: t.title, url: p.url, ...(p.author ? { author: p.author } : {}), summary: t.summary, words: t.words, ...(t.partial ? { partial: true } : {}), stamp: p.stamp });
@@ -59,14 +62,18 @@ export async function takePosts(ctx: Ctx, siteId: string, feed: ParsedFeed, o: {
       const at = p.at ?? now - i * 1000;
       if (full && at <= oldest) return; // it was here once, and made room for newer ones
       const rank = unseen++;
-      const recent = o.first ? rank < NEW_ON_FOLLOW : now - at <= LIMITS.newDays * DAY || (at > (o.okAt ?? 0) && rank < NEW_ON_FOLLOW);
+      const recent = news?.quiet.has(p.id) ? false : o.first ? rank < NEW_ON_FOLLOW : now - at <= LIMITS.newDays * DAY || (at > (o.okAt ?? 0) && rank < NEW_ON_FOLLOW);
       const t = describe(p);
-      next.set(p.id, { id: p.id, siteId, title: t.title, url: p.url, ...(p.author ? { author: p.author } : {}), at, seenAt: now, summary: t.summary, words: t.words, ...(t.partial ? { partial: true } : {}), ...(recent ? {} : { old: true }), stamp: p.stamp });
+      next.set(p.id, { id: p.id, siteId, title: t.title, url: p.url, ...(p.author ? { author: p.author } : {}), at, seenAt: now, summary: t.summary, words: t.words, ...(t.partial ? { partial: true } : {}), ...(o.page ? { bare: true } : {}), ...(recent ? {} : { old: true }), stamp: p.stamp });
       bodies.set(p.id, t);
-      added++;
+      if (!news?.quiet.has(p.id)) added++;
     });
     if (!bodies.size) { dropped = []; return stored === null ? [] : undefined; }
-    const list = [...next.values()].sort((a, b) => b.at - a.at).slice(0, LIMITS.postsPerSite);
+    const newest = (a: StoredPost, b: StoredPost) => b.at - a.at;
+    let list = [...next.values()].sort(newest);
+    // What still stands on a page stays, however old: let go of, it would come back as new.
+    if (o.page && list.length > LIMITS.postsPerSite) { const here = new Set(feed.posts.map((p) => p.id)); list = [...list.filter((p) => here.has(p.id)), ...list.filter((p) => !here.has(p.id))]; }
+    list = list.slice(0, LIMITS.postsPerSite).sort(newest);
     const kept = new Set(list.slice(0, LIMITS.bodiesPerSite).map((p) => p.id));
     // The texts go in before the list that names them, so a call cut off here is made good by the next check.
     const write = [...bodies].filter(([id, t]) => kept.has(id) && t.html);
@@ -92,7 +99,8 @@ const retryAfter = (h: string | undefined): number => { const s = Number(h); ret
 
 /** Asks one site. Never throws for what is wrong with the site: that is written down in words, and it is asked less often. */
 export async function checkSite(ctx: Ctx, site: StoredSite, now: number): Promise<{ added: number; problem?: string }> {
-  const headers: Record<string, string> = { accept: ACCEPT_FEED };
+  const page = site.via === "page";
+  const headers: Record<string, string> = { accept: page ? ACCEPT_PAGE : ACCEPT_FEED };
   if (site.etag) headers["if-none-match"] = site.etag;
   if (site.lastModified) headers["if-modified-since"] = site.lastModified;
   let wait = 0;
@@ -110,31 +118,41 @@ export async function checkSite(ctx: Ctx, site: StoredSite, now: number): Promis
       if (text === undefined) throw new SiteProblem(CANNOT_READ_LETTERS);
       const body = hash(text);
       if (body !== site.body) {
-        const feed = parseFeed(text, answer.url, now);
-        if (!feed) throw new SiteProblem(NO_POSTS);
-        added = await takePosts(ctx, site.id, feed, { first: false, ...(site.okAt !== undefined ? { okAt: site.okAt } : {}), now });
+        const listed = page ? postsFromPage(text, answer.url, { now, ...(site.place !== undefined ? { place: site.place } : {}) }) : null;
+        const feed = page ? listed : parseFeed(text, answer.url, now);
+        if (!feed) throw new SiteProblem(page ? PAGE_CHANGED : NO_POSTS);
+        added = await takePosts(ctx, site.id, feed, { first: false, ...(page ? { page } : {}), ...(site.okAt !== undefined ? { okAt: site.okAt } : {}), now });
         const perWeek = postsPerWeek(datesOf(feed), now);
-        fresh = { ...(perWeek !== undefined ? { perWeek } : {}), body };
+        fresh = { ...(perWeek !== undefined ? { perWeek } : {}), ...(listed ? { place: listed.place } : {}), ...(listed && added ? { newAt: now } : {}), body };
       }
       fresh = { ...fresh, ...movedTo(site, answer.url), etag: answer.headers.etag, lastModified: answer.headers["last-modified"] };
     }
     await change<StoredSite>(ctx, KEYS.site(site.id), (cur) => {
       if (!cur) return undefined; // unfollowed meanwhile
-      const { problem: _problem, fails: _fails, nextAt: _nextAt, moved, ...rest } = cur;
+      const { problem: _problem, fails: _fails, nextAt: _nextAt, lost: _lost, moved, ...rest } = cur;
       const next: StoredSite = { ...rest, ...(moved && answer.status === 304 ? { moved } : {}), ...fresh, checkedAt: now, okAt: now };
       for (const key of ["etag", "lastModified", "moved"] as const) if (next[key] === undefined) delete next[key];
+      if (page) next.nextAt = now + pageRest(next, now);
       return next;
     });
     return { added };
   } catch (e) {
     if (!(e instanceof SiteProblem)) throw e;
+    let told = true;
     await change<StoredSite>(ctx, KEYS.site(site.id), (cur) => {
       if (!cur) return undefined;
+      const lost = e.words === PAGE_CHANGED ? (cur.lost ?? 0) + 1 : cur.lost;
+      told = e.words !== PAGE_CHANGED || (lost ?? 0) >= LOST_AFTER;
+      if (!told) {
+        // It answered, with a page that lists nothing. That may pass, so nothing is said yet.
+        const { problem: _problem, fails: _fails, ...rest } = cur;
+        return { ...rest, checkedAt: now, ...(lost ? { lost } : {}), nextAt: now + HOUR };
+      }
       const fails = (cur.fails ?? 0) + 1;
       // One hour, two, four, up to a day.
-      return { ...cur, checkedAt: now, problem: e.words, fails, nextAt: now + Math.min(DAY, Math.max(wait, HOUR * 2 ** Math.min(fails - 1, 5))) };
+      return { ...cur, checkedAt: now, problem: e.words, fails, ...(lost ? { lost } : {}), nextAt: now + Math.min(DAY, Math.max(wait, HOUR * 2 ** Math.min(fails - 1, 5))) };
     });
-    return { added: 0, problem: e.words };
+    return { added: 0, ...(told ? { problem: e.words } : {}) };
   }
 }
 

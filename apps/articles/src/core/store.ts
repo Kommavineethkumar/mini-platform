@@ -17,6 +17,10 @@ export interface StoredSite extends Site {
   body?: string;
   /** Another address it keeps sending us to, and on how many checks in a row. */
   moved?: { to: string; times: number };
+  /** With `via` "page": where on the page the posts were, the checks in a row that found none, and when one last brought a post. */
+  place?: string;
+  lost?: number;
+  newAt?: number;
 }
 export interface StoredPost extends Post { stamp?: string }
 export interface StoredPage extends SavedPage {
@@ -44,7 +48,7 @@ const picturesOf = (id: string) => `savedpic:${id}:`;
 const FRESH_ITEMS = 5;
 
 export function publicSite(s: StoredSite): Site {
-  const { nextAt: _nextAt, body: _body, moved: _moved, ...site } = s;
+  const { nextAt: _nextAt, body: _body, moved: _moved, place: _place, lost: _lost, newAt: _newAt, ...site } = s;
   return site;
 }
 export function publicPost(p: StoredPost): Post {

@@ -1,6 +1,7 @@
-// From an address a person typed to the posts behind it: the address itself, the feeds its page names, or the usual places.
+// From an address a person typed to the posts behind it: the address itself, the feeds its page names, the usual places, or the page.
 import { postsPerWeek } from "./cadence";
 import { describePost, feedLinks, parseFeed, type ParsedFeed } from "./feed";
+import { postsFromPage } from "./pagePosts";
 import { ask, CANNOT_READ_LETTERS, refusal, SiteProblem, textOfAnswer, type Answer, type Ctx } from "./net";
 import type { FeedPreview } from "./types";
 import { addressKey, originOf, pathOf, siteOf, typedAddress, withoutHash } from "./url";
@@ -87,6 +88,9 @@ export async function findFeeds(ctx: Ctx, typed: string, following: ReadonlyMap<
     const got = await quietly(url);
     if (got?.feed) return { feeds: [preview(got.feed, url, following, now)] };
   }
+  // Last, the page itself: a feed is always better, because it is meant for this.
+  const listed = first.text ? postsFromPage(first.text, page, { now }) : null;
+  if (listed) return { feeds: [{ ...preview(listed, start, following, now), via: "page" }] };
   const site = siteOf(page);
   if (first.answer.status === 404) return { feeds: [], note: `There is no page at that address on ${site}.` };
   const why = refusal(first.answer.status);
