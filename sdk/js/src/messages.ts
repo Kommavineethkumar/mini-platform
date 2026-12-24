@@ -30,7 +30,7 @@ export interface MessagesHost {
   kv: Kv;
   request<R = unknown>(method: string, path: string, body?: unknown): Promise<R>;
   target(): MessagesTarget;
-  /** Host events (`portal.message.created`, `portal.resync`). May throw while the socket is not ready. */
+  /** Host events (`portal.message.created`, `portal.resync`, `portal.feed`). May throw while the socket is not ready. */
   hostEvent?(type: string, cb: (e: MiniEvent) => void): () => void;
   /** Resolves once kv and host events can be used; a queue left by an earlier run is sent from then on. Default: now. */
   ready?(): Promise<unknown>;
@@ -536,6 +536,11 @@ export function makeMessages(host: MessagesHost): MiniMessages {
         host.hostEvent("portal.resync", catchUpOpenChats),
         host.hostEvent("hello", catchUpOpenChats),
         host.hostEvent("events.lagged", catchUpOpenChats),
+        // The portal answers again: what waits goes out now, not when the back-off ends. The feed itself brings what was missed.
+        host.hostEvent("portal.feed", (e) => {
+          const d = isRecord(e.data) ? e.data : (e as unknown as Record<string, unknown>);
+          if (d.open === true) { retries = 0; void reconnect(); }
+        }),
       ];
     } catch { offs = null; /* the event socket is not open yet: the next call tries again */ }
   }
