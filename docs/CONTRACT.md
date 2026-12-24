@@ -2045,6 +2045,14 @@ With `labs.phonetoday` on (off by default), the desktop shell publishes what tod
 - **What a phone may say.** `focus_app {appId: "core", viewId: "today", openIfClosed: false, target: "host", params}` with `{today: 1, kind: "look"}` or `{today: 1, kind: "tick" | "untick" | "open", id}`, counted only with the host's `via: "paired"` and only for an id shown now. A tick runs what the launcher's "Mark as done" does (`teamboard.task.update.v1` to the last column, `notes.todo.set.v1`), as the person, so rules and approvals apply; a task with a review set up cannot be ticked. `untick` puts back only what was ticked there. `open` opens the thing on the computer.
 - **Scopes stay as they are.** A `read_only` phone gets the day and may not tick. `approvals_only` and `selected_apps` never get `core.today`.
 
+### Page updates on the paired phone
+
+Added 2026-12-24, additive. What is new on the pages the person has the Browser watch, on Remote's first tab. No new endpoint, capability or scope. Design, rules and what a lock screen may show: [page-updates-phone.md](design/page-updates-phone.md).
+
+- **What now travels to a paired phone.** `core.pageupdates`: `updates: {v: 1, place, items, more, quietUntil?, locked?, last}`, an item `{id, title, what, site, at, rightAway?, link?}`, at most 20. `what` is one line. `link` is left out for a sign-in page and for an address with a key or a code in it. It comes from `browser.watch.phone.v1`, which answers Mini itself only, and is asked for only while a phone is paired at `full` or `read_only`. While Mini is locked only `locked` travels. The setting `updatesOnPhone` of the Browser turns it off.
+- **What a phone may say.** `focus_app {appId: "core", viewId: "pageupdates", openIfClosed: false, target: "host", params}` with `{updates: 1, kind: "look"}`, `{updates: 1, kind: "seen", place, marks: [{id, upTo}]}` or `{updates: 1, kind: "open", place, id, cmd}`, counted only with the host's `via: "paired"` and only for a page in the list. `seen` is `browser.watch.seen.v1`, never later than the news the Browser found.
+- **Scopes stay as they are.** A `read_only` phone gets the list and may say nothing. `approvals_only` and `selected_apps` never get it.
+
 ### Duplicating what a pane shows (Passing paper, labs)
 
 With Passing paper on (core setting `labs.paper`, off by default), the person may pass a pane to another Room or window on this device as a Copy. Today's Copy carries the owner's view params, so a Copy of a note opens the same note. An app may make a real duplicate instead. Types and checks: `sdk/types/viewDuplicate.ts`, shared by the SDK and the shell.

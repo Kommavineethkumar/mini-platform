@@ -241,8 +241,8 @@ describe("debrief draft, calm by default", () => {
 
 describe("debrief host adapter", () => {
   it("creates tasks only through Teamboard, on the named project, and has no transcriber that sends audio anywhere", async () => {
-    const calls: Array<[string, any]> = [];
-    const mini = { invoke: async (a: string, i: any) => { calls.push([a, i]); return { status: "ok", output: a.endsWith("list.v1") ? { projects: [{ id: "prj_1", name: "Apollo" }] } : { task: { id: "tsk_1" } } }; } } as any;
+    const calls: Array<[string, unknown]> = [];
+    const mini = { invoke: async (a: string, i: unknown) => { calls.push([a, i]); return { status: "ok", output: a.endsWith("list.v1") ? { projects: [{ id: "prj_1", name: "Apollo" }] } : { task: { id: "tsk_1" } } }; } } as never;
     const p = createDebriefPlatform(mini);
     expect(p.transcribeLocally).toBeUndefined();
     expect(await p.projects()).toEqual([{ id: "prj_1", name: "Apollo" }]);
@@ -251,7 +251,7 @@ describe("debrief host adapter", () => {
   });
 
   it("turns a denied or failed portal call into an error with a code", async () => {
-    const mini = { invoke: async () => ({ status: "denied" }) } as any;
+    const mini = { invoke: async () => ({ status: "denied" }) } as never;
     await expect(createDebriefPlatform(mini).projects()).rejects.toThrow(/denied/);
   });
 });

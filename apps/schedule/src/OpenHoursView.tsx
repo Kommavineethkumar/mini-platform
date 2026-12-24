@@ -381,7 +381,7 @@ function Mine({ hours, work, place, now, hour12, onShared, onClose }: OpenHoursD
         {draft ? (
           <form class="event-form open-form" onSubmit={(e) => { e.preventDefault(); share(); }}>
             <Field label="What it is for (optional)" value={draft.words} disabled={working} placeholder="Design questions" error={wrong("words")} onInput={(words) => patch({ words })} />
-            <div class="open-when">
+            <div class="when-row">
               <Field label="Day" type="date" value={draft.day} disabled={working} error={wrong("day")} onInput={(day) => patch({ day })} />
               <Field label="From" type="time" value={draft.from} disabled={working} error={wrong("from")} onInput={(from) => patch({ from })} />
               <Field label="To" type="time" value={draft.to} disabled={working} error={wrong("to")} onInput={(to) => patch({ to })} />
