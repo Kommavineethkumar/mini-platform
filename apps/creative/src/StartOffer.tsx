@@ -3,7 +3,7 @@
 // any out. Nothing is added until they press Start session; Cancel leaves Creative as it was.
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Field, Icon, Segmented } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, Icon, Segmented, useFieldId } from "@mini/kit";
 import { KIND_LABEL, KINDS, LANES, LIMITS, type Kind } from "./model";
 import { APP_NAME, type SessionArrival } from "./handoff";
 import { aboutLane } from "./aboutPart";
@@ -45,10 +45,11 @@ export function Picks({ legend, cards, picked, onPick, say = willBeAdded, left =
   left?: number;
   paper?: boolean; under?: (i: number) => ComponentChildren; all?: ComponentChildren;
 }) {
-  const n = picked.filter(Boolean).length;
+  const n = picked.filter(Boolean).length, named = useFieldId("offer-cards");
   return (
-    <fieldset class={`offer-cards${paper ? " paper" : ""}`}>
-      <legend class="offer-label">{legend}</legend>
+    // biome-ignore lint/a11y/useSemanticElements: not a fieldset, since WebKit counts a legend's line twice in the height of one laid out as a column, until something in it changes: the button under it moved at the first tick.
+    <div role="group" aria-labelledby={named} class={`offer-cards${paper ? " paper" : ""}`}>
+      <span id={named} class="offer-label">{legend}</span>
       <p class="muted offer-count"><span aria-live="polite">{say(n, cards.length)}{left > 0 ? ` ${left} more did not fit.` : ""}</span>{all}</p>
       <ul class="offer-list">
         {cards.map((c, i) => (
@@ -57,7 +58,7 @@ export function Picks({ legend, cards, picked, onPick, say = willBeAdded, left =
           </li>
         ))}
       </ul>
-    </fieldset>
+    </div>
   );
 }
 

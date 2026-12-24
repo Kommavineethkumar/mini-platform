@@ -110,15 +110,15 @@ export function AddToSession({ arrival, choices, now, blocked, failed, returnPro
           all={arrival.cards.length > 4 && <button type="button" class="link-quiet" onClick={() => setPicked((p) => p.map(() => !p.some(Boolean)))}>{picked.some(Boolean) ? "Leave all out" : "Take all"}</button>} />
         {cut && <p class="muted offer-count" role="note">{cut}</p>}
         {/* With no session here yet there is nothing to choose between. */}
-        {choices.length > 0 && <fieldset class="add-where">
-          <legend class="offer-label">Where</legend>
+        {choices.length > 0 && <div role="radiogroup" aria-labelledby={`${name}-where`} class="add-where">
+          <span id={`${name}-where`} class="offer-label">Where</span>
           {shown.map((c) => (
             <Where key={c.session} name={name} checked={to === c.session} onChoose={() => setChosen({ to: c.session })} onEnter={go} icon={KIND_ICON[c.kind]} title={c.title}
               tag={c.open ? "Open now" : c.now ? "On now" : undefined} when={`${KIND_LABEL[c.kind]} · ${whenText(c, now)}`} />
           ))}
           {more > 0 && <button type="button" class="add-more" onClick={() => setMany((n) => n + CHOICES.more)}><Icon name="down" size={14} />{`Show ${Math.min(more, CHOICES.more)} more`}</button>}
           <Where name={name} checked={to === null} onChoose={() => setChosen({ to: null })} onEnter={go} icon="plus" title="New session" when="Starts with these cards" />
-        </fieldset>}
+        </div>}
         {session ? (
           <div key="lane" class="offer-kind add-into">
             <span class="offer-label" aria-hidden="true">Lane</span>

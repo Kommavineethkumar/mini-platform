@@ -63,7 +63,7 @@ describe("hover, short windows, notices and placeholders", () => {
       }
     }
     const hover = hovers.join("\n");
-    expect(hover).toContain(".creative-app .session-row:hover { transform: translateY(-1px); box-shadow: var(--hover-shadow); }");
+    expect(hover).toContain(".creative-app .session-row:hover { transform: translateY(-1px); box-shadow: var(--card-lift); }");
     expect(hover).toContain(".creative-app .card:hover { transform: translateY(-1px); box-shadow: var(--hover-shadow); }");
     expect(hover).toContain(".creative-app .card.on:hover:not(.dragging)");
     // Nowhere else does a hover lift them.

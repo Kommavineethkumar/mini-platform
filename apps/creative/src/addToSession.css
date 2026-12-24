@@ -11,8 +11,8 @@
 @media (hover: hover) { .creative-add .offer-cards.paper .mini-check:has(input:checked):hover { box-shadow: var(--hover-shadow); transform: translateY(-1px); } }
 .creative-add .link-quiet { margin-inline-start: var(--sp-2); padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 
-.creative-add .add-where { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05, 3px); }
-.creative-add .add-where legend { padding: 0; margin-bottom: var(--sp-1); }
+.creative-add .add-where { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05, 3px); }
+.creative-add .add-where > .offer-label { margin-bottom: var(--sp-1); }
 .creative-add .add-row { position: relative; display: flex; align-items: center; gap: var(--sp-25); min-height: 44px; padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
 .creative-add .add-row input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 @media (hover: hover) { .creative-add .add-row:hover { background: var(--hover); } }

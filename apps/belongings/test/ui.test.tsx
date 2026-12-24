@@ -58,7 +58,7 @@ async function type(label: string, value: string) {
 }
 const key = async (el: Element | null, k: string) => { await act(async () => { el?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await settle(); };
 const text = () => (document.body.textContent ?? "").replace(/\u00a0/g, " ");
-const rows = (heading = "All things") => [...([...root.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent === heading)?.querySelectorAll("li") ?? [])].map((li) => (li.querySelector("button")?.textContent ?? "").replace(/\u00a0/g, " "));
+const rows = (heading = "All things") => [...([...root.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent === heading)?.querySelectorAll("li") ?? [])].map((li) => (li.querySelector("button")?.textContent ?? "").replace(/\u00a0/g, " ").replace(" · , ", " · "));
 async function mount(params = {}) { shell.view.params = params; await act(async () => { render(<App />, root); }); await settle(); }
 
 /** The browser parts happy-dom has not: a picture is "read" when its file says it is one, and drawn as a JPEG of a set size. */

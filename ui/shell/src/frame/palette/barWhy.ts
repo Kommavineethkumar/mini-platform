@@ -50,7 +50,7 @@ const quote = (w: string) => `"${[...w].length > WORD_MAX ? `${[...w].slice(0, W
 const FOUND_IN: Partial<Record<PaletteKind, string>> = {
   tab: "your open tabs", bookmark: "your bookmarks", history: "your history", recent: "the files open in the Editor",
   chat: "your agent chats", note: "your notes", file: "your files", task: "your board tasks", recipe: "your recipes", bot: "your bots",
-  event: "your schedule", document: "your recent PDFs", notebook: "your Moldable pages", capital: "your Capital lists", session: "your terminal sessions", routine: "your routines", folder: "your folders", live: "your Creative sessions",
+  event: "your schedule", document: "your recent PDFs", notebook: "your Moldable pages", capital: "your Capital lists", session: "your terminal sessions", routine: "your routines", folder: "your folders", shared: "what your team shares here", live: "your Creative sessions",
 };
 
 /** Why one typed word matches the row: where it matched (its name, a keyword, the line under it) and how well. */

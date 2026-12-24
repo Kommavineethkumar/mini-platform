@@ -108,6 +108,8 @@ Once the board has cards, a folded `Recap` sits under it. Open, it shows `Most v
 
 Once cards have become tasks, the open recap starts with what came of them, `On the Board: 2 of 5 tasks done` (`all 5 done` in the end), and each of those cards says where its task stands, `Ben · Doing` or `Done`, as its chip on the board does. `Copy summary`, `Save as file`, a lane's copy and `Make a note` carry it: a card with a task has a box in any lane, ticked once it is done (`- [x] …`), and ends with who has it until then (`(Ben, Doing)`). The Board shows everyone there who has a task, so that name may go; who voted still never does, and `Send to…` leaves the names out. Without the Board, or while it has not said anything about a task, all of this reads as before.
 
+Under it, quiet lines say what you sent on from the session yourself, each with `Open` for the app it went to: `Follow-up sent to Schedule, for Thu, Dec 31, 10:00 AM`, `Put on a board in Canvas`, `Recap sent to Notes`, and `5 tasks sent to Notes` where the Board is not used. They are for you alone, kept on this device by session (at most 6; the same thing sent to the same app again replaces its line), and hold which app, when and that line, never what was sent. What you then made of it there is that app's to say.
+
 ### What next
 
 `What next` holds the jobs that usually follow a session, in one menu. It is at the recap's foot, which stays in sight while the recap
@@ -474,6 +476,7 @@ Creative's tests hold most of these; keep them when changing it.
 | Order of a lane's cards by hand | `apps/creative/src/places.ts`, `Session.tsx` (`putAfter`) |
 | Duplicate a session | `apps/creative/src/duplicate.ts`, `Home.tsx` |
 | Small choices kept on this device | `apps/creative/src/kept.ts`, `App.tsx` (`openKept`), `main.tsx` |
+| What a person sent on, in the recap | `apps/creative/src/cameOf.ts` (what is kept, its words), `RecapSent.tsx` |
 | Unfinished cards kept on this device | `apps/creative/src/unfinished.ts`, `App.tsx`, `Session.tsx` |
 | Undo and notices | `apps/creative/src/undo.tsx`, `slide.ts` |
 | Focus and list motion helpers | `apps/creative/src/keepFocus.ts`, `flipSettled.ts`, `cardLeave.ts` |
