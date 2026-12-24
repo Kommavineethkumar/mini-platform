@@ -4,7 +4,7 @@
 
 | Import | What it is |
 | --- | --- |
-| `@mini/sdk` | `mini` (the singleton), `createMini`, `MiniApiError`, `isMiniError`, the SSE parser, `checkWidgetData`, `checkLauncherScreen`, and every type from `@mini/types` |
+| `@mini/sdk` | `mini` (the singleton), `createMini`, `MiniApiError`, `isMiniError`, the SSE parser, `checkWidgetData`, `checkLauncherScreen`, `checkLauncherSearch`, and every type from `@mini/types` |
 | `@mini/sdk/worker` | `defineWorker`, `WorkerCtx`, `ActionMap`: for `src/worker.ts` |
 | `@mini/sdk/testing` | `createTestHost`: a stand-in host for your tests. See [The test host](test-host.md) |
 | `@mini/sdk/vite` | `defineMiniApp`, `checkManifest`: the Vite preset |
