@@ -24,7 +24,7 @@ vi.mock("@mini/sdk", () => {
     get settings() { return shell.settings; }, updateSettings: async () => ({}), cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: () => () => {}, get collab() { return shell.collab; },
-    shared: { did: (words: string, item: { key: string; title: string }) => { shell.did.push(`${item.title}: ${words}`); }, show: (s: unknown) => { shell.shown.push(s); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
+    shared: { did: (words: string, item?: { key: string; title: string }) => { shell.did.push(item ? `${item.title}: ${words}` : words); }, show: (s: unknown) => { shell.shown.push(s); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
   } };
 });
 import { App } from "../src/App";
@@ -517,6 +517,68 @@ describe("asking everyone whether they use it", () => {
     await mount(team.scope("viewer"));
     await press("Studio");
     expect([text().includes("Do you use this?"), has("I use Mailbox")]).toEqual([false, false]);
+    expect(group("Running")).toContain("Mailbox");
+  });
+});
+
+describe("finding somebody else to look after one", () => {
+  const undoOf = (words: string) => buttons().find((b) => nameOf(b) === "Undo" && plain(b.closest("[role=status],[role=alert],li,.mini-toast")?.textContent).includes(words));
+  const domain = { ...hosting, name: "Domain", start: "2027-08-01" }, offer = { kind: "offer", ...asha, on: "2026-12-24", of: "u1" };
+  it("asks for one at once, says so on its page, and can be taken back", async () => {
+    team.put("me", "s:1", hosting);
+    await mount();
+    await press("Studio"); await press("Keep or cancel Hosting"); await press("More"); await press("Find someone to look after it");
+    expect(values()["o:1"]).toEqual({ kind: "offer", id: "me", name: "Ben", on: "2026-12-24", of: "me" });
+    expect(shell.did).toEqual(["Hosting: asked for someone else to look after it"]);
+    expect(text()).toContain("You, until someone else does");
+    expect(has("I'll look after it")).toBe(false);
+    await press("Stop asking");
+    expect(values()["o:1"]).toBeUndefined();
+    await does(() => undoOf("No longer asked")?.click());
+    expect(values()["o:1"]).toMatchObject({ id: "me" });
+  });
+  it("offers the others that the same person looks after, only one of them picked", async () => {
+    team.put("me", "s:1", hosting); team.put("me", "s:3", domain); team.put("u1", "s:2", mail);
+    await mount();
+    await press("Studio"); await press("Keep or cancel Hosting"); await press("More"); await press("Find someone to look after it");
+    const ticks = () => [...document.querySelectorAll<HTMLInputElement>("[role=dialog] input[type=checkbox]")].map((i) => i.checked);
+    expect(ticks()).toEqual([true, false]);
+    await press("Pick all 2");
+    expect(ticks()).toEqual([true, true]);
+    await press("Ask everyone");
+    expect(Object.keys(values()).filter((k) => k.startsWith("o:")).sort()).toEqual(["o:1", "o:3"]);
+    expect(shell.did).toEqual(["asked for someone else to look after 2 subscriptions"]);
+    await does(() => undoOf("2 subscriptions need someone")?.click());
+    expect(Object.keys(values()).filter((k) => k.startsWith("o:"))).toEqual([]);
+  });
+  it("is taken over from the list, and undone with the ask back in place", async () => {
+    team.put("u1", "s:2", mail); team.put("u1", "o:2", offer);
+    await mount();
+    await press("Studio");
+    expect(group("Needs someone to look after it")).toContain("Mailbox");
+    expect(group("Running")).toBe("");
+    await press("I'll look after Mailbox");
+    expect(values()["s:2"]).toMatchObject({ owner: me });
+    expect(values()["o:2"]).toBeUndefined();
+    expect(shell.did).toEqual(["Mailbox: looks after it now"]);
+    expect(text()).not.toContain("Needs someone to look after it");
+    await does(() => undoOf("You look after Mailbox")?.click());
+    expect(values()["s:2"]).toMatchObject({ owner: asha });
+    expect(values()["o:2"]).toEqual(offer);
+  });
+  it("never writes over what a teammate changed since", async () => {
+    team.put("u1", "s:2", mail); team.put("u1", "o:2", offer);
+    await mount();
+    await press("Studio"); await press("I'll look after Mailbox");
+    await does(() => { team.put("u1", "s:2", { ...mail, owner: me, amount: 59900 }); });
+    await does(() => undoOf("You look after Mailbox")?.click());
+    expect(values()["s:2"]).toMatchObject({ owner: me, amount: 59900 });
+  });
+  it("offers nothing to who may only look", async () => {
+    team.put("u1", "s:2", mail); team.put("u1", "o:2", offer);
+    await mount(team.scope("viewer"));
+    await press("Studio");
+    expect([text().includes("Needs someone to look after it"), has("I'll look after Mailbox")]).toEqual([false, false]);
     expect(group("Running")).toContain("Mailbox");
   });
 });

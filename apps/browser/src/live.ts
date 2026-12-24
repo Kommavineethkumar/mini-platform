@@ -59,9 +59,16 @@ const rid = () => `d_${Date.now().toString(36)}${Math.random().toString(36).slic
 /** Told of every change a live download event makes to this view's list (not of the saved list being read back). Downloads land uses it. */
 export const downloadChanges = new Set<(before: Download[], after: Download[]) => void>();
 
+/** Set while files are saved together (pageFiles.ts): says whether a download that just started is one of them. */
+export const batchClaim: { take?: (row: Download) => boolean } = {};
+
 export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?: string; wvId?: string; now?: number; blocked?: boolean; pageUrl?: string }) {
   const before = downloads.value;
-  const next = applyDownload(before, e, { now: ctx.now ?? Date.now(), id: rid, private: ctx.private, tabId: ctx.tabId, wvId: ctx.wvId, blocked: ctx.blocked, pageUrl: ctx.pageUrl });
+  let next = applyDownload(before, e, { now: ctx.now ?? Date.now(), id: rid, private: ctx.private, tabId: ctx.tabId, wvId: ctx.wvId, blocked: ctx.blocked, pageUrl: ctx.pageUrl });
+  if (batchClaim.take) {
+    const mine = next.find((d) => !before.some((b) => b.id === d.id));
+    if (mine && batchClaim.take(mine)) next = next.map((d) => (d === mine ? { ...d, batch: true } : d));
+  }
   downloads.value = next;
   for (const fn of downloadChanges) { try { fn(before, next); } catch { /* a listener never breaks the list */ } }
   const previousRows = new Set(before);

@@ -5,7 +5,7 @@
 .creative-app .live-ahead-head { display: flex; align-items: center; gap: var(--sp-2); }
 .creative-app .live-ahead-head h2 { display: inline-flex; align-items: center; gap: var(--sp-1); margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .creative-app .live-ahead-head .grow { flex: 1; }
-.creative-app .live-ahead-empty { margin: 0; padding: var(--sp-3); border: 1px dashed var(--hair); border-radius: var(--r-md); font-size: var(--fs-sm); }
+.creative-app .live-ahead-empty { margin: 0; padding: var(--sp-3); background: var(--fill); border-radius: var(--r-md); font-size: var(--fs-sm); }
 
 /* A row that scrolls sideways and snaps to each ticket, so two or eight read the same. */
 .creative-app .tickets { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(17rem, 21rem); gap: var(--sp-3); margin: 0; padding: var(--sp-1) var(--sp-05) var(--sp-2); list-style: none; overflow-x: auto; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }

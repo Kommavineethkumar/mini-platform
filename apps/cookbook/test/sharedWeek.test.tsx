@@ -208,6 +208,34 @@ describe("who eats along", () => {
   });
 });
 
+describe("when it is ready", () => {
+  it("is said by whoever cooks, read by everyone, changed when it gets later, and taken back", async () => {
+    await dinner("a1", "Dal"); await put(cookKey("a1", "me1"), { name: "Ben" }, "me1"); await open(); const row = (): string => meals()[0] ?? "";
+    await press("More for Dal"); await press("Say when it is ready");
+    expect(text()).toContain("Everyone in Flat 4 sees this."); expect(has("Give no time")).toBe(false);
+    expect((find("About") as HTMLInputElement).value).toBe("19:00"); await write("About", ""); await press("Save"); expect(text()).toContain("Give a time, like 19:30.");
+    await press("7:30"); await press("Save");
+    expect(row()).toMatch(/^Thursday: Dal, You cook, ready about 7:30\sPM$/); expect(text()).toMatch(/Dal, today: ready about 7:30\sPM\./);
+    expect(team.all("dinners").find((e) => e.id === cookKey("a1", "me1"))?.value).toEqual({ name: "Ben", ready: "19:30" });
+    await press("More for Dal"); await press("Change when it is ready"); await write("About", "19:45"); await press("Save");
+    expect(row()).toMatch(/ready about 7:45\sPM$/); await press("Undo"); expect(row()).toMatch(/ready about 7:30\sPM$/);
+    await press("More for Dal"); await press("Change when it is ready"); await press("Give no time"); expect(row()).toBe("Thursday: Dal, You cook");
+  });
+  it("comes back with the cook when letting someone else cook is undone", async () => {
+    await dinner("a1", "Dal"); await put(cookKey("a1", "me1"), { name: "Ben", ready: "19:30" }, "me1"); await open();
+    await press("More for Dal"); await press("Let someone else cook"); expect(meals()).toEqual(["Thursday: Dal"]);
+    await press("Undo"); expect(meals()[0]).toMatch(/You cook, ready about 7:30\sPM$/);
+  });
+  it("is not asked of someone who does not cook it, and a time that cannot be saved stays in the field", async () => {
+    await dinner("a1", "Dal"); await put(cookKey("a1", "asha"), { name: "Asha", ready: "19:00" }); await open();
+    expect(meals()[0]).toMatch(/Asha cooks, ready about 7:00\sPM/); await press("More for Dal"); expect(has("Say when it is ready") || has("Change when it is ready")).toBe(false);
+    await press("Cook together"); await press("More for Dal"); await press("Change when it is ready"); await write("About", "20:00");
+    team.state.refuse = Object.assign(new Error("No."), { code: "collab_unavailable" }); await press("Save");
+    expect((find("About") as HTMLInputElement).value).toBe("20:00"); expect(meals()[0]).toMatch(/7:00\sPM/);
+    team.state.refuse = undefined; h.did.mockClear(); await press("Save"); expect(h.did.mock.calls).toEqual([["said when a dinner is ready"]]);
+  });
+});
+
 describe("bringing something", () => {
   it("says what you bring beside what others do, makes you one who eats along, and takes it back", async () => {
     await dinner("a1", "Dal"); await put(cookKey("a1", "asha"), { name: "Asha" }); await put(bringKey("a1", "kim"), { name: "Kim", date: TODAY, what: "bread" }, "kim");

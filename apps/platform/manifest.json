@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.platform",
   "name": "Platform tools",
-  "version": "1.28.0",
+  "version": "1.30.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -461,7 +461,7 @@
     {
       "id": "platform.project.new.v1",
       "title": "Start an app project",
-      "description": "Makes a folder with a working starter app: a screen, a server with a database, tests, and a README that says how to change, build and pack it. Use it when an app needs many files, a real database, a server or packages. For a small app of one page, use Builder instead. Read the README it returns first.",
+      "description": "Makes a folder with a working starter app: a screen, a database, with a server or without one, tests, and a README that says how to change, build and pack it. Use it when an app needs many files, a real database, a server or packages. For a small app of one page, use Builder instead. Read the README it returns first.",
       "input": {
         "type": "object",
         "properties": {
@@ -479,9 +479,10 @@
             "type": "string",
             "enum": [
               "react-python",
-              "react-node"
+              "react-node",
+              "react-web"
             ],
-            "description": "react-python: React and TypeScript for the screen, Python and SQLite for the server. react-node: the same screen, TypeScript on Node.js and SQLite for the server, with npm packages."
+            "description": "react-python: React and TypeScript for the screen, Python and SQLite for the server. react-node: the same screen, TypeScript on Node.js and SQLite for the server, with npm packages. react-web: the same screen with its database in the page and no server, so it also runs on Windows and phones: choose it for up to about 100,000 rows when the app needs no other program, no internet and no big files."
           }
         },
         "required": [
@@ -2616,6 +2617,14 @@
                 "mine": {
                   "type": "boolean"
                 },
+                "corrected": {
+                  "type": "boolean",
+                  "description": "Its writer changed the words later."
+                },
+                "takenBack": {
+                  "type": "boolean",
+                  "description": "Its writer took it back. What it said no longer counts."
+                },
                 "handover": {
                   "type": "boolean"
                 },
@@ -3545,6 +3554,14 @@
                 "mine": {
                   "type": "boolean"
                 },
+                "corrected": {
+                  "type": "boolean",
+                  "description": "Its writer changed the words later."
+                },
+                "takenBack": {
+                  "type": "boolean",
+                  "description": "Its writer took it back. What it said no longer counts."
+                },
                 "decided": {
                   "type": "boolean",
                   "description": "Someone marked it as decided."
@@ -3833,6 +3850,14 @@
                 },
                 "mine": {
                   "type": "boolean"
+                },
+                "corrected": {
+                  "type": "boolean",
+                  "description": "Its writer changed the words later."
+                },
+                "takenBack": {
+                  "type": "boolean",
+                  "description": "Its writer took it back. What it said no longer counts."
                 },
                 "handover": {
                   "type": "boolean"
@@ -4811,6 +4836,14 @@
                 "mine": {
                   "type": "boolean"
                 },
+                "corrected": {
+                  "type": "boolean",
+                  "description": "Its writer changed the words later."
+                },
+                "takenBack": {
+                  "type": "boolean",
+                  "description": "Its writer took it back. What it said no longer counts."
+                },
                 "handover": {
                   "type": "boolean"
                 },
@@ -4864,6 +4897,29 @@
           "before": {
             "type": "integer",
             "description": "There are older messages: pass this as before."
+          },
+          "pinned": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "seq": {
+                  "type": "integer"
+                },
+                "from": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "What it says, or the start of a long one."
+                },
+                "by": {
+                  "type": "string",
+                  "description": "Who pinned it."
+                }
+              }
+            },
+            "description": "What the people in it keep at its top, the newest first: often a plan or an address."
           },
           "untrusted": {
             "type": "object",
@@ -4950,7 +5006,156 @@
         "kind": "other",
         "undo": {
           "state": "partly",
-          "note": "You can take it back in Messages, but it may have been read"
+          "note": "You can correct it or take it back, but it may have been read"
+        },
+        "cost": {
+          "free": true
+        }
+      }
+    },
+    {
+      "id": "platform.team.message.correct.v1",
+      "title": "Correct a message",
+      "description": "Gives a message that an agent sent for the person other words, for a mistake in it. It keeps its place and says that it was edited. The person is asked first and sees the old words and the new ones. Only a message with via can be corrected: one the person wrote themselves is theirs to change. For something new send another message.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The conversation's title, exactly as it was read (the teammate's name for a direct message), followed by \" · \" and its where when another one has the same title. The person sees it when they are asked."
+          },
+          "conversation": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The conversation it is in: its id from platform.team.messages.v1."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The message's number, as the read or the send gave it."
+          },
+          "was": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "What the message says now, exactly as it was read. The person sees it when they are asked."
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "The whole message as it should read, in the person's voice."
+          },
+          "mention": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "description": "In a channel: who of the @names in the text is told, by name or email address. Whoever it named before and still names need not be listed."
+          }
+        },
+        "required": [
+          "to",
+          "conversation",
+          "seq",
+          "was",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "changed": {
+            "type": "boolean",
+            "description": "False when there was nothing to change any more."
+          },
+          "seq": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "changed",
+          "seq"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "worker",
+      "card": {
+        "kind": "other",
+        "undo": {
+          "state": "partly",
+          "note": "You can correct it again, but the new words may have been read"
+        },
+        "cost": {
+          "free": true
+        }
+      }
+    },
+    {
+      "id": "platform.team.message.takeback.v1",
+      "title": "Take a message back",
+      "description": "Takes back a message the person sent, or an agent sent for them, when they ask for that. Its words are gone for everyone, and a line says so in its place. The person is asked first and sees which message it is. People may have read it already.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The conversation's title, exactly as it was read (the teammate's name for a direct message), followed by \" · \" and its where when another one has the same title. The person sees it when they are asked."
+          },
+          "conversation": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The conversation it is in: its id from platform.team.messages.v1."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The message's number, as the read or the send gave it."
+          },
+          "was": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "What the message says, exactly as it was read. The person sees it when they are asked."
+          }
+        },
+        "required": [
+          "to",
+          "conversation",
+          "seq",
+          "was"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "changed": {
+            "type": "boolean",
+            "description": "False when there was nothing to change any more."
+          },
+          "seq": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "changed",
+          "seq"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "worker",
+      "card": {
+        "kind": "other",
+        "undo": {
+          "state": "no",
+          "note": "The words are gone for everyone, but they may have been read"
         },
         "cost": {
           "free": true
@@ -5592,6 +5797,14 @@
                 },
                 "mine": {
                   "type": "boolean"
+                },
+                "corrected": {
+                  "type": "boolean",
+                  "description": "Its writer changed the words later."
+                },
+                "takenBack": {
+                  "type": "boolean",
+                  "description": "Its writer took it back. What it said no longer counts."
                 },
                 "handover": {
                   "type": "boolean"

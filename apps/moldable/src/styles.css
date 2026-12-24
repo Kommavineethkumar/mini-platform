@@ -145,6 +145,8 @@
 .mo-row.mo-tone-ok { background: var(--ok-wash); }
 /* Rows grouped by a change made by talking: a header per group with its value and its count. */
 .mo-group-head th { padding: var(--sp-1) var(--sp-2); background: var(--fill); text-align: left; font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+/* In a card the table's head is the card's own colour, not a band of the page's. Under Liquid Glass it keeps the kit's solid cover. */
+:root:not([data-material="liquid"]) :is(.mo-result, .sf-snip) .tbl thead th { background: var(--c-card-c, var(--raised)); }
 .mo-group-name { color: var(--ink); }
 .mo-group-count { margin-left: var(--sp-2); color: var(--muted); font-weight: var(--fw-regular); }
 .mo-cellbar { display: inline-flex; align-items: center; gap: var(--sp-15); }

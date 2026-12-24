@@ -4,7 +4,7 @@ import { mini } from "@mini/sdk";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { askEvents, askFocus, askTasks, DAY_ACTION, EVENTS_ACTION, FOCUS_ACTION, miniSources, TASKS_ACTION } from "./day/sources";
-import { blocksOn, eventsOn, finishedOn, LEFT_KEY, leftOf, type Took } from "./fillDay";
+import { blocksOn, eventsOn, finishedOn, type Took } from "./fillDay";
 
 export interface DayTook {
   day: string; took: Took[];
@@ -39,22 +39,4 @@ export function useDayTook(day: string | null, hour: number): { read: DayTook | 
     return () => { off(); turn.current++; };
   }, [again, hour]);
   return { read: read && read.day === day ? read : null, again };
-}
-
-/** The offers left out, kept on this device for the workspace in front. One that cannot be kept lasts until Capital closes. */
-export function useLeftOut(today: string): { left: string[] | null; change: (fn: (left: string[]) => string[]) => void } {
-  const [left, setLeft] = useState<string[] | null>(null);
-  const at = useRef(mini.context?.workspace), now = useRef<string[]>([]);
-  useEffect(() => {
-    let live = true;
-    const done = (stored: unknown) => { if (live) { now.current = leftOf(stored, today); setLeft(now.current); } };
-    mini.cap<{ value?: unknown } | undefined>("storage.kv", "getGuarded", { key: LEFT_KEY, expectedWorkspace: at.current }).then(r => done(r?.value), () => done(null));
-    return () => { live = false; };
-  }, [today]);
-  const change = (fn: (left: string[]) => string[]) => {
-    now.current = leftOf({ keys: fn(now.current) }, today);
-    setLeft(now.current);
-    mini.cap("storage.kv", "setGuarded", { key: LEFT_KEY, value: { keys: now.current }, expectedWorkspace: at.current }).catch(() => { /* kept until Capital closes */ });
-  };
-  return { left, change };
 }

@@ -455,6 +455,20 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent reads what a teammate wrote to
     expect(messages[1]).toMatchObject({ from: `user:${asha.id}`, via: "Claude", body: "Friday works for me." });
     expect((await read(ben, "Asha")).messages.at(-1)).toMatchObject({ from: "Asha", via: "Claude", unread: true });
 
+    // Its mistake is put right, and Ben reads the new words as corrected. What Asha writes herself is hers.
+    const sent = { to: "Ben", conversation: c.id, seq: 2, was: "Friday works for me." };
+    const right = await allowed(asha, "platform.team.message.correct.v1", { ...sent, text: "Thursday works for me." });
+    expect(right.card).toMatchObject({ preview: { text: "Instead of “Friday works for me.”:\nThursday works for me." }, where: { text: expect.stringMatching(/Ben/) } });
+    expect(right.done).toMatchObject({ status: "ok", output: { changed: true, seq: 2 } });
+    expect((await read(ben, "Asha")).messages.at(-1)).toMatchObject({ text: "Thursday works for me.", via: "Claude", corrected: true });
+    await hers.portal("POST", `conversations/${c.id}/messages`, { body: "See you then", clientId: "t-2" });
+    expect(await allowed(asha, "platform.team.message.correct.v1", { ...sent, seq: 3, was: "See you then", text: "Bye" })).toMatchObject({ done: { status: "failed", why: expect.stringMatching(/themselves/) } });
+    await his.portal("POST", `conversations/${c.id}/messages/${messages[0].id}/pin`, { on: true });
+    expect((await read(asha, "Ben")).pinned).toEqual([{ seq: 1, from: "Ben", text: "Can we move the launch to **Friday**?", by: "Ben" }]);
+    const gone = await allowed(asha, "platform.team.message.takeback.v1", { ...sent, was: "Thursday works for me." });
+    expect(gone).toMatchObject({ card: { preview: { text: "Thursday works for me." } }, done: { status: "ok", output: { changed: true } } });
+    expect((await read(ben, "Asha")).messages[1]).toMatchObject({ takenBack: true });
+
     // The other way round starts from nothing: no conversation yet, and none with someone who is not here.
     expect(await allowed(asha, "platform.team.message.send.v1", { to: "Zoe", text: "Hello" })).toMatchObject({ done: { status: "failed", why: expect.stringMatching(/Nobody here is called Zoe/) } });
   } finally { await t.end(); }

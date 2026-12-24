@@ -6,7 +6,7 @@ import { type DishOut, dishOut } from "./answers";
 import { call, type Done, type WeekPlan } from "./api";
 import { dayInWords } from "./days";
 import {
-  BRING_MAX, bringKey, cookKey, dayFull, dinnerOf, type Dinner, dinnerKey, DINNERS, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersOp, eatKey, type DinnersValue, type DinnerValue, type NewDinner, lostOps, mine, neededOf, type PlannedWeek, planOps,
+  BRING_MAX, bringKey, cookKey, type CookValue, dayFull, dinnerOf, type Dinner, dinnerKey, DINNERS, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersOp, eatKey, type DinnersValue, type DinnerValue, type NewDinner, lostOps, mine, neededOf, type PlannedWeek, planOps,
   readDinners, removeOps, roomFor, shoppedKey, stateOf,
 } from "./dinners";
 import { oneLine } from "./dish";
@@ -15,6 +15,7 @@ import { DAY_MAX } from "./plan";
 import { counted, neededText } from "./sentences";
 import { myName, type Person, same } from "./shared";
 import { needsOf } from "./shopping";
+import { clock, isClock } from "./remind";
 import { told } from "./told";
 import type { NotEaten } from "./useNotEaten";
 import type { SharedShopping } from "./useSharedList";
@@ -159,10 +160,20 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
         return { message: `Took ${m.name} off ${dayInWords(m.date, today)}.`, undo: () => send(gone) };
       },
       async takeOn(m, on) {
-        const d = now(m.id), key = cookKey(m.id, meId), say = (yes: boolean): Promise<void> => send([yes ? { op: "set", id: key, value: { name: me.name } } : { op: "del", id: key }]);
-        if (mine(d, meId) !== on) await say(on);
+        const d = now(m.id), key = cookKey(m.id, meId), back = backTo([key]);
+        if (mine(d, meId) !== on) await send([on ? { op: "set", id: key, value: { name: me.name } } : { op: "del", id: key }]);
         told({ dinners: on ? "will cook a dinner" : "will not cook a dinner after all" });
-        return { message: on ? `You cook ${d.name}, ${dayInWords(d.date, today)}.` : `You do not cook ${d.name} any more.`, undo: () => say(!on) };
+        return { message: on ? `You cook ${d.name}, ${dayInWords(d.date, today)}.` : `You do not cook ${d.name} any more.`, undo: () => send(back) };
+      },
+      async readyAt(m, at) {
+        const d = now(m.id), key = cookKey(m.id, meId), back = backTo([key]);
+        if (!mine(d, meId)) throw problem("Only who cooks it says when it is ready.", "forbidden");
+        if (at && !isClock(at)) throw problem("Give a time, like 19:30.");
+        const value: CookValue = { name: me.name, ...(at ? { ready: at } : {}) };
+        await send([{ op: "set", id: key, value }]);
+        told({ dinners: at ? "said when a dinner is ready" : "took back when a dinner is ready" });
+        const what = `${d.name}, ${dayInWords(d.date, today)}`;
+        return { message: at ? `${what}: ready about ${clock(at)}.` : `${what}: no time given any more.`, undo: () => send(back) };
       },
       async eat(m, yes) {
         const d = now(m.id), key = eatKey(m.id, meId), brings = bringKey(m.id, meId), back = backTo([key, brings]);
