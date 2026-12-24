@@ -1,5 +1,5 @@
 // "Start focus" on a time set aside for a Board task (`about` in model.ts): whether it is offered now, and what Focus is
-// opened with. Pure; StartFocus.tsx draws it. Focus only gets ready: nothing starts until the person presses there.
+// opened with. Pure; OpenFocus.tsx draws it. Focus only gets ready: nothing starts until the person presses there.
 import { MINUTE, type EventAbout, type Span } from "./model";
 
 export const FOCUS_APP = "dev.mini.focus";

@@ -84,7 +84,7 @@ import { isTeamWorkspace } from "@mini/types/workspace";
 import { ME_KEY, readMeIds, remindersOn, withMe } from "./reminders";
 import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
 import { RecipeThis } from "./RecipeThis";
-import { StartFocus } from "./StartFocus";
+import { OpenFocus } from "./OpenFocus";
 import { StripNotes, TakeNotes } from "./TakeNotes";
 import { notesClient, type MeetingNotesUse } from "./useMeetingNotes";
 import { meetingFacts, meetingId, notesOf, occurrenceOn } from "./meetingNotes";
@@ -1595,9 +1595,9 @@ export function App() {
     finally { undoing.current.delete(p); if (relevant()) showUndoState(n => n + 1); }
   };
 
-  /** "Start focus" on a time this person set aside for a task (StartFocus.tsx). A shared event never says what it is for. */
+  /** "Start focus" on a time this person set aside for a task (OpenFocus.tsx). A shared event never says what it is for. */
   const startFocus = (value: ScheduleEvent, own: boolean, planned: Span | null, row = false) => (own || !shared) && value.about &&
-    <StartFocus about={value.about} planned={planned} now={now} row={row} onError={(e) => setNotice(`Could not open Focus: ${explain(e)}`)} />;
+    <OpenFocus about={value.about} planned={planned} now={now} row={row} onError={(e) => setNotice(`Could not open Focus: ${explain(e)}`)} />;
   /** What an event the person sees alone was set aside for, for its dialog: a press opens it in its own app. */
   const forTask = (about: EventAbout | undefined, more?: ComponentChildren): EventDialogProps["about"] => {
     const said = aboutSaid(about);

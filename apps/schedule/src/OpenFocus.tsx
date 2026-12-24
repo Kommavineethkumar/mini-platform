@@ -6,7 +6,7 @@ import { Button } from "@mini/kit";
 import type { EventAbout, Span } from "./model";
 import { focusHere, focusMinutes, focusOpen } from "./focusTime";
 
-export function StartFocus({ about, planned, now, row, onError }: {
+export function OpenFocus({ about, planned, now, row, onError }: {
   about: EventAbout; planned: Span | null; now: number;
   /** A line of its own, in the dialog. */
   row: boolean;
