@@ -184,6 +184,9 @@ export function comparePageScript(): string {
 
   // 3. Prices as the page draws them, outside its menus: only where the site itself calls the element a price.
   var MONEY = ${MONEY}, HINT = /price|preis|prix|precio|prezzo|prijs|amount|salary|rent/i;
+  // The part of the page under its own heading, up to the next one: what is priced there is the thing itself, not what is sold beside it.
+  var heads = many("h1,h2", 200), next = h1 ? heads[heads.indexOf(h1) + 1] : null;
+  var mine = function(el){ return !!h1 && !!(h1.compareDocumentPosition(el) & 4) && (!next || !!(el.compareDocumentPosition(next) & 4)); };
   many("[class],[id],[data-testid],[itemprop]", 12000).forEach(function(el){
     if (late() || out.prices.length >= L.prices) return;
     var cls = typeof el.className === "string" ? el.className : "";
@@ -196,7 +199,7 @@ export function comparePageScript(): string {
     var big = parseFloat(css.fontSize) || 0, prev = out.prices[out.prices.length - 1];
     // A box and the one inside it that say the same are one price: the inner one is its place.
     if (prev && prev.el.contains(el) && prev.t === t) { prev.el = el; prev.p = at(el); prev.s = Math.max(prev.s, big); return; }
-    out.prices.push({ t: t, s: big, p: at(el), el: el });
+    out.prices.push({ t: t, s: big, p: at(el), m: mine(el) ? 1 : 0, el: el });
   });
   for (var q = 0; q < out.prices.length; q++) delete out.prices[q].el;
 

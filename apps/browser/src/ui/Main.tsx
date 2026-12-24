@@ -35,6 +35,7 @@ import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutat
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
 import { activate, closedCount, closedList, closeTab, copyAndToast, loadClosed, newTab, openFolderAsGroup, openTab, openToolTab, reopenClosedGroup, reopenClosedTab, reopenClosedWindow, switchableTabs } from "../tabActions";
 import { elementView } from "../elementView";
+import { canCompare, compareOn, openCompare } from "../compareOpen";
 import { startSiteZoom, zoomTab } from "../siteZoom";
 import type { SiteCard } from "../core/siteCards";
 import { cardEditAsked, cardShown, mayHaveCard, siteCardsOn, startSiteCards } from "../siteCards";
@@ -79,6 +80,8 @@ const LazyWalkthroughBar = lazyModule(() => import("./Walkthrough").then((m) => 
 const LazyWalkthroughDialog = lazyModule(() => import("./Walkthrough").then((m) => m.WalkthroughDialog));
 // BRW-19: mini://extensions, the v1 answer to "add an extension".
 const LazyExtensionsPage = lazyModule(() => import("./ExtensionsPage").then((m) => m.ExtensionsPage));
+// Compare pages (Labs): mini://compare, the open tabs side by side. Fetched only when such a tab is shown.
+const LazyComparePages = lazyModule(() => import("./ComparePages").then((m) => m.ComparePages));
 const LazyReaderView = lazyModule(() => import("./Reader").then((m) => m.ReaderView));
 const LazyTypesetView = lazyModule(() => import("./Typeset").then((m) => m.TypesetView));
 const LazyRewriteView = lazyModule(() => import("./Rewrite").then((m) => m.RewriteView));
@@ -436,6 +439,8 @@ export function Main() {
   const agentStorageSite = agentSiteOf(tab).kind === "site";
   // Point it out to the Agent (Labs): only for a website, and never for a private tab or one an agent holds, whose pages are not the person's to hand over.
   const canPractice = settings.value.labsPractice === true && web && !!tab && !tab.private && !tab.agent;
+  // Compare pages (Labs): offered from the person's own tabs, once two pages are open.
+  const canComparePages = compareOn.value && !!tab && !tab.private && !tab.agent && canCompare();
   const canPointOut = settings.value.labsDesignPick === true && web && !!tab && !tab.private && !tab.agent;
   const blockedInfo = activeBlocked.value;
   const warnedInfo = activeWarned.value;
@@ -1248,6 +1253,7 @@ export function Main() {
     walkthroughOn: walkthroughOn(),
     designPick: canPointOut,
     practice: canPractice,
+    comparePages: canComparePages,
     liveCard: siteCardsOn.value && !!tab && mayHaveCard(tab),
     lassoRegion: !!tab && canLassoRegion(tab),
     canSnooze: !!tab && !tab.agent && !tab.private,
@@ -1360,6 +1366,7 @@ export function Main() {
         case "menu:walkthrough": if (!walkthroughOn()) setWalkthroughOpen(true); break;
         case "menu:openSystem": if (tab && web) window.open(tab.url, "_blank", "noopener"); break;
         case "menu:popElement": if (tab) void popElement(tab.id); break;
+        case "menu:compare": await openCompare().catch(toastErr); break;
         case "menu:practice": if (tab && canPractice) void practise(tab.id); break;
         case "menu:liveCard": if (tab) void editCard(tab.id); break;
         case "menu:designPick": if (tab && canPointOut) void pointOut(tab.id); break;
@@ -1608,6 +1615,7 @@ export function Main() {
             onOpenGroup={tab?.private ? undefined : (name, urls) => openFolderAsGroup({ name, urls, viewerId: tab?.id })}
             onOpenAtChange={(u) => void openNewTabAtChange(u, tab?.profile, () => openTab(u, { after: tab?.id })).catch(toastErr)} />}
           {internal === "extensions" && <LazyExtensionsPage />}
+          {internal === "compare" && tab && <LazyComparePages key={tab.id} tab={tab} />}
           {/* Gathered highlights (Labs): marking passages in Reader, never on a private tab. Nothing changes with the switch off. */}
           {/* Typeset Reader (Labs): the same article set as a typeset page with notes in the margin; never marks a private tab. It scales
               with the tab's zoom, and Pinch to shorten works in it as in the plain Reader. */}
@@ -1772,6 +1780,7 @@ export function Main() {
             {tab && !standalone && canPointOut && <MenuItem icon="hand" onClick={() => { setMenu(null); void pointOut(tab.id); }}>Point out part of the page to the agent…</MenuItem>}
             {tab && web && !standalone && siteCardsOn.value && mayHaveCard(tab) && <MenuItem icon="eye" onClick={() => { setMenu(null); void editCard(tab.id); }}>Live card for this site…</MenuItem>}
             {tab && !standalone && canPractice && <MenuItem icon="wand" onClick={() => { setMenu(null); void practise(tab.id); }}>Practice copy of this page…</MenuItem>}
+            {canComparePages && <MenuItem icon="columns" onClick={() => { setMenu(null); void openCompare().catch(toastErr); }}>Compare pages…</MenuItem>}
             {tab && canLassoRegion(tab) && <MenuItem icon="window" onClick={() => { setMenu(null); void startRegionLasso(tab.id); }}>Select part of the page…</MenuItem>}
             {web && tab && <PageActions tabId={tab.id} onDone={() => setMenu(null)} />}
             {inspectable && <>

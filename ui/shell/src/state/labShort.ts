@@ -35,6 +35,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   exthole: "On an extension's store page, see what it does and what Mini can already do.",
   designpick: "Pick part of a page and tell the Agent what to change.",
   practice: "Build and test an action for a website on a safe copy of the page.",
+  comparepages: "See what several open pages say side by side, like price or weight.",
   framerefused: "Says so when a site cannot be shown here, and offers a new tab.",
   enginesites: "Lists the sites you always open in one engine, so you can remove any.",
   // Canvas

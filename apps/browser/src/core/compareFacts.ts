@@ -297,22 +297,22 @@ function differs(shown: Fact, data: Fact): { note?: string } {
   return { note: `The page shows ${shown.text}. Its data for search engines says ${data.text}.` };
 }
 
-interface Seen { text: string; n: number; u: string; size: number; at?: string }
+interface Seen { text: string; n: number; u: string; size: number; /** Under the page's own heading. */ mine: boolean; at?: string }
 function pricesOf(raw: unknown, page: PageWords): Seen[] {
   return list(raw, LOOK.prices).filter(isObj).flatMap((p) => {
     const text = str(p.t, 60), m = readMoney(text, page), at = place(p.p);
-    return m ? [{ text, n: m.n, u: m.u, size: typeof p.s === "number" && Number.isFinite(p.s) ? p.s : 0, ...(at ? { at } : {}) }] : [];
+    return m ? [{ text, n: m.n, u: m.u, size: typeof p.s === "number" && Number.isFinite(p.s) ? p.s : 0, mine: p.m === 1, ...(at ? { at } : {}) }] : [];
   });
 }
 /**
- * The price the page itself draws. The one its data names, when it is there; else the one drawn largest, and with nothing drawn
- * larger than the rest, the only one. Several alike are nobody's price.
+ * The price the page itself draws. The one its data names, when it is there; else the largest one under the page's own heading, or
+ * on the whole page when none is there. Several alike are nobody's price.
  */
 function shownPrice(seen: readonly Seen[], data: Fact | null): Fact | null {
   const as = (s: Seen): Fact => ({ key: "price", label: "Price", text: s.text, type: "price", n: s.n, u: s.u, ...(s.at ? { at: s.at } : {}) });
   const named = data?.n === undefined ? undefined : seen.find((s) => s.n === data.n && s.u.split("/")[0] === data.u);
   if (named) return as(named);
-  const top = Math.max(...seen.map((s) => s.size)), big = seen.filter((s) => s.size === top), first = big[0];
+  const under = seen.filter((s) => s.mine), pool = under.length ? under : seen, top = Math.max(...pool.map((s) => s.size)), big = pool.filter((s) => s.size === top), first = big[0];
   if (!first || big.some((s) => s.n !== first.n || s.u !== first.u)) return null;
   return as(first);
 }
