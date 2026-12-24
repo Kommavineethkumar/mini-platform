@@ -2,7 +2,7 @@
 //! `p39_external_review`).
 
 use super::SqliteTx;
-use crate::store::external_review::{ExternalReviewTx, ReviewLink, ReviewMirror, ReviewSource};
+use crate::store::external_review::{ReviewLink, ReviewMirror, ReviewSource};
 use mini_contract::MiniResult;
 use rusqlite::{params, Row};
 
@@ -79,21 +79,21 @@ fn link_row(r: &Row) -> rusqlite::Result<ReviewLink> {
     })
 }
 
-impl ExternalReviewTx for SqliteTx<'_> {
-    fn review_source(&mut self, id: &str) -> MiniResult<Option<ReviewSource>> {
+impl SqliteTx<'_> {
+    pub fn review_source(&mut self, id: &str) -> MiniResult<Option<ReviewSource>> {
         self.one(&format!("SELECT {SRC_COLS} FROM review_sources WHERE id = ?1"), [id], src_row)
     }
-    fn review_source_by_scope(&mut self, project: &str, provider: &str, scope: &str) -> MiniResult<Option<ReviewSource>> {
+    pub fn review_source_by_scope(&mut self, project: &str, provider: &str, scope: &str) -> MiniResult<Option<ReviewSource>> {
         self.one(
             &format!("SELECT {SRC_COLS} FROM review_sources WHERE project_id = ?1 AND provider = ?2 AND scope = ?3"),
             params![project, provider, scope],
             src_row,
         )
     }
-    fn review_sources(&mut self, project: &str) -> MiniResult<Vec<ReviewSource>> {
+    pub fn review_sources(&mut self, project: &str) -> MiniResult<Vec<ReviewSource>> {
         self.many(&format!("SELECT {SRC_COLS} FROM review_sources WHERE project_id = ?1 ORDER BY created_at, id"), [project], src_row)
     }
-    fn review_source_insert(&mut self, s: &ReviewSource) -> MiniResult<()> {
+    pub fn review_source_insert(&mut self, s: &ReviewSource) -> MiniResult<()> {
         self.exec(
             "INSERT INTO review_sources(id, org_id, project_id, provider, scope, secret, status, created_by, created_at, updated_at) \
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
@@ -101,26 +101,26 @@ impl ExternalReviewTx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn review_source_set(&mut self, id: &str, status: &str, secret: Option<&str>, at: i64) -> MiniResult<()> {
+    pub fn review_source_set(&mut self, id: &str, status: &str, secret: Option<&str>, at: i64) -> MiniResult<()> {
         self.exec(
             "UPDATE review_sources SET status = ?2, secret = COALESCE(?3, secret), updated_at = ?4 WHERE id = ?1",
             params![id, status, secret, at],
         )?;
         Ok(())
     }
-    fn review_link(&mut self, id: &str) -> MiniResult<Option<ReviewLink>> {
+    pub fn review_link(&mut self, id: &str) -> MiniResult<Option<ReviewLink>> {
         self.one(&format!("SELECT {LINK_COLS} FROM review_links WHERE id = ?1"), [id], link_row)
     }
-    fn review_link_by_item(&mut self, source: &str, item_ref: &str) -> MiniResult<Option<ReviewLink>> {
+    pub fn review_link_by_item(&mut self, source: &str, item_ref: &str) -> MiniResult<Option<ReviewLink>> {
         self.one(&format!("SELECT {LINK_COLS} FROM review_links WHERE source_id = ?1 AND item_ref = ?2"), params![source, item_ref], link_row)
     }
-    fn review_link_by_task(&mut self, task: &str) -> MiniResult<Option<ReviewLink>> {
+    pub fn review_link_by_task(&mut self, task: &str) -> MiniResult<Option<ReviewLink>> {
         self.one(&format!("SELECT {LINK_COLS} FROM review_links WHERE task_id = ?1"), [task], link_row)
     }
-    fn review_links(&mut self, project: &str) -> MiniResult<Vec<ReviewLink>> {
+    pub fn review_links(&mut self, project: &str) -> MiniResult<Vec<ReviewLink>> {
         self.many(&format!("SELECT {LINK_COLS} FROM review_links WHERE project_id = ?1 ORDER BY created_at, id"), [project], link_row)
     }
-    fn review_link_insert(&mut self, l: &ReviewLink) -> MiniResult<()> {
+    pub fn review_link_insert(&mut self, l: &ReviewLink) -> MiniResult<()> {
         let m = &l.mirror;
         self.exec(
             "INSERT INTO review_links(id, org_id, project_id, source_id, item_ref, task_id, kind, number, title, url, state, author, version, \
@@ -132,7 +132,7 @@ impl ExternalReviewTx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn review_link_apply(&mut self, id: &str, m: &ReviewMirror, at: i64) -> MiniResult<bool> {
+    pub fn review_link_apply(&mut self, id: &str, m: &ReviewMirror, at: i64) -> MiniResult<bool> {
         let n = self.exec(
             "UPDATE review_links SET title = ?2, url = ?3, state = ?4, author = ?5, version = ?6, synced_at = ?7, checked_at = NULL, \
              check_error = NULL WHERE id = ?1 AND version < ?6",
@@ -140,25 +140,25 @@ impl ExternalReviewTx for SqliteTx<'_> {
         )?;
         Ok(n == 1)
     }
-    fn review_link_touch(&mut self, id: &str, at: i64) -> MiniResult<()> {
+    pub fn review_link_touch(&mut self, id: &str, at: i64) -> MiniResult<()> {
         self.exec("UPDATE review_links SET synced_at = ?2, checked_at = NULL, check_error = NULL WHERE id = ?1", params![id, at])?;
         Ok(())
     }
-    fn review_link_failed(&mut self, id: &str, at: i64, error: &str) -> MiniResult<()> {
+    pub fn review_link_failed(&mut self, id: &str, at: i64, error: &str) -> MiniResult<()> {
         self.exec("UPDATE review_links SET checked_at = ?2, check_error = ?3 WHERE id = ?1", params![id, at, error])?;
         Ok(())
     }
-    fn review_link_delete(&mut self, id: &str) -> MiniResult<bool> {
+    pub fn review_link_delete(&mut self, id: &str) -> MiniResult<bool> {
         Ok(self.exec("DELETE FROM review_links WHERE id = ?1", [id])? == 1)
     }
-    fn review_delivery_record(&mut self, source: &str, delivery: &str, outcome: &str, at: i64) -> MiniResult<bool> {
+    pub fn review_delivery_record(&mut self, source: &str, delivery: &str, outcome: &str, at: i64) -> MiniResult<bool> {
         let n = self.exec(
             "INSERT OR IGNORE INTO review_deliveries(source_id, delivery_id, outcome, received_at) VALUES (?1,?2,?3,?4)",
             params![source, delivery, outcome, at],
         )?;
         Ok(n == 1)
     }
-    fn review_delivery_outcome(&mut self, source: &str, delivery: &str, outcome: &str) -> MiniResult<()> {
+    pub fn review_delivery_outcome(&mut self, source: &str, delivery: &str, outcome: &str) -> MiniResult<()> {
         self.exec("UPDATE review_deliveries SET outcome = ?3 WHERE source_id = ?1 AND delivery_id = ?2", params![source, delivery, outcome])?;
         Ok(())
     }

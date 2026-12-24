@@ -59,7 +59,7 @@ export function useTabRow(paths: readonly string[], active: string | null, close
       if (to < 0 && e.key !== "Delete") return;
       e.preventDefault();
       if (to < 0) close(path);
-      else e.currentTarget.querySelectorAll<HTMLElement>("[data-tab] button.name")[to]?.focus();
+      else e.currentTarget.querySelectorAll<HTMLElement>("[data-tab]:not([data-exit]) button.name")[to]?.focus();
     },
   };
   return { props, tabIndex: (path: string): 0 | -1 => (path === stop ? 0 : -1) };

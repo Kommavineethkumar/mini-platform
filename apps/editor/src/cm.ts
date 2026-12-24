@@ -6,6 +6,8 @@ import { gotoLine, highlightSelectionMatches, search, searchKeymap } from "@code
 import { Compartment, EditorState, type Extension, Prec, type Text } from "@codemirror/state";
 import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
+import { changesSlot } from "./changes/changesField";
+import { matchCount } from "./matchCount";
 import { placeLitExtension } from "./placeLitField";
 import { rewindGhostExtension } from "./rewindGhostField";
 
@@ -18,41 +20,54 @@ export const wrapExtension = (on: boolean): Extension => (on ? EditorView.lineWr
 const mono = "var(--mono)";
 
 const theme = EditorView.theme({
-  "&": { height: "100%", color: "var(--ink)", backgroundColor: "var(--ed-surface, var(--ground))", fontSize: "12.5px" },
+  "&": { height: "100%", color: "var(--ink)", backgroundColor: "var(--ed-surface, var(--ground))", fontSize: "calc(12.5px * var(--text-scale))" },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: mono, lineHeight: "1.7", overflow: "auto" },
   ".cm-content": { caretColor: "var(--ink)", padding: "8px 0" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--ink)" },
   ".cm-gutters": { backgroundColor: "transparent", color: "var(--faint)", border: "none", paddingLeft: "6px" },
-  ".cm-lineNumbers .cm-gutterElement": { padding: "0 10px 0 4px", minWidth: "30px" },
+  ".cm-lineNumbers .cm-gutterElement": { padding: "0 var(--sp-1)", minWidth: "30px" },
   ".cm-activeLine": { backgroundColor: "var(--hover)" },
   ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--ink)" },
   ".cm-selectionBackground, &.cm-focused .cm-selectionBackground, .cm-content ::selection": { backgroundColor: "color-mix(in srgb, var(--accent) 22%, transparent) !important" },
-  ".cm-selectionMatch": { backgroundColor: "var(--agent-wash)" },
+  ".cm-selectionMatch": { backgroundColor: "var(--fill2)" },
   ".cm-matchingBracket, &.cm-focused .cm-matchingBracket": { backgroundColor: "var(--fill2)", outline: "1px solid var(--hair2)" },
   ".cm-foldPlaceholder": { backgroundColor: "var(--fill2)", border: "none", color: "var(--muted)" },
   ".cm-panels": { backgroundColor: "var(--wash)", color: "var(--ink)", fontFamily: "inherit" },
   ".cm-panels.cm-panels-top": { borderBottom: "1px solid var(--hair)" },
   ".cm-panels.cm-panels-bottom": { borderTop: "1px solid var(--hair)" },
-  ".cm-panel.cm-search": { padding: "8px 10px", fontSize: "12px", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px" },
-  ".cm-textfield": { height: "26px", boxSizing: "border-box", border: "0", borderRadius: "7px", background: "var(--field)", boxShadow: "var(--pill-shadow)", color: "var(--ink)", padding: "0 8px", fontSize: "12px", margin: "0" },
-  ".cm-textfield:focus": { outline: "none", boxShadow: "0 0 0 2px var(--progress)" },
-  ".cm-button": { height: "26px", border: "0", borderRadius: "7px", background: "var(--pill) !important", backgroundImage: "none !important", boxShadow: "var(--pill-shadow)", color: "var(--ink)", padding: "0 10px", fontSize: "12px", margin: "0" },
+  ".cm-panel.cm-search": { padding: "var(--sp-2) var(--sp-10) var(--sp-2) var(--sp-25)", fontSize: "var(--fs-sm)", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)" },
+  // CodeMirror gives each control a margin of its own on top of the gap, which spread the two rows apart.
+  ".cm-panel.cm-search input, .cm-panel.cm-search button, .cm-panel.cm-search label": { margin: "0" },
+  ".cm-panel.cm-search > .cm-textfield": { flex: "0 1 190px", minWidth: "0" },
+  ".cm-textfield": { minHeight: "26px", boxSizing: "border-box", border: "0", borderRadius: "var(--r-sm)", background: "var(--field)", boxShadow: "var(--pill-shadow)", color: "var(--ink)", padding: "0 var(--sp-2)", fontSize: "var(--fs-sm)", margin: "0" },
+  ".cm-textfield:focus": { outline: "2px solid var(--focus-ring)", outlineOffset: "0" },
+  ".cm-button": { minHeight: "26px", border: "0", borderRadius: "var(--c-btn-r, var(--r-sm))", background: "var(--pill) !important", backgroundImage: "none !important", boxShadow: "var(--pill-shadow)", color: "var(--ink)", padding: "0 var(--sp-25)", fontSize: "var(--fs-sm)", margin: "0" },
+  ".cm-button:hover": { boxShadow: "var(--hover-shadow)" },
   // The replace field and its two buttons wrap onto a row of their own, so a field is never split from its buttons.
   ".cm-panel.cm-search:has([name=replace])::after": { content: '""', flexBasis: "100%", height: "0", order: "1" },
   ".cm-panel.cm-search [name=replace], .cm-panel.cm-search [name=replace] ~ .cm-button": { order: "2" },
-  ".cm-panel.cm-search label": { display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "11.5px", color: "var(--muted)" },
-  ".cm-panel.cm-search [name=close]": { color: "var(--muted)", fontSize: "16px", top: "6px", right: "8px", background: "transparent", border: "0" },
+  ".cm-panel.cm-search label": { marginRight: "var(--sp-1)", display: "inline-flex", alignItems: "center", gap: "var(--sp-1)", fontSize: "var(--fs-sm)", color: "var(--muted)" },
+  ".cm-panel.cm-search .cm-button + label": { marginLeft: "var(--sp-1)" },
+  ".cm-panel.cm-search .cm-match-count": { minWidth: "7ch", padding: "0 var(--sp-05)", color: "var(--muted)", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" },
+  // Level with the first row, and big enough to press.
+  ".cm-panel.cm-search [name=close], .cm-panel.cm-dialog .cm-dialog-close": { width: "var(--hit-sm)", height: "var(--hit-sm)", lineHeight: "1", borderRadius: "var(--c-btn-r, var(--r-sm))", color: "var(--muted)", fontSize: "var(--fs-lg)", background: "transparent", border: "0" },
+  ".cm-panel.cm-search [name=close]": { top: "calc(var(--sp-2) + 1px)", right: "var(--sp-2)" },
+  ".cm-panel.cm-search [name=close]:hover, .cm-panel.cm-dialog .cm-dialog-close:hover": { background: "var(--fill2)", color: "var(--ink)" },
   // Go to line is a CodeMirror dialog: the same padding, type size and close button as the find bar.
   ".cm-panel.cm-dialog": { padding: "var(--sp-2) var(--sp-8) var(--sp-2) var(--sp-25)", fontSize: "var(--fs-sm)" },
   ".cm-panel.cm-dialog form": { display: "flex", alignItems: "center", gap: "var(--sp-15)" },
   ".cm-panel.cm-dialog label": { display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-sm)", color: "var(--muted)" },
-  ".cm-panel.cm-dialog .cm-dialog-close": { color: "var(--muted)", fontSize: "var(--fs-lg)", top: "50%", right: "var(--sp-2)", transform: "translateY(-50%)" },
-  ".cm-searchMatch": { backgroundColor: "var(--agent-wash)", outline: "1px solid var(--agent-line)" },
-  ".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: "rgba(219,102,15,.28)" },
+  ".cm-panel.cm-dialog .cm-dialog-close": { top: "50%", right: "var(--sp-2)", transform: "translateY(-50%)" },
+  // Found text is marked in the notice yellow: orange means the AI is acting. The current one is solid, so the blue of the
+  // selection under it does not turn it grey.
+  ".cm-searchMatch": { backgroundColor: "var(--warn-wash)", outline: "1px solid color-mix(in srgb, var(--warn) 40%, transparent)" },
+  ".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: "color-mix(in srgb, var(--warn) 45%, var(--ground-solid))", outlineColor: "var(--warn)" },
   ".cm-tooltip": { backgroundColor: "var(--pop)", color: "var(--ink)", border: "none", borderRadius: "10px", boxShadow: "var(--pop-shadow)", overflow: "hidden" },
-  ".cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: mono, fontSize: "12.5px", padding: "4px" },
-  ".cm-tooltip-autocomplete ul li": { padding: "3px 8px", borderRadius: "6px" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: mono, fontSize: "calc(12.5px * var(--text-scale))", padding: "var(--sp-1)" },
+  // Named like CodeMirror's own rule for these rows, or that one (tighter, square) wins.
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li": { padding: "var(--sp-05) var(--sp-2)", lineHeight: "1.55", borderRadius: "var(--r-sm)" },
+  ".cm-completionMatchedText": { textDecoration: "none", fontWeight: "var(--fw-semibold)" },
   ".cm-tooltip-autocomplete ul li[aria-selected]": { backgroundColor: "var(--sel)", color: "var(--ink)" },
   ".cm-completionDetail": { color: "var(--muted)" },
 });
@@ -121,17 +136,27 @@ export function toggleTabOut(view: EditorView): boolean {
   return on;
 }
 
+/** The fold arrow, drawn as the kit's chevron: the font's own ▾ and ▸ came out small and soft at 1x. */
+function foldMarker(open: boolean): HTMLElement {
+  const el = document.createElement("span");
+  el.className = `cm-fold-arrow${open ? "" : " folded"}`;
+  el.title = open ? "Fold these lines" : "Show the folded lines";
+  el.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${open ? "m6 9 6 6 6-6" : "m9 6 6 6-6 6"}"/></svg>`;
+  return el;
+}
+
 /** Everything except the language (a Compartment filled in once the language pack has loaded). `wrap`: wrap long lines. */
 export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {}): Extension[] {
   return [
-    lineNumbers(), highlightActiveLineGutter(), highlightSpecialChars(), history(), foldGutter({ openText: "▾", closedText: "▸" }), drawSelection(), dropCursor(),
+    lineNumbers(), highlightActiveLineGutter(), highlightSpecialChars(), history(), foldGutter({ markerDOM: foldMarker }), drawSelection(), dropCursor(),
     EditorState.allowMultipleSelections.of(true), indentOnInput(), syntaxHighlighting(highlight), bracketMatching(), closeBrackets(), autocompletion(),
-    rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches(), search({ top: true }), searchPhrases,
+    rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches(), search({ top: true }), searchPhrases, matchCount,
     EditorState.tabSize.of(2),
     theme,
     EditorView.contentAttributes.of({ "aria-description": "Tab indents. Press Escape, then Tab, to leave the code." }),
     placeLitExtension,
     rewindGhostExtension,
+    changesSlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([

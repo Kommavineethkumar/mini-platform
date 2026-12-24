@@ -13,6 +13,7 @@
 
 mod appearance;
 mod auxiliary;
+pub use auxiliary::MenubarAsk;
 mod browser;
 mod inspector;
 mod overlays;
@@ -699,17 +700,19 @@ pub const ISLAND_WINDOW: &str = "island";
 /// How an auxiliary window is dressed.
 #[derive(Debug, Clone, Copy)]
 enum AuxStyle {
-    /// Floating glass panel with this corner radius (palette, menu bar popover).
-    Glass(f64),
-    /// The quick-entry palette: floating glass that takes the keyboard without activating Mini (macOS; elsewhere as `Glass`).
+    /// The palette and the menu bar window: a floating glass panel with this corner radius that takes the keyboard without activating
+    /// Mini (macOS; elsewhere a plain floating window).
     QuickEntry(f64),
     /// The notch island: above the menu bar, no glass, no shadow; the page draws the shape.
     Island,
 }
 const PALETTE_W: f64 = 680.0;
 const PALETTE_H: f64 = 470.0;
-const MENUBAR_W: f64 = 328.0;
+const MENUBAR_W: f64 = 360.0;
+/// The height a popover opens at until its page has said how tall its content is (`menubar.size`), and the bounds it is fitted within.
 const MENUBAR_H: f64 = 380.0;
+const MENUBAR_MIN_H: f64 = 200.0;
+const MENUBAR_MAX_H: f64 = 600.0;
 /// How long a hidden palette or menu bar popover keeps its webview (and the WebContent process behind it): reopening
 /// within this is instant; after it the window is let go and the next open builds it again, as its first open did.
 const AUX_KEEP_HIDDEN: std::time::Duration = std::time::Duration::from_secs(60);
@@ -770,6 +773,11 @@ pub struct Native {
     palette: Option<AuxWin>,
     /// Floating menu bar extra popover window (`menubar`).
     menubar: Option<AuxWin>,
+    /// The height last fitted to the popover's content, and where it hangs: the tray icon and the screen's work area.
+    menubar_h: f64,
+    menubar_at: Option<((f64, f64, f64, f64), MonitorRect)>,
+    /// When it last closed because another window took the keyboard.
+    menubar_left: Option<Instant>,
     /// The notch island window (`island`): exists only while the setting is on.
     island: Option<AuxWin>,
     /// `island.notch` as the host last reported it.
@@ -1074,6 +1082,9 @@ impl Native {
             inspectors: BTreeMap::new(),
             palette: None,
             menubar: None,
+            menubar_h: MENUBAR_H,
+            menubar_at: None,
+            menubar_left: None,
             island: None,
             island_on: false,
             island_expanded: false,
@@ -2146,6 +2157,9 @@ impl Native {
             return;
         }
         if win == MENUBAR_WINDOW {
+            if self.menubar.as_ref().is_some_and(|m| m.shown) {
+                self.menubar_left = Some(Instant::now());
+            }
             self.hide_menubar();
             return;
         }
@@ -2638,6 +2652,17 @@ fn front_after_main_hides(order: &mut Vec<String>, is_pop: impl Fn(&str) -> bool
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn the_menu_bar_window_opens_closes_and_never_reopens_on_the_press_that_closed_it() {
+        use super::auxiliary::{menubar_press as press, MenubarPress as P};
+        let ms = |n| Some(std::time::Duration::from_millis(n));
+        assert_eq!(press(false, None), P::Open);
+        assert_eq!(press(true, None), P::Close, "the same press closes it");
+        // The press on the icon (Windows), or the held key (X11), takes the keyboard: that closes the window before the press is reported.
+        assert_eq!(press(false, ms(120)), P::Nothing);
+        assert_eq!(press(false, ms(900)), P::Open, "a later press is a new one");
+    }
 
     #[test]
     fn a_hidden_palette_is_let_go_after_the_grace_period_and_not_before() {

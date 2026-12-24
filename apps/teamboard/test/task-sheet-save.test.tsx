@@ -99,7 +99,7 @@ it("keeps Task Sheet edits through repeated Escape and an old Discard after Keep
     render(<TaskSheet task={task} data={data} api={{ ...api, updateTask }} today="2026-12-12" meId="me" agents={[]}
       onClose={close} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root);
   });
-  const title = root.querySelector<HTMLInputElement>('input[aria-label="Task title"]') as HTMLInputElement;
+  const title = root.querySelector<HTMLInputElement>('[aria-label="Task title"]') as HTMLInputElement;
   await act(() => { title.value = "Do not lose this draft"; title.dispatchEvent(new Event("input", { bubbles: true })); });
   const pressEscape = (repeat = false) => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, repeat }));
   const oldSave = must(button("Save"));
@@ -196,7 +196,7 @@ it.each(["success", "refusal"])("locks Task Sheet Save and Cancel until storage 
     render(<TaskSheet task={task} data={data} api={{ ...api, updateTask: update }} today="2026-12-08" meId="me" agents={[]}
       onClose={closed} onSaved={saved} onCommented={() => {}} onDeleted={() => {}} />, root);
   });
-  const input = document.querySelector<HTMLInputElement>('input[aria-label="Task title"]')!;
+  const input = document.querySelector<HTMLInputElement>('[aria-label="Task title"]')!;
   await act(() => { input.value = "Exactly this reviewed title"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(() => { const save = button("Save")!; save.click(); save.click(); });
   expect(update).toHaveBeenCalledExactlyOnceWith(task.id, { title: "Exactly this reviewed title" });
@@ -265,7 +265,7 @@ it.skipIf(!process.env.MINI_TASK_SHEET_PORTAL)("keeps one exact shared edit pend
     render(<TaskSheet task={task} data={data} api={api} today="2026-12-08" meId={me.user.id} agents={[]}
       onClose={close} onSaved={saved} onCommented={() => {}} onDeleted={() => {}} />, root);
   });
-  const title = document.querySelector<HTMLInputElement>('input[aria-label="Task title"]')!;
+  const title = document.querySelector<HTMLInputElement>('[aria-label="Task title"]')!;
   await act(() => { title.value = "Exact shared edit"; title.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(() => { const save = button("Save")!; save.click(); save.click(); });
   expect(sent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "Exact shared edit", base: expect.objectContaining({ id }) }));
@@ -454,7 +454,7 @@ it.each(["confirmed", "refused"] as const)("locks draft editing until a pending 
   document.body.append(root);
   await act(() => render(<TaskSheet task={task} data={data} api={{ ...api, updateTask }} today="2026-12-12" meId="me" agents={[]}
     onClose={close} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root));
-  const title = must(root.querySelector<HTMLInputElement>('input[aria-label="Task title"]'));
+  const title = must(root.querySelector<HTMLInputElement>('[aria-label="Task title"]'));
   const notes = must(root.querySelector<HTMLTextAreaElement>("#ts-notes"));
   const column = must(root.querySelector<HTMLSelectElement>("#ts-col"));
   expect(title.readOnly).toBe(false);

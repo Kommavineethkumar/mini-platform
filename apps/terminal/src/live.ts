@@ -143,6 +143,13 @@ const realDeps: RendererDeps = {
   clearTimeout: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
 };
 
+/** Can this webview give a 2D canvas? xterm's ruler throws without one (a test's DOM has none). */
+let draws: boolean | null = null;
+const canDraw = (): boolean => {
+  if (draws === null) { try { draws = !!document.createElement("canvas").getContext("2d"); } catch { draws = false; } }
+  return draws;
+};
+
 /** Reattach backoff: first retry after 250 ms, doubling up to a 4 s cap. */
 export const RETRY_FIRST_MS = 250;
 export const RETRY_MAX_MS = 4000;
@@ -332,6 +339,11 @@ export class LiveSession {
   private copilotUi: CopilotOverlay;
   private askPill: AskPill;
   private dragging = false;
+  /** Nothing but spaces is selected, or the find bar made the selection: neither is worth asking the agent about. */
+  private blankSelection = false;
+  private foundSelection = false;
+  /** That selection is a match of what is in the find box now (not the last one found before "No results"). */
+  private litMatch = false;
   /** The document is listening for the end of a drag. */
   private upHeard = false;
   /** Labs, Drop files to paste paths: the cue shown while something is dragged over the pane. */
@@ -360,6 +372,8 @@ export class LiveSession {
     this.term.open(this.el);
     // Tab goes to the shell, so the way out is said where a screen reader reads the terminal's own field.
     this.term.textarea?.setAttribute("aria-description", `Tab goes to the shell. ${shortcutLabel("leave", o.os)} leaves the terminal.`);
+    // The strip the scroll bar already has: with a width set, xterm draws the find matches and failed commands on it.
+    if (canDraw()) this.term.options.overviewRuler = { width: 14 };
     this.copilotUi = new CopilotOverlay(this.el);
     this.askPill = new AskPill(this.el, () => o.hooks.onAskAgent());
     this.shellIntegration();
@@ -369,13 +383,17 @@ export class LiveSession {
     const input = this.term.onData((data) => this.input(data));
     const binary = this.term.onBinary((data) => this.input(Uint8Array.from(data, (c) => c.charCodeAt(0))));
     this.offs.push(() => input.dispose(), () => binary.dispose());
-    const sel = this.term.onSelectionChange(() => { o.hooks.onSelection(this.term.getSelection()); this.refreshAskPill(); });
+    const sel = this.term.onSelectionChange(() => { const text = this.term.getSelection(); this.blankSelection = !text.trim(); o.hooks.onSelection(text); this.refreshAskPill(); });
     const pillOffs = [this.term.onScroll(() => this.refreshAskPill()), this.term.onResize(() => this.refreshAskPill())];
     this.offs.push(() => sel.dispose(), () => pillOffs.forEach((d) => { d.dispose(); }));
     // The co-pilot follows the screen: the shell's echo (a parsed write), the cursor, scrolling and resizing.
     const cp = () => this.refreshCopilot();
     const cpOffs = [this.term.onWriteParsed(cp), this.term.onCursorMove(cp), this.term.onScroll(cp), this.term.onResize(cp)];
     this.offs.push(() => cpOffs.forEach((d) => { d.dispose(); }));
+    // The last output before a quiet moment (a first prompt, a command's last line) gets the second draw too: see `repaint`.
+    const settled = debounce(() => this.repaint(), 80);
+    const quiet = this.term.onWriteParsed(() => { if (this.visible && this.renderer.kind === "webgl") settled(); });
+    this.offs.push(() => quiet.dispose(), () => settled.cancel());
     this.scheduleFit = debounce(() => this.safeFit(), 60, 250);
     this.el.addEventListener("contextmenu", this.ctx);
     this.el.addEventListener("paste", this.onPaste, true);
@@ -393,6 +411,7 @@ export class LiveSession {
     // Only a left press starts a selection drag; the release may land outside the pane, so it is heard on the document.
     if (e.button === 0) {
       this.dragging = true;
+      this.setFound(false);
       this.upHeard = true;
       document.addEventListener("mouseup", this.onMouseUp, true);
     }
@@ -402,7 +421,7 @@ export class LiveSession {
   /** The "Ask the agent" pill follows the selection, and waits for the drag to end before it appears. */
   refreshAskPill(): void {
     const g = this.cellGeometry();
-    const show = !this.dragging && !this.disposed && this.visible && g && this.term.hasSelection() && (this.o.hooks.askAvailable?.() ?? true);
+    const show = !this.dragging && !this.disposed && this.visible && g && !this.blankSelection && !this.foundSelection && this.term.hasSelection() && (this.o.hooks.askAvailable?.() ?? true);
     const sel = show ? this.term.getSelectionPosition() : undefined;
     this.askPill.render(show && g ? pillPlace(sel, { ...g, cols: this.term.cols, viewportY: this.term.buffer.active.viewportY }) : null);
   }
@@ -939,7 +958,7 @@ export class LiveSession {
     if (this.ended) return;
     this.ended = true; this.exitCode = code;
     const text = message ?? `process exited${code !== null ? ` with code ${code}` : ""}`;
-    this.term.write(`\r\n\x1b[2m[${text}]\x1b[0m\r\n`);
+    this.term.write(`\r\n\x1b[2m[${text}]\x1b[0m\r\n\x1b[?25l`); // no cursor: nothing can be typed here any more
     this.o.hooks.onExit(code, this.id);
   }
 
@@ -950,7 +969,6 @@ export class LiveSession {
       const n = document.createElement("div");
       n.className = "reconnect-notice";
       n.setAttribute("role", "status");
-      n.style.cssText = "position:absolute;left:0;right:0;bottom:0;padding:2px 12px;font-size:12px;opacity:.85;pointer-events:none;background:var(--surface,rgba(0,0,0,.6));color:var(--muted,inherit)";
       this.el.appendChild(n);
       this.notice = n;
     }
@@ -959,7 +977,18 @@ export class LiveSession {
 
   safeFit(): void {
     if (!this.visible || !this.el.clientWidth || !this.el.clientHeight) return;
+    const { cols, rows } = this.term;
     try { this.fit.fit(); } catch { /* not laid out yet */ }
+    if (cols !== this.term.cols || rows !== this.term.rows) this.repaint();
+  }
+
+  /**
+   * Draw once more, a frame after a change of colours, size or text. WebKit can keep showing a WebGL canvas's previous frame
+   * until the next draw, and a pane without the keyboard has no blinking cursor to bring one: it stayed light in dark, or blank.
+   */
+  private repaint(): void {
+    if (this.renderer.kind !== "webgl") return;
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (this.visible && !this.disposed) this.term.refresh(0, this.term.rows - 1); }));
   }
 
   show(focus = true): void {
@@ -980,9 +1009,20 @@ export class LiveSession {
     this.renderer.suspend();
   }
   focus(): void { this.term.focus(); }
+  /** The scheme's colours. A match the find bar selected keeps its match colour: the grey of a selection without the keyboard hid which one is current. */
+  private theme() {
+    const t = schemeTheme(this.scheme, this.dark);
+    return this.litMatch ? { ...t, selectionInactiveBackground: findColors(schemeIsDark(this.scheme, this.dark)).activeMatchBackground } : t;
+  }
+  private setFound(on: boolean, lit = on): void {
+    this.foundSelection = on;
+    if (this.litMatch === lit) return;
+    this.litMatch = lit;
+    this.term.options.theme = this.theme();
+  }
   /** Read the colour tokens again: a theme pack rewrites `--term-bg`/`--term-ink` on the root without a theme change. */
   refreshTheme(): void { this.setTheme(this.dark); }
-  setTheme(dark: boolean): void { this.dark = dark; this.term.options.theme = schemeTheme(this.scheme, dark); this.renderer.refresh(); }
+  setTheme(dark: boolean): void { this.dark = dark; this.term.options.theme = this.theme(); this.renderer.refresh(); this.repaint(); }
 
   /** Apply changed settings to the live terminal. */
   apply(s: TermSettings, os: OsKind = this.o.os): void {
@@ -1034,9 +1074,13 @@ export class LiveSession {
     const addon = this.search ?? await this.ensureSearch();
     if (!addon || this.disposed || generation !== this.findGeneration) return false;
     const so: ISearchOptions = { caseSensitive: opts.caseSensitive, regex: opts.regex, incremental, decorations: findColors(schemeIsDark(this.scheme, this.dark)) };
-    try { return dir === 1 ? addon.findNext(term, so) : addon.findPrevious(term, so); } catch { return false; }
+    this.foundSelection = true;
+    let hit = false;
+    try { hit = dir === 1 ? addon.findNext(term, so) : addon.findPrevious(term, so); } catch { /* counted as no match */ }
+    this.setFound(true, hit);
+    return hit;
   }
-  clearFind(): void { this.findGeneration++; this.search?.clearDecorations(); this.term.clearSelection(); }
+  clearFind(): void { this.findGeneration++; this.setFound(false); this.search?.clearDecorations(); this.term.clearSelection(); }
 
   /** Visible text plus recent scrollback, as plain text. */
   text(lines = 200): string { return bufferTail(this.term.buffer.active, lines); }

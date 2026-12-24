@@ -119,7 +119,7 @@ export function SnippetPicker(props: {
       ) : adding ? (
         <form class="snipform" onSubmit={(e) => { e.preventDefault(); save(); }}>
           <div class="histn">{adding.id ? "Edit snippet" : "New snippet"}</div>
-          <label class="snipfield"><span>Name</span><input class="inp" autoFocus value={adding.name} onInput={(e) => editAdding({ name: e.currentTarget.value })}
+          <label class="snipfield"><span>Name</span><input class="inp words" autoFocus value={adding.name} onInput={(e) => editAdding({ name: e.currentTarget.value })}
             onCompositionStart={(e) => { if (draft.current) composingField.current = e.currentTarget; }}
             onCompositionEnd={(e) => {
               if (composingField.current !== e.currentTarget) return;

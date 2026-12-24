@@ -22,8 +22,8 @@ function RolloutsView({ account, org, canManage, canReport }: { account: string;
   const setCreation = (next: symbol | null) => { currentCreation.current = next; showCreation(next); };
   useLayoutEffect(() => () => { mounted.current = false; currentCreation.current = null; }, []);
   return <Page>
-    <PageHead title="App rollouts" sub="Offer an app version to pilot workspaces before releasing it to the organisation." />
-    {canManage && <Button onClick={() => setCreation(currentCreation.current ? null : Symbol())}>{creation ? "Cancel" : "Start a rollout"}</Button>}
+    <PageHead title="App rollouts" sub="Offer an app version to pilot workspaces before releasing it to the organisation."
+      right={canManage ? <Button kind={creation ? undefined : "primary"} onClick={() => setCreation(currentCreation.current ? null : Symbol())}>{creation ? "Cancel" : "Start a rollout"}</Button> : undefined} />
     {canManage && creation && <Create org={org} account={account} isCurrent={() => currentCreation.current === creation && api.getAccount() === account}
       captureChecked={res.captureSet}
       onCreated={() => {
@@ -31,7 +31,7 @@ function RolloutsView({ account, org, canManage, canReport }: { account: string;
         if (currentCreation.current === creation) setCreation(null);
         void res.reload();
       }} />}
-    <Async res={res} isEmpty={(r) => r.length === 0} empty={<EmptyState icon="box" title="No visible rollouts" sub="Rollouts you manage or pilot appear here." />}>
+    <Async res={res} isEmpty={(r) => r.length === 0} empty={<EmptyState icon="box" title="No rollouts yet" sub={canManage ? "Start one to try a version with a few workspaces first." : "Rollouts you manage or pilot appear here."} />}>
       {(rows) => <div>{rows.map((r) => <RolloutCard key={r.id} rollout={r} canManage={canManage} canReport={canReport} reload={res.reload} />)}</div>}
     </Async>
   </Page>;

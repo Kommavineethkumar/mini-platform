@@ -84,7 +84,7 @@ fn changed() -> MiniError {
 }
 
 fn exact_live_revision(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     project: &str,
     packet: &str,
     revision: i64,
@@ -109,7 +109,7 @@ fn exact_live_revision(
     Ok(row)
 }
 
-fn is_current(tx: &mut dyn Tx, project: &str, packet: &str, revision: i64) -> MiniResult<bool> {
+fn is_current(tx: &mut Tx<'_>, project: &str, packet: &str, revision: i64) -> MiniResult<bool> {
     Ok(tx
         .packet_revisions(project, packet, i64::MAX, 1)?
         .first()
@@ -125,7 +125,7 @@ fn public(row: &PacketCorrection) -> Value {
 }
 
 pub fn create(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     project: &str,
     packet: &str,
@@ -209,7 +209,7 @@ pub fn create(
 }
 
 pub fn receipt(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     project: &str,
     packet: &str,
@@ -228,7 +228,7 @@ pub fn receipt(
     )
 }
 
-fn response_json(tx: &mut dyn Tx, row: &PacketCorrection) -> MiniResult<Value> {
+fn response_json(tx: &mut Tx<'_>, row: &PacketCorrection) -> MiniResult<Value> {
     Ok(tx
         .packet_correction_response(&row.id)?
         .map(|(action, at)| {
@@ -240,7 +240,7 @@ fn response_json(tx: &mut dyn Tx, row: &PacketCorrection) -> MiniResult<Value> {
 }
 
 fn readable_correction(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     actor: &User,
     project: &str,
     packet: &str,
@@ -268,7 +268,7 @@ fn readable_correction(
 }
 
 pub fn response(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     actor: &User,
     project: &str,
     packet: &str,
@@ -288,7 +288,7 @@ pub fn response(
 }
 
 pub fn respond(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     actor: &User,
     project: &str,
     packet: &str,
@@ -345,7 +345,7 @@ pub fn respond(
 }
 
 fn follow_up_context(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     actor: &User,
     project: &str,
     packet: &str,
@@ -365,7 +365,7 @@ fn follow_up_context(
 }
 
 fn follow_up_target(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     row: &PacketCorrection,
     revision: i64,
     snapshot: &str,
@@ -386,7 +386,7 @@ fn follow_up_view(row: &PacketCorrection, saved: Option<(i64, String, i64)>) -> 
 }
 
 pub fn follow_up(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     actor: &User,
     project: &str,
     packet: &str,
@@ -410,7 +410,7 @@ pub fn follow_up(
 }
 
 fn reviewed_follow_up(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     actor: &User,
     project: &str,
     packet: &str,
@@ -446,7 +446,7 @@ fn reviewed_follow_up(
 }
 
 pub fn record_follow_up(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     actor: &User,
     project: &str,
     packet: &str,
@@ -498,7 +498,7 @@ pub struct FollowUpAttemptRef<'a> {
 }
 
 pub fn follow_up_attempt(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     actor: &User,
     target: &FollowUpAttemptRef<'_>,
     input: FollowUpIn,
@@ -558,7 +558,7 @@ pub fn follow_up_attempt(
 }
 
 pub fn list(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     project: &str,
     packet: &str,

@@ -2,7 +2,7 @@
 //! migration `project_access_requests`).
 
 use super::SqliteTx;
-use crate::store::project_access_request::{ProjectAccessRequest, ProjectAccessTx};
+use crate::store::project_access_request::{ProjectAccessRequest};
 use mini_contract::MiniResult;
 use rusqlite::{params, Connection};
 
@@ -40,8 +40,8 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ProjectAccessRequest> {
     })
 }
 
-impl ProjectAccessTx for SqliteTx<'_> {
-    fn project_access_request_insert(&mut self, r: &ProjectAccessRequest) -> MiniResult<()> {
+impl SqliteTx<'_> {
+    pub fn project_access_request_insert(&mut self, r: &ProjectAccessRequest) -> MiniResult<()> {
         self.exec(
             "INSERT INTO project_access_requests(id, org_id, project_id, user_id, status, created_at, decided_by, decided_at) \
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
@@ -49,57 +49,57 @@ impl ProjectAccessTx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn project_access_request_by_id(&mut self, id: &str) -> MiniResult<Option<ProjectAccessRequest>> {
+    pub fn project_access_request_by_id(&mut self, id: &str) -> MiniResult<Option<ProjectAccessRequest>> {
         self.one(&format!("SELECT {COLS} FROM project_access_requests WHERE id = ?1"), [id], row)
     }
-    fn project_access_request_pending(&mut self, project_id: &str, user_id: &str) -> MiniResult<Option<ProjectAccessRequest>> {
+    pub fn project_access_request_pending(&mut self, project_id: &str, user_id: &str) -> MiniResult<Option<ProjectAccessRequest>> {
         self.one(
             &format!("SELECT {COLS} FROM project_access_requests WHERE project_id = ?1 AND user_id = ?2 AND status = 'pending'"),
             params![project_id, user_id],
             row,
         )
     }
-    fn project_access_requests_pending_for_project(&mut self, project_id: &str) -> MiniResult<Vec<ProjectAccessRequest>> {
+    pub fn project_access_requests_pending_for_project(&mut self, project_id: &str) -> MiniResult<Vec<ProjectAccessRequest>> {
         self.many(
             &format!("SELECT {COLS} FROM project_access_requests WHERE project_id = ?1 AND status = 'pending' ORDER BY created_at, id"),
             [project_id],
             row,
         )
     }
-    fn project_access_requests_pending_for_org(&mut self, org_id: &str) -> MiniResult<Vec<ProjectAccessRequest>> {
+    pub fn project_access_requests_pending_for_org(&mut self, org_id: &str) -> MiniResult<Vec<ProjectAccessRequest>> {
         self.many(
             &format!("SELECT {COLS} FROM project_access_requests WHERE org_id = ?1 AND status = 'pending' ORDER BY created_at, id"),
             [org_id],
             row,
         )
     }
-    fn project_access_requests_for_user(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<ProjectAccessRequest>> {
+    pub fn project_access_requests_for_user(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<ProjectAccessRequest>> {
         self.many(
             &format!("SELECT {COLS} FROM project_access_requests WHERE org_id = ?1 AND user_id = ?2 ORDER BY created_at DESC, id DESC LIMIT 200"),
             params![org_id, user_id],
             row,
         )
     }
-    fn project_access_request_decide(&mut self, id: &str, status: &str, by: &str, at: i64) -> MiniResult<bool> {
+    pub fn project_access_request_decide(&mut self, id: &str, status: &str, by: &str, at: i64) -> MiniResult<bool> {
         Ok(self.exec(
             "UPDATE project_access_requests SET status = ?2, decided_by = ?3, decided_at = ?4 WHERE id = ?1 AND status = 'pending'",
             params![id, status, by, at],
         )? > 0)
     }
-    fn project_access_request_withdraw(&mut self, id: &str, user_id: &str) -> MiniResult<bool> {
+    pub fn project_access_request_withdraw(&mut self, id: &str, user_id: &str) -> MiniResult<bool> {
         Ok(self.exec(
             "DELETE FROM project_access_requests WHERE id = ?1 AND user_id = ?2 AND status = 'pending'",
             params![id, user_id],
         )? > 0)
     }
-    fn access_notices_dismiss(&mut self, user_id: &str, scope_kind: &str, scope_id: &str, at: i64) -> MiniResult<usize> {
+    pub fn access_notices_dismiss(&mut self, user_id: &str, scope_kind: &str, scope_id: &str, at: i64) -> MiniResult<usize> {
         self.exec(
             "UPDATE access_notices SET dismissed_at = ?4 WHERE user_id = ?1 AND scope_kind = ?2 AND scope_id = ?3 AND dismissed_at IS NULL",
             params![user_id, scope_kind, scope_id, at],
         )
         .map(|n| n as usize)
     }
-    fn access_notices_dismissed(&mut self, user_id: &str) -> MiniResult<Vec<String>> {
+    pub fn access_notices_dismissed(&mut self, user_id: &str) -> MiniResult<Vec<String>> {
         self.many("SELECT id FROM access_notices WHERE user_id = ?1 AND dismissed_at IS NOT NULL", [user_id], |r| r.get(0))
     }
 }

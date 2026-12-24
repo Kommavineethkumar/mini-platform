@@ -1,6 +1,6 @@
 // The person's own agent commands: extra commands the Terminal should treat as coding agents, beside the ones it knows.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Disclosure, ErrorNote, LinkButton } from "@mini/kit";
+import { Button, Dialog, Disclosure, ErrorNote, LinkButton, useListMotion } from "@mini/kit";
 import { AGENTS, KNOWN_AGENT_IDS, PATTERNS_MAX, patternError, readPatterns, type AgentId, type AgentPattern } from "./agents";
 
 /** What the list says a pattern is treated as. */
@@ -8,6 +8,8 @@ export const patternAgentLabel = (p: AgentPattern): string => (p.agent ? AGENTS[
 
 export function AgentCommandsDialog(props: { patterns: AgentPattern[]; onSave: (next: AgentPattern[]) => void | Promise<void>; onClose: () => void }) {
   const [list, setList] = useState<AgentPattern[]>(props.patterns);
+  const rows = useRef<HTMLDivElement>(null);
+  useListMotion(rows, list.map((p) => p.pattern));
   const [pattern, setPattern] = useState("");
   const [agent, setAgent] = useState<AgentId | "">("");
   const [error, setError] = useState<string | null>(null);
@@ -54,14 +56,13 @@ export function AgentCommandsDialog(props: { patterns: AgentPattern[]; onSave: (
   };
 
   // A removed row takes its button with it: the keyboard goes on to the next row's, or to the field once the list is empty.
-  const rows = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const removed = useRef<number | null>(null);
   useEffect(() => {
     const at = removed.current;
     removed.current = null;
     if (at === null) return;
-    const left = rows.current?.querySelectorAll<HTMLElement>(".prow button") ?? [];
+    const left = rows.current?.querySelectorAll<HTMLElement>(".prow:not([data-exit]) button") ?? [];
     (left[Math.min(at, left.length - 1)] ?? field.current)?.focus();
   }, [list]);
 
@@ -90,7 +91,7 @@ export function AgentCommandsDialog(props: { patterns: AgentPattern[]; onSave: (
       <ErrorNote error={saveError} />
       <div ref={rows} class="plist">
         {list.map((p, i) => (
-          <div class="prow" key={p.pattern}>
+          <div class="prow" key={p.pattern} data-flip-key={p.pattern}>
             <b class="agpat">{p.pattern}</b><span class="muted">{patternAgentLabel(p)}</span>
             <span style={{ flex: 1 }} />
             <LinkButton tone="danger" disabled={busy} onClick={() => { if (closed.current || saving.current) return; removed.current = i; replaceList(liveList.current.filter((x) => x.pattern !== p.pattern)); }}>Remove</LinkButton>

@@ -44,11 +44,11 @@ fn cast() -> Cast {
 }
 
 impl Cast {
-    fn run<T: Send + 'static>(&self, f: impl FnOnce(&mut dyn Tx) -> mini_contract::MiniResult<T> + Send + 'static) -> mini_contract::MiniResult<T> {
+    fn run<T: Send + 'static>(&self, f: impl FnOnce(&mut Tx<'_>) -> mini_contract::MiniResult<T> + Send + 'static) -> mini_contract::MiniResult<T> {
         self.p.rt.block_on(self.p.portal.as_ref().unwrap().state().store.write(f))
     }
     /// Calls a service function as the user with the token's account.
-    fn as_user<T: Send + 'static>(&self, token: &str, f: impl FnOnce(&mut dyn Tx, &mini_portal::model::User) -> mini_contract::MiniResult<T> + Send + 'static) -> mini_contract::MiniResult<T> {
+    fn as_user<T: Send + 'static>(&self, token: &str, f: impl FnOnce(&mut Tx<'_>, &mini_portal::model::User) -> mini_contract::MiniResult<T> + Send + 'static) -> mini_contract::MiniResult<T> {
         let me = self.p.ok(self.p.get("/me", token))["user"]["id"].as_str().unwrap().to_string();
         self.run(move |tx| {
             let u = tx.user_by_id(&me)?.unwrap();

@@ -25,7 +25,7 @@ import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
 import { textLines } from "./barPreview";
 import { KIN_STARTED_KEY, dropStarted, isStartedChange, keepStartedListed, readStarted, sameStarted, startedLinkOf, starterOf, updateStarted, withStarted, type StartedBy } from "./kinStarted";
-import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, linkData, orderSessions, promptJumpHint, rowTip, sameAgent, sidebarEntries, subline, watched, withAgent } from "./sessions";
+import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, linkData, orderSessions, promptJumpHint, rowState, rowTip, shellPrefix, sameAgent, sidebarEntries, subline, watched, withAgent } from "./sessions";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import { syncKeepShells } from "./keepShells";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
@@ -524,6 +524,9 @@ export function App() {
     show();
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(show);
     ro?.observe(el);
+    // The tab grows too: a longer title, a bigger text size.
+    const selected = el.querySelector('[role="tab"][aria-selected="true"]');
+    if (selected) ro?.observe(selected);
     return () => ro?.disconnect();
   }, [tabs, activeTab, edgeCue]);
 
@@ -587,6 +590,9 @@ export function App() {
       return null;
     }
   }, [saveLayout, setEnded, setTabs]);
+
+  /** The plus on Terminal's row in Mini's sidebar: `ready` once the tabs are restored, `asked` when it was pressed before that. */
+  const plus = useRef({ ready: false, asked: false });
 
   /** `into`: an ended pane the new session takes the place of (same tab, same spot in its splits). */
   const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; into?: string } = {}): Promise<string | null> => {
@@ -1148,6 +1154,9 @@ export function App() {
         // The restored tabs, now that the list is known (arrange waited for it). Sessions survive a host restart only
         // when Keep terminals is on (docs/ARCHITECTURE.md): each pane whose session is gone says "Session ended" in place, so no separate notice is needed.
         arrange();
+        const extra = plus.current.asked;
+        plus.current = { ready: true, asked: false };
+        if (extra && (list.length || endedRef.current.size) && !opening.current.size && !ptyTaken()) { await newSession(); return; }
         if (requestedSession && list.some((session) => session.id === requestedSession)) {
           select(requestedSession);
           requestedSession = undefined;
@@ -1379,9 +1388,15 @@ export function App() {
     const offs = [
       mini.sidebar.on("activate", ({ id }) => { if (sessionsRef.current.some((s) => s.id === id)) { select(id); return { shown: true }; } return { shown: false }; }),
       mini.sidebar.on("close", async ({ id }) => ({ closed: await close(id) })),
+      // The plus on Terminal's row. A Terminal that opens for it with no shell starts one by itself: that is the one asked for.
+      (mini.sidebar.on as (command: string, fn: () => unknown) => () => void)("create", async () => {
+        if (!plus.current.ready) { plus.current.asked = true; return { ok: true }; }
+        if (opening.current.size) return { ok: true };
+        return { started: !!(await newSession()) };
+      }),
     ];
     return () => offs.forEach((f) => { f(); });
-  }, [select, close]);
+  }, [select, close, newSession]);
 
   // The running clock ticks once a second, and only while the focused session runs a command.
   const ticking = !!activeId && cmdRuns[activeId]?.took === undefined && !!cmdRuns[activeId];
@@ -1489,6 +1504,8 @@ export function App() {
   const labelTotal = new Map<string, number>();
   for (const t of tabs) labelTotal.set(tabLabel(t), (labelTotal.get(tabLabel(t)) ?? 0) + 1);
   const stopKey = tabs.some((t) => t.key === tabStop) ? tabStop : activeTab;
+  // The Sessions list says the same: a row carries its tab's number, and its place when the tab is split.
+  const placeOf = new Map<string, { name: string; dup: number; pane?: number; front: boolean }>();
   const tabBar = (
     <div class="tabs" data-mini-region="tab-bar" data-mini-region-label="Tab bar">
       <div ref={tabStripRef} class="tab-strip" role="tablist" aria-label="Terminal tabs" onScroll={edgeCue}
@@ -1500,19 +1517,22 @@ export function App() {
         labelSeen.set(name, nth);
         const dup = (labelTotal.get(name) ?? 0) > 1 ? nth : 0;
         const ids = panes(t.layout);
+        for (const [k, id] of ids.entries()) placeOf.set(id, { name, dup, front: t.key === activeTab, ...(ids.length > 1 ? { pane: k + 1 } : {}) });
         const views = ids.map((id) => sessions?.find((s) => s.id === id));
         const state = views.some((v) => dotState(v) === "failed") ? "failed" : views.some((v) => dotState(v) === "busy") ? "busy" : views.every((v) => dotState(v) === "ended") ? "ended" : "idle";
         const bell = ids.some((id) => bells.has(id));
+        const lead = t.name ? "" : shellPrefix(sessions?.find((s) => s.id === t.focus));
         const ta = tabAgent(ids.map((id, k) => ({ agent: views[k]?.agent, unseen: unseen.has(id) })));
         return (
           <div key={t.key} role="tab" data-tab-key={t.key} tabIndex={t.key === stopKey ? 0 : -1} aria-selected={t.key === activeTab} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
             draggable onDragStart={() => { dragTab.current = i; }} onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => { e.preventDefault(); if (dragTab.current !== null) setTabs(moveTab(tabsRef.current, dragTab.current, i)); dragTab.current = null; }}
             onClick={() => setTabs(tabsRef.current, t.key)}
+            onFocus={(e) => { setTabStop(t.key); if (e.currentTarget.matches(":focus-visible")) e.currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }}
             onDblClick={() => setRenaming({ key: t.key, value: tabLabel(t) })}
             onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); void closeTab(t.key); } }}
             onContextMenu={(e) => { e.preventDefault(); setTabMenu({ x: e.clientX, y: e.clientY, key: t.key }); }}
-            onFocus={() => setTabStop(t.key)} onKeyDown={(e) => onTabKey(e, t, i)}
+            onKeyDown={(e) => onTabKey(e, t, i)}
             title={`${tabLabel(t)}${ids.length > 1 ? ` · ${ids.length} panes` : ""}${ta ? ` · ${ta.tip}` : ""}`}>
             {ta
               ? <>
@@ -1542,7 +1562,7 @@ export function App() {
                   if (renameComposition.current === e.currentTarget) { renameComposition.current = null; return; }
                   void commitRename(t.key, e.currentTarget.value, false);
                 }} />
-            ) : <span class="tlabel">{name}{dup > 0 && <span class="tdup"> {dup}</span>}</span>}
+            ) : <><span class="tlabel">{lead && <span class="tshell">{lead}</span>}{name.slice(lead.length)}</span>{dup > 0 && <span class="tdup">{dup}</span>}</>}
             {ids.length > 1 && <span class="tcount" title={`${ids.length} sessions in this tab`}>{ids.length}</span>}
             <button type="button" class="tclose" tabIndex={t.key === stopKey ? 0 : -1} aria-label={`Close ${tabLabel(t)}`} title="Close tab (or middle-click it, or press Delete on the tab)" onClick={(e) => { e.stopPropagation(); if (e.detail === 0) void closeTabByKey(t.key, i); else void closeTab(t.key); }}><Icon name="x" size={11} /></button>
           </div>
@@ -1551,7 +1571,7 @@ export function App() {
       </div>
       <IconButton icon="plus" label={`New tab (${sk("newTab")})`} onClick={() => void newSession()} disabled={noStart} />
       {profiles.length > 1 && <IconButton icon="down" label="New tab from a profile" onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setNewMenu({ x: r.left, y: r.bottom + 4 }); }} disabled={busy} />}
-      {busy && <Spinner />}
+      {busy && !empty && <Spinner />}
       <span style={{ flex: 1 }} />
       <span class="acts" data-mini-region="tab-bar/actions" data-mini-region-label="Tab bar actions">{actions}</span>
     </div>
@@ -1621,7 +1641,8 @@ export function App() {
                   style={{ left: `calc(${r.x * 100}% + ${r.x > 0 ? GAP : 0}px)`, top: `calc(${r.y * 100}% + ${r.y > 0 ? GAP : 0}px)`, width: `calc(${r.w * 100}% - ${r.x > 0 ? GAP : 0}px)`, height: `calc(${r.h * 100}% - ${r.y > 0 ? GAP : 0}px)` }} />
               );
             })}
-            {(empty || (sessions !== null && !activeId && !busy)) && !(tab && panes(tab.layout).some((id) => ended.has(id))) && (
+            {empty && busy && !error && <div class="overlay starting" role="status"><Spinner size={16} />Starting a terminal…</div>}
+            {!(empty && busy && !error) && (empty || (sessions !== null && !activeId && !busy)) && !(tab && panes(tab.layout).some((id) => ended.has(id))) && (
               <div class="overlay" style={{ zIndex: 2 }}>
                 <EmptyPanel icon="term" level={2} title={error ? "Terminal can't start" : "No terminal sessions"}
                   body={error ? undefined : "Start a shell in your workspace folder; it keeps running when you close this view."}
@@ -1636,12 +1657,16 @@ export function App() {
         <aside class="side" aria-label="Sessions" data-mini-region="sessions" data-mini-region-label="Sessions">
           <div class="head" data-mini-region="sessions/header" data-mini-region-label="Sessions header"><span>Sessions</span>{!!sessions?.length && <span class="count">{sessions.length}</span>}</div>
           <div class="list" data-mini-region="sessions/list" data-mini-region-label="Session list">
-            {(sessions ?? []).map((s) => (
-              <button type="button" key={s.id} class={`srow ${dotState(s)}`} title={rowTip(s)} aria-current={s.id === activeId} onClick={() => select(s.id)}>
-                <span class="dot" aria-hidden="true" />
-                <span class="t"><b>{s.title}</b><span>{subline(s, s.id === activeId)}</span></span>
-              </button>
-            ))}
+            {(sessions ?? []).map((s) => {
+              const at = placeOf.get(s.id);
+              const sub = subline(s, !!at?.front, at?.pane);
+              return (
+                <button type="button" key={s.id} class={`srow ${rowState(s)}`} title={`${rowTip(s)} · ${sub}`} aria-current={s.id === activeId} onClick={() => select(s.id)}>
+                  <span class="dot" aria-hidden="true" />
+                  <span class="t"><b><span class="sname">{s.title}</span>{!!at?.dup && at.name === s.title && <span class="tdup"> {at.dup}</span>}</b><span>{sub}</span></span>
+                </button>
+              );
+            })}
             {empty && <div style={{ padding: "var(--sp-3) var(--sp-2)", fontSize: textPx(12.5) }} class="muted">Sessions you start appear here.</div>}
           </div>
         </aside>

@@ -205,7 +205,12 @@ export interface Preview {
   digest: string;
 }
 
-const live = (d: Draft, l: Line) => l.included && norm(l.text) !== "" && (l.from === null || !d.excerpts.find((x) => x.id === l.from)?.removed);
+/** The transcript line this one came from was removed, so it is not shared either, whatever its own tick says. */
+export const leftOut = (d: Draft, l: Line): boolean => l.from !== null && !!d.excerpts.find((x) => x.id === l.from)?.removed;
+/** Why, in words, for the person looking at the draft. */
+export const leftOutNote = (d: Draft, l: Line): string => (d.excerpts.find((x) => x.id === l.from)?.flagged ? "Left out: it looks like a secret, a number or a contact detail." : "Left out, because its transcript line is unchecked.");
+
+const live = (d: Draft, l: Line) => l.included && norm(l.text) !== "" && !leftOut(d, l);
 const bullets = (ls: string[]) => ls.map((t) => `- ${t}`).join("\n");
 
 export function handoffNotes(d: Draft): string {

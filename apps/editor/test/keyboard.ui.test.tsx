@@ -170,6 +170,20 @@ describe("a control that goes away hands the keyboard on", () => {
     expect(inCode()).toBe(true);
   });
 
+  it("closing the file list of a narrow pane, to the code", async () => {
+    let resize = (_w: number) => {};
+    vi.stubGlobal("ResizeObserver", class { constructor(fn: (e: unknown[]) => void) { const was = resize; resize = (w) => { was(w); fn([{ contentRect: { width: w } }]); }; } observe() {} unobserve() {} disconnect() {} });
+    await open("a.ts");
+    await act(async () => { resize(400); });
+    await flush();
+    await push(root.querySelector<HTMLElement>('[aria-label="Show files"]'));
+    root.querySelector<HTMLElement>(".trow")?.focus();
+    await press("Escape");
+    expect(root.querySelector(".tree")).toBeNull();
+    expect(inCode()).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
   it("closing a proposed change, to the code", async () => {
     await open("a.ts");
     await act(async () => { await handlers.get("editor.open.v1")?.({ path: "a.ts", review: { id: "r1", path: "a.ts", diff: "--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-text\n+new\n", runId: "run_1" } }); });

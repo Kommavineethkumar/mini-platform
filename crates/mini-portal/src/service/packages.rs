@@ -10,7 +10,7 @@ fn semver_of(v: &str) -> semver::Version {
 }
 
 /// The org a listing scope belongs to; validates the scope exists.
-pub fn scope_org(tx: &mut dyn Tx, kind: ScopeKind, id: Option<&str>) -> MiniResult<Option<String>> {
+pub fn scope_org(tx: &mut Tx<'_>, kind: ScopeKind, id: Option<&str>) -> MiniResult<Option<String>> {
     Ok(match (kind, id) {
         (ScopeKind::Org, Some(o)) => Some(find_org(tx, o)?.id),
         (ScopeKind::Workspace, Some(w)) => Some(orgs::find_ws(tx, w)?.org_id),
@@ -27,7 +27,7 @@ fn scope_target(l: &Listing) -> Target {
 }
 
 /// Whether `user` can see an approved listing (members of the scope, or the owner of a user listing).
-pub fn listing_visible(tx: &mut dyn Tx, user: &User, l: &Listing) -> MiniResult<bool> {
+pub fn listing_visible(tx: &mut Tx<'_>, user: &User, l: &Listing) -> MiniResult<bool> {
     if l.status != ListingStatus::Approved {
         return Ok(false);
     }
@@ -52,7 +52,7 @@ pub struct PublishIn {
 /// org (`publisher_org_id`) belongs to that org: its publisher and any other active member of the
 /// org may publish new versions into a scope of that org (`target_org`), provided they also pass
 /// the usual publish permission for that scope. Nobody else, and nobody who left the org.
-fn may_publish_version(tx: &mut dyn Tx, user: &User, p: &Package, target_org: Option<&str>) -> MiniResult<bool> {
+fn may_publish_version(tx: &mut Tx<'_>, user: &User, p: &Package, target_org: Option<&str>) -> MiniResult<bool> {
     let Some(org) = p.publisher_org_id.as_deref() else {
         return Ok(p.publisher_user_id == user.id);
     };
@@ -61,7 +61,7 @@ fn may_publish_version(tx: &mut dyn Tx, user: &User, p: &Package, target_org: Op
 }
 
 /// Checks done before the blob is written: permission, ownership, new version.
-pub fn check_publish(tx: &mut dyn Tx, user: &User, scan: &ScanResult, input: &PublishIn) -> MiniResult<()> {
+pub fn check_publish(tx: &mut Tx<'_>, user: &User, scan: &ScanResult, input: &PublishIn) -> MiniResult<()> {
     let m = scan.manifest.as_ref().ok_or_else(|| MiniError::invalid("Package has no valid manifest."))?;
     let scope_id = normalized_scope_id(user, input)?;
     let target_org = scope_org(tx, input.scope_kind, scope_id.as_deref())?;
@@ -111,7 +111,7 @@ fn normalized_scope_id(user: &User, input: &PublishIn) -> MiniResult<Option<Stri
 }
 
 /// Records a scanned upload (the blob is already stored under its sha256) and its first listing.
-pub fn publish(tx: &mut dyn Tx, user: &User, scan: &ScanResult, input: PublishIn) -> MiniResult<Value> {
+pub fn publish(tx: &mut Tx<'_>, user: &User, scan: &ScanResult, input: PublishIn) -> MiniResult<Value> {
     check_publish(tx, user, scan, &input)?;
     let m = scan.manifest.clone().ok_or_else(|| MiniError::invalid("Package has no valid manifest."))?;
     let now = now_ms();
@@ -174,7 +174,7 @@ pub fn publish(tx: &mut dyn Tx, user: &User, scan: &ScanResult, input: PublishIn
 }
 
 /// Asks for an existing version to be listed in another scope (publisher only).
-pub fn request_listing(tx: &mut dyn Tx, user: &User, package_id: &str, version: &str, input: PublishIn) -> MiniResult<Value> {
+pub fn request_listing(tx: &mut Tx<'_>, user: &User, package_id: &str, version: &str, input: PublishIn) -> MiniResult<Value> {
     let p = tx.package_by_id(package_id)?.ok_or_else(|| MiniError::not_found("Package not found."))?;
     if !may_publish_version(tx, user, &p, None)? {
         return Err(MiniError::forbidden("Only the publisher can list this package."));
@@ -204,7 +204,7 @@ pub fn request_listing(tx: &mut dyn Tx, user: &User, package_id: &str, version: 
     Ok(json!({"listing": listing_json(tx, &l)?}))
 }
 
-fn request_listing_inner(tx: &mut dyn Tx, user: &User, package_id: &str, version: &str, input: PublishIn) -> MiniResult<Listing> {
+fn request_listing_inner(tx: &mut Tx<'_>, user: &User, package_id: &str, version: &str, input: PublishIn) -> MiniResult<Listing> {
     let scope_id = normalized_scope_id(user, &input)?;
     let org_id = scope_org(tx, input.scope_kind, scope_id.as_deref())?;
     let target = Target::Scope(input.scope_kind, scope_id.clone());
@@ -265,7 +265,7 @@ fn request_listing_inner(tx: &mut dyn Tx, user: &User, package_id: &str, version
     Ok(l)
 }
 
-pub fn listing_json(tx: &mut dyn Tx, l: &Listing) -> MiniResult<Value> {
+pub fn listing_json(tx: &mut Tx<'_>, l: &Listing) -> MiniResult<Value> {
     let pkg = tx.package_by_id(&l.package_id)?;
     let ver = tx.version(&l.package_id, &l.version)?;
     let scope_name = match (l.scope_kind, l.scope_id.as_deref()) {
@@ -305,7 +305,7 @@ pub struct CatalogQuery {
 
 /// Resolved catalog context: `(org, workspace, project)` ids after permission checks.
 pub fn resolve_context(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     org: Option<&str>,
     ws: Option<&str>,
@@ -344,7 +344,7 @@ pub fn resolve_context(
 }
 
 /// Approved listings visible in a context, latest approved version per package.
-pub fn catalog(tx: &mut dyn Tx, user: &User, q: &CatalogQuery) -> MiniResult<Value> {
+pub fn catalog(tx: &mut Tx<'_>, user: &User, q: &CatalogQuery) -> MiniResult<Value> {
     let (org, ws, project) = resolve_context(tx, user, q.org.as_deref(), q.workspace.as_deref(), q.project.as_deref())?;
     let items = catalog_items(tx, user, org.as_deref(), ws.as_deref(), project.as_deref(), q.q.as_deref())?;
     let mut result = json!({"context": {"org": org, "workspace": ws, "project": project}});
@@ -354,7 +354,7 @@ pub fn catalog(tx: &mut dyn Tx, user: &User, q: &CatalogQuery) -> MiniResult<Val
 
 /// Visible catalog for an already-resolved context (permission checks done by the caller).
 pub fn catalog_items(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     org: Option<&str>,
     ws: Option<&str>,
@@ -474,12 +474,12 @@ pub fn catalog_items(
 
 // ---------------------------------------------------------------- packages and downloads
 
-fn can_review(tx: &mut dyn Tx, user: &User, l: &Listing) -> MiniResult<bool> {
+fn can_review(tx: &mut Tx<'_>, user: &User, l: &Listing) -> MiniResult<bool> {
     Ok(l.status == ListingStatus::Pending && perm::can(tx, user, Perm::Approve, &scope_target(l))?)
 }
 
 /// Anyone who can see a project may read (and download, to try) its pending listings, but not decide them (P46-WS1).
-fn can_read_pending_in_project(tx: &mut dyn Tx, user: &User, l: &Listing) -> MiniResult<bool> {
+fn can_read_pending_in_project(tx: &mut Tx<'_>, user: &User, l: &Listing) -> MiniResult<bool> {
     Ok(l.status == ListingStatus::Pending
         && l.scope_kind == ScopeKind::Project
         && perm::can(tx, user, Perm::ViewProject, &scope_target(l))?)
@@ -487,7 +487,7 @@ fn can_read_pending_in_project(tx: &mut dyn Tx, user: &User, l: &Listing) -> Min
 
 /// Download authorization: publisher, a visible approved listing of that version, or a reviewer of
 /// a pending listing of that version. Returns the version row (blob key and sha256).
-pub fn authorize_download(tx: &mut dyn Tx, user: &User, package_id: &str, version: &str) -> MiniResult<PackageVersion> {
+pub fn authorize_download(tx: &mut Tx<'_>, user: &User, package_id: &str, version: &str) -> MiniResult<PackageVersion> {
     let nf = || MiniError::not_found("Package not found.");
     let p = tx.package_by_id(package_id)?.ok_or_else(nf)?;
     let v = tx.version(package_id, version)?.ok_or_else(nf)?;
@@ -521,7 +521,7 @@ pub fn authorize_download(tx: &mut dyn Tx, user: &User, package_id: &str, versio
     Ok(v)
 }
 
-fn visible_versions(tx: &mut dyn Tx, user: &User, p: &Package) -> MiniResult<Vec<(PackageVersion, Vec<Listing>)>> {
+fn visible_versions(tx: &mut Tx<'_>, user: &User, p: &Package) -> MiniResult<Vec<(PackageVersion, Vec<Listing>)>> {
     let mine = p.publisher_user_id == user.id;
     let all = tx.listings_for_package(&p.id)?;
     let mut out = Vec::new();
@@ -540,7 +540,7 @@ fn visible_versions(tx: &mut dyn Tx, user: &User, p: &Package) -> MiniResult<Vec
     Ok(out)
 }
 
-pub fn get_package(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn get_package(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let p = tx.package_by_id(id)?.ok_or_else(|| MiniError::not_found("Package not found."))?;
     let versions = visible_versions(tx, user, &p)?;
     if versions.is_empty() {
@@ -557,7 +557,7 @@ pub fn get_package(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> 
     }))
 }
 
-pub fn list_versions(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn list_versions(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let p = tx.package_by_id(id)?.ok_or_else(|| MiniError::not_found("Package not found."))?;
     let versions = visible_versions(tx, user, &p)?;
     if versions.is_empty() {
@@ -581,7 +581,7 @@ pub fn list_versions(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value
 
 /// Pending listings the caller can decide. `scope=public` is the operator queue. With `project`, every pending
 /// listing of that project, for anyone who can see the project: read only, deciding still needs `Approve` (P46-WS1).
-pub fn pending(tx: &mut dyn Tx, user: &User, org: Option<&str>, scope: Option<&str>, project: Option<&str>) -> MiniResult<Value> {
+pub fn pending(tx: &mut Tx<'_>, user: &User, org: Option<&str>, scope: Option<&str>, project: Option<&str>) -> MiniResult<Value> {
     let scope = scope.filter(|s| !s.is_empty()).map(crate::model::parse_scope).transpose()?;
     if let Some(p) = project.filter(|s| !s.is_empty()) {
         if scope.is_some_and(|s| s != ScopeKind::Project) {
@@ -682,7 +682,7 @@ fn new_or_widened(next: &Value, prev: Option<&Value>) -> Vec<String> {
 
 /// The newest approved version of `l`'s package in the same project scope (other than `l`), skipping versions the
 /// operator blocked: the one a reviewer compares capabilities against.
-fn last_approved_in_scope(tx: &mut dyn Tx, l: &Listing) -> MiniResult<Option<PackageVersion>> {
+fn last_approved_in_scope(tx: &mut Tx<'_>, l: &Listing) -> MiniResult<Option<PackageVersion>> {
     let mut best: Option<PackageVersion> = None;
     for o in tx.listings_for_package(&l.package_id)? {
         if o.id == l.id || o.status != ListingStatus::Approved || o.scope_kind != l.scope_kind || o.scope_id != l.scope_id {
@@ -696,7 +696,7 @@ fn last_approved_in_scope(tx: &mut dyn Tx, l: &Listing) -> MiniResult<Option<Pac
     Ok(best)
 }
 
-pub fn decide(tx: &mut dyn Tx, user: &User, id: &str, input: DecideIn) -> MiniResult<Value> {
+pub fn decide(tx: &mut Tx<'_>, user: &User, id: &str, input: DecideIn) -> MiniResult<Value> {
     let mut l = tx.listing_by_id(id)?.ok_or_else(|| MiniError::not_found("Listing not found."))?;
     let target = scope_target(&l);
     perm::require(tx, user, Perm::Approve, &target)?;
@@ -781,7 +781,7 @@ pub fn decide(tx: &mut dyn Tx, user: &User, id: &str, input: DecideIn) -> MiniRe
     Ok(json!({"listing": listing_json(tx, &l)?}))
 }
 
-pub fn withdraw(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn withdraw(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let mut l = tx.listing_by_id(id)?.ok_or_else(|| MiniError::not_found("Listing not found."))?;
     if l.requested_by != user.id {
         return Err(MiniError::forbidden("Only the person who requested this listing can withdraw it."));
@@ -797,7 +797,7 @@ pub fn withdraw(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
 }
 
 /// Listings in an org's scopes. Owners/admins/approvers see all; others see their own requests.
-pub fn org_listings(tx: &mut dyn Tx, user: &User, key: &str, status: Option<&str>) -> MiniResult<Value> {
+pub fn org_listings(tx: &mut Tx<'_>, user: &User, key: &str, status: Option<&str>) -> MiniResult<Value> {
     let org = find_org(tx, key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let status = status.filter(|s| !s.is_empty()).map(ListingStatus::parse).transpose()?;

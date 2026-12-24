@@ -1,6 +1,6 @@
 // Manage profiles: what a new terminal runs, where it starts, extra environment and its colour scheme.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Disclosure, LinkButton, textPx } from "@mini/kit";
+import { Button, Dialog, Disclosure, LinkButton, textPx, useListMotion } from "@mini/kit";
 import { DEFAULT_PROFILE, isSshHost, readProfile, sshArgs, sshHost, splitArgs, type Profile } from "./profiles";
 import { SCHEME_IDS, SCHEME_NAMES } from "./theme";
 
@@ -17,6 +17,8 @@ const toDraft = (p: Profile): Draft => ({ id: p.id, name: p.name, shell: p.shell
 export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(next: Profile[]): void | Promise<void>; onClose(): void }) {
   const custom = props.profiles.filter((p) => p.id !== DEFAULT_PROFILE.id);
   const [list, showList] = useState<Profile[]>(custom);
+  const rows = useRef<HTMLDivElement>(null);
+  useListMotion(rows, list.map((p) => p.id));
   const currentList = useRef(list);
   const closed = useRef(false);
   const saving = useRef(false);
@@ -60,8 +62,8 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
     const to = land.current;
     land.current = null;
     if (!to || editing) return;
-    const rows = body.current?.querySelectorAll<HTMLElement>(".prow button:first-of-type") ?? [];
-    (rows[Math.min(to.row, rows.length - 1)] ?? body.current?.closest('[role="dialog"]')?.querySelector<HTMLElement>(".df button"))?.focus();
+    const buttons = body.current?.querySelectorAll<HTMLElement>(".prow:not([data-exit]) button:first-of-type") ?? [];
+    (buttons[Math.min(to.row, buttons.length - 1)] ?? body.current?.closest('[role="dialog"]')?.querySelector<HTMLElement>(".df button"))?.focus();
   }, [editing, list]);
   const patch = (key: keyof Draft, value: string) => {
     if (draft.current) setEdit({ ...draft.current, [key]: value });
@@ -104,7 +106,7 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
       {multi
         ? <textarea class="inp" rows={3} spellcheck={false} value={edit![k]} onInput={(e) => patch(k, e.currentTarget.value)}
           onCompositionEnd={(e) => endComposition(k, e.currentTarget.value)} placeholder={hint} />
-        : <input class="inp" spellcheck={false} value={edit![k]} onInput={(e) => patch(k, e.currentTarget.value)}
+        : <input class={k === "name" ? "inp words" : "inp"} spellcheck={false} value={edit![k]} onInput={(e) => patch(k, e.currentTarget.value)}
           onCompositionEnd={(e) => endComposition(k, e.currentTarget.value)} placeholder={hint} />}
     </label>
   );
@@ -130,7 +132,7 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
           )}
           {edit.host === null ? (
             <>
-              {field("shell", "Program", "Empty for your login shell, or e.g. fish, /usr/local/bin/bash, node")}
+              {field("shell", "Program", "Empty for your login shell, or e.g. fish, node")}
               {field("cwd", "Start in", "Empty for the workspace folder, or e.g. ~/projects/api")}
             </>
           ) : (
@@ -153,10 +155,10 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
           </Disclosure>
         </div>
       ) : (
-        <div ref={body} class="plist">
+        <div ref={(el) => { rows.current = body.current = el; }} class="plist">
           <div class="prow"><b>{DEFAULT_PROFILE.name}</b><span class="muted">Your login shell in the workspace folder</span></div>
           {list.map((p) => (
-            <div class="prow" key={p.id}>
+            <div class="prow" key={p.id} data-flip-key={p.id}>
               <b>{p.name}</b><span class="muted">{[sshHost(p) ? "ssh" : p.shell || "login shell", sshHost(p) ?? p.args.join(" "), p.cwd && `in ${p.cwd}`, p.scheme && SCHEME_NAMES[p.scheme]].filter(Boolean).join(" · ")}</span>
               <span style={{ flex: 1 }} />
               <LinkButton disabled={busy} onClick={() => beginEdit(p.id)}>Edit</LinkButton>

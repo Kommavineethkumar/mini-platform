@@ -243,6 +243,19 @@ describe("the dialogs keep the keyboard", () => {
     expect(removes()).toHaveLength(0);
     expect(at()).toBe(field());
   });
+
+  it("Agent commands: removing the last row goes to the row above it, not to the fading copy of the removed one", async () => {
+    const proto = HTMLElement.prototype as { animate?: unknown }, was = proto.animate;
+    proto.animate = () => ({ cancel() {}, finish() {} });
+    const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 20, width: 100, height: 20 } as DOMRect);
+    try {
+      await act(async () => { render(<AgentCommandsDialog patterns={[{ pattern: "one", agent: null }, { pattern: "two", agent: null }]} onSave={() => {}} onClose={() => {}} />, root); });
+      const last = [...document.querySelectorAll<HTMLElement>(".prow button")][1];
+      await act(async () => { last?.focus(); last?.click(); });
+      expect(document.querySelector(".prow[data-exit]")).toBeTruthy();
+      expect(at().closest(".prow")?.textContent).toContain("one");
+    } finally { box.mockRestore(); proto.animate = was; }
+  });
 });
 
 it("Chat: the conversation can be scrolled by keyboard, and answering goes on to the message field", async () => {
