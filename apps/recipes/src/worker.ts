@@ -134,6 +134,7 @@ import { maskSecrets } from "./readable";
 import { textList } from "./textList";
 import { watchAsSaved, watchSaid } from "./watchPage";
 import { diskWhy, notHere, plainWhy } from "./whyFailed";
+import { type RunFail, type StopFacts, whyStopped } from "./whyStopped";
 import { textJoin, textLines } from "./textParts";
 import { FILE_TEXT, NOT_TEAM, ONLY_YOUR_RUNS, TEXT_FIND, type TextFindInput, dayOrderOf, documentBlocks, documentSteps, hideDocuments, mayReadHere, nothingRead, saveRefused, textFind, withoutAsked, withoutDocuments, withoutFound } from "./readInside";
 import { KEPT_EDIT, KEPT_EDITS, type KeptEdit, differs, editKept, editRestoreProblem, editUndone, editorOf, hostDiffers, keptEditKey, undoUpdate, updated } from "./routineUpdate";
@@ -990,10 +991,10 @@ async function fireRoutine(ctx: WorkerCtx, id: string, f: Firing = {}): Promise<
     const found = routine.note ? await noteRecipeFor(ctx, routine) : await findRecipe(ctx, routine.recipeId);
     const recipe = typeof found === "string" || !found ? undefined : watchAsSaved(found, routine.inputs ?? {}, routine.allow ?? []);
     if (!recipe) {
-      const why = typeof found === "string" ? found : `The recipe "${routine.recipeId}" was deleted.`;
+      const why = typeof found === "string" ? found : "Its recipe was deleted.";
       await pauseWithReason(ctx, routine, why);
       selfPaused = true;
-      rec = { ...skip(`${why} The routine is paused.`), status: "error", error: why };
+      rec = { ...skip(`${why} The routine is paused.`), status: "error", error: why, ...(typeof found === "string" ? {} : { summary: RECIPE_GONE, fail: { cause: "recipe" } satisfies RunFail }) };
     } else {
       mode = recipe.mode;
       ran = recipe;
@@ -1016,7 +1017,8 @@ async function fireRoutine(ctx: WorkerCtx, id: string, f: Firing = {}): Promise<
         const { handoff: _h, ...r } = await execute(ctx, recipe, used, { headless: true, tz, allow: routine.allow ?? [], via, routineId: id, mine: personsRoutine(by, !!f.alone || !!runNow?.alone, !!routine.note), ...(f.again ? { again: true } : {}), ...(manual ? {} : { slot }), ...(by !== "you" || event ? { untrusted: true } : {}), ...(routine.notify === "island" || routine.notify === WHEN_NEEDED ? { saysDone: true } : {}), digest: runDigest(found as Recipe), ...(then ? { then } : {}), ...(event && answers ? { event: { ...event, answers } } : {}) });
         rec = r;
       } catch (e) {
-        rec = { ...skip(errText(e)), status: "error", error: errText(e) };
+        const why = whyStopped(recipe, { ...factsOf(e), values: routine.inputs ?? {}, given: event ? Object.keys(fillFor(eventOf(routine), recipe.inputs, routine.eventInputs)) : undefined, routine: true });
+        rec = { ...skip(why?.say ?? errText(e)), status: "error", error: errText(e), ...(why ? { fail: why.fail } : {}) };
       }
     }
   }
@@ -1384,6 +1386,11 @@ const OWN: Record<string, { side: SideEffect; run: (input: any, ctx: WorkerCtx, 
   [TEXT_FIND]: { side: "none", run: (input, ctx) => findIn(input, ctx) },
 };
 
+/** What an error says of why a run stopped (whyStopped.ts). */
+const factsOf = (e: unknown): Pick<StopFacts, "code" | "message" | "detail"> => ({ code: errCode(e), message: (e as { message?: string })?.message ?? String(e), detail: (e as { detail?: unknown })?.detail });
+/** The apps with an action here, by the host's list. */
+const appsIn = (host: readonly ListedAction[]): Set<string> => new Set([...host.flatMap((a) => (typeof a.appId === "string" ? [a.appId] : [])), RECIPES_ID]);
+
 interface ExecOpts {
   headless: boolean; tz: number; allow: string[]; via: RunRecord["via"]; routineId?: string;
   /** The scheduled instant of this firing (scheduled runs only): the Bot trigger's dedupeKey is built from it. */
@@ -1467,7 +1474,10 @@ async function dropAnswers(ctx: WorkerCtx, id: string, now?: Recipe) {
     if (kept !== null && (!now || kept?.shape !== inputsShape(now))) await kv.del(ctx, KEY.last + id);
   } catch (e) { ctx.log("last answers not dropped", errText(e)); }
 }
-const isNo = (code: string): boolean => ["request_denied", "denied_by_rule", "request_expired", "timeout"].includes(code);
+/** A no, or nobody there to say yes. An app that only took too long said neither. */
+const isNo = (e: unknown): boolean => ["request_denied", "denied_by_rule", "request_expired"].includes(errCode(e)) || (errCode(e) === "timeout" && errDetail(e).request !== undefined);
+
+const RECIPE_GONE = "Its recipe was deleted, so nothing ran. The routine is paused.";
 
 /** Recipes' own actions that run a recipe or a routine. */
 const RUNS_ONE: ReadonlySet<string> = new Set(["recipes.run.v1", "recipes.routine.run.v1", FIRE_ACTION]);
@@ -1576,6 +1586,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   const deadline = ctx.deadlineAt ?? began + RUN_LIMIT_MS;
   const passed = new Set<number>(from?.passed); // the steps with no result to use, because they were passed over or needed one that was
   const quiet = new Set<number>(from?.quiet); // left out because there was nothing to do (stepEach.ts)
+  let stop: Omit<StopFacts, "values"> | undefined; // the error it stopped at (whyStopped.ts)
   let waiting: Asked | undefined; // it stops here for the person's answer (waitingRuns.ts)
   /** What a step would have changed something with, had there been anything to do; and whether any step did change something. */
   let idle = from?.idle, changed = from?.changed ?? false;
@@ -1637,6 +1648,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       const r: StepResult = { ...base, status: "error", error: `No installed app provides ${step.action}.`, ms: 0 };
       if (step.onFail === "carry") { passOver(index, r); continue; }
       steps.push(r);
+      stop = { code: "not_found", message: "", missing: true, step: index };
       break;
     }
     // Nobody is there when something starts a run: what the person did not allow it to do alone waits for their yes. A recipe
@@ -1751,7 +1763,8 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       else if (e.error !== undefined) {
         const over = rule === "carry" && !e.done && goesOn(side, errCode(e.error), errDetail(e.error));
         if (over) { passOver(index, { ...base, status: "error", error: errText(e.error), ms: r.ms }); continue; }
-        steps.push({ ...r, status: isNo(errCode(e.error)) ? "denied" : "error", error: errText(e.error) });
+        steps.push({ ...r, status: isNo(e.error) ? "denied" : "error", error: errText(e.error) });
+        stop = { ...factsOf(e.error), step: index };
         break;
       } else if (e.noTime) {
         steps.push({ ...r, status: "error", error: "There was no time left to do them all. Run it again for the rest." });
@@ -1784,12 +1797,13 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       continue;
     }
     const code = errCode(t.error);
-    const denied = isNo(code);
+    const denied = isNo(t.error);
     const r: StepResult = { ...base, status: denied ? "denied" : "error", error: errText(t.error), ms: Date.now() - t0 };
     if (rule === "carry" && goesOn(side, code, errDetail(t.error))) { passOver(index, r); continue; }
     if (t.stopped) stopped = true;
     const note = failNote({ tries: t.tries, noTime: t.noTime });
     steps.push({ ...r, ...(note ? { note } : {}), ...again });
+    stop = { ...factsOf(t.error), step: index };
     break; // later steps may depend on this one
   }
 
@@ -1840,6 +1854,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
           out.status = steps.length ? "partial" : "error";
         }
       } catch (e) {
+        if (errCode(e) === "not_found") stop = { code: "not_found", message: "No installed app provides agent.ask.v1.", step: recipe.steps.length };
         out.error = errCode(e) === "not_found" ? "Mini's agent is not installed, so the agent part could not run." : `The agent could not run: ${errText(e)}`;
         out.status = steps.some((s) => s.status === "ok") ? "partial" : "error";
       }
@@ -1856,6 +1871,11 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   // Which app is missing, and not the name of its action.
   out.summary = plainWhy(out.summary);
   out.summary = watchSaid(out)?.summary ?? out.summary;
+  const why = stop && !stopped && whyStopped(recipe, { ...stop, values, given: o.event?.answers.taken, changed, routine: o.routineId !== undefined, ...(host.length ? { apps: appsIn(host) } : {}) });
+  if (why) {
+    out.fail = why.fail;
+    out.summary = why.say;
+  }
   if (stopped) out.summary = `Stopped. ${out.summary}`;
   return out;
 }

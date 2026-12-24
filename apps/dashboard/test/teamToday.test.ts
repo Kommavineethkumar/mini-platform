@@ -49,6 +49,12 @@ describe("together today", () => {
     expect(t.events.map((e) => e.id)).toEqual(["a", "b", "c"]);
     expect(t.more).toBe(true);
   });
+  it("says who is late, and keeps an event that began while somebody is on their way", () => {
+    const late = (...l: unknown[]) => ({ answers: { coming: ["Ben"], late: l } });
+    const t = togetherToday({ events: [ev("on", "10:20", late("Ben, about 15 min")), ev("over", "10:20", late("Ben, about 10 min")), ev("past", "10:20"), ev("a", "11:00", late("Ben, about 10 min", "Cara, about 5 min", "Dan, about 20 min")), ev("b", "12:00", late(7, "Ben", null))] }, now);
+    expect(t.events.map((e) => [e.id, e.late])).toEqual([["on", "Late: Ben, about 15 min"], ["a", "Late: Ben, about 10 min; Cara, about 5 min; 1 more"], ["b", undefined]]);
+    expect(Object.keys(t.events[0] ?? {})).not.toContain("waits");
+  });
   it("never shows a private event, or time that may be somebody's own", () => {
     const t = togetherToday({ events: [{ title: "A private event", start: "2026-01-14T11:00", busy: true }, ev("b", "12:00", { busy: true }), ev("f", "12:00", { kind: "focus" }), { title: "No id", start: "2026-01-14T12:30" }, ev("ok", "14:00")] }, now);
     expect(t.events.map((e) => e.id)).toEqual(["ok"]);
