@@ -21,7 +21,7 @@ const checked = (answer: unknown) => {
 describe("Schedule in the launcher", () => {
   it("declares what's next, join and a new event", () => {
     expect(launcherCommandsOf(manifest).map((c) => [c.id, c.mode, c.action])).toEqual([
-      ["next", "screen", "schedule.launcher.next.v1"], ["join", "run", "schedule.event.join.v1"], ["add", "run", "schedule.event.create.v1"]]);
+      ["next", "screen", "schedule.launcher.next.v1"], ["join", "run", "schedule.event.join.v1"], ["add", "run", "schedule.event.type.v1"]]);
   });
 
   it("lists what is coming under its day, and offers Join only for what can be joined now", () => {

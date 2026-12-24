@@ -961,6 +961,15 @@ button.mb-stat:hover {
   color: var(--danger-ink, var(--danger));
 }
 
+/* A widget's row keeps its button in sight: it is why the row is worth more than its words. */
+.mb-wg > .mini-lr-actions {
+  opacity: 1;
+}
+
+.mb-wg + .mb-err {
+  padding: 0 var(--sp-2);
+}
+
 .mb-chips,
 .mb-quick {
   display: flex;

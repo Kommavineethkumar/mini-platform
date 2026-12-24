@@ -206,7 +206,7 @@
     {
       "id": "drafts",
       "title": "Drafts",
-      "description": "The apps you are building, newest first. App names stay hidden when Mini is locked.",
+      "description": "The apps you are building and what is next for each, with a box to describe a new one. App names stay hidden when Mini is locked.",
       "action": "builder.widget.drafts.v1",
       "sizes": ["s", "m", "l"],
       "defaultSize": "m",
@@ -217,14 +217,71 @@
       "preview": {
         "kind": "list",
         "title": "Drafts",
+        "value": 3,
+        "subtitle": "drafts",
         "private": true,
-        "glance": { "text": "3 drafts", "icon": "puzzle" },
+        "glance": {
+          "text": "3 drafts",
+          "icon": "puzzle"
+        },
         "items": [
-          { "id": "p1", "title": "Release tracker", "subtitle": "view, widget, actions · 2 permissions · v0.3.0", "time": 1700000000000, "icon": "puzzle", "private": true, "open": { "app": "dev.mini.builder", "view": "main" } },
-          { "id": "p2", "title": "Standup notes", "subtitle": "view · 1 permission · v1.0.0", "time": 1699900000000, "icon": "puzzle", "private": true, "open": { "app": "dev.mini.builder", "view": "main" } },
-          { "id": "p3", "title": "Link saver", "subtitle": "view, skill · no permissions · v0.1.0", "time": 1699800000000, "icon": "puzzle", "private": true, "open": { "app": "dev.mini.builder", "view": "main" } }
+          {
+            "id": "p1",
+            "title": "Release tracker",
+            "subtitle": "Built. Add it to Mini",
+            "icon": "puzzle",
+            "private": true,
+            "open": {
+              "app": "dev.mini.builder",
+              "view": "main",
+              "params": {
+                "project": "p1"
+              }
+            }
+          },
+          {
+            "id": "p2",
+            "title": "Standup notes",
+            "subtitle": "Ready: press Make it",
+            "icon": "puzzle",
+            "private": true,
+            "open": {
+              "app": "dev.mini.builder",
+              "view": "main",
+              "params": {
+                "project": "p2"
+              }
+            }
+          },
+          {
+            "id": "p3",
+            "title": "Link saver",
+            "subtitle": "Changed since you added it",
+            "icon": "puzzle",
+            "private": true,
+            "open": {
+              "app": "dev.mini.builder",
+              "view": "main",
+              "params": {
+                "project": "p3"
+              }
+            }
+          }
         ],
-        "footer": { "text": "Open Builder", "open": { "app": "dev.mini.builder", "view": "main" } }
+        "footer": {
+          "text": "Open Builder",
+          "open": {
+            "app": "dev.mini.builder",
+            "view": "main"
+          }
+        },
+        "add": {
+          "id": "builder.draft.create.v1",
+          "label": "Describe an app",
+          "field": "sentence",
+          "placeholder": "Describe an app",
+          "done": "Draft kept. Open it and press Make it"
+        }
       }
     }
   ],

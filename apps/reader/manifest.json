@@ -526,7 +526,7 @@
     {
       "id": "continue",
       "title": "Continue reading",
-      "description": "Pick up your PDFs where you stopped",
+      "description": "The PDF you were reading, the page you left and how much is left, then your other ones",
       "action": "reader.widget.continue.v1",
       "sizes": [
         "s",
@@ -543,11 +543,18 @@
         "kind": "list",
         "title": "Continue reading",
         "updatedAt": 1794400000000,
+        "value": 9,
+        "subtitle": "pages left",
+        "private": false,
+        "glance": {
+          "text": "Reading · 36%",
+          "icon": "reader"
+        },
         "items": [
           {
             "id": "paper",
             "title": "Attention Is All You Need",
-            "subtitle": "Page 6 of 15 \u00b7 36%",
+            "subtitle": "Page 6 of 15 · 36%",
             "icon": "reader",
             "time": 1794400000000,
             "open": {
@@ -559,14 +566,56 @@
               }
             },
             "private": true
+          },
+          {
+            "id": "book",
+            "title": "Field guide to birds",
+            "subtitle": "Page 12 of 80 · 14%",
+            "icon": "reader",
+            "time": 1794313600000,
+            "open": {
+              "app": "dev.mini.reader",
+              "view": "main",
+              "params": {
+                "path": "books/birds.pdf",
+                "page": 12
+              }
+            },
+            "private": true
+          },
+          {
+            "id": "letter",
+            "title": "Tenancy agreement",
+            "subtitle": "Finished · 8 pages",
+            "icon": "reader",
+            "open": {
+              "app": "dev.mini.reader",
+              "view": "main",
+              "params": {
+                "path": "home/tenancy.pdf",
+                "page": 8
+              }
+            },
+            "private": true,
+            "action": {
+              "id": "reader.forget.v1",
+              "label": "Take off",
+              "input": {
+                "path": "home/tenancy.pdf"
+              },
+              "done": "Taken off the list",
+              "undo": {
+                "id": "reader.progress.save.v1",
+                "input": {
+                  "path": "home/tenancy.pdf",
+                  "title": "Tenancy agreement",
+                  "page": 8,
+                  "pages": 8
+                }
+              }
+            }
           }
-        ],
-        "subtitle": "Reading \u00b7 36%",
-        "private": false,
-        "glance": {
-          "text": "Reading \u00b7 36%",
-          "icon": "reader"
-        }
+        ]
       }
     }
   ],
