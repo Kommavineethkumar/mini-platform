@@ -580,7 +580,7 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 /* ---- preview */
 .preview { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .pv-bar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: 0 var(--sp-05); min-height: 30px; }
-.pv-name { flex: 1 1 8em; min-width: 0; }
+.pv-name { flex: 1 1 3em; min-width: 0; }
 .pv-name + .grow { display: none; }
 .stage { border-radius: var(--r-in); background: var(--field); border: 1px solid var(--hair); overflow: hidden; }
 .stage[hidden] { display: none; }
@@ -718,7 +718,7 @@ ul.rd-items { display: grid; gap: var(--sp-05); padding-top: var(--sp-05); }
 /* Set up by talking (Labs, `labsSetupTalk`): the conversation on the left, the card it fills on the right. */
 .st-talk { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--sp-25); background: var(--ground); border-radius: var(--c-card-r, var(--r-panel)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--pad); }
 .st-talk :is(p, dl, dd, h4) { margin: 0; }
-.st-talk .ph .cap-t { padding: 0 0 0 var(--sp-05); }
+:is(.st-talk, .sa-say, .rp, .fo) > .ph > .cap-t, .st-talk .ph .cap-t { padding: 0 0 0 var(--sp-05); }
 .st-chat, .st-card { display: grid; gap: var(--sp-2); align-content: start; min-width: 0; }
 .st-card { padding: var(--sp-25); border-radius: var(--c-card-r, var(--r-in)); background: var(--wash); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); }
 ol.st-log { display: grid; gap: var(--sp-15); max-height: 360px; overflow-y: auto; padding: var(--sp-05); align-content: start; }
