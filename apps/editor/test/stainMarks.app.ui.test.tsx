@@ -51,8 +51,8 @@ it("marks each whole copy in the Markdown Preview with where it came from, and w
   await vi.waitFor(() => expect(marks()).toHaveLength(2));
   expect(marks().map((m) => m.textContent)).toEqual(["pay@harbourferries.example", "https://harbourferries.example/pay"]);
   // The first mark is pressable (round eighty); the one inside the link keeps the link's press and its own words.
-  expect(marks()[0]?.getAttribute("title")).toBe(`${WORDS} Press to see what Stain kept.`);
-  expect(marks()[0]?.getAttribute("aria-description")).toBe(`${WORDS} Press to see what Stain kept.`);
+  expect(marks()[0]?.getAttribute("title")).toBe(`${WORDS} Press to see what Mini kept from web pages.`);
+  expect(marks()[0]?.getAttribute("aria-description")).toBe(`${WORDS} Press to see what Mini kept from web pages.`);
   expect(marks()[0]?.tagName).toBe("BUTTON");
   expect(marks()[1]?.tagName).toBe("MARK");
   expect(marks()[1]?.getAttribute("title")).toBe(WORDS);

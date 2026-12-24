@@ -215,7 +215,7 @@ const one = <T extends Element = HTMLElement>(sel: string, within: ParentNode = 
 const maybe = (sel: string, within: ParentNode = root) => within.querySelector(sel);
 const all = (sel: string, within: ParentNode = root) => [...within.querySelectorAll(sel)];
 const press = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
-const reviewOf = (within: ParentNode) => must(all("button", within).find((b) => b.textContent?.trim() === "Review"), "Review button");
+const reviewOf = (within: ParentNode) => must(all("button", within).find((b) => b.textContent?.trim() === "Review to allow or deny"), "Review button");
 
 describe("a step whose sub-agent is held on the person", () => {
   it("stepHeldOnPerson: a going delegate whose child waits on a request, a parallel step with a child that asks", () => {

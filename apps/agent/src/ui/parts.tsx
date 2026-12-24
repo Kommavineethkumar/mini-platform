@@ -15,6 +15,7 @@ import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
 import { dur, kTokens, openRun, openView } from "./common";
 import { withoutBlock } from "../core/compare";
 import { plainFailure } from "../core/failureWords";
+import { stepTitleWords } from "../core/virtual-names";
 import { mcpFailureWords } from "../core/mcpStepWords";
 import type { Controller } from "./controller";
 import { copyText, replyText } from "./copy";
@@ -664,9 +665,9 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
   }, [c, checkRun, step.id]);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a row of the step's note and its presses, not a form; a fieldset brings a form's box and disabled semantics
-    <div class="step-customs" role="group" aria-label={results ? "Customs: tool results kept in another room" : botmem ? "Customs: the bot's memory kept in another room" : stores ? `Customs: items in ${stop.appName ?? "another app"} kept in another room` : terminal ? "Customs: terminal sessions kept in another room" : panes ? `Customs: ${stop.itemId === "tab" ? "tabs" : stop.itemId === "file" ? "workspace files" : stop.itemId === "session" ? "terminal sessions" : "notes"} you put in another room` : files ? "Customs: workspace files kept in another room" : notes ? "Customs: notes in Notes kept in another room" : "Customs: kept in another room"}
+    <div class="step-customs" role="group" aria-label={results ? "Tool results kept in another room" : botmem ? "The bot's memory kept in another room" : stores ? `Items in ${stop.appName ?? "another app"} kept in another room` : terminal ? "Terminal sessions kept in another room" : panes ? `${stop.itemId === "tab" ? "Tabs" : stop.itemId === "file" ? "Workspace files" : stop.itemId === "session" ? "Terminal sessions" : "Notes"} you put in another room` : files ? "Workspace files kept in another room" : notes ? "Notes in Notes kept in another room" : "Kept in another room"}
       style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-15)", margin: "var(--sp-05) 0 var(--sp-15) 26px" /* style-ok: lines up with the step row's indent above */, fontSize: "var(--fs-meta)" }}>
-      <Pill kind="warn" icon="lock">Customs</Pill>
+      <Pill kind="warn" icon="lock">Other room</Pill>
       <span class="muted">{customsChipText(stop)}</span>
       {hallway
         ? <span class="muted">{background ? BACKGROUND_WALL : "A run outside your rooms reads only what belongs to no room."}</span>
@@ -696,8 +697,8 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
  * A step's title, with the task a sub-agent was given cut on a word and closed with an ellipsis where the engine cut it
  * mid-word ("Explore · List every note… Report the titles o" reads "…Report the titles…"). Any other title is as it is.
  */
-export function subTaskTitle(step: Pick<Step, "title" | "input" | "subRunId" | "virtual">): string {
-  const title = step.title;
+export function subTaskTitle(step: Pick<Step, "title" | "input" | "subRunId" | "virtual"> & Partial<Pick<Step, "kind" | "action">>): string {
+  const title = stepTitleWords(step);
   if (!step.subRunId && step.virtual !== "delegate" && step.virtual !== "handoff") return title;
   const given = rec(step.input).task;
   if (typeof given !== "string") return title;
@@ -718,7 +719,7 @@ export function subTaskTitle(step: Pick<Step, "title" | "input" | "subRunId" | "
  * A sub-agent's step as the task alone ("List every note and say which ones are still open…"), for a row drawn above
  * the sub-agent's own card: the card's head names who does it, how it stands and how long it took.
  */
-export function subTaskOnly(step: Pick<Step, "title" | "input" | "subRunId" | "virtual">): string {
+export function subTaskOnly(step: Pick<Step, "title" | "input" | "subRunId" | "virtual"> & Partial<Pick<Step, "kind" | "action">>): string {
   const title = subTaskTitle(step);
   const given = rec(step.input).task;
   if (typeof given !== "string") return title;

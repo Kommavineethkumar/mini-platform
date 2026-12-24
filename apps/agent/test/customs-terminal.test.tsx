@@ -277,7 +277,7 @@ describe("the chip for terminal sessions", () => {
     document.body.appendChild(root);
     await act(async () => { render(<StepRow step={stop} c={c} />, root); });
     expect(root.textContent).toContain("1 terminal session used in Client Atlas stays there. The agent did not see it.");
-    expect(root.querySelector('[aria-label="Customs: terminal sessions kept in another room"]')).not.toBeNull();
+    expect(root.querySelector('[aria-label="Terminal sessions kept in another room"]')).not.toBeNull();
     const labels = [...root.querySelectorAll("button")].map((b) => b.textContent);
     expect(labels).toContain("Ask in Client Atlas instead");
     expect(labels.some((l) => l?.startsWith("Bring"))).toBe(false);

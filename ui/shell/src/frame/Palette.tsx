@@ -152,6 +152,7 @@ import { bothFailed, useGlance } from "./palette/useGlance";
 import { byTimeOf, byTimeVerb } from "./palette/byTime";
 import { useByTime } from "./palette/useByTime";
 import { SEND_TO_KEY, sendToAction } from "./palette/sendTo";
+import { wentRows } from "./wentToOpen";
 import { placeQuickAdd, quickAddItems, quickForm, quickFromForm, quickInput, quickOf, quickRow, quickVerb } from "./palette/quickAdd";
 import { QuickAddDetail } from "./palette/QuickAddDetail";
 import { nowNewActions, nowNewVerb, runNowNew, useNowNew } from "./palette/nowNew";
@@ -1722,6 +1723,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (q.trim() && agent) out.push({ id: "ask", title: "Ask the agent instead", icon: "agent", key: "Mod+Enter", run: askTyped });
     if (here.items[0] && !isAnswerRow(it)) out.push({ id: "here", title: here.items[0].title, icon: "chat", key: ANSWER_KEY, run: () => answerHere(here.items[0]) });
     const send = sendTo(it); if (send) out.push(send);
+    if (!locked && !standalone) out.push(...wentRows(foundOf(it)?.data as CrossHit | undefined, close));
     out.push(...ownWord, ...found.filter((a) => a.danger)); // What takes the thing away is last.
     return locked ? out : [...out, ...commands.rowActions(it, {
       pinned: custom.pins.includes(it.id) || pinIds.includes(it.id), flipPin: () => flipPin(it),

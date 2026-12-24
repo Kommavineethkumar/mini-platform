@@ -43,11 +43,13 @@ function Group({ title, sub, label, count, tools, children }: { title: string; s
 function Advice({ c, s, onOpenChat }: { c: Controller; s: UiState; onOpenChat: () => void }) {
   const a = s.tasks.advice;
   if (!a) return null;
-  const go = async (t: UsageTip["target"]) => {
+  const go = async ({ id, target: t }: UsageTip) => {
     if (t.kind === "issues") { c.toggleInspector(true, "issues"); onOpenChat(); return; }
     await c.open(t.id);
     if (c.state.conv?.id !== t.id) return; // it could not be opened, or the person moved on; the reason is on screen
     if (t.kind === "bot") c.openBotStudio(t.id);
+    // A long chat opens where its memory and the ways to save in it are.
+    else if (id === "long_chat") c.toggleInspector(true, "context");
     onOpenChat();
   };
   const small = { fontSize: "var(--fs-sm)" };
@@ -65,7 +67,7 @@ function Advice({ c, s, onOpenChat }: { c: Controller; s: UiState; onOpenChat: (
                 <div>{t.title}</div>
                 <div class="muted" style={small}>{t.why}</div>
               </div>
-              <Button size="sm" label={`${t.action}: ${t.title}`} onClick={() => void go(t.target)}>{t.action}</Button>
+              <Button size="sm" label={`${t.action}: ${t.title}`} onClick={() => void go(t)}>{t.action}</Button>
             </li>
           ))}
         </ul>
