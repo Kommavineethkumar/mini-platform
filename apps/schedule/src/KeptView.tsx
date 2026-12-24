@@ -11,6 +11,7 @@ import { dayLabel } from "./freeTime";
 import type { Person, ScheduleEvent, WeekStart } from "./model";
 import { ownZone, zoneOf } from "./secondClock";
 import { NAME_MAX, cut } from "./talk";
+import { useChanged } from "./useChanged";
 
 type KeptRoom = CollabRoom<KeptValue, never>;
 type EventRoom = CollabRoom<ScheduleEvent, never>;
@@ -237,11 +238,12 @@ export function KeptDialog({ kept, place, weekStart, now, hour12, onShared, onCl
     setSaid({ text: "Deleted for everyone here.", undo: back });
   }, "This was not deleted.");
   const undo = (back: () => Promise<void>) => void run(async () => { await back(); wanted.current = ".kept-change"; if (alive.current) setSaid({ text: "It is back." }); }, "This could not be brought back.");
+  const changed = useChanged(form?.draft ?? null) && !working;
   const close = () => { if (!working) onClose(); };
   const why = kept.readOnly ? "Your role can see this, but not change it." : kept.offline ? "You are offline. You can change this when you are back online." : "";
 
   return (
-    <Dialog title={form ? (form.of ? "Change this time" : "Keep a time free of meetings") : "Time without meetings"} width={460} onClose={close}
+    <Dialog title={form ? (form.of ? "Change this time" : "Keep a time free of meetings") : "Time without meetings"} width={460} typed={changed} onClose={close}
       footer={form ? <>
         {kept.times.length > 0 ? <><Button kind="ghost" icon="left" disabled={working} onClick={() => { setForm(null); setProblem(null); wanted.current = ".kept-change, .kept-add"; }}>All times</Button><span class="grow" /></> : <><span class="grow" /><Button disabled={working} onClick={close}>Cancel</Button></>}
         <Button kind="primary" class="away-share" disabled={working || cannot} onClick={share}>Save for everyone in {place}</Button>

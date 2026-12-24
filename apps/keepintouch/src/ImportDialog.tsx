@@ -9,6 +9,8 @@ import { fullDate } from "./days";
 import type { Contact } from "./incoming";
 import { Dots } from "./PeopleList";
 import { explain } from "./usePeople";
+import { FileRefusal, readBytes } from "@mini/bring/text";
+import { readWorkbook } from "@mini/bring/sheet";
 import { bytesToText, isVcard, readVcards } from "./vcard";
 
 const SEARCH_FROM = 9;
@@ -28,6 +30,8 @@ function readFile(text: string, today: string, names: ReadonlySet<string>, dayFi
 const usual = (r: Read): Set<number> => new Set(r.people.filter((p) => p.birthday && !p.here).map((p) => p.key));
 const has = (p: Contact): string => [p.birthday && fullDate(p.birthday), p.phone && "phone", p.email && "email", p.address && "address"].filter(Boolean).join(", ");
 
+/** Address books with photos in them are large. */
+const BYTES_MAX = 60 * 1024 * 1024;
 interface ImportDialogProps { names: ReadonlySet<string>; circles: readonly string[]; today: string; onAdd: (people: Contact[], step: (done: number) => void) => Promise<void>; /** A file chosen already, in Mini's "Bring something in". */ brought?: BroughtFile[] | undefined; onClose: () => void }
 export function ImportDialog({ names, circles, today, onAdd, brought, onClose }: ImportDialogProps) {
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
@@ -44,7 +48,10 @@ export function ImportDialog({ names, circles, today, onAdd, brought, onClose }:
   }
   async function choose([f]: File[]) {
     if (!f) return;
-    try { look({ name: f.name, text: bytesToText(new Uint8Array(await f.arrayBuffer())) }); } catch { setError("This file could not be read. Choose it again, or another one."); }
+    try {
+      const bytes = await readBytes(f, BYTES_MAX), book = await readWorkbook(bytes);
+      look({ name: f.name, text: book?.text ?? bytesToText(bytes) });
+    } catch (e) { setError(e instanceof FileRefusal ? e.message : "This file could not be read. Choose it again, or another one."); }
   }
   useGiven(brought, (files) => choose(files.map((f) => f.file)));
   const people = read?.people ?? [];
@@ -66,7 +73,7 @@ export function ImportDialog({ names, circles, today, onAdd, brought, onClose }:
       sub="A contact file (.vcf) from your phone or address book, or a table (.csv) with names and birthdays. It is read here, and you choose who to add."
       footer={<><Button onClick={onClose}>Cancel</Button>{read && <BusyButton kind="primary" busy={!!busy} busyLabel={busy} disabled={!count} onClick={() => void add()}>{count ? `Add ${count} ${count === 1 ? "person" : "people"}` : "Add people"}</BusyButton>}</>}>
       <div class="kt-form">
-        <FilePicker ariaLabel="Contact file or table" accept=".vcf,.vcard,.csv,.txt,text/vcard,text/x-vcard,text/csv" buttonLabel={file ? "Choose another file" : "Choose file"} fileNames={file ? [file.name] : []} onFiles={(f) => void choose(f)} />
+        <FilePicker ariaLabel="Contact file or table" accept=".vcf,.vcard,.csv,.txt,.xlsx,text/vcard,text/x-vcard,text/csv" buttonLabel={file ? "Choose another file" : "Choose file"} fileNames={file ? [file.name] : []} onFiles={(f) => void choose(f)} />
         <ErrorNote error={error} />
         {file && table?.unsure && (
           <div class="kt-field">

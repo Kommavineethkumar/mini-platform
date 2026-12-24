@@ -72,7 +72,7 @@ it("keeps the filters row hidden at rest and opens it from Filters", async () =>
 it("puts every action that left the toolbar in More", async () => {
   await mount([task(0)]);
   await act(() => (toolbar().querySelector('button[aria-label="More"]') as HTMLButtonElement).click());
-  expect(menuRows()).toEqual(["Milestones", "Import tasks", "Export tasks", "Share snapshot", "Board settings", "Mentions", "Keyboard shortcuts?", "Refresh board"]);
+  expect(menuRows()).toEqual(["Milestones", "Request forms", "Import tasks", "Export tasks", "Share snapshot", "Board settings", "Mentions", "Keyboard shortcuts?", "Refresh board"]);
 });
 
 it("puts what brings tasks in and out under one name once the menu grows long", async () => {

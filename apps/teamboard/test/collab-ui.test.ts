@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The organisation board in the view: search, quick filters, table, undo, keyboard, live sync and sharing, against a fake portal.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -129,6 +129,9 @@ const openMentions = async () => {
   await viaMore("Mentions");
   return must([...host.querySelectorAll("details")].find(node => node.querySelector("summary")?.textContent === "Mentions"), "Mentions");
 };
+
+/** Reading the whole board's code takes seconds on a busy machine: it is no part of what the first test here times. */
+beforeAll(async () => { await import("../src/Board"); }, 60_000);
 
 async function mount(context = ctx) {
   const { Board } = await import("../src/Board");

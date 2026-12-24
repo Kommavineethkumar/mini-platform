@@ -1,5 +1,6 @@
 // What the team pays for: what has to be decided or cancelled, what runs on, and what is over folded away.
 import { Button, Disclosure, EmptyPanel, Field, IconButton, ListRow, Skeleton, useListMotion, RollingFigures } from "@mini/kit";
+import { Fragment } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { AheadPart } from "./AheadPart";
 import { worthLooking } from "./ahead";
@@ -47,8 +48,10 @@ export function TeamHead({ subs, onAdd, onMore }: { subs: TeamSubs; onAdd: () =>
         {sums.length > 0 && <p class="muted">{countText(rows)}</p>}
         {limit && <p class={isOver(limit, rows) ? "bi-over-limit" : "muted"}>{limitText(limit, rows, sayPrice)}</p>}
       </div>
-      {can && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onAdd}>Add a subscription</Button>}
-      <IconButton icon="more" label="More" haspopup="menu" onClick={onMore} />
+      <span class="bi-head-acts">
+        {can && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onAdd}>Add a subscription</Button>}
+        <IconButton icon="more" label="More" haspopup="menu" onClick={onMore} />
+      </span>
     </header>
   );
 }
@@ -77,7 +80,7 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
   const price = ({ sub }: Row) => <span class="bi-cost" aria-hidden="true"><Price amount={sub.amount} currency={sub.currency} about={sub.varies} /></span>;
   const spoken = ({ sub }: Row) => `${sayPrice(sub.amount, sub.currency, sub.varies)} ${howOften(sub)}`;
   const rise = (r: Row) => (r.where !== "over" && newPrice(r, today) ? changeText(r, sayPrice) : "");
-  const line = (words: readonly string[]) => words.filter(Boolean).map((w, i) => <span key={i} class="bi-fact">{i ? w : capital(w)}</span>).flatMap((w, i) => (i ? [" · ", w] : [w]));
+  const line = (words: readonly string[]) => words.filter(Boolean).map((w, i, all) => <Fragment key={i}><span class="bi-fact">{i ? w : capital(w)}{i < all.length - 1 && " ·"}</span> </Fragment>);
 
   const plain = (r: Row) => {
     const words = r.where === "over" ? [stateText(r, today), howOften(r.sub)] : [r.trial ? `free until ${dateText(r.trial, today)}` : `renews ${whenText(r.next, today)}`, howOften(r.sub), rise(r), keeperText(r, me), useText(r)];

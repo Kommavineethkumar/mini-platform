@@ -15,6 +15,7 @@ import {
 import { ownZone, zoneOf } from "./secondClock";
 import type { Team } from "./useTurns";
 import type { WorkHours } from "./workHours";
+import { useChanged } from "./useChanged";
 
 type OpenRoom = CollabRoom<OpenValue, never>;
 type EventRoom = CollabRoom<ScheduleEvent, never>;
@@ -361,11 +362,12 @@ function Mine({ hours, work, place, now, hour12, onShared, onClose }: OpenHoursD
     setSaid({ text: `${hours.offline ? "Stopped here. The others stop seeing it once you are back online." : "Stopped. Nobody can take these times any more."} Times that were taken stay on the schedule.`, undo: back });
   }, "This was not stopped.");
   const undo = (back: () => Promise<void>) => void run(async () => { await back(); wanted.current = ".open-add"; if (alive.current) setSaid({ text: "It is offered again." }); }, "This could not be brought back.");
+  const changed = useChanged(draft) && !working;
   const close = () => { if (!working) onClose(); };
   const form = (d: OpenDraft | null, change?: Offer) => { setDraft(d); setOf(change ? { offer: change, was: change.value } : null); setTried(false); setProblem(null); setSaid(null); wanted.current = d ? ".open-form input" : ".open-add"; };
 
   return (
-    <Dialog title={draft ? (of ? "Change your open hours" : "Offer times to meet") : "Your open hours"} width={460} onClose={close}
+    <Dialog title={draft ? (of ? "Change your open hours" : "Offer times to meet") : "Your open hours"} width={460} typed={changed} onClose={close}
       footer={draft ? <>
         {hours.mine.length > 0 ? <><Button kind="ghost" icon="left" disabled={working} onClick={() => form(null)}>Your open hours</Button><span class="grow" /></> : <><span class="grow" /><Button disabled={working} onClick={close}>Cancel</Button></>}
         <Button kind="primary" class="away-share" disabled={working || hours.offline || hours.readOnly} onClick={share}>{of ? "Save for" : "Share with"} everyone in {place}</Button>

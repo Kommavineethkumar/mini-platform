@@ -54,6 +54,9 @@ This page says what you can do in Mini after the changes that reached `main` on 
 - **Ask for a look:** Ask named teammates to look at an item, get "Looks good" or "Needs changes" from each, and remind the ones who have not answered.
 - **Going away:** Say when you are back, who covers for you and what they should know, then hand your tasks, discussions and topics to a teammate in one go.
 - **Goals:** Give a workspace or project up to five goals linked to tasks and milestones, and see on Home how far each one is.
+- **Ask everyone a question:** Start a poll in a workspace or project, and everyone answers with one press on Home. Names show, and it closes by itself.
+- **Look back at finished work:** Everyone says what went well, what did not and what to change, and the next steps go on the board. Names show.
+- **Team rules:** Set what Mini does by itself when a task is finished, moved, added or given to somebody, such as adding the next task or telling a teammate. See what each rule did, take it back, or switch it off.
 - **Find a time:** Pick a teammate and get the next times when you are both free, with their local time, then invite them in one press.
 - **Share a room:** Send your room to a teammate, or make it the layout for the whole team if you manage the workspace or project.
 - **See your company's logo:** The workspace button and menu show your company's logo or colour.

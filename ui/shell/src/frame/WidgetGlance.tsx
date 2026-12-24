@@ -11,6 +11,7 @@ import { normalizeWidgetStyle, widgetPreset, type WidgetData, type WidgetOpen } 
 import { WidgetIcon } from "./widgetIcon";
 import { appById, openCore } from "../state/store";
 import { audienceFilter } from "../state/widgetAudience";
+import { isCovered } from "../state/widgetsCovered";
 import { runWidgetButton, runWidgetMany } from "../state/widgetButton";
 import { closeWidgetGlance, widgetsAtAGlance } from "../state/widgetGlance";
 import { fixWidget, widgetLine } from "../state/widgetLine";
@@ -19,6 +20,7 @@ import { openWidgetTarget, readWidget, unwatchWidgets, watchWidgets, widgetNow, 
 import { instanceKey, type SidebarWidget } from "../state/widgetsModel";
 import { peekFooter } from "./TopbarPeek";
 import { useSaid } from "./useSaid";
+import { WidgetCovered } from "./WidgetCovered";
 import { RedactedView } from "./WidgetView";
 import "./widgetGlance.css";
 
@@ -30,16 +32,17 @@ const go = (to: WidgetOpen) => { closeWidgetGlance(); openWidgetTarget(to); };
 function GlanceCard({ w, first, tab, onFocus, onKeyDown }: { w: SidebarWidget; first: boolean; tab: boolean; onFocus: () => void; onKeyDown: (e: KeyboardEvent) => void }) {
   const app = appById.value.get(w.app);
   const def = app?.manifest.widgets?.find((x) => x.id === w.widget);
-  const st = widgetStates.value[instanceKey(w.app, w.widget, w.input)];
+  const key = instanceKey(w.app, w.widget, w.input), covered = isCovered(key), st = widgetStates.value[key];
   const live = useCountdown(st?.data);
-  const { said, say, clear } = useSaid();
+  const { said: told, say, clear } = useSaid();
+  const said = covered ? null : told;
   if (!app || !def) return null;
   const name = app.manifest.name, title = titleWithChoice(w, def.title);
-  const f = live ? audienceFilter(live, def.privacy, "sidebar") : null;
+  const f = live ? audienceFilter(live, def.privacy, "sidebar", key) : null;
   const full = f?.level === "full" ? f.data as unknown as WidgetData | undefined : undefined;
   const drawn = f?.level === "glance" ? f.glance : undefined;
   const state = widgetLine(w, st);
-  const { line, taken } = state;
+  const { taken } = state, line = covered ? null : state.line;
   const foot = peekFooter(full?.footer, { app: w.app, name, view: def.detail?.view });
   const act = f?.interactive ? {
     open: go,
@@ -47,7 +50,7 @@ function GlanceCard({ w, first, tab, onFocus, onKeyDown }: { w: SidebarWidget; f
     runMany: (list: Parameters<typeof runWidgetMany>[1]) => { clear(); return runWidgetMany(w.app, list, () => void readWidget(w, true), say); },
   } as unknown as WgActions : undefined;
   const style = normalizeWidgetStyle(w.style);
-  const body = full ? undefined
+  const body = covered ? <WidgetCovered k={key} title={def.title} /> : full ? undefined
     : f?.level === "redacted" && f.data ? <RedactedView data={f.data} limitedBy={f.limitedBy} rows={ROWS} />
     : drawn?.text ? <div class="wv wv-empty">{drawn.icon && <Icon name={drawn.icon} size={13} />} {drawn.text}</div>
     : f?.level === "hidden" ? <div class="wv wv-empty">Hidden for privacy.</div>
@@ -58,7 +61,7 @@ function GlanceCard({ w, first, tab, onFocus, onKeyDown }: { w: SidebarWidget; f
     <div role="group" class="wgl-card" data-wgl-card="" data-widget={`${w.app}/${w.widget}`} aria-label={`${title}, ${name}`} tabIndex={tab ? 0 : -1} autofocus={first} onFocus={onFocus} onKeyDown={onKeyDown as never}>
       <WidgetCard size="m" title={title} icon={<WidgetIcon app={w.app} widget={w.widget} size={18} />} style={style} preset={widgetPreset(style.preset)}
         data={full ? { ...full, footer: foot.footer } as unknown as WgData : undefined} body={body} act={act} rows={ROWS} now={widgetNow.value} />
-      {line && <WidgetStateLine tone={line.tone === "info" ? "muted" : line.tone} text={line.said ? "" : line.text} action={line.action && line.actionLabel ? { label: line.actionLabel, onClick: () => { if (taken || line.action === "enable" || line.action === "install" || line.action === "choose") closeWidgetGlance(); fixWidget(w, state); } } : undefined} />}
+      {line && <WidgetStateLine tone={line.tone === "info" ? "muted" : line.tone} text={line.said ? "" : line.text} action={line.action && line.actionLabel ? { label: line.actionLabel, onClick: () => { if (taken || line.action === "enable" || line.action === "install" || line.action === "choose" || line.action === "signin") closeWidgetGlance(); fixWidget(w, state); } } : undefined} />}
       <div class="wgl-f">
         <span class="wgl-said" role="status">{said ? <><Icon name="check" size={13} /><span class="t">{said.text}</span></> : <span class="t">{foot.beside}</span>}</span>
         {said?.undo && <button type="button" class="btn ghost sm" onClick={() => { const undo = said.undo; clear(); undo?.(); }}>Undo</button>}

@@ -282,6 +282,15 @@ describe("while a workspace shares the records", () => {
     await wait(() => expect(h.text()).toContain("It is as it was before."));
     await wait(() => expect(kim.list()).toBe(""));
   });
+  it("makes way while the person has something open in the line, and is back in it afterwards", async () => {
+    const sam = await share(office(draft())), way = () => sam.win.document.querySelectorAll("[data-mini-records]");
+    await wait(() => expect(sam.el("[data-mini-team-bar] .mt-row > [data-mini-records]")).toBeTruthy());
+    sam.press("Manage"); await says(sam, "Stop sharing");
+    await wait(() => expect(way()).toHaveLength(0));
+    sam.press("Cancel");
+    await wait(() => expect(sam.el("[data-mini-team-bar] .mt-row > [data-mini-records]")).toBeTruthy());
+    expect(way()).toHaveLength(1);
+  });
   it("refuses more than a shared table holds, and a person who may only look", async () => {
     const o = office(draft()), sam = await share(o), h = hand(sam);
     await h.open();
