@@ -40,6 +40,7 @@ import { labSwitchOn, useLabSwitch } from "./labSwitch";
 import { PageView } from "./previews/PageView";
 import { PicturesGrid } from "./previews/PicturesGrid";
 import { PictureView } from "./previews/PictureView";
+import { usePictureEdit } from "./pictureedit/usePictureEdit";
 import { PickBox, usePicking } from "./pick/usePicking";
 import { useShelf } from "./shelf/useShelf";
 import { isShowFile, onShowFile, useRowInSight } from "./showFile";
@@ -1224,6 +1225,14 @@ export function App() {
     },
     failed: setError,
   });
+  const pictureEdit = usePictureEdit({ // Crop and resize a picture (Labs: pictureedit/)
+    workspace: itemWorkspace, available: itemsAvailable, run: runItem,
+    saved: (copy, words) => {
+      undoLast.did({ kind: "add", paths: [copy.path] }, words);
+      refreshShownFolder(); searchAgain(); rowInSight(copy.path);
+      setAutoFile(null); void openFile(copy.path, true, narrow ? "preview" : undefined);
+    },
+  });
   const openTrash = useCallback(() => { setTrashOpen(true); }, []);
   useLayoutEffect(() => mini.handle("files.trash.open.v1", async () => { openTrash(); return { opened: true }; }), [openTrash]);
   const restoreNow = async (choice: RestoreChoice) => {
@@ -1906,7 +1915,7 @@ export function App() {
   /** The Labs view of the open file (previews/), which draws its own line of facts; nothing while it is being edited. */
   const richPreview = () => {
     if (!labPreviews || edit || !preview || !selection) return null;
-    if (preview.kind === "image") return <PictureView key={previewRequest.current} path={selection} size={preview.size} />;
+    if (preview.kind === "image") return <PictureView key={previewRequest.current} path={selection} size={preview.size} edit={pictureEdit.edit(selection)} />;
     if (preview.kind === "markdown") return <PageView key={previewRequest.current} path={selection} text={preview.content ?? ""} size={preview.size}
       openFile={(file) => { if (openedWorkspace.current === mini.context?.workspace) void openFile(file); }} />;
     return null;
@@ -1930,7 +1939,8 @@ export function App() {
         action={{ label: "Open in Reader", icon: "reader", disabled: readerOpening.has(readerKey(selection)), onClick: () => void openInReader(selection, request, workspace) }}>Open in Reader for page view, reflow, search, and citations.</EmptyPanel>;
     }
     if (tablesLab && isTableFile(selection, preview)) return <TableView key={previewRequest.current} path={selection} preview={preview} copy={copyText} />;
-    if (["image", "binary", "oversize"].includes(preview.kind)) return <EmptyPanel fill icon={preview.kind === "image" ? "image" : "file"} title={basename(selection)} body={preview.summary}>{preview.kind === "image" ? "Image previews are metadata only." : undefined}</EmptyPanel>;
+    const editPicture = preview.kind === "image" ? pictureEdit.edit(selection) : undefined;
+    if (["image", "binary", "oversize"].includes(preview.kind)) return <EmptyPanel fill action={editPicture && { label: "Edit picture…", onClick: editPicture }} icon={preview.kind === "image" ? "image" : "file"} title={basename(selection)} body={preview.summary}>{preview.kind === "image" ? "Image previews are metadata only." : undefined}</EmptyPanel>;
     // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
     if (preview.kind === "csv") return <section class="csv-wrap" aria-label="Table" tabIndex={0}><table>{preview.summary && <caption>{preview.summary}</caption>}<tbody>{(preview.rows ?? []).map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci} scope="col">{cell}</th> : <td key={ci}>{cell}</td>)}</tr>)}</tbody></table></section>;
     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
@@ -2021,6 +2031,7 @@ export function App() {
       { key: "move-file", label: "Move to…", icon: "move", disabled: itemBusy, onSelect: () => openPicker("Move", file) },
     ];
     const groups = (name: MoreRow[], twin: MoreRow[]): MoreRow[][] => [go, [
+      ...pictureEdit.rows(file),
       ...(find.can ? [{ key: "find", label: "Find in this file", icon: "search" as const, shortcut: formatShortcut("Mod+F"), onSelect: find.open }] : []),
       ...name,
       { key: "rename-file", label: "Rename file", icon: "edit", disabled: savingFile || renamingFile.current, onSelect: renameFile },
@@ -2182,7 +2193,7 @@ export function App() {
     {rowMenu.layer}
     {space.layer}
     {copies.layer}
-    {comparing.layer}{shelf.layer}
+    {comparing.layer}{shelf.layer}{pictureEdit.layer}
     {tidy.layer}
     {names.layer}
     {diskReview && <Dialog title="Compare with disk" sub="Read-only snapshot, up to 500 lines. Your draft and the version used for Save are unchanged." onClose={closeDiskReview} footer={<>
