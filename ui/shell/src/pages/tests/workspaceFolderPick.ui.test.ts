@@ -85,6 +85,61 @@ describe("Settings › Workspaces, opened by Choose folder", () => {
     expect(dialog()).toBeNull();
   });
 
+  it("walks to a folder from the home folder, and saves the one it stands in", async () => {
+    const tree: Record<string, string[]> = { "/home/pat": ["Documents", "Music"], "/home/pat/Documents": ["Ferry"], "/home/pat/Documents/Ferry": [], "/home": ["pat"] };
+    const ask = vi.spyOn(api, "folders").mockImplementation(async (path) => {
+      const at = path || "/home/pat", inside = tree[at];
+      if (!inside) throw new Error("This folder is not there.");
+      return { path: at, parent: at.slice(0, at.lastIndexOf("/")) || "/", folders: inside.map((name) => ({ name, path: `${at}/${name}` })), more: false };
+    });
+    await open({ section: "workspaces", edit: "local:ws_2", focus: "folder", n: 1 });
+    const list = () => document.querySelector('[role="dialog"] section');
+    expect(list()?.getAttribute("aria-label")).toBe("Folders in Home folder");
+    expect(folderInput().value).toBe("");
+    await press("Save");
+    expect(dialog()?.textContent).toContain("Choose a folder first.");
+    expect(api.updateLocalWorkspace).not.toHaveBeenCalled();
+    await press("Documents"); await settle();
+    expect(folderInput().value).toBe("/home/pat/Documents");
+    expect(document.activeElement?.textContent).toBe("Ferry");
+    await press("Ferry"); await settle();
+    expect(list()?.textContent).toBe("No folders in here.");
+    await press("Up"); await settle();
+    expect(folderInput().value).toBe("/home/pat/Documents");
+    // A typed path is followed, and one that is not there says so while the list stays.
+    await act(() => { const i = folderInput(); i.value = "/home/pat/Musi"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+    await vi.waitFor(() => expect(ask).toHaveBeenLastCalledWith("/home/pat/Musi"));
+    await settle();
+    expect(dialog()?.querySelector("[role=alert]")?.textContent).toContain("not there");
+    await press("Ferry"); await settle();
+    await press("Save"); await settle();
+    expect(api.updateLocalWorkspace).toHaveBeenCalledWith("local:ws_2", { name: "Ferry notes", folder: "/home/pat/Documents/Ferry" });
+  });
+
+  it("asks for a typed path where the folders cannot be shown", async () => {
+    vi.spyOn(api, "folders").mockRejectedValue(new Error("Not found"));
+    await open({ section: "workspaces", edit: "local:ws_2", focus: "folder", n: 1 });
+    expect(dialog()?.textContent).toContain("Type the path of one instead.");
+    expect(folderInput().placeholder).toContain("projects");
+  });
+
+  it("shows the drives above a drive on Windows", async () => {
+    vi.spyOn(api, "folders").mockImplementation(async (path) => ({ path: path || "C:\\", folders: [{ name: "Users", path: "C:\\Users" }], more: false, drives: ["C:\\", "D:\\"] }));
+    await open({ section: "workspaces", edit: "local:ws_2", focus: "folder", n: 1 });
+    await press("Up"); await settle();
+    await press("D:\\"); await settle();
+    expect(folderInput().value).toBe("D:\\");
+  });
+
+  it("keeps the folder optional, behind Browse, for a new workspace", async () => {
+    vi.spyOn(api, "folders").mockResolvedValue({ path: "/home/pat", parent: "/home", folders: [{ name: "Work", path: "/home/pat/Work" }], more: false });
+    await open({ section: "workspaces" });
+    await press("New workspace");
+    expect(api.folders).not.toHaveBeenCalled();
+    await press("Browse"); await settle();
+    expect(document.activeElement?.textContent).toBe("Work");
+  });
+
   it("keeps a closed dialog closed, and opens nothing for an unknown workspace", async () => {
     await open({ section: "workspaces", edit: "local:ws_2", focus: "folder", n: 1 });
     await press("Cancel");

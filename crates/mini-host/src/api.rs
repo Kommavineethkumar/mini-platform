@@ -71,6 +71,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/local/workspaces", post(create_workspace))
         .route("/local/workspaces/{id}", patch(update_workspace).delete(delete_workspace))
         .route("/local/workspaces/{id}/seed", get(seed_place).post(seed_workspace))
+        .route("/local/folders", get(crate::folders::get))
         .route("/team/workspace-folder", put(set_team_folder))
         .route("/accounts", get(list_accounts).post(connect_account))
         .route("/accounts/{id}", delete(delete_account))

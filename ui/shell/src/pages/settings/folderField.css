@@ -1,0 +1,13 @@
+/* The folders under a folder field (FolderField.tsx): where you are, and what is inside. */
+.ff { display: flex; flex-direction: column; margin-top: var(--sp-2); min-height: 232px; border: 1px solid var(--hair); border-radius: var(--r-md); overflow: hidden; }
+.ff-at { display: flex; align-items: center; gap: var(--sp-2); flex: none; padding: var(--sp-1); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); min-width: 0; }
+.ff-at b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
+.ff-list { flex: 1; max-height: 190px; overflow: auto; padding: var(--sp-1); }
+.ff-list:focus { outline: none; }
+.ff-row { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 28px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; }
+.ff-row > svg { flex: none; color: var(--muted); }
+.ff-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ff-row:hover { background: var(--hover); }
+.ff-row:active { background: var(--press); }
+.ff-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ff-none { margin: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }

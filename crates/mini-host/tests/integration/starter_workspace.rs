@@ -77,6 +77,12 @@ async fn shell_seed_is_private_idempotent_and_ready_for_apps() {
     assert_eq!(call("POST", url(&seed), app.clone(), json!({})).await.0, 403);
 
     assert_eq!(call("GET", url(&seed), app.clone(), json!({})).await.0, 403);
+    // Walking the computer's folders is the shell's: an app keeps to its own roots.
+    let walk = format!("/local/folders?path={}", temp.path().to_str().unwrap());
+    assert_eq!(call("GET", url(&walk), app.clone(), json!({})).await.0, 403);
+    assert_eq!(call("GET", url(&walk), None, json!({})).await.0, 401);
+    let (status, walked) = call("GET", url(&walk), shell.clone(), json!({})).await;
+    assert_eq!((status, &walked["folders"][0]["name"]), (200, &json!("profile")), "{walked}");
     let (status, place) = call("GET", url(&seed), shell.clone(), json!({})).await;
     assert_eq!((status, place), (200, json!({ "folder": profile.join("workspaces").join("personal") })));
     assert!(!profile.join("workspaces").exists(), "asking makes nothing");
@@ -245,5 +251,36 @@ async fn the_folder_an_older_mini_made_is_found_again() {
     assert_eq!(t.made("Personal").await.1, "personal");
     assert_eq!(std::fs::read_to_string(t.folder("personal").join("Scratchpad.md")).unwrap(), "mine");
     assert_eq!(t.made("Personal").await.1, "personal-2");
+    t.host.shutdown.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn choosing_a_folder_shows_the_names_of_folders_and_nothing_else() {
+    let t = Mini::new().await;
+    let at = t.temp.path().join("Things");
+    for name in ["b", "Alpha", ".ssh", "c d"] {
+        std::fs::create_dir_all(at.join(name)).unwrap();
+    }
+    std::fs::write(at.join("secret.txt"), "x").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(at.join("secret.txt"), at.join("a-link-to-a-file")).unwrap();
+    let walk = |path: &str| format!("/local/folders?path={path}");
+    let (status, list) = t.ask("GET", &walk(at.to_str().unwrap()), json!({})).await;
+    assert_eq!(status, 200, "{list}");
+    let names: Vec<_> = list["folders"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Alpha", "b", "c d"]);
+    assert_eq!((&list["path"], &list["parent"], &list["more"]), (&json!(at), &json!(t.temp.path()), &json!(false)));
+    assert_eq!(list["folders"][0]["path"], json!(at.join("Alpha")));
+    // It starts at home, and takes only a full path.
+    assert_eq!(t.ask("GET", "/local/folders", json!({})).await.1["path"], json!(std::env::home_dir().unwrap()));
+    for path in ["Documents", "../etc", "~/../etc"] {
+        assert_eq!(t.ask("GET", &walk(path), json!({})).await.0, 400, "{path}");
+    }
+    assert_eq!(t.ask("GET", &walk(at.join("gone").to_str().unwrap()), json!({})).await.0, 404);
+    for n in 0..501 {
+        std::fs::create_dir(at.join("b").join(format!("f{n}"))).unwrap();
+    }
+    let (_, long) = t.ask("GET", &walk(at.join("b").to_str().unwrap()), json!({})).await;
+    assert_eq!((long["folders"].as_array().unwrap().len(), &long["more"]), (500, &json!(true)));
     t.host.shutdown.shutdown();
 }

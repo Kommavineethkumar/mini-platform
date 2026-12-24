@@ -649,6 +649,9 @@ export interface CatalogWithStatus {
   uncheckedUpdates?: { id: string; name: string }[];
 }
 
+/** One folder's folders. `parent` is missing at the top; `drives` only on Windows. */
+export interface FolderList { path: string; parent?: string; folders: { name: string; path: string }[]; more: boolean; drives?: string[] }
+
 export const api = {
   status: () => req<HostStatus>("GET", "/api/v1/status"),
   /**
@@ -675,6 +678,8 @@ export const api = {
   /** Where `seedWorkspace` would make the folder. Makes nothing. */
   seedPlace: (id: string) => req<{ folder: string }>("GET", `/api/v1/local/workspaces/${encodeURIComponent(id)}/seed`),
   seedWorkspace: (id: string) => req<{ id: string; name: string; folder?: string }>("POST", `/api/v1/local/workspaces/${encodeURIComponent(id)}/seed`, {}),
+  /** The folders inside one folder of the computer Mini runs on, to choose one from; the home folder for "". */
+  folders: (path: string) => req<FolderList>("GET", `/api/v1/local/folders?path=${encodeURIComponent(path)}`),
   /** The folder a team workspace has on this computer; null takes it away. */
   setTeamFolder: (context: Context, folder: string | null) => req<{ workspace: string; folder: string | null }>("PUT", "/api/v1/team/workspace-folder", { context, folder }),
   updateLocalWorkspace: (id: string, patch: { name?: string; folder?: string | null }) => req("PATCH", `/api/v1/local/workspaces/${encodeURIComponent(id)}`, patch),

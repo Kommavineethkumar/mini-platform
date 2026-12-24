@@ -46,6 +46,7 @@ pub mod engines;
 pub mod env;
 pub mod environments;
 pub mod error;
+mod folders; // the names of this computer's folders, for the person choosing one for a workspace; the shell alone
 mod grants; // per-app file grants: an app's files reach only its own frame
 pub mod hygiene;
 mod packet_presence;

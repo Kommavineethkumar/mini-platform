@@ -15,6 +15,7 @@ Who may call: **S** shell token, **A** app token (own app only), **X** external 
 | POST | `/api/v1/local/workspaces` | S | `{name, folder?}` → workspace |
 | PATCH/DELETE | `/api/v1/local/workspaces/{id}` | S | rename / set folder / delete. A folder may start with `~` |
 | GET/POST | `/api/v1/local/workspaces/{id}/seed` | S | The folder Mini makes for a personal workspace that has none: `workspaces/<name>` in the profile, one for each workspace, with two short notes in it. GET → `{folder}`, where it would go, and makes nothing. POST makes it → workspace |
+| GET | `/api/v1/local/folders?path=` | S | The names of the folders inside one folder of this computer (the home folder when `path` is empty), for choosing a workspace's folder: `{path, parent?, folders: [{name, path}], more, drives?}`. Hidden folders are left out, files are never named, and an app cannot call it |
 | PUT | `/api/v1/team/workspace-folder` | S | `{context: {account, org?, workspace}, folder: string \| null}` → `{workspace, folder}`. The folder a team workspace has on this computer (D104), kept only here; its projects use it too. 404 when the workspace is not the person's |
 
 Personal workspace ids look like `local:ws_…`; team ones `acct_…/ws_…` ([design/workspaces.md](design/workspaces.md)). A name is 1 to 80 characters. Removing the last personal workspace is refused with `conflict`, also when an account is connected.
