@@ -11,6 +11,7 @@ import { launcherSearchOf, readLauncherScreen, type LauncherItem } from "@mini/t
 import type { LauncherSettings } from "@mini/types/launcherSettings";
 import { api } from "../../api/client";
 import { CROSS_MIN_CHARS, SEARCH_SOURCE_TIMEOUT_MS } from "../../state/crossSearch";
+import { lettingGo } from "../../state/letGo";
 import { titleMatch, type PaletteItem } from "../../state/rank";
 import { hasWords } from "../../state/words";
 import type { PaletteGroup } from "../palette/bar";
@@ -86,11 +87,11 @@ export interface AppThings { rows: PaletteItem[]; failed: readonly string[]; aga
 interface Got { q: string; workspace: string; rows: PaletteItem[]; failed: readonly string[] }
 const NOTHING: Got = { q: "", workspace: "", rows: [], failed: [] };
 
-async function askApp(s: AppSearch, query: string, context: Context | undefined): Promise<PaletteItem[]> {
+async function askApp(s: AppSearch, query: string, context: Context | undefined, invoke: typeof api.invoke): Promise<PaletteItem[]> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("no answer in time")), SEARCH_SOURCE_TIMEOUT_MS); });
-    const r = await Promise.race([api.invoke({ action: s.action, input: { query }, ...(context ? { context } : {}) }), late]);
+    const r = await Promise.race([invoke({ action: s.action, input: { query }, ...(context ? { context } : {}) }), late]);
     if (r.status !== "ok") throw new Error(`answered ${r.status}`);
     return thingRows(s, r.output, query);
   } finally { clearTimeout(timer); }
@@ -113,16 +114,17 @@ export function useAppThings({ on, q, searches, workspace, context, opening, bef
   useEffect(() => {
     if (!key) { setGot((g) => (g === NOTHING ? g : NOTHING)); return; }
     let live = true;
+    const out = lettingGo(api.invoke);
     const t = setTimeout(() => {
       const rows: PaletteItem[][] = asks.map(() => []), failed: string[] = [];
-      asks.forEach((s, i) => void askApp(s, query, context).then((r) => { rows[i] = r; }, (e) => { console.warn(`launcher: ${s.action}: ${(e as Error)?.message}`); failed.push(s.label); }).then(() => {
+      asks.forEach((s, i) => void askApp(s, query, context, out.invoke).then((r) => { rows[i] = r; }, (e) => { if (!live) return; console.warn(`launcher: ${s.action}: ${(e as Error)?.message}`); failed.push(s.label); }).then(() => {
         // An answer for a workspace the person has since left is dropped.
         if (!live || now.current !== workspace) return;
         before();
         setGot({ q: query, workspace, rows: rows.flat(), failed: [...failed] });
       }));
     }, AFTER_MS);
-    return () => { live = false; clearTimeout(t); };
+    return () => { live = false; clearTimeout(t); out.stop(); };
   }, [key, turn]);
   return useMemo(() => {
     if (!key || got.workspace !== workspace) return { rows: [], failed: [], again };
