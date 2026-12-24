@@ -170,9 +170,9 @@ describe("asking for one", () => {
   });
   it("is over once they have it or it is no longer shared", () => {
     const mine = ask(ben), other = ask(boss);
-    expect(leftOver([at("i:1", drill), mine, other], "u2")).toEqual([]);
-    expect(leftOver([at("i:1", handTo(drill, ben, DAY)), mine, other], "u2")).toEqual([mine]);
-    expect(leftOver([mine, other], "u2")).toEqual([mine]);
+    expect(leftOver([at("i:1", drill), mine, other], "u2", DAY)).toEqual([]);
+    expect(leftOver([at("i:1", handTo(drill, ben, DAY)), mine, other], "u2", DAY)).toEqual([mine]);
+    expect(leftOver([mine, other], "u2", DAY)).toEqual([mine]);
     expect(row(handTo(drill, ben, DAY), asha, [mine]).asks).toEqual([]);
   });
 });
@@ -185,9 +185,9 @@ it("keeps a small picture beside its thing, and nothing but a picture", () => {
   expect(entryProblem("p:1~u1", picture.value)).not.toBeNull();
   expect(rowsOf([at("i:1", drill), at("i:2", drill), picture], "u1", DAY).map((r) => r.picture)).toEqual([url, undefined]);
   // Left behind by a thing that is no longer shared: whoever put it there clears it away.
-  expect(leftOver([picture], "u1")).toEqual([picture]);
-  expect(leftOver([picture], "u2")).toEqual([]);
-  expect(leftOver([at("i:1", drill), picture], "u1")).toEqual([]);
+  expect(leftOver([picture], "u1", DAY)).toEqual([picture]);
+  expect(leftOver([picture], "u2", DAY)).toEqual([]);
+  expect(leftOver([at("i:1", drill), picture], "u1", DAY)).toEqual([]);
 });
 
 it("finds a thing by its name, its place or who has it", () => {

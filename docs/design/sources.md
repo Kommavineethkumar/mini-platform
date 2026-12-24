@@ -5,14 +5,14 @@ at its passage has to be searched for by hand, so the apps share one shape for t
 
 | Kind | Fields | Opens |
 |---|---|---|
-| `page` | `url`, `title?`, `quote?` | the Browser at the page; at the passage when `quote` is given (`{ url, quote }`); at a moment of its video when the address names one (`#t=754`, [video-moments.md](video-moments.md)) |
+| `page` | `url`, `title?`, `quote?` | the Browser at the page; at the passage when `quote` is given (`{ url, quote }`) |
 | `document` | `path` (in the workspace), `page?`, `title?`, `quote?` | the Reader at the page, with the words lit (`{ path, page, quote }`) |
 | `file` | `path` (in the workspace), `title?` | Files, at the file: a picture, a table, plain text. An app older than this kind reads it as no source |
 | `note` | `id`, `title?` | the note |
 | `chat` | `id`, `title?` | the chat |
 
 * **Read it with `parseSource`, always.** It is the boundary between apps: only these fields, cut to size, and an address loses
-  its user name, password, fragment (but a moment of its video, `#t=754`), and the query fields that can carry a session or a campaign.
+  its user name, password, fragment, and the query fields that can carry a session or a campaign.
 * **Open it with `sourceView`**, on the person's own press, and name it with `sourceLabel` and `sourceOpenLabel`.
 * **A private tab has no source.** The Browser refuses before it reads the tab (cross-app-flow.md).
 * **A file's or a PDF's path is about this computer.** It never goes onto a board, a session or a page other people can see. A page's
@@ -30,6 +30,8 @@ A note keeps a source as readable Markdown and nothing else, so its text is all 
   beside it is the title of a file picked from the computer, which has no path, so it is not a source. A PDF that came from the web
   has its address before the file, `> — Source: Title · https://… · papers/a.pdf, page 3 · via Reader`: still one source, the file,
   and "Kept about this" for that page finds the note too;
+* `> — Source: march.pdf · Bills/march.pdf, page 2 · via Files`, for any file of the workspace: a PDF opens in the Reader, another file
+  in Files. The agent writes these when it sums up a folder ([folder-facts.md](folder-facts.md));
 * `> [Title · site](https://…)` as the last line of a quote, after an empty quoted line (a quote taken from the pane beside it);
 * `## Title` with the page's address under it, for the highlights the Browser gathers from several pages. Highlights carry their
   colour mark, which is taken off the words that are looked for.

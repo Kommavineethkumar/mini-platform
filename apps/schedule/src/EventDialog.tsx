@@ -90,14 +90,18 @@ export interface EventDialogProps {
   away?: ((value: ScheduleEvent, visibility: Visibility, changed: boolean) => { act?: Act; fold?: Fold } | null) | undefined;
   /** What Only me means here, and the choice to share when this person is busy (BusyView.tsx). Left out, nothing is shared. */
   onlyMeNote?: ComponentChildren;
-  /** "Find a time" (Labs), or without it who shares that they are busy then: what to show for the people on the event. `pick` fills in the date, the start and the end. */
-  finder?: ((value: ScheduleEvent, pick: (span: Span) => void, series: boolean) => ComponentChildren) | undefined;
+  /** "Find a time" (Labs), or without it who shares that they are busy then: what to show for the people on the event. `pick` fills in the date, the start and the end; `onlyMe`: it is this person's alone. */
+  finder?: ((value: ScheduleEvent, pick: (span: Span) => void, series: boolean, onlyMe: boolean) => ComponentChildren) | undefined;
   /** What the person already has at the chosen time (SameTimeLine.tsx), for an event that is new or was given another time. */
   alongside?: ((value: ScheduleEvent, pick: (span: Span) => void) => ComponentChildren) | undefined;
   /** "Second clock" (Labs): the chosen time, in words, in another zone. */
   elsewhere?: ((span: Span) => string) | undefined;
   /** What the person has in their other workspaces at that time (Labs, AwayEvents.tsx). For a whole series, the date that was opened. Only drawn. */
   alsoThen?: ((value: ScheduleEvent, at: Span) => ComponentChildren) | undefined;
+  /** What the team keeps free of meetings at that time (KeptView.tsx). `onlyMe`: it is this person's alone. Said, and in the way of nothing. */
+  keptThen?: ((value: ScheduleEvent, onlyMe: boolean) => ComponentChildren) | undefined;
+  /** Most of those invited are away on the date that was opened (away.ts), as a sentence: that date can be moved or left out from there. */
+  manyAway?: string | undefined;
   /** "End a little early" (Labs): the new event in `initial` was made shorter by this much. Left out while the lab is off. */
   early?: EndEarly | undefined;
   /** "Type an event" (Labs): the draft before what was typed was put into it, so closing asks about that as about anything typed here. */
@@ -171,7 +175,7 @@ const linksSaid = (r: OpenedLinks, name: string): string | null =>
 
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, linksTogether, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, linksTogether, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -445,6 +449,12 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
   const remove = (dates: Which) => {
     if (!composing.current && reviewingDeletion.current && onDelete) void submit("delete", () => onDelete(dates));
   };
+  const moveOne = () => { choose("one"); form.current?.querySelector<HTMLElement>('input[type="date"]')?.focus(); };
+  /** With an Undo in the page. Something typed and not saved would go with it, so then the question of Delete comes first. */
+  const leaveOut = () => {
+    if (!onDelete || composing.current || writing.current || currentDiscard.current) return;
+    if (changed) setDeleteReview(true); else void submit("delete", () => onDelete("one"));
+  };
   const askLinks = () => {
     if (!active.current || opening || !links || links.urls.length === 0) return;
     setLinksNote(null);
@@ -470,8 +480,8 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
     realStart.current = timeInput(span.start);
   };
   // Once someone is on the event: under People while its fields are open, else by the times, so typing a name never moves its own field.
-  const finding = finder && !readOnly && !allDay && value && value.attendees.length > 0
-    ? finder(value, pickTime, series && draft.repeat !== "none") : null;
+  const finding = finder && !readOnly && value && value.attendees.length > 0
+    ? finder(value, pickTime, series && draft.repeat !== "none", draft.visibility === "me") : null;
   // An event that is only looked at, or whose words change, says nothing: the grid shows what is beside it.
   const beside = alongside && !readOnly && !allDay && value && !clockError && draft.repeat === "none" && (mode === "new" || !keepsTimes(draft)) ? alongside(value, pickTime) : null;
 
@@ -666,6 +676,10 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
           {stillSaid && <p class="when-said">{stillSaid}</p>}
           {beside}
           {when && value && alsoThen?.(value, seenAt(value))}
+          {!readOnly && !allDay && value && keptThen?.(value, draft.visibility === "me")}
+          {canOnly && manyAway && !(oneDate && draft.date !== occurrenceDate) && <p class="when-said ask-times away-most"><span>{manyAway}</span>
+            {!oneDate && <button type="button" onClick={moveOne}>Move only this one</button>}
+            {onDelete && <button type="button" onClick={leaveOut}>Leave out this day</button>}</p>}
           {!allDay && ending.note}
           {question && <p class="when-said ask-times" data-asks>{question === "readyThere" ? "Is there a meeting for it already?" : question === "several" ? `These words name ${several?.days ?? 0} days.` : "Not sure when?"}{" "}
             <button type="button" onClick={acts[question]?.run}>{question === "readyThere" ? "Have it ready there" : acts[question]?.label}</button></p>}

@@ -156,6 +156,20 @@ describe("the card", () => {
     await show(digest({ read: "all", last: { cmd: "c2", ok: true, say: "Asked Ben to look at Launch plan." }, heard: "Ben is coming." }));
     expect([root.querySelector("textarea"), said()]).toEqual([null, "Asked Ben to look at Launch plan. Ben is coming."]);
   });
+  it("opens on the computer what a teammate has open, and says it once", async () => {
+    const d = digest({ read: "all", people: [{ ...ben, at: { id: "i-7", title: "Launch plan" } }, priya] });
+    expect([parseMatesDigest(d), parseMatesDigest({ ...d, people: [{ ...ben, at: { id: "i 7", title: "x" } }] })?.people]).toEqual([d, [ben]]);
+    await show(d);
+    await press("Write to someone");
+    await show({ ...d, last: { cmd: "c1", ok: true, say: "" } });
+    await press("Ben");
+    expect(root.textContent?.match(/Launch plan/g)).toHaveLength(1);
+    await press("Open it on your computer");
+    expect(sent[1]).toEqual({ mates: 1, place: "p-1", cmd: "c2", press: "go", to: "m-1", item: "i-7" });
+    expect(parseMatesWire(sent[1])).toEqual(sent[1]);
+    await show(digest({ read: "all", last: { cmd: "c2", ok: true, say: "Launch plan is open on your computer." } }));
+    expect([root.querySelector("textarea"), said()]).toEqual([null, "Launch plan is open on your computer."]);
+  });
   it("cannot be opened while the computer is away", async () => {
     await show(digest(), false);
     expect([button("Write to someone").disabled, said()]).toEqual([true, "Waiting for your computer."]);

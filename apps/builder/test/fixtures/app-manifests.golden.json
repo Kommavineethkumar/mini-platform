@@ -1008,6 +1008,11 @@
                 "stage"
               ],
               "description": "The field that says a customer is here already. Such a one is changed, not added again. Without it, all are added"
+            },
+            "once": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,60}$",
+              "description": "A name for this list. The same list sent again under it is not added twice"
             }
           },
           "required": [
@@ -1369,6 +1374,11 @@
                 "price"
               ],
               "description": "The field that says a order is here already. Such a one is changed, not added again. Without it, all are added"
+            },
+            "once": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,60}$",
+              "description": "A name for this list. The same list sent again under it is not added twice"
             }
           },
           "required": [

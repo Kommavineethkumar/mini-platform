@@ -105,6 +105,14 @@ describe("what is in it", () => {
   });
 });
 
+it("says when the team keeps its time free of meetings, as times alone, and nothing when it keeps none", () => {
+  const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone, kept = [{ id: "t", days: [1], from: 540, to: 720, zone, words: "Deep work" }];
+  const o = { titles: true, incomplete: false };
+  expect(dayFor([], TODAY, at(5, 9), { ...o, kept }).keptFree).toEqual([{ start: "2024-02-05T09:00", end: "2024-02-05T12:00" }]);
+  expect(dayFor([], { from: "2024-02-06", to: "2024-02-06" }, at(5, 9), { ...o, kept })).not.toHaveProperty("keptFree");
+  expect(dayFor([], TODAY, at(5, 9), o)).not.toHaveProperty("keptFree");
+});
+
 describe("the setting", () => {
   it("off gives busy blocks, and Chat's own setting does not turn the titles back on", async () => {
     const { out } = await run({ settings: { titlesInApps: false, chatReadsPrivate: true } });
@@ -126,6 +134,18 @@ describe("the setting", () => {
     expect(s?.description).toMatch(/^They stay on this device\./);
     expect(manifest.actions.find((a) => a.id === "schedule.day.v1")).toMatchObject({ sideEffect: "none", handler: "worker", input: { properties: { from: {}, to: {}, limit: {} } } });
   });
+});
+
+it("tells Focus alone, and only while Move the rest of the day is on, which events are time set aside", async () => {
+  const kv = { ...own,
+    "collab/v1/p/schedule/e/b1": saved({ title: "Budget sheet", kind: "build", start: at(5, 14), end: at(5, 15), about: { app: "dev.mini.teamboard", task: "t1", title: "Budget sheet" } }),
+    "collab/v1/p/schedule/e/w1": saved({ title: "Weekly", kind: "build", start: at(5, 16), end: at(5, 17), repeat: "weekly", about: { app: "dev.mini.teamboard", task: "t2", title: "Weekly" } }) };
+  const marked = async (o: Opts) => (await run({ kv, settings: { labsRestOfDay: true }, ...o })).out;
+  const titles = (out: unknown) => (out as DayList).events.filter((e) => e.movable).map((e) => e.title);
+  expect(titles(await marked({ actor: FOCUS }))).toEqual(["Budget sheet"]);
+  expect(titles(await marked({ actor: FOCUS, settings: {} }))).toEqual([]);
+  expect(titles(await marked({ actor: { kind: "app", appId: "dev.mini.capital" } }))).toEqual([]);
+  expect(titles(await marked({ actor: FOCUS, settings: { labsRestOfDay: true, titlesInApps: false } }))).toEqual([]);
 });
 
 it("while Mini is locked, or when the read fails, gives no event and one plain sentence", async () => {

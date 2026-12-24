@@ -76,7 +76,6 @@ export type LabId =
   | "focusframe"
   | "dotvote"
   | "tidyup"
-  | "boardfind"
   | "listnotes"
   | "outandback"
   | "speakernotes"
@@ -265,9 +264,7 @@ export type LabId =
   | "jsonview"
   | "logview"
   | "database"
-  | "readaloud"
-  | "formblanks"
-  | "chaptertime"
+  | "readaloud" | "formblanks" | "chaptertime"
   | "liveahead"
   | "findtime"
   | "holdfocus"
@@ -339,6 +336,7 @@ export type LabId =
   | "whatholds"
   | "dayparts"
   | "notetodos"
+  | "restofday"
   | "plannednext"
   | "saidanddone"
   | "nexttotasks"
@@ -364,8 +362,9 @@ export type LabId =
   | "translate"
   | "comparepages"
   | "openlinks"
-  | "moments"
   | "pageoffers"
+  | "pagelinks"
+  | "videonotes"
   | "newsshort"
   | "pageguide"
   | "siteswait"
@@ -472,7 +471,6 @@ export type LabId =
   | "bring"
   | "taskseverywhere"
   | "branchwork"
-  | "pagelinks"
   | "sametab"
   | "keepwidget"
   | "appdates"
@@ -485,6 +483,7 @@ export type LabId =
   | "foldersetup"
   | "newhere"
   | "recipewhen"
+  | "readinside"
   | "notecomments"
   | "notereads"
   | "todowho"
@@ -493,6 +492,9 @@ export type LabId =
   | "makeapp"
   | "darkpages"
   | "filldetails"
+  | "typedkept"
+  | "pagewords"
+  | "hideparts"
   | "workspacehistory"
   | "lookphotos"
   | "pdfpages"
@@ -1137,13 +1139,6 @@ export const LABS: readonly Lab[] = [
     sentence: "After Tidy up, a small note offers colour columns or most votes first, or puts everything back.",
     where: "Canvas, Arrange",
     switch: { kind: "app", app: CANVAS_APP, key: "labsLineUp" },
-  },
-  {
-    id: "boardfind",
-    name: "Find on the board",
-    sentence: "Press Mod+F, type a word, and every note that holds it lights up while the view glides from one to the next.",
-    where: "Canvas, the board",
-    switch: { kind: "app", app: CANVAS_APP, key: "labsFind" },
   },
   {
     id: "listnotes",
@@ -2720,6 +2715,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsAfterwards" },
   },
   {
+    id: "restofday",
+    name: "Move the rest of the day",
+    sentence: "When a block takes longer than planned, see where the rest of today would go, then move it in one press. Only time you set aside moves; meetings stay.",
+    where: "Schedule, More menu: Running late…",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsRestOfDay" },
+  },
+  {
     id: "during",
     name: "While a meeting is on",
     sentence: "While one of your meetings is on, its card in Up next says which point you are at, about how long each open one has, and what comes next. Tick it off, write down what came of it or add a next step right there. Near the end it says what is still open.",
@@ -3275,7 +3277,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "linecomments",
     name: "Comments on a line",
-    sentence: "Leave your team a comment on a line of a file, or suggest a change they can put into their own copy. Name someone with @, or make a task of a comment. The file is not sent, only the lines you see in the box. While a file has comments, teammates can see its name and that you have it open.",
+    sentence: "Leave your team a comment on a line of a file, or suggest a change they can put into their own copy. Or ask teammates to look at a change you made: they comment on its lines and say if it looks good. Only the lines you are shown are sent, not the file. Teammates see a commented file's name and that you have it open.",
     where: "Editor, in a team workspace: More, \"Comment on this line\"",
     switch: { kind: "app", app: EDITOR_APP, key: "labsComments" },
   },
@@ -3505,6 +3507,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Besides what happens in an app, a routine can start when a file arrives in a folder, before an event on your Schedule or when a download finishes. Try it first to see what would have started it. Every run says why it started, and it works while Mini is open.",
     where: "Recipes, a routine: When",
     switch: { kind: "app", app: RECIPES_APP, key: "labsWhen" },
+  },
+  {
+    id: "readinside",
+    name: "Let a recipe read what a document says",
+    sentence: "A recipe can read a PDF, Word, Excel or PowerPoint file and find the date, the sender and the total on an invoice, with no AI. Ready-made ones file each invoice by who it is from, keep a list of your bills, or have the Agent summarise each document that arrives. Turn on “Start a recipe from a file, an event or a download” too, so that they start by themselves. An agent can’t read documents this way.",
+    where: "Recipes, Routines: Start from a ready-made one",
+    switch: { kind: "app", app: RECIPES_APP, key: "labsReadInside" },
   },
   // Hub: "From sentence to app" (portal.html#sentence). It lives entirely in Builder, so its switch is Builder's own setting.
   {
@@ -3879,6 +3888,15 @@ export const LABS: readonly Lab[] = [
     where: "Browser, beside the address",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPageLinks" },
   },
+  // Notes on a video (docs/design/video-notes.md): the Browser's own setting (apps/browser videoNotesGate.ts, videoNotes.ts,
+  // core/videoNotes*, ui/VideoNotes.tsx). Off, no page is looked at for a video and nothing is kept.
+  {
+    id: "videonotes",
+    name: "Notes on a video",
+    sentence: "Write notes beside a long video while it plays. Each keeps its time, and a press takes the video there. Set the speed, repeat a part, keep a picture, or put it all in Notes. Notes stay on this device; a private tab keeps nothing, and the Agent's tabs are never read.",
+    where: "Browser, beside the address while a page has a video longer than three minutes; Browser menu: \"Notes on this video\"",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsVideoNotes" },
+  },
   // A link goes to the page you already have open (docs/design/page-links.md): the Browser's own setting (apps/browser core/sameTab.ts,
   // sameTab.ts). Off, a link matches only a tab at the very same address, or opens one more.
   {
@@ -3915,14 +3933,32 @@ export const LABS: readonly Lab[] = [
     where: "Browser, beside the address while a form asks for them; Browser menu: \"Fill in your details…\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsDetails" },
   },
-  // Keep moments of a video (docs/design/video-moments.md): the Browser's own setting (apps/browser momentsOpen.ts, moments.ts, momentOpen.ts,
-  // ui/Moments.tsx). Off, no menu row is offered, no page is asked about its player, and a link with a time in it opens as any link does.
+  // Keep what you type (docs/design/typed.md): the Browser's own setting (apps/browser typedGate.ts, typed.ts, core/typed*,
+  // ui/Typed*.tsx). Off, nothing typed is read, nothing is offered and nothing is kept.
   {
-    id: "moments",
-    name: "Keep moments of a video",
-    sentence: "Note the time while a video or a recording plays, and write a line of your own. Save the list to Notes: each line opens the page at that time, in the tab that already shows it. Moments stay on this device. A private tab's go when it closes.",
-    where: "Browser menu and page menu: \"Keep this moment\", while something plays; the command bar",
-    switch: { kind: "app", app: BROWSER_APP, key: "labsMoments" },
+    id: "typedkept",
+    name: "Keep what you type",
+    sentence: "A long reply isn't lost when a page reloads or a tab closes: Mini offers your words back. Text in larger boxes is kept on this device, sealed, for 14 days. Never passwords, cards, codes, ID numbers, sign-in or payment forms, private tabs or the Agent's tabs. Turning this off deletes what was kept.",
+    where: "Browser, beside the address when you come back to a page; Browser menu: \"Things you typed…\"; Site information, for one site",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsTyped" },
+  },
+  // Find pages by what they said (docs/design/find-by-words.md): the Browser's own setting (apps/browser pageWordsLab.ts, pageWords.ts,
+  // core/pageWords*, ui/PageWords*.tsx). Off by default: it keeps the text of pages. Turning it off deletes what it kept.
+  {
+    id: "pagewords",
+    name: "Find pages by what they said",
+    sentence: "Search History for a phrase and open the page that said it. The words of pages you read stay on this device, sealed, and go with their history or when you turn this off. Never from private tabs, the Agent's tabs, sign-in, mail, bank or health pages. No Agent or other app can read them.",
+    where: "Browser: History's search, and Site information",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsPageWords" },
+  },
+  // Hide parts of a site (docs/design/hide-parts.md): the Browser's own setting (apps/browser hidePartsLab.ts, hideParts.ts, hidePartsPick.ts,
+  // core/hideParts*, ui/Hide*.tsx). Off by default: it changes how other people's pages look. Off, no page is touched.
+  {
+    id: "hideparts",
+    name: "Hide parts of a site",
+    sentence: "Press a bar, a chat bubble or a box on a page, and it stays away on that site. A mark by the address shows it again. Password and payment forms, and parts that ask you to subscribe or sign in always stay. Kept on this device; in a private tab only until it closes.",
+    where: "Browser menu: \"Hide parts of this page…\"; the mark by the address, and Site information",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsHideParts" },
   },
   // History by workspace (docs/design/history-by-workspace.md): the Browser's own setting (apps/browser core/historyWhere.ts, historyWhere.ts,
   // ui/HistoryWhere.tsx). Off, History lists every workspace's pages together, no visit says its workspace, and the shell tells the
@@ -4946,14 +4982,19 @@ export async function readLab(lab: Lab): Promise<boolean> {
   return appLabOn(lab, await api.settings(lab.switch.app));
 }
 
+/** A core lab was just saved: its signal follows at once, and a read that started before the save does not undo it. */
+export function noteCoreLab(lab: Lab, on: boolean): void {
+  savedDuringRead?.add(lab.id);
+  const sig = CORE_SIGNALS[lab.id];
+  if (sig) sig.value = on;
+}
+
 /** Turn a lab on or off, or (null) let one that comes with another lab follow it again. Core labs also update their signal at once. */
 export async function setLab(lab: Lab, to: boolean | null, saveCore: (key: string, value: unknown) => Promise<void>): Promise<void> {
   if (lab.switch.kind === "core") {
     const on = to ?? lab.defaultOn === true;
     await saveCore(lab.switch.key, on);
-    savedDuringRead?.add(lab.id);
-    const sig = CORE_SIGNALS[lab.id];
-    if (sig) sig.value = on;
+    noteCoreLab(lab, on);
     return;
   }
   await api.saveSettings(lab.switch.app, { [lab.switch.key]: to });

@@ -194,8 +194,14 @@ export interface Settings {
   labsPageLinks: boolean;
   /** Labs, Add from a page (core/pageOffers.ts, pageOffers.ts): a page's event, recipe, contact, address or table, handed to the app that keeps it. Off by default. */
   labsPageOffers: boolean;
-  /** Labs, Moments of a video (momentsOpen.ts, moments.ts): keep the time a video or recording is at, with your words, and go back to it from any app. Off by default. */
-  labsMoments: boolean;
+  /** Labs, Keep what you type (typedGate.ts, typed.ts): longer texts typed on pages are kept on this device for a while and offered back. Off by default. */
+  labsTyped: boolean;
+  /** Labs, Find pages by what they said (pageWordsLab.ts, pageWords.ts): the words of pages read are kept on this device, for History's search. Off by default. */
+  labsPageWords: boolean;
+  /** Labs, Hide parts of a site (hidePartsLab.ts, hideParts.ts): parts of a page the person pointed at stay hidden on that site. Off by default. */
+  labsHideParts: boolean;
+  /** Labs, Notes on a video (videoNotesGate.ts, videoNotes.ts): notes beside a long video, each with its time as the way back. Off by default. */
+  labsVideoNotes: boolean;
   /** Labs, A link goes to the page you already have open (sameTab.ts, core/sameTab.ts): a link from another app shows the tab already on that page. Off by default. */
   labsSameTab: boolean;
   /** Labs, History by workspace (historyWhere.ts): History opens on the pages of this workspace, with every workspace one choice away. Off by default. */
@@ -246,7 +252,10 @@ export const DEFAULT_SETTINGS: Settings = {
   labsDetails: false,
   labsPageLinks: false,
   labsPageOffers: false,
-  labsMoments: false,
+  labsTyped: false,
+  labsPageWords: false,
+  labsHideParts: false,
+  labsVideoNotes: false,
   labsSameTab: false,
   labsWorkspaceHistory: false,
 };
@@ -343,8 +352,17 @@ export const KV = {
   comparePages: "browser.comparePages",
   /** Labs, Fill in your details (details.ts): the person's own name, address, phone and email, by set. Read only while they look at them; no agent action, widget or message reads it. */
   details: "browser.details",
-  /** Labs, Moments of a video (moments.ts): the moments the person kept, by page, with the words said there and their own. Never from private or agent tabs. */
-  moments: "browser.moments",
+  /** Labs, Keep what you type (typed.ts): not one key but a prefix, one key for each box the person typed in, 14 days at most (manifest `retention`). Never from private or agent tabs; no agent action, widget or message reads it. */
+  typedPrefix: "browser.typed.",
+  /** The same: sites nothing typed is kept from (host name → true). */
+  typedSites: "browser.typedOff",
+  /** Labs, Hide parts of a site (hideParts.ts): the parts the person hid, by site: what the site calls each and its first words. Never from private or agent tabs. */
+  hiddenParts: "browser.hiddenParts",
+  /** Labs, Notes on a video (videoNotes.ts): the pages with notes, the speed of each site, and whether the video waits. Nothing of a private tab. */
+  videoNotes: "browser.videoNotes",
+  /** The same: one key for each page's notes (by a hash of its address), and one for each picture (by the note's id). No agent action, widget or message reads them. */
+  videoNotesPage: "browser.videoNotes.page.",
+  videoNotesPicture: "browser.videoNotes.picture.",
   /** Pages agents can only read (site and path, no query). Never from private tabs (agentReadPages.ts). */
   agentReadPages: "browser.agentReadPages",
   /**

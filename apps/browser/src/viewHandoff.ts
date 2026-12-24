@@ -19,9 +19,8 @@ import { arriveAt } from "./sameTab";
 import { newTabIdentity } from "./profileState";
 import type { Tab } from "./core/types";
 import { APP_ID } from "./widgets";
+import { goToMoment } from "./videoNotesGate";
 import { mayShowPage, passageQuote, tabShowing } from "./core/openQuote";
-import { momentOf } from "@mini/sdk";
-import { momentsOn } from "./momentsOpen";
 
 /**
  * Which delivery this is (the SDK's `ViewHandoff`). `id`: a pop-out window's id for the hand-off; it can arrive again
@@ -141,21 +140,6 @@ async function goToQuote(tabId: string | undefined, quote: string) {
 }
 
 /**
- * The time a hand-off names, in seconds (Labs, Moments of a video): in its address (`#t=754`), or beside a `tabId` from another
- * Browser view or a link (`moment`, momentOpen.ts). Null with the switch off, so an address is then only an address.
- */
-function momentAsked(params: Record<string, unknown>): number | null {
-  const beside = typeof params.moment === "number" && Number.isFinite(params.moment) && params.moment >= 0 ? params.moment : null;
-  const seconds = typeof params.tabId === "string" ? beside : momentOf(params.url)?.seconds ?? null;
-  return seconds !== null && momentsOn.peek() ? seconds : null;
-}
-/** Take a tab's video to a moment once its page is up. Not waited on, as with a quote. */
-async function goToMoment(tabId: string | undefined, seconds: number | null) {
-  if (!tabId || seconds === null) return;
-  try { void (await import("./momentOpen")).showMoment(tabId, seconds); } catch { /* the page is shown where it is */ }
-}
-
-/**
  * Labs, A link goes to the page you already have open: the tab a link from another app should go to. `profile`: the one the link
  * would open in. Read after `refreshTabs`, in the hand-offs' own queue.
  */
@@ -241,14 +225,14 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
   const profile = params.historyProfile;
   if (profile !== undefined && profile !== null
     && !(typeof profile === "string" && profile.startsWith(STORE_PREFIX) && validKey(profile.slice(STORE_PREFIX.length)))) return;
+  // Notes on a video (Labs): a link to a moment goes there in the tab that has the video open already.
+  if (!opts.resume && profile === undefined && params.tabId === undefined && typeof params.url === "string" && await goToMoment(params.url)) return;
   // The words another app wants shown (`quote`, core/openQuote.ts). A later document of this view does not look for them again.
   const quote = opts.resume ? "" : passageQuote(params);
-  // A page asked for at some words goes to the words, whatever time its address names.
-  const moment = opts.resume || quote ? null : momentAsked(params);
   // Labs, A link goes to the page you already have open. Not for the Browser's own links (`inside`; a visit from its history names its
-  // profile) nor for a move. A link to a moment of a video finds its tab by the page alone, below.
+  // profile) nor for a move.
   const pressed = !asBefore && opts.sameTab && typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url)
-    && profile === undefined && moment === null && params.inside !== true && !params.moveTab && !params.adoptFrom ? params.url : undefined;
+    && profile === undefined && params.inside !== true && !params.moveTab && !params.adoptFrom ? params.url : undefined;
   const from = pressed ? openedByOfParams(params, APP_ID) : undefined;
   const own = profileField(newTabIdentity.peek()) ?? null; // where `openTab` below puts it
   const tab = pressed ? openPageFor(pressed, own, from) ?? (quote ? tabShowing(pressed, tabs.value.tabs, own) : undefined)
@@ -256,8 +240,7 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
     ? tabs.value.tabs.find((t) => t.id === params.tabId)
     : tabs.value.tabs.find((t) => t.url === params.url && !t.snoozedUntil && !t.private && !t.agent
       && (profile === undefined || (t.profile ?? null) === profile))
-      ?? (quote ? tabShowing(params.url, tabs.value.tabs, profile)
-        : moment !== null && typeof params.url === "string" ? (await import("./core/moments")).momentTab(params.url, tabs.value.tabs, profile) : undefined);
+      ?? (quote ? tabShowing(params.url, tabs.value.tabs, profile) : undefined);
   if (!tab) {
     if (!opts.resume && params.moveTab === true && params.reportMissingMove === true && typeof params.tabId === "string" && params.tabId) {
       throw new Error("That tab is no longer available to move.");
@@ -269,19 +252,18 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
       const id = profile === undefined ? await (openedBy ? openTab(params.url, { openedBy }) : openTab(params.url))
         : await openTab(params.url, { profile, ...(openedBy ? { openedBy } : {}) });
       await goToQuote(id, quote);
-      await goToMoment(id, moment);
     }
     return;
   }
   // Another pane was handed the link and found that this one shows the tab (`pageLink`, `routeToOwner` below).
   const sent = opts.sameTab && typeof params.pageLink === "string" && isWebUrl(params.pageLink)
     && mayShowPage(tab) && isPageOf(params.pageLink, tab.url) ? params.pageLink : undefined;
-  await showTab(tab, params, opts, { quote, moment, profile, link: pressed ?? sent, openedBy: from });
+  await showTab(tab, params, opts, { quote, profile, link: pressed ?? sent, openedBy: from });
 }
 
 /** Bring one open tab forward: in this view, or in the view that shows it. `link`: the link from another app it answers (sameTab.ts). */
-async function showTab(tab: Tab, params: Record<string, unknown>, opts: HandoffMeta, what: { quote?: string; moment?: number | null; profile?: unknown; link?: string; openedBy?: OpenedBy }) {
-  const { quote = "", moment = null, profile, link, openedBy } = what;
+async function showTab(tab: Tab, params: Record<string, unknown>, opts: HandoffMeta, what: { quote?: string; profile?: unknown; link?: string; openedBy?: OpenedBy }) {
+  const { quote = "", profile, link, openedBy } = what;
   const owner = ownerOf(owners.value, tab.id, Date.now());
   const inFront = tabs.value.activeId === tab.id, slept = !!tab.sleeping && !owner && !pages.value[tab.id]?.wvId;
   const me = typeof viewInstance === "function" ? viewInstance() : undefined;
@@ -319,7 +301,7 @@ async function showTab(tab: Tab, params: Record<string, unknown>, opts: HandoffM
   }
   const routeToOwner = () => {
     if (!owner || owner === me || pages.value[tab.id]?.wvId || params.routedTo === owner) return false;
-    openBrowserView({ view: "main", params: { tabId: tab.id, routedTo: owner, ...(quote ? { quote } : {}), ...(moment !== null ? { moment } : {}), ...(link ? { pageLink: link } : {}) }, instance: owner });
+    openBrowserView({ view: "main", params: { tabId: tab.id, routedTo: owner, ...(quote ? { quote } : {}), ...(link ? { pageLink: link } : {}) }, instance: owner });
     return true;
   };
   // Recent Pages forwards a URL and explicit visit profile. Do not select that other pane's tab here first.
@@ -334,9 +316,8 @@ async function showTab(tab: Tab, params: Record<string, unknown>, opts: HandoffM
   if (move || (owner && params.routedTo === owner && (owner === me || fallback)) || (!pages.value[tab.id]?.wvId && !owner)) {
     await takePageCommitted(tab.id);
     if (move) await placeInRow(tab.id, params, me);
-  } else if (routeToOwner()) return; // the pane that shows the tab gets the words, or the moment, too
+  } else if (routeToOwner()) return; // the pane that shows the tab gets the words too
   await goToQuote(tab.id, quote);
-  await goToMoment(tab.id, moment);
   // Not waited on, as for the words: the tab is up, and asking the page about its forms can take a moment.
   if (link) void arriveAt(tab, { link, inFront, slept, toWords: !!quote, openedBy }, opts.say);
 }

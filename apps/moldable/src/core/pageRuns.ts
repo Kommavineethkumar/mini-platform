@@ -4,6 +4,7 @@
 // whose it is is the room's word. Nothing here runs anything. Pure.
 import { coverLines } from "@mini/kit/src/secretCover";
 import type { Snippet } from "./notebook";
+import { pageAnswers } from "./questions";
 import { calledBy, cleanLine, entryBytes, PARTS_MOST } from "./teamPages";
 import { sourceMark } from "./teamViews";
 
@@ -12,6 +13,8 @@ export interface Stopped { part: string; n: number; error: string }
 export interface PageRun {
   /** Which version of the page's scripts ran (`pageMark`). */
   mark: string;
+  /** Tells the answers it ran with from others (`pageAnswers`). Absent for a page without questions. */
+  given?: string;
   scripts: number;
   /** The first ones that stopped, in the page's order. `stopped`: how many did in all. */
   failed: Stopped[]; stopped: number;
@@ -35,6 +38,10 @@ export const isCode = (s: Snippet): boolean => s.kind !== "text";
 /** Tells two versions of a page's scripts apart. Its texts do not count: they do not run. */
 export const pageMark = (snippets: readonly Snippet[]): string => sourceMark(JSON.stringify(snippets.filter(isCode).map((s) => [s.kind, s.source])));
 
+/** It is how the page as it is now ran: the same scripts, with the same answers. */
+export const isNow = (run: Pick<PageRun, "mark" | "given">, snippets: readonly Snippet[]): boolean =>
+  run.mark === pageMark(snippets) && (run.given === undefined || run.given === pageAnswers(snippets));
+
 // A web address, which stays, or words with slashes between them, a drive or `file://` before them. A folder's name may hold spaces but
 // does not start or end with one, so two paths in one sentence stay two.
 const PATH = /((?:https?|wss?):\/\/[^\s"'`<>]*)|(file:\/\/|(?<![\p{L}\p{N}])[a-z]:(?=[\\/]))?([^\\/\s"'`<>|*?:;,=()[\]{}]*)[\\/]+(?:[^\\/\s"'`<>|*?:](?:[^\\/\n"'`<>|*?:]*[^\\/\s"'`<>|*?:])?[\\/]+)*[^\\/\s"'`<>|*?:]*/giu;
@@ -51,7 +58,7 @@ export const errorLine = (message: string): string => cut(cutPaths(Array.from(fi
 
 /** What goes into the room for a run, all but the name. */
 export const runEntry = (run: PageRun): Omit<RunEntry, "by"> => ({
-  v: 1, mark: run.mark, scripts: run.scripts, stopped: run.stopped, examples: run.examples, passed: run.passed,
+  v: 1, mark: run.mark, ...(run.given === undefined ? {} : { given: run.given }), scripts: run.scripts, stopped: run.stopped, examples: run.examples, passed: run.passed,
   failed: run.failed.slice(0, FAILED_MOST).map((f) => ({ part: f.part, n: f.n, error: errorLine(f.error) })),
 });
 
@@ -82,7 +89,7 @@ export function runsOf(entries: readonly { id: string; value: unknown; by: strin
       return f && n && typeof f.part === "string" && PART.test(f.part) ? [{ part: f.part, n, error: typeof f.error === "string" ? cut(f.error).trim() : "" }] : [];
     }).slice(0, scripts);
     out.push({
-      key: e.id, page, mark: v.mark, scripts, failed, stopped: Math.max(failed.length, count(v.stopped, scripts)), examples, passed: count(v.passed, examples),
+      key: e.id, page, mark: v.mark, ...(typeof v.given === "string" ? { given: v.given } : {}), scripts, failed, stopped: Math.max(failed.length, count(v.stopped, scripts)), examples, passed: count(v.passed, examples),
       at: e.at, by: calledBy(v.by), mine: e.by === me, waiting: !!e.pending,
     });
   }
@@ -119,7 +126,7 @@ function names(runs: readonly TeamRun[]): string {
 
 /** The line for everyone: how the page runs as it is now, or how an older version did when nobody has said it of this one. */
 export function summaryOf(runs: readonly TeamRun[], snippets: readonly Snippet[]): { title: string; /** The one run it is about. */ only?: TeamRun; older: boolean } {
-  const mark = pageMark(snippets), now = runs.filter((r) => r.mark === mark), about = now.length ? now : runs, [only] = about;
+  const now = runs.filter((r) => isNow(r, snippets)), about = now.length ? now : runs, [only] = about;
   if (about.length === 1 && only) return { title: runSaid(only, snippets), only, older: !now.length };
   const bad = about.filter((r) => !ranWell(r)), well = about.filter(ranWell);
   return { title: [...(bad.length ? [`Failed for ${names(bad)}`] : []), ...(well.length ? [`Ran for ${names(well)}`] : [])].join(". "), older: !now.length };

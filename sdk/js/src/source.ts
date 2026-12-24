@@ -9,8 +9,6 @@
 // keeps only the fields below, cuts them to size, and drops from an address what can carry a session or a password.
 // A private tab has no source: the app that reads the tab refuses before it builds one (docs/design/cross-app-flow.md).
 
-import { momentLabel, momentOf } from "./pageMoment";
-
 export const SOURCE_LIMITS = { url: 2048, path: 1024, id: 200, title: 200, quote: 600, page: 100_000 } as const;
 
 /** A passage's own words, or none when only the page is known. */
@@ -33,9 +31,6 @@ const SECRET_FIELD = /^(access[_-]?token|id[_-]?token|refresh[_-]?token|token|ap
 /** Fields that say who sent the person there, not which page it is. */
 const TRACKING_FIELD = /^(utm_[a-z_]+|fbclid|gclid|dclid|msclkid|mc_[ce]id|igshid)$/i;
 
-/** The one thing after `#` that is kept: whole seconds, at most six digits. A token, a route or a place on the page is not this. */
-const MOMENT_HASH = /^#t=\d{1,6}s?$/;
-
 const text = (v: unknown, max: number): string => {
   if (typeof v !== "string") return "";
   const one = v.slice(0, max * 8).replace(HIDDEN, " ").replace(/\s+/g, " ").trim();
@@ -45,17 +40,15 @@ const text = (v: unknown, max: number): string => {
 };
 
 /**
- * An address fit to keep beside a quote: http or https, with no user name or password, without the query fields that can
- * carry a session or say which advert led there, and with no part after `#` unless that part is exactly a moment of a video
- * (`#t=754` or `#t=754s`, pageMoment.ts) and nothing else. Null when nothing usable is left.
+ * An address fit to keep beside a quote: http or https, with no user name or password, no part after `#`, and without the
+ * query fields that can carry a session or say which advert led there. Null when nothing usable is left.
  */
 export function sourceUrl(raw: unknown): string | null {
   if (typeof raw !== "string" || raw.length > 8192) return null;
   let u: URL;
   try { u = new URL(raw.trim()); } catch { return null; }
   if ((u.protocol !== "http:" && u.protocol !== "https:") || !u.hostname) return null;
-  u.username = ""; u.password = "";
-  if (!MOMENT_HASH.test(u.hash)) u.hash = "";
+  u.username = ""; u.password = ""; u.hash = "";
   for (const k of [...u.searchParams.keys()]) if (SECRET_FIELD.test(k) || TRACKING_FIELD.test(k)) u.searchParams.delete(k);
   const out = u.toString();
   return out.length <= SOURCE_LIMITS.url ? out : null;
@@ -102,13 +95,10 @@ export function sourceView(s: SourceRef): { app: string; view: string; slot: "pa
 const hostOf = (url: string): string => url.replace(/^https?:\/\/(www\.)?/i, "").split(/[/?#]/)[0] ?? "";
 const fileOf = (path: string): string => path.split(/[\\/]/).pop() || path;
 
-/** The time a page's address names, in words of its own (", 12:34"), or nothing. */
-const timeIn = (url: string, before: string): string => { const m = momentOf(url); return m ? `${before}${momentLabel(m.seconds)}` : ""; };
-
-/** A source in a few words: its title and, for a page, its site and the moment of a video; for a PDF, the page. Never an id. */
+/** A source in a few words: its title and, for a page, its site; for a PDF, the page. Never an id. */
 export function sourceLabel(s: SourceRef): string {
   switch (s.kind) {
-    case "page": return `${s.title ? `${s.title} · ` : ""}${hostOf(s.url)}${timeIn(s.url, ", ")}`;
+    case "page": return s.title ? `${s.title} · ${hostOf(s.url)}` : hostOf(s.url);
     case "document": return `${s.title || fileOf(s.path)}${s.page ? `, p. ${s.page}` : ""}`;
     case "file": return s.title || fileOf(s.path);
     case "note": return s.title || "A note";
@@ -119,7 +109,7 @@ export function sourceLabel(s: SourceRef): string {
 /** The button that opens it, in words. */
 export function sourceOpenLabel(s: SourceRef): string {
   switch (s.kind) {
-    case "page": return `Open ${hostOf(s.url)}${timeIn(s.url, " at ")}`;
+    case "page": return `Open ${hostOf(s.url)}`;
     case "document": return s.page ? `Open in Reader · p. ${s.page}` : "Open in Reader";
     case "file": return "Open in Files";
     case "note": return "Open the note";
@@ -127,10 +117,10 @@ export function sourceOpenLabel(s: SourceRef): string {
   }
 }
 
-/** The same place, whatever the words: one page (any moment of its video), one PDF (any of its pages), one note, one chat. For listing each source once. */
+/** The same place, whatever the words: one page, one PDF (any of its pages), one note, one chat. For listing each source once. */
 export function sourceKey(s: SourceRef): string {
   switch (s.kind) {
-    case "page": return `page:${(momentOf(s.url)?.url ?? s.url).replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "")}`;
+    case "page": return `page:${s.url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "")}`;
     case "document": case "file": return `${s.kind}:${s.path}`;
     default: return `${s.kind}:${s.id}`;
   }

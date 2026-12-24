@@ -11,6 +11,8 @@
 // behind it: what a person said of the time the event now starts at is read as their answer to the event (`carried`), always
 // from their own entry and never written for them.
 import { clashesAt, slotLabel, type Clash } from "./findTime";
+import { awayThen, type Away } from "./away";
+import { keptSpans, type KeptTime } from "./kept";
 import type { SharedBusy } from "./busy";
 import { samePerson } from "./freeTime";
 import { DAY_MINUTES, LIMITS, MINUTE, eventProblem, expandEvents, type EventKind, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
@@ -225,8 +227,13 @@ export function invitedAt(t: Tally, answers: readonly Answered[], start: number)
 }
 
 /** Who is busy at one of the times, by the events here and the busy times people share. */
-export const inTheWay = (o: { stored: Stored[]; people: Person[]; me: Person; span: Span; shared: readonly SharedBusy[] }): Clash[] =>
-  clashesAt(expandEvents(o.stored, o.span), o.people, o.me, o.span, o.shared);
+export function inTheWay(o: { stored: Stored[]; people: Person[]; me: Person; span: Span; shared: readonly SharedBusy[]; away?: readonly Away[]; kept?: readonly KeptTime[] }): Clash[] {
+  // Away says more than what else is in the way of that person.
+  const out = awayThen(o.away ?? [], o.people, o.span), away = o.people.filter((p) => out.some((w) => samePerson(w.away.person, p)));
+  const rest = clashesAt(expandEvents(o.stored, o.span), o.people.filter((p) => !away.includes(p)), o.me, o.span, o.shared);
+  const [free] = keptSpans(o.kept ?? [], o.span);
+  return [...(free ? [{ people: [], title: free.time.words ?? null, kept: true as const }] : []), ...(away.length > 0 ? [{ people: away, title: null, away: true as const }] : []), ...rest];
+}
 
 /**
  * What people said of the time an event starts at, as their answers to that event, for events that came of a question. “If need

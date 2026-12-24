@@ -78,4 +78,12 @@ describe("readEventAt", () => {
     expect(readEventAt({ eventId: "a", day: "2024-02-27" })).toEqual({ eventId: "a", day: "2024-02-27" });
     for (const bad of [null, "a", {}, { eventId: "a" }, { eventId: "", day: "2024-02-27" }, { eventId: "a", day: "2024-02-31" }, { eventId: 4, day: "2024-02-27" }, { plan: {} }]) expect(readEventAt(bad)).toBeNull();
   });
+  it("takes a short text to talk about, as one line of plain words", () => {
+    const talk = (x: unknown) => readEventAt({ eventId: "a", day: "2024-02-27", talk: x })?.talk;
+    expect(talk("  Ship\n\tthe\u0000 beta ")).toBe("Ship the beta");
+    expect(talk("\u202eShip\u2066 it")).toBe("Ship it");
+    expect(talk("x".repeat(300))).toBe(`${"x".repeat(199)}…`);
+    // What is no such text is left out, and the event opens all the same.
+    for (const bad of [undefined, null, 4, {}, ["a"], "", " \n ", "x".repeat(2001)]) expect(readEventAt({ eventId: "a", day: "2024-02-27", talk: bad })).toEqual({ eventId: "a", day: "2024-02-27" });
+  });
 });
