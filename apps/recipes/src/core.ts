@@ -1432,6 +1432,8 @@ export type RecipesActions = {
   "recipes.routines.pause.v1": { input: { until?: number; expected?: string }; output: { paused: PausedNow; on: number; undo: RecipesUndo } };
   "recipes.routines.resume.v1": { input: { expected?: string }; output: { on: number; undo?: RecipesUndo } };
   "recipes.routine.create.v1": { input: RoutineCreateInput; output: { routine: Routine; schedule?: unknown; timeZone: { offsetMinutes: number; source: TzSource; zone?: string }; note?: string; undo?: RecipesUndo } };
+  /** Change one in place: only what is given (routineUpdate.ts). `runs`: when it runs now, in words. `schedule`: the host's entry, when it changed. */
+  "recipes.routine.update.v1": { input: import("./routineUpdate").RoutineUpdateInput; output: { routine: Routine; runs: string; schedule?: unknown; note?: string; undo?: RecipesUndo } };
   "recipes.routine.skip.v1": { input: { id: string; skip?: boolean; until?: number; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo: RecipesUndo } };
   "recipes.routine.pause.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
   "recipes.routine.resume.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
@@ -1439,7 +1441,7 @@ export type RecipesActions = {
   /** Run it once more on what a kept run was for: only the person (whenAgain.ts). */
   "recipes.routine.again.v1": { input: { id: string; runId: string }; output: { record: RunRecord } };
   "recipes.routine.delete.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { deleted: boolean; undo?: RecipesUndo } };
-  "recipes.routine.restore.v1": { input: { id: string; keptAt: number }; output: { routine: Routine; undo?: RecipesUndo } };
+  "recipes.routine.restore.v1": { input: { id: string; keptAt: number; /** From the undo of a change: the routine is there, and gets back how it was. */ expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
   "recipes.activity.v1": { input: { day?: "today" | "yesterday"; tzOffsetMinutes?: number }; output: { text: string; count: number; apps: string[] } };
   "recipes.text.list.v1": { input: TextListInput; output: TextListOutput };
   "recipes.text.lines.v1": { input: TextLinesInput; output: TextLinesOutput };

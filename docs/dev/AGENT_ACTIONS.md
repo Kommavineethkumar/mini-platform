@@ -48,7 +48,7 @@ extend an action in the same change, and correct the row here.
 | Focus | Start, pause, extend, end, totals | Clear names (nine actions share one description); weekly goal | names being fixed |
 | Capital | Plan, tick off, backlog, agent tasks | Rename or move a planned hour; allowed words for its inputs | being added |
 | Flashcards | Decks and cards | Bring back cards it deleted itself. Reviewing stays the learner's | open |
-| Recipes | Make, run, pause, delete a routine | Change a routine's time, name or notices without making a new one | being added |
+| Recipes | Make, change, run, pause, delete a routine | What a routine waits for, and what it may do without asking, stay with the person ([the rule](../../apps/recipes/src/routineUpdate.ts)) | stays |
 | Dashboard | Add tiles, apply a layout | See which widgets there are; take off, resize or move any widget | being added |
 | Files | Find, read, write, move, tidy, Trash, kept versions | Rename many at once; zip and unzip. Office files are being added with the folder work | open |
 | Tables | Open, ask, log rows | Change cells, rows and columns | open |
@@ -75,6 +75,7 @@ extend an action in the same change, and correct the row here.
 | --- | --- | --- |
 | "Remind me at five" | `platform.reminder.set.v1` | `<app>.remind.v1`, which only Mini's own timer may call |
 | "Remind me each morning about my bills" | `bills.reminder.set.v1`, and the same in the other everyday apps | a reminder with fixed words |
+| "Do that routine at nine instead" | `recipes.routine.update.v1`, which keeps its history | `recipes.routine.create.v1`, which makes a second one |
 | Write a file | `files.write.v1`, which keeps the version before | `editor.write.v1`, only for a write guarded by a checksum |
 | Run a command | `terminal.run.v1` in the person's shell, `platform.command.run.v1` for one result | `terminal.input.v1`, only to answer a prompt |
 | Add a to-do with no note named | `notes.todo.add.v1` | `notes.append.v1`, for text in a named note |
