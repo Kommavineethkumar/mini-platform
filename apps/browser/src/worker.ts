@@ -43,6 +43,7 @@ import { cleanAsk } from "./core/teamWatches";
 import { firstLook, teamLooker } from "./teamWatchLook";
 import { runTeamWatches } from "./teamWatchRun";
 import { tellRoutines } from "@mini/sdk/routineEvents";
+import { laterReadyActions } from "./laterReadyRun";
 import { answerActions } from "./pageAnswer/worker";
 import { watchActionsForAll } from "./watch/agents";
 import { phoneUpdates } from "./watch/phone";
@@ -295,6 +296,8 @@ export default {
   ...watchActionsForAll,
   /** "Get one thing from a page": src/pageAnswer/, documented in docs/design/page-answers.md. */
   ...answerActions,
+  /** A few pages of Read later, ready at a time the person set: src/laterReadyRun.ts, documented in docs/design/reading-ready.md. */
+  ...laterReadyActions,
   ...watchChoices,
   ...phoneUpdates,
   "browser.checks.list.v1": (_input: unknown, ctx: Ctx) => listPageChecks(ctx),

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { lookKey, lookValue, nextKey, nextValue, noteKey, noteValue, tooKey, tooValue, type Part } from "@mini/types/lookBacks";
-import { parsePoll, pollKey, pollPickId, pollPickValue, pollValue, type PollWords } from "@mini/types/teamPolls";
+import { madeKey, madeValue, parsePoll, pollKey, pollPickId, pollPickValue, pollValue, type PollWords } from "@mini/types/teamPolls";
 import worker from "../src/worker";
 import { fakePortal, type FakePortal } from "./fakePortal";
 
@@ -28,6 +28,13 @@ it("lists open and closed polls with who picked what", async () => {
   expect(r.untrusted).toBeTruthy();
   // The name is the one the place has, not the one written beside it. Whoever has left is known only by that.
   expect((await run("polls", {}, place([poll("one", { byName: "Asha" }), poll("two", { byName: "Mia" }, "u_gone")]))).open.map((x: Out) => x.from)).toEqual(["Ben", "Mia"]);
+});
+
+it("says which tasks came of a closed poll, and how they stand on the board", async () => {
+  const rows = [poll("one", { closed: { people: 1 } }), { id: madeKey("one", "u_asha", "x1"), by: "u_asha", value: madeValue({ task: "t1", title: "Book a table" }) }];
+  const board = { board: { columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] }, tasks: [{ id: "t1", title: "Book a table for six", column: "done" }] };
+  expect((await run("polls", {}, place(rows, { board }))).closed).toMatchObject([{ tasks: [{ title: "Book a table for six", done: true }] }]);
+  expect((await run("polls", {}, place(rows, { refuse: { "projects/p1/board": { status: 500, code: "x", message: "x" } } }))).closed[0].tasks).toEqual([{ title: "Book a table" }]);
 });
 
 it("asks the poll the person was shown, with the agent's name", async () => {
