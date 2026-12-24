@@ -1,4 +1,4 @@
-// Clear browsing data also forgets what Compare pages kept of the same sites, and only with "site data" ticked.
+// Clear cookies and site data also forgets what Compare pages kept of the same sites, and only with "site data" ticked.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";

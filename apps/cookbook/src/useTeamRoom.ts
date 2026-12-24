@@ -46,7 +46,7 @@ export function useTeamRoom<T>(name: string, place: string | undefined, validate
         opened = r;
         setRoom(r);
         // For what is said of it while Cookbook is not open. Not kept: that then says nothing about this team.
-        if (r.scope.self) keepMe(mini.cap, r.scope.key, { id: r.scope.self.id, name: placeName(r.scope) }, dayOf(new Date())).catch(() => {});
+        if (r.scope.self) keepMe(mini.cap, r.scope.key, { id: r.scope.self.id, name: placeName(r.scope), looks: r.scope.capabilities?.canWrite === false }, dayOf(new Date())).catch(() => {});
       },
       () => { if (live) setUnopened(true); },
     );

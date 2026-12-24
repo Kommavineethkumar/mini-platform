@@ -67,7 +67,7 @@ function steady<T>(of: () => T, says: (v: T) => string): ReadonlySignal<T> {
 export const peopleHere = steady<Person[]>(() => peopleIn(book.value, contexts.value?.active, Math.max(now.value, latest(book.value)), appOf, teammatesOnline.value), shownAs);
 /** Of them, the ones heard from in exactly this place (`reachedIn`). */
 export const peopleReached = steady<ReadonlySet<string>>(() => reachedIn(book.value, contexts.value?.active, Math.max(now.value, latest(book.value))), (ids) => JSON.stringify([...ids].sort()));
-const myId = computed(() => { const at = contexts.value?.active; return contexts.value?.accounts.find((a) => a.id === at?.account)?.user.id; });
+export const myId = computed(() => { const at = contexts.value?.active; return contexts.value?.accounts.find((a) => a.id === at?.account)?.user.id; });
 /** Who follows this person now, and who asked them to go on alone (state/withYou.ts). */
 export const followersHere = steady<readonly Follower[]>(() => followersIn(book.value, contexts.value?.active, Math.max(now.value, latest(book.value)), myId.value), JSON.stringify);
 export const leftAloneBy = steady<readonly Follower[]>(() => aloneFrom(book.value, contexts.value?.active, Math.max(now.value, latest(book.value)), myId.value), JSON.stringify);

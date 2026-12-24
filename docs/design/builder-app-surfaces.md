@@ -85,7 +85,7 @@ model writes nothing for it, and none of its code runs. The code is `core/app/la
 The view opens with the params `{ table, record }`: from the launcher, from a widget row that carries `"table"` and `"record"`, or any link to the
 view. A view that is open already gets them as `view.params`. The page checks that the table is declared and the record is there (up to 2.5 s, for
 one just added), then calls the app's `mini.onOpen(function (record, table) { ... })`. Without one, or when it returns `false` or fails, Mini draws
-the record in a small window of its own: fields in words, links to what it belongs to and what belongs to it, and Edit. It is a closed shadow
+the record in a small window of its own: fields in words, links to what it belongs to and what belongs to it, Edit, and in a shared app **Comment**. It is a closed shadow
 root, so the app's page is not touched. A record that is gone says "That customer was deleted". A page that takes over from another
 (`resume`) opens nothing again.
 
