@@ -6,14 +6,9 @@ import { givenAt, cameOf, likelyGiven, roundOf, type Back, type Given } from "./
 import { assigneeName } from "./core";
 import { namesById } from "./boardPeople";
 import type { Comment, Ctx, MyTask } from "./core";
+import { few } from "./few";
 import { factsOf, MOST, MOST_BOARDS, placeCtx, placeOf, type BoardFacts } from "./handSeveral";
 import type { BoardApi } from "./portal";
-
-/** Runs `one` over `all`, at most `width` at a time, until `live` says to stop. */
-async function few<T>(all: readonly T[], width: number, live: () => boolean, one: (x: T) => Promise<void>): Promise<void> {
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(width, all.length) }, async () => { while (live() && next < all.length) await one(all[next++] as T); }));
-}
 
 // ---------------------------------------------------------------- comments
 

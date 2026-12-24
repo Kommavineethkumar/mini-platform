@@ -11,6 +11,7 @@ import { Durations } from "./Durations";
 import { NONE_KEPT, type Offer } from "./teamFree";
 import { minutesUntil, withoutOwnTime } from "./untilPlanned";
 import { WeekBars, weekBars, type FocusDay } from "./WeekBars";
+import { FixedLine, FixEndButton, FixEndForm, useFixEnd, WentOn } from "./FixEnd";
 import { FocusTasks, here, useTaskLink } from "./FocusTasksView";
 import { handedTask } from "./focusTasks";
 import { FromLine, RecentFrom } from "./FromLine";
@@ -132,6 +133,12 @@ function Dial(props: { fraction: number; time: string; caption: string; state: "
   </div>;
 }
 
+/** During an interruption: when the block would end if the person went on now. It moves with the clock. */
+function EndsIfResumed({ seconds }: { seconds: number }) {
+  const now = useMinute(true);
+  return <p class="ends">Resume now to end at {timeOfDay(Math.max(now, Date.now()) + seconds * 1000)}</p>;
+}
+
 function TimerDial(props: {
   paused: boolean;
   deadline: number | undefined;
@@ -181,6 +188,7 @@ function TimerDial(props: {
     <span id="focus-left" hidden>{props.paused ? `Paused, ${leftInWords(seconds).toLowerCase()}` : leftInWords(seconds)}</span>
     <div class={quiet === "ring" ? "ends-row ends-below" : "ends-row"}>
       {!props.paused && props.deadline !== undefined && <p class={quiet === "ring" && coarse ? "ends ends-off" : "ends"}>Ends at {timeOfDay(props.deadline)}</p>}
+      {props.paused && <EndsIfResumed seconds={props.remainingSeconds} />}
       {props.more}
     </div>
     {props.timer && <FaceChoice timer={props.timer} />}
@@ -484,8 +492,9 @@ export function App() {
       if (event.appId !== "dev.mini.focus" || event.workspace !== workspace.current || typeof event.key !== "string") return;
       // The host sends events to a parked frame too. Nothing is read for one nobody sees: showing the app asks for everything again (the visibility handlers below).
       if (mini.visible === false) return;
-      if (event.key === "focus.session" || event.key === "focus.break" || event.key === "focus.from" || event.key.startsWith("focus.count.")) request({ status: true });
-      else if (event.key === "focus.digests") request({ digests: true });
+      if (event.key === "focus.session" || event.key === "focus.break" || event.key === "focus.from") request({ status: true });
+      // Today's number is counted from the same record.
+      else if (event.key === "focus.digests") request({ status: true, digests: true });
       else if (event.key === "focus.presets") request({ presets: true });
     });
     const offHello = mini.on("hello", () => request());
@@ -609,6 +618,8 @@ export function App() {
   const heading = focusTitle(state);
   const paused = state?.status === "paused", active = state?.status === "active" || paused;
   const nowNotes = useNowNotes(teamHere, inFocus, notes, active);
+  /** When a finished block really ended (FixEnd.tsx), and the recent block whose end is being changed. */
+  const fixEnd = useFixEnd(draftWorkspace, state?.session?.startedAt, setAnnouncement, minutesShort, () => refreshDigests.current()), [fixing, setFixing] = useState("");
   // Starting or ending a block swaps the whole card, and a button is off while its request runs: both take focus away. It
   // goes to the card that came (the running timer, where Space pauses; else Start), or back to the button that was off.
   const card = useRef<HTMLElement>(null);
@@ -651,7 +662,7 @@ export function App() {
   const preferred = presets.findIndex(p => p.minutes === 25);
   const indexFor = (choice?: Preset) => {
     const selected = choice ? presets.findIndex(p => p.title === choice.title && p.minutes === choice.minutes) : -1;
-    return selected >= 0 ? selected : preferred >= 0 ? preferred : 0;
+    return selected >= 0 ? selected : Math.max(preferred, 0);
   };
   const lengthOf = (d: SetupDraft): Preset | undefined => (d.once === undefined ? presets[indexFor(d.chosen)] : { title: "", minutes: d.once });
   const index = once === undefined ? indexFor(chosen) : -1;
@@ -904,6 +915,8 @@ export function App() {
         {breaks.includes(BREAK_MIN) && <button type="button" class="sec-btn" onClick={() => startBreak(BREAK_MIN)} disabled={starting}><Icon name="clock" size={14} />Take a {BREAK_MIN} min break</button>}
         {breaks.includes(LONG_BREAK_MIN) && <button type="button" class="sec-btn quiet" aria-label={`Take a ${LONG_BREAK_MIN} min break`} title="A longer break, for after a few blocks" onClick={() => startBreak(LONG_BREAK_MIN)} disabled={starting}>{LONG_BREAK_MIN} min</button>}
       </div>}
+    {completed && digestRead && draftWorkspace && <WentOn key={`went ${draftWorkspace}`} list={recent} workspace={draftWorkspace} fix={fixEnd} say={minutesShort} timeOf={timeOfDay} rests={breakUntil !== undefined} quiet={inEvent || planning} disabled={starting} onOther={setFixing} onDone={() => card.current?.querySelector<HTMLElement>(".cta")?.focus()} />}
+    <FixedLine fix={fixEnd} say={minutesShort} at="timer" />
     {/* A Capital hour has its own way back above this list. */}
     {breath && blockFrom && !from && !(linkedHourId && blockFrom.app === "dev.mini.capital") && <FromLine origin={blockFrom} beside="" onProblem={setError} />}
     {completed && noteId && draftWorkspace && <LineToNote key={`${draftWorkspace} ${state.session?.startedAt}`} noteId={noteId} workspace={draftWorkspace} />}
@@ -930,7 +943,7 @@ export function App() {
   // The bars say the week's total themselves, so the line above them leaves it out.
   // The opened goal draws the week itself.
   const showWeek = !active && !hoursLab && !(goalLab && goal.open) && weekBars(week).length > 0;
-  const hasStats = today > 0 || dayStats.streak > 1, hasRecent = recent.length > 0 || problem === "history";
+  const hasStats = today > 0 || dayStats.streak > 1, hasRecent = recent.length > 0 || problem === "history" || (!active && !!fixEnd.last && fixEnd.at === "list");
   // Notes from others wait until no block of the person's own runs, here or on another computer. Until the timer is read, that is unknown.
   const notesDue = !!state && !active && !!inFocus && !inFocus.elsewhere, notesShown = notesDue ? notes?.got.length ?? 0 : 0;
   const promisesShown = !!state && showsPromises(promises, active);
@@ -1076,11 +1089,14 @@ export function App() {
           {checkingDigest ? "Checking…" : "Try again"}
         </button>
       </div>}
+      {!active && <FixedLine fix={fixEnd} say={minutesShort} at="list" />}
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
       {recent.length > 0 && <ul ref={blocks} role="list" aria-labelledby="recent-h">
         {recent.map(d => <li key={d.id} data-flip-key={d.id}>
           <span class="recent-b"><strong>{d.title || "Focus block"}</strong><span class="recent-m">{d.focusedMin ? minutesShort(d.focusedMin) : "Under a minute"}{d.category ? ` · ${d.category}` : ""} · <time dateTime={d.completedAt} title={new Date(d.completedAt).toLocaleString()}>{whenShort(d.completedAt)}</time></span>{/* Said over the list while it is the block that just ended. */}{!(completed && d.id === state.session?.startedAt) && <RecentFrom from={d.from} onProblem={setError} />}</span>
-          {!active && d.title && <Chip size="sm" icon="play" class="again" disabled={starting} label={`Set up ${d.title} again`} onClick={() => setUpAgain(d)}>Again</Chip>}</li>)}
+          {!active && <FixEndButton d={d} open={fixing === d.id} onOpen={() => setFixing(fixing === d.id ? "" : d.id)} />}
+          {!active && d.title && <Chip size="sm" icon="play" class="again" disabled={starting} label={`Set up ${d.title} again`} onClick={() => setUpAgain(d)}>Again</Chip>}
+          {!active && fixing === d.id && <FixEndForm d={d} list={recent} fix={fixEnd} say={minutesShort} timeOf={timeOfDay} onClose={() => { setFixing(""); requestAnimationFrame(() => (blocks.current?.querySelector<HTMLElement>(`[data-flip-key="${d.id}"] .mini-ib`) ?? document.querySelector<HTMLElement>(".recent .fixed-end button"))?.focus()); }} />}</li>)}
       </ul>}
       {recent.length > 0 && <TimeByTask workspace={draftWorkspace} changed={recent.map(d => d.id).join()} say={minutesShort} />}
     </section>}

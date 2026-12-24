@@ -55,6 +55,18 @@ it("shows the steps with only the person's own ticked, and adds what is ticked o
   expect(calls("teamboard.task.create.v1")[1]).toEqual({ title: "Ask legal", notes: "From “Launch review”, Mon 5 Feb.", assignee: `user:${ben.id}`, due: "2024-02-09" });
 });
 
+it("says that the Board is look only, and offers no task, to somebody who may only look at it", async () => {
+  const { mini } = await import("@mini/sdk");
+  Object.assign(mini.collab, { teamScope: () => ({ capabilities: { canWrite: false } }) });
+  try {
+    await start();
+    await handOver(params());
+    await settle();
+    expect(rows()[0]?.textContent).toContain("You can only look at the Board here.");
+    expect(boxes()).toEqual([false, false, true, undefined]);
+  } finally { delete (mini.collab as { teamScope?: unknown }).teamScope; }
+});
+
 it("hands a person to People to be looked over there, and says so when a task was refused", async () => {
   await start();
   await handOver(params());

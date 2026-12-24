@@ -101,7 +101,7 @@ button:where(:not(.ib, .mi)):hover:not(:disabled) { background: var(--sel-strong
   display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); max-width: 100%; padding: 0 var(--sp-2);
   border-radius: var(--c-chip-r, var(--r-sm)); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, var(--cap-edge)); color: var(--ink); font-size: var(--fs-sm);
 }
-:is(.intent-chip, .backlog-chip, .aq-chips button):hover:not(:disabled) { background: color-mix(in srgb, var(--c-chip-c, var(--fill2)), var(--ink) 8%); }
+:is(.intent-chip, .backlog-chip, .aq-chips button):hover:not(:disabled) { background-image: linear-gradient(color-mix(in srgb, var(--ink) 8%, transparent) 0 100%); }
 :is(.intent-chip, .backlog-chip, .aq-chips button)[aria-pressed="true"], :is(.intent-chip, .backlog-chip, .aq-chips button)[aria-pressed="true"]:hover:not(:disabled) { background: var(--ink-fill); color: var(--on-ink); }
 :is(.backlog-chip-count, .aq-n) { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 [aria-pressed="true"] > :is(.backlog-chip-count, .aq-n) { color: inherit; opacity: var(--op-soft); }
@@ -184,6 +184,9 @@ section > button + button, section > button + label { margin-left: 0; }
 .plan-form { display: flex; flex-wrap: wrap; }
 .plan-form > :first-child { flex: 1 1 220px; min-width: 0; } /* style-ok: the least that shows a short plan whole */
 .plan-form > :nth-child(2) { flex: 0 1 150px; } /* style-ok: a time and its picker */
+/* What is wrong with a box stands under it without pushing that box out of the row: the form makes the room below instead. */
+form .hint[role="alert"] { position: relative; top: var(--sp-1); height: 0; margin-top: 0; white-space: nowrap; }
+form:has(.hint[role="alert"]) { row-gap: var(--sp-6); padding-bottom: var(--sp-5); }
 
 /* Ledger rows */
 article {

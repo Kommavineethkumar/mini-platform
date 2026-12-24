@@ -24,10 +24,10 @@ class World {
     const ok = (output: unknown) => ({ status: "ok", invocation: "i", output }) as InvokeResponse;
     if (id === "spending.month.v1") return ok({ currency: { code: "EUR" }, total: this.total });
     if (id === "bills.list.v1") return ok({ bills: this.bills.map((name) => ({ id: name, name })) });
-    if (id === "notes.create.v1") { const n = { id: "n_1", text: i.text!, updatedAt: ++this.clock }; this.notes.set(n.id, n); return ok({ id: n.id, note: n }); }
-    if (id === "notes.get.v1") return ok({ note: this.notes.get(i.id!) });
-    if (id === "notes.append.v1") { const n = this.notes.get(i.id!)!; n.text += `\n\n${i.text}`; return ok({ id: n.id, note: n }); }
-    if (id === "notes.update.v1") { const n = this.notes.get(i.id!)!; if (Number(i.expectedUpdatedAt) !== n.updatedAt) return { status: "denied", invocation: "", error: { code: "conflict", message: "changed since" } } as InvokeResponse; n.text = i.text!; n.updatedAt = ++this.clock; return ok({ note: n }); }
+    if (id === "notes.create.v1") { const n = { id: "n_1", text: i.text, updatedAt: ++this.clock }; this.notes.set(n.id, n); return ok({ id: n.id, note: n }); }
+    if (id === "notes.get.v1") return ok({ note: this.notes.get(i.id) });
+    if (id === "notes.append.v1") { const n = this.notes.get(i.id)!; n.text += `\n\n${i.text}`; return ok({ id: n.id, note: n }); }
+    if (id === "notes.update.v1") { const n = this.notes.get(i.id)!; if (Number(i.expectedUpdatedAt) !== n.updatedAt) return { status: "denied", invocation: "", error: { code: "conflict", message: "changed since" } } as InvokeResponse; n.text = i.text; n.updatedAt = ++this.clock; return ok({ note: n }); }
     throw new Error(id);
   };
 }
@@ -85,7 +85,7 @@ describe("a report in a chat", () => {
   it("is not offered where nothing may change, nor can it write where Notes is not allowed", async () => {
     const w = new World(), p = start(w, [[text("Hi."), done()]]);
     await runTurn(p, { text: "hello", options: opts({ mode: "read", rememberTasks: false }) });
-    expect(p.requests[0]!.tools?.map((t) => t.name)).not.toContain("agent__report__write__v1");
+    expect(p.requests[0].tools?.map((t) => t.name)).not.toContain("agent__report__write__v1");
     const q = start(w, [write(), [text("."), done()]]);
     await runTurn(q, { text: "Write up my month", options: opts({ rememberTasks: false, allowedActions: ["agent.report.*"] }) });
     expect(w.notes.size).toBe(0);

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -26,23 +26,27 @@ function workspace(t, apps) {
   }
   const dir = (name) => join(root, "apps", name);
   const assets = (name) => { const at = join(dir(name), "dist/ui/assets"); return Object.fromEntries(readdirSync(at).sort().map((f) => [f, readFileSync(join(at, f), "utf8")])); };
-  return { put, dir, assets, html: (name) => readFileSync(join(dir(name), "dist/ui/index.html"), "utf8") };
+  return { root, put, dir, assets, html: (name) => readFileSync(join(dir(name), "dist/ui/index.html"), "utf8") };
 }
 const pick = (files, re) => Object.keys(files).filter((f) => re.test(f));
+const scripts = (files, re) => pick(files, /\.js$/).filter((f) => re.test(f)).map((f) => files[f]).join("\n");
+/** The scripts a page asks for before it can run. */
+const atStart = (html, files) => [...html.matchAll(/(?:modulepreload"|type="module")[^>]*\/([^"/]+\.js)"/g)].map(([, f]) => files[f]).join("\n");
 
 const ONE = { runtime: "small", css: ".one{color:blue}", main: `import "@mini/kit";\nimport { mini } from "@mini/sdk";\nimport { Button } from "@mini/kit";\nimport "./styles.css";\nconsole.log(Button(), mini.late(), "one-code");` };
 const TWO = { runtime: "small", main: `import "@mini/kit";\nimport { Field as F, Unsaid, type FieldProps } from "@mini/kit";\n/* a comment may say\nimport, and later from "@mini/kit" */\nimport { useState } from "preact/hooks";\nimport type { Nothing } from "@mini/kit";\nconsole.log(F(), useState(), "two-code" as string as FieldProps | Nothing | Unsaid);` };
 
-test("apps of one group carry the same runtime files, and their own code beside them", async (t) => {
+test("what apps of one group share is the same files, and their own code is beside them", async (t) => {
   const w = workspace(t, { one: ONE, two: TWO, alone: { main: ONE.main.replace(`import "./styles.css";\n`, "") } });
   await Promise.all(["one", "two", "alone"].map((a) => buildAppWithEsbuild(w.dir(a))));
   const one = w.assets("one"), two = w.assets("two"), alone = w.assets("alone");
 
-  const shared = pick(one, /^(?:small|late)-/);
-  assert.equal(shared.length, 3, `the runtime, its stylesheet and its lazy part: ${Object.keys(one)}`);
+  const shared = Object.keys(one).filter((f) => f in two);
   for (const f of shared) assert.equal(one[f], two[f], `${f} is the same in both`);
+  assert.equal(pick(one, /^small-.*\.css$/).filter((f) => shared.includes(f)).length, 1, "their stylesheet");
+  assert.ok(shared.some((f) => /^late-/.test(f)), "a part of the SDK loaded later");
 
-  const runtime = one[pick(one, /^small-.*\.js$/)[0]], own = one[pick(one, /^index-.*\.js$/)[0]];
+  const runtime = shared.map((f) => one[f]).join("\n"), own = one[pick(one, /^index-.*\.js$/)[0]];
   for (const code of ["kit-button-code", "kit-field-code", "sdk-code", "hooks-code"]) assert.ok(runtime.includes(code), code);
   assert.ok(!runtime.includes("kit-unused-code"), "what no app of the group uses is left out");
   assert.ok(own.includes("one-code") && !own.includes("kit-button-code") && !own.includes("sdk-code"));
@@ -51,7 +55,7 @@ test("apps of one group carry the same runtime files, and their own code beside 
 
   // An app that names no group is one bundle, as before.
   assert.equal(pick(alone, /^small-/).length, 0);
-  assert.ok(alone[pick(alone, /^index-.*\.js$/)[0]].includes("kit-button-code"));
+  assert.ok(scripts(alone, /^index-/).includes("kit-button-code"));
 });
 
 test("the page loads the kit's styles before the app's, and the runtime at the same time as the app", async (t) => {
@@ -84,7 +88,7 @@ test("what a file of an app passes on from the kit is in the runtime too", async
   w.put("apps/one/src/parts.ts", `export { Field } from "@mini/kit";`);
   await buildAppWithEsbuild(w.dir("one"));
   const files = w.assets("one");
-  assert.ok(files[pick(files, /^small-.*\.js$/)[0]].includes("kit-field-code"));
+  assert.ok(scripts(files, /^(?!index-)/).includes("kit-field-code"));
   assert.match(files[pick(files, /^index-.*\.js$/)[0]], /import\s*\{\s*m0_Field\b/);
 });
 
@@ -123,5 +127,47 @@ test("a name that only a library of the workspace asks for is in the runtime", a
   w.put("apps/one/node_modules/@mini/past/src/index.ts", `import { Unused } from "@mini/kit";\nexport const past = () => Unused();`);
   await buildAppWithEsbuild(w.dir("one"));
   const files = w.assets("one");
-  assert.ok(files[pick(files, /^small-.*\.js$/)[0]].includes("kit-unused-code"));
+  assert.ok(scripts(files, /^(?!index-)/).includes("kit-unused-code"));
+});
+
+/** A kit of several files behind an `index.ts`, as the real one is. */
+function kitOfFiles(w, sideEffects = ["src/runs.ts", "**/*.css"]) {
+  // Big enough for a file of its own (a small part goes with the rest, for a file fewer to read).
+  const big = (name) => `export const ${name} = () => ["kit-${name.toLowerCase()}-code", ${JSON.stringify(name.repeat(4000))}];`;
+  // A folder of the workspace, which `node_modules` links to.
+  w.put("kit/package.json", JSON.stringify({ name: "@mini/kit", type: "module", exports: "./src/index.ts", sideEffects }));
+  w.put("kit/src/index.ts", `import "./runs";\nexport { Button } from "./Button";\nexport { Field, type FieldProps } from "./Field"; // a remark\nexport * from "./more";`);
+  w.put("kit/src/runs.ts", `globalThis.kitRuns = "kit-runs-code";`);
+  rmSync(join(w.root, "node_modules/@mini/kit"), { recursive: true });
+  symlinkSync(join(w.root, "kit"), join(w.root, "node_modules/@mini/kit"), "junction");
+  w.put("kit/src/Field.ts", `export type FieldProps = {};\n${big("Field")}`);
+  for (const name of ["Button", "Later"]) w.put(`kit/src/${name === "Later" ? "more" : name}.ts`, big(name));
+}
+
+test("an app has only what it uses of the group's runtime, and loads what a later part uses later", async (t) => {
+  const w = workspace(t, {
+    one: { runtime: "small", main: `import { Button } from "@mini/kit";\nconsole.log(Button());\nimport("./later").then((m) => m.later());` },
+    two: { runtime: "small", main: `import { Field } from "@mini/kit";\nconsole.log(Field());` },
+  });
+  kitOfFiles(w);
+  w.put("apps/one/src/later.ts", `import { Later } from "@mini/kit";\nexport const later = () => console.log(Later());`);
+  await Promise.all(["one", "two"].map((a) => buildAppWithEsbuild(w.dir(a))));
+  const one = w.assets("one"), two = w.assets("two"), first = atStart(w.html("one"), one);
+  assert.ok(first.includes("kit-button-code") && !first.includes("kit-later-code"), "at start: what the start uses");
+  assert.ok(scripts(one, /./).includes("kit-later-code"), "the rest is in the package");
+  assert.ok(!scripts(one, /./).includes("kit-field-code"), "what only another app uses is not");
+  assert.ok(atStart(w.html("two"), two).includes("kit-field-code") && !scripts(two, /./).includes("kit-button-code"));
+  assert.equal(pick(one, /^small-.*\.js$/).filter((f) => first.includes(f)).length, 1, "the start does not ask for the names of later");
+  for (const files of [one, two]) assert.ok(scripts(files, /^(?!index-)/).includes("kit-runs-code"), "a file that does something when read is in every app");
+  for (const [f, text] of Object.entries(one)) assert.ok(text.trim(), `${f} is not empty`);
+});
+
+test("an app without a group loads a later part's share of the kit later too", async (t) => {
+  const w = workspace(t, { one: { main: `import { Button } from "@mini/kit";\nconsole.log(Button());\nimport("./later").then((m) => m.later());` } });
+  kitOfFiles(w);
+  w.put("apps/one/src/later.ts", `import { Button, Later } from "@mini/kit";\nexport const later = () => console.log(Later(), Button());`);
+  await buildAppWithEsbuild(w.dir("one"));
+  const files = w.assets("one"), first = atStart(w.html("one"), files);
+  assert.ok(first.includes("kit-button-code") && first.includes("kit-runs-code") && !first.includes("kit-later-code"));
+  assert.ok(scripts(files, /./).includes("kit-later-code"));
 });

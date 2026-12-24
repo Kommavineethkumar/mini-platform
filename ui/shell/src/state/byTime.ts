@@ -7,6 +7,7 @@
 //
 // A weekday, a date and a month go through quick add's own reader (`dayAlone`), asked from a while back, so that it answers with
 // the last one instead of the next. Days are local midnights stepped by date, so a clock change moves nothing. English only.
+import { homeWeek } from "@mini/types/region";
 import { readGlance } from "./dayGlance";
 import { addDays, atMinute, dateOrder, dayAlone, startOfDay, type Reading } from "./quickAdd";
 
@@ -36,12 +37,7 @@ export interface ByTimeReading extends Reading {
 }
 
 /** The first day of the week where the person is, as the Schedule has it. Monday when the device does not say. */
-export function weekStartOf(locale?: string): number {
-  try {
-    const l = new Intl.Locale(locale ?? navigator.language) as Intl.Locale & { weekInfo?: { firstDay?: number }; getWeekInfo?: () => { firstDay?: number } };
-    return ((l.getWeekInfo?.() ?? l.weekInfo)?.firstDay ?? 1) % 7;
-  } catch { return 1; }
-}
+export const weekStartOf = (locale?: string): number => homeWeek(locale).first % 7;
 
 let kept: Omit<ByTimeReading, "now"> | null = null;
 /** How this person writes dates and starts a week, worked out once. */

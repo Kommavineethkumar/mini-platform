@@ -78,6 +78,8 @@ mod auto_gtk;
 #[cfg(target_os = "linux")]
 mod lift_gtk;
 #[cfg(target_os = "linux")]
+mod tips_gtk;
+#[cfg(target_os = "linux")]
 mod print_gtk;
 #[cfg(target_os = "linux")]
 mod polkit;
@@ -107,6 +109,7 @@ mod app;
 mod second_launch;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod unsaved;
+mod way_out;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub use app::{run, run_with, Ready};
 

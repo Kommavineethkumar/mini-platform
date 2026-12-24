@@ -270,7 +270,7 @@ export function planSweep<E extends { id: string; createdAt: number }>(companion
   for (const e of sorted) {
     for (const c of companions) {
       if (firings.length >= max) break;
-      const cur = next[c.id]!;
+      const cur = next[c.id];
       if (!c.awake || e.createdAt <= cur.after || cur.seen.includes(e.id)) continue;
       firings.push({ botId: c.id, entry: e });
     }

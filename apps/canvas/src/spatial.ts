@@ -506,7 +506,7 @@ export class Layout implements World {
     if (!roots.length) return out;
     if (roots.length > 1) roots.sort((a, b) => (this.tree.rank.get(a) ?? 0) - (this.tree.rank.get(b) ?? 0));
     for (let i = 0; i < roots.length; i++) {
-      const id = roots[i]!;
+      const id = roots[i];
       if (!out.has(id)) place(id, this.space(this.tree.parents.get(id)!), NO_CLIP);
     }
     for (const movedId of out.keys()) {

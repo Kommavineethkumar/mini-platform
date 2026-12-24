@@ -5,6 +5,7 @@ import { problemWords, seenWords, troubleNotice, troubleOf, worthNotice } from "
 import { DAY, HOUR, MINUTE, type Memory, type ProblemCode, type Reading, type Watch } from "./core/types";
 import { WATCH_KV } from "./store";
 import { TICK_ACTION, watchActions, type Ctx } from "./worker";
+import { NEVER_KV_KEY } from "../core/lookAgain";
 
 const T0 = new Date(2026, 11, 24, 9, 0, 0).getTime();
 const watch = (more: Partial<Watch> = {}): Watch => ({
@@ -43,7 +44,7 @@ describe("what stands in the way", () => {
 });
 
 describe("the words", () => {
-  const codes: ProblemCode[] = ["no_connection", "offline", "no_site", "unsafe", "slow", "site_error", "gone", "moved", "refused", "human_check", "slow_down", "sign_in", "not_a_page", "too_large", "empty", "looks_wrong", "part_gone", "not_public", "blocked", "not_allowed", "mini_error", "no_model", "model_failed"];
+  const codes: ProblemCode[] = ["no_connection", "offline", "no_site", "unsafe", "slow", "site_error", "gone", "moved", "refused", "human_check", "slow_down", "sign_in", "not_a_page", "too_large", "empty", "looks_wrong", "part_gone", "not_public", "never_kept", "blocked", "not_allowed", "mini_error", "no_model", "model_failed"];
   it("say for every reason what happened and what to do, short and without a code", () => {
     for (const code of codes) {
       const t = troubleOf({ code }, "https://www.shop.example/tickets");
@@ -168,6 +169,18 @@ describe("a bad day", () => {
     await m.run(24);
     expect(m.toasts).toHaveLength(1);
     expect(m.toasts[0].text).toBe("Mini can’t check 10 pages you watch: “Page”, “Page”, “Page” and more.");
+  });
+  it("a site put on the list Mini never keeps is not asked again or spoken of, and one a page leads to is said once", async () => {
+    const m = mini(hosts(2, good));
+    await m.watchAll();
+    m.kv.set(NEVER_KV_KEY, { v: 1, hosts: ["s0.example", "diary.example"] });
+    m.sites["s1.example"] = { status: 302, url: "https://s1.example/page", headers: { location: "https://diary.example/x" }, body: "" } as Site;
+    m.sites["diary.example"] = good();
+    m.asked.length = 0;
+    await m.run(24);
+    expect(m.code()).toEqual(["never_kept", "never_kept"]);
+    expect(m.asked).not.toContain("https://s0.example/page");
+    expect(m.toasts.map((t) => t.text)).toEqual(["Mini can’t check “Page”. This page leads to a site Mini never keeps."]);
   });
   it("a night without a connection is no notice, no mark against any page, and no lost change", async () => {
     const m = mini(hosts(5, good));

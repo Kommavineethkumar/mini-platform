@@ -1086,7 +1086,7 @@ it.each(["unique", "trusted short names", "internal-ID fallback"] as const)(
     projects: [{ id: `acct/${team}-pilot`, name: "Pilot", role: "member" }] }));
   state.workspaces = teams; state.meWorkspaces = teams;
   state.projectRead = async path => {
-    const team = path.split("/")[2]!;
+    const team = path.split("/")[2];
     return { projects: [{ id: `${team}-pilot`, name: "Pilot", slug: `${team}-pilot` },
       { id: "not-in-the-session-tree", name: "New arrival", slug: "new-arrival" }] };
   };

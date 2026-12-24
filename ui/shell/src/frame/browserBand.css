@@ -1,7 +1,7 @@
 /* The Browser's bar in the top band (frame/BrowserBand.tsx). The band is 48 px and the island sits in its middle, so the left group
    (navigation + address pill) and the right group (page items, tabs, more) each get what is free beside the island (useBandRooms). */
 /* Inks come from the card (the page's own colour sets --card-ink / --card-ink-muted); without a card they are the shell's. */
-.bb-left, .bb-right { --bb-ink: var(--card-ink, var(--ink)); --bb-ink-muted: var(--card-ink-muted, var(--muted)); }
+.bb-left, .bb-right { --bb-ink: var(--card-ink, var(--ink)); --bb-ink-muted: var(--card-ink-muted, var(--muted)); --bb-fill: color-mix(in srgb, var(--bb-ink) 7%, transparent); }
 /* Chrome icons: 18 px glyphs in 28 px hit areas. Every chrome icon rests in muted ink and goes to full ink on hover or when it is the active one;
    disabled controls use the shared opacity. */
 .bb-left .ib, .bb-right .ib { width: 28px; height: 28px; color: var(--bb-ink-muted); }
@@ -48,8 +48,9 @@
 .bb-pill.snug.blank { min-width: min(var(--bb-pill-max, 0px), 220px); }
 .bb-pill button { border: 0; background: transparent; color: inherit; font: inherit; cursor: text; }
 .bb-lock { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 24px; height: 24px; margin-left: var(--sp-05); padding: 0 var(--sp-1); border-radius: var(--r-sm); cursor: default !important; color: var(--muted); }
-.bb-lock:hover { background: var(--hover); }
-.bb-lock.sec-insecure { color: var(--warn-ink); }
+.bb-lock:hover { background: var(--bb-fill); }
+/* The warning's own amber, brought toward the strip's ink: on a light page in dark mode the pale amber alone could not be seen. */
+.bb-lock.sec-insecure { color: color-mix(in srgb, var(--warn-ink), var(--bb-ink) 45%); }
 .bb-text { display: flex; align-items: center; gap: var(--sp-15); flex: 1 1 auto; min-width: 0; height: 100%; padding: 0 9px 0 7px; font-size: var(--fs-sm); text-align: left; }
 .bb-pill.snug .bb-text { position: relative; }
 /* The press area sticks out of the button's own box, so it says no-drag itself: where the engine reads the CSS drag map
@@ -142,11 +143,10 @@
 /* Through a load the change chip keeps its room but is not shown, read out or pressable, so the pill beside it never resizes. */
 .bb-changes.held { visibility: hidden; }
 .bb-btn { border-radius: var(--c-btn-r, var(--r-sm)); color: var(--ink2); }
-.bb-btn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
-.bb-btn.on { background: var(--sel); color: var(--ink); }
+.bb-btn:hover:not(:disabled), .bb-btn.on { background: var(--bb-fill); color: var(--bb-ink); }
 /* A saved page's star is filled in, so saved and not saved differ by shape and not by a tint alone. */
 .bb-btn.on[data-item="bookmark"] { background: transparent; color: var(--bb-ink); }
-.bb-btn.on[data-item="bookmark"]:hover { background: var(--hover); }
+.bb-btn.on[data-item="bookmark"]:hover { background: var(--bb-fill); }
 .bb-btn.on[data-item="bookmark"] svg { fill: currentColor; }
 .bb-btn:disabled { opacity: var(--op-disabled); }
 .bb-btn.chip { width: auto; min-width: var(--icon-hit, 26px); gap: 5px; padding: 0 var(--sp-2); font-size: var(--fs-sm); }

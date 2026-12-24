@@ -8,7 +8,7 @@
 // button's line and a press copies instead of running. More shows nothing.
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Icon, isApplePlatform } from "@mini/kit";
-import { type TopbarAction } from "@mini/types/topbar";
+import type { TopbarAction } from "@mini/types/topbar";
 import { lockedNow } from "../state/audience";
 import { labCopyCall } from "../state/labSignals";
 import { pressTopbarAction, running, strip, topbarShortcut, wireTopbarActions } from "../state/topbarActions";
@@ -75,7 +75,7 @@ export function TopbarActions() {
     if (!all?.length) return;
     const i = (to + all.length) % all.length;
     setCur(i === all.length - 1 ? "more" : i);
-    all[i]!.focus();
+    all[i].focus();
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (isControlCopyKey(e)) {

@@ -60,6 +60,16 @@ const escapeText = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "
 /** Elements whose content is not text a person reads on the page. */
 const RAW = new Set(["script", "style", "textarea", "title", "template", "noscript"]);
 
+const quoted = (words: string) => words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Whether the app's own script puts these words on the page as it draws, so that changing them in the page would not last: it sets
+ *  the text of the element by its id, or writes these very words into one. */
+function scriptWrites(html: string, before: string, id: string | undefined): boolean {
+  const set = "\\.(?:textContent|innerText|innerHTML)\\s*=(?!=)";
+  const ways = [`${set}[^;\\n]*(["'\`])${quoted(before)}\\1`, ...(id ? [`["'\`#]${quoted(id)}["'\`]\\s*\\)[?!]?${set}`] : [])].map((w) => new RegExp(w));
+  return [...html.matchAll(/<script\b(?![^>]*\btype\s*=\s*["']?application\/json)[^>]*>([\s\S]*?)<\/script/gi)].some((m) => ways.some((w) => w.test(m[1])));
+}
+
 export type RetextResult = { html: string } | { miss: "none" | "many" };
 
 /**
@@ -90,6 +100,8 @@ export function retext(html: string, before: string, after: string): RetextResul
   if (hits.length === 0) return { miss: "none" };
   if (hits.length > 1) return { miss: "many" };
   const { start, end } = hits[0];
+  const id = /<[a-zA-Z][^<]*\sid\s*=\s*["']?([\w-]+)[^<]*>$/.exec(html.slice(0, start))?.[1];
+  if (scriptWrites(html, want, id)) return { miss: "none" };
   const seg = html.slice(start, end);
   const lead = /^\s*/.exec(seg)?.[0] ?? "";
   const trail = /\s*$/.exec(seg)?.[0] ?? "";

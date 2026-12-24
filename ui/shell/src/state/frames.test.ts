@@ -82,6 +82,25 @@ describe("frame lifecycle", () => {
     expect(f.mountedFrames.value.has(one)).toBe(false);
   });
 
+  it("closing a view that has a shared room open hides it, tells it to save and then drops it", async () => {
+    const { s, f, frame, posted } = await setup(["a.one", "a.two"]);
+    const { recordCollabStatus, resetCollab } = await import("./collabScope");
+    const one = must(s.openView({ appId: "a.one" }));
+    frame(one, "a.one");
+    s.openView({ appId: "a.two", placement: "beside" });
+    recordCollabStatus(one, { room: "main", status: "live", readOnly: false, peers: [] });
+    s.closeView(one);
+    expect(s.layout.value.items.map((i) => i.id)).not.toContain(one);
+    expect(f.discarding.value.has(one)).toBe(true);
+    expect(posted.get(one)).toContainEqual({ mini: 1, type: "lifecycle", state: "discarding" });
+    // Opened again meanwhile, it is a new page: the closed one is not handed out.
+    expect(s.openView({ appId: "a.one", placement: "beside" })).not.toBe(one);
+    vi.advanceTimersByTime(300);
+    expect(f.mountedFrames.value.has(one)).toBe(false);
+    expect(f.discarding.value.has(one)).toBe(false);
+    resetCollab();
+  });
+
   it("re-using a parked frame with new params hands them over as view.params", async () => {
     const { s, frame, posted } = await setup(["a.one", "a.two"]);
     const one = must(s.openView({ appId: "a.one" }));

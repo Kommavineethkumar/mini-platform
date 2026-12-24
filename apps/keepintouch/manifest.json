@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.keepintouch",
   "name": "Keep in touch",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -239,7 +239,7 @@
     {
       "id": "keepintouch.people.search.v1",
       "title": "Find people",
-      "description": "Finds people the person keeps in touch with by name, circle, how they know them, or a word in their notes, gift ideas and promises. With no query it lists everyone by name. Use this to find who the person means, or “who is moving in March?”. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.",
+      "description": "Finds people the person keeps in touch with by name, circle, how they know them, or a word in their notes, gift ideas, promises and what was said in a talk. With no query it lists everyone by name. Use this to find who the person means, or “who is moving in March?”. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.",
       "input": {
         "type": "object",
         "properties": {
@@ -3339,7 +3339,7 @@
     {
       "id": "keepintouch.reminder.set.v1",
       "title": "Turn the morning reminder for birthdays and promises on or off",
-      "description": "Turns Keep in touch's own morning reminder on or off, and sets its time. It says, without names, when a birthday, another date or a promise is today or tomorrow, and on Mondays, if they want, how many people to say hello to. Use this when the person asks to be told each morning about birthdays or people to talk to. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.",
+      "description": "Turns Keep in touch's own morning reminder on or off, and sets its time. It says, without names, when a birthday, another date or a promise is near, and on Mondays, if they want, how many people to say hello to. Use this when the person asks to be told each morning about birthdays or people to talk to. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.",
       "input": {
         "type": "object",
         "properties": {

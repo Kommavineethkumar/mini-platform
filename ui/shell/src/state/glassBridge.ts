@@ -566,7 +566,7 @@ function request(pass: number) {
 /** Every field the desktop is told about, compared one by one: cheaper than serialising both lists. */
 const sameSize = (a: Size | null, b: Size | null) => a === b || (!!a && !!b && a.w === b.w && a.h === b.h);
 function sameRects(a: readonly Rect[], b: readonly Rect[]): boolean {
-  return a.length === b.length && a.every((r, i) => sameRect(r, b[i]!));
+  return a.length === b.length && a.every((r, i) => sameRect(r, b[i]));
 }
 function sameMeasured(a: readonly Measured[], b: readonly Measured[]): boolean {
   if (a.length !== b.length) return false;

@@ -2,7 +2,8 @@
 // and the Coach's progress survive a visit to another surface.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, MenuItem, MenuSep, Skeleton, Spinner, Toolbar, ToolbarButton, formatShortcut } from "@mini/kit";
-import { DATA_ACCEPT, DATA_MAX_BYTES, pastedTable, readData } from "../core/dataFile";
+import type { SheetText } from "@mini/bring/sheet";
+import { DATA_ACCEPT, DATA_MAX_BYTES, isWorkbook, openedLine, parseCsv, pastedTable, readData } from "../core/dataFile";
 import { earlier, pageFromScript, readHistory, remember, scriptTitle } from "../core/playHistory";
 import { EXAMPLE_VIEW, FIRST_SCRIPT } from "../core/samples";
 import type { Outcome } from "../core/session";
@@ -12,6 +13,7 @@ import { namedValues } from "./BasicViews";
 import { Coach } from "./Coach";
 import { Debugger } from "./Debugger";
 import { Editor, type RunMode } from "./Editor";
+import { useFocusAfter } from "./hooks";
 import { MenuButton } from "./MenuButton";
 import { ResultStrip } from "./ResultStrip";
 import { Room, useResultRoom } from "./Room";
@@ -92,14 +94,20 @@ export function Playground({ services, inspect, active = true, incoming, announc
   const picker = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [data, setData] = useState<{ said?: string; name?: string; error?: string; asText?: () => void }>({});
-  const pasted = useRef(0);
+  const pasted = useRef(0), root = useRef<HTMLElement>(null), toScript = useFocusAfter();
   const openData = async (file: File | null | undefined) => {
     if (!file) return;
     if (file.size > DATA_MAX_BYTES) return setData({ error: `${file.name} is too big. Play opens files up to ${DATA_MAX_BYTES / 1024 / 1024} MB.` });
     try {
-      const value = readData(file.name, await file.text());
+      let value: unknown, book: SheetText | null = null;
+      if (isWorkbook(file.name)) {
+        // The reader comes with the first workbook. What only calls itself one (a web page a bank named .xls) is a table all the same.
+        const { readWorkbook, tableText } = await import("@mini/bring/sheet"), bytes = new Uint8Array(await file.arrayBuffer());
+        book = await readWorkbook(bytes);
+        value = parseCsv(book?.text ?? await tableText(bytes));
+      } else value = readData(file.name, await file.text());
       const name = session.addData(file.name, value);
-      setData({ said: `${file.name} is open. Scripts can use it as`, name });
+      setData({ said: openedLine(file.name, book ?? undefined), name });
       inspect(value, name);
     } catch (e) { setData({ error: `Couldn't open ${file.name}. ${e instanceof Error ? e.message : ""}`.trim() }); }
   };
@@ -111,7 +119,13 @@ export function Playground({ services, inspect, active = true, incoming, announc
     const name = session.addData(pasted.current > 1 ? `pasted${pasted.current}` : "pasted", rows);
     setData({
       said: `Your pasted table is open, ${rows.length} ${rows.length === 1 ? "row" : "rows"}. Scripts can use it as`, name,
-      asText: () => { edit(was.slice(0, from) + cells + was.slice(to)); setData({}); },
+      asText: () => {
+        // What was typed since stays: the cells go in where they were pasted, or at the end once the script before that is another one.
+        const now = text.current ?? "", at = now.startsWith(was.slice(0, from)) ? from : -1;
+        toScript(() => root.current?.querySelector<HTMLTextAreaElement>(".mo-editor-input"));
+        edit(now === was ? was.slice(0, from) + cells + was.slice(to) : at < 0 ? `${now.trimEnd()}\n${cells}` : now.slice(0, at) + cells + now.slice(at));
+        setData({});
+      },
     });
     inspect(rows, name);
     return true;
@@ -147,7 +161,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
   const vars = session.variables();
   const varCount = Object.keys(vars).length;
   return (
-    <section class="mo-play" aria-label="Play" data-drop={over ? "" : undefined}
+    <section ref={root} class="mo-play" aria-label="Play" data-drop={over ? "" : undefined}
       onDragOver={(e) => { if (hasFiles(e)) { e.preventDefault(); setOver(true); } }}
       onDragLeave={(e) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setOver(false); }}
       onDrop={(e) => { if (!hasFiles(e)) return; e.preventDefault(); setOver(false); void openData(e.dataTransfer?.files[0]); }}>
@@ -183,13 +197,13 @@ export function Playground({ services, inspect, active = true, incoming, announc
       {result.state === "running" && <p role="status" class="mo-note"><Spinner /> Running…</p>}
       {result.state === "stopped" && <p role="status" class="mo-note">Stopped.</p>}
       {result.state === "done" && (failed
-        ? <Debugger error={failed} source={result.source} onInspect={inspect}
+        ? <Debugger error={failed} source={result.source} printed={result.outcome.printed} onInspect={inspect}
             onCopy={async (text) => announce((await services.copy(text)) ? "Copied." : "Could not copy.")} />
         : result.outcome.result.ok && <ResultStrip outcome={result.outcome} value={result.outcome.result.value} full={result.full} session={session} onInspect={inspect} again={room.again} />)}
       </Room>
       <details class="mo-vars">
         <summary>{varCount ? `Variables (${varCount})` : "Variables"}</summary>
-        {varCount ? <ViewHost spec={namedValues(vars)} onInspect={inspect} /> : <p class="mo-note">Variables you declare appear here. Drop a CSV or JSON file on Play to look at it.</p>}
+        {varCount ? <ViewHost spec={namedValues(vars)} onInspect={inspect} /> : <p class="mo-note">Variables you declare appear here. Drop a CSV, Excel or JSON file on Play to look at it.</p>}
       </details>
     </section>
   );

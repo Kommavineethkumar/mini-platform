@@ -1,0 +1,323 @@
+// A team's rules, "When this happens, do this", as the core rooms `rules` and `ruleruns` hold them (docs/design/team-rules.md). Pure:
+// what a rule may say, whether it fits what somebody just did, and what is kept of what it did.
+//
+// A rule belongs to one workspace or project and acts only there, on what somebody in it did. It runs in that person's own Mini and as
+// them, so it can do nothing they could not. A rule never sets off a rule. Any teammate's Mini can write the rooms, so each part is
+// checked, cut, and drawn as text.
+import * as MINI from "./appIds.ts";
+import type { CoreEntry } from "./coreRoom";
+import { ID, actor, type Actor } from "./discussionIndex";
+import { shortHash } from "./itemDiscussion";
+import { oneLine } from "./oneLine";
+import { parseSharedKey } from "./sharedItem";
+
+export type { Actor } from "./discussionIndex";
+
+const RULE = "rule-", OFF = "off-", RUN = "run-";
+/** What the board and a task say after "via" for what a rule did. Seeing it, no rule starts. */
+export const RULE_VIA = "Team rule";
+/** More than this and nobody knows what happens by itself. */
+export const RULES_MAX = 20;
+export const STEPS_MAX = 3;
+export const TITLE_MAX = 80;
+export const SAY_MAX = 280;
+export const DAYS_MAX = 60;
+/** As the board: it refuses a longer label. */
+export const LABEL_MAX = 24;
+/** What rules did is kept this long, and this many at most. */
+export const RUNS_MAX = 100;
+export const RUNS_MS = 30 * 864e5;
+/** Of the last day more are kept, for the room to know what was done already. The room holds 2,000. */
+const RUNS_DAY_MAX = 1000;
+/** A task that became late longer ago than this is left alone: whoever comes back from a holiday does not set off a week of rules at once. */
+export const LATE_DAYS = 7;
+
+export interface Column { id: string; name: string }
+/**
+ * What starts a rule. About a task, `moved`: into this column, by hand; `given`: to this person, or to anybody. About any item a team
+ * has, a note or a task: put on the team shelf, handed over, said to look good or to need changes, something decided about it, its
+ * discussion resolved.
+ *
+ * `late`: nobody does it. Its day passed and it is not finished, and the Mini of whoever has it sees to that. `label`: only for tasks that
+ * have it.
+ */
+export type When =
+  | { on: "done"; label?: string } | { on: "added"; label?: string } | { on: "moved"; column: Column; label?: string } | { on: "given"; to?: Actor; label?: string } | { on: "late"; label?: string }
+  | { on: "kept" } | { on: "handed"; to?: Actor } | { on: "good" } | { on: "changes" } | { on: "decided" } | { on: "settled" };
+/** Who gets a new task: nobody yet, whoever did what started the rule, or this person. */
+export type For = "none" | "who" | Actor;
+export type Step =
+  | { do: "task"; title: string; to: For; /** The day it is due, counted from the day the rule runs. */ days?: number }
+  | { do: "shelf" }
+  | { do: "say"; text: string; to?: Actor }
+  | { do: "give"; to: Actor }
+  | { do: "move"; column: Column }
+  | { do: "label"; label: string }
+  | { do: "hand"; to: Actor }
+  | { do: "note"; title: string }
+  | { do: "event"; title: string; /** From 1, the next day. */ days: number; /** Minutes from midnight, on the clock of whoever set it off. */ at: number };
+export type On = When["on"];
+export type Do = Step["do"];
+const TASK_ON: readonly On[] = ["done", "moved", "added", "given", "late"];
+/** A task starts it, by the Portal's own word; anything else is an item in any app. */
+export const startsWithTask = (on: On): boolean => TASK_ON.includes(on);
+/** What a rule may do about what starts it: only a task has a column, and what was just handed over is not handed on. */
+export const stepsFor = (on: On): readonly Do[] => (startsWithTask(on) ? ["task", "say", "give", "move", "label", "shelf", "note", "event"]
+  : (["task", "say", "hand", "shelf", "note", "event"] as const).filter((d) => !(on === "kept" && d === "shelf") && !(on === "handed" && d === "hand") && !(on === "settled" && d === "say")));
+/** Its data is a person's own, also where the app is used in a team: nothing done there starts a rule. */
+export const RULES_LEAVE: ReadonlySet<string> = new Set([MINI.vault, MINI.capital, MINI.spending, MINI.keepintouch, MINI.sysmon]);
+/** How long the event is that a rule puts on the Schedule. */
+export const EVENT_MINUTES = 30;
+export interface RuleWords { when: When; does: Step[] }
+export interface Rule extends RuleWords {
+  id: string; on: boolean;
+  /** Who added it, and who changed it or switched it last, by the Portal's word. */ by: Actor; changedBy: string;
+  /** It says something this Mini does not know: it is shown, and does not run here. */ newer?: true;
+  pos: number; at: number; seq: number; value: unknown;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+export const ruleLine = oneLine;
+const person = (v: unknown): Actor | null => (isObj(v) ? actor(v.id, v.name) : null);
+const column = (v: unknown): Column | null => (isObj(v) && typeof v.id === "string" && v.id.length > 0 && v.id.length <= 128 ? { id: v.id, name: ruleLine(v.name, 80) || "A column" } : null);
+
+/** A label as the board keeps it. */
+export const cleanLabel = (v: unknown): string => ruleLine(v, LABEL_MAX);
+const sameLabel = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+export const hasLabel = (labels: readonly string[] | undefined, label: string): boolean => !!labels?.some((l) => sameLabel(l, label));
+function parseWhen(v: unknown): When | null {
+  const w = parseOn(v);
+  if (!w || !isObj(v) || v.label == null) return w;
+  const label = cleanLabel(v.label);
+  // A rule that said "only these" and lost it would run for all of them.
+  return label && startsWithTask(w.on) ? ({ ...w, label } as When) : null;
+}
+function parseOn(v: unknown): When | null {
+  if (!isObj(v)) return null;
+  if (v.on === "done" || v.on === "added" || v.on === "late" || v.on === "kept" || v.on === "good" || v.on === "changes" || v.on === "decided" || v.on === "settled") return { on: v.on };
+  if (v.on === "moved") { const c = column(v.column); return c && { on: "moved", column: c }; }
+  if (v.on === "given" || v.on === "handed") { const to = person(v.to); return v.to != null && !to ? null : { on: v.on, ...(to ? { to } : {}) }; }
+  return null;
+}
+const whole = (v: unknown, min: number, max: number): number | null => (typeof v === "number" && Number.isInteger(v) && v >= min && v <= max ? v : null);
+function parseStep(v: unknown): Step | null {
+  if (!isObj(v)) return null;
+  if (v.do === "shelf") return { do: "shelf" };
+  if (v.do === "task") {
+    const title = ruleLine(v.title, TITLE_MAX), to = v.to === "none" || v.to === "who" ? v.to : person(v.to);
+    const days = whole(v.days, 0, DAYS_MAX);
+    return title && to ? { do: "task", title, to, ...(days !== null ? { days } : {}) } : null;
+  }
+  if (v.do === "say") { const text = ruleLine(v.text, SAY_MAX), to = person(v.to); return text && (v.to == null || to) ? { do: "say", text, ...(to ? { to } : {}) } : null; }
+  if (v.do === "give" || v.do === "hand") { const to = person(v.to); return to && { do: v.do, to }; }
+  if (v.do === "note") { const title = ruleLine(v.title, TITLE_MAX); return title ? { do: "note", title } : null; }
+  if (v.do === "event") { const title = ruleLine(v.title, TITLE_MAX), days = whole(v.days, 1, DAYS_MAX), at = whole(v.at, 0, 24 * 60 - 1); return title && days !== null && at !== null ? { do: "event", title, days, at } : null; }
+  if (v.do === "label") { const label = cleanLabel(v.label); return label ? { do: "label", label } : null; }
+  if (v.do === "move") { const c = column(v.column); return c && { do: "move", column: c }; }
+  return null;
+}
+/** The words of a rule as they may be kept, or null when something is missing. */
+export function cleanRule(v: { when?: unknown; does?: unknown }): RuleWords | null {
+  const when = parseWhen(v.when), all = Array.isArray(v.does) ? v.does : [], does = all.map(parseStep);
+  return when && does.length > 0 && does.length <= STEPS_MAX && does.every((s) => s !== null && stepsFor(when.on).includes(s.do)) ? { when, does: does as Step[] } : null;
+}
+
+export const ruleId = (id: string): string => `${RULE}${id}`;
+/** `v: 2` when it says "only with this label": a Mini from before would leave that out and run it for every task, so to it the rule is a newer one. */
+export const ruleValue = (r: RuleWords & { on: boolean; by: Actor; pos: number }): Record<string, unknown> => ({ v: whenLabel(r.when) ? 2 : 1, when: r.when, does: r.does, on: r.on, by: r.by, pos: r.pos });
+export function parseRule(e: CoreEntry): Rule | null {
+  const id = e.id.startsWith(RULE) ? e.id.slice(RULE.length) : "", v = e.value;
+  if (!ID.test(id) || !isObj(v) || typeof v.v !== "number") return null;
+  const by = person(v.by) ?? { id: "", name: "A teammate" }, words = v.v === 1 || (v.v === 2 && isObj(v.when) && v.when.label) ? cleanRule(v) : null;
+  const rest = { id, on: v.on === true, by, changedBy: e.by, pos: typeof v.pos === "number" && Number.isFinite(v.pos) ? v.pos : 0, at: e.at, seq: e.seq, value: v };
+  // A rule with a part left out would do something else than the team said.
+  return words ? { ...words, ...rest } : { when: parseWhen(v.when) ?? { on: "added" }, does: [], newer: true, ...rest };
+}
+export const rulesOf = (entries: readonly CoreEntry[]): Rule[] => entries.flatMap((e) => parseRule(e) ?? []).sort((a, b) => a.pos - b.pos || a.id.localeCompare(b.id));
+
+/** "Do not run rules for what I do": one entry for each person, and only their own word counts. */
+export const offId = (person: string): string => `${OFF}${person}`;
+export const offFor = (entries: readonly CoreEntry[], person: string): CoreEntry | undefined => entries.find((e) => e.id === offId(person) && e.by === person && isObj(e.value) && e.value.off === true);
+
+// ---------------------------------------------------------------- in words
+
+/** "a task is finished", "a task labelled Design is finished" */
+export function whenWords(w: When): string {
+  const label = whenLabel(w), task = label ? `a task labelled ${label}` : "a task";
+  switch (w.on) {
+    case "done": return `${task} is finished`;
+    case "added": return `${task} is added`;
+    case "moved": return `${task} is moved to ${w.column.name}`;
+    case "given": return `${task} is given to ${w.to?.name ?? "somebody"}`;
+    case "late": return `${task} is late`;
+    case "kept": return "something is put on the team shelf";
+    case "handed": return `something is handed to ${w.to?.name ?? "somebody"}`;
+    case "good": return "somebody says that something looks good";
+    case "changes": return "somebody asks for changes";
+    case "decided": return "something is decided in a discussion";
+    case "settled": return "a discussion is resolved";
+  }
+}
+const inDays = (n: number): string => (n === 0 ? "the same day" : n === 1 ? "the next day" : n % 7 === 0 ? (n === 7 ? "a week later" : `${n / 7} weeks later`) : `${n} days later`);
+/** "10:00", or "10:00 AM" where people write it so. */
+export const clock = (minutes: number): string => new Date(2000, 0, 1, Math.floor(minutes / 60), minutes % 60).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+/** Whoever set the rule off. Nobody does anything to a task that is late: then it is whoever has it. */
+export const whoWords = (on?: On): string => (on === "late" ? "whoever has it" : "whoever did it");
+/** "add a task “Check it” for Priya, due the next day" */
+export function stepWords(s: Step, on?: On): string {
+  switch (s.do) {
+    case "task": return `add a task “${s.title}”${s.to === "none" ? "" : ` for ${s.to === "who" ? whoWords(on) : s.to.name}`}${s.days === undefined ? "" : `, due ${inDays(s.days)}`}`;
+    case "shelf": return "put it on the team shelf";
+    case "say": return `write “${s.text}” on it${s.to ? ` and tell ${s.to.name}` : ""}`;
+    case "give": return `give it to ${s.to.name}`;
+    case "move": return `move it to ${s.column.name}`;
+    case "label": return `add the label ${s.label}`;
+    case "hand": return `hand it to ${s.to.name}`;
+    case "note": return `start a note “${s.title}”`;
+    case "event": return `put “${s.title}” on the Schedule ${inDays(s.days)} at ${clock(s.at)}`;
+  }
+}
+const listed = (all: readonly string[]): string => (all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")}${all.length > 2 || all.some((a) => a.includes(",")) ? "," : ""} and ${all.at(-1)}`);
+/** "When a task is finished, add a task “Check it” for Priya and put it on the team shelf" */
+export const ruleWords = (r: RuleWords): string => `When ${whenWords(r.when)}, ${listed(r.does.map((s) => stepWords(s, r.when.on)))}`;
+/** The comment a rule writes. It goes out in the name of whoever set the rule off, to the board and to inboxes, so it starts with whose words
+ *  they are: a teammate's rule never sounds like that person, nor gives their answer ("Looks good.", "I have this.") for them. */
+export const saidBody = (s: { text: string; to?: Actor }): string => `${s.to ? `@{user:${s.to.id}} ` : ""}Team rule: ${s.text}`;
+/** The name of a task a rule adds: the team's words, and what it is about. A long name is cut at its end, never the words. */
+export function madeTitle(words: string, about: string, max: number): string {
+  const all = [...`${words}: ${about}`];
+  return all.length <= max ? all.join("") : `${all.slice(0, max - 1).join("").trimEnd()}…`;
+}
+
+/** Whom a step names, if anybody. */
+export const stepPerson = (s: Step): Actor | undefined => (s.do === "give" || s.do === "say" || s.do === "hand" ? s.to : s.do === "task" && typeof s.to === "object" ? s.to : undefined);
+export const whenPerson = (w: When): Actor | undefined => (w.on === "given" || w.on === "handed" ? w.to : undefined);
+/** The label a task has to have, if the rule asks for one. */
+export const whenLabel = (w: When): string | undefined => ("label" in w ? w.label : undefined);
+/** What a rule names that is no longer here: its column, or somebody who has left. Null when it can do all it says. */
+export function missingIn(r: RuleWords, place: { columns: readonly Column[]; people: readonly Actor[] }): string | null {
+  const cols = new Set(place.columns.map((c) => c.id)), who = new Set(place.people.map((p) => p.id));
+  const named = [r.when.on === "moved" ? r.when.column : null, ...r.does.map((s) => (s.do === "move" ? s.column : null))].filter((c) => c !== null);
+  const people = [whenPerson(r.when), ...r.does.map(stepPerson)].filter((p) => p !== undefined);
+  const c = named.find((x) => !cols.has(x.id)), p = people.find((x) => !who.has(x.id));
+  return c ? `${c.name} is no longer on the board.` : p ? `${p.name} is no longer here.` : null;
+}
+/** The rule with the names its columns and people have now, for a list that says them. */
+export function withNames<T extends RuleWords>(r: T, place: { columns: readonly Column[]; people: readonly Actor[] }): T {
+  const col = (c: Column): Column => place.columns.find((x) => x.id === c.id) ?? c, who = (a: Actor): Actor => place.people.find((x) => x.id === a.id) ?? a;
+  const w = r.when;
+  return {
+    ...r,
+    when: w.on === "moved" ? { ...w, column: col(w.column) } : (w.on === "given" || w.on === "handed") && w.to ? { ...w, to: who(w.to) } : w,
+    does: r.does.map((s): Step => { const p = stepPerson(s); return s.do === "move" ? { do: "move", column: col(s.column) } : p ? ({ ...s, to: who(p) } as Step) : s; }),
+  };
+}
+
+// ---------------------------------------------------------------- does it fit
+
+/** What this person just did to a task, from the Portal's events of a few seconds, and the task as it is after them. */
+export interface TaskDid {
+  added: boolean; moved: boolean; given: boolean;
+  now: { column: string; done: boolean; /** The person who has it. */ assignee: string | null; /** The bot that has it, by its address. */ bot?: string | null; labels?: readonly string[]; /** A rule added it. */ made?: boolean };
+}
+/** A rule for one label leaves every task without it. */
+export const labelFits = (w: When, labels: readonly string[] | undefined): boolean => { const l = whenLabel(w); return !l || hasLabel(labels, l); };
+/** A task that was moved on again before the rule looked is where it is now, so the rule for the column in between leaves it. */
+export function fits(w: When, d: TaskDid): boolean {
+  if (!labelFits(w, d.now.labels)) return false;
+  switch (w.on) {
+    case "added": return d.added;
+    case "done": return d.moved && d.now.done;
+    case "moved": return d.moved && d.now.column === w.column.id;
+    case "given": return d.given && d.now.assignee !== null && (!w.to || w.to.id === d.now.assignee);
+    default: return false;
+  }
+}
+/** What this person just did about an item a team has, a note or a page or a task, as Mini saw it done here. */
+export type Moment =
+  | { m: "kept" | "good" | "changes" | "settled" } | { m: "handed"; to: Actor } | { m: "decided"; /** The line that was written down. */ text: string };
+export const fitsMoment = (w: When, d: Moment): boolean => w.on === d.m && (w.on !== "handed" || !w.to || (d.m === "handed" && w.to.id === d.to.id));
+/**
+ * A step that would change nothing is not done, and not told: the task is there already, or has this person already. Nor does a task that a
+ * rule added get another one from a rule: "Check it" finished would be checked, and that again, with no end.
+ */
+export const needless = (s: Step, now: TaskDid["now"] | null): boolean => (!now ? false : s.do === "give" || s.do === "hand" ? s.to.id === now.assignee : s.do === "move" ? s.column.id === now.column : s.do === "label" ? hasLabel(now.labels, s.label) : s.do === "task" && !!now.made);
+
+// ---------------------------------------------------------------- what a rule did
+
+/** What to undo of a step: the task it added, the item it put on the shelf, or how the task was. */
+export type Back =
+  | { kind: "task"; id: string; /** As it was made: changed since, it stays. */ at: number }
+  | { kind: "shelf" }
+  /** Still as it was written, it goes, and with it what links it to the task. */
+  | { kind: "note" | "event"; id: string; seq: number; link?: { id: string; seq: number } }
+  | { kind: "give"; /** A person, or the address of a bot. */ was: string | null; to: string }
+  | { kind: "move"; was: string; to: string }
+  | { kind: "label"; label: string };
+export interface StepDone { /** What was done, or why it was not: "Added “Check it: Launch page” for Priya". */ words: string; ok: boolean; back?: Back }
+export interface RunItem { app: string; key: string; title: string }
+export interface Run {
+  id: string; rule: string; /** What the rule said then. A rule that was changed or taken out keeps its history. */ words: string;
+  item: RunItem; steps: StepDone[]; /** "doing": claimed; its Mini may have been closed in the middle. */ state: "doing" | "done" | "undone";
+  /** It ran because the task was late: `who` had it, and did nothing to set it off. */ late?: true;
+  who: Actor; at: number; seq: number;
+}
+/** The same thing done once has the same run in every Mini that hears of it, so only the first to write it goes on. */
+export const runId = (rule: string, what: string): string => `${RUN}${shortHash(`${rule}\u0000${what}`)}`;
+export const runValue = (r: Omit<Run, "id" | "seq">): Record<string, unknown> => ({ v: 1, rule: r.rule, words: r.words, item: r.item, steps: r.steps, state: r.state, who: r.who, at: r.at, ...(r.late ? { late: true } : {}) });
+
+const text = (v: unknown, max = 128): string | null => (typeof v === "string" && v.length > 0 && v.length <= max ? v : null);
+function parseBack(v: unknown): Back | undefined {
+  if (!isObj(v)) return undefined;
+  if (v.kind === "shelf") return { kind: "shelf" };
+  if (v.kind === "task") { const id = text(v.id); return id && typeof v.at === "number" ? { kind: "task", id, at: v.at } : undefined; }
+  if (v.kind === "give") { const to = text(v.to); return to ? { kind: "give", was: text(v.was), to } : undefined; }
+  if (v.kind === "note" || v.kind === "event") {
+    const id = text(v.id), l = isObj(v.link) ? v.link : {}, link = text(l.id);
+    return id && typeof v.seq === "number" ? { kind: v.kind, id, seq: v.seq, ...(link && typeof l.seq === "number" ? { link: { id: link, seq: l.seq } } : {}) } : undefined;
+  }
+  if (v.kind === "label") { const label = cleanLabel(v.label); return label ? { kind: "label", label } : undefined; }
+  if (v.kind === "move") { const to = text(v.to), was = text(v.was); return to && was ? { kind: "move", was, to } : undefined; }
+  return undefined;
+}
+export function parseRun(e: CoreEntry): Run | null {
+  const v = e.value;
+  if (!e.id.startsWith(RUN) || !isObj(v) || v.v !== 1 || !isObj(v.item)) return null;
+  const key = parseSharedKey(v.item.key), app = text(v.item.app), title = ruleLine(v.item.title, 200), who = person(v.who), words = ruleLine(v.words, 1000);
+  // The Portal says who wrote it: nobody can put a run down to somebody else.
+  if (!key || !app || !title || !who || who.id !== e.by || typeof v.rule !== "string" || !words) return null;
+  const steps = (Array.isArray(v.steps) ? v.steps.slice(0, STEPS_MAX) : []).flatMap((s): StepDone[] => {
+    const said = isObj(s) ? ruleLine(s.words, 400) : "", back = isObj(s) ? parseBack(s.back) : undefined;
+    return said ? [{ words: said, ok: isObj(s) && s.ok === true, ...(back ? { back } : {}) }] : [];
+  });
+  const state = v.state === "undone" ? "undone" : v.state === "done" ? "done" : "doing";
+  // Taking it back writes it again: it ran when it ran.
+  return { id: e.id, rule: v.rule, words, item: { app, key, title }, steps, state, ...(v.late === true ? { late: true as const } : {}), who, at: state === "undone" && typeof v.at === "number" && v.at <= e.at && v.at > e.at - RUNS_MS ? v.at : e.at, seq: e.seq };
+}
+/** Newest first. */
+export const runsOf = (entries: readonly CoreEntry[]): Run[] => entries.flatMap((e) => parseRun(e) ?? []).sort((a, b) => b.at - a.at || b.seq - a.seq);
+/** What to take out with the next write, so that the room stays small. What is no run goes too. */
+export function oldRuns(entries: readonly CoreEntry[], now: number): CoreEntry[] {
+  // What was done about a late task stays until the task is too late for rules, or it would be done again. So does what was done in the
+  // last day, where a lot happens: a Mini that was away still sees to a day (teamRulesRun.ts).
+  const known = new Set(runsOf(entries).filter((r, i) => (r.late && now - r.at < (LATE_DAYS + 1) * 864e5) || (i < RUNS_MAX - 10 && now - r.at < RUNS_MS) || (i < RUNS_DAY_MAX && now - r.at < 25 * 3600_000)).map((r) => r.id));
+  return entries.filter((e) => !known.has(e.id)).sort((a, b) => a.at - b.at).slice(0, 40);
+}
+
+// ---------------------------------------------------------------- late
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** When a task due on this day became late, on this person's clock: as the day after it began. */
+export const lateSince = (due: string): number => { const [y = 0, m = 1, d = 1] = due.split("-").map(Number); return new Date(y, m - 1, d + 1).getTime(); };
+export interface LateTask { id: string; due: string; workspace: string; project: string | null }
+/** The late ones of a person's tasks, as the Portal lists them (`GET /orgs/{org}/tasks`), that rules may still see to. The latest to become late first. */
+export function lateTasks(raw: unknown, now: number): LateTask[] {
+  const all = isObj(raw) && Array.isArray(raw.tasks) ? raw.tasks.filter(isObj) : [];
+  return all.flatMap((t): LateTask[] => {
+    const scope = isObj(t.scope) ? t.scope : {}, ws = isObj(scope.workspace) ? text(scope.workspace.id) : null, project = isObj(scope.project) ? text(scope.project.id) : null, id = text(t.id);
+    if (t.done === true || !id || !ws || typeof t.due !== "string" || !DAY.test(t.due)) return [];
+    const since = lateSince(t.due);
+    return since <= now && now - since < LATE_DAYS * 864e5 ? [{ id, due: t.due, workspace: ws, project }] : [];
+  }).sort((a, b) => b.due.localeCompare(a.due) || a.id.localeCompare(b.id));
+}
+export const undoable = (r: Run): boolean => r.state === "done" && r.steps.some((s) => s.ok && s.back);

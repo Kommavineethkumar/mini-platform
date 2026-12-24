@@ -421,6 +421,7 @@ export function NotePicker({ store, value, onPick, disabled }: { store: Pick<Cap
   const [query, setQuery] = useState("");
   const [rows, setRows] = useState<Target[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const list = useRef<HTMLFieldSetElement>(null);
 
   // Read again once the choice is cleared (after a save that found the note changed), so the newer version is listed.
@@ -435,7 +436,9 @@ export function NotePicker({ store, value, onPick, disabled }: { store: Pick<Cap
       );
     }, q ? 120 : 0);
     return () => { live = false; clearTimeout(t); };
-  }, [query, store, stale]);
+  }, [query, store, stale, attempt]);
+  // The button goes with the message, so the keyboard waits in the search field, above the rows that come.
+  const again = () => { box.current?.querySelector<HTMLElement>("input.inp")?.focus(); setFailed(null); setRows(null); setAttempt((n) => n + 1); };
 
   // The arrows move from the search field into the rows and through them; Home and End go to the ends once in the rows.
   const box = useRef<HTMLDivElement>(null);
@@ -461,7 +464,7 @@ export function NotePicker({ store, value, onPick, disabled }: { store: Pick<Cap
       <Field ariaLabel="Search notes" placeholder="Search notes" icon="search" value={query} onInput={setQuery} disabled={disabled} />
       <fieldset class="capture-rows" ref={list} aria-label={query.trim() ? "Matching notes" : "Recent notes"}>
         {rows === null ? <div class="muted capture-sm capture-empty">Loading notes</div>
-          : failed ? <Problem text={failed} />
+          : failed ? <><Problem text={failed} /><Button size="sm" icon="refresh" disabled={disabled} onClick={again}>Try again</Button></>
           : rows.length === 0 ? <div class="muted capture-sm capture-empty">{query.trim() ? "No note matches that." : "No notes yet. Save this as a new note."}</div>
           : rows.map((n) => <ListRow key={n.id} size="sm" title={n.title} meta={ago(n.updatedAt)} selected={value?.id === n.id} disabled={disabled} onClick={() => onPick(n)} />)}
       </fieldset>

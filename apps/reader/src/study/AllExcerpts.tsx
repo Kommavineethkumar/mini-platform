@@ -4,6 +4,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, MenuItem, MenuSep } from "@mini/kit";
 import { SEND_TO } from "@mini/sdk/sendTo";
+import { START_TABLE } from "@mini/sdk/readingTable";
 import { focusLost } from "../keepFocus";
 import { onRowKey } from "../labs/PanelShell";
 import { SearchField } from "../SearchField";
@@ -93,9 +94,11 @@ export function AllFoot({ all, share }: { all: AllApi; share: ShareApi }) {
         <MoreMenu label="More for the selected excerpts" up>{(close) => <>
           <MenuItem icon="agent" onClick={() => { close(); share.ask(docs()); }}>Ask the Agent about these</MenuItem>
           <MenuItem icon="grid" onClick={() => { close(); share.toBoard(docs()); }}>Put on a board</MenuItem>
+          {share.table && all.chosen.length > 1 && <MenuItem icon="layers" onClick={() => { close(); share.table?.(docs()); }}>{START_TABLE}</MenuItem>}
           {share.session && <MenuItem icon="users" onClick={() => { close(); share.session?.(docs()); }}>Talk about these in a session</MenuItem>}
           <MenuItem icon="copy" onClick={() => { close(); share.copy(docs()); }}>Copy excerpts</MenuItem>
           <MenuItem icon="download" onClick={() => { close(); share.save(docs()); }}>Save as a file</MenuItem>
+          <MenuItem icon="columns" onClick={() => { close(); share.saveTable(docs()); }}>Save as a CSV file</MenuItem>
           <MenuItem icon="send" onClick={() => { close(); share.send(docs()); }}>{SEND_TO}</MenuItem>
           <MenuSep />
           {rest && <MenuItem icon="check" onClick={() => { close(); all.pick(found, true); }}>{selectAll}</MenuItem>}

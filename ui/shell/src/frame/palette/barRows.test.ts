@@ -25,7 +25,7 @@ describe("the selection's rows", () => {
     expect(selectionItems(sel, "", [], false)).toEqual([]);
     const all = selectionItems(sel, "", [A("notes.create.v1"), A("teamboard.task.create.v1")], true);
     expect(all.map((i) => i.id)).toEqual(["sel:ask", "sel:note", "sel:task"]);
-    expect((all[2]!.data as { input: { title: string } }).input.title).toBe("Ship it on Thursday");
+    expect((all[2].data as { input: { title: string } }).input.title).toBe("Ship it on Thursday");
   });
 });
 
@@ -105,8 +105,8 @@ describe("pins", () => {
     const pool = [row("action:a", "Archive old notes"), row("app:m", "Mail", "app", ["post"])];
     expect(pinnedLead(pool, ["app:m", "action:a", "app:gone"], "").map((i) => i.id)).toEqual(["app:m", "action:a"]);
     expect(pinnedLead(pool, ["action:a"], "old arch").map((i) => i.id)).toEqual(["action:a"]);
-    expect(strongMatch(pool[0]!, "aon")).toBe(false);
-    expect(strongMatch(pool[1]!, "post")).toBe(true);
+    expect(strongMatch(pool[0], "aon")).toBe(false);
+    expect(strongMatch(pool[1], "post")).toBe(true);
   });
   it("says how often a row was used", () => {
     expect(usedLine(undefined)).toBeNull();

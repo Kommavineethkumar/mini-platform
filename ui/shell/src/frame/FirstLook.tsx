@@ -109,7 +109,7 @@ function FirstLookCard({ show, paneId }: { show: FirstLookShow; paneId: string }
   const frame = packFrame.value; // and when the pack's frame changes, which redraws every pane's head
   const steps = show.steps;
   const i = Math.min(at, steps.length - 1);
-  const step = steps[i]!;
+  const step = steps[i];
   const last = i >= steps.length - 1;
   const ids = `flk-${paneId.replace(/[^A-Za-z0-9_-]/g, "_")}`;
 

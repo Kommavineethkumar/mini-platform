@@ -87,7 +87,7 @@ body { overflow: hidden; background: var(--ground); }
 .first-ways > div { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 
 /* ---------------------------------------------------------------- dialogs */
-.fields { display: grid; gap: var(--sp-4); }
+.fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
 .copies { display: grid; gap: var(--sp-4); }
 /* Always there, so a screen reader hears what is put in it; while it is empty it takes no room. */
 .copies > [role="status"]:empty { margin-bottom: calc(-1 * var(--sp-4)); }

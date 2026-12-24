@@ -12,7 +12,8 @@ import { ASIDE_TEXT, asideKeys, newlyAside } from "./aside";
 import { MONTH_MAX } from "./book";
 import { CategoriesDialog, CurrencyDialog, LimitsDialog } from "./BookDialogs";
 import { CopiesDialog } from "./CopiesDialog";
-import { currencyOf, guessCurrency } from "@mini/types/currencies";
+import { currencyOf } from "@mini/types/currencies";
+import { homeCurrency } from "@mini/types/region";
 import { addMonths, dayOf, isMonth, monthName, monthOf, monthTitle } from "./days";
 import { EntryForm } from "./EntryForm";
 import { EntryLine } from "./EntryLine";
@@ -25,7 +26,7 @@ import { SearchView } from "./SearchView";
 import { SoFarDialog } from "./SoFarDialog";
 import { type Desk, messageOf, minorOf, saveFile, type SetupOut, signedOf, spending, type Undo } from "./shared";
 import { starters } from "./money";
-import { moneyIn, spokenMoney } from "./viewMoney";
+import { moneyIn, spokenMoney } from "@mini/sdk/view-money";
 
 /** How long a message with a way back stays. */
 const TOAST_MS = 8000;
@@ -36,14 +37,6 @@ const SETTLE_MS = 120;
 
 interface Told { id: number; text: string; bad?: boolean; undo?: Undo | Undo[]; show?: { label: string; run: () => void } }
 type Panel = "so-far" | "limits" | "categories" | "currency" | "import" | "copies";
-
-/** The person's languages with their likely country ("ja" is "ja-Jpan-JP"). */
-function languages(): string[] {
-  return (navigator.languages ?? [navigator.language]).map((l) => { try { return new Intl.Locale(l).maximize().toString(); } catch { return l; } });
-}
-function timeZone(): string | undefined {
-  try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return undefined; }
-}
 
 /** Today, also past midnight while the app stays open and after the computer slept. */
 function useToday(): string {
@@ -114,7 +107,7 @@ export function App() {
     const read = () => Promise.all([spending.call("spending.setup.v1", {}), spending.call("spending.month.v1", { month: wanted.current, limit: MONTH_MAX })]);
     try {
       let [s, m] = await read();
-      const guess = guessCurrency(languages(), timeZone());
+      const guess = homeCurrency();
       if (!s.currency.decided && s.currency.code !== guess) {
         await spending.call("spending.currency.set.v1", { currency: guess });
         [s, m] = await read();
@@ -235,7 +228,7 @@ export function App() {
       <ErrorNote error={error} />
       <p class="sr-only" role="status">{only && !searching ? `${only}: ${entriesWord(entries.length)}, ${onlySaid}` : said}</p>
       <Under box={whole}>
-      {searching ? <SearchView desk={desk} version={version} onClose={closeSearch} /> : blank ? (
+      {searching ? <SearchView desk={desk} version={version} shown={data.entries} onClose={closeSearch} /> : blank ? (
         <EmptyPanel level={2} icon="note" title="Write down what you spend" body="Type an amount and what it was for, then press Enter."
           actions={starters(setup.currency.code).map((s) => <Chip key={s} onClick={() => { setText(s); line.current?.focus(); }}>{s}</Chip>)}>
           <div class="first-ways">

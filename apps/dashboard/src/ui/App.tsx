@@ -265,7 +265,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
         <div class="dash-body">
         {showCatalog && catalogMod && <catalogMod.Catalog />}
         <div class="scroll" data-mini-region="content" data-mini-region-label="Dashboard" onScroll={(e) => setScrolled((e.currentTarget as HTMLElement).scrollTop > 2)}>
-          {store.loadError.value && <div class="blank" role="alert"><p class="bad-t">Couldn't load your dashboard: {store.loadError.value}</p><Button onClick={() => void store.load()}>Try again</Button></div>}
+          {store.loadError.value && <div class="blank-start" role="alert"><EmptyPanel icon="warn" level={2} title="Couldn't load your dashboard" body={store.loadError.value} action={{ label: "Try again", icon: "refresh", onClick: () => void store.load() }} /></div>}
           {noticesOn && sinceMod && <sinceMod.SinceTop store={store} here={here} />}
           {noticesOn && noticesMod && <noticesMod.NoticesTop store={store} />}
           {noticesOn && questionsMod && <questionsMod.QuestionsTop store={store} />}
@@ -286,7 +286,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
           {doc && holdShelves && <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => setShowShelves(true)}>{`Show ${nSug} suggestion${nSug === 1 ? "" : "s"}`}</Button></div>}
           {doc && !holdShelves && <Suggested store={store} />}
           {doc && !holdShelves && !afterWrap && <WrittenForYou store={store} writer={writer} />}
-          {!doc ? !store.loadError.value && <Waiting class="boot" role="status">Loading your dashboard…</Waiting>
+          {!doc ? !store.loadError.value && <Waiting class="boot" role="status"><span class="sr">Loading your dashboard…</span><i class="sk" /><i class="sk" /><i class="sk" /><i class="sk" /><i class="sk" /></Waiting>
             : doc.items.length === 0 && !store.editing.value ? (
               <EmptyPanel class="blank-start" icon="grid" level={2}
                 title={store.fixed.value ? "No team widgets are available" : "Your dashboard is empty"}

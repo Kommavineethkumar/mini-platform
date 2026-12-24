@@ -1,0 +1,41 @@
+/* Run in several projects (RunEverywhere.tsx), over the history picker's own frame. */
+.term .histpick.every { width: min(calc(var(--sp-12) * 14), calc(100% - var(--sp-4))); container-type: inline-size; }
+.term .every-head { display: flex; flex: none; align-items: center; gap: var(--sp-2); padding-inline-start: var(--sp-1); }
+.term .every-head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.term .every-head h2:focus { outline: none; } /* it holds the keyboard only to be read out */
+.term .every-form { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; margin: 0; }
+.term .histpick .every-cmd { font-family: var(--mono); }
+.term .every-risk { display: flex; flex: none; align-items: baseline; gap: var(--sp-15); margin: 0; padding-inline: var(--sp-1); color: var(--warn-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.term .every-risk > svg { flex: none; align-self: center; }
+.term .every-projects { min-width: 0; margin: 0; padding: 0 var(--sp-1) var(--sp-1); border: 0; } /* the room below is for the last tick, which else makes the list scroll */
+.term .every-projects > .mini-check { padding-block: var(--sp-1); }
+.term .every-projects > .mini-check > span:last-child { min-width: 0; }
+.term .every-project { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.term .every-project > .muted { flex: none; font-size: var(--fs-sm); }
+.term .every-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term .every-ran { flex: none; padding: 0 var(--sp-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: transparent; color: var(--muted); font: var(--fs-sm)/var(--lh) var(--mono); }
+.term .every-rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+/* One line a project: its name and how it stands keep their room, and what it printed last takes the rest. */
+.term .every-row { display: flex; box-sizing: border-box; align-items: center; gap: var(--sp-2); width: 100%; min-height: var(--hit-sm); padding: var(--sp-05) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink); font: var(--fs-body) var(--font); text-align: start; }
+.term button.every-row { cursor: pointer; }
+.term button.every-row:hover { background: var(--hover); }
+.term button.every-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.term .every-row > .every-name { flex: 0 1 auto; max-width: 40%; }
+.term .every-state { display: inline-flex; flex: none; align-items: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.term .every-state.bad { color: var(--danger-ink); }
+.term .every-line { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: var(--fs-sm) var(--mono); }
+.term .every-foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); padding-top: var(--sp-1); }
+.term .every-foot > .mini-linkbtn { margin-inline-end: auto; }
+/* Names, states and lines stand under each other. Where a grid can't share its columns, each row has its own. */
+@supports (grid-template-columns: subgrid) {
+  @container (min-width: 380.02px) {
+    .term .every-rows { display: grid; grid-template-columns: auto fit-content(28%) auto minmax(0, 1fr); align-content: start; column-gap: var(--sp-2); }
+    .term .every-rows > li, .term .every-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+    .term .every-row > .every-name { max-width: none; }
+  }
+}
+/* In a narrow pane the last line goes first: the row is its name and how it stands, and the line is in its tooltip. */
+@container (max-width: 380px) {
+  .term .every-line { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .term .every-row > .every-name { flex: 1; max-width: none; }
+}

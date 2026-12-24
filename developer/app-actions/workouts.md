@@ -15,8 +15,8 @@ Write down your sets, runs and other exercise in seconds, see what you did last 
 | [See the last time of some exercises](#see-the-last-time-of-some-exercises) | Used by the Workouts view to show last time's sets beside today's. | Reads |
 | [See the units and the rest timer](#see-the-units-and-the-rest-timer) | Use this to see whether weights are in kg or lb, distances in km or miles, and how long the rest timer is. | Reads |
 | [Export all workouts as a table](#export-all-workouts-as-a-table) | Use this when someone wants all their workouts as a CSV table: one row for each set. | Reads |
-| [List kept copies](#list-kept-copies) | Use this when workouts, plans or exercises are missing after Mini said that some could not be read. | Reads |
-| [Get a kept copy as a file](#get-a-kept-copy-as-a-file) | Use this when a kept copy cannot be read and someone wants to save it themselves: a name for the file and the copy as it was kept. | Reads |
+| [Check a file of workouts before importing](#check-a-file-of-workouts-before-importing) | Says what importing a file would add, which workouts are already here and which rows are left out and why. | Reads |
+| [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, when there is one. | Reads |
 | [Write down a workout](#write-down-a-workout) | Use this when someone says what exercise they did: “ran 5 km in 28 min yesterday”, “bench press 60 kg 3x8, row 50 kg 3x10”. | Changes |
 | [Change a workout](#change-a-workout) | Use this to correct a workout that is written down: its day, name, note or sets. | Changes |
 | [Delete a workout](#delete-a-workout) | Use this when someone asks to delete one workout. | Changes |
@@ -31,8 +31,8 @@ Write down your sets, runs and other exercise in seconds, see what you did last 
 | [Finish the workout under way](#finish-the-workout-under-way) | Use this when someone says they are done with the workout under way. | Changes |
 | [Discard the workout under way](#discard-the-workout-under-way) | Use this when someone does not want to keep the workout under way. | Changes |
 | [Change the units or the rest timer](#change-the-units-or-the-rest-timer) | Use this when someone wants other units, or a rest timer between sets. | Changes |
-| [Bring back a kept copy](#bring-back-a-kept-copy) | Use this when someone wants back what a kept copy holds. | Changes |
-| [Delete a kept copy](#delete-a-kept-copy) | Use this only when someone asks to delete a kept copy. | Deletes |
+| [Import workouts](#import-workouts) | Adds the workouts of a CSV file from Strong, Hevy or FitNotes, one that Workouts saved, or any table with a date, an exercise and numbers. | Changes |
+| [Take back an import](#take-back-an-import) | Removes the workouts one import added, and the exercises it brought that nothing else uses. | Changes |
 
 ## List recent workouts
 
@@ -342,16 +342,61 @@ It takes nothing.
 | `rows` | integer |  |
 | `workouts` | integer |  |
 
-## List kept copies
+## Check a file of workouts before importing
 
-`workouts.copy.list.v1`
+`workouts.import.preview.v1`
 
-Use this when workouts, plans or exercises are missing after Mini said that some could not be read. The copies Mini kept of them, newest first, with how much in each can come back.
+Says what importing a file would add, which workouts are already here and which rows are left out and why. Changes nothing.
 
 **Changes nothing. Nobody is asked.**
 
 ```js
-const out = await ctx.invoke("workouts.copy.list.v1", {});
+const out = await ctx.invoke("workouts.import.preview.v1", { text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `text` (needed) | string | The content of the CSV file. At most 4000000 characters. |
+| `dayFirst` | boolean | For dates like 03/12/2026 that fit both ways: true reads the day first. |
+| `weightUnit` | "kg", "lb" | What weights are in when the file does not say. Left out, the person's own unit. |
+| `distanceUnit` | "km", "mi" | What distances are in when the file does not say. Left out, the person's own unit. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `adds` | integer |  |
+| `message` | string |  |
+| `sample` | list of list of stringss | The first of what would be added. |
+| `notes` | list of strings | What is already here and what does not come along. |
+| `leftOut` | integer |  |
+| `leftReasons` | list of strings |  |
+| `leftRows` | list of objects |  |
+| `leftRows[].line` | integer |  |
+| `leftRows[].text` | string |  |
+| `leftRows[].reason` | string |  |
+| `from` | string | The app it came from, like Strong, when that is known. |
+| `dayFirst` | boolean |  |
+| `dayExample` | object | A date that fits both ways, and how it was read. |
+| `dayExample.text` | string |  |
+| `dayExample.date` | string |  |
+| `asksWeight` | boolean | True when the file has weights without a unit. |
+| `weightUnit` | string |  |
+| `asksDistance` | boolean |  |
+| `distanceUnit` | string |  |
+
+## See the last import
+
+`workouts.import.last.v1`
+
+The last file that was imported and can still be taken back, when there is one.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("workouts.import.last.v1", {});
 ```
 
 It takes nothing.
@@ -360,37 +405,11 @@ It takes nothing.
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `copies` | list of objects |  |
-| `copies[].id` | string |  |
-| `copies[].what` | string | Like: Workouts in December 2026. |
-| `copies[].at` | integer | When it was kept, in unix milliseconds. |
-| `copies[].back` | integer | How many things in it can come back now. |
-| `copies[].says` | string | The same in words, with what cannot be read. |
-
-## Get a kept copy as a file
-
-`workouts.copy.file.v1`
-
-Use this when a kept copy cannot be read and someone wants to save it themselves: a name for the file and the copy as it was kept.
-
-**Changes nothing. Nobody is asked.**
-
-```js
-const out = await ctx.invoke("workouts.copy.file.v1", { id: "<its id>" });
-```
-
-**What it takes**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `id` (needed) | string | From workouts.copy.list.v1. |
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `name` | string |  |
-| `text` | string |  |
+| `last` | object |  |
+| `last.id` | string |  |
+| `last.name` | string |  |
+| `last.count` | integer |  |
+| `last.at` | integer |  |
 
 ## Write down a workout
 
@@ -890,6 +909,7 @@ const out = await ctx.invoke("workouts.setup.set.v1", {});
 | `weightUnit` | "kg", "lb" |  |
 | `distanceUnit` | "km", "mi" |  |
 | `restSeconds` | integer | 0 turns it off. 0 to 900. |
+| `guess` | boolean | true: the units are worked out and not the person's own words, so the first unit they type takes their place. |
 
 **What comes back**
 
@@ -900,51 +920,60 @@ const out = await ctx.invoke("workouts.setup.set.v1", {});
 | `restSeconds` | integer |  |
 | `decided` | boolean |  |
 
-## Bring back a kept copy
+## Import workouts
 
-`workouts.copy.restore.v1`
+`workouts.import.v1`
 
-Use this when someone wants back what a kept copy holds. It adds what is not there yet and changes nothing else, and the copy stays. For something the person deleted, use workouts.restore.v1.
+Adds the workouts of a CSV file from Strong, Hevy or FitNotes, one that Workouts saved, or any table with a date, an exercise and numbers. Workouts that are already here are not added again. Check it first with workouts.import.preview.v1.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
 ```js
-const out = await ctx.invoke("workouts.copy.restore.v1", { id: "<its id>" });
+const out = await ctx.invoke("workouts.import.v1", { text: "Call the plumber" });
 ```
 
 **What it takes**
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `id` (needed) | string | From workouts.copy.list.v1. |
+| `text` (needed) | string | The content of the CSV file. At most 4000000 characters. |
+| `dayFirst` | boolean | For dates like 03/12/2026 that fit both ways: true reads the day first. |
+| `weightUnit` | "kg", "lb" | What weights are in when the file does not say. Left out, the person's own unit. |
+| `distanceUnit` | "km", "mi" | What distances are in when the file does not say. Left out, the person's own unit. |
+| `name` | string | The file's name, to show the person. At most 200 characters. |
 
 **What comes back**
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `id` | string |  |
 | `added` | integer |  |
+| `alreadyHere` | integer |  |
+| `leftOut` | integer |  |
 | `message` | string |  |
+| `undo` | object |  |
 
-## Delete a kept copy
+## Take back an import
 
-`workouts.copy.delete.v1`
+`workouts.import.undo.v1`
 
-Use this only when someone asks to delete a kept copy. What Mini could not read in it is then gone for good; workouts, plans or exercises in the app stay.
+Removes the workouts one import added, and the exercises it brought that nothing else uses. Workouts the person changed since then stay.
 
-**Deletes or overwrites something. The person is not asked when your app calls it, unless they made a rule; an agent asks first. Ask on your own screen before you call it.**
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
 ```js
-const out = await ctx.invoke("workouts.copy.delete.v1", { id: "<its id>" });
+const out = await ctx.invoke("workouts.import.undo.v1", { id: "<its id>" });
 ```
 
 **What it takes**
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `id` (needed) | string | From workouts.copy.list.v1. |
+| `id` (needed) | string | The import's id, from workouts.import.v1 or workouts.import.last.v1. |
 
 **What comes back**
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `removed` | integer |  |
 | `message` | string |  |

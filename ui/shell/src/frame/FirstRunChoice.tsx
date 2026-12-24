@@ -9,6 +9,7 @@ import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { finishFirstRunChoice, firstRunGoals, firstRunOffer, firstRunShown, layout, openView, ownViewOpen } from "../state/store";
 import { goalAdds, goalSub, startGoalNow } from "../state/startGoals";
 import { focusFrontView } from "./focusReturn";
+import { WhereLine } from "./WhereLine";
 
 export function FirstRunChoice() {
   const goals = firstRunGoals.value;
@@ -18,7 +19,15 @@ export function FirstRunChoice() {
   const rest = goals.slice(GOALS_IN_SIGHT);
   const restRef = useRef<HTMLDivElement>(null);
   const id = useId();
-  useEffect(() => { if (more) restRef.current?.querySelector<HTMLElement>("[data-goal]")?.focus(); }, [more]);
+  /** Opened or folded by a press: the keyboard goes along, to the first of what opened or back to the button that opens it. */
+  const pressed = useRef(false);
+  const foldRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!pressed.current) return;
+    pressed.current = false;
+    (more ? restRef.current?.querySelector<HTMLElement>("[data-goal]") : foldRef.current?.querySelector<HTMLElement>("button"))?.focus();
+  }, [more]);
+  const fold = <div ref={foldRef}><Button kind="ghost" size="sm" icon={more ? "up" : "down"} expanded={more} onClick={() => { pressed.current = true; setMore(!more); }}>{more ? "Show fewer" : "More things to do"}</Button></div>;
   const empty = layout.value.items.length === 0;
   const [starting, setStarting] = useState<{ id: string; adds: string } | null>(null);
   const [stopped, setStopped] = useState<string | null>(null);
@@ -89,7 +98,7 @@ export function FirstRunChoice() {
           </li>
         ))}
       </ol>
-      {rest.length > 0 && !more && <Button kind="ghost" size="sm" icon="down" expanded={false} onClick={() => setMore(true)}>More things to do</Button>}
+      {rest.length > 0 && !more && fold}
       {more && rest.length > 0 && (
         <div class="first-run-more" ref={restRef}>
           {goalGroups(rest, (g) => g).map((x, i) => (
@@ -98,11 +107,13 @@ export function FirstRunChoice() {
               <ul class="first-run-choices">{x.goals.map((g) => row(g))}</ul>
             </section>
           ))}
+          {fold}
         </div>
       )}
       <ErrorNote error={stopped} />
       <p class="first-run-hint">Press {range} to choose, or <Kbd>{formatShortcut("Mod+K")}</Kbd> to search everything.</p>
       {goals.length > 0 && <Button kind="ghost" size="sm" icon="grid" onClick={() => openView({ appId: "core", viewId: "library" })}>See every app in the Library</Button>}
+      {goals.length > 0 && <WhereLine />}
     </section>
   );
 }

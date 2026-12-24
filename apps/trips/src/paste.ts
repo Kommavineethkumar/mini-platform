@@ -1,7 +1,7 @@
 // Reads the text of a confirmation mail and suggests a booking from it. Pure, and only in the view: the text is read on the device and
 // never stored or sent. Everything suggested stands in the text; what is not there, or can be read two ways, is left empty and said so.
 // The words it knows are English; dates in figures and codes are read in any mail.
-import type { BookingType } from "./core";
+import { type BookingType, startBefore, WHICH_ONE } from "./core";
 import { addDays, dayOf, MONTHS, dateText } from "./days";
 
 export interface Suggestion {
@@ -21,8 +21,14 @@ interface Mark { kind: "day" | "time" | "start" | "end"; value: string | null; l
 
 const MONTH = `(${[...MONTHS, ...MONTHS.map((m) => m.slice(0, 3)), "Sept"].flatMap((m) => [m, m.toUpperCase()]).join("|")})`;
 const YEAR = "(20\\d\\d)";
+const TO = "\\s*(?:-|–|—|to)\\s*", ORD = "(?:st|nd|rd|th|\\.)?", WEEKDAY = "(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*\\.?,?\\s+)?";
 const DATES: readonly { re: RegExp; read: (m: RegExpExecArray, d: DateReader) => (string | null)[] }[] = [
   { re: new RegExp(`\\b${YEAR}-(\\d\\d)-(\\d\\d)\\b`, "g"), read: (m) => [dayOf(Number(m[1]), Number(m[2]), Number(m[3]))] },
+  // The year said once, at the end: "28 Dec - 3 Jan 2027", "Dec 28 – Jan 3, 2027"
+  { re: new RegExp(`\\b(\\d{1,2})${ORD}\\s+${MONTH}\\b\\.?${TO}${WEEKDAY}(\\d{1,2})${ORD}\\s+${MONTH}\\b\\.?,?\\s+${YEAR}\\b(?!:)`, "g"), read: (m, d) => d.stretch(m[1], m[2], m[3], m[4], m[5]) },
+  { re: new RegExp(`\\b${MONTH}\\b\\.?\\s+(\\d{1,2})${ORD}${TO}${WEEKDAY}${MONTH}\\b\\.?\\s+(\\d{1,2})${ORD},?\\s+${YEAR}\\b(?!:)`, "g"), read: (m, d) => d.stretch(m[2], m[1], m[4], m[3], m[5]) },
+  // "Dec 28 - 30, 2026"
+  { re: new RegExp(`\\b${MONTH}\\b\\.?\\s+(\\d{1,2})${ORD}${TO}(\\d{1,2})${ORD},?\\s+${YEAR}\\b(?!:)`, "g"), read: (m, d) => d.stretch(m[2], m[1], m[3], m[1], m[4]) },
   // "14 to 17 May 2027", "14 May", "14th of May 2027"
   { re: new RegExp(`\\b(?:(\\d{1,2})\\s*(?:-|–|to)\\s*)?(\\d{1,2})(?:st|nd|rd|th|\\.)?\\s+(?:of\\s+)?${MONTH}\\b\\.?,?(?:\\s+${YEAR}\\b(?!:))?`, "g"), read: (m, d) => [...(m[1] ? [d.named(m[1], m[3], m[4])] : []), d.named(m[2], m[3], m[4])] },
   // "May 14, 2027"
@@ -47,6 +53,11 @@ class DateReader {
     this.notes.add(day ? `The text gives no year. ${day.slice(0, 4)} comes from the dates of this trip.` : `The text gives no year for ${d} ${MONTHS[m - 1]}, so fill in the day yourself.`);
     return day ?? null;
   }
+  /** Two days with one year after them: a first one that comes later in the year is of the year before. */
+  stretch(d1 = "", m1 = "", d2 = "", m2 = "", year = ""): (string | null)[] {
+    const at = (m: string, d: string): number => MONTHS.findIndex((x) => x.slice(0, 3).toLowerCase() === m.slice(0, 3).toLowerCase()) * 100 + Number(d);
+    return [this.named(d1, m1, String(Number(year) - (at(m1, d1) > at(m2, d2) ? 1 : 0))), this.named(d2, m2, year)];
+  }
   figures(a: number, b: number, year: number, dayFirst: boolean, written: string): string | null {
     const dm = dayOf(year, b, a), md = dayFirst ? null : dayOf(year, a, b);
     if (!dm || !md || dm === md) return dm ?? md;
@@ -64,6 +75,8 @@ const ENDS = /\b(?:arriv(?:es?|al|ing)|check[- ]?out|drop[- ]?off|ends?)\b/gi;
 const ASIDE = /\b(?:cancel\w*|refund\w*|changes?|deadline|payments?|paid|pay|charged|invoice|issued|booked on|booking date|ordered|order date|due|wrote)\b|^(?:sent|received)\s*:/i;
 const NOT_TIMES = /\b(?:GMT|UTC)\s?[+−-]\s?\d{1,2}(?::?\d\d)?|\b\d{1,2}\s?h(?:ours?|rs?)?\s?\d{1,2}\s?m(?:in\w*)?\b|\b(?:duration|travel time)\b[^,;|]*/gi;
 
+/** "1:00 - 3:00 pm" and "9 - 11 am" say the half of the day once, for both. */
+const HALF_ONCE = new RegExp(`(?<!\\b${WHICH_ONE}\\s+|[\\d:.])(\\d{1,2}(?::[0-5]\\d)?)(${TO})(\\d{1,2}(?::[0-5]\\d)?\\s*[ap]\\.?m\\b)`, "gi");
 /** Takes out what was read, so that nothing reads it again; the rest keeps its place. */
 const blank = (s: string): string => " ".repeat(s.length);
 
@@ -78,6 +91,7 @@ function marksIn(lines: readonly string[], dates: DateReader): Mark[] {
       for (const m of l.matchAll(re)) for (const day of read(m, dates)) marks.push({ kind: "day", value: day, line, at: m.index });
       l = l.replace(re, blank);
     }
+    l = l.replace(HALF_ONCE, (all: string, from: string, to: string, end: string) => { const start = startBefore(from, end); return start ? `${start.time}${to}${end}` : all; });
     for (const m of l.matchAll(TIME)) {
       let hour = Number(m[1]);
       const half = m[5]?.toLowerCase();
@@ -175,7 +189,9 @@ function titleOf(text: string, type: BookingType | undefined): string | undefine
   if (type === "flight" || type === "train" || type === "bus") {
     const name = { flight: "Flight", train: "Train", bus: "Bus" }[type];
     const number = type === "flight" ? /\bflight(?:\s+(?:number|no\.?))?[ :]*([A-Z][A-Z0-9]|\d[A-Z])\s?(\d{1,4})\b/i.exec(text) : null;
-    const route = new RegExp(`(${PLACE})\\s*(?:→|➔|➝|->)\\s*(${PLACE})(?=\\s*(?:[,;|\\n]|\\d|$))`, "u").exec(text) ?? new RegExp(`\\b[Ff]rom:?\\s+(${PLACE})\\s+to:?\\s+(${PLACE})(?=\\s*(?:[,;|\\n]|\\.\\s|\\.$|\\d|$)|\\s+(?:on|at|is|departs?|arrives?|leaves?)\\b)`, "u").exec(text);
+    const route = new RegExp(`(${PLACE})\\s*(?:→|➔|➝|->)\\s*(${PLACE})(?=\\s*(?:[,;|\\n]|\\d|$))`, "u").exec(text) ?? new RegExp(`\\b[Ff]rom:?\\s+(${PLACE})\\s+to:?\\s+(${PLACE})(?=\\s*(?:[,;|\\n]|\\.\\s|\\.$|\\d|$)|\\s+(?:on|at|is|departs?|arrives?|leaves?)\\b)`, "u").exec(text)
+      // "Chennai (MAA) to Goa (GOX)": the airports' letters say that these are two places.
+      ?? new RegExp(`^(${PLACE}) \\([A-Z]{3}\\)\\s*(?:to|-|–)\\s*(${PLACE}) \\([A-Z]{3}\\)`, "mu").exec(text);
     const way = route && `${tidy(route[1])} to ${tidy(route[2])}`;
     const what = number ? `${name} ${number[1]?.toUpperCase()} ${number[2]}` : name;
     return way ? `${what}, ${way}` : number ? what : undefined;
@@ -184,6 +200,13 @@ function titleOf(text: string, type: BookingType | undefined): string | undefine
   if (named) return named;
   const at = new RegExp(`\\b(?:booking|reservation|stay|tickets?|visit)\\s+(?:at|with|for|to)\\s+(?:the\\s+)?(${TITLE})(?=\\s+(?:is|are|has|have|on|from|was|were|for)\\b|\\s*[,;!|\\n]|\\.\\s|\\.?$)`, "um").exec(text);
   return tidy(at?.[1]) ?? tidy(/^((?:Hotel|Hostel|Residence|Villa|Pension|Casa|Albergo)\s.{2,60})$/m.exec(text)?.[1]);
+}
+
+/** An address that stands without a word for it, right under the name of the place: "Calangute Road, Baga, Goa 403516, India". */
+function addressUnder(text: string, title: string | undefined): string | undefined {
+  const lines = text.split("\n"), next = lines[lines.findIndex((l) => l === title) + 1];
+  if (!title || !lines.includes(title) || !next || next.length > 120) return undefined;
+  return (next.match(/,/g) ?? []).length >= 2 && /\d/.test(next) && !/[:@]|https?|\b20\d\d\b(?!\d)|\b\d{1,2}[:.]\d\d\b/.test(next) ? tidy(next) : undefined;
 }
 
 /** What the text of a confirmation says about a booking. Nothing found is an empty suggestion. */
@@ -200,9 +223,10 @@ export function readBooking(pasted: string, near: Near = {}): Suggestion {
   if (from && !to && start.time && toTime && toTime < start.time) notes.push("The end is earlier than the start. If it ends on another day, fill in that day.");
   if (more) notes.push("There may be more than one journey in the text. This is the first one; add the others on their own.");
   if (codes.length > 1) notes.push("There is more than one code in the text. Check that this is the one you need.");
+  const title = titleOf(text, type);
   const phone = /\b(?:phone|telephone|tel|call us|mobile)\b[^+\d\n]{0,16}(\+?\d[\d ()./-]{6,20}\d)/i.exec(text)?.[1];
   const all = {
-    type, title: titleOf(text, type), from, to, code: codes[0], phone, place: labelled(text, "address|location|pick[- ]?up location|where"),
+    type, title, from, to, code: codes[0], phone, place: labelled(text, "address|location|pick[- ]?up location|where") ?? (type === "stay" ? addressUnder(text, title) : undefined),
     ...(from ? { fromTime: start.time ?? undefined, toTime } : {}),
   };
   if (!from && (start.time || end.time)) notes.push(`The text gives ${[start.time, end.time].filter(Boolean).join(" and ")} as the time, but no day that is sure.`);

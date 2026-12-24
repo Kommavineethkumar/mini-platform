@@ -81,7 +81,7 @@ export function suggestCommitMessage(files: readonly ChangeFile[], title?: strin
   if (title?.trim()) return title.trim().replace(/\s+/g, " ").slice(0, 72);
   if (!files.length) return "";
   if (files.length === 1) {
-    const f = files[0]!;
+    const f = files[0];
     const verb = f.state === "added" || f.state === "untracked" ? "Add" : f.state === "deleted" ? "Remove" : f.state === "renamed" ? "Rename" : "Update";
     return `${verb} ${f.path}`.slice(0, 72);
   }

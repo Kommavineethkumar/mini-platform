@@ -81,7 +81,7 @@ export const LISTED = 200;
 export const LISTED_MOST = 2000;
 
 export type NotesActions = {
-  "notes.create.v1": { input: { text: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; back?: { view: string; params: Record<string, unknown> }; forkOf?: string; kinSource?: NoteSource }; output: { id: string; note: NoteView; undo?: UndoHint } };
+  "notes.create.v1": { input: { text: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; back?: { view: string; params: Record<string, unknown> }; forkOf?: string; kinSource?: NoteSource }; output: { id: string; note: NoteView; undo?: UndoHint; /** Where it went, when a team’s place is open. */ message?: string } };
   "notes.list.v1": { input: { pinned?: boolean; kind?: NoteKind; limit?: number; total?: boolean } | undefined; output: { notes: NoteView[]; total?: number } };
   "notes.search.v1": { input: { query: string; kind?: NoteKind; limit?: number }; output: { notes: SearchHit[] } };
   "notes.get.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView } };
@@ -299,10 +299,10 @@ export function extractActionItemLines(markdown: string): { line: number; text: 
   for (const [index, line] of markdown.split(/\r?\n/).entries()) {
     const marker = line.match(/^\s*(`{3,}|~{3,})(.*)$/);
     if (fence) {
-      if (marker && marker[1]![0] === fence[0] && marker[1]!.length >= fence.length && !marker[2]!.trim()) fence = null;
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = null;
       continue;
     }
-    if (marker) { fence = marker[1]!; continue; }
+    if (marker) { fence = marker[1]; continue; }
     const item = line.match(/^\s*(?:[-*+]|\d+[.)])\s+\[ \](?:\s+(.*))?\s*$/);
     const text = item?.[1]?.trim();
     if (text) items.push({ line: index + 1, text });
@@ -416,7 +416,7 @@ function picturesSay(text: string, max: number): string {
 export function tagsOf(text: string, max = 3): string[] {
   const out: string[] = [];
   for (const m of text.matchAll(/(?:^|[\s(])#([\p{L}\p{N}][\p{L}\p{N}_-]{0,23})/gu)) {
-    const tag = m[1]!.toLowerCase();
+    const tag = m[1].toLowerCase();
     if (!/^\p{N}+$/u.test(tag) && !out.includes(tag)) out.push(tag);
     if (out.length >= max) break;
   }
@@ -523,6 +523,19 @@ function hasInlineMd(s: string): boolean {
   return false;
 }
 
+/** Where in `s` the letter stands that starts at `i` of `s.toLowerCase()`: a capital İ is two letters there, so what follows it is further on. */
+function atInText(s: string, low: string, i: number): number {
+  if (low.length === s.length) return i;
+  let at = 0, lowAt = 0;
+  for (const c of s) {
+    const next = lowAt + c.toLowerCase().length;
+    if (next > i) break;
+    lowAt = next;
+    at += c.length;
+  }
+  return at;
+}
+
 function isSubseq(hay: string, needle: string): boolean {
   let j = 0;
   const nlen = needle.length;
@@ -540,8 +553,9 @@ export function snippetFor(text: string, ws: string[], radius = 48): string {
   const title = titleSpan(text);
   const bodyStart = title ? title.end : 0;
   const limit = Math.max(0, radius * 2);
+  // Asked for a little longer than the excerpt, so that the preview's own "…" is always past the cut.
   if (!ws.length) {
-    const p = previewOf(title ? `T\n${text.slice(bodyStart)}` : text, limit + 1);
+    const p = previewOf(title ? `T\n${text.slice(bodyStart)}` : text, limit + 3);
     const base = p || plainLine(text.slice(0, title ? title.end : text.length));
     return base.slice(0, wholeAt(base, limit));
   }
@@ -559,7 +573,6 @@ export function snippetFor(text: string, ws: string[], radius = 48): string {
     let hitStart = -1;
     let hitEnd = -1;
     let hitPlain = "";
-    let hitRaw = "";
     let hitAt = -1;
     let hitInPicture = false;
     for (let pos = scanStart; pos <= len;) {
@@ -593,8 +606,7 @@ export function snippetFor(text: string, ws: string[], radius = 48): string {
                 hitStart = pos;
                 hitEnd = end;
                 hitPlain = p;
-                hitRaw = raw;
-                hitAt = best;
+                hitAt = atInText(p, lowP, best);
                 break;
               }
             }
@@ -606,81 +618,41 @@ export function snippetFor(text: string, ws: string[], radius = 48): string {
     }
 
     if (hitAt >= 0) {
-      // Collect only enough preceding non-picture lines to cover SNIPPET_LEAD + 1 word boundary.
-      const prevLines: { raw: string; plain: string }[] = [];
-      let prevChars = 0;
-      let pEnd = hitStart - 1;
-      while (pEnd >= scanStart && prevChars + hitAt <= SNIPPET_LEAD + 32) {
-        const prevNl = pEnd > scanStart ? text.lastIndexOf("\n", pEnd - 1) : scanStart - 1;
-        const pStart = Math.max(scanStart, prevNl + 1);
-        const raw = text.slice(pStart, pEnd);
-        const p = isPictureLine(raw) ? "" : plainLine(raw);
-        if (p) {
-          prevLines.push({ raw, plain: p });
-          prevChars += p.length + 2;
-        }
-        pEnd = prevNl;
+      // As many lines before it as the lead and the start of a word need, and as many after it as the excerpt can show.
+      const said = (raw: string) => { const p = isPictureLine(raw) ? "" : plainLine(raw); return p ? p.length + 2 : 0; };
+      let winStart = hitStart;
+      for (let chars = hitAt; winStart > scanStart && chars <= SNIPPET_LEAD + 32;) {
+        const prev = winStart - 1 > scanStart ? Math.max(scanStart, text.lastIndexOf("\n", winStart - 2) + 1) : scanStart;
+        chars += said(text.slice(prev, winStart - 1));
+        winStart = prev;
       }
-      prevLines.reverse();
-      const hasMoreBefore = pEnd >= scanStart;
-
-      // Collect enough following non-picture lines to cover limit + 16 chars for wholeAt.
-      const nextLines: { raw: string; plain: string }[] = [];
-      let afterChars = hitPlain.length - hitAt;
-      let nextPos = hitEnd < len ? hitEnd + 1 : len + 1;
-      while (nextPos <= len && afterChars <= limit + 16) {
-        const nl = text.indexOf("\n", nextPos);
-        const end = nl < 0 ? len : nl;
-        const raw = text.slice(nextPos, end);
-        const p = isPictureLine(raw) ? "" : plainLine(raw);
-        if (p) {
-          nextLines.push({ raw, plain: p });
-          afterChars += p.length + 2;
-        }
-        if (nl < 0) break;
-        nextPos = nl + 1;
+      let winEnd = hitEnd;
+      for (let chars = hitPlain.length - hitAt; winEnd < len && chars <= limit + 16;) {
+        const nl = text.indexOf("\n", winEnd + 1), next = nl < 0 ? len : nl;
+        chars += said(text.slice(winEnd + 1, next));
+        winEnd = next;
       }
-      const hasMoreAfter = nextPos <= len;
-
-      // Join local window with the exact same heading/list rules as previewOf.
-      let win = "", item = false, heading = false;
-      for (const l of prevLines) {
-        const isItem = LIST_LINE.test(l.raw);
-        win = joinPlain(heading && /[\p{L}\p{N})]$/u.test(win) ? `${win}:` : win, l.plain, item && isItem);
-        heading = HEADING_LINE.test(l.raw);
-        item = isItem;
-      }
-      const hitIsItem = LIST_LINE.test(hitRaw);
-      const beforeHit = win;
-      win = joinPlain(heading && /[\p{L}\p{N})]$/u.test(win) ? `${win}:` : win, hitPlain, item && hitIsItem);
-      const winAt = (beforeHit ? win.length - hitPlain.length : 0) + hitAt;
-      heading = HEADING_LINE.test(hitRaw);
-      item = hitIsItem;
-      for (const l of nextLines) {
-        const isItem = LIST_LINE.test(l.raw);
-        win = joinPlain(heading && /[\p{L}\p{N})]$/u.test(win) ? `${win}:` : win, l.plain, item && isItem);
-        heading = HEADING_LINE.test(l.raw);
-        item = isItem;
-      }
+      // Made plain by the same rules as the whole note, so it reads the same.
+      const plainFrom = (to: number) => flatten(`T\n${text.slice(winStart, to)}`, len + limit);
+      const win = plainFrom(winEnd), winAt = plainFrom(hitEnd).length - hitPlain.length + hitAt;
 
       const lead = Math.max(0, winAt - SNIPPET_LEAD);
       const space = lead > 0 ? win.indexOf(" ", lead - 1) : -1;
       const from = space >= 0 && space < winAt ? space + 1 : wholeAt(win, lead);
       const to = wholeAt(win, Math.min(win.length, from + limit));
-      const ellipBefore = from > 0 || (hasMoreBefore && prevLines.length > 0);
-      const ellipAfter = to < win.length || hasMoreAfter;
-      return `${ellipBefore ? "…" : ""}${win.slice(from, to)}${ellipAfter ? "…" : ""}`;
+      return `${from > 0 ? "…" : ""}${win.slice(from, to)}${to < win.length ? "…" : ""}`;
     }
 
     if (!hitInPicture) {
       // No body line matched: if under-title preview exists, return its bounded prefix (word was only in title or absent).
-      const under = previewOf(title ? `T\n${text.slice(bodyStart)}` : text, limit + 1);
+      const under = previewOf(title ? `T\n${text.slice(bodyStart)}` : text, limit + 3);
       if (under) return under.slice(0, wholeAt(under, limit));
     }
   }
 
   const body = title ? `T\n${text.slice(title.end)}` : text;
-  const max = text.length + limit;
+  // Made plain, a list of short lines is longer than the note: each gets a comma.
+  const max = text.length * 2 + limit;
   // A long note is made plain only as far as the excerpt reaches: past a found word by the excerpt's length and the
   // longest word, so that no other word can start before the found one.
   const beyond = limit + ws.reduce((most, w) => Math.max(most, w.length), 0) + 2;
@@ -704,12 +676,35 @@ export function snippetFor(text: string, ws: string[], radius = 48): string {
   let at = -1;
   for (const w of ws) { const i = low.indexOf(w); if (i >= 0 && (at < 0 || i < at)) at = i; }
   if (at < 0) return flat.slice(0, wholeAt(flat, limit));
+  at = atInText(flat, low, at);
   // From the start of a word, when one starts close enough.
   const lead = Math.max(0, at - SNIPPET_LEAD);
   const space = lead > 0 ? flat.indexOf(" ", lead - 1) : -1;
   const from = space >= 0 && space < at ? space + 1 : wholeAt(flat, lead);
   const to = wholeAt(flat, Math.min(flat.length, from + limit));
   return `${from > 0 ? "…" : ""}${flat.slice(from, to)}${to < flat.length ? "…" : ""}`;
+}
+
+const countIn = (low: string, terms: readonly string[]): number => terms.reduce((n, t) => n + (low.includes(t) ? 1 : 0), 0);
+
+/**
+ * The excerpt of a found note. It shows the first word it meets; when several were typed, the line that has more of them says better
+ * why the note was found ("invoice luis": the to-do that says both). `terms` are in lower case.
+ */
+export function excerptFor(text: string, terms: string[]): string {
+  const first = snippetFor(text, terms);
+  if (terms.length < 2) return first;
+  let most = countIn(first.toLowerCase(), terms), best = "";
+  if (most === terms.length) return first;
+  for (let at = titleSpan(text)?.end ?? 0; at < text.length && most < terms.length; ) {
+    let end = text.indexOf("\n", at);
+    if (end < 0) end = text.length;
+    const line = text.slice(at, end), n = countIn(line.toLowerCase(), terms);
+    // What it shows of a long line may hold no more words than the first excerpt did.
+    if (n > most) { const shown = snippetFor(`T\n${line}`, terms), has = countIn(shown.toLowerCase(), terms); if (has > most) { most = has; best = shown; } }
+    at = end + 1;
+  }
+  return best || first;
 }
 
 const noteSearchCache = new WeakMap<Note, { text: string; lower: string; titleLower: string }>();
@@ -743,7 +738,7 @@ function scoreNote(note: Note, terms: readonly string[]): number | undefined {
   let start: string | undefined;
   let score = note.pinned ? 2 : 0;
   for (let i = 0; i < terms.length; i++) {
-    const term = terms[i]!;
+    const term = terms[i];
     // Five as the note is written are five in lower case too, and a long note is slow to lower-case.
     if (body === undefined && start === undefined) start = note.text.slice(0, COMMON_WITHIN);
     let count = countOf(body ?? start ?? "", term);
@@ -758,7 +753,7 @@ function scoreNote(note: Note, terms: readonly string[]): number | undefined {
   }
   const titleLower = title ?? titleOf(note.text).toLowerCase();
   for (let i = 0; i < terms.length; i++) {
-    const term = terms[i]!;
+    const term = terms[i];
     if (titleLower.includes(term)) score += 10;
     if (titleLower.startsWith(term)) score += 3;
   }
@@ -771,16 +766,16 @@ export function searchNotes(notes: readonly Note[], query: string, limit = 50): 
   if (!ws.length || limit <= 0) return [];
   const top: { n: Note; score: number }[] = [];
   for (let i = 0; i < notes.length; i++) {
-    const n = notes[i]!;
+    const n = notes[i];
     const score = scoreNote(n, ws);
     if (score === undefined) continue;
     if (top.length === limit) {
-      const last = top[limit - 1]!;
+      const last = top[limit - 1];
       if (score < last.score || (score === last.score && n.updatedAt <= last.n.updatedAt)) continue;
     }
     let at = top.length;
     while (at > 0) {
-      const above = top[at - 1]!;
+      const above = top[at - 1];
       if (score < above.score || (score === above.score && n.updatedAt <= above.n.updatedAt)) break;
       at--;
     }
@@ -792,7 +787,7 @@ export function searchNotes(notes: readonly Note[], query: string, limit = 50): 
   return top.map(({ n }) => searchHit(n, ws));
 }
 
-const searchHit = (n: Note, terms: string[]): SearchHit => ({ ...view(n), snippet: snippetFor(n.text, terms) });
+const searchHit = (n: Note, terms: string[]): SearchHit => ({ ...view(n), snippet: excerptFor(n.text, terms) });
 
 /** A match's rank and text length, kept while the library streams past. */
 export interface SearchPick { key: string; score: number; updatedAt: number; chars: number }
@@ -916,11 +911,11 @@ export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState =
   // Single-pass top-50 pinned selection (newest first) avoids sorting all pinned notes when there are many.
   const shown: Note[] = [];
   for (let i = 0; i < notes.length; i++) {
-    const n = notes[i]!;
+    const n = notes[i];
     if (!n.pinned || isTrashed(n)) continue;
-    if (shown.length === 50 && n.updatedAt <= shown[49]!.updatedAt) continue;
+    if (shown.length === 50 && n.updatedAt <= shown[49].updatedAt) continue;
     let at = shown.length;
-    while (at > 0 && n.updatedAt > shown[at - 1]!.updatedAt) at--;
+    while (at > 0 && n.updatedAt > shown[at - 1].updatedAt) at--;
     if (at < 50) {
       shown.splice(at, 0, n);
       if (shown.length > 50) shown.pop();
@@ -930,7 +925,7 @@ export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState =
   const byTitle = new Map<string, Note>();
   const titles: string[] = new Array(shown.length);
   for (let i = 0; i < shown.length; i++) {
-    const n = shown[i]!;
+    const n = shown[i];
     shownIds.add(n.id);
     const title = titleOf(n.text);
     titles[i] = title;
@@ -962,7 +957,7 @@ export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState =
         }
       }
     }
-    return { id: n.id, kind: "item" as const, title: titles[idx]!, ...(sub ? { subtitle: sub } : {}), lastActiveAt: n.updatedAt, actions: placeActions(place, moreOf(n)), ...(from.length ? { from } : {}) };
+    return { id: n.id, kind: "item" as const, title: titles[idx], ...(sub ? { subtitle: sub } : {}), lastActiveAt: n.updatedAt, actions: placeActions(place, moreOf(n)), ...(from.length ? { from } : {}) };
   });
 }
 
@@ -993,11 +988,11 @@ export function recentEntries(notes: Note[], limit = RECENT_IN_SIDEBAR, window =
   if (cap === 0 || maxOut === 0) return [];
   const top: Note[] = [];
   for (let i = 0; i < notes.length; i++) {
-    const n = notes[i]!;
+    const n = notes[i];
     if (isTrashed(n)) continue;
-    if (top.length === cap && n.updatedAt <= top[cap - 1]!.updatedAt) continue;
+    if (top.length === cap && n.updatedAt <= top[cap - 1].updatedAt) continue;
     let at = top.length;
-    while (at > 0 && n.updatedAt > top[at - 1]!.updatedAt) at--;
+    while (at > 0 && n.updatedAt > top[at - 1].updatedAt) at--;
     if (at < cap) {
       top.splice(at, 0, n);
       if (top.length > cap) top.pop();
@@ -1005,7 +1000,7 @@ export function recentEntries(notes: Note[], limit = RECENT_IN_SIDEBAR, window =
   }
   const out: RecentNoteEntry[] = [];
   for (let i = 0; i < top.length && out.length < maxOut; i++) {
-    const n = top[i]!;
+    const n = top[i];
     if (!n.pinned) out.push({ id: n.id, kind: "item" as const, title: titleOf(n.text), lastActiveAt: n.updatedAt, actions: noteActions(false) });
   }
   return out;
@@ -1135,9 +1130,9 @@ export function scanLines(markdown: string): { text: string; code: boolean }[] {
   for (const text of markdown.split(/\r?\n/)) {
     const marker = text.match(FENCE);
     if (fence) {
-      if (marker && marker[1]![0] === fence[0] && marker[1]!.length >= fence.length && !marker[2]!.trim()) fence = null;
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = null;
       out.push({ text, code: true });
-    } else if (marker) { fence = marker[1]!; out.push({ text, code: true }); }
+    } else if (marker) { fence = marker[1]; out.push({ text, code: true }); }
     else out.push({ text, code: false });
   }
   return out;
@@ -1202,16 +1197,16 @@ export function extractTags(markdown: string): string[] {
     if (hasFences) {
       const marker = line.match(FENCE);
       if (fence) {
-        if (marker && marker[1]![0] === fence[0] && marker[1]!.length >= fence.length && !marker[2]!.trim()) fence = null;
+        if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = null;
         continue;
       }
-      if (marker) { fence = marker[1]!; continue; }
+      if (marker) { fence = marker[1]; continue; }
     }
     if (line.indexOf("#") < 0) continue;
     const clean = uncovered(line);
     TAG.lastIndex = 0;
     for (let m = TAG.exec(clean); m; m = TAG.exec(clean)) {
-      const tag = m[2]!.replace(/[/-]+$/, "").toLowerCase();
+      const tag = m[2].replace(/[/-]+$/, "").toLowerCase();
       if (tag) seen.add(tag);
     }
   }
@@ -1222,7 +1217,7 @@ export function extractTags(markdown: string): string[] {
 export function tagCounts(notes: Pick<Note, "text">[]): { tag: string; count: number }[] {
   const counts = new Map<string, number>();
   for (let i = 0; i < notes.length; i++) {
-    const text = notes[i]!.text;
+    const text = notes[i].text;
     if (text.indexOf("#") < 0) continue;
     for (const t of extractTags(text)) counts.set(t, (counts.get(t) ?? 0) + 1);
   }
@@ -1254,16 +1249,16 @@ export function extractWikiLinks(markdown: string): string[] {
     if (hasFences) {
       const marker = line.match(FENCE);
       if (fence) {
-        if (marker && marker[1]![0] === fence[0] && marker[1]!.length >= fence.length && !marker[2]!.trim()) fence = null;
+        if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = null;
         continue;
       }
-      if (marker) { fence = marker[1]!; continue; }
+      if (marker) { fence = marker[1]; continue; }
     }
     if (line.indexOf("[[") < 0) continue;
     const clean = hasBackticks && line.indexOf("`") >= 0 ? stripCodeSpans(line) : line;
     WIKI_LINK_RE.lastIndex = 0;
     for (let m = WIKI_LINK_RE.exec(clean); m; m = WIKI_LINK_RE.exec(clean)) {
-      const t = m[1]!.trim();
+      const t = m[1].trim();
       if (t) {
         const key = t.toLowerCase();
         if (!seen.has(key)) seen.set(key, t);
@@ -1280,7 +1275,7 @@ function titleIndexOf(notes: readonly Note[]): Map<string, Note> {
   if (cached && cached.len === notes.length) return cached.byTitle;
   const byTitle = new Map<string, Note>();
   for (let i = 0; i < notes.length; i++) {
-    const n = notes[i]!;
+    const n = notes[i];
     if (isTrashed(n)) continue;
     const key = titleOf(n.text).trim().toLowerCase();
     if (!key) continue;

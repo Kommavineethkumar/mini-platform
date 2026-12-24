@@ -178,6 +178,11 @@ export interface MiniCollab {
    * For a press only. Nothing comes back, so an app never learns who is on the list or whether anybody asked.
    */
   who?(opts?: { item?: string; ask?: boolean }): void;
+  /**
+   * For changes to team work that this app keeps by itself, outside a room (Board's tasks): how many of them, in what it calls
+   * `name`, still wait to be sent. Mini counts them with the rooms' own, in the pill and when the app closes. Say 0 once they are sent.
+   */
+  keeps?(name: string, waiting: number): void;
 }
 
 /** What a room needs from its surroundings. `mini.collab` supplies it; tests pass fakes. */
@@ -197,6 +202,8 @@ export interface CollabHost {
   /** Host events (`portal.collab.ops`, `portal.collab.presence`, `portal.resync`). May throw when the socket is not ready. */
   hostEvent?(type: string, cb: (e: MiniEvent) => void): () => void;
   onVisibility?(cb: (visible: boolean) => void): () => void;
+  /** The shell's "save now" (`lifecycle` "discarding"): this page most likely goes about 300 ms later. */
+  onLeaving?(cb: () => void): () => void;
 }
 
 // ------------------------------------------------------------------ drivers
@@ -310,6 +317,8 @@ const FEED_ANSWER_MS = 5_000;
 const SAVE_ANSWER_MS = 8_000;
 /** A save with no answer for this long is also kept on this computer, so that closing the app cannot lose it. */
 const SAVE_KEEP_MS = 2_000;
+/** Told to save now, a page is about to go: for this long every save still on its way is kept at once. */
+const LEAVING_MS = 1_000;
 /** How long such a copy waits before another view may send it: the host gives a request up after 30 s. */
 const SAVE_KEPT_FOR_MS = 30_000;
 const num = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
@@ -722,6 +731,9 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   const shownDrafts = new Map<string, Draft>();
   /** Stored copies of saves whose request is still open here. The queue does not send past them. */
   const kept = new Set<string>();
+  /** Saves with no answer yet: each keeps its copy when called. */
+  const inFlight = new Set<() => void>();
+  let leavingUntil = 0;
   // A first offline open and legacy queue rows can target only a room with no recorded deletion.
   const initialGeneration = "initial";
   let roomGeneration: string | undefined;
@@ -731,6 +743,13 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   // A replacement can already have the same head, or a higher one, than the deleted room.
   const differentGeneration = (r: unknown) =>
     isRecord(r) && typeof r.roomGeneration === "string" && r.roomGeneration !== (roomGeneration ?? initialGeneration);
+  /** Whole reads under way. The room starts no second one meanwhile, and the running one may have been answered before the news. */
+  let reading = 0;
+  /** Another room took this one's place: read it whole, and look once more after a read that is already running. */
+  function readReplacement() {
+    if (reading) catchUpRequested = true;
+    emit({ k: "resync" });
+  }
   const pinned = new WeakMap<WireOp, string>();
   const persisting = new Map<string, { result?: CollabSendResult }>();
   const completed = new Map<Draft, boolean>();
@@ -960,7 +979,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       // Kept bare (no base, ifSeq or seq): a re-send after a restore is a fresh compare-and-set (`missingWrites`).
       if (num(a.at)) kept.push({ op: op.op === "arr" ? { op: "arr", key: op.key, value } : op.op === "set" ? { op: "set", id: op.id, value } : { op: "del", id: op.id }, at: a.at, kept: Date.now(), ...(r.roomGeneration ? { roomGeneration: r.roomGeneration } : {}) });
     }
-    if (r.rejected.some((row) => row.code === "room_replaced")) emit({ k: "resync" });
+    if (r.rejected.some((row) => row.code === "room_replaced")) readReplacement();
     else if (r.roomGeneration && !roomGeneration) roomGeneration = r.roomGeneration;
     observe(done, r.head);
     void catchUp();
@@ -1224,7 +1243,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         const r = await request<Record<string, unknown>>("GET", `${base}${qs({ since })}`);
         if (closed || !online) return;
         if (version !== snapshotVersion) continue;
-        if (differentGeneration(r) || isRecord(r?.doc) || isRecord(r?.entries)) { emit({ k: "resync" }); return; }
+        if (differentGeneration(r) || isRecord(r?.doc) || isRecord(r?.entries)) { readReplacement(); return; }
         if (Array.isArray(r?.ops)) {
           const ops = r.ops.filter(validOp);
           applyDelta(ops, since, r.head);
@@ -1291,7 +1310,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       return;
     }
     if (d.session === session) return;
-    if (differentGeneration(d)) { emit({ k: "resync" }); return; }
+    if (differentGeneration(d)) { readReplacement(); return; }
     if (!Array.isArray(d.ops)) { observe([], d.head); void catchUp(); return; }
     const ops = d.ops.filter(validOp).map((o) => ({ ...o, by: o.by ?? (typeof e.actorId === "string" ? e.actorId : undefined), ...(o.op !== "arr" ? { at: o.at ?? (num(e.at) ? e.at : undefined) } : {}) }) as WireOp);
     cache(ops);
@@ -1379,13 +1398,18 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     const p = m.payload;
     if (p.k !== "ops") { emit(p); return; }
     if (p.session === session) return;
-    if (differentGeneration(p)) { emit({ k: "resync" }); return; }
+    if (differentGeneration(p)) { readReplacement(); return; }
     cache(p.ops);
     observe(p.ops, p.head);
     emit({ ...p, origin: "window" });
     void catchUp();
   });
   if (offLocal) offs.push(offLocal);
+  const offLeaving = host.onLeaving?.(() => {
+    leavingUntil = Date.now() + LEAVING_MS;
+    for (const keepNow of inFlight) keepNow();
+  });
+  if (offLeaving) offs.push(offLeaving);
 
   async function loadDrafts(generation?: string) {
     const rows = await outbox.read();
@@ -1407,6 +1431,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       const recheckingAccess = accessRemoved;
       const snapshot = snapshotVersion;
       if (recheckingAccess || resetPending) since = 0;
+      reading++;
       try {
         const before = Math.max(head, cacheHead);
         let r = await request<Record<string, unknown>>("GET", `${base}${qs(since ? { since } : {})}`);
@@ -1462,6 +1487,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         if (c.doc.head > head) head = c.doc.head;
         return { doc: c.doc, head: c.doc.head, offline: true, queued: q.ops };
       } finally {
+        reading--;
         loaded = true;
       }
     },
@@ -1503,7 +1529,10 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       };
       if (online && !syncing && !(await outbox.read()).length && online && !syncing) {
         const wait = setTimeout(() => { if (!closed) goOffline(); }, SAVE_ANSWER_MS);
-        const keep = setTimeout(() => { copies = keepCopies(ops); }, SAVE_KEEP_MS);
+        const keepNow = () => { copies ??= keepCopies(ops); };
+        const keep = setTimeout(keepNow, SAVE_KEEP_MS);
+        inFlight.add(keepNow);
+        if (Date.now() < leavingUntil) keepNow();
         try {
           const r = await post(ops);
           accepted(ops, r);
@@ -1519,7 +1548,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
             else if (isTransient(e)) flushLater(e);
             else { await dropCopies(); throw e; }
           }
-        } finally { clearTimeout(wait); clearTimeout(keep); }
+        } finally { clearTimeout(wait); clearTimeout(keep); inFlight.delete(keepNow); }
       }
       const result: CollabSendResult = { head, applied: [], rejected: [] };
       let queued = false;
@@ -1560,7 +1589,9 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       // Only now that the queue holds these changes itself.
       await dropCopies();
       if (accessRemoved) await savingCache;
-      else if (online) { if (syncing) flushRequested = true; else void sync(); }
+      // Also while still offline: a run that has already emptied the queue may be about to say the room is live.
+      else if (syncing) flushRequested = true;
+      else if (online) void sync();
       return queued ? { ...result, queued: true } : result;
     },
     presence(p) {
@@ -2595,6 +2626,10 @@ export function makeCollab(c: CapCaller, a: CollabAccess): MiniCollab {
     who(opts = {}) {
       a.init();
       a.post("collab.who", { ...(opts.item ? { item: opts.item.slice(0, 120) } : {}), ...(opts.ask ? { ask: true } : {}) });
+    },
+    keeps(name, waiting) {
+      a.init();
+      a.post("collab.keeps", { room: name, waiting });
     },
   };
 }
