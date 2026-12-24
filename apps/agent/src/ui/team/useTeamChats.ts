@@ -44,6 +44,8 @@ export interface TeamHost {
   peek: (chat: SharedChat, signal: AbortSignal) => Promise<SharedCopy>;
   /** Undefined for a chat someone else shares, or one this device knows nothing about. */
   own: (chat: SharedChat) => Promise<OwnState | undefined>;
+  /** Goes up each time this device has noted what it shared, for what `own` last said. */
+  noted: number;
   stop: (chat: SharedChat) => Promise<void>;
   /** One of the person's own chats, as the dialog shows it, with what they shared of it before. */
   prepare: (chatId: string) => Promise<{ title: string; choices: Choices; before?: { chat: SharedChat; mine: Mine }; /** The teammate's shared chat it was started from, while that is still shared. */ from?: SharedChat } | undefined>;
@@ -288,6 +290,7 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     return copy;
   }, [peek, scopeKey, device, me?.id]);
 
+  const [noted, setNoted] = useState(0);
   if (!scope || scopeKey === undefined) return undefined;
   const place = { workspaceId: scope.workspaceId, projectId: scope.projectId };
   const choices = async (chatId: string) => {
@@ -306,6 +309,7 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
       const known = new Set([...mine.sent, ...mine.kept]);
       return { kind: "here", chat: mine.chat, tells: !!mine.tells, fresh: now.choices.ok ? now.choices.turns.filter((t) => !known.has(t.id)).length : 0 };
     },
+    noted,
     doing: (chat) => doing.get(chat.id),
     tellLive: nowReady,
     tell: async (chat, on) => {
@@ -405,6 +409,7 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
       try {
         if (!replaces) return await shareChat(desk(stop.signal), parcel);
         const done = await updateChat(desk(stop.signal), replaces.id, parcel);
+        setNoted((n) => n + 1);
         // Whoever was asked for a line that is done, gone or worded another way by now has nothing left to answer.
         const left = new Set((parcel.stands ?? []).flatMap((i) => i.state === "done" ? [] : [wantId(replaces.id, i.text)]));
         if (done && wantsReady) void hush(wantDesk(), partsIn(wantDesk().entries(), replaces.id).filter((id) => !left.has(id))).catch(() => {});

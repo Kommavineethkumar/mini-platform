@@ -1622,7 +1622,7 @@ describe("shared chats", () => {
   });
 
   it("offers Amy an update with only the new messages marked, and Ben sees the new words", async () => {
-    const amy = await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS));
+    const who = team.person("usr_amy", "Amy"), amy = await amyShares(await agent(who, PLAN, RUNS));
     const longer = chatOf([...PLAN.items, said("u3", "And the price?")], { updatedAt: AT + 5 });
     const held = await amy.c.store.getConversation("c1");
     await amy.c.store.saveConversation({ ...(held as Conversation), items: longer.items });
@@ -1634,10 +1634,13 @@ describe("shared chats", () => {
     await until(() => dialog()?.querySelectorAll(".tc-choice").length === 5);
     expect(dialog()?.textContent).toContain("Update shared chat");
     expect([...(dialog()?.querySelectorAll(".tc-choice") ?? [])].map((e) => !!e.querySelector(".tc-mark"))).toEqual([false, false, false, false, true]);
+    // The device notes what went only after the team has it.
+    const put = who.kv.set.bind(who.kv);
+    who.kv.set = async (...a: Parameters<typeof put>) => { await new Promise((done) => setTimeout(done, 60)); return put(...a); };
     await press("Update shared chat", dialog());
     await until(() => !dialog() && pane()?.textContent?.includes("And the price?"));
     expect(list()).toMatchObject([{ version: 2, turns: 5 }]);
-    expect(pane()?.textContent).not.toContain("newer message");
+    await until(() => !pane()?.textContent?.includes("newer message"));
   });
 
   it("shows Ben which messages came since he read it, and nothing of the kind the next time", async () => {

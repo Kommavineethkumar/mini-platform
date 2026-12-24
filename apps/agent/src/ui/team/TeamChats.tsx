@@ -242,7 +242,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
     look();
     window.addEventListener("focus", look);
     return () => { live = false; window.removeEventListener("focus", look); };
-  }, [mine, chat.version]);
+  }, [mine, chat.version, host.noted]);
 
   const stop = async () => {
     setAsking(false);
