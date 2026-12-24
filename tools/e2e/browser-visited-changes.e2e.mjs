@@ -4,17 +4,22 @@
 // apps and the Chromium the engine pack names:
 //   MINI_DEV_UI=$PWD/ui/shell/dist CHROME=/path/to/chrome [MINI_SHOTS=dir] node tools/e2e/browser-visited-changes.e2e.mjs --binary target/debug/mini
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { chromePath } from "../chrome-path.mjs";
 import { check, done, openLabsTab, setup, snap } from "./lib.mjs";
 
-process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM ??= chromePath();
 const BROWSER = "dev.mini.browser", TITLE = "Show what changed since your last visit";
 let price = "12 dollars";
 const para = (n) => `<p>Paragraph ${n}. The harbour keeps a ledger of every tide, and the keeper reads it aloud each evening so that nobody forgets how the water moved. It is slow work and nobody is paid for it.</p>`;
 const srv = createServer((_q, s) => { s.writeHead(200, { "content-type": "text/html" }); s.end(`<!doctype html><title>The Tide Ledger</title><article><h1>The Tide Ledger</h1><p>By A. Keeper</p>${[1, 2, 3].map(para).join("")}<p>A printed copy of the ledger costs ${price} at the harbour office, and the office is open every morning.</p>${[4, 5].map(para).join("")}</article>`); });
 await new Promise((ok) => srv.listen(0, "127.0.0.1", ok));
-const site = `http://localhost:${srv.address().port}`;
+// Mini never watches an address on the person's own network, so the page needs a public name: the engine is told that it is this server.
+const site = "http://ledger.example", dir = mkdtempSync(join(tmpdir(), "mini-visited-")), engine = join(dir, "chrome");
+writeFileSync(engine, `#!/bin/sh\nexec "${chromePath()}" --no-proxy-server --host-resolver-rules="MAP ledger.example:80 127.0.0.1:${srv.address().port}" "$@"\n`, { mode: 0o755 });
+process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM = engine;
 const t = await setup();
 const call = async (method, path, body) => {
   const r = await fetch(t.host.url + path, { method, headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
@@ -57,8 +62,10 @@ try {
     price = "14 dollars";
     await page.getByRole("button", { name: /^(Reload|Look again)/ }).first().click();
     await chip.waitFor({ timeout: 20000 });
-    await chip.click();
+    // Reload is "Look again" on a page seen before: it opens what changed by itself, and the chip opens it otherwise.
     const panel = frame.locator(".la-panel");
+    await page.waitForTimeout(1500);
+    if (!(await panel.count())) await chip.click();
     await panel.waitFor();
     assert.match(await panel.textContent() ?? "", /14 dollars/);
     await snap(page, "visited-change");
@@ -95,5 +102,5 @@ try {
     assert.equal(await s.getByRole("switch", { name: "What changed on a page" }).count(), 0);
     await s.close();
   });
-} finally { await t.close(); srv.close(); }
+} finally { await t.close(); srv.close(); rmSync(dir, { recursive: true, force: true }); }
 done(t.errors);
