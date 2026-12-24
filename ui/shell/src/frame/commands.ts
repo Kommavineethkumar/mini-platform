@@ -98,6 +98,7 @@ import { RECALL_PREFIX, RECALL_THING_PREFIX, runRecallCommand, runRecallThingCom
 import { canGlide, glideCommand } from "./glideCommands";
 import { MISE_PREFIX, MISE_PUT_BACK, misePaletteCommands, runMiseCommand } from "./miseCommands";
 import { FIRST_WEEK_DO, FIRST_WEEK_SKIP, firstWeekPaletteCommands, runFirstWeekCommand } from "./firstWeekCommands";
+import { GOAL_PREFIX, runGoalCommand } from "./goalCommands";
 import { NEXT_DO, NEXT_NOT_NOW, nextThingPaletteCommands, runNextThingCommand } from "./nextThingCommands";
 import { DESKTAB_NAMES, deskTabPaletteCommands, runDeskTabCommand } from "./deskTabCommands";
 import { TILE_OPEN, TILE_PREFIX, TILE_UNDO, intentTilePaletteCommands, runIntentTileCommand } from "./intentTileCommands";
@@ -589,6 +590,8 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(PEOPLE_PREFIX)) return runPeopleCommand(name);
   // First-week steps (state/firstWeek.ts; frame/firstWeekCommands.ts).
   if (name === FIRST_WEEK_DO || name === FIRST_WEEK_SKIP) return runFirstWeekCommand(name);
+  // Start by goal (frame/goalCommands.ts): the goal's apps, side by side.
+  if (name.startsWith(GOAL_PREFIX)) return runGoalCommand(name);
   // Intent tiling (labs.intenttile; frame/intentTileCommands.ts): arrange for the words typed, or undo that.
   if (name.startsWith(TILE_PREFIX) || name === TILE_UNDO || name === TILE_OPEN) return runIntentTileCommand(name);
   // Seasons (labs.seasons; frame/seasonsCommands.ts).

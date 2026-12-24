@@ -64,7 +64,7 @@ import { useEffect, useRef } from "preact/hooks";
 import { Button, useExit } from "@mini/kit";
 import { columns, sidePanelOf } from "../state/layout";
 import {
-  apps, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, paletteOpen,
+  apps, dragging, skipOnboarding, focusView, focused, appById, itemTitle, layout, paletteOpen,
   setMode, shortcutsOpen, sidebarHidden, sidebarSheet, sidebarTint, sidebarToggleStyle, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane, firstRunChoice, firstRunFocusAgent,
 } from "../state/store";
 import { pushFocusedAppMenu, runNativeAppMenuCommand, shellAppActions } from "../state/nativeAppMenu";
@@ -650,7 +650,7 @@ export function Gate() {
       <header class="topband setup-band" aria-label="Window" onMouseDown={windowDrag}>
         <span class="grow" />
         <div class="tb-right" data-glass="" data-glass-id="band-right" data-glass-depth="1">
-          <Button kind="ghost" size="sm" onClick={finishOnboarding}>Skip for now</Button>
+          <Button kind="ghost" size="sm" onClick={skipOnboarding}>Skip for now</Button>
         </div>
         <WindowCaption />
       </header>
