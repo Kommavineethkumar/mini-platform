@@ -237,6 +237,39 @@ describe("a cost", () => {
   });
 });
 
+describe("a cost that comes every month", () => {
+  it("is offered again from its day on, one month at a time, and says when the next one comes", async () => {
+    await goa(["Ana"], "Flat");
+    await open();
+    await press("Add a cost");
+    await type("What for", "Rent");
+    await type("Amount (₹)", "900");
+    await type("Day", "2026-10-20");
+    await press("More details");
+    await press(/^Comes every month/);
+    await enter();
+    expect(all("#again").map((h) => h.textContent)).toEqual(["Did this cost come again?"]);
+    expect(lines(".who .pay-who")).toEqual(["Rent ₹900 for 20 November"]);
+    await press("Add it: Rent ₹900");
+    expect(told()).toContain("Added Rent, ₹900.");
+    expect(lines(".who .pay-who")).toEqual(["Rent ₹900 for today"]);
+    expect(rows()[0]).toBe("RentYou paid, for everyone. Every month, next on 20 December₹900");
+    await press("Add it: Rent ₹900");
+    expect(all("#again")).toEqual([]);
+    expect(document.activeElement?.tagName).toBe("H1");
+    expect(rows()).toEqual(["RentYou paid, for everyone. Every month, next on 20 January 2027₹900", "RentYou paid, for everyone₹900", "RentYou paid, for everyone₹900"]);
+    await press("Undo");
+    expect(lines(".who .pay-who")).toEqual(["Rent ₹900 for today"]);
+    // The last one says that it stops.
+    await press("Open: Rent ₹900");
+    expect((control(/^Comes every month/) as HTMLInputElement).checked).toBe(true);
+    await press(/^Comes every month/);
+    await enter();
+    expect(all("#again")).toEqual([]);
+    expect(page()).not.toContain("Every month");
+  });
+});
+
 describe("settling up", () => {
   it("writes a payment down with one press, until everyone is even, and takes it back", async () => {
     await goa(["Ana"]);
@@ -397,6 +430,21 @@ describe("asked for a trip's costs", () => {
     expect(page()).toContain("Lisbon");
   });
 
+  it("splits a cost between those it was for, or everyone when one of them is not in the group", async () => {
+    await run("group.add", { name: "Lisbon", people: ["Ben", "Dana"], currency: "EUR", trip: "trip1" });
+    await open();
+    const between = async (splitBetween: unknown): Promise<string[]> => {
+      await act(async () => { for (const f of shell.heard.get("params") ?? []) f({ forTrip: { ...lisbon, cost: { what: "Flight", splitBetween } } }); });
+      await settle();
+      const on = all('[data-at="for"] button[aria-pressed="true"]').map(nameOf);
+      await press("Cancel");
+      return on;
+    };
+    expect(await between(["me", "dana"])).toEqual(["Me", "Dana"]);
+    expect(await between(["me", "Vic"])).toEqual(["Me", "Ben", "Dana"]);
+    expect(await between("Ben")).toEqual(["Me", "Ben", "Dana"]);
+  });
+
   it("can keep them in a group there is already, and take that back", async () => {
     const id = await goa();
     await open({ forTrip: lisbon });
@@ -511,5 +559,47 @@ describe("motion", () => {
     expect(live?.childElementCount).toBe(0);
     expect(live?.textContent).toBe("Everyone is even");
     expect(live?.previousElementSibling?.getAttribute("aria-hidden")).toBe("true");
+  });
+});
+
+describe("to a screen reader (a11y)", () => {
+  const spoken = (role: "status" | "alert"): string[] => all(`.sr-only[role="${role}"]`).map((n) => n.textContent ?? "").filter(Boolean);
+  it("says that a group was made", async () => {
+    await open();
+    await press("New group");
+    await type("Name", "Goa");
+    await enter();
+    const who = control("Who else is in it");
+    expect(who.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(who.getAttribute("aria-describedby")?.split(" ").pop() ?? "")?.textContent).toContain("Add at least one other person.");
+    expect(control("Name").getAttribute("aria-invalid")).toBeNull();
+    await type("Who else is in it", "Ana");
+    await enter();
+    expect(spoken("status")).toEqual(["Made the group Goa."]);
+  });
+  it("reads an entry with what it was, its amount and who paid, under headings in order and in lists that keep their role", async () => {
+    await goa();
+    await run("cost.add", { what: "Dinner", amount: 80, paidBy: "Ana", note: "Pasta place" });
+    await run("payment.add", { from: "Ben", to: "Ana", amount: 20 });
+    await open();
+    expect(all(".days .mini-lr-main").map(nameOf)).toEqual(["Dinner, ₹80, Ana paid, for everyone, Pasta place", "Ben paid Ana, ₹20, Payment"]);
+    expect(all("h1,h2,h3").map((h) => `${h.tagName} ${h.textContent}`)).toEqual(["H1 Goa", "H2 Costs", "H3 Today", "H2 Settle up", "H2 Balances"]);
+    expect(all("ul").every((l) => l.getAttribute("role") === "list")).toBe(true);
+    await press("More for Dinner");
+    expect(document.querySelector('[role="menu"]')?.getAttribute("aria-label")).toBe("More for Dinner");
+  });
+  it("says what a cost comes to once the typing rests, and a problem once", async () => {
+    await goa();
+    await open();
+    await press("Add a cost");
+    await type(/^Amount/, "80");
+    expect(said()).toBe("Each pays ₹20; you get back ₹60.");
+    expect(spoken("status")).toEqual([]);
+    await settle(750);
+    expect(spoken("status")).toEqual(["Each pays ₹20; you get back ₹60."]);
+    await press("Add cost");
+    expect(spoken("alert")).toEqual(["Write what it was for, like dinner."]);
+    expect(spoken("status")).toEqual([]);
+    expect(all('.mini-dialog [role="alert"]').filter((n) => n.textContent)).toHaveLength(1);
   });
 });

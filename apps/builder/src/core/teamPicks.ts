@@ -61,8 +61,10 @@ export function pickLines(picks: readonly TeamPick[]): { version: string; number
   }).sort((a, b) => b.count - a.count || b.number - a.number);
 }
 
-/** For the person about to publish the version on screen: that most of the team prefers the other one. Undefined when they don't. */
-export function otherPreferred(picks: readonly TeamPick[], version: string | undefined): string | undefined {
+/** For the person about to publish the version on screen: that most of the team prefers the other one. Undefined when they don't, and for a
+ *  version that is neither of the two that the team was asked about. */
+export function otherPreferred(picks: readonly TeamPick[], version: string | undefined, asked: Pick<TeamApp, "version" | "other"> | undefined): string | undefined {
+  if (!version || (version !== asked?.version && version !== asked?.other?.version)) return undefined;
   const [best, next] = pickLines(picks);
   return best && best.version !== version && best.count > (next?.count ?? 0) ? best.text : undefined;
 }
