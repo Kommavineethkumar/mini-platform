@@ -14,11 +14,13 @@ export function readQuickMade(raw: unknown): QuickMade | null {
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
-const REMINDER_REMOVE = "platform.reminder.remove.v1";
+const REMINDER_REMOVE = "platform.reminder.remove.v1", CLOCK_REMOVE = "platform.clock.remove.v1";
+/** The World clock's row (palette/clockOffer.ts). */
+export const CITY_MADE = "city";
 
 /** The notice for the action's answer: its text, and `toast`'s own options for it. */
 export function madeNotice(q: QuickMade, output: unknown): { text: string; more: Pick<ToastItem, "action" | "onAction" | "icon" | "private" | "undo"> } {
-  const out = (output && typeof output === "object" ? output : {}) as { created?: unknown; message?: unknown; id?: unknown; text?: unknown };
+  const out = (output && typeof output === "object" ? output : {}) as { created?: unknown; message?: unknown; id?: unknown; text?: unknown; cities?: unknown };
   // A link that was put away (linkChoices.ts): its app names what takes it back.
   if (q.kind === "link") {
     const back = undoOf(output);
@@ -36,6 +38,17 @@ export function madeNotice(q: QuickMade, output: unknown): { text: string; more:
     return { text: q.made, more: { icon: "bell", private: true, action: "Undo", undo: true, onAction: () => {
       void api.invoke({ action: REMINDER_REMOVE, input: { id } }).then(
         (r) => { if (r.status === "ok") toast("Took the reminder off.", { icon: "check" }); else toast("Mini could not take the reminder off.", { icon: "warn" }); },
+        (e) => toast(explain(e), { icon: "warn" }),
+      );
+    } } };
+  }
+  // The city that was added is the last of the list the World clock answers with.
+  const city = q.kind === CITY_MADE && Array.isArray(out.cities) ? (out.cities as { zone?: unknown; label?: unknown }[]).at(-1) : undefined;
+  if (city && str(city.zone)) {
+    const input = { zone: str(city.zone), label: str(city.label) };
+    return { text: q.made, more: { icon: "globe", private: true, action: "Undo", undo: true, onAction: () => {
+      void api.invoke({ action: CLOCK_REMOVE, input }).then(
+        (r) => { if (r.status === "ok") toast(`${input.label} is off the World clock.`, { icon: "check" }); else toast("Mini could not take the city off.", { icon: "warn" }); },
         (e) => toast(explain(e), { icon: "warn" }),
       );
     } } };

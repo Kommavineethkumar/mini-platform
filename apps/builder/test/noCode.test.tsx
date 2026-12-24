@@ -80,6 +80,16 @@ describe("Builder with the no-code view on", () => {
     expect(button("Select a part")).toBeUndefined();
   });
 
+  it("the button under the app says that it opens the chat, not only a number of versions", async () => {
+    await open({ labsNoCode: true });
+    expect(button("Chat and versions")?.title).toBe("What you asked for, and the 2 versions it made");
+    await act(async () => { button("Chat and versions")?.click(); });
+    expect(button("Chat and versions")).toBeUndefined();
+    expect(root.querySelector('[aria-label="Chat width"]')).toBeTruthy();
+    await act(async () => { button("Hide the chat")?.click(); });
+    expect(button("Chat and versions")).toBeTruthy();
+  });
+
   it("in a narrow window keeps everything on the row of App and Chat, with a View menu that has no sizes", async () => {
     const was = window.innerWidth;
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 500 });

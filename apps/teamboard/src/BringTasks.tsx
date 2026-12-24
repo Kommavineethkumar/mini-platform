@@ -1,5 +1,5 @@
 // Import and export of a board's tasks, as Board holds them: the window (BringDialog.tsx, loaded when it is first opened), the
-// Undo on the toast after an import, and the CSV file that Export saves.
+// way back on the toast after an import, and the CSV file that Export saves.
 import type { ComponentType } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
@@ -14,7 +14,9 @@ import { explain } from "./core";
 import type { BoardData, Milestone } from "./core";
 import { viewStore } from "./viewStore";
 
-const UNDO = "Undo";
+/** The words on the toast's button, which the shell sends back. Not "Undo": other messages here have that one ("Bring up in a meeting"), and a press
+ *  meant for them must not take a whole import back. */
+const TAKE_BACK = "Take them back";
 type Shared = Omit<BringDialogProps, "store" | "onDone" | "onClose" | "takeBackId">;
 export interface BringTasksProps extends Shared {
   open: boolean;
@@ -28,7 +30,7 @@ export function BringTasks({ open, onOpen, onClose, onChanged, ...p }: BringTask
   const [Window, setWindow] = useState<ComponentType<BringDialogProps> | null>(null);
   const [back, setBack] = useState<string>();
   const store = useMemo(() => viewStore(p.workspace), [p.workspace]);
-  /** The import the toast's Undo takes back: the last one, while this board is open. */
+  /** The import the toast's button takes back: the last one, while this board is open. */
   const last = useRef<string>();
   useEffect(() => {
     if (!open || Window) return;
@@ -39,7 +41,7 @@ export function BringTasks({ open, onOpen, onClose, onChanged, ...p }: BringTask
 
   const told = (message: string, undo?: string) => {
     last.current = undo;
-    if (undo) mini.ui.toast(message, UNDO); else mini.ui.toast(message);
+    if (undo) mini.ui.toast(message, TAKE_BACK); else mini.ui.toast(message);
     onChanged(message);
   };
   const undoNow = useRef<() => void>(() => {});
@@ -52,7 +54,7 @@ export function BringTasks({ open, onOpen, onClose, onChanged, ...p }: BringTask
     p.change((s) => takeBack(s, id, p.isTied)).then((r) => told(r ? takenBackWords(r, r.from) : "That import can no longer be taken back."), (e) => mini.ui.toastError(explain(e)));
   };
   useEffect(() => mini.on("command", (cmd: { name?: string; args?: unknown }) => {
-    if (cmd?.name === "toast.action" && (cmd.args as { action?: unknown } | undefined)?.action === UNDO) undoNow.current();
+    if (cmd?.name === "toast.action" && (cmd.args as { action?: unknown } | undefined)?.action === TAKE_BACK) undoNow.current();
   }), []);
 
   return open && Window ? <Window {...p} store={store} takeBackId={back} onDone={told} onClose={() => { setBack(undefined); onClose(); }} /> : null;

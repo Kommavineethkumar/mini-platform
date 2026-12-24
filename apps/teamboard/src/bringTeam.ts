@@ -31,9 +31,10 @@ async function note(store: KvStore, board: string, r: TeamImport): Promise<void>
 }
 
 export function planOnTeam(cards: readonly NewCard[], left: readonly Left[], tasks: readonly Task[], imports: readonly TeamImport[]): Plan {
-  const here = new Set(tasks.map((t) => t.id)), noted = new Set(imports.flatMap((r) => r.tasks.filter((m) => here.has(m.id)).map((m) => m.key))), same = knownOn(tasks);
-  // One whose answer was lost has no note, but it carries Board's own mark and the same words.
-  const unnoted = new Set(tasks.filter((t) => t.via === IMPORT_VIA).map((t) => `${t.title}\n${t.notes}`));
+  const here = new Set(tasks.map((t) => t.id)), notes = imports.flatMap((r) => r.tasks.filter((m) => here.has(m.id))), noted = new Set(notes.map((m) => m.key)), ids = new Set(notes.map((m) => m.id)), same = knownOn(tasks);
+  // One whose answer was lost has no note, but it carries Board's own mark and the same words. One with a note is known by its
+  // key alone: a file may well hold another "Follow up".
+  const unnoted = new Set(tasks.filter((t) => t.via === IMPORT_VIA && !ids.has(t.id)).map((t) => `${t.title}\n${t.notes}`));
   let n = 0;
   return planOf(cards, left, (c) => noted.has(c.key) || same(c) || unnoted.has(`${c.title}\n${c.notes.trimEnd()}`), () => ++n <= TEAM_MAX, "later");
 }

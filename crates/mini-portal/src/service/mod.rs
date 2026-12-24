@@ -24,6 +24,7 @@ pub mod message_questions;
 pub mod message_search;
 pub mod message_changes;
 pub mod message_marks;
+pub mod message_pins;
 pub mod messages;
 pub mod network;
 pub mod idp;
