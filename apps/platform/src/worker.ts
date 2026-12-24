@@ -11,7 +11,7 @@ import { CLOCK_KEY, cityOf, readCities, withCity, withoutCity, worldClock, type 
 import { explainWord, teamKnows, type Explained, type TeamKnows } from "./teamKnows";
 import { teamPeople, type TeamPeople } from "./teamPeople";
 import { answerQuestion, askQuestion, closeQuestion, teamQuestions, type TeamQuestions } from "./teamQuestion";
-import { sendMessage, teamMessages, type TeamMessages } from "./teamMessages";
+import { correctMessage, sendMessage, takeBackMessage, teamMessages, type TeamMessages } from "./teamMessages";
 import { waitForAnswer, type TeamAnswer } from "./teamWait";
 import { askAbout, teamWaiting, type Waiting } from "./teamWaiting";
 import { recap, type TeamRecap } from "./teamRecap";
@@ -86,6 +86,8 @@ export type Actions = {
   "platform.team.question.answer.v1": { input: ItemInput & { seq: number; text: string; pick: string[] }; output: { changed: boolean; question: TeamQuestion; note?: string } };
   "platform.team.messages.v1": { input: { with?: string; conversation?: string; limit?: number; before?: number }; output: TeamMessages };
   "platform.team.message.send.v1": { input: { to: string; conversation?: string; text: string; mention?: string[] }; output: { sent: true; to: string; conversation: string; seq: number } };
+  "platform.team.message.correct.v1": { input: { to: string; conversation: string; seq: number; was: string; text: string; mention?: string[] }; output: { changed: boolean; seq: number } };
+  "platform.team.message.takeback.v1": { input: { to: string; conversation: string; seq: number; was: string }; output: { changed: boolean; seq: number } };
   "platform.team.waiting.v1": { input: { person?: string; people?: string[]; limit?: number }; output: Waiting };
   "platform.team.task.ask.v1": { input: { task: string; title: string; to: string; text: string }; output: { asked: true; to: string; after: number } };
   "platform.team.wait.v1": { input: { conversation?: string; app?: string; key?: string; task?: string; after: number; people?: number; from?: string; seconds?: number }; output: TeamAnswer };
@@ -379,6 +381,8 @@ export default defineWorker<Actions>({
   "platform.team.question.answer.v1": (input, ctx) => answerQuestion(ctx, input),
   "platform.team.messages.v1": (input, ctx) => teamMessages(ctx, input),
   "platform.team.message.send.v1": (input, ctx) => sendMessage(ctx, input),
+  "platform.team.message.correct.v1": (input, ctx) => correctMessage(ctx, input),
+  "platform.team.message.takeback.v1": (input, ctx) => takeBackMessage(ctx, input),
   "platform.team.waiting.v1": (input, ctx) => teamWaiting(ctx, input),
   "platform.team.task.ask.v1": (input, ctx) => askAbout(ctx, input),
   "platform.team.wait.v1": (input, ctx) => waitForAnswer(ctx, input),
