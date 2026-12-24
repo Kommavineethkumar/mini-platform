@@ -318,6 +318,7 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 /* Centred, the line stood over the middle of the whole table: out of sight when the table is wider than the pane. */
 .csv-wrap caption { padding: 0 var(--sp-2) var(--sp-2); color: var(--muted); text-align: left; }
 .csv-wrap th, .csv-wrap td { border-bottom: 1px solid var(--hair); padding: var(--sp-15) var(--sp-2); text-align: left; vertical-align: top; }
+.csv-wrap tbody tr:last-child > td { border-bottom: 0; }
 .csv-wrap .fig { white-space: nowrap; font-variant-numeric: tabular-nums; } /* a date was broken at its hyphens */
 .csv-wrap th { position: sticky; top: 0; background: linear-gradient(var(--wash), var(--wash)), var(--cover); /* solid under every look: the rows pass under it */ color: var(--ink); font-weight: var(--fw-semibold); }
 
