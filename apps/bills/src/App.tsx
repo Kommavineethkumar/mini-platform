@@ -100,7 +100,7 @@ export function App() {
     setToasts((all) => all.filter((x) => x.id !== id));
   }
   /** Says what was done, with a way back. A bill has one such message: only its last change can be undone. */
-  function say(text: string, about: { sub?: string; undo?: Undo; of?: string; holds?: boolean; also?: { label: string; run: () => Promise<void> } } = {}) {
+  function say(text: string, about: { sub?: string; undo?: Undo | null; of?: string; holds?: boolean; also?: { label: string; run: () => Promise<void> } } = {}) {
     const { sub, undo, of, holds, also } = about, id = ++toastId.current;
     const back = undo && (async () => {
       let said: string | undefined, left: string | undefined;
@@ -134,7 +134,7 @@ export function App() {
 
   const next = (b: BillOut) => (b.group === "over" ? undefined : nextText(b));
   /** Says that a payment is marked, and offers to write it into Spending while that is there. Undo takes both back. */
-  function sayPaid(b: BillOut, r: { bill: BillOut; dates: string[]; undo: Undo; spending?: string }, holds?: boolean) {
+  function sayPaid(b: BillOut, r: { bill: BillOut; dates: string[]; undo: Undo | null; spending?: string }, holds?: boolean) {
     const text = `Marked as paid: ${b.name}`, about = { undo: r.undo, of: b.id, holds };
     const add = async () => {
       try { await bills.call("bills.spending.set.v1", { id: b.id, dates: r.dates }); say(text, { ...about, sub: "It is in Spending now." }); await reload(); } catch (e) { failed(e); }

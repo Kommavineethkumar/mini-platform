@@ -18,7 +18,7 @@ async function run<K extends keyof Actions>(action: K, input: Actions[K]["input"
   if (!action.includes("widget") && !action.includes("launcher")) expect(misfit(out, (schema ?? {}) as Schema), action).toBeNull();
   return out;
 }
-const undo = (u: { action: string; input: Record<string, unknown> }) => host.run(worker, u.action, u.input);
+const undo = (u: { action: string; input: Record<string, unknown> } | null) => host.run(worker, u?.action ?? "", u?.input);
 type Add = Actions["bills.add.v1"]["input"];
 const add = (name: string, amount: number, x: Add = {}) => run("bills.add.v1", { name, amount, howOften: "1 month", next: "2026-12-27", ...x });
 const list = () => run("bills.list.v1", {});
@@ -179,6 +179,23 @@ describe("what is asked", () => {
     const empty = await createTestHost({ manifest }).run(worker, "bills.widget.upcoming.v1", {});
     expect(checkWidgetData(empty)).toBeNull();
     expect(empty).toMatchObject({ kind: "empty", empty: { text: "No bills yet. Open Bills to add the first one." } });
+  });
+  it("marks nothing twice, and Undo takes back its own payment and no other", async () => {
+    host.clock.set(new Date(2026, 10, 1, 10));
+    const { bill } = await add("Garage", 2_500, { next: "2026-11-05", payMyself: true });
+    host.clock.set(new Date(2026, 11, 24, 10));
+    const oldest = async () => (await run("bills.widget.upcoming.v1", {})).items?.find((r) => r.id === bill.id)?.action;
+    const press = async (a: { id: string; input?: unknown } | undefined) => run((a?.id ?? "") as "bills.paid.v1", a?.input as Actions["bills.paid.v1"]["input"]);
+    const waits = async () => (await list()).bills.find((b) => b.id === bill.id)?.waiting;
+    expect(await waits()).toBe(2);
+    const nov = await oldest(), first = await press(nov), dec = await oldest(), second = await press(dec);
+    expect([(nov?.input as { date: string }).date, (dec?.input as { date: string }).date, await waits()]).toEqual(["2026-11-05", "2026-12-05", 0]);
+    // The first card once more: it was marked already, so there is nothing to take back.
+    expect((await press(nov)).undo).toBeNull();
+    await undo(first.undo);
+    expect(await oldest()).toMatchObject({ input: { date: "2026-11-05" } });
+    await undo(second.undo);
+    expect(await waits()).toBe(2);
   });
   it("marks one payment from the widget, and Undo takes back that one", async () => {
     const press = (a: { id: string; input?: unknown } | undefined) => host.run(worker, a?.id ?? "", a?.input);
