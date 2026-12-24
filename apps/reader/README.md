@@ -29,6 +29,7 @@ src/openPdfs.ts      which PDFs have a row in Mini's sidebar (pure); useOpenPdfs
 src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)
 src/review.ts        document reviews: share plan, anchors, links, Portal client (ReviewPanel.tsx is its panel)
 src/live/            live reviews: who else is reading, comments that arrive by themselves, following a teammate
+src/team/            team highlights (Labs): Study's excerpts shared with a team workspace, their marks, cards and replies
 src/reviewMarks/     review notes on the page (Labs): underlined passages and their numbered markers
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
 src/App.tsx          view, Chrome.tsx glass toolbar + sidebar, PageList.tsx canvases, Reflow.tsx article
@@ -86,6 +87,10 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
 * **Review notes on the page** (`labsReviewMarks`, `src/reviewMarks/`). With a review open, each passage with a comment is underlined and has
   a numbered marker in the margin, in the pages and in the reading view; a marker opens its comment, a comment shows its mark. No panel
   of its own: it belongs to the review panel. See [docs/design/document-review.md](../../docs/design/document-review.md).
+* **Team highlights** (`labsTeamMarks`, `src/team/`). In a team workspace or project, More › **Share highlights with …** shares the
+  passages the person keeps in Study, and their notes, with teammates who have the same file. Theirs show on the pages and in the
+  Study panel, with replies. PDFs only. Loaded only with the switch on and in a team; Study's own tools come with it. See
+  [docs/design/reader-team-highlights.md](../../docs/design/reader-team-highlights.md).
 
 ## Open at a passage
 
