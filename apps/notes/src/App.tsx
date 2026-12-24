@@ -1287,7 +1287,7 @@ export function App() {
   }, []);
 
   const inTrash = !room && viewScope === "trash";
-  const lists = useLists(refs, { notes, roomRef, inTrash, query, tagsOn, kind, quick, alone: !!shelf.key, beginNew, announce, setError,
+  const lists = useLists(refs, { notes, every: moreNotes.every, roomRef, inTrash, query, tagsOn, kind, quick, alone: !!shelf.key, beginNew, announce, setError,
     setLook: (l) => { shelf.leave(); setViewScope("notes"); setQuery(l.query); setTagsOn(l.tags); setKind(l.kind); setQuick(l.quick); } });
   // The button and its shortcut: in a list for a tag, the new note has that tag.
   keyActs.current = { startNew: lists.startNew ?? startNew, flush, setMode };
@@ -1489,7 +1489,7 @@ export function App() {
     flush, back, openNote, setNotes, order, setDraft, load, loadTrash, announce, keepSpot: place.keepSpot, trashed: (id) => { surface.unlinkTrashed(workspace.current ?? "", id); },
   });
   const list: NoteListProps = {
-    moreNotes,
+    moreNotes, through: lists.through,
     inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, tagsOn, setTag, pickTag, kinds, kind, setKind, quick, setQuick, quickCount,
     error, setError, listError, setListError, trashError, load, loadTrash, room, scope, team, personalCopy, readOnly, compact, workspace,
     sortBy, toggleSort, startNew: lists.startNew ?? startNew, importNotes: files.pick, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, changedSince: since.changed, pickRow, railOn, lastRow, todayRow: today.row ?? teamToday.row, ask: ask.search, pick: pick.list,

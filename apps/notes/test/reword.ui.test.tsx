@@ -80,12 +80,12 @@ describe("the way in", () => {
     expect($(".reword-card, .reword-beside, .format-bar")).toBeNull();
     expect(box().value).toBe(NOTE);
   });
-  it("a bar of its own, or the last button of the format bar: never two bars", async () => {
+  it("a bar of its own, or in the format bar with what is used least behind More: never two bars", async () => {
     await start(); await drag(LINE);
     expect([...document.querySelectorAll(".format-bar")].map((b) => b.textContent)).toEqual(["Reword"]);
     await flip({ labsReword: true, labsFormat: true }); await drag("keys");
     expect(document.querySelectorAll(".format-bar")).toHaveLength(1);
-    expect([...document.querySelectorAll(".format-bar button")].map(named).pop()).toBe("Reword");
+    expect([...document.querySelectorAll(".format-bar button")].map(named)).toEqual(["Bold", "Italic", "Link", "Turn into", "Reword", "More"]);
     await press("Reword");
     expect($(".format-bar")).toBeNull();
     expect($(".reword-pick")).not.toBeNull();
@@ -139,6 +139,15 @@ describe("the new words", () => {
     const was = box().value;
     await press("Leave as it was");
     expect(box().value).toBe(was);
+  });
+  it("while the new words are there no bar comes over them, whatever else is on; the format bar's keys go on", async () => {
+    const all = { labsReword: true, labsFormat: true, labsMovePart: true };
+    await start(all); await reword(LINE, "Clearer"); expect($(".reword-card")).not.toBeNull();
+    await drag("Call"); await wait(250); expect($(".format-bar")).toBeNull();
+    await key("b", { ctrlKey: true }); expect(box().value).toContain("**Call**"); expect($(".reword-card")).not.toBeNull();
+    await flip({ ...all, labsFormat: false }); await drag("Call"); await wait(250); expect($(".format-bar")).toBeNull();
+    await press("Leave as it was"); await drag("Call"); await wait(250);
+    expect([...document.querySelectorAll(".format-bar button")].map(named)).toEqual(["Reword", "Move to…"]);
   });
   it("corrections: each kept or left out, with the arrows between them", async () => {
     mocks.answer = () => say("We receive the keys on 3 May, and the rent is $1,200.");

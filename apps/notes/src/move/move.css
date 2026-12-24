@@ -1,6 +1,4 @@
-/* "Move words to another note" (labs): the button by a selection, the panel, the line after a move, and the look at a linked note. */
-.move-bar { position: fixed; z-index: 5; /* style-ok: over the note's text, under the kit's menus and dialogs, as the table bar */ display: flex; padding: 1px; /* style-ok: so it fits in one empty line */ border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--pop); box-shadow: var(--pop-shadow); color: var(--ink); animation: mini-fade var(--dur-fast) var(--ease); }
-.move-bar .btn { padding-inline: var(--sp-2); }
+/* "Move words to another note" (labs): the panel, the line after a move, and the look at a linked note. */
 
 /* ---- the panel */
 .move-panel .move-copy { margin-right: auto; margin-left: calc(-1 * var(--sp-2)); }
@@ -29,4 +27,4 @@
 .move-peek > b { font-size: var(--fs-body); font-weight: var(--fw-semibold); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .move-peek > p { margin: 0; line-height: 1.45; color: var(--ink2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }
 .move-peek > div { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--hit-sm); color: var(--muted); }
-@media (forced-colors: active) { .move-bar { border-color: CanvasText; } .move-notes > [aria-selected="true"] { outline: 1px solid Highlight; } }
+@media (forced-colors: active) { .move-notes > [aria-selected="true"] { outline: 1px solid Highlight; } }

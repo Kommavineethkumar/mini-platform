@@ -1,4 +1,4 @@
-// "Move words to another note" (labs, setting `labsMovePart`): the button by a selection, the panel, the two saves and the line after
+// "Move words to another note" (labs, setting `labsMovePart`): the button for chosen words, the panel, the two saves and the line after
 // them. The part is saved where it goes before it leaves the note it was in, so it can be in both for a moment and never in
 // neither; when the second save fails it stays in both, and the line says so. The open note is changed in its text box, as typing
 // does. Undo takes back both notes, or neither when one changed since. Off, it draws, reads and changes nothing.
@@ -11,17 +11,17 @@ import { LISTED, titleOf, type NoteView } from "../core";
 import { editTo } from "../insert/listRules";
 import { reveal } from "../insert/QuickInsert";
 import { applyEdit } from "../insert/textEdit";
+import type { MoreButton } from "../format/WordsBar";
 import { useLabSwitch } from "../labSwitch";
 import { namer } from "../parts/model";
 import { showSpot } from "../placeView";
 import type { NotesRefs, Ref, Sel } from "../ui/types";
 import { peekOf, type Peek } from "./LinkPeek";
-import type { MoveButton } from "./key";
-import { MoveBar } from "./MoveBar";
+import { MOVE_KEY } from "./key";
 import { MoveLine, type Line } from "./MoveLine";
 import type { Plan } from "./MovePanel";
 import { applied, foundAgain, leaving, linkFor, offerFor, ownNote, withPart, type Offer, type Part } from "./model";
-import { useBoxUndo, useMovePanel } from "./helpers";
+import { useBoxUndo, useMoveKey, useMovePanel } from "./helpers";
 import "./move.css";
 
 export const MOVE_LAB = "labsMovePart";
@@ -35,21 +35,22 @@ export interface Side { id: string; title: string; before: string | null; after:
 interface Done { from?: Side; to: Side; undone: boolean }
 
 export interface MovePart {
-  /** For the pane with the text box; drawn only while a selection stands there. */
-  bar: ComponentChildren; panel: ComponentChildren;
+  panel: ComponentChildren;
   /** One line at the foot of the app. */
   notice: ComponentChildren;
   /** Ask where the selection, or what the caret is in, should go. Absent where it can't be moved. */
   start?: () => void;
-  /** The same for the format bar, which holds the button while it is on. `can`: something of `from`..`to` can go. */
-  button?: MoveButton;
+  /** The same for the bar at chosen words (format/). */
+  button?: MoreButton;
+  /** The question stands there. */
+  asking?: boolean;
   /** What a [[link]] leads to, for the look at it in the preview. Absent while the switch is off. */
   peek?: (title: string) => Peek;
 }
 
 /** A title inside a sentence, short enough for one line of a narrow pane. */
 const short = (title: string): string => `“${title.length > 44 ? `${title.slice(0, 43).replace(/[\s.,:;–—-]+$/, "")}…` : title}”`;
-const can: MoveButton["can"] = (text, from, to) => offerFor(text, from, to) !== null;
+const can = (text: string, from: number, to: number) => offerFor(text, from, to) !== null;
 /** Where two texts begin to differ. */
 const firstChange = (a: string, b: string): number => { let i = 0; while (i < a.length && a[i] === b[i]) i++; while (i < b.length && /\s/.test(b[i] ?? "")) i++; return i; };
 
@@ -66,7 +67,7 @@ export function useMovePart(
   },
 ): MovePart {
   const { selRef, draftRef, notesRef, taRef, previewRef, workspace, store } = refs;
-  const on = useLabSwitch(MOVE_LAB), format = useLabSwitch("labsFormat");
+  const on = useLabSwitch(MOVE_LAB);
   const [asked, setAsked] = useState<{ text: string; noteId: string | null; offer: Offer } | null>(null);
   const [line, setLine] = useState<Line | null>(null);
   const [busy, setBusy] = useState(false);
@@ -282,17 +283,18 @@ export function useMovePart(
   };
   const startRef = useRef(start); startRef.current = start;
   const begin = useCallback(() => startRef.current(), []);
-  const button = useMemo(() => ({ can, go: begin }), [begin]);
+  const button = useMemo((): MoreButton => ({ label: "Move to…", icon: "move", key: MOVE_KEY, title: "Move these words to another note", can, yields: true, onPress: begin }), [begin]);
+  useMoveKey(on && !fixed && !asked, taRef, begin);
   const close = () => { setAsked(null); setTimeout(() => taRef.current?.focus({ preventScroll: true }), 0); };
   const find = useCallback((query: string) => store.current.search(query), []);
   const peek = useCallback((title: string) => peekOf(notesRef.current ?? [], title, !roomRef.current), []);
 
-  if (!on) return { bar: null, panel: null, notice: null };
+  if (!on) return { panel: null, notice: null };
   const writing = sel.kind === "note" || sel.kind === "new";
   return {
     peek,
     ...(writing && !fixed ? { start: begin, button } : {}),
-    bar: <MoveBar taRef={taRef} text={draft} noteId={selId} blocked={fixed || !!asked} quiet={format} onMove={begin} />,
+    asking: !!asked,
     panel: asked && PanelNow && <PanelNow text={asked.text} offer={asked.offer} noteId={asked.noteId} notes={all.notes ?? notes ?? []} {...(all.more ? { find } : {})} onMove={move} onClose={close} />,
     notice: line && <MoveLine line={line} busy={busy} here={selId} both={!!done.current?.from} onOpen={open} onUndo={undo} onClose={() => setLine(null)} toText={() => taRef.current?.focus({ preventScroll: true })} />,
   };

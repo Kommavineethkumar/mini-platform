@@ -109,7 +109,7 @@ describe("a team's notes", () => {
 
   it("view only: no button, no key, no row in More", async () => {
     await open("viewer"); await ask("Food");
-    expect(document.querySelector(".move-panel, .move-bar, .move-line")).toBeNull();
+    expect(document.querySelector(".move-panel, .format-bar, .move-line")).toBeNull();
     await press(host.querySelector('.editor .bar [aria-label="More"]'));
     expect(document.querySelector('[role="menu"]')).not.toBeNull(); expect(document.body.textContent).not.toContain("Move words");
   });

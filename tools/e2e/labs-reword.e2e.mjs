@@ -197,15 +197,18 @@ try {
 
   await act("notes.list.v1", {});
   const { id: fresh } = await act("notes.create.v1", { text: NOTE });
-  await check("with the format bar on there is one bar, with Reword at its end; light, dark, wide and narrow", async () => {
-    for (const [theme, w, h, settings] of [["light", 1100, 720, both], ["dark", 1100, 720, both], ["dark", 1100, 720, on], ["light", 420, 640, both], ["dark", 420, 640, on], ["light", 320, 560, both]]) {
+  await check("with the format bar on there is one bar, with Reword in it, or behind its More where there is no room; light, dark, wide and narrow", async () => {
+    for (const [theme, w, h, settings] of [["light", 1100, 720, both], ["dark", 1100, 720, both], ["dark", 1100, 720, on], ["light", 420, 640, both], ["dark", 420, 640, on], ["light", 320, 560, both], ["dark", 280, 560, both]]) {
       const v = await ready({ theme, w, h, settings, params: { noteId: fresh } }), name = `${theme}-${w}${settings === both ? "-format" : ""}`;
       await choose(v.page, v.frame, LONG);
-      await v.frame.locator(".format-bar button:has-text('Reword')").waitFor();
+      await v.frame.locator(".format-bar").waitFor(); await v.page.waitForTimeout(150);
       assert.equal(await v.frame.locator(".format-bar").count(), 1);
-      assert.equal(await v.frame.locator(".format-bar button").last().textContent(), "Reword");
+      const has = await v.frame.locator(".format-bar button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label") ?? b.textContent));
+      assert.deepEqual(has, settings !== both ? ["Reword"] : w > 300 ? ["Bold", "Italic", "Link", "Turn into", "Reword", "More"] : ["Bold", "Italic", "Link", "Turn into", "More"], name);
       await within(v.frame, ".format-bar"); await snap(v.page, `bar-${name}`);
-      await v.frame.locator(".format-bar button:has-text('Reword')").click();
+      const way = v.frame.locator(".format-bar button:has-text('Reword')");
+      if (!await way.count()) await v.frame.locator('.format-bar [aria-label="More"]').click();
+      await v.frame.locator(".format-bar button:has-text('Reword'), [role='menuitem']:has-text('Reword')").click();
       await v.frame.locator(".reword-pick").waitFor(); await rest(v.page);
       assert.equal(await v.frame.locator(".format-bar").count(), 0, "two bars");
       await v.frame.fill("#reword-wish", "for my landlord, polite but firm");
@@ -214,7 +217,8 @@ try {
       await card(v.frame).waitFor(); await rest(v.page); await v.page.waitForTimeout(250);
       await within(v.frame, ".reword-card"); await snap(v.page, `review-${name}`);
       await press(v.frame, "Leave as it was");
-      await pick(v.page, v.frame, TYPOS, "Fix spelling"); await card(v.frame).waitFor(); await rest(v.page); await v.page.waitForTimeout(250);
+      // By the key, which is the same wherever the button is.
+      await choose(v.page, v.frame, TYPOS); await v.page.keyboard.press("ControlOrMeta+j"); await v.frame.locator('.reword-pick button:has-text("Fix spelling")').click(); await card(v.frame).waitFor(); await rest(v.page); await v.page.waitForTimeout(250);
       await within(v.frame, ".reword-card"); await snap(v.page, `fix-${name}`);
       await v.page.close();
     }

@@ -10,7 +10,7 @@ type Row = { id: string; text: string; title: string; pinned: boolean; createdAt
 const mocks = vi.hoisted(() => ({
   db: [] as Row[], kv: new Map<string, unknown>(), settings: {} as Record<string, unknown>, ws: "local:ws_1",
   cbs: new Map<string, Set<(v: unknown) => void>>(),
-  api: { list: vi.fn(), get: vi.fn(), update: vi.fn(), search: vi.fn(), create: vi.fn(), remove: vi.fn(), restore: vi.fn(), trash: vi.fn(async () => []), toTrash: vi.fn(), fromTrash: vi.fn(), revisions: vi.fn(async () => []), restoreRevision: vi.fn() },
+  api: { list: vi.fn(), get: vi.fn(), update: vi.fn(), search: vi.fn(), create: vi.fn(), remove: vi.fn(), restore: vi.fn(), count: undefined as unknown as () => Promise<number>, trash: vi.fn(async () => []), toTrash: vi.fn(), fromTrash: vi.fn(), revisions: vi.fn(async () => []), restoreRevision: vi.fn() },
   kvGet: vi.fn(), kvSet: vi.fn(),
 }));
 vi.mock("../src/api", () => ({ api: mocks.api, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
@@ -62,6 +62,7 @@ const undo = async () => { await press(button("Undo", $(".links-notice"))); awai
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.api.count = undefined as unknown as () => Promise<number>;
   mocks.kv.clear(); mocks.cbs.clear(); mocks.ws = "local:ws_1";
   mocks.kvGet.mockImplementation(async (k: string, ws = mocks.ws) => structuredClone((k.startsWith("note:") ? mocks.db.find((n) => `note:${n.id}` === k) : mocks.kv.get(`${ws}|${k}`)) ?? null));
   mocks.kvSet.mockImplementation(async (k: string, v: unknown, ws = mocks.ws) => { mocks.kv.set(`${ws}|${k}`, structuredClone(v)); });
@@ -254,5 +255,25 @@ describe("a large library", () => {
     await start(); await press(chip("rare"));
     expect(rows()).toHaveLength(2);
     await keep(); await until(() => rows().length === 5); await until(() => rail("#rare")?.textContent === "#rare5+");
+  });
+
+  it("says once how many notes it looked through: the line under the rows goes by the kept list", async () => {
+    const line = () => $(".list-more p")?.textContent ?? "";
+    mocks.api.count = vi.fn(async () => mocks.db.length);
+    mocks.db = Array.from({ length: 620 }, (_, i) => note(`n_${i}`, `# Note ${i}\n${i % 100 === 10 ? "#rare" : "#common"}`, 10_000 - i));
+    await start(); expect(line()).toContain("Showing 200 of 620 notes."); await press(named("#rare")); await keep(); await until(() => rows().length === 5);
+    expect(line()).toBe("Looked in the 500 newest notes, of 620. Search looks through all of them.");
+    // The rest is brought in: every note was looked in, and nothing says otherwise.
+    await press(button("Look in more notes")); await until(() => rows().length === 7);
+    expect($(".list-more")).toBeNull(); await until(() => rail("#rare")?.textContent === "#rare7");
+    expect(document.activeElement?.className).toContain("item");
+  });
+
+  it("a kept list that looked in all of them has no line, also while the list holds 200", async () => {
+    mocks.api.count = vi.fn(async () => mocks.db.length);
+    mocks.db = Array.from({ length: 260 }, (_, i) => note(`n_${i}`, `# Note ${i}\n${i % 100 === 10 ? "#rare" : "#common"}`, 10_000 - i));
+    await start(); await press(named("#rare")); expect($(".list-more")?.textContent).toContain("200 notes listed here, of 260");
+    await keep(); await until(() => rows().length === 3); expect($(".list-more")).toBeNull();
+    await press(button("Clear")); await until(() => rows().length === 200); expect($(".list-more")?.textContent).toContain("Showing 200 of 260 notes.");
   });
 });

@@ -87,7 +87,7 @@ afterEach(async () => { await act(async () => { render(null, host); }); });
 describe("the switch", () => {
   it("off: draws nothing, listens to no key, reads nothing, and links are as they were", async () => {
     await openDay(false); await ask("Kitc^hen"); await wait(300);
-    expect(document.querySelector(".move-bar, .move-panel, .move-line")).toBeNull();
+    expect(document.querySelector(".format-bar, .move-panel, .move-line")).toBeNull();
     await press($('.editor .bar [aria-label="More"]'));
     expect(document.body.textContent).not.toContain("Move words");
     await key(document.activeElement ?? document.body, "Escape");
@@ -108,17 +108,17 @@ describe("the button by a selection", () => {
     await openDay();
     const ta = box(); ta.focus();
     ta.setSelectionRange(11, 20); await act(async () => { document.dispatchEvent(new Event("selectionchange")); }); await wait(300);
-    expect($(".move-bar")).toBeNull();
-    await act(async () => { ta.dispatchEvent(new Event("pointerdown", { bubbles: true })); ta.setSelectionRange(11, 28); document.dispatchEvent(new Event("selectionchange")); });
+    expect($(".format-bar")).toBeNull();
+    await act(async () => { ta.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 })); ta.setSelectionRange(11, 28); document.dispatchEvent(new Event("selectionchange")); });
     await wait(300);
     // Still pressing.
-    expect($(".move-bar")).toBeNull();
+    expect($(".format-bar")).toBeNull();
     await act(async () => { window.dispatchEvent(new Event("pointerup")); }); await wait(300);
-    expect($(".move-bar")?.textContent).toBe("Move to…");
-    await key(ta, "Escape"); expect($(".move-bar")).toBeNull();
-    await key(ta, "ArrowRight", { shiftKey: true }); await wait(300); expect($(".move-bar")).not.toBeNull();
+    expect($(".format-bar")?.textContent).toBe("Move to…");
+    await key(ta, "Escape"); expect($(".format-bar")).toBeNull();
+    await key(ta, "ArrowRight", { shiftKey: true }); await act(async () => { ta.setSelectionRange(11, 29); document.dispatchEvent(new Event("selectionchange")); }); await wait(300); expect($(".format-bar")).not.toBeNull();
     await key(ta, "F10", { altKey: true }); expect(document.activeElement?.textContent).toBe("Move to…");
-    await press(document.activeElement); expect(panel()).not.toBeNull(); expect($(".move-bar")).toBeNull();
+    await press(document.activeElement); expect(panel()).not.toBeNull(); expect($(".format-bar")).toBeNull();
   });
 
   it("the title alone has nothing to move, and it says so; More asks the same question", async () => {
@@ -344,16 +344,18 @@ describe("with the format bar on too", () => {
     await wait(300);
   };
   const names = () => [...document.querySelectorAll(".format-bar button")].map((b) => b.getAttribute("aria-label") ?? b.textContent);
+  const menu = () => [...document.querySelectorAll('[role^="menuitem"]')];
 
   it("there is one bar, that one, and Move to… is in it", async () => {
     await both(); await drag("tile supplier");
-    expect($(".move-bar")).toBeNull();
-    expect(names()).toEqual(["Bold", "Italic", "Strikethrough", "Code", "Link", "Turn into", "Move to…"]);
+    expect(document.querySelectorAll(".format-bar")).toHaveLength(1);
+    // About six controls: what is used least is behind More.
+    expect(names()).toEqual(["Bold", "Italic", "Link", "Turn into", "Move to…", "More"]);
     await press(button("Move to…")); await wait(5);
     expect($(".move-text")?.textContent).toBe("tile supplier"); expect($(".format-bar")).toBeNull();
     await toHouse(); await press(button("Move"));
     expect(text("n_house")).toBe(`${HOUSE}\n\ntile supplier`); expect(box().value).toContain("The [[House|tile supplier]] wrote back.");
-    expect(document.querySelectorAll(".format-bar, .move-bar")).toHaveLength(0);
+    expect(document.querySelectorAll(".format-bar")).toHaveLength(0);
     await press(button("Undo", $(".move-line"))); expect(text("n_day")).toBe(DAY); expect(text("n_house")).toBe(HOUSE);
   });
 
@@ -361,15 +363,35 @@ describe("with the format bar on too", () => {
     await both(); await ask("Kitc^hen"); expect(panel()).not.toBeNull();
     await press(button("Cancel")); expect(panel()).toBeNull();
     await drag("tile supplier"); await key(box(), "b", { ctrlKey: true });
-    expect(box().value).toContain("The **tile supplier** wrote back."); expect($(".move-bar")).toBeNull();
+    expect(box().value).toContain("The **tile supplier** wrote back."); expect(names()).toContain("Bold");
   });
 
   it("the title has no Move to…; either switch flipped leaves one bar", async () => {
     await both(); await drag("Tuesday"); expect(names()).not.toContain("Move to…"); expect(names()).toContain("Bold");
     mocks.settings = { labsMovePart: true }; await fire("settings", mocks.settings);
-    await drag("tile supplier"); expect($(".format-bar")).toBeNull(); expect($(".move-bar")).not.toBeNull();
+    await drag("tile supplier"); expect(names()).toEqual(["Move to…"]);
     mocks.settings = { labsFormat: true }; await fire("settings", mocks.settings);
-    await drag("tile supplier"); expect($(".move-bar")).toBeNull(); expect(names()).toEqual(["Bold", "Italic", "Strikethrough", "Code", "Link", "Turn into"]);
+    await drag("tile supplier"); expect(names()).toEqual(["Bold", "Italic", "Strikethrough", "Code", "Link", "Turn into"]);
+  });
+
+  const only = async (settings: Record<string, unknown>, words = "tile supplier") => { mocks.settings = settings; await fire("settings", settings); await drag(words); };
+  it("with Reword on too: one bar in every combination, with the keys and the menu for the rest", async () => {
+    await both(); await only({ labsMovePart: true, labsReword: true });
+    expect(document.querySelectorAll(".format-bar")).toHaveLength(1); expect(names()).toEqual(["Reword", "Move to…"]);
+    // From the text to the bar, along it, and back.
+    await key(box(), "F10", { altKey: true }); expect(document.activeElement?.textContent).toBe("Reword");
+    await key(document.activeElement as Element, "ArrowRight"); expect(document.activeElement?.textContent).toBe("Move to…");
+    await key(document.activeElement as Element, "Escape"); expect(document.activeElement).toBe(box());
+    // Only Reword has something to do with a title, and nothing with a line of signs.
+    await drag("Tuesday"); expect(names()).toEqual(["Reword"]);
+    await only({ labsMovePart: true, labsReword: true, labsFormat: true });
+    expect(names()).toEqual(["Bold", "Italic", "Link", "Turn into", "Reword", "More"]);
+    await press($('.format-bar [aria-label="More"]'));
+    expect(menu().map((m) => m.querySelector(".t")?.textContent ?? m.textContent)).toEqual([expect.stringMatching(/^Strikethrough/), expect.stringMatching(/^Code/), expect.stringMatching(/^Move to…/)]);
+    await press(menu()[2]); await wait(5); expect($(".move-text")?.textContent).toBe("tile supplier"); expect($(".format-bar")).toBeNull();
+    await press(button("Cancel"));
+    await only({ labsReword: true }); expect(names()).toEqual(["Reword"]);
+    await only({}); expect($(".format-bar")).toBeNull();
   });
 
   it("out of room, what is used least and Move to… wait behind More", async () => {
@@ -380,9 +402,8 @@ describe("with the format bar on too", () => {
       await both(); await drag("tile supplier");
       expect(names()).toEqual(["Bold", "Italic", "Link", "Turn into", "More"]);
       await press($('.format-bar [aria-label="More"]'));
-      const items = () => [...document.querySelectorAll('[role^="menuitem"]')];
-      expect(items().map((m) => m.querySelector(".t")?.textContent ?? m.textContent)).toEqual([expect.stringMatching(/^Strikethrough/), expect.stringMatching(/^Code/), expect.stringMatching(/^Move to…/)]);
-      await press(items()[2]); await wait(5);
+      expect(menu().map((m) => m.querySelector(".t")?.textContent ?? m.textContent)).toEqual([expect.stringMatching(/^Strikethrough/), expect.stringMatching(/^Code/), expect.stringMatching(/^Move to…/)]);
+      await press(menu()[2]); await wait(5);
       expect($(".move-text")?.textContent).toBe("tile supplier"); expect($(".format-bar")).toBeNull();
     } finally { rect.mockRestore(); if (width) Object.defineProperty(HTMLElement.prototype, "offsetWidth", width); }
   });
@@ -390,8 +411,10 @@ describe("with the format bar on too", () => {
   it("the table's buttons and this one: with only this on, the table's bar has the place", async () => {
     mocks.db = mocks.db.map((n) => (n.id === "n_day" ? { ...n, text: `${DAY}\n\n| Item | Price |\n| --- | --- |\n| Tiles | 40 |` } : n));
     mocks.settings = { labsMovePart: true, labsNoteTables: true }; await act(async () => { render(<App />, host); }); await tick(); await press(row("Tuesday"));
-    await drag("Tiles"); expect($(".table-bar")).not.toBeNull(); expect($(".move-bar")).toBeNull();
-    await ask("Til^es"); expect($(".move-text")?.textContent).toContain("Price");
+    await drag("Tiles"); expect($(".table-bar")).not.toBeNull(); expect($(".format-bar")).toBeNull();
+    await ask("Til^es"); expect($(".move-text")?.textContent).toContain("Price"); await press(button("Cancel"));
+    // Reword is about the words in the cell: its button is there, and Move to… still leaves the table to its own bar.
+    await only({ labsMovePart: true, labsReword: true, labsNoteTables: true }, "Tiles"); expect(names()).toEqual(["Reword"]);
   });
 });
 

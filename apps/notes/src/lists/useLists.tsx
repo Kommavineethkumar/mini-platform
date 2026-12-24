@@ -33,8 +33,8 @@ export interface Said { words: string; undo: () => void }
 
 export function useLists(
   { workspace, readOnlyRef }: Pick<NotesRefs, "workspace" | "readOnlyRef">,
-  { notes, roomRef, inTrash, query, tagsOn, kind, quick, setLook, alone, beginNew, announce, setError }: {
-    notes: NoteView[] | null; roomRef: Ref<NotesRoom | null>; inTrash: boolean;
+  { notes, every, roomRef, inTrash, query, tagsOn, kind, quick, setLook, alone, beginNew, announce, setError }: {
+    notes: NoteView[] | null; /** Those are every note there is. */ every: boolean; roomRef: Ref<NotesRoom | null>; inTrash: boolean;
     query: string; tagsOn: readonly string[]; kind: NoteKind | null; quick: QuickFilter | null;
     /** Show exactly this in the notes list. */
     setLook: (look: Look) => void;
@@ -159,7 +159,7 @@ export function useLists(
     if (query.trim() && !readOnlyRef.current) leave();
     return beginNew(true);
   };
-  const whole = !!roomRef.current || !all.more;
+  const whole = !!roomRef.current || every || !all.more;
   const rows = (as: "rail" | "menu", done?: () => void): ComponentChildren => lists.length > 0 && (
     <ListRows as={as} lists={lists} on={on?.id ?? null} notes={all.notes} whole={whole} onPick={(l) => { done?.(); acts.open(l); }} />
   );
@@ -175,7 +175,7 @@ export function useLists(
     /** Every note there is to look through, where a kept list or a second tag is on; else the notes as listed. */
     notes: forList,
     /** How many of the newest that is; null when it is every note, undefined when the notes are as listed. */
-    through: forList ? (all.more ? forList.length : null) : undefined,
+    through: forList ? (whole ? null : forList.length) : undefined,
     /** In the rail, and in the menu that stands for it: under their own heading. Null with none kept. */
     rows: lists.length ? rows : null,
     /** `named`: the menu button of a narrow pane says its name already, with `beside` after it. */

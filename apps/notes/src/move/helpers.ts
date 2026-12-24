@@ -1,5 +1,5 @@
-// Two small pieces of useMovePart.tsx: the panel, whose code comes when it is first asked for, and when the text box last undid
-// or redid something.
+// Three small pieces of useMovePart.tsx: the panel, whose code comes when it is first asked for; the key that asks where to move;
+// and when the text box last undid or redid something.
 import type { ComponentType } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Ref } from "../ui/types";
@@ -16,6 +16,20 @@ export function useMovePanel(wanted: boolean, failed: () => void): ComponentType
     return () => { live = false; };
   }, [wanted]);
   return Panel;
+}
+
+/** Mod+Shift+J in the text box, for the chosen words or what the caret is in. */
+export function useMoveKey(on: boolean, taRef: Ref<HTMLTextAreaElement | null>, start: () => void): void {
+  useEffect(() => {
+    if (!on) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target !== taRef.current || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey || !e.shiftKey || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "j") return;
+      e.preventDefault(); e.stopPropagation();
+      if (!e.repeat) start();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [on, start]);
 }
 
 /** When (as `Date.now()`) the text box last had an undo or a redo in it, by a key or by the browser's menu. */

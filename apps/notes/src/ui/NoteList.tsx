@@ -50,6 +50,8 @@ export interface NoteListProps {
   railOn?: boolean;
   /** How many notes there are when the list holds fewer, and the way to more. */
   moreNotes: MoreNotes;
+  /** Where a kept list (labs) looked: this many of the newest notes, every one (null), or the ones listed here. */
+  through?: number | null;
   /** A note for today (labs): the way into it. */
   todayRow?: ComponentChildren;
   /** Lists you keep (labs): the name of the list that is on, over its filters; the row that clears, narrows or keeps what is showing; what stands in for a kept list's rows when
@@ -165,7 +167,7 @@ export function NoteListNotices({ moreNotes, todayRow, inTrash, railOn, kinds, k
 }
 
 /** Inside the scrolling region: the rows, by section, or the skeleton or empty state that stands in for them. */
-export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, importNotes, tag, tagsOn, setTag, nothing, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, pickRow, lastRow, sortBy, pick, moreNotes }: NoteListProps) {
+export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, importNotes, tag, tagsOn, setTag, nothing, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, pickRow, lastRow, sortBy, pick, moreNotes, through }: NoteListProps) {
   // Most recent first is what a list of notes is expected to be; the other order says so over the rows.
   const tagged = tagsOn.map((t) => `#${t}`).join(" and ");
   const byTitle = !inTrash && !query.trim() && sortBy() === "title";
@@ -214,7 +216,7 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
           </div>
         ))
       )}
-      {!inTrash && notes && !query.trim() && quick !== "pinned" && <MoreNotesLine here={notes.length} more={moreNotes} filtered={!!(tag || kind || quick)} />}
+      {!inTrash && notes && !query.trim() && quick !== "pinned" && <MoreNotesLine here={notes.length} more={moreNotes} filtered={!!(tag || kind || quick)} through={through} />}
     </>
   );
 }

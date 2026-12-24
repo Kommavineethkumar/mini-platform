@@ -53,7 +53,7 @@ const textOf = async (id) => (await act("notes.get.v1", { id })).note.text;
 const titles = async () => (await act("notes.list.v1")).notes.map((n) => n.title);
 const box = (frame) => frame.locator("textarea.body");
 /** Select `words` in the text box as a drag of the mouse does. */
-const drag = async (page, frame, words, bar = ".move-bar") => {
+const drag = async (page, frame, words, bar = ".format-bar") => {
   await box(frame).evaluate((ta, w) => {
     const at = ta.value.indexOf(w);
     if (at < 0) throw new Error(`not there: ${w}`);
@@ -77,7 +77,7 @@ try {
     await box(frame).waitFor();
     await caret(frame, "Oak shelves"); await page.keyboard.press("Shift+End"); await page.waitForTimeout(500);
     await page.keyboard.press(KEY); await page.waitForTimeout(200);
-    assert.equal(await frame.locator(".move-bar, .move-panel, .move-line").count(), 0);
+    assert.equal(await frame.locator(".format-bar, .move-panel, .move-line").count(), 0);
     assert.equal(await textOf(day), DAY);
     await page.close();
   });
@@ -87,12 +87,12 @@ try {
   await check("the button stands by the selection, inside the text and clear of it", async () => {
     await drag(page, frame, "The tile supplier we met in Lisbon");
     await snap(page, "bar-wide-light");
-    const gap = await frame.evaluate(() => { const b = document.querySelector(".move-bar").getBoundingClientRect(), ta = document.querySelector("textarea.body").getBoundingClientRect(); return { top: b.top - ta.top, right: ta.right - b.right, h: b.height }; });
+    const gap = await frame.evaluate(() => { const b = document.querySelector(".format-bar").getBoundingClientRect(), ta = document.querySelector("textarea.body").getBoundingClientRect(); return { top: b.top - ta.top, right: ta.right - b.right, h: b.height }; });
     assert.ok(gap.top >= 0 && gap.right >= 0, JSON.stringify(gap));
   });
 
   await check("words inside a sentence: they go, and stay as the link's own words", async () => {
-    await frame.click(".move-bar button");
+    await frame.click(".format-bar button");
     await frame.waitForSelector(".move-panel");
     assert.equal(await frame.textContent(".move-new .move-title"), "New note “The tile supplier we met in Lisbon”");
     assert.equal(await picked(frame), "");
@@ -202,13 +202,13 @@ try {
     await box(v.frame).waitFor();
     const b = await box(v.frame).boundingBox();
     await v.page.mouse.move(b.x + 60, b.y + 92); await v.page.mouse.down(); await v.page.mouse.move(b.x + 140, b.y + 92, { steps: 5 }); await v.page.mouse.up();
-    await v.frame.waitForSelector(".move-bar"); await v.page.waitForSelector(".ls[data-ready='1']");
+    await v.frame.waitForSelector(".format-bar"); await v.page.waitForSelector(".ls[data-ready='1']");
     await v.page.waitForTimeout(300);
     await snap(v.page, "bar-in-mini");
-    const at = await v.page.locator(".ls").boundingBox(), bar = await v.frame.locator(".move-bar").boundingBox();
+    const at = await v.page.locator(".ls").boundingBox(), bar = await v.frame.locator(".format-bar").boundingBox();
     assert.ok(at.x + at.width <= bar.x || bar.x + bar.width <= at.x || at.y + at.height <= bar.y || bar.y + bar.height <= at.y, "the two lie over each other");
     await v.page.keyboard.press("Escape");
-    await until("still there", async () => await v.frame.locator(".move-bar").count() === 0 && await v.page.locator(".ls").count() === 0);
+    await until("still there", async () => await v.frame.locator(".format-bar").count() === 0 && await v.page.locator(".ls").count() === 0);
     await v.page.close();
   });
 
@@ -218,7 +218,7 @@ try {
   /** Every bar by the words, and whether each is clear of the others, of the words and of the edges. */
   const bars = (frame) => frame.evaluate(() => {
     const box = document.querySelector("textarea.body").getBoundingClientRect();
-    const at = [...document.querySelectorAll(".move-bar, .format-bar, .table-bar, .source-bar")].map((b) => ({ name: b.className.split(" ")[0], r: b.getBoundingClientRect() }));
+    const at = [...document.querySelectorAll(".format-bar, .table-bar, .source-bar")].map((b) => ({ name: b.className.split(" ")[0], r: b.getBoundingClientRect() }));
     const wrong = [];
     at.forEach((a, i) => {
       if (a.r.left < box.left || a.r.right > box.right + 1 || a.r.top < box.top || a.r.bottom > box.bottom) wrong.push(`${a.name} leaves the text`);
@@ -226,7 +226,7 @@ try {
     });
     return { names: at.map((a) => a.name).sort(), wrong };
   });
-  await check("with the format bar on: one bar, and Move to… in it, or behind its More where there is no room", async () => {
+  await check("with the format bar on: one bar, and Move to… in it, or behind its More with what is used least where there is no room", async () => {
     await act("notes.update.v1", { id: day, text: DAY });
     for (const [theme, w] of [["light", 1160], ["dark", 1160], ["light", 560], ["dark", 380], ["light", 320], ["dark", 300]]) {
       const v = await t.open(APP, { settings: both, theme, params: { noteId: day }, w, h: 700 });
@@ -235,14 +235,14 @@ try {
       assert.deepEqual(await bars(v.frame), { names: ["format-bar"], wrong: [] }, `${theme} ${w}`);
       await snap(v.page, `both-${theme}-${w}`);
       const more = v.frame.locator('.format-bar [aria-label="More"]');
-      // At 560 the list stands beside the text, which is 320 wide then.
-      assert.equal(await more.count(), [560, 320, 300].includes(w) ? 1 : 0, `More at ${w}`);
-      if (await more.count()) {
+      const room = await v.frame.locator('.format-bar button:has-text("Move to…")').count() === 1;
+      assert.equal(room, w > 300, `Move to… at ${w}`);
+      if (!room) {
         await more.click(); await v.page.waitForTimeout(150); await snap(v.page, `both-more-${theme}-${w}`);
         assert.ok(await v.frame.evaluate(() => { const m = document.querySelector('[role="menu"]').getBoundingClientRect(); return m.left >= 0 && m.right <= innerWidth && m.bottom <= innerHeight; }), "the menu leaves the window");
         assert.deepEqual(await cutOff(v.frame), []);
         await v.frame.locator('[role^="menuitem"]:has-text("Move to…")').click();
-      } else await v.frame.click('.format-bar button:text-is("Move to…")');
+      } else await v.frame.click('.format-bar button:has-text("Move to…")');
       await v.frame.waitForSelector(".move-panel");
       await v.page.waitForTimeout(250);
       assert.deepEqual((await bars(v.frame)).names, []);
@@ -256,8 +256,31 @@ try {
     }
   });
 
-  await check("in a table: its buttons and the format bar stand apart; without the format bar only the table's", async () => {
-    for (const [name, settings, theme, w, want] of [["both", both, "light", 1160, ["format-bar", "table-bar"]], ["both", both, "dark", 320, ["format-bar", "table-bar"]], ["move", { ...on, labsNoteTables: true }, "light", 1160, ["table-bar"]]]) {
+  await check("one bar in every combination of the three switches: inside the text, clear of it, six controls at most", async () => {
+    const [F, R, M] = ["labsFormat", "labsReword", "labsMovePart"];
+    for (const combo of [[R], [M], [R, M], [F], [F, R], [F, M], [F, R, M]]) for (const [theme, w] of [["light", 1160], ["dark", 1160], ["light", 560], ["dark", 560], ["light", 380], ["dark", 380], ["light", 320], ["dark", 320]]) {
+      const v = await t.open(APP, { settings: Object.fromEntries(combo.map((k) => [k, true])), theme, params: { noteId: day }, w, h: 420 }), name = `${combo.map((k) => k.slice(4).toLowerCase()).join("-")}-${theme}-${w}`;
+      await box(v.frame).waitFor();
+      await drag(v.page, v.frame, "can send forty square metres", ".format-bar");
+      assert.deepEqual(await bars(v.frame), { names: ["format-bar"], wrong: [] }, name);
+      const has = await v.frame.locator(".format-bar button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label") ?? b.textContent));
+      assert.ok(has.length <= 6, `${name}: ${has.join()}`);
+      if (!combo.includes(F)) assert.deepEqual(has, [combo.includes(R) && "Reword", combo.includes(M) && "Move to…"].filter(Boolean), name);
+      await snap(v.page, `bar-of-${name}`);
+      const more = v.frame.locator('.format-bar [aria-label="More"]');
+      if (await more.count()) {
+        await more.click(); await v.page.waitForTimeout(150); await snap(v.page, `bar-of-${name}-more`);
+        assert.deepEqual(await cutOff(v.frame), []);
+        const rows = await v.frame.locator('[role="menu"] [role^="menuitem"]').allTextContents();
+        // Nothing is lost: each is in the bar or behind More.
+        for (const [k, label] of [[R, "Reword"], [M, "Move to…"]]) assert.equal([...has, ...rows].filter((x) => x.startsWith(label)).length, combo.includes(k) ? 1 : 0, `${name}: ${label}`);
+      }
+      await v.page.close();
+    }
+  });
+
+  await check("in a table: its buttons and the format bar stand apart; without the format bar Move to… leaves it to the table's", async () => {
+    for (const [name, settings, theme, w, want] of [["both", both, "light", 1160, ["format-bar", "table-bar"]], ["both", both, "dark", 320, ["format-bar", "table-bar"]], ["move", { ...on, labsNoteTables: true }, "light", 1160, ["table-bar"]], ["reword", { ...on, labsReword: true, labsNoteTables: true }, "light", 1160, ["format-bar", "table-bar"]], ["reword", { ...on, labsReword: true, labsNoteTables: true }, "dark", 380, ["format-bar", "table-bar"]]]) {
       const v = await t.open(APP, { settings, theme, params: { noteId: day }, w, h: 700 });
       await box(v.frame).waitFor();
       await drag(v.page, v.frame, "Shelves", ".table-bar"); await v.page.waitForTimeout(350);
@@ -310,11 +333,16 @@ try {
     await drag(v.page, v.frame, long.slice(7, long.indexOf("\n\nThe end.")), ".format-bar");
     await snap(v.page, "long-light");
     const at = Date.now();
-    await v.frame.click('.format-bar button:text-is("Move to…")'); await v.frame.waitForSelector(".move-panel"); await v.frame.fill(".move-find input", "pack"); await v.page.keyboard.press("Enter");
+    await v.frame.click('.format-bar button:has-text("Move to…")'); await v.frame.waitForSelector(".move-panel"); await v.frame.fill(".move-find input", "pack"); await v.page.keyboard.press("Enter");
     await until("not left", async () => (await textOf(id)) === "# Log\n\n[[Packing list]]\n\nThe end.");
     const there = Date.now() - at;
     await v.frame.click('.move-line button:has-text("Undo")');
     await until("not undone", async () => (await textOf(id)) === long);
+    // Too long to format at once: the line that says so and the buttons fit in the narrowest pane.
+    const n = await t.open(APP, { settings: { ...both, labsReword: true }, theme: "dark", params: { noteId: id }, w: 320, h: 600 });
+    await box(n.frame).waitFor(); await drag(n.page, n.frame, long.slice(7, long.indexOf("\n\nThe end.")), ".format-bar");
+    assert.deepEqual((await bars(n.frame)).wrong, []);
+    await snap(n.page, "long-dark-320"); await n.page.close();
     console.log(`    there in ${there} ms, back in ${Date.now() - at - there} ms`);
     await v.page.close();
   });
@@ -327,7 +355,7 @@ try {
       await drag(v.page, v.frame, "Order the blue tiles");
       await snap(v.page, `bar-${theme}-${w}`);
       const was = await box(v.frame).evaluate((ta) => ta.scrollTop);
-      await v.frame.click(".move-bar button"); await v.frame.waitForSelector(".move-panel");
+      await v.frame.click(".format-bar button"); await v.frame.waitForSelector(".move-panel");
       await v.page.waitForTimeout(250);
       await v.frame.fill(".move-find input", "e"); await v.page.waitForTimeout(150);
       await snap(v.page, `panel-other-${theme}-${w}`);

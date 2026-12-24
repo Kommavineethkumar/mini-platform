@@ -12,6 +12,8 @@ const STEPS = [500, 1000, LISTED_MOST];
 export interface MoreNotes {
   /** How many notes there are, when the list holds fewer. */
   total: number | undefined;
+  /** The list is every note there is. False too when that is not known. */
+  every: boolean;
   /** The list to show, as long as was asked for. */
   read: () => Promise<NoteView[]>;
   /** Bring in more: the next step, or for a filter everything the list can hold. Undefined when it holds that already. */
@@ -48,7 +50,7 @@ export function useMoreNotes({ store, workspace, notes, load, announce }: { stor
   const read = () => { const n = most(); return store.current !== api || n === LISTED ? store.current.list() : longer(n); };
   const partly = total !== undefined && here !== undefined && total > here;
   return {
-    total: partly ? total : undefined, read, busy,
+    total: partly ? total : undefined, every: here !== undefined && (!full || (total !== undefined && total <= here)), read, busy,
     more: partly && most() < LISTED_MOST ? (all) => {
       if (busy) return;
       want.current.most = all ? LISTED_MOST : STEPS.find((n) => n > most()) ?? LISTED_MOST;
@@ -60,8 +62,10 @@ export function useMoreNotes({ store, workspace, notes, load, announce }: { stor
 
 const count = (n: number) => n.toLocaleString("en-US");
 
-/** Under the last row. `filtered`: only some of the notes here are shown, so the line speaks of where Notes looked. */
-export function MoreNotesLine({ here, more, filtered }: { here: number; more: MoreNotes; filtered: boolean }) {
+/** Under the last row. `filtered`: only some of the notes here are shown, so the line speaks of where Notes looked. `through`: a
+ *  kept list (labs, lists/) looked further than the listed notes: in this many of the newest, or in every one (null). */
+export function MoreNotesLine({ here: listed, more, filtered, through }: { here: number; more: MoreNotes; filtered: boolean; through?: number | null }) {
+  const here = through ?? listed;
   // The keyboard goes on from the first note that was not there: the button moves down past them, or away.
   const pressed = useRef<{ list: Element; last?: string } | null>(null);
   useLayoutEffect(() => {
@@ -71,7 +75,7 @@ export function MoreNotesLine({ here, more, filtered }: { here: number; more: Mo
     const rows = [...was.list.querySelectorAll<HTMLElement>("button.item")], at = rows.findIndex((r) => r.dataset.row === was.last);
     (rows[at + 1] ?? rows[at])?.focus({ preventScroll: true });
   }, [more.busy]);
-  if (more.total === undefined) return null;
+  if (more.total === undefined || through === null || here >= more.total) return null;
   const press = (e: Event) => {
     const list = (e.currentTarget as Element).closest(".scroll");
     if (list) pressed.current = { list, last: [...list.querySelectorAll<HTMLElement>("button.item")].at(-1)?.dataset.row };
@@ -79,7 +83,7 @@ export function MoreNotesLine({ here, more, filtered }: { here: number; more: Mo
   };
   return (
     <div class="list-more">
-      <p>{filtered ? `Looked in the ${count(here)} notes listed here, of ${count(more.total)}.` : `Showing ${count(here)} of ${count(more.total)} notes.`} Search looks through all of them.</p>
+      <p>{filtered ? `Looked in the ${count(here)} ${through ? "newest notes" : "notes listed here"}, of ${count(more.total)}.` : `Showing ${count(here)} of ${count(more.total)} notes.`} Search looks through all of them.</p>
       {more.more && <Button size="sm" onClick={press}>{more.busy ? <><Spinner /> Getting more notes…</> : filtered ? "Look in more notes" : "Show more notes"}</Button>}
     </div>
   );
