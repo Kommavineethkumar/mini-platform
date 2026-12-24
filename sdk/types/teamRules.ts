@@ -25,9 +25,14 @@ export const RUNS_MAX = 100;
 export const RUNS_MS = 30 * 864e5;
 
 export interface Column { id: string; name: string }
-/** What starts a rule. `moved`: into this column, by hand. `given`: to this person, or to anybody. */
+/**
+ * What starts a rule. About a task, `moved`: into this column, by hand; `given`: to this person, or to anybody. About any item a team
+ * has, a note or a task: put on the team shelf, handed over, said to look good or to need changes, something decided about it, its
+ * discussion resolved.
+ */
 export type When =
-  | { on: "done" } | { on: "added" } | { on: "moved"; column: Column } | { on: "given"; to?: Actor };
+  | { on: "done" } | { on: "added" } | { on: "moved"; column: Column } | { on: "given"; to?: Actor }
+  | { on: "kept" } | { on: "handed"; to?: Actor } | { on: "good" } | { on: "changes" } | { on: "decided" } | { on: "settled" };
 /** Who gets a new task: nobody yet, whoever did what started the rule, or this person. */
 export type For = "none" | "who" | Actor;
 export type Step =
@@ -35,7 +40,22 @@ export type Step =
   | { do: "shelf" }
   | { do: "say"; text: string; to?: Actor }
   | { do: "give"; to: Actor }
-  | { do: "move"; column: Column };
+  | { do: "move"; column: Column }
+  | { do: "hand"; to: Actor }
+  | { do: "note"; title: string }
+  | { do: "event"; title: string; /** From 1, the next day. */ days: number; /** Minutes from midnight, on the clock of whoever set it off. */ at: number };
+export type On = When["on"];
+export type Do = Step["do"];
+const TASK_ON: readonly On[] = ["done", "moved", "added", "given"];
+/** A task starts it, by the Portal's own word; anything else is an item in any app. */
+export const startsWithTask = (on: On): boolean => TASK_ON.includes(on);
+/** What a rule may do about what starts it: only a task has a column, and what was just handed over is not handed on. */
+export const stepsFor = (on: On): readonly Do[] => (startsWithTask(on) ? ["task", "say", "give", "move", "shelf", "note", "event"]
+  : (["task", "say", "hand", "shelf", "note", "event"] as const).filter((d) => !(on === "kept" && d === "shelf") && !(on === "handed" && d === "hand") && !(on === "settled" && d === "say")));
+/** Its data is a person's own, also where the app is used in a team: nothing done there starts a rule. */
+export const RULES_LEAVE: ReadonlySet<string> = new Set(["dev.mini.vault", "dev.mini.capital", "dev.mini.spending", "dev.mini.keepintouch", "dev.mini.sysmon"]);
+/** How long the event is that a rule puts on the Schedule. */
+export const EVENT_MINUTES = 30;
 export interface RuleWords { when: When; does: Step[] }
 export interface Rule extends RuleWords {
   id: string; on: boolean;
@@ -52,28 +72,31 @@ const column = (v: unknown): Column | null => (isObj(v) && typeof v.id === "stri
 
 function parseWhen(v: unknown): When | null {
   if (!isObj(v)) return null;
-  if (v.on === "done" || v.on === "added") return { on: v.on };
+  if (v.on === "done" || v.on === "added" || v.on === "kept" || v.on === "good" || v.on === "changes" || v.on === "decided" || v.on === "settled") return { on: v.on };
   if (v.on === "moved") { const c = column(v.column); return c && { on: "moved", column: c }; }
-  if (v.on === "given") { const to = person(v.to); return v.to != null && !to ? null : { on: "given", ...(to ? { to } : {}) }; }
+  if (v.on === "given" || v.on === "handed") { const to = person(v.to); return v.to != null && !to ? null : { on: v.on, ...(to ? { to } : {}) }; }
   return null;
 }
+const whole = (v: unknown, min: number, max: number): number | null => (typeof v === "number" && Number.isInteger(v) && v >= min && v <= max ? v : null);
 function parseStep(v: unknown): Step | null {
   if (!isObj(v)) return null;
   if (v.do === "shelf") return { do: "shelf" };
   if (v.do === "task") {
     const title = ruleLine(v.title, TITLE_MAX), to = v.to === "none" || v.to === "who" ? v.to : person(v.to);
-    const days = typeof v.days === "number" && Number.isInteger(v.days) && v.days >= 0 && v.days <= DAYS_MAX ? v.days : undefined;
-    return title && to ? { do: "task", title, to, ...(days !== undefined ? { days } : {}) } : null;
+    const days = whole(v.days, 0, DAYS_MAX);
+    return title && to ? { do: "task", title, to, ...(days !== null ? { days } : {}) } : null;
   }
   if (v.do === "say") { const text = ruleLine(v.text, SAY_MAX), to = person(v.to); return text && (v.to == null || to) ? { do: "say", text, ...(to ? { to } : {}) } : null; }
-  if (v.do === "give") { const to = person(v.to); return to && { do: "give", to }; }
+  if (v.do === "give" || v.do === "hand") { const to = person(v.to); return to && { do: v.do, to }; }
+  if (v.do === "note") { const title = ruleLine(v.title, TITLE_MAX); return title ? { do: "note", title } : null; }
+  if (v.do === "event") { const title = ruleLine(v.title, TITLE_MAX), days = whole(v.days, 1, DAYS_MAX), at = whole(v.at, 0, 24 * 60 - 1); return title && days !== null && at !== null ? { do: "event", title, days, at } : null; }
   if (v.do === "move") { const c = column(v.column); return c && { do: "move", column: c }; }
   return null;
 }
 /** The words of a rule as they may be kept, or null when something is missing. */
 export function cleanRule(v: { when?: unknown; does?: unknown }): RuleWords | null {
   const when = parseWhen(v.when), all = Array.isArray(v.does) ? v.does : [], does = all.map(parseStep);
-  return when && does.length > 0 && does.length <= STEPS_MAX && does.every((s) => s !== null) ? { when, does: does as Step[] } : null;
+  return when && does.length > 0 && does.length <= STEPS_MAX && does.every((s) => s !== null && stepsFor(when.on).includes(s.do)) ? { when, does: does as Step[] } : null;
 }
 
 export const ruleId = (id: string): string => `${RULE}${id}`;
@@ -100,21 +123,32 @@ export function whenWords(w: When): string {
     case "done": return "a task is finished";
     case "added": return "a task is added";
     case "moved": return `a task is moved to ${w.column.name}`;
-    case "given": return w.to ? `a task is given to ${w.to.name}` : "a task is given to somebody";
+    case "given": return `a task is given to ${w.to?.name ?? "somebody"}`;
+    case "kept": return "something is put on the team shelf";
+    case "handed": return `something is handed to ${w.to?.name ?? "somebody"}`;
+    case "good": return "somebody says that something looks good";
+    case "changes": return "somebody asks for changes";
+    case "decided": return "something is decided in a discussion";
+    case "settled": return "a discussion is resolved";
   }
 }
-const inDays = (n: number): string => (n === 0 ? "due the same day" : n === 1 ? "due the next day" : n % 7 === 0 ? (n === 7 ? "due a week later" : `due ${n / 7} weeks later`) : `due ${n} days later`);
+const inDays = (n: number): string => (n === 0 ? "the same day" : n === 1 ? "the next day" : n % 7 === 0 ? (n === 7 ? "a week later" : `${n / 7} weeks later`) : `${n} days later`);
+/** "10:00", or "10:00 AM" where people write it so. */
+export const clock = (minutes: number): string => new Date(2000, 0, 1, Math.floor(minutes / 60), minutes % 60).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 /** "add a task “Check it” for Priya, due the next day" */
 export function stepWords(s: Step): string {
   switch (s.do) {
-    case "task": return `add a task “${s.title}”${s.to === "none" ? "" : ` for ${s.to === "who" ? "whoever did it" : s.to.name}`}${s.days === undefined ? "" : `, ${inDays(s.days)}`}`;
+    case "task": return `add a task “${s.title}”${s.to === "none" ? "" : ` for ${s.to === "who" ? "whoever did it" : s.to.name}`}${s.days === undefined ? "" : `, due ${inDays(s.days)}`}`;
     case "shelf": return "put it on the team shelf";
     case "say": return `write “${s.text}” on it${s.to ? ` and tell ${s.to.name}` : ""}`;
     case "give": return `give it to ${s.to.name}`;
     case "move": return `move it to ${s.column.name}`;
+    case "hand": return `hand it to ${s.to.name}`;
+    case "note": return `start a note “${s.title}”`;
+    case "event": return `put “${s.title}” on the Schedule ${inDays(s.days)} at ${clock(s.at)}`;
   }
 }
-const listed = (all: readonly string[]): string => (all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")}${all.length > 2 ? "," : ""} and ${all.at(-1)}`);
+const listed = (all: readonly string[]): string => (all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")}${all.length > 2 || all.some((a) => a.includes(",")) ? "," : ""} and ${all.at(-1)}`);
 /** "When a task is finished, add a task “Check it” for Priya and put it on the team shelf" */
 export const ruleWords = (r: RuleWords): string => `When ${whenWords(r.when)}, ${listed(r.does.map(stepWords))}`;
 /** The comment a rule writes. It goes out in the name of whoever set the rule off, to the board and to inboxes, so it starts with whose words
@@ -126,21 +160,25 @@ export function madeTitle(words: string, about: string, max: number): string {
   return all.length <= max ? all.join("") : `${all.slice(0, max - 1).join("").trimEnd()}…`;
 }
 
+/** Whom a step names, if anybody. */
+export const stepPerson = (s: Step): Actor | undefined => (s.do === "give" || s.do === "say" || s.do === "hand" ? s.to : s.do === "task" && typeof s.to === "object" ? s.to : undefined);
+export const whenPerson = (w: When): Actor | undefined => (w.on === "given" || w.on === "handed" ? w.to : undefined);
 /** What a rule names that is no longer here: its column, or somebody who has left. Null when it can do all it says. */
 export function missingIn(r: RuleWords, place: { columns: readonly Column[]; people: readonly Actor[] }): string | null {
   const cols = new Set(place.columns.map((c) => c.id)), who = new Set(place.people.map((p) => p.id));
   const named = [r.when.on === "moved" ? r.when.column : null, ...r.does.map((s) => (s.do === "move" ? s.column : null))].filter((c) => c !== null);
-  const people = [r.when.on === "given" ? r.when.to : null, ...r.does.map((s) => (s.do === "give" || s.do === "say" ? s.to : s.do === "task" && typeof s.to === "object" ? s.to : null))].filter((p) => p != null);
+  const people = [whenPerson(r.when), ...r.does.map(stepPerson)].filter((p) => p !== undefined);
   const c = named.find((x) => !cols.has(x.id)), p = people.find((x) => !who.has(x.id));
   return c ? `${c.name} is no longer on the board.` : p ? `${p.name} is no longer here.` : null;
 }
 /** The rule with the names its columns and people have now, for a list that says them. */
 export function withNames<T extends RuleWords>(r: T, place: { columns: readonly Column[]; people: readonly Actor[] }): T {
   const col = (c: Column): Column => place.columns.find((x) => x.id === c.id) ?? c, who = (a: Actor): Actor => place.people.find((x) => x.id === a.id) ?? a;
+  const w = r.when;
   return {
     ...r,
-    when: r.when.on === "moved" ? { on: "moved", column: col(r.when.column) } : r.when.on === "given" && r.when.to ? { on: "given", to: who(r.when.to) } : r.when,
-    does: r.does.map((s): Step => (s.do === "move" ? { do: "move", column: col(s.column) } : s.do === "give" ? { do: "give", to: who(s.to) } : s.do === "say" && s.to ? { ...s, to: who(s.to) } : s.do === "task" && typeof s.to === "object" ? { ...s, to: who(s.to) } : s)),
+    when: w.on === "moved" ? { on: "moved", column: col(w.column) } : (w.on === "given" || w.on === "handed") && w.to ? { on: w.on, to: who(w.to) } : w,
+    does: r.does.map((s): Step => { const p = stepPerson(s); return s.do === "move" ? { do: "move", column: col(s.column) } : p ? ({ ...s, to: who(p) } as Step) : s; }),
   };
 }
 
@@ -158,10 +196,15 @@ export function fits(w: When, d: TaskDid): boolean {
     case "done": return d.moved && d.now.done;
     case "moved": return d.moved && d.now.column === w.column.id;
     case "given": return d.given && d.now.assignee !== null && (!w.to || w.to.id === d.now.assignee);
+    default: return false;
   }
 }
+/** What this person just did about an item a team has, a note or a page or a task, as Mini saw it done here. */
+export type Moment =
+  | { m: "kept" | "good" | "changes" | "settled" } | { m: "handed"; to: Actor } | { m: "decided"; /** The line that was written down. */ text: string };
+export const fitsMoment = (w: When, d: Moment): boolean => w.on === d.m && (w.on !== "handed" || !w.to || (d.m === "handed" && w.to.id === d.to.id));
 /** A step that would change nothing is not done, and not told: the task is there already, or has this person already. */
-export const needless = (s: Step, now: TaskDid["now"]): boolean => (s.do === "give" ? s.to.id === now.assignee : s.do === "move" ? s.column.id === now.column : false);
+export const needless = (s: Step, now: TaskDid["now"] | null): boolean => (!now ? false : s.do === "give" || s.do === "hand" ? s.to.id === now.assignee : s.do === "move" ? s.column.id === now.column : false);
 
 // ---------------------------------------------------------------- what a rule did
 
@@ -169,6 +212,8 @@ export const needless = (s: Step, now: TaskDid["now"]): boolean => (s.do === "gi
 export type Back =
   | { kind: "task"; id: string; /** As it was made: changed since, it stays. */ at: number }
   | { kind: "shelf" }
+  /** Still as it was written, it goes, and with it what links it to the task. */
+  | { kind: "note" | "event"; id: string; seq: number; link?: { id: string; seq: number } }
   | { kind: "give"; /** A person, or the address of a bot. */ was: string | null; to: string }
   | { kind: "move"; was: string; to: string };
 export interface StepDone { /** What was done, or why it was not: "Added “Check it: Launch page” for Priya". */ words: string; ok: boolean; back?: Back }
@@ -188,6 +233,10 @@ function parseBack(v: unknown): Back | undefined {
   if (v.kind === "shelf") return { kind: "shelf" };
   if (v.kind === "task") { const id = text(v.id); return id && typeof v.at === "number" ? { kind: "task", id, at: v.at } : undefined; }
   if (v.kind === "give") { const to = text(v.to); return to ? { kind: "give", was: text(v.was), to } : undefined; }
+  if (v.kind === "note" || v.kind === "event") {
+    const id = text(v.id), l = isObj(v.link) ? v.link : {}, link = text(l.id);
+    return id && typeof v.seq === "number" ? { kind: v.kind, id, seq: v.seq, ...(link && typeof l.seq === "number" ? { link: { id: link, seq: l.seq } } : {}) } : undefined;
+  }
   if (v.kind === "move") { const to = text(v.to), was = text(v.was); return to && was ? { kind: "move", was, to } : undefined; }
   return undefined;
 }
