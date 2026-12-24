@@ -332,6 +332,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   lookcloser: "Opens a widget large, with every row and its numbers.",
   calmboard: "Softens the widgets that say the same as when you last looked.",
   dayparts: "Shows some widgets only in the morning, the daytime or the evening.",
+  weekahead: "Says how full each day of your week is, what is due and what does not fit.",
   // Terminal
   sessionnote: "Keep what you ran as a note, after you have looked it over.",
   termsetups: "Save your open tabs and folders, and open them again in one press.",
@@ -462,6 +463,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   weekwent: "Says how the week's hours went on your events, beside the week before.",
   pointSets: "A short agenda to begin with, and your own sets of points to use again.",
   workhours: "Offers you time only in the hours and on the days you work, without your lunch.",
+  daysaway: "Lists what falls in your days off, with one press to sort out each thing.",
   catchUp: "What your meetings of the last two weeks decided, with what is new to you marked.",
   findSaid: "Search in Schedule also finds decisions and next steps written down in meetings.",
   nextSteps: "What you said you would do, over all of your meetings, in one list to tick off.",

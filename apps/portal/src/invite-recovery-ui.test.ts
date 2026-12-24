@@ -1070,3 +1070,16 @@ it("does not create invitations from an unfinished recipient address", async () 
   await vi.waitFor(() => expect(posts()).toHaveLength(1));
   expect(posts()[0]?.[3]).toMatchObject({ email: "finished@acme.test" });
 });
+
+it("has the workspace it was opened for ticked, and none that this person cannot see", async () => {
+  fx.workspaces = [{ id: "issuer-account/ws1", name: "Design", projects: [] }, { id: "issuer-account/ws2", name: "Sales", projects: [] }];
+  fx.request.mockImplementation(async (_account: string, _method: string, route: string) => route === "/me" ? me() : { workspaces: fx.workspaces });
+  const ticked = () => [...root.querySelectorAll<HTMLLabelElement>("label")].filter((l) => l.querySelector<HTMLInputElement>("input[type=checkbox]")?.checked).map((l) => l.textContent);
+  await act(() => render(h(InviteDialog, { onClose: () => {}, onSent: () => {}, workspace: "ws2" }), root));
+  await text("Design");
+  expect(ticked()).toEqual(["Sales"]);
+  await act(() => render(null, root));
+  await act(() => render(h(InviteDialog, { onClose: () => {}, onSent: () => {}, workspace: "ws9" }), root));
+  await text("Design");
+  expect(ticked()).toEqual([]);
+});

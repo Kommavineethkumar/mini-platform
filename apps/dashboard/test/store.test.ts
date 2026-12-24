@@ -225,6 +225,18 @@ describe("Store", () => {
     s.dispose();
   });
 
+  it("says the title of the one tile that was sent here", async () => {
+    const tiles = [["t_1", "pinned"], ["t_2", "unknown"]].map(([id, widget]) => ({ id, tile: { kind: "widget", app: "dev.mini.notes", widget }, at: 1 }));
+    const kv = memoryKv({ [DOC_KEY]: { items: [], customs: {}, edited: true } });
+    const s = new Store({ host: fakeHost(), kv: Object.assign(kv, { list: async (prefix = "") => [...kv.data.keys()].filter((k) => k.startsWith(prefix)), delete: async (k: string) => { kv.data.delete(k); } }), saveDelayMs: 60_000, clock: manual() });
+    await s.load();
+    s.decls.value = [{ appId: "dev.mini.notes", appName: "Notes", id: "pinned", title: "Pinned notes", action: "x", sizes: ["m"], defaultSize: "m", refreshSec: 60 }];
+    const said: string[] = [];
+    for (const t of tiles) { kv.data.set(INBOX_PREFIX + t.id, t); await s.pullInbox(); said.push(s.toastText.value ?? ""); }
+    expect(said).toEqual(["Added “Pinned notes” to your Dashboard", "Added a tile to your Dashboard"]);
+    s.dispose();
+  });
+
   it("keeps queued entries on failed document saves and retries without losing an intervening edit", async () => {
     const entry = queueSpec([], { title: "Queued", action: "notes.list.v1", template: "list" }).entry!;
     const key = INBOX_PREFIX + entry.id;

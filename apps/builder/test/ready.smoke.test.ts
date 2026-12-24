@@ -7,8 +7,7 @@ import { describe, expect, it } from "vitest";
 import { FRESH_SEED, readSmokePass, smokeDoc, type SmokePass } from "../src/core/app/smoke";
 import { widgetData } from "../src/core/app/surfaces";
 import { composeApp } from "../src/core/ready/compose";
-import { HOME } from "../src/core/ready/home";
-import { WORK } from "../src/core/ready/work";
+import { SPECS } from "../src/core/ready/specs";
 
 const scripts = (doc: string) => [...doc.matchAll(/<script\b(?![^>]*application\/json)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? "");
 
@@ -38,7 +37,7 @@ async function run(html: string, seed: Record<string, string>): Promise<SmokePas
   throw new Error("The smoke run did not report.");
 }
 
-describe.each([...WORK, ...HOME].map((s) => [s.id, composeApp(s).html, s] as const))("%s in the smoke run", (_id, html, spec) => {
+describe.each(SPECS.map((s) => [s.id, composeApp(s).html, s] as const))("%s in the smoke run", (_id, html, spec) => {
   // It presses every control the app has, which takes a while on a busy machine.
   it("starts with its examples, and nothing breaks when everything is pressed", { timeout: 40_000 }, async () => {
     const pass = await run(html, {});
