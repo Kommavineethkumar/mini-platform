@@ -132,7 +132,21 @@
           "placeholder": "Add something to pack",
           "done": "On the packing list"
         }
-      }
+      },
+      "options": [
+        {
+          "id": "trip",
+          "label": "Trip",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "The next one"
+            }
+          ],
+          "from": "trips.widget.trips.v1"
+        }
+      ]
     }
   ],
   "actions": [
@@ -3478,6 +3492,28 @@
       },
       "output": {
         "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "trips.widget.trips.v1",
+      "title": "Trips a widget can show",
+      "description": "The trips that are on or coming, to choose one from for the Next trip widget. For other uses, use trips.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"

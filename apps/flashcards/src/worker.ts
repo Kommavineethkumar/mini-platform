@@ -2,7 +2,7 @@
 // decks.ts and schedule.ts, storage in store.ts; here inputs are checked and answers put together.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
-import type { LauncherAnswer, WidgetData } from "@mini/types";
+import type { LauncherAnswer, WidgetChoice, WidgetData } from "@mini/types";
 import {
   addCard, allCards, ANSWER_DAYS, at, begin, type Book, byName, type Card, type CardRow, CARD_ANSWERED, CARD_GONE, cardIn, changesAt, chunkOf, cleanCards, countAnswer, type Deck, DECK_GONE, deckId, deckRow, type DeckRow, DECKS_MAX, FIRST_DECK,
   findCards, learnMore, nameProblem, newDeck, nextText, nextUp, type Pair, pairKey, pairProblem, perDay, pickDeck, planAdd, readyCards, readyIn, Refusal,
@@ -54,7 +54,8 @@ export type Actions = {
   "flashcards.team.looked.v1": { input: { deck: string; cards: string[] }; output: { deck: DeckName } };
   "flashcards.team.pace.v1": { input: { deck: string; by?: number }; output: { deck: DeckName } };
   "flashcards.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
-  "flashcards.widget.due.v1": { input: Record<string, never>; output: WidgetData };
+  "flashcards.widget.due.v1": { input: { deck?: string }; output: WidgetData };
+  "flashcards.widget.decks.v1": { input: { deck?: string }; output: { choices: WidgetChoice[]; none?: string } };
 };
 
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
@@ -396,20 +397,33 @@ export default defineWorker<Actions>({
     return findScreen(decks, cards, query);
   },
 
-  async "flashcards.widget.due.v1"(_input, ctx) {
+  async "flashcards.widget.due.v1"(input, ctx) {
+    const all = await loadDecks(ctx), one = input?.deck ? all.find((d) => d.id === input.deck) : undefined;
+    const w = dueWidget(one ? [one] : all, perDay(ctx.settings), one);
+    return one ? { ...w, chosen: { text: one.name } } : input?.deck ? { ...w, chosen: { gone: "deck" } } : w;
+  },
+
+  /** What "Choose what it shows…" offers for that widget. */
+  async "flashcards.widget.decks.v1"(_input, ctx) {
     const t = now(), limit = perDay(ctx.settings);
-    const decks = await loadDecks(ctx);
-    const rows = decks.map((d) => ({ ...named(d), ready: readyIn(d, t, limit) })).filter((d) => d.ready).sort((a, b) => b.ready - a.ready || byName(a, b));
-    const next = nextText(nextUp(decks, t, limit));
-    if (!rows.length) {
-      const words = !decks.length ? "No cards yet. Make your first deck in Flashcards." : next ? `Nothing to review now. ${capital(next)}.` : "Nothing to review now.";
-      return { kind: "empty", title: "Flashcards", empty: { text: words }, glance: { text: "Nothing to review", icon: "check" } };
-    }
-    const count = rows.reduce((n, d) => n + d.ready, 0), ready = counted(count, "card");
-    return {
-      kind: "list", title: "Flashcards", value: count, unit: count === 1 ? "card" : "cards", glance: { text: ready, icon: "layers" },
-      items: rows.slice(0, 20).map((d) => ({ id: d.id, title: d.name, badge: String(d.ready), icon: "layers", open: { app: APP, view: "main", params: { review: true, deck: d.id } } })),
-      footer: { text: `Review ${ready}`, open: { app: APP, view: "main", params: { review: true } } },
-    };
+    const choices = (await loadDecks(ctx)).sort(byName).slice(0, 100).map((d) => { const n = readyIn(d, t, limit); return { value: d.id, label: d.name, ...(n ? { hint: `${n} to review` } : {}) }; });
+    return { choices, ...(choices.length ? {} : { none: "Make a deck in Flashcards, and you can show just that one." }) };
   },
 });
+
+/** The decks with cards to review now. `one`: the person set the card to this deck, so the row says how large it is and the last line starts it. */
+function dueWidget(decks: readonly Deck[], limit: number, one?: Deck): WidgetData {
+  const t = now();
+  const rows = decks.map((d) => ({ ...named(d), ready: readyIn(d, t, limit) })).filter((d) => d.ready).sort((a, b) => b.ready - a.ready || byName(a, b));
+  const next = nextText(nextUp(decks, t, limit));
+  if (!rows.length) {
+    const words = !decks.length ? "No cards yet. Make your first deck in Flashcards." : next ? `Nothing to review now. ${capital(next)}.` : "Nothing to review now.";
+    return { kind: "empty", title: "Flashcards", empty: { text: words }, glance: { text: "Nothing to review", icon: "check" } };
+  }
+  const count = rows.reduce((n, d) => n + d.ready, 0), ready = counted(count, "card");
+  return {
+    kind: "list", title: "Flashcards", value: count, unit: count === 1 ? "card" : "cards", glance: { text: ready, icon: "layers" },
+    items: rows.slice(0, 20).map((d) => ({ id: d.id, title: d.name, badge: String(d.ready), icon: "layers", ...(one ? { subtitle: `${counted(one.total, "card")} in the deck` } : {}), open: { app: APP, view: "main", params: { review: true, deck: d.id } } })),
+    footer: { text: `Review ${ready}`, open: { app: APP, view: "main", params: { review: true, ...(one ? { deck: one.id } : {}) } } },
+  };
+}

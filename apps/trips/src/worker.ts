@@ -1,8 +1,8 @@
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
-import type { LauncherAnswer, WidgetData } from "@mini/types";
+import type { LauncherAnswer, WidgetChoice, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
-import { nextWidget, openScreen, type Glimpse } from "./cards";
+import { nextWidget, openScreen, tripChoices, type Glimpse } from "./cards";
 import {
   compareTrips, duplicate, emptyContents, findTrip, full, isAhead, isTheirs, line, NAME_MAX, parseDay, parsePackLine, parsePlanLine, pickByName, plural, problem, putBack, rowOf, setAside, takeOut, TRIPS_MAX, withBooking, withPack, withPlan, withTrip,
   bringsOf, FOR_MAX, forSelf, isFor, type Booking, type BookingFields, type Contents, type PackFields, type PackItem, type PlanFields, type PlanItem, type Teammate, type Trip, type TripFields, type TripRow,
@@ -70,7 +70,8 @@ export type Actions = {
   "trips.kept.list.v1": { input: KeptListInput; output: KeptList };
   "trips.dates.list.v1": { input: DatesInput; output: DatesList };
   "trips.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
-  "trips.widget.next.v1": { input: Record<string, never>; output: WidgetData };
+  "trips.widget.next.v1": { input: { trip?: string }; output: WidgetData };
+  "trips.widget.trips.v1": { input: { trip?: string }; output: { choices: WidgetChoice[]; none?: string } };
   "trips.launcher.open.v1": { input: { query?: string }; output: LauncherAnswer };
 };
 
@@ -413,10 +414,18 @@ export default defineWorker<Actions>({
     });
   },
 
-  async "trips.widget.next.v1"(_input, ctx) {
-    const day = today(), all = await readTrips(ctx), first = all.map((t) => rowOf(t, day)).sort(compareTrips)[0];
-    if (!first || !isAhead(first)) return nextWidget(null, day);
-    return nextWidget(glimpse(first, await readOne(ctx, first.id), day, selvesOf(all).get(first.id)), day);
+  async "trips.widget.next.v1"(input, ctx) {
+    const day = today(), all = await readTrips(ctx), rows = all.map((t) => rowOf(t, day)).sort(compareTrips);
+    // One trip the person chose, until it is over or deleted: then the next one again, and the card says so.
+    const one = input?.trip ? rows.find((r) => r.id === input.trip && isAhead(r)) : undefined, first = one ?? rows[0];
+    const w = first && isAhead(first) ? nextWidget(glimpse(first, await readOne(ctx, first.id), day, selvesOf(all).get(first.id)), day, !!one) : nextWidget(null, day);
+    return input?.trip && !one ? { ...w, chosen: { gone: "trip" } } : w;
+  },
+
+  /** What "Choose what it shows…" offers for that widget. */
+  async "trips.widget.trips.v1"(_input, ctx) {
+    const day = today(), choices = tripChoices((await readTrips(ctx)).map((t) => rowOf(t, day)).sort(compareTrips));
+    return { choices, ...(choices.length ? {} : { none: "Plan a trip in Trips, and you can keep that one in view." }) };
   },
 
   async "trips.launcher.open.v1"(_input, ctx) {
