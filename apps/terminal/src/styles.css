@@ -516,6 +516,8 @@ body { overflow: hidden; }
 .term .chatview .chat-go .ib { border-radius: var(--r-pill); }
 .term .chatview .chat-go .ib:not(:disabled) { background: var(--accent-fill); color: var(--on-accent); }
 .term .chatview .chat-go[data-stop] .ib { background: var(--fill2); color: var(--ink); }
+.term .chatview .chat-go .ib:hover:not(:disabled) { filter: brightness(1.07); } /* as the kit's primary button: the icon button's own hover fill does not show on a filled one */
+.term .chatview .chat-go[data-stop] .ib:hover:not(:disabled) { background: linear-gradient(var(--hover), var(--hover)), var(--fill2); }
 .term .chatview .chat-go[data-stop] svg { fill: currentColor; }
 .term .chatview textarea { flex: 1; box-sizing: border-box; /* ChatView sets its height to scrollHeight */ min-width: 0; min-height: max(var(--icon-hit), calc(1.6em + var(--sp-1))); max-height: 180px; resize: none; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; padding: var(--sp-05) 0; }
 .term .chatview .chat-hint { max-width: 720px; margin: var(--sp-1) auto 0; text-align: center; color: var(--muted); font-size: var(--fs-meta); }
