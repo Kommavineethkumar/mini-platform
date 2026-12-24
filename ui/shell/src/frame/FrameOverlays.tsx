@@ -62,6 +62,7 @@ import { BringInMount } from "./bringIn/Mount"; // Bring something in: the sheet
 import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted line's action lives (labs.copycall)
 import { PastedPerformMount } from "./PastedPerform"; // Copy as call: the hand that performs a pasted line on its button (labs.copycall)
 import { ContactPickMount } from "./ContactPick";
+import { PlaceCopyMount } from "./PlaceCopyPanel"; // Copy to another workspace (labs)
 import { AcrossPickMount } from "./sidebar/AcrossMenu"; // Move tabs to another workspace (labs.pagesacross)
 import { itemPick, wireItemPick } from "./itemPickFrames";
 import { ProjectPickMount } from "./sidebar/ProjectPanels"; // Projects (labs.projects)
@@ -219,6 +220,7 @@ export function Overlays() {
       <MakeStackMount />
       <ProjectPickMount />
       <ContactPickMount />
+      <PlaceCopyMount />
       <AcrossPickMount />
       <ItemPickMount />
       <EnvironmentSheetMount />

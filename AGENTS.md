@@ -11,8 +11,9 @@ Start here, then read the pages it points to.
   `simple-ui` skill in `.claude/skills/simple-ui/`.
 - **Actions (what the agent can do in an app):** [`docs/dev/AGENT_ACTIONS.md`](docs/dev/AGENT_ACTIONS.md) compares each app's
   screen with its actions and has the rules for a new one: a plain title, "Use this when…", and an honest effect.
-- **Changing the agent (`apps/agent/src/core`):** run `pnpm eval:agent` before you merge. It takes about 20 seconds, costs
-  nothing and says whether everyday tasks still pass and what they cost in steps and tokens
-  ([how to read it](apps/agent/test/harness-eval/README.md#task-score)).
+- **Changing the agent (`apps/agent/src/core`):** run `pnpm eval:agent` before you merge. It takes under a minute, costs
+  nothing and says whether everyday tasks and jobs across apps still pass and what they cost in steps and tokens
+  ([how to read it](apps/agent/test/harness-eval/README.md#task-score)). A change that lets the agent do something across
+  apps brings a job of its own ([how to add one](apps/agent/test/harness-eval/README.md#jobs-across-apps)).
 - **Building an app for Mini (not changing Mini itself):** [`developer/`](developer/welcome.md) and
   [`developer/skills/mini-app/SKILL.md`](developer/skills/mini-app/SKILL.md).
