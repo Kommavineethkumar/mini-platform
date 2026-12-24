@@ -396,8 +396,23 @@ From a review of every way Mini opens or passes on a page by itself:
   § 3.1), which only this page asks for. The address is refused before it is asked for, in the page and in a frame of it, and `list` says why
   (`stayedOut`). It was tried on Linux in the built-in engine and in the Chromium pack; macOS and Windows share that code and were not tried. CEF never opens this
   page, which is private, and refuses a `create` with `stayOut`. A page of a watch
-  that an agent set up is also held to the sites where the organisation lets an agent act, frames in it included. Still open: a public name
-  that resolves to a private address, and what a page loads into itself.
+  that an agent set up is also held to the sites where the organisation lets an agent act, frames in it included.
+* **Connections of the hidden page** go through a way out of its own that lives as long as the page (`engines/guarded_way.rs`): it looks the
+  name up, leaves out private addresses and connects to the address it looked at. So a public name that leads to the person's own network
+  reaches nothing, and pictures, scripts and requests of the page are held to it too, and to the sites the organisation blocks. An agent's list
+  of sites and `https` only are asked of pages and frames, not of what they are made of: a shop's pictures come from elsewhere.
+
+  | Where | Addresses of pages and frames | Every connection |
+  | --- | --- | --- |
+  | Built-in engine, Linux | yes, tried | yes, tried |
+  | Built-in engine, macOS | yes, not tried | no: WKWebView takes a way out only from macOS 14, never tried here |
+  | Built-in engine, Windows | yes, not tried | no: WebView2 takes one for all pages together |
+  | Chromium pack, Linux | yes, tried | yes, tried |
+  | Chromium pack, macOS | yes, not tried | yes, not tried; not when the system names a proxy |
+  | Chromium pack, Windows | yes, not tried | no: whether the network has a proxy cannot be told |
+
+  Behind a proxy (the environment's, or the desktop's own settings) the page keeps the engine's own way out, on every system: the proxy looks
+  names up, so there the check is left to it. Peer-to-peer connections of a page (WebRTC) do not go this way.
 * The same review found nothing to change in these: a recipe that a page started may not put the page's words into a command, and a Bot gets
   them marked as somebody else's; a notice's words are kept nowhere; `web.pdf` asks the organisation's rules again at each redirect; saving
   a page's files and page checks ask them of every address they open.

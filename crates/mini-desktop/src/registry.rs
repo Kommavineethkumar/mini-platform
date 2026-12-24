@@ -5,7 +5,8 @@
 use crate::autostate::PageLogs;
 use crate::ops::Store;
 use mini_contract::{Context, MiniError, MiniResult};
-use mini_host::engines::stay_out::Refused;
+use mini_host::engines::guarded_way::GuardedWay;
+use mini_host::engines::stay_out::{Refused, StayOut};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -75,7 +76,17 @@ pub struct Registry {
     /// Console and network logs of the open pages (written by engine callbacks, read by `console` and `network`).
     logs: Arc<Mutex<HashMap<String, PageLogs>>>,
     /// Why a page was last kept from an address (`create {stayOut}`), said by `list`.
-    stayed_out: Arc<Mutex<HashMap<String, Refused>>>,
+    stayed_out: Arc<Mutex<HashMap<String, StaysOut>>>,
+}
+
+/// What `create {stayOut}` keeps for a page while it is open.
+#[derive(Default)]
+struct StaysOut {
+    refused: Option<Refused>,
+    /// The host the page last set out for: when its connection is refused, so is the page.
+    asked: Option<String>,
+    /// Ends with the page.
+    way: Option<GuardedWay>,
 }
 
 impl Registry {
@@ -162,11 +173,28 @@ impl Registry {
         self.lock().remove(id)
     }
 
-    /// The page asked for an address its `stayOut` refuses. Nothing is noted for a page that is gone.
-    pub fn note_stayed_out(&self, id: &str, why: Refused) {
-        if self.contains(id) {
-            self.stayed_out.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), why);
-        }
+    fn stays_out<R>(&self, id: &str, f: impl FnOnce(&mut StaysOut) -> R) -> Option<R> {
+        // Nothing is kept for a page that is gone.
+        self.contains(id).then(|| f(self.stayed_out.lock().unwrap_or_else(|e| e.into_inner()).entry(id.to_string()).or_default()))
+    }
+
+    /// A page with `stayOut` sets out for `host`, or was refused the address it asked for.
+    pub fn note_set_out(&self, id: &str, host: Option<String>, refused: Option<Refused>) {
+        self.stays_out(id, |s| (s.asked, s.refused) = (host, refused));
+    }
+
+    /// A way out for page `id` that looks at each of its connections, and tells of one that the page itself needed.
+    pub async fn way_out(&self, id: &str, rule: &StayOut) -> MiniResult<GuardedWay> {
+        let (reg, page) = (self.clone(), id.to_string());
+        GuardedWay::open(rule.clone(), Arc::new(move |host, why| {
+            reg.stays_out(&page, |s| if s.asked.as_deref() == Some(host) { s.refused = Some(why) });
+        }))
+        .await
+        .map_err(|e| MiniError::internal(format!("the page's way out could not be opened: {e}")))
+    }
+
+    pub fn keep_way_out(&self, id: &str, way: GuardedWay) {
+        self.stays_out(id, |s| s.way = Some(way));
     }
 
     /// Run `f` on a page's logs (created on first use). `None` when the page is not open (nothing is
@@ -348,7 +376,7 @@ impl Registry {
             rows.into_iter()
                 .map(|(id, e)| {
                     let mut row = serde_json::json!({ "id": id, "url": e.url, "title": e.title, "loading": e.loading });
-                    if let Some(why) = stayed_out.get(id) {
+                    if let Some(why) = stayed_out.get(id).and_then(|s| s.refused) {
                         row["stayedOut"] = serde_json::json!(why.as_str());
                     }
                     row
@@ -385,8 +413,8 @@ pub(crate) mod tests {
         let r = Registry::new();
         r.insert("wv_1", entry("a", "i1")).unwrap();
         assert!(r.list_json("a")[0].get("stayedOut").is_none());
-        r.note_stayed_out("wv_1", Refused::OwnNetwork);
-        r.note_stayed_out("wv_9", Refused::Site);
+        r.note_set_out("wv_1", None, Some(Refused::OwnNetwork));
+        r.note_set_out("wv_9", None, Some(Refused::Site));
         assert_eq!(r.list_json("a")[0]["stayedOut"], "ownNetwork");
         r.remove("wv_1");
         r.insert("wv_1", entry("a", "i1")).unwrap();

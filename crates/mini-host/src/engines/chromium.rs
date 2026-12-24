@@ -12,6 +12,7 @@
 use super::autostate::PageAuto;
 use super::cdp::{self, Cdp, CdpEvent};
 use super::cookies;
+use super::guarded_way::{self, GuardedWay};
 use super::launchcheck;
 use super::stay_out::{Refused, StayOut};
 use super::Store;
@@ -386,6 +387,23 @@ pub(crate) struct ActTicket<'a> {
 struct StaysOut {
     rule: Arc<StayOut>,
     refused: Option<Refused>,
+    /// The host the main frame last set out for: when its connection is refused, so is the page.
+    asked: Option<String>,
+    /// The page's own way out, where its connections are looked at, and what it lives in.
+    _way: Option<OwnWay>,
+}
+
+/// A page's way out and the browser context that uses it. Both end with the page.
+struct OwnWay {
+    _way: GuardedWay,
+    cdp: Arc<Cdp>,
+    context: String,
+}
+
+impl Drop for OwnWay {
+    fn drop(&mut self) {
+        self.cdp.post("Target.disposeBrowserContext", json!({ "browserContextId": self.context }), None);
+    }
 }
 
 /// Everything a page needs to be opened (again) in a browser.
@@ -1264,11 +1282,19 @@ impl Chromium {
     async fn open_tab(self: &Arc<Self>, b: &Arc<Browser>, id: String, seed: TabSeed) -> MiniResult<(String, Option<String>)> {
         let TabSeed { app_id: app, view_instance, context: ctx, store, pack, size, scale, quality, visible, url, hold_downloads, stay_out } = seed;
         let app = app.as_str();
-        let prewarmed = b.warm_target.lock().unwrap().take();
+        let way = match &stay_out {
+            Some(rule) if rule.guards_connections() && guarded_way::leads_out_directly().await => Some(self.own_way(b, &id, rule).await?),
+            _ => None,
+        };
+        let prewarmed = if way.is_some() { None } else { b.warm_target.lock().unwrap().take() };
         let (target, session) = if let Some(pair) = prewarmed {
             pair
         } else {
-            let r = b.cdp.send("Target.createTarget", json!({ "url": "about:blank" }), None).await?;
+            let mut blank = json!({ "url": "about:blank" });
+            if let Some(way) = &way {
+                blank["browserContextId"] = json!(way.context);
+            }
+            let r = b.cdp.send("Target.createTarget", blank, None).await?;
             let target = r["targetId"].as_str().ok_or_else(|| upstream("The engine did not open a page."))?.to_string();
             let r = b.cdp.send("Target.attachToTarget", json!({ "targetId": target, "flatten": true }), None).await?;
             let session = r["sessionId"].as_str().ok_or_else(|| upstream("The engine did not attach to the page."))?.to_string();
@@ -1386,7 +1412,7 @@ impl Chromium {
             return Err(upstream("The engine was stopping."));
         }
         if let Some(rule) = stay_out {
-            self.keep_out(&id, rule);
+            self.keep_out(&id, rule, way);
         }
         let setup = async {
             let s = Some(session.as_str());
