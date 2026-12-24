@@ -3,6 +3,7 @@
 import { Fragment, type ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, Empty, Field } from "@mini/kit";
+import { STOPS_FROM, useRowStops } from "../common/rowStops";
 import { countLine, foldRows, FIND_FROM, matchWords, narrow, type ListFilter } from "./longListModel";
 import "./longList.css";
 
@@ -50,6 +51,8 @@ export function LongList<T>({ rows, idOf, words, noun, stays, busy, filters = []
   const isWorked = (r: T) => worked.current?.has(idOf(r)) === true;
   const kept = narrow(rows, (r) => !pick || pick.keep(r) || held.has(idOf(r)) || isWorked(r), (r) => matchWords(words(r), find) || isWorked(r));
   const shown = all ? kept : foldRows(kept, (r) => stays?.(r) === true || isWorked(r) || first.current?.has(idOf(r)) === false);
+  // Six rows are quicker to go through with Tab than to find the arrow keys for; all of them are not.
+  useRowStops(() => list.current, ".set-long-rows > *", shown.length > STOPS_FROM);
   const narrowed = find.trim() !== "" || pick !== undefined;
 
   // "Show all" puts the keyboard on the first row it brought, since the button itself moves to the end of the list.

@@ -4,7 +4,7 @@
 // allowed, fails in a test with the code and the words it fails with in Mini.
 //
 // For tests only. Nothing in the SDK's runtime entries imports this file, so it never reaches an app's `worker.js` or view.
-import type { Actor, Context } from "@mini/types";
+import { notAllowedText, type Actor, type Context } from "@mini/types";
 import { MiniApiError } from "./errors";
 import type { WorkerCtx } from "./worker";
 
@@ -269,7 +269,7 @@ export function createTestHost(options: TestHostOptions = {}): TestHost {
   const check = (capability: string) => {
     if (!declared.has(capability)) return new MiniApiError("capability_not_declared", `${appName} did not declare ${capability} in its manifest.`, 403);
     if (AUTO_GRANTED.includes(capability) || granted.has(capability)) return null;
-    return new MiniApiError("capability_not_granted", `${appName} has not been allowed to use ${capability}.`, 403);
+    return new MiniApiError("capability_not_granted", notAllowedText(appName, capability), 403, { capability });
   };
 
   /** Another app's action needs `actions.invoke`, and one it lists when it lists `actions` (dispatch.rs `check_invoke_scope`). */

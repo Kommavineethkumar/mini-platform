@@ -1,12 +1,14 @@
 // A remote-environment window keeps its device-local layout and follow-host-apps choice under the stable environment id,
 // not under the Relay session id (which changes on every launch). A browser over Relay keeps the session id.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: string[] = [];
 let responses: Record<string, unknown> = {};
 const mem = new Map<string, string>();
 const win: Record<string, unknown> = { innerWidth: 1400, innerHeight: 900, matchMedia: undefined, addEventListener() {}, location: { search: "" } };
 
+// Reading the store and all it brings takes seconds on a busy computer the first time, which is no part of what is timed here.
+beforeAll(async () => { vi.stubGlobal("window", win); vi.stubGlobal("location", { search: "", origin: "http://127.0.0.1:7410" }); await import("./store").catch(() => {}); vi.unstubAllGlobals(); }, 60_000);
 beforeEach(() => {
   vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
   vi.stubGlobal("location", { search: "", origin: "http://127.0.0.1:7410" });
