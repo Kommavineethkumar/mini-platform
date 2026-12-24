@@ -44,7 +44,7 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
           if (changingRole.current || adding.current || !canRemove() || m.role === role) return;
           changingRole.current = true;
           try {
-            await change(`${m.name} is now ${role}`, () => api.addScopeMember(kind, id, m.userId, role),
+            await change(`${m.name} is now ${role}`, () => api.addScopeMember(kind, id, m.userId, role, m.role),
               () => list().map((x) => (x.userId === m.userId ? { ...x, role } : x)));
           } finally { changingRole.current = false; }
         };
@@ -53,7 +53,7 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
           const lead = m.userId === leadUserId ? ` They stop being its lead.` : "";
           if (!(await confirmDialog({ title: `Remove ${m.name}?`, body: `They lose access to this ${kind} straight away.${lead} They stay in the organisation.`, confirmLabel: "Remove", signal: removal.signal })) || !canRemove()) return;
           await wrap(() => run({ done: `${m.name} removed`, signal: removal.signal }, async () => {
-            const removed = await api.removeScopeMember(kind, id, m.userId);
+            const removed = await api.removeScopeMember(kind, id, m.userId, m.role);
             if (!canRemove()) {
               removal.abort();
               return;
@@ -68,7 +68,7 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
           if (!p) return;
           adding.current = true;
           try {
-            if (await change(`${p.name || p.email || "Person"} added`, () => api.addScopeMember(kind, id, user, role), () => [...list(), { userId: user, role }])) {
+            if (await change(`${p.name || p.email || "Person"} added`, () => api.addScopeMember(kind, id, user, role, null), () => [...list(), { userId: user, role }])) {
               selection.current.user = "";
               setAddUser("");
             }
