@@ -235,7 +235,6 @@ function list(lines: string[], start: number, depth: number, key: number): { nod
 
 // ---------------------------------------------------------------- blocks
 
-const cell: JSX.CSSProperties = { padding: "5px var(--sp-25)", borderBottom: "1px solid var(--hair)", verticalAlign: "top" };
 const badge: JSX.CSSProperties = { fontFamily: "var(--mono)", fontSize: "var(--fs-micro)", letterSpacing: ".04em", textTransform: "uppercase", color: "var(--term-ink)", opacity: 0.75, pointerEvents: "none", userSelect: "none" };
 
 /** Copies the table beside the pressed button as tab-separated text, as it is on screen now. */
@@ -279,7 +278,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       continue;
     }
     if (RULE.test(line)) {
-      blocks.push(<hr key={k++} class="md-hr" style={{ border: 0, borderTop: "1px solid var(--hair)", margin: "var(--sp-25) 0" }} />);
+      blocks.push(<hr key={k++} class="md-hr" />);
       i++;
       continue;
     }
@@ -298,17 +297,17 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       i += 2;
       const rows: string[][] = [];
       while (i < lines.length && lines[i].trim() && lines[i].includes("|")) rows.push(cells(lines[i++]));
-      const align = (c: number): JSX.CSSProperties => ({ ...cell, textAlign: table.aligns[c] ?? "left" });
+      const align = (c: number): JSX.CSSProperties => ({ textAlign: table.aligns[c] ?? "left" });
       blocks.push(
         <div key={k++} class="md-table-box">
-          <div class="md-table-wrap" tabIndex={0} role="region" aria-label="Table" style={{ overflowX: "auto", border: "1px solid var(--hair)", borderRadius: "var(--r-md)" }}>
-            <table class="md-table" style={{ borderCollapse: "collapse", width: "100%", fontSize: "var(--fs-meta)" }}>
+          <div class="md-table-wrap" tabIndex={0} role="region" aria-label="Table">
+            <table class="md-table">
               <thead>
-                <tr>{table.head.map((c, j) => <th key={j} scope="col" style={{ ...align(j), fontWeight: 650, background: "var(--wash)", whiteSpace: "nowrap" }}>{cellContent(c)}</th>)}</tr>
+                <tr>{table.head.map((c, j) => <th key={j} scope="col" style={align(j)}>{cellContent(c)}</th>)}</tr>
               </thead>
               <tbody>
                 {rows.map((r, n) => (
-                  <tr key={n}>{table.head.map((_, j) => <td key={j} style={{ ...align(j), ...(n === rows.length - 1 ? { borderBottom: 0 } : {}) }}>{cellContent(r[j] ?? "")}</td>)}</tr>
+                  <tr key={n}>{table.head.map((_, j) => <td key={j} style={align(j)}>{cellContent(r[j] ?? "")}</td>)}</tr>
                 ))}
               </tbody>
             </table>

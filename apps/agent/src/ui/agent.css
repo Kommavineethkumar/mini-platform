@@ -161,6 +161,11 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .md-h1 { font-size: calc(17px * var(--text-scale)); } .md-h2 { font-size: calc(15.5px * var(--text-scale)); } .md-h3, .md-h4 { font-size: var(--fs-title); }
 .md-list { margin: 0 0 var(--sp-2); padding-left: var(--sp-5); }
 .md-list li { margin: var(--sp-05) 0; }
+.md-h strong { font-weight: inherit; }
+/* What sits under a list item (more lists, text, code): close to its item, and no wider gap after it than between items. */
+.md-list .md-list { margin: 0; }
+.md-list li > .md-p, .md-list li > .md-pre-wrap, .md-list li > .md-table-box, .md-task-body > .md-p, .md-task-body > .md-pre-wrap { margin: var(--sp-1) 0; }
+.md-list li > .md-pre-wrap, .md-task-body > .md-pre-wrap { margin-bottom: var(--sp-2); }
 .md-code { font-family: var(--mono); font-size: var(--fs-sm); background: var(--fill2); border-radius: var(--r-xs); padding: 1px var(--sp-1); }
 .md-pre-wrap { display: flex; align-items: flex-start; margin: 0 0 var(--sp-2); background: var(--term-bg); color: var(--term-ink); box-shadow: var(--canvas-shadow); border-radius: var(--r-md); }
 .md-pre { flex: 1; min-width: 0; background: transparent; color: inherit; padding: var(--sp-25) var(--sp-3); margin: 0; overflow: auto; font-size: var(--fs-sm); }
@@ -931,16 +936,18 @@ button.bot-working-open:hover { background: var(--wash); }
 
 /* ---------------------------------------------------------------- stream: markdown, diffs, plans, reviews, tool views */
 .md-table-box { position: relative; margin: var(--sp-2) 0; }
-.md-table-wrap { max-width: 100%; overflow-x: auto; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); }
+.md-table-wrap { max-width: 100%; overflow-x: auto; border-radius: var(--r-md); border: 1px solid var(--hair); }
 .md-table-copy.mk-swap-ib { position: absolute; top: var(--sp-1); right: var(--sp-1); min-width: 28px; height: 28px; background: var(--raised); color: var(--ink2); box-shadow: 0 0 0 1px var(--hair); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .md-table-box:hover .md-table-copy.mk-swap-ib, .md-table-box:focus-within .md-table-copy.mk-swap-ib, .md-table-copy[data-state="active"] { opacity: 1; }
 .md-cell-list { margin: 0; padding-left: var(--sp-4); }
 .md-cell-list li { margin: 0; }
 @media (hover: none), (pointer: coarse) { .md-table-copy.mk-swap-ib { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .md-table-copy.mk-swap-ib { transition: none; } }
-.md-table { border-collapse: collapse; width: 100%; font-size: var(--fs-sm); }
-.md-table th, .md-table td { padding: 5px var(--sp-25); text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; }
-.md-table th { background: var(--wash); color: var(--ink2); font-weight: var(--fw-semibold); white-space: nowrap; }
+/* Separate borders: joined ones are painted once for each cell they touch, which doubled the see-through hairline. */
+.md-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: var(--fs-sm); }
+.md-table th, .md-table td { padding: 5px var(--sp-25); text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; overflow-wrap: break-word; } /* whole words: the thread's `anywhere` let a column shrink until its words broke */
+.md-table td .md-code { white-space: nowrap; }
+.md-table th { background: var(--wash); color: var(--ink2); font-weight: var(--fw-semibold); }
 .md-table tr:last-child td { border-bottom: 0; }
 .md-quote { margin: var(--sp-2) 0; padding: var(--sp-05) 0 var(--sp-05) var(--sp-3); border-left: 2px solid var(--hair2); color: var(--ink2); }
 .md-hr { height: 1px; margin: var(--sp-35) 0; border: 0; background: var(--hair); }
