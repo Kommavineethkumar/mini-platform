@@ -13,8 +13,8 @@ export function ItemScreen({ id }: { id: string }) {
   const save = (e: FormEvent) => {
     e.preventDefault();
     // Only what was changed here, so that another window's change of the other field stays.
-    const change = Object.fromEntries(Object.entries(draft).filter(([f, v]) => v !== item[f as keyof typeof draft]));
-    act(() => db.write(`Change ${item.name}`, (t) => t.items.update(id, { ...change, changed: Date.now() })));
+    const change = { ...Object.fromEntries(Object.entries(draft).filter(([f, v]) => v !== item[f as keyof typeof draft])), changed: Date.now() };
+    act(() => db.write(`Change ${item.name}`, (t) => t.items.update(id, change)));
   };
   return (
     <>

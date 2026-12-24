@@ -14,8 +14,9 @@ export function ListScreen() {
   const { rows, total } = db.tables.items.find({ words: useDeferredValue(words), sort: "-id" });
   const add = (e: FormEvent) => {
     e.preventDefault();
+    const item = { name: name.trim(), note: "", changed: Date.now() };
     try {
-      db.write(`Add ${name.trim() || "an item"}`, (t) => t.items.insert({ name: name.trim(), note: "", changed: Date.now() }));
+      db.write(`Add ${item.name}`, (t) => t.items.insert(item));
       setName(""); setError("");
     } catch (x) { setError((x as Error).message); }
   };

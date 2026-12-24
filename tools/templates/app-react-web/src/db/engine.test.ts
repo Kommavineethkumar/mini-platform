@@ -148,6 +148,15 @@ test("rows that grow and shrink stay whole", async () => {
   assert.throws(() => db.write("Add", (t) => t.boxes.insert({ ...box(7), name: "x".repeat(500_000) })), /too long/);
 });
 
+test("an action says so when there is more data than it has room for", async () => {
+  const m = memory(), db = await openDb(schema, m.store, { retry: true });
+  db.write("Import", (t) => { for (let i = 0; i < 130_000; i++) t.boxes.insert(box(i)); });
+  await db.saved();
+  db.close();
+  await assert.rejects(openDb(schema, m.store), /holds 130000 rows/);
+  await assert.rejects(openDb({ ...schema, version: 2 }, m.store), /Open this app's window once/);
+});
+
 test("a change that no longer fits another window's is named, not dropped in silence", async () => {
   const m = memory(), a = await openDb(schema, m.store, { retry: true }), b = await openDb(schema, m.store, { retry: true });
   a.write("Add", (t) => t.boxes.insert(box(1)));

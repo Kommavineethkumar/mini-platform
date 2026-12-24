@@ -7,6 +7,8 @@
 
 /** A mistake to tell the person about, in plain words. */
 export class Problem extends Error {}
+/** More data than an action has room for. The page has. */
+export class NoRoom extends Problem {}
 
 export type Row = { id: string };
 type Field<R> = Extract<keyof R, string>;
@@ -82,47 +84,66 @@ export interface Store {
   remove(keys: string[]): Promise<void>;
 }
 
-interface Head { schema: number; id: string; /** The last saves, so a window whose answer was lost sees that its save got through. */ saves: string[]; tables: Record<string, [key: string, size: number][]> }
+interface Head { schema: number; id: string; /** The last saves, so a window whose answer was lost sees that its save got through. */ saves: string[]; tables: Record<string, [key: string, size: number, rows: number][]> }
 interface Stored { c: string[]; r: unknown[][] }
-interface Piece { key?: string; /** Being stored under this name now. */ sent?: string; changed: boolean; rows: Set<string>; size: number }
+interface Piece<R extends Row = any> { key?: string; /** Being stored under this name now. */ sent?: string; changed: boolean; rows: Map<string, R>; size: number }
 interface Write { seq: number; name: string; seed: string; run: (t: any) => unknown }
 interface Try { id: string; seq: number; head: Head; entries: Entries; gone: string[]; pieces: Piece[] }
 
 const PREFIX = "db.", HEAD = "db.head", PIECE = 32_000, MAX_ROW = 400_000, BATCH = 2_000_000, READ = 700_000, OLD_MS = 3_600_000;
+/** What an action has room for: Mini gives a worker 64 MB, and a row there takes about 400 bytes and twice its size. */
+const LEAN_ROOM = 48_000_000, LEAN_UPGRADE = 22_000_000;
 const PLAIN = /^[\x00-\x7f]*$/;
 /** Bytes, near enough to keep every request inside its limit. */
 const sizeOf = (json: string) => (PLAIN.test(json) ? json.length : json.length * 3);
+const weigh = (row: Row) => sizeOf(JSON.stringify(Object.values(row)));
 const fold = (v: unknown) => { const s = String(v ?? "").toLowerCase(); return PLAIN.test(s) ? s : s.normalize("NFD").replace(/\p{M}/gu, ""); };
 const stamp = () => Date.now().toString(36).padStart(9, "0") + Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => (b % 36).toString(36)).join("");
 const plain = (v: unknown): boolean => v === null || typeof v === "string" || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v)) || (Array.isArray(v) ? v.every(plain) : typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype && Object.values(v!).every((x) => x === undefined || plain(x)));
 
+/** Which rows have a value in one field. Most values of a `unique` field have one row, so that one is kept without a set around it. */
+class Lookup {
+  private seen = new Map<unknown, string | Set<string>>();
+  get(v: unknown): Iterable<string> { const ids = this.seen.get(v ?? null); return ids === undefined ? [] : typeof ids === "string" ? [ids] : ids; }
+  add(v: unknown, id: string) {
+    const ids = this.seen.get((v ??= null));
+    if (ids === undefined) this.seen.set(v, id); else if (typeof ids !== "string") ids.add(id); else if (ids !== id) this.seen.set(v, new Set([ids, id]));
+  }
+  remove(v: unknown, id: string) {
+    const ids = this.seen.get((v ??= null));
+    if (ids === id) this.seen.delete(v); else if (typeof ids === "object" && ids.delete(id) && !ids.size) this.seen.delete(v);
+  }
+}
+
 class Table<R extends Row> implements Reader<R> {
-  rows = new Map<string, R>();
-  pieces = new Set<Piece>();
-  private at = new Map<string, Piece>();
-  private open?: Piece;
-  private lookups = new Map<string, Map<unknown, Set<string>>>();
-  private texts = new Map<string, string>();
-  private sorted = new Map<string, R[]>();
   readonly name: string;
   readonly def: TableDef<R>;
-  constructor(name: string, def: TableDef<R>) { this.name = name; this.def = def; for (const f of [...(def.unique ?? []), ...(def.index ?? [])]) this.lookups.set(f, new Map()); }
+  pieces = new Set<Piece<R>>();
+  private at = new Map<string, Piece<R>>();
+  /** New rows go here while it has room. */
+  private open?: Piece<R>;
+  /** Made when first asked for, as are the texts to search and the orders. */
+  private lookups = new Map<string, Lookup>();
+  private texts?: Map<string, string>;
+  private sorted = new Map<string, R[]>();
 
-  get count() { return this.rows.size; }
-  get = (id: string) => this.rows.get(id);
-  all = () => this.rows.values();
+  constructor(name: string, def: TableDef<R>, lean: boolean) { this.name = name; this.def = def; if (!lean) this.texts = new Map(); }
+
+  get count() { return this.at.size; }
+  get = (id: string) => this.at.get(id)?.rows.get(id);
+  *all(): Iterable<R> { for (const p of this.pieces) yield* p.rows.values(); }
 
   find = (ask: Find<R> = {}): { rows: R[]; total: number } => {
     const { where, filter, sort, offset = 0, limit = Infinity } = ask;
     const words = fold(ask.words).split(/\s+/).filter(Boolean);
     if (words.length && !this.def.search?.length) throw new Error(`Name the fields to look in under \`search\` for the table ${this.name}.`);
     const exact = (Object.entries(where ?? {}) as [Field<R>, unknown][]).filter(([, v]) => v !== undefined);
-    const quick = exact.find(([f]) => this.lookups.has(f));
+    const quick = exact.find(([f]) => this.def.unique?.includes(f) || this.def.index?.includes(f));
     let from: Iterable<R>;
     if (quick) {
-      const some = [...(this.lookups.get(quick[0])!.get(quick[1]) ?? [])].map((id) => this.rows.get(id)!);
+      const some = Array.from(this.lookup(quick[0]).get(quick[1]), (id) => this.get(id)!);
       from = sort ? some.sort(this.order(sort)) : some;
-    } else from = sort ? this.inOrder(sort) : this.rows.values();
+    } else from = sort ? this.inOrder(sort) : this.all();
     const rows: R[] = [];
     let total = 0;
     each: for (const row of from) {
@@ -134,96 +155,103 @@ class Table<R extends Row> implements Reader<R> {
     }
     return { rows, total };
   };
+  private lookup(f: Field<R>): Lookup {
+    let l = this.lookups.get(f);
+    if (!l) { this.lookups.set(f, (l = new Lookup())); for (const row of this.all()) l.add(row[f], row.id); }
+    return l;
+  }
   private text(row: R) {
-    let t = this.texts.get(row.id);
-    if (t === undefined) this.texts.set(row.id, (t = this.def.search!.map((f) => fold(row[f])).join("\n")));
+    let t = this.texts?.get(row.id);
+    if (t === undefined) { t = this.def.search!.map((f) => fold(row[f])).join("\n"); this.texts?.set(row.id, t); }
     return t;
   }
   private order(sort: string): (a: R, b: R) => number {
-    const down = sort.startsWith("-"), f = (down ? sort.slice(1) : sort) as Field<R>, keys = new Map<unknown, unknown>();
-    const key = (r: R) => { const v = r[f]; if (typeof v !== "string") return v; let k = keys.get(v); if (k === undefined) keys.set(v, (k = fold(v))); return k; };
-    return (a, b) => { const x = key(a) as any, y = key(b) as any; return x === y ? (a.id < b.id ? -1 : 1) : x == null || x === "" ? 1 : y == null || y === "" ? -1 : (x < y ? -1 : 1) * (down ? -1 : 1); };
+    const down = sort.startsWith("-"), f = (down ? sort.slice(1) : sort) as Field<R>, keys = new Map<string, string>();
+    const key = (r: R): any => { const v = r[f]; if (typeof v !== "string" || f === "id") return v; let k = keys.get(v); if (k === undefined) keys.set(v, (k = fold(v))); return k; };
+    return (a, b) => { const x = key(a), y = key(b); return x === y ? (a.id < b.id ? -1 : 1) : x == null || x === "" ? 1 : y == null || y === "" ? -1 : (x < y ? -1 : 1) * (down ? -1 : 1); };
   }
-  /** Sorted once, and kept until the table changes. */
   private inOrder(sort: string): R[] {
     let s = this.sorted.get(sort);
-    if (!s) this.sorted.set(sort, (s = [...this.rows.values()].sort(this.order(sort))));
+    if (!s) this.sorted.set(sort, (s = [...this.all()].sort(this.order(sort))));
     return s;
   }
 
-  check(row: R) {
-    for (const [f, v] of Object.entries(row)) if (v !== undefined && !plain(v)) throw new Problem(`${this.name}.${f} cannot be stored: use text, a number, true or false, null, or a list or object of these.`);
+  check(row: R, old?: R) {
+    for (const [f, v] of Object.entries(row)) if (!plain(v)) throw new Problem(`${this.name}.${f} cannot be stored: use text, a number, true or false, null, or a list or object of these.`);
     for (const f of this.def.needs ?? []) if (row[f] == null || (row[f] as unknown) === "") throw new Problem(`Fill in the ${f}.`);
     for (const f of this.def.unique ?? []) {
-      if (row[f] == null || (row[f] as unknown) === "") continue;
-      for (const id of this.lookups.get(f)!.get(row[f]) ?? []) if (id !== row.id) throw new Problem(`There is already one with the ${f} ${String(row[f])}.`);
+      if (row[f] == null || (row[f] as unknown) === "" || row[f] === old?.[f]) continue;
+      for (const id of this.lookup(f).get(row[f])) if (id !== row.id) throw new Problem(`There is already one with the ${f} ${String(row[f])}.`);
     }
   }
-  /** Puts a row in, in place of the one with its id. `into`: the stored piece it was read from. */
-  set(row: R, into?: Piece) {
-    const old = this.rows.get(row.id);
-    const size = into ? 0 : sizeOf(JSON.stringify(Object.values(row)));
+  /** Puts a row in, in place of the one with its id. */
+  set(row: R, into = this.at.get(row.id)) {
+    const size = weigh(row);
     if (size > MAX_ROW) throw new Problem("This is too long to store in one row.");
-    let piece = into ?? this.at.get(row.id);
-    if (!piece) {
-      if (!this.open || this.open.size >= PIECE) this.pieces.add((this.open = { changed: true, rows: new Set(), size: 0 }));
-      piece = this.open;
+    if (!into) {
+      if (!this.open || this.open.size >= PIECE) this.pieces.add((this.open = { changed: true, rows: new Map(), size: 0 }));
+      into = this.open;
     }
-    if (!into) { piece.size += size - (old ? sizeOf(JSON.stringify(Object.values(old))) : 0); piece.changed = true; }
-    if (old) this.unlook(old);
-    piece.rows.add(row.id);
-    this.at.set(row.id, piece);
-    this.rows.set(row.id, row);
-    for (const [f, seen] of this.lookups) { const v = row[f as keyof R] ?? null, ids = seen.get(v); if (ids) ids.add(row.id); else seen.set(v, new Set([row.id])); }
-    this.texts.delete(row.id);
+    const old = this.get(row.id);
+    into.size += size - (old ? weigh(old) : 0);
+    into.changed = true;
+    into.rows.set(row.id, row);
+    this.at.set(row.id, into);
+    for (const [f, l] of this.lookups) { if (old) l.remove(old[f as keyof R], row.id); l.add(row[f as keyof R], row.id); }
+    this.texts?.delete(row.id);
     this.sorted.clear();
   }
   delete(id: string) {
-    const old = this.rows.get(id), piece = this.at.get(id);
+    const old = this.get(id), piece = this.at.get(id);
     if (!old || !piece) return;
-    this.unlook(old);
     piece.rows.delete(id);
-    piece.size -= sizeOf(JSON.stringify(Object.values(old)));
+    piece.size -= weigh(old);
     piece.changed = true;
-    this.rows.delete(id); this.at.delete(id); this.texts.delete(id); this.sorted.clear();
+    this.lose(old);
   }
-  private unlook(row: R) { for (const [f, seen] of this.lookups) { const v = row[f as keyof R] ?? null, ids = seen.get(v); if (ids?.delete(row.id) && !ids.size) seen.delete(v); } }
-
-  /** Forgets a piece and its rows, to read it again. */
-  forget(piece: Piece) {
-    for (const id of piece.rows) { this.unlook(this.rows.get(id)!); this.rows.delete(id); this.at.delete(id); this.texts.delete(id); }
-    this.pieces.delete(piece);
-    if (this.open === piece) this.open = undefined;
+  private lose(row: R) {
+    this.at.delete(row.id);
+    for (const [f, l] of this.lookups) l.remove(row[f as keyof R], row.id);
+    this.texts?.delete(row.id);
     this.sorted.clear();
   }
-  read(key: string, size: number, stored: Stored) {
-    const piece: Piece = { key, size, changed: false, rows: new Set() }, { c, r } = stored, blank = { ...this.def.defaults };
-    for (const f of c) delete (blank as any)[f];
-    this.pieces.add(piece);
-    for (const values of r) { const row: any = {}; for (let i = 0; i < c.length; i++) row[c[i]] = values[i]; this.set(Object.assign(row, blank), piece); }
+
+  /** Forgets a piece and its rows, to read it again. */
+  forget(piece: Piece<R>) {
+    for (const row of piece.rows.values()) this.lose(row);
+    this.pieces.delete(piece);
+    if (this.open === piece) this.open = undefined;
   }
-  /** New rows go into the last piece that has room. */
-  settle() { this.open = undefined; for (const p of this.pieces) if (p.size < PIECE) this.open = p; }
-  write(piece: Piece): Stored {
-    const rows = [...piece.rows].map((id) => this.rows.get(id)! as any), c = new Set<string>();
-    for (const row of rows) for (const f in row) c.add(f);
+  /** The rows of a stored piece. A field it was stored without gets its default. */
+  read({ c, r }: Stored): R[] {
+    const blank: any = { ...this.def.defaults };
+    for (const f of c) delete blank[f];
+    return r.map((values) => { const row = {} as any; for (let i = 0; i < c.length; i++) row[c[i]] = values[i]; return Object.assign(row, blank); });
+  }
+  add(key: string, size: number, rows: R[]) {
+    const piece: Piece<R> = { key, size, changed: false, rows: new Map(rows.map((row) => [row.id, row])) };
+    this.pieces.add(piece);
+    for (const row of rows) { this.at.set(row.id, piece); for (const [f, l] of this.lookups) l.add(row[f as keyof R], row.id); }
+    this.sorted.clear();
+    if (size < PIECE) this.open = piece;
+  }
+  write(piece: Piece<R>): Stored {
+    const c = new Set<string>();
+    for (const row of piece.rows.values()) for (const f in row) c.add(f);
     const cols = [...c];
-    return { c: cols, r: rows.map((row) => cols.map((f) => row[f] ?? null)) };
+    return { c: cols, r: Array.from(piece.rows.values(), (row: any) => cols.map((f) => row[f] ?? null)) };
   }
   /** Splits pieces that grew, and moves what is left of small ones, so that every save stays small. */
   tidy() {
     for (const p of [...this.pieces]) {
       if (!p.changed) continue;
-      if (p.size > 2 * PIECE && p.rows.size > 1) {
-        let q: Piece | undefined;
-        const rows = [...p.rows].map((id) => this.rows.get(id)!);
+      const rows = [...p.rows.values()];
+      if (!rows.length) this.forget(p);
+      else if (p.size > 2 * PIECE && rows.length > 1) {
+        let q: Piece<R> | undefined;
         this.forget(p);
-        for (const row of rows) { if (!q || q.size >= PIECE) this.pieces.add((q = { changed: true, rows: new Set(), size: 0 })); this.at.set(row.id, q); this.set(row); }
-      } else if (p.size < PIECE / 4 && this.open && p !== this.open && this.open.size < PIECE) {
-        const rows = [...p.rows].map((id) => this.rows.get(id)!);
-        this.forget(p);
-        for (const row of rows) this.set(row);
-      } else if (!p.rows.size && p !== this.open) this.pieces.delete(p);
+        for (const row of rows) { if (!q || q.size >= PIECE) this.pieces.add((q = { changed: true, rows: new Map(), size: 0 })); this.set(row, q); }
+      } else if (p.size < PIECE / 4 && this.open && p !== this.open && this.open.size < PIECE) { this.forget(p); for (const row of rows) this.set(row); }
     }
   }
 }
@@ -254,7 +282,7 @@ export class Db<T extends Tables> {
 
   constructor(schema: Schema<T>, store: Store, retry: boolean) {
     this.schema = schema; this.store = store; this.retry = retry;
-    this.all = Object.entries(schema.tables).map(([name, def]) => new Table(name, def));
+    this.all = Object.entries(schema.tables).map(([name, def]) => new Table(name, def, !retry));
     this.tables = Object.fromEntries(this.all.map((t) => [t.name, t])) as any;
   }
 
@@ -262,7 +290,8 @@ export class Db<T extends Tables> {
 
   /**
    * Changes rows, on the screen at once and stored right after. All of `run` happens or, when it throws, none of it. It may run again
-   * on top of another window's changes, so it reads what it needs from the tables it is given and does nothing else.
+   * on top of another window's changes, so it reads what it needs from the tables it is given and does nothing else:
+   * take the time, and anything random, before it.
    * `name` is what the person reads if it cannot be stored, such as "Move 3 boxes".
    */
   write<O>(name: string, run: (t: Writers<T>) => O): O {
@@ -312,12 +341,12 @@ export class Db<T extends Tables> {
     const undo: (() => void)[] = [];
     let n = 0;
     const writers = Object.fromEntries(this.all.map((t) => {
-      const put = (given: Row) => { const row: any = {}; for (const [f, v] of Object.entries(given)) row[f] = v ?? null; const old = t.rows.get(row.id); t.check(row); t.set(row); undo.push(() => (old ? t.set(old) : t.delete(row.id))); return row; };
+      const put = (given: Row) => { const row: any = {}; for (const [f, v] of Object.entries(given)) row[f] = v ?? null; const old = t.get(row.id); t.check(row, old); t.set(row); undo.push(() => (old ? t.set(old) : t.delete(row.id))); return row; };
       const writer: Writer<any> = {
-        get count() { return t.count; }, get: t.get, find: t.find, all: t.all,
-        insert: (row) => { const id = row.id ?? w.seed + (n++).toString(36).padStart(4, "0"); if (t.rows.has(id)) throw new Problem("This was added already."); return put({ ...t.def.defaults, ...row, id }); },
-        update: (id, change) => { const old = t.rows.get(id); if (!old) throw new Problem("It is no longer there."); return put({ ...old, ...change, id }); },
-        remove: (id) => { const old = t.rows.get(id); if (!old) return; t.delete(id); undo.push(() => t.set(old)); },
+        get count() { return t.count; }, get: t.get, find: t.find, all: () => t.all(),
+        insert: (row) => { const id = row.id ?? w.seed + (n++).toString(36).padStart(4, "0"); if (t.get(id)) throw new Problem("This was added already."); return put({ ...t.def.defaults, ...row, id }); },
+        update: (id, change) => { const old = t.get(id); if (!old) throw new Problem("It is no longer there."); return put({ ...old, ...change, id }); },
+        remove: (id) => { const old = t.get(id); if (!old) return; t.delete(id); undo.push(() => t.set(old)); },
       };
       return [t.name, writer];
     }));
@@ -389,7 +418,7 @@ export class Db<T extends Tables> {
     for (const t of this.all) {
       t.tidy();
       for (const p of t.pieces) if (p.changed && p.rows.size) { p.sent = `${PREFIX}${id}.${pieces.length}`; p.changed = false; entries[p.sent] = t.write(p); pieces.push(p); }
-      tables[t.name] = [...t.pieces].filter((p) => p.rows.size).map((p) => [(p.sent ?? p.key)!, p.size]);
+      tables[t.name] = [...t.pieces].filter((p) => p.rows.size).map((p) => [(p.sent ?? p.key)!, p.size, p.rows.size]);
     }
     const kept = new Set(Object.values(tables).flatMap((l) => l.map(([k]) => k)));
     const gone = Object.values(this.base?.tables ?? {}).flatMap((l) => l.map(([k]) => k)).filter((k) => !kept.has(k));
@@ -398,17 +427,22 @@ export class Db<T extends Tables> {
 
   /** Takes the stored database as it is now, and puts the changes that still wait on top. */
   private async pull() {
-    const got = new Map<string, Stored>();
+    const got = new Map<string, Row[]>();
     for (let again = 0; ; again++) {
       const head = (await this.store.get([HEAD]))[HEAD] as Head | undefined;
       if (head && head.schema > this.schema.version) throw new Problem("This data was changed by a newer version of this app. Update the app, or open it again.");
+      if (head && !this.retry) {
+        const list = Object.values(head.tables).flat(), room = list.reduce((n, [, size, rows]) => n + rows * 400 + size * 2, 0);
+        if (head.schema < this.schema.version && room > LEAN_UPGRADE) throw new NoRoom("Open this app's window once: it brings the data up to date for the new version first.");
+        if (room > LEAN_ROOM) throw new NoRoom(`This app holds ${list.reduce((n, [, , rows]) => n + rows, 0)} rows, more than an action can read at once. Its own window can.`);
+      }
       if (head?.id === this.base?.id) { for (const t of this.all) for (const p of t.pieces) if (p.sent) { p.sent = undefined; p.changed = true; } return; }
       // The rows of a piece are as stored when nothing changed them since. The person may type while the rest is read: look again after.
       const same = (p: Piece) => p.key && !p.sent && !p.changed;
       const missing = () => {
         const have = new Set(got.keys());
         for (const t of this.all) for (const p of t.pieces) if (same(p)) have.add(p.key!);
-        return this.all.flatMap((t) => head?.tables[t.name] ?? []).filter(([k]) => !have.has(k));
+        return this.all.flatMap((t) => (head?.tables[t.name] ?? []).map(([key, size]) => ({ key, size, t }))).filter((x) => !have.has(x.key));
       };
       let whole = true;
       for (let list = missing(); list.length && whole; list = missing()) whole = await this.fetch(list, got);
@@ -417,8 +451,7 @@ export class Db<T extends Tables> {
       for (const t of this.all) {
         const list = head?.tables[t.name] ?? [], keep = new Set(list.map(([k]) => k)), held = new Set<string>();
         for (const p of [...t.pieces]) if (same(p) && keep.has(p.key!)) held.add(p.key!); else t.forget(p);
-        for (const [key, size] of list) if (!held.has(key)) t.read(key, size, got.get(key)!);
-        t.settle();
+        for (const [key, size] of list) if (!held.has(key)) t.add(key, size, got.get(key)!);
       }
       this.base = head;
       const through = Math.max(0, ...(head?.saves ?? []).map((id) => this.tries.get(id) ?? 0));
@@ -433,16 +466,16 @@ export class Db<T extends Tables> {
     }
   }
 
-  private async fetch(list: [string, number][], got: Map<string, Stored>): Promise<boolean> {
-    const asks: string[][] = [[]];
+  private async fetch(list: { key: string; size: number; t: Table<any> }[], got: Map<string, Row[]>): Promise<boolean> {
+    const asks: (typeof list)[] = [[]];
     let size = 0;
-    for (const [key, n] of list) { if (size + n > READ && asks[0].length) { asks.unshift([]); size = 0; } asks[0].push(key); size += n; }
+    for (const x of list) { if (size + x.size > READ && asks[0].length) { asks.unshift([]); size = 0; } asks[0].push(x); size += x.size; }
     let whole = true;
     const next = async (): Promise<void> => {
-      const keys = asks.pop();
-      if (!keys) return;
-      const r = await this.store.get(keys);
-      for (const k of keys) if (r[k]) got.set(k, r[k] as Stored); else whole = false;
+      const some = asks.pop();
+      if (!some) return;
+      const r = await this.store.get(some.map((x) => x.key));
+      for (const { key, t } of some) if (r[key]) got.set(key, t.read(r[key] as Stored)); else whole = false;
       return next();
     };
     await Promise.all([next(), next(), next(), next()]);

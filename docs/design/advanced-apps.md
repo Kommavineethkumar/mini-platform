@@ -115,6 +115,7 @@ In the order it matters:
 | `host.process` op `confined`: only `cwd` can be written, a free `PORT`, network only with `network: true` | `crates/mini-caps/src/process.rs` |
 | `host.service`: `${appDir}`, `confined: true` in the manifest, op `request` for workers, a new version replaces the running helper | `crates/mini-host/src/service.rs` |
 | `mini app new <name> --stack react-python` | `tools/templates/app-react-python`, `crates/mini/src/appdev.rs` |
+| `mini app new <name> --stack react-web`: way 3, the database in the page and no server. Tables in memory, saved to `storage.kv` in pieces of about 32 KB with an atomic swap of the list of pieces | `tools/templates/app-react-web` (`src/db/engine.ts`) |
 | `platform.project.new.v1`, `.run.v1`, `.packages.v1`, skill `build-full-app` | `apps/platform` |
 
 - A worker may now manage its own app's helper for whoever called the action, as `schedule` already allows. Before, only the app or the Agent app itself could.
@@ -122,3 +123,5 @@ In the order it matters:
 - Known gaps: with the network on, `npm` can reach any address, not only the registry. The confined port rule also allows that port number on other computers. A stopped helper starts again on the next call, not by itself. `/etc` and `/proc` can be read, so a held program can see which other programs run and how they were started. It can't read their memory or environment. That held only for ordinary users at first: with Mini run as root it could read them, so a held program now gives up root's rights.
 - Found on the way: `mini app pack` never replaces a file, Mini's worker engine has no `URLSearchParams`, `mini app check` does not try an app's actions, and `agent.ask.v1` ends after 10 minutes, so long builds belong in the Agent's window.
 - Tests: `cargo test -p mini-caps confine`, `cargo test -p mini-host --test integration service::`, `cargo test -p mini appdev`, `apps/platform` with vitest.
+- Why `react-web` does not use SQLite: an app's page may not compile WebAssembly (its CSP has no `wasm-unsafe-eval`), and sql.js calls its build without WebAssembly deprecated. That build took 110 to 480 ms for searches and totals over 50,000 rows, against 8 to 57 ms with WebAssembly. Allowing WebAssembly is a decision for Mini's host and was not made here. A worker action also has no WebAssembly.
+- In `react-web` an action can read and write up to about 70,000 rows of eight short fields inside the worker's 64 MB. Above that it says so. `handler: "ui"` actions use the page's data instead, while Mini is open.
