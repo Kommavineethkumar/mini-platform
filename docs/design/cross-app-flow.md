@@ -586,6 +586,7 @@ address or reference, workspace) or holds the words, never what is in the thing;
 | file open in the Editor | `editor.read.v1` | `share.text` `{ title, text }`, as the Editor, the same way | the same | the same |
 | chat | `agent.conversations.read.v1` with `turns` | `share.text` `{ title, text, back }`, as the Agent: Mini's last answer, and the chat's id | the person's own messages; a private chat, or one kept in a Room, is refused by the Agent | the same |
 | board task | `teamboard.tasks.list.v1` | `share.text` `{ title, text, back }`, as Board: its id, title, notes (as the Board lists them, up to 600 characters) and due day | who it is for, who made it, comments, labels | the same |
+| event | `schedule.events.list.v1` for the day it was found on | `share.text` `{ title, text, back }`, as Schedule: its title, when it is, its notes; `back` is its id and that day | who hosts it, who is on it, its call link; an Only me event has no such row, and one that turns private is refused | the same |
 | selected text | nothing more | `share.text` `{ text }`, or `share.url` `{ url, title }` when it is one web address, as the app it was selected in | a password field's or a private tab's selection is never reported (`readBarSelection`) | the same |
 | typed text, clipboard entry | nothing more | the same two shapes, with no sender | copies that look like a secret never reach the clipboard list | the same; `frame/palette.sendTo.ui.test.ts`, `frame/intentChooser.choose.ui.test.ts` |
 
@@ -606,6 +607,21 @@ when Mini locks.
 | `answerAsk.ts` `askModel`, "Answer here" | the typed question and its follow-ups; the selected text only when the row says "with the selected text" | the person's own model | everything else in Mini: no app, tab, note, calendar, clipboard or date. A password field's or a private tab's selection is never reported (`readBarSelection`) | `answerHere.test.ts`, `answerAsk.test.ts`, `palette.answerHere.ui.test.ts` |
 | `answerOpen.ts` `handOver`, "Continue in the Agent" | view params `{ source: "launcher", attachments: [the exchange], prefill? }`, a draft: the person sends it | Agent | nothing more than what is on screen | `palette.answerHere.ui.test.ts` |
 | `answerOpen.ts` `save`, "Save as a note" | `notes.create.v1` with `{ text }`: the question, the answer, and that an AI wrote it | Notes | follow-ups and other answers | the same |
+
+## "@" in a question, from the launcher
+
+"Summarise @bud" in the launcher (⌘K) lists the person's own notes, files, tasks, events, tabs and chats of that name; a picked one stands
+in the question as "@Budget" and goes with it (`ui/shell/src/frame/palette/mention.ts`, `useMention.ts`). While a person types, only the
+search the launcher already has is asked, with the letters after "@". What a thing holds is read on the press that asks, by
+`mentionRun.ts` `readMentions` through `gatherHit` (the table under "Send to…": the same read-only actions, limits, refusals and
+workspace check). When one of them cannot be read, nothing is sent and the launcher says why. At most five things. The rows and the
+side say what goes before Return.
+
+| Exit (file) | What is sent | To | Private state left out | Tests |
+|---|---|---|---|---|
+| `mentionRun.ts` `openWith`, "Ask the agent" and Mod+Enter | view params `{ prompt, source: "palette", attachments }`: the question, and for each thing `{ kind: "text" \| "file", label, text, from? }` (at most 40,000 characters, saying when it was cut; `from` is the id of a note or a chat) or `{ kind: "page", label, url }`. With only names typed, `{ source: "launcher", attachments }`, a draft | Agent, and the person's own model | an Only me event is never offered; a private tab, a private chat, who is on an event or a task, a page's text | `mention.test.ts`, `palette.mention.ui.test.ts` |
+| `answerAsk.ts` `askModel`, "Answer here" | the question with each thing quoted under it (20,000 characters of each, 60,000 in all) | the person's own model, `textOnly` | the same | the same |
+| `mentionRun.ts` `mentionPayload`, from the floating launcher | `{ kind: "about", text, things: [{ label, hit }] }`: which things, never what is in them | Mini's main window, which reads them itself (`runMentionPayload`) | the same | the same |
 
 ## Text tools in the launcher
 
