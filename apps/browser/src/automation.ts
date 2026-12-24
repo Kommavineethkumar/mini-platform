@@ -22,6 +22,7 @@ import { automationOf } from "./engines/registry";
 import { actionDone, forgetOverlay, holdGrab, pointAt } from "./overlay";
 import { assertMayChange } from "./agentReadPages";
 import { assertNotBlocked, BlockedByDialog, callOf, ensureLive, assertNotStopped, assertStillAllowed, mustBeDriving, pickTab, type TabInput } from "./agentGuard";
+import { readWhole } from "./hidePartsLab";
 import { engineOfTab, evalIn, onPageClosed, pages, settled, waitNextLoad, webviewIdOf } from "./pages";
 import { tabs } from "./state";
 import { wv, type InputArgs, type Performed } from "./webview";
@@ -160,7 +161,7 @@ function validSnapshot(s: unknown): Snapshot {
 
 async function takeSnapshot(t: Target, a: { maxNodes?: number; includeHidden?: boolean; frameId?: string } = {}): Promise<Snapshot> {
   let raw: Snapshot;
-  try { raw = await wv.snapshot(t.wvId, { ...(a.frameId ? { frameId: a.frameId } : {}), ...(a.maxNodes ? { maxNodes: a.maxNodes } : {}), ...(a.includeHidden ? { includeHidden: true } : {}), bounds: true }); }
+  try { raw = await readWhole(t.tab.id, () => wv.snapshot(t.wvId, { ...(a.frameId ? { frameId: a.frameId } : {}), ...(a.maxNodes ? { maxNodes: a.maxNodes } : {}), ...(a.includeHidden ? { includeHidden: true } : {}), bounds: true })); }
   catch (e) { agentError(e, "Taking a snapshot"); }
   const s = validSnapshot(raw);
   // Only whole-page snapshots replace the cache; a frame's refs are added to it.
@@ -510,12 +511,12 @@ export async function waitForAction(input: TabInput & { text?: string; textGone?
     if (input.text) {
       const want = input.text.slice(0, 500);
       setAgentStep(tabId, `Waiting for “${clipText(want, 50)}”`);
-      await until(async () => { try { return !!(await evalIn<boolean>(tabId, hasTextScript(want))); } catch { return false; } }, `the text “${clipText(want, 80)}”`, true);
+      await until(async () => { try { return !!(await readWhole(tabId, () => evalIn<boolean>(tabId, hasTextScript(want)))); } catch { return false; } }, `the text “${clipText(want, 80)}”`, true);
       matched = "text";
     } else if (input.textGone) {
       const want = input.textGone.slice(0, 500);
       setAgentStep(tabId, `Waiting for “${clipText(want, 50)}” to go`);
-      await until(async () => { try { return !(await evalIn<boolean>(tabId, hasTextScript(want))); } catch { return false; } }, `the text “${clipText(want, 80)}” to disappear`, true);
+      await until(async () => { try { return !(await readWhole(tabId, () => evalIn<boolean>(tabId, hasTextScript(want)))); } catch { return false; } }, `the text “${clipText(want, 80)}” to disappear`, true);
       matched = "textGone";
     } else if (input.ref) {
       const ref = needRef(input.ref);

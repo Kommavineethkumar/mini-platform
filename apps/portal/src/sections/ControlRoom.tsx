@@ -106,14 +106,14 @@ function Order({ order, reload, onOpenRun, isSelected, escalation }: {
   const pause = async () => {
     const { signal } = lifetime;
     if (needsAccessCheck || signal.aborted || !isSelected()) return;
-    const confirmed = await confirmDialog({ signal, title: "Pause new work?", body: "No new work in this work order is handed to a bot until it is resumed. Work already claimed, running or finished is not stopped or undone.", confirmLabel: "Pause dispatch" });
+    const confirmed = await confirmDialog({ signal, title: "Pause new work?", body: "No new work in this work order is handed to a bot until it is resumed. Work already claimed, running or finished is not stopped or undone.", confirmLabel: "Pause new work" });
     if (!confirmed || signal.aborted || !isSelected()) return;
     await run({ done: "New work paused", signal }, () => intervene(() => api.pauseDispatch(order.id, { revision: order.revision, reason })), reload);
   };
   const resume = async () => {
     if (needsAccessCheck || !reviewed) return;
     setReviewed(false);
-    await run({ done: "Dispatch resumed under current permissions" },
+    await run({ done: "Work is handed out again" },
       () => intervene(() => api.resumeDispatch(order.id, { revision: order.revision, reviewed })), reload);
   };
   return (
@@ -135,25 +135,25 @@ function Order({ order, reload, onOpenRun, isSelected, escalation }: {
       ]} />
       {escalation}
       {!order.canIntervene ? (
-        <p class="muted" role="note">{order.cannotInterveneBecause ?? "You cannot intervene in this work order."}</p>
+        <p class="muted" role="note">{order.cannotInterveneBecause ?? "You can read this work order, but not pause it."}</p>
       ) : needsAccessCheck ? (
         <div style={{ marginTop: "var(--sp-3)" }}>
-          <p role="status">Portal must confirm your current permissions before you can intervene.</p>
-          <Button size="sm" onClick={() => void reload()}>Recheck intervention permissions</Button>
+          <p role="status">What you may do here may have changed. Check it before you pause or resume work.</p>
+          <Button size="sm" onClick={() => void reload()}>Check what you may do</Button>
         </div>
       ) : order.paused ? (
         <div style={{ marginTop: "var(--sp-3)" }}>
           <p>Paused{order.control.pausedBy ? ` by ${order.control.pausedBy.name}` : ""}{order.control.pausedAt ? ` ${ago(order.control.pausedAt)}` : ""}{order.control.reason ? `: ${order.control.reason}` : ""}. Pausing did not undo anything already completed; runs marked unknown may still finish.</p>
           <label style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
             <input type="checkbox" checked={reviewed} onChange={(e) => setReviewed((e.target as HTMLInputElement).checked)} />
-            I reviewed what is still in flight. Resuming dispatches again under current permissions.
+            I looked at what is still running. Bots can take new work again.
           </label>
-          <Button kind="primary" disabled={!reviewed} onClick={resume} title="Resume dispatch">Resume work</Button>
+          <Button kind="primary" disabled={!reviewed} onClick={resume}>Resume work</Button>
         </div>
       ) : (
         <div style={{ marginTop: "var(--sp-3)" }}>
           <TextArea label="Reason (shown to other supervisors)" value={reason} rows={2} onInput={setReason} />
-          <Button kind="danger" onClick={pause} title="Pause new dispatch">Pause new work</Button>
+          <Button kind="danger" onClick={pause}>Pause new work</Button>
         </div>
       )}
     </section>

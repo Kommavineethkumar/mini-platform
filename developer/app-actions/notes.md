@@ -2,7 +2,7 @@
 
 <!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
 
-Markdown notes for each workspace, with checklists, #tags and [[links]]. Search, pin, and let the agent read and write them. Its id is `dev.mini.notes`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+Write notes, to-do lists and ideas. Search, pin and link them, and let the agent read and write them. Its id is `dev.mini.notes`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
 
 | Action | What it does | |
 | --- | --- | --- |
@@ -21,6 +21,7 @@ Markdown notes for each workspace, with checklists, #tags and [[links]]. Search,
 | [Search notes](#search-notes-1) | Puts the cursor in the Notes search box. | Reads |
 | [Find what is kept about something](#find-what-is-kept-about-something) | Finds what Notes already keeps about a web page, an Agent chat or a document. | Reads |
 | [List the pages your notes link to](#list-the-pages-your-notes-link-to) | For the Browser's count of what links to the page in front: the notes that name web pages, and which pages. | Reads |
+| [Find the note beside a page or PDF](#find-the-note-beside-a-page-or-pdf) | For the Browser and the Reader, when a person takes notes beside what they read: which pages or PDFs have a note chosen for them and, with key, that one's note. | Reads |
 | [Export a note as a file](#export-a-note-as-a-file) | Gives a note as a file to save: Markdown (the note's text under a short header with its title and tags) or a web page that stands alone, with every character of the note escaped. | Reads |
 | [Check notes before importing](#check-notes-before-importing) | Says which of the given texts are already notes here, by a short mark of each text that Notes' import window works out, and what the last import was. | Reads |
 | [Export all notes](#export-all-notes) | Gives every note as a Markdown file that Notes can import again exactly as it is, with its dates, pin and kind, up to 200 notes or about 1 MB in one answer. | Reads |
@@ -38,6 +39,8 @@ Markdown notes for each workspace, with checklists, #tags and [[links]]. Search,
 | [Restore a note from Trash](#restore-a-note-from-trash) | Brings a note back from Trash with its text, pin and earlier versions as they were. | Changes |
 | [Restore an earlier version of a note](#restore-an-earlier-version-of-a-note) | Brings back an earlier version of a note's text. | Changes |
 | [Start a new note](#start-a-new-note) | Opens an empty note in the Notes view, ready to type. | Changes |
+| [Add words to the note beside a page or PDF](#add-words-to-the-note-beside-a-page-or-pdf) | For the Browser and the Reader only, when the person presses Add: puts the words they selected into the note they chose for this page or PDF, as a quote with its source. | Changes |
+| [Take back the last words added beside a page or PDF](#take-back-the-last-words-added-beside-a-page-or-pdf) | Takes the last words added with notes.beside.add.v1 back out of the note, while they still read as they were added. | Changes |
 | [Import Markdown files as notes](#import-markdown-files-as-notes) | Adds each .md file as a new plain note. | Changes |
 | [Add imported notes](#add-imported-notes) | Adds up to 200 notes read from another tool's export, each with its text and, when known, when it was made and last edited. | Changes |
 | [Add a line to a note](#add-a-line-to-a-note) | Adds one line at the end of a note, written as the line before it: a to-do after a to-do, a list item after a list item. | Changes |
@@ -498,6 +501,34 @@ It takes nothing.
 | `items` | list of objects |  |
 | `more` | boolean |  |
 
+## Find the note beside a page or PDF
+
+`notes.beside.find.v1`
+
+For the Browser and the Reader, when a person takes notes beside what they read: which pages or PDFs have a note chosen for them and, with key, that one's note. Any other app and an agent hear that none is chosen.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("notes.beside.find.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `key` | string | The page or PDF to answer the note of. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings |  |
+| `note` | object | The note: its id, its title and, when other people read it, the name of the team or project. |
+| `note.id` | string |  |
+| `note.title` | string |  |
+| `note.team` | string |  |
+
 ## Export a note as a file
 
 `notes.export.v1`
@@ -608,6 +639,7 @@ const out = await ctx.invoke("notes.create.v1", { text: "Call the plumber" });
 | `app` | string | The app the text was sent from. |
 | `kinFrom` | string | Kin: the Browser tab the capture came from, by its sidebar id, kept as a cites link only when Mini's Browser sent it. From an agent run, Mini fills in the chat the run belongs to, kept as a made link; leave it out. Ids only. |
 | `kinPage` | string | Kin: the page the Browser tab showed when it was saved (origin and path), kept on the cites link only with kinFrom from Mini's Browser. Leave it out. |
+| `back` | object | For an app that made the note of something it can open again: its own view and params, as { view, params }. Kept beside the note on this device and shown as the way back, never in its text. Agents leave it out. |
 
 **What comes back**
 
@@ -1073,6 +1105,60 @@ It takes nothing.
 | Field | Type | What it is |
 | --- | --- | --- |
 | `started` | boolean |  |
+
+## Add words to the note beside a page or PDF
+
+`notes.beside.add.v1`
+
+For the Browser and the Reader only, when the person presses Add: puts the words they selected into the note they chose for this page or PDF, as a quote with its source. Quotes from one place share one source line, and the same words are added once. To write in a note, an agent uses notes.append.v1.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("notes.beside.add.v1", { reading: {}, text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `reading` (needed) | object | The page (url, title) or the PDF (path, page, title and, when it came from the web, web) the words are from. |
+| `text` (needed) | string | The words. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `status` | "added", "there", "view", "none", "closed" | added; there: the note has these words from this place; view: a team's note, which the Notes view writes; none: no note is chosen; closed: the note is marked so that other apps only read it. |
+| `note` | object | The note: its id, its title and, when other people read it, the name of the team or project. |
+| `note.id` | string |  |
+| `note.title` | string |  |
+| `note.team` | string |  |
+| `undo` | string | For notes.beside.undo.v1. |
+
+## Take back the last words added beside a page or PDF
+
+`notes.beside.undo.v1`
+
+Takes the last words added with notes.beside.add.v1 back out of the note, while they still read as they were added.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("notes.beside.undo.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The undo the words were added with. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `removed` | boolean |  |
 
 ## Import Markdown files as notes
 

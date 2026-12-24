@@ -31,7 +31,7 @@ words, not whether the answers are right.
 * `apps/agent/src/core/compare.ts` (pure). `compareAsk` reads what is asked back from the message itself, so a message that waits
   in line, is sent again or is edited needs nothing kept beside it. `compareRules` goes to the model ahead of the attached blocks, never
   with a source's title in it. The answer is one JSON block, read strictly: every row, one cell for each source, no question left out.
-* `apps/agent/src/core/quoteCheck.ts` (pure). Line breaks, curly quotes, kinds of dash, soft hyphens, joined letters, Markdown marks
+* `sdk/js/src/quoteCheck.ts` (pure; Flashcards checks its cards with it too). Line breaks, curly quotes, kinds of dash, soft hyphens, joined letters, Markdown marks
   and words broken over two lines are folded on both sides. A changed letter, a left-out word or two passages joined into one
   is not found. Part of a word or of a number is not found either.
 * When the run ends, the block in the reply becomes a plain Markdown table that says "(not found in the source)" in words, so a

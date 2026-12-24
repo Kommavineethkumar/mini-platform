@@ -2,7 +2,7 @@
 import { FsEntry, mini } from "@mini/sdk";
 import { isSystemClutter } from "@mini/kit/src/nativePath";
 import { platformKind } from "@mini/kit/src/platform";
-import { IGNORE_DIRS, join, toHostPath } from "./paths";
+import { FILES_KEEPS, IGNORE_DIRS, join, toHostPath } from "./paths";
 import { noteSaved } from "./saved";
 
 export const fsx = {
@@ -16,9 +16,9 @@ export const fsx = {
 /** What the system leaves in folders and nobody opens: `.DS_Store`, and on Windows `desktop.ini` and the like. */
 const clutter = (name: string): boolean => name === ".DS_Store" || isSystemClutter(name, platformKind());
 
-/** Folders first, then files, case-insensitive; `.git` and the system's own files are hidden. */
+/** Folders first, then files, case-insensitive; `.git`, what Files keeps for itself and the system's own files are hidden. */
 export function sortEntries(entries: FsEntry[]): FsEntry[] {
-  return entries.filter((e) => e.name !== ".git" && !clutter(e.name)).sort((a, b) => (a.kind === "dir" ? 0 : 1) - (b.kind === "dir" ? 0 : 1) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  return entries.filter((e) => e.name !== ".git" && !FILES_KEEPS.includes(e.name) && !clutter(e.name)).sort((a, b) => (a.kind === "dir" ? 0 : 1) - (b.kind === "dir" ? 0 : 1) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 }
 
 /** Folders read at the same time. */

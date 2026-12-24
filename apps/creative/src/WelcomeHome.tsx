@@ -4,6 +4,7 @@ import { useEffect, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Icon, type CollabPeerLike } from "@mini/kit";
 import type { ComponentChildren } from "preact";
+import { shortLinks } from "./CardWords";
 import { dateText, KIND_ICON, KIND_LABEL, timeLeft, type Listed, type SessionList } from "./model";
 import { hopFrom } from "./hop";
 import { PeopleHere } from "./PeopleHere";
@@ -77,12 +78,12 @@ export function LiveTiles({ rows, fresh = [], inside = [], insideCount, now, onO
             : row.ends !== undefined ? timeLeft(row.ends, now) : "";
           return (
             <li key={row.session} class={`live-tile ${row.kind}${mode === "live" ? "" : ` ${mode}`}`} data-session={row.session} style={{ "--i": i }}>
-              <button type="button" class="live-tile-open session-open" aria-label={`Hop into ${row.title}`} onClick={(e) => { hopFrom((e.currentTarget as Element).closest(".live-tile")); onOpen(row); }}>
+              <button type="button" class="live-tile-open session-open" aria-label={`Hop into ${shortLinks(row.title)}`} onClick={(e) => { hopFrom((e.currentTarget as Element).closest(".live-tile")); onOpen(row); }}>
                 <span class="live-tile-top">
                   <span class="live-mark"><span class="live-dot" aria-hidden="true" />{mode === "fresh" ? "Just started" : mode === "inside" ? "People inside" : "Live"}</span>
                   {left && <span class="live-left">{left}</span>}
                 </span>
-                <span class="live-tile-title">{row.title}</span>
+                <span class="live-tile-title">{shortLinks(row.title)}</span>
                 <span class="live-tile-meta">
                   <span class="kind-chip"><Icon name={KIND_ICON[row.kind]} size={12} />{KIND_LABEL[row.kind]}</span>
                   <span class="muted">Started by {row.by.name}</span>
@@ -114,11 +115,11 @@ export function SoonTiles({ rows, now, onOpen }: { rows: readonly Listed[]; now:
           const imminent = starts - now <= 5 * 60_000;
           return (
             <li key={row.session} class={`soon-tile ${row.kind}${imminent ? " imminent" : ""}`} data-session={row.session} style={{ "--i": i, "--near": near.toFixed(3) }}>
-              <button type="button" class="soon-tile-open session-open" aria-label={`Open ${row.title} early, starts ${startsText(starts, now)}`} onClick={(e) => { hopFrom((e.currentTarget as Element).closest(".soon-tile")); onOpen(row); }}>
+              <button type="button" class="soon-tile-open session-open" aria-label={`Open ${shortLinks(row.title)} early, starts ${startsText(starts, now)}`} onClick={(e) => { hopFrom((e.currentTarget as Element).closest(".soon-tile")); onOpen(row); }}>
                 <span class="soon-ring" aria-hidden="true"><Icon name={KIND_ICON[row.kind]} size={14} /></span>
                 <span class="soon-words">
                   <span class="soon-when">Starts {startsText(starts, now)}</span>
-                  <span class="soon-title">{row.title}</span>
+                  <span class="soon-title">{shortLinks(row.title)}</span>
                   <span class="muted">{KIND_LABEL[row.kind]} · {row.by.name}</span>
                 </span>
                 <span class="soon-go" aria-hidden="true">Open early</span>

@@ -69,6 +69,33 @@ describe("Find what the team said", () => {
     expect(all.find((i) => i.id === "t:t1")!.actions![0]).toMatchObject({ do: "link", url: "mini://open?app=dev.mini.teamboard&item=task%3At1&ws=w1&prj=p1" });
   });
 
+  it("narrows to one person or one app, from the people and apps the team's own lists name", async () => {
+    const NOTES = "dev.mini.notes", nid = discussionEntryId(NOTES, "n"), ASHA = { id: "u_asha", name: "Asha" };
+    const p = fakePortal({
+      items: [talk("a", { decided: DECIDED }), talk("b", { last: ASHA }), [nid, entryValue({ id: nid, app: NOTES, key: "n", title: "Friday note", conversation: "c_9", count: 4, lastSeq: 4, lastAt: AT - H, last: ASHA, seq: 2, decided: [{ id: "m_9", seq: 4, text: "Friday is fine", by: ASHA, at: AT - H }] })]],
+      board: { tasks: [{ id: "t1", title: "Friday mail", column: "todo", updatedAt: AT }] },
+    });
+    const a = p.channel(discussionTitle(APP, "a"), ["u_asha"]), n = p.channel(discussionTitle(NOTES, "n"), ["u_asha"]);
+    p.say(a, "u_ben", "friday or monday?", { at: AT - H }); p.say(a, "u_asha", "friday for me", { at: AT }); p.say(n, "u_asha", "is friday free?", { at: AT });
+    const all = await screen(p), filter = all.filter!;
+    expect(filter).toEqual({ title: "Show", value: "all", options: [{ value: "all", title: "Everything" }, { value: "by:u_asha", title: "By you" }, { value: "by:u_ben", title: "By Ben" }, { value: `app:${APP}`, title: "In Canvas" }, { value: `app:${NOTES}`, title: "In Notes" }] });
+    const names = (s: LauncherListScreen) => s.sections.map((x) => [x.title, x.items.map((i) => i.title)]);
+    expect(names(await screen(p, { filter: "by:u_ben" }))).toEqual([["Decided lately by Ben", ["Ship on Friday"]], ["What Ben has a part in", ["Board a"]]]);
+    expect(names(await screen(p, { filter: `app:${NOTES}` }))).toEqual([["Decided lately in Notes", ["Friday is fine"]], ["Kept and discussed in Launch", ["Friday note"]]]);
+    // The same while words are looked for: a person's words and what they have a part in, an app's items and what was said about them.
+    const ben = await screen(p, { query: "friday", filter: "by:u_ben" });
+    expect([ben.filter!.value, names(ben).filter(([t]) => t !== "Not searched")]).toEqual(["by:u_ben", [["Decided", ["Ship on Friday"]], ["Said", ["friday or monday?"]]]]);
+    expect(names(await screen(p, { query: "friday", filter: `app:${NOTES}` }))).toEqual([["Decided", ["Friday is fine"]], ["Said", ["is friday free?"]], ["Items", ["Friday note"]]]);
+    expect((await screen(p, { query: "zebra", filter: "by:u_ben" })).empty!.title).toBe("Nothing found by Ben");
+    // Somebody the lists do not name, or a value nobody wrote: everything, and the filter says so.
+    for (const odd of ["by:u_nobody", "app:../x", "", 4]) expect((await screen(p, { filter: odd })).filter!.value).toBe("all");
+  });
+
+  it("offers no filter where there is nothing to choose between", async () => {
+    expect((await screen(fakePortal({ items: [talk("a")] }))).filter).toBeUndefined();
+    expect((await screen(fakePortal({}))).filter).toBeUndefined();
+  });
+
   it("says why there is nothing: no such word, not searched, or no team", async () => {
     expect((await screen(fakePortal({ items: [talk("a")] }), { query: "zebra" })).empty).toEqual({ title: "Nothing found", text: expect.stringMatching(/^Nothing holds this word.* never opened by Asha/), icon: "search" });
     const p = fakePortal({});

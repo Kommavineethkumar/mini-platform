@@ -9,6 +9,7 @@ import { pictureDoc } from "../core/pictures";
 import { buildAppDoc } from "../core/preview";
 import { readShot, type ScreenLink } from "../core/screens";
 import type { Kept } from "../core/appDetails";
+import { drawFrame } from "./repaint";
 
 /** The page a picture is taken of, in CSS pixels: a common window for an app. */
 export const SHOT_WIDTH = 900;
@@ -83,12 +84,15 @@ export function useScreenPictures(html: string | undefined, theme: "light" | "da
   return shown;
 }
 
+/** A frame whose page is not drawn yet is white, also in dark. It shows once its page is there; until then the card's own ground does. */
+const showPicture = (frame: HTMLIFrameElement) => requestAnimationFrame(() => requestAnimationFrame(() => { frame.dataset.shown = ""; }));
+
 /** One screen, small. A look only: the button around it has the name, and nothing in the picture can be pressed or read out. */
 export function ScreenPictureFrame({ doc, width }: { doc?: string; width: number }) {
   return (
     <span class="bd-shot" aria-hidden="true" style={{ width: `${width}px`, height: `${Math.round((width * SHOT_HEIGHT) / SHOT_WIDTH)}px` }}>
       {doc && (
-        <iframe title="Picture of a screen" tabIndex={-1} sandbox="" srcDoc={doc} referrerpolicy="no-referrer"
+        <iframe title="Picture of a screen" tabIndex={-1} sandbox="" srcDoc={doc} referrerpolicy="no-referrer" onLoad={(e) => { drawFrame(e.currentTarget); showPicture(e.currentTarget); }}
           style={{ width: `${SHOT_WIDTH}px`, height: `${SHOT_HEIGHT}px`, transform: `scale(${width / SHOT_WIDTH})` }} />
       )}
     </span>
@@ -150,9 +154,11 @@ const MAP_COLUMNS = 3;
  * The map: every screen of the app on one board, each with what it is for. Pressing one opens it; Change starts an ask about it
  * in the box. A line joins two screens whose records belong together (a contact and its company), and only those.
  */
-export function ScreenMap({ screens, at, pictures, links, keeps, onOpen, onChange, onAdd, onKeep }: {
+export function ScreenMap({ screens, at, pictures, links, keeps, onOpen, onChange, onAdd, onKeep, byHand = false }: {
   screens: readonly MapScreen[]; at: number; pictures: readonly ScreenPicture[]; links: readonly ScreenLink[]; keeps: readonly Kept[];
   onOpen: (name: string) => void; onChange: (name: string) => void; onAdd: () => void; onKeep: (list: string) => void;
+  /** Pressing a list opens its fields; otherwise it starts an ask. */
+  byHand?: boolean;
 }) {
   const board = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -218,7 +224,7 @@ export function ScreenMap({ screens, at, pictures, links, keeps, onOpen, onChang
           <h2 class="bd-rail-h">What it keeps</h2>
           <ul>
             {keeps.map((k) => (
-              <li key={k.name}><button type="button" class="bd-map-keep" title={`${k.fields}. Press to keep one more detail.`} onClick={() => onKeep(k.name)}>{k.name}</button></li>
+              <li key={k.name}><button type="button" class="bd-map-keep" title={`${k.fields}. Press to ${byHand ? "change them" : "keep one more detail"}.`} onClick={() => onKeep(k.name)}>{k.name}</button></li>
             ))}
           </ul>
         </div>

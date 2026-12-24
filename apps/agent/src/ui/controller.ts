@@ -42,7 +42,9 @@ import { createGoal } from "../core/goal";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, MAX_BRANCHES, branchForRegenerate, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { type BranchCompare, type CompareChoice, compareChoices, loadBranchCompare } from "./run/compare";
-import { noteFileChange, noteMine, rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
+import { RECEIPT_APPS, type ReceiptReview } from "../core/receipt";
+import { receiptState, saveReceipt, undoReceipt } from "../core/receipt-save";
+import { NOTE_LINES, noteFileChange, noteMine, rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
 import { tellTakeBack, toldSteps, type TellTakeBack } from "../core/replay-tell";
 import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
@@ -132,6 +134,7 @@ import { EFFORT_INFO, EFFORT_KEY, EFFORT_LEVELS, effortFor, isEffort, thinkingFo
 import type { BotActions, RecoverBotOptions } from "./controllerBots";
 import { scheduleSuggestion } from "./bot";
 import type { PlaybookActions, SharedPlaybookSelection } from "./controllerPlaybooks";
+import { readGathered } from "./askSetReads";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
 import { OFFICE_ATTACH, officeLabel, officeReadError, readOfficeFile } from "./officeText";
 import { botOwned, settledToast } from "./attention";
@@ -413,6 +416,20 @@ export class Controller {
   readonly store: AgentStore;
   /** Labs (generative UI): the surfaces a run in this view waits on; their cards settle them (ui/SurfaceCard.tsx). */
   readonly surfaceWaits = createSurfaceWaits(() => this.set({}));
+  /** The person's presses on a receipt's card (ui/ReceiptCard.tsx): their own changes, sent as Undo's are. No run and no model. */
+  readonly receipts = {
+    state: (r: ReceiptReview) => receiptState(this.byPress(), r),
+    save: async (r: ReceiptReview, rows: Parameters<typeof saveReceipt>[2], again: boolean) => {
+      const done = await saveReceipt(this.byPress(), r, rows, { now: Date.now, again });
+      if (rows.length > done.failed.length) await this.tellNext(`The person saved these from the receipt card: ${done.saved.map((s) => `“${s.title}” in ${RECEIPT_APPS[s.app].name}`).join(", ")}.`);
+      return done;
+    },
+    undo: async (r: ReceiptReview) => {
+      const done = await undoReceipt(this.byPress(), r, { now: Date.now });
+      await this.tellNext("The person took back what they had saved from the receipt card.");
+      return done;
+    },
+  };
   /** Stain (labs, round one hundred and one): how this view tells Mini's window that a value was forgotten (tests replace it). */
   stainShellPost: ShellPost = postToShell;
   readonly memory: LazyMemoryEngine;
@@ -2007,6 +2024,15 @@ export class Controller {
     }
   }
 
+  /** Reads what a chip stands for and puts it in that chip's place (askSetReads.ts). One taken off meanwhile stays off; one that cannot be used goes, with the words `read` throws. */
+  async replaceRead(chip: ContextAttachment, read: () => Promise<ContextAttachment>): Promise<void> {
+    const reading = this.startAttachmentRead(chip.kind === "file" ? "file" : "doc");
+    let next: ContextAttachment[] = [], error: string | undefined;
+    try { next = [await read()]; } catch (e) { error = errMessage(e); }
+    if (reading.current()) this.set({ attachments: this.state.attachments.flatMap((a) => (a === chip ? next : [a])) });
+    reading.finish(error);
+  }
+
   /**
    * Reads one context source into the message. `tab` is an open tab picked from the "@" list: that tab's page is read by its
    * id, as a page like "This page" (so it is wrapped as untrusted and cut the same), and the Browser's own approval for a
@@ -2428,7 +2454,8 @@ export class Controller {
     if (!hasLaunch(l)) return;
     // Customs (labs), round fifty-nine: a chat that came across the wall says where from, over its message box.
     if (l.crossing) this.set({ customsArrival: { ...(l.crossing.from ? { from: l.crossing.from } : {}), chars: l.crossing.chars, fresh: l.crossing.fresh } });
-    const attachments = mergeAttachments(this.state.attachments, l.attachments);
+    // Sources asked about together are their own set: another set still waiting on the message gives way to it.
+    const attachments = mergeAttachments(l.askedIn ? this.state.attachments.filter((a) => !a.askedIn) : this.state.attachments, l.attachments);
     // RC4: a hand-off can make the run stricter (a read-only recipe), never looser than the person's own mode.
     if (l.mode) this.set({ mode: stricterMode(this.state.mode, l.mode) });
     // Stain (labs): another view's words are not the person's own, except what they typed in the palette or said aloud.
@@ -2441,6 +2468,7 @@ export class Controller {
     // Asked to be sent, and there is no model yet, or none that is known of yet: the box holds it, and it goes once there is one.
     const send = l.send && !this.state.models.length && !this.state.modelsError;
     this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1, ...(send ? { send } : {}) } } : {}) });
+    if (l.askedIn) void readGathered(this);
   }
 
   /** The chat a hand-off names (`Launch.chat`), when it is on this device and still in use; else undefined, and it starts a new one. */
@@ -2713,6 +2741,10 @@ export class Controller {
           };
           if (launch.crossing) void this.claimArrival(launch).then(take);
           else take(launch);
+        } else if (launch.askedIn) {
+          // Sources gathered in a note or on a board get a chat of their own: what was said in another is not among them.
+          if (this.openId()) { this.enterNewChat(false); void this.loadTemplates(); void this.restoreReview(undefined); }
+          this.applyLaunch(launch);
         } else if (launch.chat) void this.launchInChat(launch);
         else this.applyLaunch(launch);
       }
@@ -8060,27 +8092,26 @@ export class Controller {
    * Put the files and notes a run changed back to how its checkpoint has them, from the full copies kept out of band.
    * A file changed since the run is left alone unless its current state matches the review; `dryRun` only plans and checks;
    * `paths` or `targets` narrow it to selected files. `restored` counts everything put back (rewritten or removed).
+   * `chat`: another chat than the open one (changesLink.ts).
    */
-  async restoreCheckpointFiles(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed" | "targets"> = {}): Promise<RestoreFilesResult> {
-    if (opts.dryRun) return this.putFilesBack(checkpointId, opts);
-    return this.oneUndo(() => this.putFilesBack(checkpointId, opts), (error) => ({ checkpointId, plan: [], steps: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [error] }));
+  async restoreCheckpointFiles(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed" | "targets"> = {}, chat = this.state.conv): Promise<RestoreFilesResult> {
+    if (opts.dryRun) return this.putFilesBack(checkpointId, opts, chat);
+    return this.oneUndo(() => this.putFilesBack(checkpointId, opts, chat), (error) => ({ checkpointId, plan: [], steps: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [error] }), chat?.id);
   }
 
   /** Chats an Undo, Redo or Go back is writing files for right now. */
   private readonly undoing = new Set<string>();
 
   /** Undo, Redo and Go back run one at a time in a chat: two at once could put the same file back and forth. */
-  private async oneUndo<T>(run: () => Promise<T>, busy: (error: string) => T): Promise<T> {
-    const id = this.state.conv?.id;
+  private async oneUndo<T>(run: () => Promise<T>, busy: (error: string) => T, id = this.state.conv?.id): Promise<T> {
     if (!id) return run();
     if (this.undoing.has(id)) return busy("Wait for the last undo to finish first.");
     this.undoing.add(id);
     try { return await run(); } finally { this.undoing.delete(id); }
   }
 
-  private async putFilesBack(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed" | "targets"> = {}): Promise<RestoreFilesResult> {
+  private async putFilesBack(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed" | "targets">, conv: Conversation | undefined): Promise<RestoreFilesResult> {
     const none = (error: string): RestoreFilesResult => ({ checkpointId, plan: [], steps: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [error] });
-    const conv = this.state.conv;
     if (!conv?.checkpoints?.some((c) => c.id === checkpointId)) return none("That checkpoint is no longer kept.");
     if (!opts.dryRun && this.state.sessions[conv.id]?.running) return none("Wait for the run to finish first.");
     try {
@@ -8109,21 +8140,22 @@ export class Controller {
 
   /**
    * Redo: write the files Undo put back again as the run left them (or as the person had them, for one they chose to
-   * replace), each only while it is still as Undo left it. One changed since is left alone and named.
+   * replace), each only while it is still as Undo left it. One changed since is left alone and named. `only`: just that
+   * file, of a chat that need not be the open one (changesLink.ts).
    */
-  redoCheckpointFiles(checkpointId: string): Promise<ReapplyResult> {
-    return this.oneUndo(() => this.writeFilesAgain(checkpointId), (error) => ({ changed: [], skipped: [], errors: [error] }));
+  redoCheckpointFiles(checkpointId: string, only?: { chat: Conversation; file: string }): Promise<ReapplyResult> {
+    const conv = only?.chat ?? this.state.conv;
+    return this.oneUndo(() => this.writeFilesAgain(checkpointId, conv, only?.file), (error) => ({ changed: [], skipped: [], errors: [error] }), conv?.id);
   }
 
-  private async writeFilesAgain(checkpointId: string): Promise<ReapplyResult> {
+  private async writeFilesAgain(checkpointId: string, conv: Conversation | undefined, only?: string): Promise<ReapplyResult> {
     const none = (error: string): ReapplyResult => ({ changed: [], skipped: [], errors: [error] });
-    const conv = this.state.conv;
     const cp = conv?.checkpoints?.find((c) => c.id === checkpointId);
     if (!conv || !cp?.undone) return none("There is nothing to redo.");
     if (this.state.sessions[conv.id]?.running) return none("Wait for the run to finish first.");
     let r: ReapplyResult;
     try {
-      r = await reapplyScopeFiles(this.byPress(), conv, cp.files, cp.undone.files, checkpointId, cp.undone.mine);
+      r = await reapplyScopeFiles(this.byPress(), conv, cp.files, only === undefined ? cp.undone.files : cp.undone.files.filter((f) => f === only), checkpointId, cp.undone.mine);
     } catch (e) {
       return none(errMessage(e));
     }
@@ -8144,6 +8176,11 @@ export class Controller {
   }
 
   // ---------------------------------------------------------------- Replay (labs): rewind to a message, and undo it
+
+  /** Told to the agent with the person's next message in the open chat (`conv.fileNotes`). A chat at work, or gone, is not told: the agent can look. */
+  private async tellNext(line: string): Promise<void> {
+    await this.editConv((conv) => { conv.fileNotes = [...(conv.fileNotes ?? []), line].slice(-NOTE_LINES); }).catch(() => undefined);
+  }
 
   /** The platform for one press of Undo, Redo or Go back (core/going-back.ts `byThePerson`), saying once when a rule makes Mini ask. */
   private byPress(): UndoPlatform {

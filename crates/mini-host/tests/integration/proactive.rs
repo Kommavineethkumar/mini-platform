@@ -109,7 +109,9 @@ impl T {
     }
     async fn events(&self) -> mpsc::UnboundedReceiver<Value> {
         let url = format!("ws://{}/api/v1/events?token={}", self.host.addr, self.shell);
-        let (ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+        let (mut ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+        // The host says hello once it has subscribed this stream: what happens after it is not missed.
+        assert!(ws.next().await.unwrap().unwrap().to_string().contains("hello"));
         let (tx, mut rx) = ws.split();
         let (etx, erx) = mpsc::unbounded_channel();
         tokio::spawn(async move {

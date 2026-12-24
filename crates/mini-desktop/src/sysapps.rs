@@ -47,15 +47,15 @@ fn app_dirs() -> Vec<(PathBuf, &'static str)> {
     dirs
 }
 
-/// Files directly inside `dir`. On Windows the Start menu groups shortcuts in folders, so those are read one level deep.
+/// Files directly inside `dir`, and one folder down: the Start menu on Windows groups shortcuts in folders, and on a Mac a
+/// browser keeps the websites a person installed in one (`Chrome Apps.localized`), as some makers do their apps.
 #[cfg(not(target_os = "linux"))]
 fn candidate_paths(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut paths = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
-        #[cfg(windows)]
-        if path.is_dir() {
+        if groups_apps(&path) {
             if let Ok(inner) = std::fs::read_dir(&path) {
                 paths.extend(inner.flatten().map(|e| e.path()));
             }
@@ -66,12 +66,26 @@ fn candidate_paths(dir: &Path) -> Vec<PathBuf> {
     paths
 }
 
+/// A folder to look in, and not an app itself (on a Mac an app is a folder too).
+#[cfg(not(target_os = "linux"))]
+fn groups_apps(path: &Path) -> bool {
+    let app = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("app"));
+    let hidden = path.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'));
+    !app && !hidden && path.is_dir()
+}
+
 /// Scan standard OS application directories (non-recursive per directory) for installed apps.
 pub fn scan_installed_apps() -> Vec<SystemApp> {
     #[cfg(target_os = "linux")]
     return desktop_entry::scan(&app_dirs(), &desktop_entry::Session::current());
     #[cfg(not(target_os = "linux"))]
     scan_dirs(&app_dirs())
+}
+
+/// The icon the entry at `path` names: a name in the person's icon theme, or a file.
+#[cfg(target_os = "linux")]
+pub fn icon_name(path: &Path) -> Option<String> {
+    desktop_entry::icon_of(path)
 }
 
 /// The name to call the app at `path` in a message: the one the search showed.
@@ -122,7 +136,12 @@ pub fn app_name(path: &Path) -> Option<&str> {
 /// Validate a system app path before launching: must be an existing absolute `.app` (macOS), `.desktop` (Linux)
 /// or `.lnk` (Windows) under one of the allowed application roots with no parent traversal or control characters.
 pub fn validate_app_path(raw: &str) -> MiniResult<PathBuf> {
-    validate_app_path_in(raw, &app_dirs().into_iter().map(|(d, _)| d).collect::<Vec<_>>())
+    #[allow(unused_mut)]
+    let mut roots: Vec<PathBuf> = app_dirs().into_iter().map(|(d, _)| d).collect();
+    // Safari in /Applications is a link to where macOS keeps it since macOS 13.
+    #[cfg(target_os = "macos")]
+    roots.push(PathBuf::from("/System/Cryptexes/App/System/Applications"));
+    validate_app_path_in(raw, &roots)
 }
 
 pub fn validate_app_path_in(raw: &str, roots: &[PathBuf]) -> MiniResult<PathBuf> {
@@ -367,6 +386,12 @@ mod desktop_entry {
         local(&keys(&read(path)?), "Name", &Session::current().locales)
     }
 
+    /// The icon the entry at `path` names.
+    pub fn icon_of(path: &Path) -> Option<String> {
+        let icon = keys(&read(path)?).get("Icon").map(|v| unescape(v))?;
+        (!icon.is_empty() && icon.len() <= 1024 && !icon.chars().any(|c| c.is_control())).then_some(icon)
+    }
+
     /// The entry's desktop id: its path below the first of `roots` that holds it, with `-` between folders.
     pub fn id_in<'a>(path: &Path, mut roots: impl Iterator<Item = &'a Path>) -> Option<String> {
         let below = roots.find_map(|r| path.strip_prefix(r).ok().or_else(|| path.strip_prefix(r.canonicalize().ok()?).ok()));
@@ -526,6 +551,17 @@ mod tests {
         }
         #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
         assert!(scanned.is_empty());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_mac_lists_websites_kept_as_apps_and_apps_in_a_folder_but_not_what_is_inside_an_app() {
+        let dir = tempfile::tempdir().unwrap();
+        for app in ["Pages.app/Contents/Helper.app", "Chrome Apps.localized/Mail.app", "Suite/Draw.app", "Suite/Deeper/Hidden.app", ".Trash/Old.app"] {
+            std::fs::create_dir_all(dir.path().join(app)).unwrap();
+        }
+        let names: Vec<String> = scan_dirs(&[(dir.path().to_path_buf(), "Applications")]).into_iter().map(|a| a.name).collect();
+        assert_eq!(names, ["Draw", "Mail", "Pages"]);
     }
 
     #[cfg(windows)]

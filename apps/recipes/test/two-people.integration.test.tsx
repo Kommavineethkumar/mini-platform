@@ -496,3 +496,82 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Sam asks the team before a run, Kim ans
   await until("the Portal to be rid of both", () => portal.entries().length === 0);
   await k.says("Sam stopped asking this.");
 }, 180_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("Sam asks for cover, Kim says yes to what is on screen, Sam skips, Lee sees who runs it, and both schedules are as each pressed", async () => {
+  const t = await team({ people: ["Sam", "Kim", { name: "Lee", role: "viewer" }], apps: APPS });
+  ends.push(t.end);
+  const [sam, kim, lee] = [t.of("Sam"), t.of("Kim"), t.of("Lee")];
+  await sam.action("recipes.save.v1", { recipe: recipe() });
+  const { routine } = await sam.action("recipes.routine.create.v1", { recipeId: "digest", label: "A label of Sam’s own", inputs: { q: "salaries" }, daily: "09:00", timeZone: "Asia/Kolkata" });
+  const [ms, mk, ml] = await Promise.all([sam.mini(APP), kim.mini(APP), lee.mini(APP)]);
+  const s = await pageOf(ms), k = await pageOf(mk), l = await pageOf(ml);
+  const portal = await ml.collab.room<unknown>(TEAM_ROOM, { scope: "team" });
+  ends.push(() => portal.close());
+  const entry = (kind: string) => portal.entries().find((e) => e.id.startsWith(`${kind}~`));
+  type Kept = { id: string; enabled: boolean; skipUntil?: number; endsAt?: number; allow: string[]; inputs: object };
+  const kept = async (m: Mini) => Promise.all((await m.kv.list("routine:")).map((key) => m.kv.get<Kept>(key))) as Promise<Kept[]>;
+
+  await s.card("Friday digest");
+  await s.press("More for this recipe");
+  await s.press("Share with Studio…");
+  await s.press("Share recipe");
+  await s.press("See what is shared");
+  await s.press("Tell the team I run this…");
+  await s.press("Tell the team");
+  await until("the line", () => entry("runs"));
+  // Kim offers; that turns nothing on.
+  await k.press(/^Shared/);
+  await k.card("Friday digest");
+  await k.press("Offer to cover…");
+  await k.press("Offer to cover");
+  await s.says("Kim offers to cover for you.");
+  expect(await kept(mk)).toEqual([]);
+
+  await s.press("Ask for cover…");
+  await s.says("They ask for cover until");
+  expect(entry("cover")).toBeUndefined();
+  await s.press("Ask for cover");
+  const ask = await until("the ask", () => entry("cover"));
+  expect(ask).toMatchObject({ id: `cover~${teamKey("digest", sam.id)}~${sam.id}`, by: sam.id, value: { schedule: { kind: "daily", at: "09:00", timeZone: "Asia/Kolkata" }, tz: 330 } });
+  const { until: end } = ask.value as { until: number };
+  await k.says("To say yes, first add it to your recipes.");
+  await k.press("Add to my recipes");
+  await k.says("Added from Sam’s shared recipe.");
+  await k.press("See what is shared");
+  await k.press("Say yes…");
+  await k.says("Every day at 9:00 AM (India Standard Time), as Sam runs it.");
+  await k.says("Only reads");
+  expect(entry("covers")).toBeUndefined();
+  expect(await kept(mk)).toEqual([]);
+  await k.press("Say yes and turn it on");
+  await until("the yes", () => entry("covers"));
+  const hers = await until("Kim’s routine", async () => (await kept(mk))[0]);
+  expect(hers).toMatchObject({ enabled: true, endsAt: end });
+  expect(JSON.stringify(hers.inputs)).not.toContain("salaries");
+  const hosts = async (m: Mini) => (await m.cap<{ schedules: { id: string; enabled: boolean }[] }>("schedule", "list", {})).schedules;
+  expect(await hosts(mk)).toMatchObject([{ id: hers.id, enabled: true }]);
+
+  // Sam's own runs go on until Sam says so. Lee, who may only look, sees both, then the one.
+  await s.says("so it runs twice until you skip it");
+  expect((await kept(ms))[0]).not.toHaveProperty("skipUntil");
+  await l.press(/^Shared/);
+  await l.card("Friday digest");
+  await l.says("Both run it until Sam skips theirs.");
+  await s.press(/^Skip mine until/);
+  await l.says("Kim runs this every day at 9:00 AM (India Standard Time) until");
+  expect(l.button(/cover|yes/i)).toBeUndefined();
+  expect((await kept(ms))[0]).toMatchObject({ id: routine.id, enabled: true, skipUntil: end });
+  await expect(portal.update(`covers~${teamKey("digest", sam.id)}~${sam.id}`, { v: 1, kind: "covers", by: "Lee", to: (ask.value as { id: string }).id })).rejects.toThrow();
+
+  // Sam is back early, and says so. Kim's goes off on the day, whoever looks at it then.
+  await until("Sam’s page to have read its routine", () => s.button("Run mine again"));
+  await s.press("Run mine again");
+  await until("the ask to be gone", () => !entry("cover"));
+  expect((await kept(ms))[0]).not.toHaveProperty("skipUntil");
+  await k.says("You no longer cover for Sam, but your routine still runs");
+  await mk.kv.set(`routine:${hers.id}`, { ...hers, endsAt: Date.now() - 1 });
+  await kim.action("recipes.routines.list.v1", {});
+  expect((await kept(mk))[0]).toMatchObject({ enabled: false });
+  expect(await hosts(mk)).toMatchObject([{ id: hers.id, enabled: false }]);
+  expect(JSON.stringify(portal.entries())).not.toMatch(/salaries|label of Sam|rt_/);
+}, 180_000);

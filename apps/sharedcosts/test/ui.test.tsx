@@ -215,6 +215,31 @@ describe("a cost", () => {
     await enter();
     expect(rows()).toEqual(["LunchYou paid, for everyone, by parts₹100"]);
   });
+  it("offers to split like the last one with that name", async () => {
+    await goa();
+    await open();
+    const offer = (): string | undefined => [...document.querySelectorAll<HTMLElement>("[data-at='for'] button")].map((b) => b.textContent ?? "").find((x) => x.startsWith("Split it like"));
+    await press("Add cost");
+    await type("What for", "Rent");
+    expect(offer()).toBeUndefined();
+    await type("Amount (₹)", "100");
+    await press("Parts");
+    control("Ana, parts").focus();
+    await key("ArrowUp");
+    await enter();
+    await press("Add cost");
+    await type("What for", " rent");
+    await type("Amount (₹)", "200");
+    expect(offer()).toBe("Split it like “Rent” from today");
+    await press("Split it like “Rent” from today");
+    expect(offer()).toBeUndefined();
+    expect(lines(".share .num")).toEqual(["₹40", "₹80", "₹40", "₹40"]);
+    await press("Equally");
+    expect(offer()).toBe("Split it like “Rent” from today");
+    await press("Split it like “Rent” from today");
+    await enter();
+    expect(rows()).toEqual(["rentYou paid, for everyone, by parts₹200", "RentYou paid, for everyone, by parts₹100"]);
+  });
   it("is split by who had what, with the tip on top shared by how much each had", async () => {
     await goa();
     await open();
@@ -362,6 +387,16 @@ describe("settling up", () => {
     expect(told()).toContain("Wrote down: You paid Ana, ₹50.");
     await press("Undo");
     expect(lines(".pay-who")).toEqual(["You pay Ana ₹50"]);
+  });
+  it("writes down two payments pressed right after each other, and each of them once", async () => {
+    const group = await goa();
+    await run("cost.add", { group, what: "Dinner", amount: 400, paidBy: "me" });
+    await open();
+    const [ana, ben] = ["Ana", "Ben"].map((n) => control(`Paid: ${n} pays you ₹100`));
+    await act(async () => { for (const b of [ana, ana, ben, ben]) b?.click(); });
+    await settle();
+    expect(rows().filter((r) => r.includes("paid you") || r.includes("₹100"))).toHaveLength(2);
+    expect(page()).toContain("You get back ₹100");
   });
   it("writes a payment down once, however often it is pressed", async () => {
     await goa(["Ana"]);

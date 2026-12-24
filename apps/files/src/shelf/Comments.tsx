@@ -1,6 +1,6 @@
 // The line of comments under a shared file: plain text, newest last, each person can take back their own. Where Mini has a
 // discussion for the file, new words go there: what was written here before stays to read, and nothing is added.
-import { Button, IconButton, Spinner, TextArea, useCollabRoom } from "@mini/kit";
+import { Button, IconButton, Spinner, TextArea, useCollabRoom, useListMotion } from "@mini/kit";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { relativeTime } from "../core";
 import { focusFell, useFocusBack } from "../focus";
@@ -21,6 +21,7 @@ export function Comments({ file, scopeKey, me, mayWrite, talk, now }: { file: Sh
   const [error, setError] = useState("");
   const [undo, setUndo] = useState<Comment>();
   const list = useRef<HTMLUListElement>(null);
+  useListMotion(list, rows.map((c) => c.id));
   const said = useSaid(rows.map((c) => ({ id: c.id, words: c.by.id === me?.id ? "" : `${c.by.name} added a comment` })), live.status !== "loading");
   const online = mayWrite.online && live.status === "live";
   const clean = cleanComment(text), full = rows.length >= MAX_COMMENTS;
@@ -55,7 +56,7 @@ export function Comments({ file, scopeKey, me, mayWrite, talk, now }: { file: Sh
     <div class="sr-only" role="status">{said}</div>
     {failed ? <p class="shelf-quiet">The comments can't be opened right now. <button type="button" class="shelf-link" onClick={retry}>Try again</button></p>
       : live.status === "loading" ? <p class="shelf-quiet" role="status"><Spinner />Reading the comments…</p>
-        : <ul ref={list} tabIndex={-1} class="shelf-comments">{rows.map((c) => <li key={c.id}>
+        : <ul ref={list} tabIndex={-1} class="shelf-comments">{rows.map((c) => <li key={c.id} data-flip-key={c.id}>
           <p class="shelf-who"><strong>{c.by.name}</strong><span>{c.sending ? "Sending…" : relativeTime(c.at, now)}</span>
             {mayWrite.role && online && c.by.id === me?.id && <IconButton icon="trash" label={`Delete your comment: ${c.text.slice(0, 40)}`} title="Delete your comment" onClick={() => void remove(c)} />}</p>
           <p class="shelf-words">{c.text}</p>
