@@ -7,7 +7,7 @@ import { parseAppMessage } from "../state/bridgeMsg";
 import { presenting } from "../state/audience";
 import { labProjects } from "../state/labSignals";
 import { emptyProjects, type ProjectsState } from "../state/projects";
-import { projectsLocked, projectsState } from "../state/projectsStore";
+import { pairUp, projectsLocked, projectsState } from "../state/projectsStore";
 import { apps, contexts } from "../state/store";
 import type { FrameCtx } from "./bridge";
 
@@ -70,4 +70,51 @@ it("reads only a well formed question", () => {
   const frame = {}, read = (m: object) => parseAppMessage({ source: frame, origin: "null", data: { mini: 1, type: "project.names", ...m } } as never, frame);
   expect(read({ id: "a", project: "Trip", extra: 1 })).toEqual({ type: "project.names", id: "a", project: "Trip" });
   for (const bad of [{}, { id: 4 }, { id: "a b" }, { id: "a", project: 4 }, { id: "a", project: "x".repeat(201) }, { id: "a", workspace: {} }]) expect(read(bad)).toBeNull();
+});
+
+// ---------------------------------------------------------------- one project asking another
+const CHAT = { appId: "dev.mini.agent", id: "c1", kind: "chat" as const, title: "Plan the trip", addedAt: 1 };
+const pair = (m: Record<string, unknown>, from = AGENT) => { h.sent = []; h.tap?.(from, { type: "project.ask", id: "q2", chat: "c1", project: "Budget", ...m } as AppMessage); return h.sent[0]?.args as { re: string; answer: Record<string, unknown> } | undefined; };
+const both = (chatIn: string[] = ["Trip"]): ProjectsState => ({ ...trip, projects: ["Trip", "Budget"].map((name, n) => ({
+  ...(trip.projects[0] as ProjectsState["projects"][number]), id: `pj_${"ab"[n]?.repeat(8)}`, name,
+  items: [...(trip.projects[0]?.items ?? []), ...(chatIn.includes(name) ? [CHAT] : [])],
+})) });
+
+it("lets a chat ask another project only after the person's yes, once for the two, and until they take it back", () => {
+  projectsState.value = both();
+  expect(pair({})).toEqual({ re: "q2", answer: { from: "Trip", to: "Budget", allowed: false } });
+  expect(projectsState.value).toEqual(both());
+  expect(pair({ allow: true })?.answer).toMatchObject({ from: "Trip", to: "Budget", allowed: true });
+  const told = pair({})?.answer as { brief: { about: string; guide: string; things: unknown[] } };
+  expect(told.brief).toMatchObject({ about: "Private words about it", guide: "Guide words" });
+  expect(told.brief.things).toHaveLength(3);
+  expect(JSON.stringify(told)).not.toMatch(/bank|9917|\/home|PORT|npm|pj_|"t1"|"c1"/);
+  // The other way round is the same yes.
+  projectsState.value = { ...projectsState.value, projects: projectsState.value.projects.map((p) => ({ ...p, items: p.name === "Budget" ? [CHAT] : [] })) };
+  expect(pair({ project: "Trip" })?.answer).toMatchObject({ from: "Budget", to: "Trip", allowed: true });
+  pairUp("pj_bbbbbbbb", "pj_aaaaaaaa", false);
+  expect(pair({ project: "Trip" })?.answer).toEqual({ from: "Budget", to: "Trip", allowed: false });
+});
+
+it("says why a chat can't ask, and keeps no yes then", () => {
+  projectsState.value = both([]);
+  expect(pair({ allow: true })?.answer).toEqual({ problem: "loose" });
+  projectsState.value = both(["Budget"]);
+  expect(pair({ allow: true })?.answer).toEqual({ problem: "same" });
+  projectsState.value = both();
+  expect(pair({ project: "Taxes", allow: true })?.answer).toEqual({ problem: "none" });
+  expect(pair({ workspace: "local:other", allow: true })?.answer).toEqual({ problem: "elsewhere" });
+  presenting.value = true;
+  expect(pair({ allow: true })?.answer).toEqual({ problem: "hidden" });
+  presenting.value = false;
+  expect(pair({ allow: true }, NOTES)).toBeUndefined();
+  labProjects.value = false;
+  expect(pair({ allow: true })).toBeUndefined();
+  expect(projectsState.value.projects.some((p) => p.asks)).toBe(false);
+});
+
+it("reads only a well formed ask", () => {
+  const frame = {}, read = (m: object) => parseAppMessage({ source: frame, origin: "null", data: { mini: 1, type: "project.ask", id: "a", chat: "c1", project: "Trip", ...m } } as never, frame);
+  expect(read({ extra: 1, allow: true })).toEqual({ type: "project.ask", id: "a", chat: "c1", project: "Trip", allow: true });
+  for (const bad of [{ id: "a b" }, { chat: "" }, { chat: 4 }, { project: undefined }, { allow: "yes" }, { allow: false }, { workspace: 4 }]) expect(read(bad)).toBeNull();
 });

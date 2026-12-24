@@ -160,6 +160,7 @@ async function eachWindow(read: ReturnType<typeof manyReader>, { keys, have }: O
   }
 }
 
+// region storage
 const kv = {
   get: async (ctx: WorkerCtx, id: string, expectedWorkspace?: string): Promise<Note | null> => {
     const r = await ctx.cap<{ value?: Note | null }>("storage.kv", expectedWorkspace === undefined ? "get" : "getGuarded", { key: KEY_PREFIX + id, expectedWorkspace });
@@ -167,6 +168,7 @@ const kv = {
   },
   set: (ctx: WorkerCtx, n: Note, expectedWorkspace?: string) => ctx.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key: KEY_PREFIX + n.id, value: n, expectedWorkspace }),
 };
+// endregion
 
 /** Which notes a list shows and in what order: the live ones by `recent` or `title`, or the ones in `trash`. */
 type Listing = "recent" | "title" | "trash";
@@ -462,6 +464,7 @@ async function forgetHeld(ctx: WorkerCtx, id: string) {
  * every row, so the marks are read first and put back; `set` and not `upsert`, which would list a new note last. Called
  * after every change to a note, so the rows follow the list. Never fails the action: the sidebar is a view, not the data.
  */
+// region sidebar
 async function publishSidebar(ctx: WorkerCtx) {
   try {
     const pinned = (await indexedLive(ctx, "pinnedOnly", SIDEBAR_LIMIT, false)) ?? (await newestLive(ctx, SIDEBAR_LIMIT, true));
@@ -489,6 +492,7 @@ async function publishSidebar(ctx: WorkerCtx) {
     await ctx.cap("shell.sidebar", "set", { entries: total > rows.length ? [...rows, ALL_NOTES_ROW] : rows });
   } catch (e) { ctx.log("sidebar not updated", String((e as Error)?.message ?? e)); }
 }
+// endregion
 
 /** What a meeting's notes read and write through (meeting/serve.ts): the same notes, versions and rows as every action here. */
 const meetingStore = (ctx: WorkerCtx): MeetingStore => ({
@@ -550,6 +554,7 @@ async function noteTitled(ctx: WorkerCtx, title: string): Promise<Note | undefin
 }
 
 const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
+  // region create
   async "notes.create.v1"(input, ctx) {
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
     // A capture (an intent with a source) keeps where it came from as a citation footer.
@@ -575,6 +580,7 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
     await publishSidebar(ctx);
     return { id: note.id, note: view(note), undo: undoCreate(note) };
   },
+  // endregion
 
   async "notes.list.v1"(input, ctx) {
     const limit = clampLimit(input?.limit, LISTED, 500);
