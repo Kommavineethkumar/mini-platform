@@ -11,6 +11,13 @@ import { Palette } from "./Palette";
 import { must } from "../testSupport";
 
 const SNOOZE = "browser.page.snooze.v1", UNDO = "browser.page.snooze.undo.v1", LINK = "https://example.com/plans";
+const WATCH = "browser.watch.create.v1", PLAN = "browser.watch.plan.v1";
+const WATCHER = [
+  { id: WATCH, appId: "dev.mini.browser", appName: "Browser", title: "Watch a page", sideEffect: "external", input: { type: "object", required: ["url"], properties: { url: { type: "string" } } } },
+  { id: PLAN, appId: "dev.mini.browser", appName: "Browser", title: "Say what a page watch would look for", sideEffect: "none", input: { type: "object", properties: {} } },
+];
+let watcher = false;
+let answer: Record<string, unknown> = {};
 const ACTIONS = [
   { id: SNOOZE, appId: "dev.mini.browser", appName: "Browser", title: "Snooze a link", sideEffect: "local", input: { type: "object", required: ["url", "until"], properties: { url: { type: "string" }, until: { type: "string" } } } },
   { id: UNDO, appId: "dev.mini.browser", appName: "Browser", title: "Undo snoozing a link", sideEffect: "local", input: { type: "object", properties: {} } },
@@ -18,9 +25,10 @@ const ACTIONS = [
 const calls: { action: string; input: Record<string, unknown> }[] = [];
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
-  return { ...m, api: { ...m.api, actions: async () => ACTIONS, coreSettings: async () => ({}), saveCoreSettings: async () => ({}), usage: async () => ({ enabled: true, apps: [] }), usageRecord: async () => ({}), iconUrl: () => "",
+  return { ...m, api: { ...m.api, actions: async () => (watcher ? [...ACTIONS, ...WATCHER] : ACTIONS), coreSettings: async () => ({}), saveCoreSettings: async () => ({}), usage: async () => ({ enabled: true, apps: [] }), usageRecord: async () => ({}), iconUrl: () => "",
     invoke: async (r: { action: string; input: Record<string, unknown> }) => {
       calls.push(r);
+      if (r.action in answer) return { status: "ok", invocation: "i", output: answer[r.action] };
       return { status: "ok", invocation: "i", output: r.action === SNOOZE ? { tabId: "t1", undo: { action: UNDO, input: { tabId: "t1", until: r.input.until } } } : { undone: true, message: "The page is no longer snoozed." } };
     } } };
 });
@@ -42,7 +50,7 @@ const show = async (typed: string, props: { standalone?: boolean } = {}) => {
 
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
-  calls.length = 0; toasts.value = []; usageInfo.value = null; layout.value = { mode: 1, items: [] };
+  calls.length = 0; watcher = false; answer = {}; toasts.value = []; usageInfo.value = null; layout.value = { mode: 1, items: [] };
   apps.value = [{ id: "dev.mini.browser", enabled: true, scope: { kind: "local" }, manifest: { name: "Browser", category: "browser", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: "Browser", slots: ["pane"] }] } }] as never;
   paletteSession.value = { shown: true, locked: false, seq: 1 }; paletteOpen.value = true;
   root = document.createElement("div"); document.body.appendChild(root);
@@ -73,14 +81,16 @@ describe("a pasted web link", () => {
     expect(toasts.value.at(-1)?.text).toBe("The page is no longer snoozed.");
   });
 
-  it("has the other times in the Actions menu of either row, each once", async () => {
+  it("has the other times one step into the Actions menu", async () => {
     await show(LINK);
     await key("k", { ctrlKey: true });
-    const menu = () => [...root.querySelectorAll(".lp-act")].map((x) => x.textContent ?? "").filter((t) => /Snooze until|comes back/.test(t));
-    expect(menu().filter((t) => t.includes("tomorrow at"))).toHaveLength(1);
-    expect(menu().at(-1)).toContain("Choose when it comes back…");
-    await key("Escape"); await key("ArrowDown"); await key("k", { ctrlKey: true });
-    expect(menu().filter((t) => t.includes("tomorrow at"))).toHaveLength(1); // what Return does
+    const menu = () => [...root.querySelectorAll(".lp-act")].map((x) => x.textContent ?? "").filter((t) => /Snooze until/.test(t));
+    expect(menu()).toEqual([expect.stringContaining("Snooze until tomorrow at"), expect.stringContaining("Snooze until another time…")]);
+    await act(async () => { must([...root.querySelectorAll<HTMLElement>(".lp-act")].find((x) => x.textContent?.includes("another time"))).click(); }); await flush();
+    const times = [...root.querySelectorAll(".lp-act")].map((x) => x.textContent ?? "");
+    expect(times[0]).toMatch(/^Tomorrow at /);
+    expect(times.at(-1)).toBe("Choose when it comes back…");
+    expect(calls).toEqual([]);
   });
 
   it("asks for a day and a time on Tab", async () => {
@@ -117,5 +127,43 @@ describe("“snooze” and a link", () => {
     await key("ArrowDown"); await key("Enter");
     expect(calls).toEqual([]);
     expect(dispatchPalettePayload).toHaveBeenCalledWith(expect.objectContaining({ kind: "action", actionId: SNOOZE, input: { url: LINK, until: expect.any(String) }, quick: expect.objectContaining({ kind: "link" }) }));
+  });
+});
+
+describe("watching a link", () => {
+  beforeEach(() => { watcher = true; });
+  const button = (text: string) => must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim().startsWith(text)));
+  const click = async (text: string) => { await act(async () => { button(text).click(); }); await flush(); };
+
+  it("asks once, saying what Mini will do, and starts on the second press", async () => {
+    answer = { [WATCH]: { created: true, alreadyTrue: false, watch: { id: "w1" }, check: { result: "first" } }, "browser.watch.remove.v1": { removed: true } };
+    await show(LINK);
+    expect(address()).toEqual(["Open example.com/plans", "Watch this page for changes"]);
+    await key("ArrowDown"); await key("Enter");
+    expect(calls).toEqual([]);
+    expect(root.textContent).toContain("Mini looks at this page on example.com every hour");
+    await click("Watch it");
+    expect(calls).toEqual([expect.objectContaining({ action: WATCH, input: { url: LINK, every: "hour" } })]);
+    const said = must(toasts.value.at(-1));
+    expect([said.text, said.action]).toEqual(["Watching example.com/plans, every hour.", "Undo"]);
+    await act(async () => { said.onAction?.(); }); await flush();
+    expect(calls.at(-1)).toMatchObject({ action: "browser.watch.remove.v1", input: { id: "w1" } });
+  });
+  it("reads words of the person's own first, and says when the page's text goes to the AI service", async () => {
+    answer = { [PLAN]: { means: "Reads the page for “x”, with your AI service.", needsModel: true, modelReady: true }, [WATCH]: { created: true, alreadyTrue: true, watch: { id: "w1" } } };
+    await show(`watch ${LINK} when tickets go on sale every day`);
+    await key("Enter"); await flush();
+    expect(calls).toEqual([expect.objectContaining({ action: PLAN, input: { ask: "when tickets go on sale" } })]);
+    expect(root.textContent).toContain("The page’s text goes to that service.");
+    await click("Watch it");
+    expect(calls.at(-1)).toMatchObject({ action: WATCH, input: { url: LINK, ask: "when tickets go on sale", every: "day", allowModel: true } });
+    expect(toasts.value.at(-1)?.text).toBe("That is so on the page already, right now.");
+  });
+  it("starts nothing when there is no AI service to read it", async () => {
+    answer = { [PLAN]: { means: "x", needsModel: true, modelReady: false } };
+    await show(`watch ${LINK} when tickets go on sale`);
+    await key("Enter"); await flush();
+    expect(calls).toHaveLength(1);
+    expect(toasts.value.at(-1)?.text).toContain("none is set up");
   });
 });

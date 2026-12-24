@@ -7,28 +7,44 @@ import { focusFrontView } from "../focusReturn";
 import { undoOf } from "./barUndo";
 
 /** What the floating palette sends along with the action, in one small message. */
-export interface QuickMade { made: string; kind: string; appId: string }
+export interface QuickMade { made: string; kind: string; appId: string; /** Said at once, for something that takes a while to answer. */ starts?: string }
 export function readQuickMade(raw: unknown): QuickMade | null {
   const r = raw as Partial<QuickMade> | null | undefined;
-  return r && typeof r === "object" && typeof r.made === "string" && r.made && typeof r.kind === "string" && typeof r.appId === "string" ? { made: r.made.slice(0, 400), kind: r.kind, appId: r.appId } : null;
+  return r && typeof r === "object" && typeof r.made === "string" && r.made && typeof r.kind === "string" && typeof r.appId === "string" ? { made: r.made.slice(0, 400), kind: r.kind, appId: r.appId, ...(typeof r.starts === "string" && r.starts ? { starts: r.starts.slice(0, 400) } : {}) } : null;
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const REMINDER_REMOVE = "platform.reminder.remove.v1";
 
+type Notice = { text: string; more: Pick<ToastItem, "action" | "onAction" | "icon" | "private" | "undo"> };
+/** Say that something was begun, when its answer takes a while. */
+export const sayStarts = (q: QuickMade | null | undefined): void => { if (q?.starts) toast(q.starts, { icon: "clock", private: true }); };
+
+const WATCH_REMOVE = "browser.watch.remove.v1";
+/** A page put away or watched. The page's own words are never in it: they stay with the watch. */
+function linkNotice(q: QuickMade, output: unknown): Notice {
+  const out = (output && typeof output === "object" ? output : {}) as { created?: unknown; alreadyTrue?: unknown; watch?: { id?: unknown; problemSays?: unknown } | null; check?: { result?: unknown } | null };
+  const watch = q.kind === "watch", id = str(out.watch?.id);
+  // Already watched for the same words: nothing is new, so there is nothing to take back.
+  if (watch && out.created === false) return { text: "You are watching this page for that already.", more: { icon: "eye", private: true } };
+  const back = !watch ? undoOf(output) : id ? { action: WATCH_REMOVE, input: { id } } : null;
+  const text = !watch ? q.made : out.alreadyTrue === true ? "That is so on the page already, right now." : out.check?.result === "failed" ? `${q.made} The first look did not work: ${str(out.watch?.problemSays) || "the page could not be read."} Mini tries again.` : q.made;
+  return { text, more: { icon: watch ? "eye" : "clock", private: true, ...(back ? { action: "Undo", undo: true, onAction: () => {
+    void api.invoke({ action: back.action, input: back.input }).then(
+      (r) => {
+        const said = r.status === "ok" ? (r.output as { undone?: unknown; removed?: unknown; message?: unknown } | null) : null, done = said?.undone === true || said?.removed === true;
+        toast(str(said?.message) || (done ? "Mini no longer watches the page." : "Mini could not take that back."), { icon: done ? "check" : "warn" });
+      },
+      (e) => toast(explain(e), { icon: "warn" }),
+    );
+  } } : {}) } };
+}
+
 /** The notice for the action's answer: its text, and `toast`'s own options for it. */
-export function madeNotice(q: QuickMade, output: unknown): { text: string; more: Pick<ToastItem, "action" | "onAction" | "icon" | "private" | "undo"> } {
+export function madeNotice(q: QuickMade, output: unknown): Notice {
   const out = (output && typeof output === "object" ? output : {}) as { created?: unknown; message?: unknown; id?: unknown; text?: unknown };
-  // A link that was put away (linkChoices.ts): its app names what takes it back.
-  if (q.kind === "link") {
-    const back = undoOf(output);
-    return { text: q.made, more: { icon: "clock", private: true, ...(back ? { action: "Undo", undo: true, onAction: () => {
-      void api.invoke({ action: back.action, input: back.input }).then(
-        (r) => { const said = r.status === "ok" ? (r.output as { undone?: unknown; message?: unknown } | null) : null; toast(str(said?.message) || "Mini could not take that back.", { icon: said?.undone === true ? "check" : "warn" }); },
-        (e) => toast(explain(e), { icon: "warn" }),
-      );
-    } } : {}) } };
-  }
+  // What was done with a link (linkChoices.ts).
+  if (q.kind === "link" || q.kind === "watch") return linkNotice(q, output);
   // Schedule answers in words when it added nothing: that time has passed, or it is there already.
   if (out.created === false) return { text: str(out.message) || "Nothing was added.", more: { icon: "info", private: true } };
   if (q.kind === "reminder" && str(out.text) && str(out.id)) {
