@@ -81,6 +81,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app:not([data-readonly])[data-tool="text"] canvas { cursor: text; }
 
 .canvas-app .hint { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-body); pointer-events: none; text-align: center; }
+/* Over the dots of the board, words need ground of their own. */
+.canvas-app .hint.nothing { padding: var(--sp-1) var(--sp-3); border-radius: var(--r-xl); background: var(--ground); text-wrap: balance; }
 
 /* The empty board's first-run card: a plain next step and a quiet line of keys, on a raised card so it reads over the dot grid. */
 /* `width: max-content` because a box placed at `left: 50%` would otherwise shrink to the half of the stage right of its
