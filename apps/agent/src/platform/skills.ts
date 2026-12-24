@@ -7,16 +7,16 @@ import type { AgentPlatform } from "../core/types";
 type Ask = (op: "skills" | "skillsForResume" | "skill", args: Record<string, unknown>) => Promise<unknown>;
 
 export function skillPorts(ask: Ask, stores: () => ChoiceStores): Required<Pick<AgentPlatform, "listSkills" | "listSkillsForResume" | "readSkill" | "peekSkill">> {
-  const decided = async (raw: unknown) => withChoices(asSkills(raw), await loadChoices(stores()));
+  const decided = async (asked: Promise<unknown>) => { const [raw, choices] = await Promise.all([asked, loadChoices(stores())]); return withChoices(asSkills(raw), choices); };
   return {
     async listSkills(context) {
       try {
-        return await decided(await ask("skills", skillContext(context)));
+        return await decided(ask("skills", skillContext(context)));
       } catch {
         return []; // older host: no skills
       }
     },
-    listSkillsForResume: async (context) => decided(await ask("skillsForResume", skillContext(context))),
+    listSkillsForResume: async (context) => decided(ask("skillsForResume", skillContext(context))),
     async readSkill(id, context) {
       const body = asSkillBody(await ask("skill", { id, ...skillContext(context) }));
       if (!body) return undefined;

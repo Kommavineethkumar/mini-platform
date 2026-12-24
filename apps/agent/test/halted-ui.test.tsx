@@ -420,7 +420,7 @@ describe("AGT-09 · the Tasks row menu", () => {
 describe("Retry without attachments", () => {
   const B64 = toBase64(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]));
   const REJECTED = "messages.0.content.0.image.source.base64: image exceeds 5 MB maximum";
-  const skill = { id: "team:acme:project:p_alpha:report", name: "report", description: "", source: "team:acme", version: 1, scope: "project", scopeId: "p_alpha" };
+  const skill = { id: "team:acme:project:p_alpha:report", name: "report", description: "", source: "team:acme", version: 1, hash: "h1", scope: "project", scopeId: "p_alpha" };
   const userItem = (id: string, text: string, attachments?: { kind: string; label: string; mediaType?: string; data?: string }[]): ConvItem =>
     ({ kind: "user", id, text, at: 1, ...(attachments ? { attachments } : {}) } as ConvItem);
   const runItem = (id: string, runId: string): ConvItem => ({ kind: "run", id, runId, at: 1 });
@@ -478,12 +478,14 @@ describe("Retry without attachments", () => {
   it("still sends the skill of a /skill turn", async () => {
     const s = await setup([skill]);
     const { c } = s;
+    await c.mini.kv.set("skill-choices", { v: 1, off: [], read: { [skill.id]: "h1" } });
     await c.loadSkills();
     const text = "/report Q3";
     const history: ModelMessage[] = [{ role: "user", content: [{ type: "image", mediaType: "image/png", data: B64 },
       { type: "text", text: `<context kind="skill" label="report">\nSteps\n</context>\n\n${text}` }] }];
     await seed(c, chat([userItem("m1", text, [{ kind: "image", label: "shot.png", mediaType: "image/png", data: B64 }, { kind: "skill", label: "report" }]), runItem("i1", "r1")], history,
       { projectId: "p_alpha", projectWorkspace: "acct/ws_alpha" }), [failed("r1", REJECTED, { prompt: text })]);
+    await until(() => expect(c.state.skills[0]?.state).toBe("on")); // the project's list, read again when its chat opened
     expect(await retried(c, s, () => c.retryRun("r1", { withoutAttachments: true }))).toBe(true);
     expect(s.requests[0]).toContain("Read the board without editing it.");
     expect(s.requests[0]).not.toContain('"type":"image"');
