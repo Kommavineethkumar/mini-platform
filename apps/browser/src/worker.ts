@@ -45,6 +45,7 @@ import { runTeamWatches } from "./teamWatchRun";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 import { answerActions } from "./pageAnswer/worker";
 import { watchActionsForAll } from "./watch/agents";
+import { phoneUpdates } from "./watch/phone";
 import { watchChoices } from "./watch/recipes";
 
 interface Ctx {
@@ -295,6 +296,7 @@ export default {
   /** "Get one thing from a page": src/pageAnswer/, documented in docs/design/page-answers.md. */
   ...answerActions,
   ...watchChoices,
+  ...phoneUpdates,
   "browser.checks.list.v1": (_input: unknown, ctx: Ctx) => listPageChecks(ctx),
   /**
    * Each open tab the person may share (never a private one). A tab in a project profile also carries `profile`: the project's

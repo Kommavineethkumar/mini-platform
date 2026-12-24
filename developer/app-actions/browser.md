@@ -25,6 +25,7 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [List the checks of a watched page](#list-the-checks-of-a-watched-page) | The last checks of one watched page, newest first: what each found and which lines were new or gone. | Reads |
 | [List what watched pages had to say](#list-what-watched-pages-had-to-say) | Matches, pages that can no longer be checked, pages that can again and watches that ended, oldest first. | Reads |
 | [List page updates not looked at yet](#list-page-updates-not-looked-at-yet) | Watched pages with news the person has not looked at, one row a page, newest first. | Reads |
+| [List page updates for the paired phone](#list-page-updates-for-the-paired-phone) | What the person's paired phone shows of the pages they watch. | Reads |
 | [Open in Browser](#open-in-browser) | Open a web URL in a normal personal Browser tab. | Changes |
 | [Tidy tabs into groups](#tidy-tabs-into-groups) | Lists the person's open tabs by id, title and host only, with duplicateOf naming a tab that already shows the same page (call it with no input), or files tabs into named groups and takes tabs out of groups. | Changes |
 | [Add a bookmark](#add-a-bookmark) | Bookmarks a web address, optionally into a folder (created if missing). | Changes |
@@ -686,6 +687,29 @@ const out = await ctx.invoke("browser.watch.updates.v1", {});
 | Field | Type | What it is |
 | --- | --- | --- |
 | `updates` | list of objects |  |
+
+## List page updates for the paired phone
+
+`browser.watch.phone.v1`
+
+What the person's paired phone shows of the pages they watch. Only Mini itself gets an answer; everybody else uses browser.watch.updates.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("browser.watch.phone.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` | boolean | Whether the person lets page updates go to their phone. |
+| `updates` | list of objects |  |
+| `more` | number | How many more there are. |
+| `quietUntil` | any | When the person's quiet hours end (unix ms), or null outside them. |
 
 ## Open in Browser
 

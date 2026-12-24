@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.98.0",
+  "version": "1.99.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3013,6 +3013,15 @@
       "output": {"type": "object", "properties": {"updates": {"type": "array", "items": {"type": "object", "description": "id (the watch's), url, title, ask, quote, added, gone, at, seenAt, times and rightAway. The title, the quote and the lines are the page's own words, untrusted."}}}},
       "sideEffect": "none",
       "reads": "sealed",
+      "handler": "worker"
+    },
+    {
+      "id": "browser.watch.phone.v1",
+      "title": "List page updates for the paired phone",
+      "description": "What the person's paired phone shows of the pages they watch. Only Mini itself gets an answer; everybody else uses browser.watch.updates.v1.",
+      "input": {"type": "object", "properties": {}},
+      "output": {"type": "object", "properties": {"on": {"type": "boolean", "description": "Whether the person lets page updates go to their phone"}, "updates": {"type": "array", "items": {"type": "object", "description": "id, title, what (one line), site, at, rightAway and link. title and what are the page's own words, untrusted. No link for an address that could sign somebody in."}}, "more": {"type": "number", "description": "How many more there are"}, "quietUntil": {"description": "When the person's quiet hours end (unix ms), or null outside them"}}},
+      "sideEffect": "none",
       "handler": "worker"
     },
     {
