@@ -22,6 +22,7 @@ import { FOCUS_DIM_COMMANDS, FOCUS_DIM_PALETTE_COMMANDS } from "./focusDimComman
 import { PANE_TRUST_COMMANDS, PANE_TRUST_PALETTE_COMMANDS } from "./paneTrustCommands";
 import { BESIDE_COMMANDS, BESIDE_PALETTE_COMMANDS } from "./besideCommands";
 import { OPEN_APPS_COMMANDS, OPEN_APPS_PALETTE_COMMANDS } from "./openAppsCommands";
+import { PEOPLE_COMMANDS, PEOPLE_PALETTE_COMMANDS, PEOPLE_PREFIX, peoplePaletteCommands, runPeopleCommand } from "./peopleCommands";
 import { SIDEBAR_KEY_COMMANDS, SIDEBAR_KEY_PALETTE_COMMANDS } from "./sidebarKey";
 import { SPLIT_ADD_COMMANDS, SPLIT_ADD_PALETTE_COMMANDS } from "./splitAddCommands";
 
@@ -320,6 +321,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...SPLIT_ADD_COMMANDS,
   // Moving between the open apps (frame/openAppsCommands.ts).
   ...OPEN_APPS_COMMANDS,
+  // Who is here (frame/peopleCommands.ts).
+  ...PEOPLE_COMMANDS,
   // Into the sidebar with the keyboard, and back (frame/sidebarKey.ts).
   ...SIDEBAR_KEY_COMMANDS,
 
@@ -458,6 +461,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...BESIDE_PALETTE_COMMANDS,
   ...SPLIT_ADD_PALETTE_COMMANDS,
   ...OPEN_APPS_PALETTE_COMMANDS,
+  ...PEOPLE_PALETTE_COMMANDS,
   ...SIDEBAR_KEY_PALETTE_COMMANDS,
 
 
@@ -489,6 +493,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...misePaletteCommands(),
     // The next thing (labs.nextthing; frame/nextThingCommands.ts): the one suggestion of the moment, and Not now.
     ...nextThingPaletteCommands(),
+    // Who is here (frame/peopleCommands.ts): go to or follow a teammate who has something open.
+    ...peoplePaletteCommands(),
     // First-week steps (state/firstWeek.ts; frame/firstWeekCommands.ts): the one step to take now, and Not now.
     ...firstWeekPaletteCommands(),
     // Intent tiling (labs.intenttile; frame/intentTileCommands.ts): open the field, and Undo arrangement.
@@ -560,6 +566,8 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(MISE_PREFIX) || name === MISE_PUT_BACK) return runMiseCommand(name);
   // The next thing (labs.nextthing; frame/nextThingCommands.ts).
   if (name === NEXT_DO || name === NEXT_NOT_NOW) return runNextThingCommand(name);
+  // Who is here (frame/peopleCommands.ts): go to a teammate, follow them, or stop.
+  if (name.startsWith(PEOPLE_PREFIX)) return runPeopleCommand(name);
   // First-week steps (state/firstWeek.ts; frame/firstWeekCommands.ts).
   if (name === FIRST_WEEK_DO || name === FIRST_WEEK_SKIP) return runFirstWeekCommand(name);
   // Intent tiling (labs.intenttile; frame/intentTileCommands.ts): arrange for the words typed, or undo that.

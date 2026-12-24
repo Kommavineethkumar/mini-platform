@@ -195,7 +195,7 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
       })}
       <div class="ag-notes-acts">
         {counts.unsent > 0 && <Button size="sm" kind="primary" disabled={sendDisabled || editingPath !== undefined} onClick={() => send()}>Send {comments(counts.unsent)} to agent</Button>}
-        {counts.unsent > 0 && <Button size="sm" kind="ghost" disabled={protectPending} onClick={() => clear("pending")}>Cancel comments</Button>}
+        {counts.unsent > 0 && <Button size="sm" kind="ghost" disabled={protectPending} onClick={() => clear("pending")}>Delete unsent comments</Button>}
         {counts.sent > 0 && <Button size="sm" kind="ghost" disabled={protectSent} onClick={() => clear("sent")}>Clear sent</Button>}
       </div>
       {editingPath !== undefined && <div class="muted" role="status">Save or cancel your edit before sending that comment.</div>}
