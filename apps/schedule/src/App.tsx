@@ -29,6 +29,8 @@ import { MonthGrid } from "./MonthGrid";
 import { downloadText, eventsSaid } from "./calendarFile";
 import { ICS_LIMITS, ICS_MIME, parseIcs, planImport, toIcs, type IcsRead, type ImportPlan } from "./ics";
 import { WeekGrid, type WeekGridProps } from "./WeekGrid";
+import { RepliesFailed, WhoIsComing, askedOf, useReplies, type Asked } from "./RepliesView";
+import { CANT, askWords, hasOthers, type Turnout } from "./replies";
 import { countedKeys, placeSig } from "./gridMotion";
 import { ElsewhereLine } from "./ElsewhereLine";
 import { foundElsewhere, searchSaid } from "./elsewhere";
@@ -40,7 +42,7 @@ import { APPS_PATH, joinInMini } from "./live";
 import { liveDraft, readLivePlan, type LivePlan } from "./planLive";
 import {
   KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, addMonths, clock, dayFromKey, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
-  monthWeeks, repeatSaid, shiftSeries, skipDay, startOfDay, startOfMonth, statusOf, upNext, validEvent, weekDays, withoutAbout,
+  monthWeeks, repeatSaid, shiftSeries, skipDay, startOfDay, startOnDay, startOfMonth, statusOf, upNext, validEvent, weekDays, withoutAbout,
   type EventAbout, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored, type WeekStart,
 } from "./model";
 import {
@@ -164,14 +166,20 @@ function SearchSaid({ query, count, elsewhere }: { query: string; count: number;
   return <p class="sr-only" role="status">{said}</p>;
 }
 
-function Marks({ occ }: { occ: Occurrence }) {
+function Marks({ occ, who, now }: { occ: Occurrence; who: Turnout | undefined; now: number }) {
   const repeat = repeatSaid(occ.value);
-  if (!repeat && !occ.private && !occ.value.live) return null;
+  const asks = !!who?.asks && occ.value.end > now;
+  const cant = who?.mine?.answer === "no";
+  const coming = who && who.coming !== null && hasOthers(who) ? who.coming : null;
+  if (!repeat && !occ.private && !occ.value.live && !asks && !cant && coming === null) return null;
   return (
     <span class="marks-text">
       {repeat && <span class="mark"><Icon name="sync" size={11} />{repeat}</span>}
       {occ.private && <span class="mark"><Icon name="lock" size={11} />Only me</span>}
       {occ.value.live && <span class="mark"><Icon name="play" size={11} />Live in Mini</span>}
+      {asks && who && <span class="mark ask"><Icon name="mail" size={11} />{askWords(who)}</span>}
+      {cant && <span class="mark">{CANT}</span>}
+      {coming !== null && <span class="mark"><Icon name="users" size={11} />{coming} coming</span>}
     </span>
   );
 }
@@ -675,6 +683,10 @@ export function App() {
     for (const e of stored) for (const p of [e.value.host, ...e.value.attendees]) if (!people.has(p.id)) people.set(p.id, p);
     return [...people.values()];
   }, [rs.peers, stored]);
+
+  // Who is coming (replies.ts): a room beside the shared schedule. An event missing from a schedule that was fully read is gone.
+  const replies = useReplies({ room, stored, known, gone: room && rs.status === "live" ? (id) => room.get(id) === undefined : null, owns: ownsOverlayRoom });
+  const whoOf = (o: Occurrence) => replies.turnout(askedOf(o));
 
   // "Type an event" (Labs) matches a "with" to these. The person themselves hosts what they make, so they are not among them.
   const otherNames = useMemo(() => known.filter((p) => p.id !== selfId).map((p) => p.name), [known, selfId]);
@@ -1349,6 +1361,20 @@ export function App() {
       now={now} hour12={hour12} onPick={onPick} />
   ) : undefined;
 
+  // Who is coming, in the dialog of a shared event: read from the event as it is now, not from the copy that is being changed.
+  const askedNow = (): { on: Asked; end: number } | null => {
+    if (open?.mode !== "edit" || open.reviewed.private) return null;
+    const event = stored.find((s) => !s.private && s.id === open.reviewed.id)?.value;
+    const start = event && startOnDay(event, open.day);
+    if (!event || typeof start !== "number") return null;
+    return { on: { eventId: open.reviewed.id, private: false, day: oneOff(event) ? dayKey(start) : open.day, start }, end: start + (event.end - event.start) };
+  };
+  const asking = askedNow();
+  const askingWho = asking && replies.turnout(asking.on);
+  const whoIsComing = !asking ? undefined : replies.state === "failed" ? <RepliesFailed onRetry={replies.retry} />
+    : askingWho && <WhoIsComing turnout={askingWho} day={editing && !oneOff(editing.value) ? occurrenceDay : undefined} readOnly={replies.readOnly}
+      over={asking.end <= now} offline={replies.offline} onAnswer={(answer, note) => replies.answer(asking.on, answer, note)} />;
+
   const togetherShown = view === "day" && together && labs.everyonesDay;
 
   // Up next is for what is on now or about to start (10 minutes); later events are in the grid, the Agenda and the widget.
@@ -1441,11 +1467,11 @@ export function App() {
             const v = o.value;
             const status = statusOf(v, now);
             return (
-              <article key={o.id} class={`card ${v.kind} ${status}`}>
+              <article key={o.id} class={`card ${v.kind} ${status}${whoOf(o)?.mine?.answer === "no" ? " cant" : ""}`}>
                 <button type="button" class="card-open" onClick={() => openOccurrence(o)}>
                   <span class="card-title"><span class="card-kind" title={KIND_LABEL[v.kind]}><Icon name={KIND_ICON[v.kind]} size={13} /></span><span class="sr-only">{KIND_LABEL[v.kind]}, </span><span class="t">{v.title}</span></span>
                   <span class="card-when">{dayWord(v.start, now)} · {rangeLabel(v.start, v.end, hour12)}</span>
-                  <Marks occ={o} />
+                  <Marks occ={o} who={whoOf(o)} now={now} />
                 </button>
                 <div class="card-foot">
                   {status === "live" ? <Pill kind="ok" dot>Live now · {timeLeft(v.end - now)}</Pill>
@@ -1516,10 +1542,10 @@ export function App() {
                   const v = o.value;
                   const status = statusOf(v, now);
                   return (
-                    <li key={o.id} data-flip-key={agendaKey(o.id)} class={`row ${v.kind} ${status}`}>
+                    <li key={o.id} data-flip-key={agendaKey(o.id)} class={`row ${v.kind} ${status}${whoOf(o)?.mine?.answer === "no" ? " cant" : ""}`}>
                       <button type="button" class="row-open" data-event={o.eventId} onClick={() => openOccurrence(o)}>
                         <span class="row-time">{agendaTime(v, g.day, hour12)}</span>
-                        <span class="row-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="sr-only">{KIND_LABEL[v.kind]}, </span><span class="t">{v.title}</span><Marks occ={o} /></span>
+                        <span class="row-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="sr-only">{KIND_LABEL[v.kind]}, </span><span class="t">{v.title}</span><Marks occ={o} who={whoOf(o)} now={now} /></span>
                         {v.end - v.start < DAY_MS && <span class="row-len">{shortLength(v.end - v.start)}</span>}
                         <span class="row-who">{v.host.name}{v.attendees.length ? ` + ${v.attendees.length}` : ""}</span>
                       </button>
@@ -1546,6 +1572,7 @@ export function App() {
             overlays={overlays}
             now={now}
             hour12={hour12}
+            turnout={whoOf}
             onOpen={openOccurrence}
             onOpenItem={openItem}
             onOpenDay={(day) => { setAnchor(day); chooseView("day"); }}
@@ -1563,7 +1590,7 @@ export function App() {
           {togetherShown ? (
             <DayTogether day={firstDay} stored={stored} entries={occurrences} faint={(o) => !!q && !matches(o.value, q)} me={me} allMine={scope.kind === "personal"}
               read={rs.status !== "loading" && onlyMeRead !== "opening"} onlyMe={onlyMeRead} offline={rs.status === "offline"} now={now} hour12={hour12}
-              canCreate={canCreate} secondClock={secondClock} onOpen={openOccurrence}
+              canCreate={canCreate} secondClock={secondClock} turnout={whoOf} onOpen={openOccurrence}
               onCreate={(span, people) => openNew({ ...newDraft(now, span, defaultVisibility), people: people.map((p) => p.name).join(", ") })} />
           ) : <WeekGrid
             rootRef={viewRoot}
@@ -1576,6 +1603,7 @@ export function App() {
             hour12={hour12}
             secondClock={secondClock}
             loads={loadsNow()}
+            turnout={whoOf}
             readOnly={!canCreate}
             draftAudience={defaultVisibility}
             onOpen={(id) => { const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}
@@ -1633,6 +1661,7 @@ export function App() {
           onSave={(value, visibility) => saveEdit(editing, open.seq, value, visibility, open.timing)}
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
           openLinks={openMeetingLinks}
+          replies={whoIsComing} asksFirst={!!askingWho?.asks && !replies.readOnly && !!asking && asking.end > now}
           finder={finderFor(editing.id)}
           notesFor={notesFor(editing, open.day)}
           about={forTask(shared && !editing.private ? undefined : editing.value.about)}

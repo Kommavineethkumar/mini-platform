@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.checkin",
   "name": "Check-ins",
-  "version": "0.5.0",
+  "version": "0.7.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Share project check-ins and review release readiness.",
+  "description": "Share project check-ins, reply to them, turn a blocker into a task, and review release readiness.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": {

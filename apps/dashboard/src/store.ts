@@ -17,6 +17,7 @@ import { NO_POLICY, chooseDoc, parsePolicy, parseTeamLayout, resolveInline, type
 import { labOn } from "./core/labs";
 import { Scheduler, realClock, type Clock } from "./core/scheduler";
 import { SETUP_DISMISSED_KEY, SETUP_PROGRESS_KEY, readSetup, type PulseData, type SetupFlags, type SetupProgress } from "./core/setup";
+import { TEAM_HIDDEN_KEY } from "./core/teamToday";
 import type { ActionDef, ActionRef, ActionTile, CustomWidget, Doc, Instance, OpenTarget, Size, WidgetData, WidgetDecl } from "./core/types";
 
 export interface Kv { get(key: string, expectedWorkspace?: string): Promise<unknown>; set(key: string, value: unknown, expectedWorkspace?: string): Promise<void>; delete?(key: string, expectedWorkspace?: string): Promise<void>; list?(prefix?: string, expectedWorkspace?: string): Promise<string[]> }
@@ -171,6 +172,7 @@ export class Store {
     if (workspace !== this.loadedWorkspace) this.history.value = NO_HISTORY;
     this.loadedWorkspace = workspace;
     this.confirming.value = null;
+    this.teamHidden.value = null;
     this.scheduler.pause();
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
     this.doc.value = null;
@@ -966,6 +968,19 @@ export class Store {
     this.setup.value = next;
     const ws = this.workspace();
     void this.kvSafe(() => this.kv.set(SETUP_PROGRESS_KEY, { asked: next.asked, explored: next.explored }, ws));
+  }
+
+  /** Team today (ui/TeamToday.tsx): whether this person hid the card in this workspace. Null until it is read. */
+  readonly teamHidden = signal<boolean | null>(null);
+  async loadTeam(): Promise<void> {
+    const ws = this.workspace(), epoch = this.epoch;
+    const hidden = await this.kvSafe(() => this.kv.get(TEAM_HIDDEN_KEY, ws));
+    if (epoch === this.epoch) this.teamHidden.value = hidden === true;
+  }
+  showTeam(on: boolean): void {
+    this.teamHidden.value = !on;
+    const ws = this.workspace();
+    void this.kv.set(TEAM_HIDDEN_KEY, !on, ws).catch((e) => this.say(`Couldn't save that: ${asDashError(e).message}`, "warn"));
   }
 
   /** Hide the checklist for good in this workspace. */

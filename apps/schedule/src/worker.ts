@@ -3,10 +3,11 @@
 // `storage.kv` keys the app writes through its collab rooms (see widgets.ts). It never reads or writes a team's server.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { READ_CAP, islandsWidget, nextWidget, scheduleRooms, storedEvents, type ScheduleWidget } from "./widgets";
+import { READ_CAP, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, type ScheduleWidget } from "./widgets";
 import { riverLab } from "./river";
 import { chatReadsPrivate, listEvents, type EventList } from "./agentEvents";
 import type { Person, Stored } from "./model";
+import { readReplies, type Said } from "./replies";
 import { ME_KEY, REMINDER_ACTIVITY_ID, dueReminders, joinActionId, pruneSent, readMeIds, reminderCard, reminderText, remindersOn, type Due } from "./reminders";
 import { liveAhead, type LiveAhead } from "./liveAhead";
 import { nextScreen } from "./launcherScreen";
@@ -89,7 +90,7 @@ async function tell(ctx: WorkerCtx, told: Told, due: Due[], now: number, me: rea
 const ALL_CAP = 2000;
 
 /** The events in the rooms this person reads (or only their own), and whether a room held more entries than were read (`capped`). */
-async function readEvents(ctx: WorkerCtx, { cap = READ_CAP, own = false } = {}): Promise<{ events: Stored[]; capped: boolean }> {
+async function readEvents(ctx: WorkerCtx, { cap = READ_CAP, own = false } = {}): Promise<{ events: Stored[]; capped: boolean; keys: string[] }> {
   const listed = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: "collab/v1/" });
   const keys = listed?.keys ?? [];
   const rooms = scheduleRooms(keys, ctx.context).slice(0, 3).filter((r) => !own || r.private);
@@ -100,7 +101,18 @@ async function readEvents(ctx: WorkerCtx, { cap = READ_CAP, own = false } = {}):
     const read = await Promise.all(all.slice(0, cap).map(async (k) => ({ id: k.slice(room.prefix.length + 3), record: (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: k }))?.value ?? null })));
     return storedEvents(read, room.private);
   }));
-  return { events: perRoom.flat(), capped };
+  return { events: perRoom.flat(), capped, keys };
+}
+
+/** What people answered to these events, from this device's copy; nothing when there is no copy, or more than one refresh reads. */
+async function readAnswers(ctx: WorkerCtx, keys: string[], eventIds: string[]): Promise<Map<string, Said[]> | undefined> {
+  const prefix = repliesRoom(keys, scheduleRooms(keys, ctx.context));
+  if (!prefix || eventIds.length === 0) return undefined;
+  const wanted = keys.filter((k) => eventIds.some((id) => k.startsWith(`${prefix}/e/${id}~`)));
+  if (wanted.length > READ_CAP) return undefined;
+  const read = await Promise.all(wanted.map(async (k) => ({ id: k.slice(prefix.length + 3), record: await readKv(ctx, k) as { value?: unknown; by?: unknown; seq?: unknown; tomb?: unknown } | null | undefined })));
+  return readReplies(read.flatMap(({ id, record: r }) =>
+    r && r.tomb !== true && typeof r.by === "string" && typeof r.seq === "number" ? [{ id, value: r.value, by: r.by, seq: r.seq }] : []));
 }
 
 /** Who the person is on the shared schedule of this workspace or project; null when Schedule has not been open there yet. */
@@ -127,8 +139,14 @@ export default defineWorker<ScheduleActions>({
   // Chat reads the schedule (agentEvents.ts). Events only the person can see are busy blocks unless they chose otherwise.
   async "schedule.events.list.v1"(input, ctx) {
     try {
-      const [{ events, capped }, me] = await Promise.all([readEvents(ctx), readMe(ctx).catch(() => [])]);
-      return listEvents(events, input, Date.now(), { includePrivate: chatReadsPrivate(ctx.settings), incomplete: capped, me });
+      const [{ events, capped, keys }, me] = await Promise.all([readEvents(ctx), readMe(ctx).catch(() => [])]);
+      const [now, opts] = [Date.now(), { includePrivate: chatReadsPrivate(ctx.settings), incomplete: capped, me }];
+      const list = listEvents(events, input, now, opts);
+      // Only the answers to what is listed are read. An unreadable answer room never takes the events with it.
+      const shared = new Set(events.filter((s) => !s.private).map((s) => s.id));
+      const ids = [...new Set(list.events.flatMap((e) => (e.id && shared.has(e.id) ? [e.id] : [])))];
+      const replies = await readAnswers(ctx, keys, ids).catch(() => undefined);
+      return replies ? listEvents(events, input, now, { ...opts, replies }) : list;
     } catch (e) {
       // A locked Mini refuses the read (`sealed_locked`): say so, so the person unlocks instead of retrying. Nothing is shown from before the lock.
       const locked = (e as { detail?: { reason?: unknown } } | null)?.detail?.reason === "sealed_locked";

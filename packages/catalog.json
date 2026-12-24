@@ -12790,14 +12790,14 @@
   },
   {
     "packageId": "dev.mini.checkin",
-    "version": "0.5.0",
+    "version": "0.7.0",
     "sha256": "cbeb37e893fa7f36711e90c6ef6fce625bb40c3d16f0de0fe8737403f9735fe8",
     "size": 206425,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
       "name": "Check-ins",
-      "version": "0.5.0",
+      "version": "0.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -15617,14 +15617,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.6.0",
+    "version": "0.8.0",
     "sha256": "9466d3b47b9926e4e89f7edcc357f77d728e43b19063d0244021705405e925ae",
     "size": 185756,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.6.0",
+      "version": "0.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -16248,14 +16248,14 @@
   },
   {
     "packageId": "dev.mini.island",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "sha256": "867d2060593314f2bc1d576496e082b5f83e818ba1e067d2ad53e327eba3c685",
     "size": 163107,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
       "name": "Island",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -16335,14 +16335,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.6.0",
+    "version": "0.6.1",
     "sha256": "c47bb110dbdc7f984562624683cdf6f3e8172fd181c020debd44490546fb1f52",
     "size": 371578,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.6.0",
+      "version": "0.6.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -16969,14 +16969,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.14.0",
+    "version": "1.15.0",
     "sha256": "3da607c05b186f5a86f06c8e26458dd2641cdfdc996c72c0ead23057353cdd1f",
     "size": 361946,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.14.0",
+      "version": "1.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22126,14 +22126,14 @@
   },
   {
     "packageId": "dev.mini.remote",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "sha256": "bcb5f3869377baebaad28ea6e948073ccdeccb0980a73db4a4aa914499dbbc48",
     "size": 390619,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
       "name": "Remote",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22467,14 +22467,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.9.0",
+    "version": "0.11.0",
     "sha256": "6817aac99fe29f41321931e524a033217a0d7a3a42f689bf76842f382374a38a",
     "size": 248254,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.9.0",
+      "version": "0.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -23451,14 +23451,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.6.0",
+    "version": "1.7.0",
     "sha256": "2af738216a05381588d926c9b8a291618cb1c79ba473fa752efceda3e68686e9",
     "size": 664500,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -24491,14 +24491,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.9.0",
+    "version": "1.9.1",
     "sha256": "7fc2fc62398b59fa01fc81cdd9e2afd02bf4df8416a19381d037c74f55ddac84",
     "size": 515018,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.9.0",
+      "version": "1.9.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"

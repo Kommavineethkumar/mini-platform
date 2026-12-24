@@ -367,6 +367,25 @@ export function expandEvents(events: Stored[], range: Span): Occurrence[] {
   return out;
 }
 
+/** The start of the time an event happens on a local day (`YYYY-MM-DD`), or null when it does not happen then. A single event has only its own. */
+export function startOnDay(e: ScheduleEvent, day: string): number | null {
+  if ((e.repeat ?? "none") === "none") return e.start;
+  const at = dayFromKey(day);
+  if (at === null || e.skipped?.includes(day) || at > (lastDay(e) ?? Infinity) || indexOfDay(e, at) === null) return null;
+  return atMinute(at, minuteOfDay(e.start));
+}
+
+/** The local day of the time this event happens nearest to an instant, when that is at most `within` milliseconds away; null when none is, or it was deleted. */
+export function dayNear(e: ScheduleEvent, at: number, within: number): string | null {
+  if ((e.repeat ?? "none") === "none") return Math.abs(e.start - at) <= within ? dayKey(e.start) : null;
+  const k = firstIndexFrom(e, startOfDay(at));
+  const off = (day: number) => Math.abs(atMinute(day, minuteOfDay(e.start)) - at);
+  const near = [k - 1, k, k + 1].filter((i) => i >= 0).map((i) => nthDay(e, i)).sort((a, b) => off(a) - off(b))[0];
+  if (near === undefined || off(near) > within) return null;
+  const day = dayKey(near);
+  return startOnDay(e, day) === null ? null : day;
+}
+
 /**
  * The series after one of its occurrences was moved or resized from `from` to `to`: the whole series shifts by the same
  * amount of clock time. A series that skips days (weekly, monthly, yearly, every few days) also takes the change of day. One

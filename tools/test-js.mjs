@@ -38,6 +38,13 @@ function killGroup(child, sig = "SIGTERM") {
   } catch {}
 }
 
+/** The tests vitest named as failed, each once: the output's last lines, shown below them, hold only the last of many. */
+export function failedTests(output) {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the colour codes vitest writes
+  const plain = output.replace(/\x1b\[[0-9;]*m/g, "");
+  return [...new Set([...plain.matchAll(/^\s*FAIL\s+(\S.*)$/gm)].map((m) => m[1].trim()))];
+}
+
 /** How many test files a package has, to size its time limit. */
 export function countTestFiles(dir) {
   let n = 0;
@@ -212,6 +219,8 @@ export async function runJsTests(argv = process.argv.slice(2), root = REPO_ROOT)
       } else {
         failures.push({ pkg: item.pkg, res });
         console.error(`  FAIL  ${item.pkg.relDir.padEnd(24)} ${formatDuration(res.ms).padStart(7)}${res.timedOut ? " (timeout)" : ""}`);
+        const names = failedTests(res.output);
+        if (names.length) console.error(names.map((n) => `    × ${n}`).join("\n"));
         const tail = res.output.trim().split("\n").slice(-25).join("\n");
         if (tail) console.error(tail.replace(/^/gm, "    | "));
       }

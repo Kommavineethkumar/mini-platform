@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { vi } from "vitest";
 import type { ScheduleEvent } from "../src/model";
 
-type Row = { id: string; value: unknown; seq: number; pending?: true };
+type Row = { id: string; value: unknown; seq: number; by?: string; pending?: true };
 type Listener = () => void;
 
 export class FakeRoom {
@@ -31,6 +31,17 @@ export class FakeRoom {
   close = () => {};
 }
 
+/** The answers' room: entries carry who wrote them, as the Portal records it, and a batch writes. */
+export class RepliesFake extends FakeRoom {
+  entries = () => this.rows;
+  write = (ops: { op: "set" | "del"; id: string; value?: unknown }[], by = "u1") => {
+    for (const o of ops) this.rows = [...this.rows.filter((r) => r.id !== o.id), ...(o.op === "set" ? [{ id: o.id, value: o.value, seq: ++this.seq, by }] : [])];
+    this.tell();
+  };
+  batch = vi.fn(async (ops?: Parameters<RepliesFake["write"]>[0]) => { this.write(ops ?? []); });
+  close = vi.fn();
+}
+
 export const me = { id: "u1", name: "Rico" };
 export const asha = { id: "u2", name: "Asha" };
 export const ben = { id: "u3", name: "Ben" };
@@ -53,6 +64,11 @@ export const lab = {
   kind: "workspace",
   shared: new FakeRoom({}),
   mine: new FakeRoom({}),
+  replies: new RepliesFake({}),
+  /** Set to refuse the answers' room. */
+  repliesError: undefined as Error | undefined,
+  /** The rooms the page opened, by name. */
+  opened: [] as string[],
   /** Set to refuse the Only me room, as when it cannot be opened. */
   privateError: undefined as Error | undefined,
   kv: new Map<string, unknown>(),
@@ -89,7 +105,12 @@ export const sdkMock = (real: object) => ({
     onViewParams: (cb: (p: unknown) => void) => { const was = lab.onParams; lab.onParams = (p) => { was?.(p); cb(p); }; return () => {}; },
     collab: {
       room: async (name: string) => {
+        lab.opened.push(name);
         if (name === "schedule") return lab.shared;
+        if (name === "schedule-replies") {
+          if (lab.repliesError) throw lab.repliesError;
+          return lab.replies;
+        }
         if (lab.privateError) throw lab.privateError;
         return lab.mine;
       },
@@ -136,6 +157,9 @@ export function setUp(now: number, width = 1200) {
   lab.kind = "workspace";
   lab.shared = new FakeRoom({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
   lab.mine = new FakeRoom({ key: "private", kind: "personal", label: { workspace: "Me" }, self: me });
+  lab.replies = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
+  lab.repliesError = undefined;
+  lab.opened = [];
   lab.privateError = undefined;
   lab.kv.clear();
   lab.kvFails = false;

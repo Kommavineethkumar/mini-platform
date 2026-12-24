@@ -366,6 +366,35 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   :where(:root[data-look]:not([data-contrast="more"])) .schedule-app .ev.ov .ov-body:hover { background: color-mix(in srgb, var(--ink) 6%, var(--ground)); }
 }
 
+/* ---------------------------------------------------------------- who is coming (replies.ts) */
+/* Above the form, on its own: an answer is given at once and never waits for Save. */
+.who { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding-bottom: var(--sp-35); border-bottom: 1px solid var(--hair); }
+.who-head { margin: 0; overflow-wrap: anywhere; }
+.who-failed { flex-direction: row; flex-wrap: wrap; align-items: center; }
+.who-answers { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.who-say { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.who-list { display: flex; flex-direction: column; gap: var(--sp-15); }
+/* The group's name on the left like a rail, its people wrapping beside it. */
+.who-group { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); align-items: baseline; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }
+.who-label { color: var(--muted); }
+.who-count { font-variant-numeric: tabular-nums; }
+.who-names { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; margin: 0; padding: 0; list-style: none; }
+.who-name { max-width: 100%; box-sizing: border-box; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-sm); background: var(--fill); overflow-wrap: anywhere; }
+.who-name:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.who-more { color: var(--muted); }
+@media (max-width: 420px) { .who-group { grid-template-columns: minmax(0, 1fr); } }
+
+/* On the calendar: a question to this person in words, or an envelope where there is no room for them. */
+.schedule-app .ev-ask { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; font-size: var(--fs-micro); font-weight: var(--fw-semibold); }
+.schedule-app .ev-ask svg, .schedule-app .ask-mark svg { flex: none; }
+.schedule-app .ask-mark { display: inline-flex; align-items: center; }
+.schedule-app .mark.ask { color: var(--ink); font-weight: var(--fw-semibold); }
+/* An event this person cannot come to steps back, still whole to read: a fainter fill, a dashed stripe, and the words. */
+.schedule-app .ev.cant .ev-body { background: linear-gradient(color-mix(in srgb, var(--k-wash) 45%, transparent), color-mix(in srgb, var(--k-wash) 45%, transparent)), var(--ground); border-left-style: dashed; color: var(--ink2); }
+.schedule-app .month-ev.cant { background: color-mix(in srgb, var(--k-wash) 45%, transparent); border-left-style: dashed; color: var(--ink2); }
+.schedule-app .card.cant, .schedule-app .row.cant { border-left-style: dashed; }
+.schedule-app .cant :is(.card-title, .row-title) { color: var(--ink2); }
+
 /* ---------------------------------------------------------------- importing a calendar file */
 .import-said { display: flex; flex-direction: column; gap: var(--sp-2); }
 .import-said p { margin: 0; }
