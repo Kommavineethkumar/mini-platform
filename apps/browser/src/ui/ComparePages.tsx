@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import type { ComponentChildren, JSX } from "preact";
 import { Button, Checkbox, Dialog, Empty, Field, Icon, IconButton, MenuItem, MenuSep, PageHead, ago } from "@mini/kit";
 import {
-  MAX_OWN_ROWS, MAX_PAGES, MAX_ROW_NAME, MAX_NOTE, MIN_PAGES, NOT_STATED, addOwnRow, alikeTabs, asMarkdown, asTabbed, comparisonIn, comparisonTitle, compareUrl, hideRow, kindWord, moveRow, obviousPicks, ownKey, setOwnCell, sheetOf, showRows, withoutPage,
+  MAX_OWN_ROWS, MAX_PAGES, MAX_ROW_NAME, MAX_NOTE, MIN_PAGES, NOT_STATED, addOwnRow, alikeTabs, asMarkdown, asTabbed, comparisonIn, comparisonTitle, compareUrl, hideRow, kindWord, moveRow, obviousPicks, setOwnCell, sheetOf, showRows, withoutPage,
   type Alike, type Cell, type ComparePage, type Comparison, type Row,
 } from "../core/compare";
 import type { Tab } from "../core/types";
@@ -222,7 +222,7 @@ function Table({ c, tabId }: { c: Comparison; tabId: string }) {
       <p class="cmp-hint" role="status">{reading ? "Reading the pages…" : facts ? "Press a value to see it on its page." : "None of these pages states anything Mini can line up. Add a row to compare them in your own words."}</p>
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls has to be reachable with the keyboard */}
       <section class="cmp-box" aria-label={title} tabIndex={0}>
-        {/* biome-ignore lint/a11y/noNoninteractiveElementInteractions: the arrows move between the buttons inside */}
+        {/* The arrows move between the buttons inside */}
         <table ref={table} class="cmp-t" onKeyDown={step}>
           <thead>
             <tr>

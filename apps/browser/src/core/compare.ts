@@ -3,7 +3,7 @@
 //
 // Kept: the pages' addresses and names, the values as they were read last, the rows the person moved, hid or wrote, and nothing
 // else of a page. Where on a page a value stands is never kept; it is looked up again on a press.
-import { COUNTS, MAX_FACTS, MAX_FACT_LABEL, MAX_FACT_TEXT, rankOf, type Fact, type Kind, type PageFacts } from "./compareFacts";
+import { COUNTS, MAX_FACTS, MAX_FACT_LABEL, MAX_FACT_TEXT, rankOf, type Kind, type PageFacts } from "./compareFacts";
 import { sameValue, type Measured, type ValueType } from "./compareValues";
 import { cardOf, line, similarPath, SITE_CARD_SCHEMA, type CardPart } from "./siteCards";
 import { hostOf, isWebUrl } from "./url";
