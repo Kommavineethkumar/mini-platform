@@ -54,6 +54,7 @@ export * from "./unfold";
 export * from "./menuGroup";
 export * from "./keepClear";
 export * from "./firstKey";
+export * from "./stripRoom";
 export * from "./zoom";
 export * from "./collab";
 export * from "./live";
