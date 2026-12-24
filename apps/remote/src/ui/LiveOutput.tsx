@@ -199,7 +199,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
         >
           {keeps ? "Paste" : "Paste clipboard"}
         </button>}
-        {photos && <PhotoButton photo={photo} disabled={ctl.snapshot.hostOnline === false} />}
+        {photos && <PhotoButton ctl={ctl} photo={photo} disabled={ctl.snapshot.hostOnline === false} />}
         {!keeps && <button
           type="button"
           class="big-btn"

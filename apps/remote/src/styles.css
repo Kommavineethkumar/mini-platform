@@ -375,6 +375,9 @@ textarea { resize: vertical; min-height: 64px; }
 .kept-more { margin: 0; }
 .photo-said { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
 .photo-said p { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.photo-said > .keep-to, .photo-folders { flex: 1 1 100%; }
+.photo-folders { display: flex; flex-wrap: wrap; gap: var(--sp-15); max-height: 240px; overflow: auto; border: 0; margin: 0; padding: var(--sp-05); min-width: 0; }
+.photo-folder { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .photo-said.empty { margin-top: calc(-1 * var(--sp-25)); }
 /* Keep from the phone (ui/KeepAs.tsx): the box is one line until there is more in it, and the places come with the first word. */
 .keep-in { resize: none; max-height: 40vh; }

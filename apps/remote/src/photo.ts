@@ -25,10 +25,10 @@ export function photoName(at: Date, i: number, of: number): string {
 }
 
 /** What the phone says once they are all through. */
-export function photosSaid(kept: number, failed: number, smaller: boolean, why = ""): string {
-  const n = (x: number) => (x === 1 ? "1 photo" : `${x} photos`);
-  if (!kept) return why || "The photo did not go through. Try again.";
-  const done = `${kept === 1 ? "It is" : `${n(kept)} are`} in Pictures on your computer${smaller ? ", made smaller to send" : ""}.`;
+export function photosSaid(kept: number, failed: number, smaller: boolean, why = "", what = "photo", folder = "Pictures"): string {
+  const n = (x: number) => (x === 1 ? `1 ${what}` : `${x} ${what}s`);
+  if (!kept) return why || `The ${what} did not go through. Try again.`;
+  const done = `${kept === 1 ? "It is" : `${n(kept)} are`} in ${folder} on your computer${smaller ? ", made smaller to send" : ""}.`;
   return failed ? `${done} ${n(failed)} did not go through.` : done;
 }
 
@@ -36,10 +36,10 @@ export function photosSaid(kept: number, failed: number, smaller: boolean, why =
 export const photoProblem = (message = ""): string =>
   (/no folder is available/i.test(message) ? "This workspace has no folder on your computer to keep photos in. Open Files there and choose one, then send it again." : message);
 
-const base64Of = (blob: Blob): Promise<string> => new Promise((ok, no) => {
+export const base64Of = (blob: Blob): Promise<string> => new Promise((ok, no) => {
   const r = new FileReader();
   r.onload = () => { const url = String(r.result); ok(url.slice(url.indexOf(",") + 1)); };
-  r.onerror = () => no(new Error("This phone could not read the photo."));
+  r.onerror = () => no(new Error("This phone could not read it."));
   r.readAsDataURL(blob);
 });
 

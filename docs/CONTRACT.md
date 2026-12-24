@@ -1739,6 +1739,15 @@ Added 2026-12-24. What a person types or pastes on their paired phone becomes a 
 - **Undo** runs what the answer names ("Undo from the bar" above): another action of the same app, never an `external` one. A task on a team's board has none; the phone says that the team sees it.
 - **Undo for Board and Schedule.** On a personal board `teamboard.task.create.v1` answers with `undo` (`teamboard.task.delete.v1` with `expectedUpdatedAt`, which leaves a task alone that was worked on since). `schedule.event.create.v1` answers the person with `undo`, and `schedule.event.type.v1`, whose own notice has an Undo, with `version`; `schedule.event.undo.v1` takes both from the person, for an event that is for no app's task and only while it is as it was added. An app or an assistant that asks gets neither.
 
+### A photo or a file from the phone
+
+Added 2026-12-24. "Photo" and "File" in the phone's box. Rules: `apps/remote/src/photo.ts` and `apps/remote/src/sendfile.ts`; the phone: `apps/remote/src/ui/SendPhoto.tsx`; Files: `apps/files/src/pageFiles.ts`.
+
+- **It lands first, then the person says where.** A photo goes to Pictures (`files.picture.keep.v1`, drawn smaller when it would not fit), a file as it is to "From your phone" (`files.phone.keep.v1`). From there it goes into a new note (`notes.create.v1` with one Markdown line per picture, which Notes draws with its lab Pictures in notes and otherwise names), into another folder at the top of the workspace (`files.move.v1`), or back out with Undo.
+- **`files.phone.keep.v1`** is `files.page.keep.v1` for the person: the same input, limits on names, parts and undo (`files.write.many.undo.v1`). Only a person's own call is taken: an app, an assistant and a run get `forbidden`.
+- **Sizes.** Every link carries under 1 MB a command, so a file goes in parts of at most 712,500 bytes, one after the other, and shows only once it is whole. At most 50 MB, and only by a phone paired straight with the computer; through a portal one part is the most, because the portal would hold the rest on its way. What is half there is dropped when a part fails. At most 20 at a time.
+- **Not on a Canvas board:** a board holds shapes, words and links, and no picture.
+
 ### A pad on the phone
 
 Added 2026-12-24, additive. While a view does something the person would rather steer from their hand, such as presenting, the app may put a pad on their paired phone: where it is, Back and Next, a few buttons and words only they see. Types and checks: `sdk/types/phonePad.ts`, shared by the SDK, the shell and Remote. State: `ui/shell/src/state/phonePadStore.ts`; the phone's part: `apps/remote/src/phonepad.ts`.

@@ -4,6 +4,8 @@
 //
 // The bytes come from a web page, so what may be asked for is small: only the Browser asks, the folder is one name at the top of the
 // workspace, and a name with a path in it, one that cannot be seen, or one Files keeps closed is refused.
+//
+// files.phone.keep.v1 is the same for a file a person sends from their paired phone (Remote), in parts too: only the person asks.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { contentHash, nextFreeName } from "./core";
 import { bytesOf, firstBytes } from "./pictures/keep";
@@ -34,7 +36,7 @@ export interface PageFileInput {
   drop?: boolean;
 }
 export interface PageFileKept { id: string; folder: string; part?: string; path?: string; name?: string; bytes?: number; undo?: FilesUndo }
-export type PageFileActions = { "files.page.keep.v1": { input: PageFileInput; output: PageFileKept } };
+export type PageFileActions = { "files.page.keep.v1": { input: PageFileInput; output: PageFileKept }; "files.phone.keep.v1": { input: PageFileInput; output: PageFileKept } };
 
 const coded = (code: "not_found" | "invalid_input" | "conflict" | "forbidden", message: string) => Object.assign(new Error(message), { code });
 
@@ -67,48 +69,56 @@ export function pageFileActions(host: Pick<WriteManyHost, "stat" | "list" | "rea
     return kept;
   };
 
+  const asker = (ctx: WorkerCtx) => ctx.actor as { kind?: string; appId?: string } | undefined;
   return {
     async "files.page.keep.v1"(input: PageFileInput, ctx: WorkerCtx): Promise<PageFileKept> {
-      const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
-      if (actor?.kind !== "app" || actor.appId !== PAGE_KEEPER) throw coded("forbidden", "Only the Browser can do this, when a person saves files from a page.");
-      const data: unknown = input?.data;
-      const name = input?.drop ? "" : plainName(input?.name);
-      if (!input?.drop) {
-        // A file that has all its parts already is closed with a call that brings nothing more.
-        const ends = data === "" && !!input?.part && !input.more;
-        if (typeof data !== "string" || (!ends && (!data || data.length % 4 || !firstBytes(data, 3)))) throw coded("invalid_input", "This file arrived damaged, so it was not saved.");
-        if (bytesOf(data) > PART_BYTES) throw coded("invalid_input", "That is more of a file than fits in one call.");
-      }
-      if (input?.id !== undefined && !isManyId(input.id)) throw coded("invalid_input", "This save is not known.");
-      const kept = input?.id ? await host.kv.get<Kept>(ctx, MANY_PREFIX + input.id) : input?.drop ? null : await begin(ctx, input);
-      if (!kept) throw coded("not_found", "This save is over.");
-      const { id } = kept, folder = host.outsideTrash(kept.folder), at = (leaf: string) => host.hostPath(joinPath(folder, leaf));
-      if (kept.files.length >= PAGE_FILES) throw coded("invalid_input", `One save holds at most ${PAGE_FILES} files.`);
-      if (input.part !== undefined && (typeof input.part !== "string" || !PART.test(input.part))) throw coded("invalid_input", "This file is not known.");
-      if (input.drop) { if (input.part) await ctx.cap("host.fs", "remove", { path: at(input.part) }).catch(() => undefined); return { id, folder }; }
-
-      let part = input.part;
-      if (part && data) await ctx.cap("host.fs", "write", { path: at(part), content: data, encoding: "base64", append: true });
-      else if (!part && input.more) { part = `.saving-${crypto.randomUUID()}`; await ctx.cap("host.fs", "create", { path: at(part), content: data, encoding: "base64" }); }
-      if (input.more) return { id, folder, part };
-
-      for (let attempt = 0; ; attempt++) {
-        const free = nextFreeName(name, (await host.list(ctx, folder)).map((entry) => entry.name)), path = joinPath(folder, free);
-        try {
-          // Neither replaces a file that is there.
-          if (part) await ctx.cap("host.fs", "rename", { path: at(part), to: at(free) });
-          else await ctx.cap("host.fs", "create", { path: at(free), content: data, encoding: "base64" });
-        } catch (error) {
-          if (attempt >= 4 || !(await host.stat(ctx, path)).exists) throw error;
-          continue;
-        }
-        const now = await host.stat(ctx, path);
-        // The note beside the files is known by its words, so it is the same note again once what was added to it is taken back.
-        const words = /\.md$/i.test(free) && (now.size ?? 0) < 256 * 1024 ? await host.read(ctx, path).then((r) => contentHash(r.content), () => undefined) : undefined;
-        kept.files.push([free, words ?? STATE_MARK + ((await host.state(ctx, path)) ?? "")]); kept.at = Date.now();
-        await host.kv.set(ctx, MANY_PREFIX + id, kept);
-        return { id, folder, path, name: free, bytes: now.size ?? 0, undo: undoWriteMany(id, folder, kept.files.map(([leaf]) => leaf)) };
-      }
+      if (asker(ctx)?.kind !== "app" || asker(ctx)?.appId !== PAGE_KEEPER) throw coded("forbidden", "Only the Browser can do this, when a person saves files from a page.");
+      return keep(input, ctx);
+    },
+    async "files.phone.keep.v1"(input: PageFileInput, ctx: WorkerCtx): Promise<PageFileKept> {
+      if (asker(ctx)?.kind !== "user" || ctx.task) throw coded("forbidden", "Only a person can do this, from their phone.");
+      return keep(input, ctx);
     },
   };
+
+  async function keep(input: PageFileInput, ctx: WorkerCtx): Promise<PageFileKept> {
+    const data: unknown = input?.data;
+    const name = input?.drop ? "" : plainName(input?.name);
+    if (!input?.drop) {
+      // A file that has all its parts already is closed with a call that brings nothing more.
+      const ends = data === "" && !!input?.part && !input.more;
+      if (typeof data !== "string" || (!ends && (!data || data.length % 4 || !firstBytes(data, 3)))) throw coded("invalid_input", "This file arrived damaged, so it was not saved.");
+      if (bytesOf(data) > PART_BYTES) throw coded("invalid_input", "That is more of a file than fits in one call.");
+    }
+    if (input?.id !== undefined && !isManyId(input.id)) throw coded("invalid_input", "This save is not known.");
+    const kept = input?.id ? await host.kv.get<Kept>(ctx, MANY_PREFIX + input.id) : input?.drop ? null : await begin(ctx, input);
+    if (!kept) throw coded("not_found", "This save is over.");
+    const { id } = kept, folder = host.outsideTrash(kept.folder), at = (leaf: string) => host.hostPath(joinPath(folder, leaf));
+    if (kept.files.length >= PAGE_FILES) throw coded("invalid_input", `One save holds at most ${PAGE_FILES} files.`);
+    if (input.part !== undefined && (typeof input.part !== "string" || !PART.test(input.part))) throw coded("invalid_input", "This file is not known.");
+    if (input.drop) { if (input.part) await ctx.cap("host.fs", "remove", { path: at(input.part) }).catch(() => undefined); return { id, folder }; }
+
+    let part = input.part;
+    if (part && data) await ctx.cap("host.fs", "write", { path: at(part), content: data, encoding: "base64", append: true });
+    else if (!part && input.more) { part = `.saving-${crypto.randomUUID()}`; await ctx.cap("host.fs", "create", { path: at(part), content: data, encoding: "base64" }); }
+    if (input.more) return { id, folder, part };
+
+    for (let attempt = 0; ; attempt++) {
+      const free = nextFreeName(name, (await host.list(ctx, folder)).map((entry) => entry.name)), path = joinPath(folder, free);
+      try {
+        // Neither replaces a file that is there.
+        if (part) await ctx.cap("host.fs", "rename", { path: at(part), to: at(free) });
+        else await ctx.cap("host.fs", "create", { path: at(free), content: data, encoding: "base64" });
+      } catch (error) {
+        if (attempt >= 4 || !(await host.stat(ctx, path)).exists) throw error;
+        continue;
+      }
+      const now = await host.stat(ctx, path);
+      // The note beside the files is known by its words, so it is the same note again once what was added to it is taken back.
+      const words = /\.md$/i.test(free) && (now.size ?? 0) < 256 * 1024 ? await host.read(ctx, path).then((r) => contentHash(r.content), () => undefined) : undefined;
+      kept.files.push([free, words ?? STATE_MARK + ((await host.state(ctx, path)) ?? "")]); kept.at = Date.now();
+      await host.kv.set(ctx, MANY_PREFIX + id, kept);
+      return { id, folder, path, name: free, bytes: now.size ?? 0, undo: undoWriteMany(id, folder, kept.files.map(([leaf]) => leaf)) };
+    }
+  }
 }

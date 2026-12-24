@@ -59,6 +59,20 @@ it("refuses everyone but the Browser", async () => {
   }
 });
 
+it("keeps a file from the phone the same way, for the person only", async () => {
+  const f = start({}, { kind: "user" }), send = (input: PageFileInput) => worker["files.phone.keep.v1"](input, f.ctx);
+  const a = await send({ folder: "From your phone", name: "Receipt.pdf", data: b64("%PDF "), more: true });
+  const b = await send({ id: a.id, name: "Receipt.pdf", data: b64("rest"), part: a.part as string });
+  expect(b).toMatchObject({ path: "From your phone/Receipt.pdf", undo: { action: "files.write.many.undo.v1" } });
+  expect(f.files.get("From your phone/Receipt.pdf")?.raw?.toString()).toBe("%PDF rest");
+  await expect(send({ folder: "../x", name: "a.pdf", data: b64(PDF) })).rejects.toThrow();
+  for (const actor of [{ kind: "agent" }, { kind: "app", appId: "dev.mini.browser" }, { kind: "app", appId: "dev.mini.remote" }]) {
+    await expect(worker["files.phone.keep.v1"]({ folder: "D", name: "a.pdf", data: b64(PDF) }, start({}, actor).ctx)).rejects.toMatchObject({ code: "forbidden" });
+  }
+  const run = start({}, { kind: "user" }); (run.ctx as { task?: string }).task = "t1";
+  await expect(worker["files.phone.keep.v1"]({ folder: "D", name: "a.pdf", data: b64(PDF) }, run.ctx)).rejects.toMatchObject({ code: "forbidden" });
+});
+
 it("refuses a name or a folder that leads elsewhere, hides something or is closed, and a damaged file", async () => {
   const f = start({ "Taken": "a file" });
   for (const name of ["../a.pdf", "a/b.pdf", "a\\b.pdf", "..", ".env", "id.key", "x\u202Efdp.exe", "con.pdf", "a?.pdf", ".hidden", "", "desktop.ini"]) await expect(keep(f, { folder: "D", name, data: b64(PDF) }), name).rejects.toThrow();
