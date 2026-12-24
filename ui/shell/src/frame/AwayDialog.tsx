@@ -21,7 +21,7 @@ const NOBODY = "";
 const SHOWN = 4;
 function Away({ scope }: { scope: CollabScope }) {
   const [was] = useState(() => awayNow.peek()), [now] = useState(() => Date.now());
-  const [words, setWords] = useState(was?.text ?? "Away"), [day, setDay] = useState(was?.day ?? myStatus.peek()?.day ?? monday(now).day ?? "");
+  const [words, setWords] = useState(was?.text ?? (amAway.peek() ? myStatus.peek()?.text : undefined) ?? "Away"), [day, setDay] = useState(was?.day ?? myStatus.peek()?.day ?? monday(now).day ?? "");
   const [who, setWho] = useState(was?.cover.id ?? NOBODY), [note, setNote] = useState(was?.cover.note ?? "");
   const [people, setPeople] = useState<{ id: string; name: string }[] | null>(null), [unread, setUnread] = useState(false), [due, setDue] = useState<DueTask[]>([]);
   const [first] = useState(() => !amAway.peek()), [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>(), [turn, setTurn] = useState(0);
