@@ -24,7 +24,7 @@ async function openCards(mini: Mini) {
   return {
     root, button, press, menu: (name: string) => press(name, document.body),
     confirm: async (name: string) => { const d = await until("the dialog", () => document.querySelector("[role=dialog]")); await press(name, d); await until("the dialog closed", () => !document.querySelector("[role=dialog]")).catch(() => { throw new Error(`It stays open: ${document.querySelector("[role=dialog]")?.textContent}`); }); },
-    says: (words: string) => until(`“${words}”`, () => root.textContent?.includes(words)).catch((e) => { throw new Error(`${(e as Error).message}\n${root.textContent}`); }),
+    says: (words: string) => until(`“${words}”`, () => root.textContent?.replaceAll(" · , ", " · ").includes(words)).catch((e) => { throw new Error(`${(e as Error).message}\n${root.textContent}`); }),
     close: () => { render(null, root); root.remove(); },
   };
 }
@@ -96,9 +96,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("fill a deck together in a team workspac
     await until("Asha's words", () => room.entries().some((e) => JSON.stringify(e.value).includes("from Asha")));
     const b2 = await openCards(ben.mini);
     await has("Ben", [...many.slice(1), "from Asha", "tres"]); await has("Vic", [...many.slice(1), "from Asha", "tres"]);
+    // Ben's words are not gone: the card has them among what it said before.
+    const was = await vic.mini.collab.room<{ was: { by: string; front: string }[]; gone?: true }>(`was-${id}`, { presenceMs: 0 });
+    await until("Ben's words", () => was.entries().some((e) => e.value.was[0]?.front === "from Ben" && e.value.was[0].by === "Asha"));
 
     // Ben takes a card out by mistake and is gone. Asha sees who it was, and it is back for everyone, Ben's reviews of it too.
-    const was = await vic.mini.collab.room<{ was: { by: string }[]; gone?: true }>(`was-${id}`, { presenceMs: 0 });
     await act("Ben", "flashcards.cards.delete.v1", { deck: "Spanish", cards: [w0] });
     await has("Asha", [...many.slice(1), "tres"]); await has("Vic", [...many.slice(1), "tres"]);
     await until("what was taken out", () => was.entries().some((e) => e.value.gone && e.value.was[0]?.by === "Ben"));
@@ -140,11 +142,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("answer the same cards in a live round, 
     const known = async () => ((await t.of("Asha").action("flashcards.deck.get.v1", { deck: "Spanish" })) as Actions["flashcards.deck.get.v1"]["output"]).cards.map((c) => [c.front, c.plan]);
     const before = await known();
     // A time for it, set by one and called off by another.
-    await asha.press("More"); await asha.menu("Set a time for a live round"); await asha.confirm("Set the time");
+    await asha.press("More"); await asha.menu("Answer cards together"); await asha.press("Set a time for a live round"); await asha.confirm("Set the time");
     for (const p of all) await p.says("Live round tomorrow at 10:00");
     await cy.says("Set by Asha."); await cy.press("More for the live round of Spanish"); await cy.menu("Call it off");
     await until("no time on Asha's page", () => !asha.root.textContent?.includes("Live round tomorrow"));
-    await asha.press("More"); await asha.menu("Start a live round"); await asha.says("Only you are here so far.");
+    await asha.press("More"); await asha.menu("Answer cards together"); await asha.press("Start a live round"); await asha.says("Only you are here so far.");
     for (const p of [ben, cy]) { await p.says("Live round. Started by Asha."); await p.press("Join the live round of Spanish"); await p.says("Asha starts the round."); }
     await asha.says("Ben"); await asha.says("Cy"); await asha.press("Start");
     const asked = (p: typeof asha) => p.root.querySelector(".stage")?.textContent ?? "", choices = (p: typeof asha) => [...p.root.querySelectorAll<HTMLButtonElement>(".choices button")];
@@ -168,7 +170,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("answer the same cards in a live round, 
     const room = await ben.mini.collab.room(`round-${deck}`, { presenceMs: 0 });
     await until("nothing left of the round", () => room.status === "live" && room.entries().length === 0 && list.entries().length === 1);
     // One for each person's own time: Asha answers, then Cy, then Ben, and nobody is there with another.
-    await asha.press("More"); await asha.menu("Start a round for any time"); await asha.confirm("Start the round");
+    await asha.press("More"); await asha.menu("Answer cards together"); await asha.press("Start a round for any time"); await asha.confirm("Start the round");
     const take = async (p: typeof asha, knows: boolean) => {
       for (let n = 1; n <= words.length; n++) {
         await p.says(`${n} of 5`);

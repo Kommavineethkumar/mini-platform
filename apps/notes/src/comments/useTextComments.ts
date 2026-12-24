@@ -2,20 +2,24 @@
 // opened only while the switch is on and a shared note is on screen; which of them are about this note and where their words
 // are in it now (anchor.ts); what is being written; and the writes. The panel (CommentsPanel.tsx) draws from what this returns.
 import { mini, type CollabRoom } from "@mini/sdk";
-import type { Person } from "@mini/sdk/conversations";
+import { mentionToken, type Person } from "@mini/sdk/conversations";
 import { userAddress } from "@mini/types";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { NotesRoom } from "../collab";
 import { scopeName } from "../collab";
-import { titleOf } from "../core";
 import { useLabSwitch } from "../labSwitch";
 import { bodyOf, channelFor, linkTo, wordsNaming } from "../notices/notice";
 import { askBoard } from "../notices/people";
 import { useNotices, type Missed } from "../notices/useNotices";
 import { collabApi } from "../ui/collabApi";
 import type { Announce, Mode, NoteJump, Ref } from "../ui/types";
-import { capture, locate, type Anchor, type Place } from "./anchor";
+import { applyEdit } from "../insert/textEdit";
+import { MAX_TEXT, titleOf } from "../core";
+import { fitsNote } from "../conflict";
+import { capture, exactly, locate, type Anchor, type Place } from "./anchor";
+import { OFFLINE, Refused, claim, reopen, settle } from "./decide";
 import * as m from "./model";
+import { WHY, cleaned, editFor, fitOf, noteOn } from "./suggest";
 
 type Room = CollabRoom<m.Value, unknown>;
 const LIMITS = { entries: 2_000, bytes: 4 * 1024 * 1024 }, HEARD_MS = 1_200;
@@ -23,7 +27,8 @@ export const COMMENT_KEY = "Shift+Alt+N", NEXT_KEY = "F7", PREVIOUS_KEY = "Shift
 export const LAB = "labsNoteComments";
 export const COMMENTS_OFF = "Turn on “Comments on the text” in Settings › Labs to see the comment this is about.";
 
-export interface Compose { about: Anchor; draft: m.Draft }
+/** What is being written: a comment, or a suggested change (`suggest`), with `wording` in place of the words. */
+export interface Compose { about: Anchor; draft: m.Draft; suggest: boolean; wording: string }
 export interface Unsent { key: string; words: string; what: string }
 export type Focus = "compose" | "thread" | "panel";
 
@@ -34,11 +39,15 @@ export interface TextComments {
   state: "loading" | "failed" | "shut" | "ready";
   offline: boolean;
   canWrite: boolean;
+  /** This person may change the note now, so a suggestion can be accepted. */
+  canChange: boolean;
   /** Every thread of this note, in the note's order; those whose words were removed last. */
   here: m.Here[];
   /** The open ones, and those of them where a teammate named me and waits. */
   open: number;
   mine: number;
+  /** How many of the open ones are suggested changes. */
+  suggested: number;
   shown: boolean;
   active: string | null;
   compose: Compose | null;
@@ -57,12 +66,19 @@ export interface TextComments {
   close: () => void;
   /** Start a comment on the words chosen in the note, or say what to do first. */
   start: () => void;
+  /** Start a suggested change of them. */
+  suggest: () => void;
   step: (by: 1 | -1) => void;
   write: (draft: m.Draft) => void;
+  /** Write the other kind about the same words; and the new wording of a suggestion. */
+  turn: (suggest: boolean) => void;
+  reword: (wording: string) => void;
   cancel: () => void;
   post: () => Promise<boolean>;
   reply: (t: m.Thread, draft: m.Draft) => Promise<boolean>;
   resolve: (t: m.Thread, resolved: boolean) => Promise<boolean>;
+  /** Accept a suggestion, which puts its wording in the note, or decline it; with what was typed as a reply, if anything. */
+  decide: (t: m.Thread, accept: boolean, reply: m.Draft) => Promise<boolean>;
   remove: (t: m.Thread, note: m.Note) => Promise<boolean>;
   clearOld: () => Promise<boolean>;
   again: (key: string) => Promise<void>;
@@ -73,11 +89,14 @@ export interface TextComments {
   keep: (thread: string, draft: m.Draft) => void;
 }
 
+export const CHOOSE_AGAIN = "These words changed in the note. Choose them again to suggest a change.";
+
 /** What was typed and not sent, while Notes is open: a new comment by its note, a reply by its thread. */
 const composing = new Map<string, Compose>(), replies = new Map<string, m.Draft>();
 
 /** What went wrong, in words a person can use. Their own words are still in the box. */
 function explain(e: unknown): string {
+  if (e instanceof Refused) return e.message;
   const code = (e as { collabCode?: string } | null)?.collabCode;
   if (code === "collab_too_large") return "There is no room for more comments here. Clear old resolved ones, then try again.";
   if (code === "collab_forbidden") return "You can read comments here, but not write them.";
@@ -85,7 +104,10 @@ function explain(e: unknown): string {
   return "That did not work. Your words are still here, so you can try again.";
 }
 
-export function useTextComments({ notes, noteId, draft, text, mode, blocked, taRef, previewRef, announce, jump, onJumped }: {
+/** A suggestion being written holds words of its own, not only the ones it started with. */
+const reworded = (c: Compose): boolean => c.suggest && cleaned(c.wording, c.about.quote) !== c.about.quote;
+
+export function useTextComments({ notes, noteId, draft, text, mode, blocked, fixed, draftRef, composition, onInput, flush, taRef, previewRef, announce, jump, onJumped }: {
   /** The room of the team's notes, when those are what is on screen: null for the person's own notes and a personal copy. */
   notes: NotesRoom | null;
   noteId: string | null;
@@ -94,6 +116,10 @@ export function useTextComments({ notes, noteId, draft, text, mode, blocked, taR
   mode: Mode;
   /** The text on screen is not the note as it is now: an earlier version, or two versions to choose from. */
   blocked: boolean;
+  /** The note cannot be changed by this person, or not now. */
+  fixed: boolean;
+  /** The note's text this moment, the box a word is being composed in, and the way typing goes into the note and is saved. */
+  draftRef: Ref<string>; composition: Ref<HTMLTextAreaElement | null>; onInput: (text: string) => void; flush: () => Promise<boolean>;
   taRef: Ref<HTMLTextAreaElement | null>; previewRef: Ref<HTMLElement | null>;
   announce: Announce;
   /** The comment a teammate's link leads to (`t.<id>`), until it is on screen; other parts of a note are not ours. */
@@ -136,7 +162,7 @@ export function useTextComments({ notes, noteId, draft, text, mode, blocked, taR
     return { all: threads, space: { ...space, old: space.near && notes ? m.clearable(entries, threads, (id) => notes.status !== "live" || !!notes.get(id), Date.now()).length : 0 } };
   }, [room, readable, version, me, notes]);
   const threads = useMemo(() => all.filter((t) => t.note === noteId), [all, noteId]);
-  const here = useMemo(() => (blocked ? threads.map((thread) => ({ thread, at: null })) : m.inOrder(threads.map((thread) => ({ thread, at: locate(text, thread.about) })))), [threads, text, blocked]);
+  const here = useMemo(() => (blocked ? threads.map((thread) => ({ thread, at: null })) : m.inOrder(threads.map((thread) => ({ thread, at: locate(text, thread.about), ...(thread.suggest !== undefined ? { fit: fitOf(text, thread.about, thread.suggest) } : {}) })))), [threads, text, blocked]);
 
   const composeKey = `${scopeKey}|${noteId}`, compose = scopeKey && noteId ? composing.get(composeKey) ?? null : null;
   const composeAt = useMemo(() => (compose ? locate(text, compose.about) : null), [compose?.about, text]);
@@ -159,7 +185,7 @@ export function useTextComments({ notes, noteId, draft, text, mode, blocked, taR
       const h = heard.current, came = h?.news.splice(0) ?? [], first = came[0];
       if (!first) return;
       const forMe = came.find((n) => n.to.some((p) => p.id === me));
-      announce(forMe ? `${m.nameOf(forMe.by)} mentioned you in a comment on this note's text.` : came.length > 1 ? `${came.length} new comments on this note's text.` : `New ${first.key.startsWith("r.") ? "reply" : "comment"} from ${m.nameOf(first.by)} on this note's text.`);
+      announce(forMe ? `${m.nameOf(forMe.by)} mentioned you in a comment on this note's text.` : came.length > 1 ? `${came.length} new comments on this note's text.` : `New ${first.key.startsWith("r.") ? "reply" : threads.some((t) => t.first === first && t.suggest !== undefined) ? "suggestion" : "comment"} from ${m.nameOf(first.by)} on this note's text.`);
     }, HEARD_MS);
   }, [threads, ready, composeKey]);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -184,19 +210,26 @@ export function useTextComments({ notes, noteId, draft, text, mode, blocked, taR
     return [...by.values()];
   }, [asking, all, board, me, notes, compose, ui.asked.times]);
 
-  // A person named in a comment is told once it is saved (notices/).
+  /** A decision of mine on what somebody else suggested. */
+  const decided = (v: m.StateValue, self: string): boolean => {
+    const head = v.by.id === self && v.resolved && (v.how === "accepted" || v.how === "declined") ? room?.get(m.threadKey(v.on))?.value : undefined;
+    return head?.t === "thread" && head.suggest !== undefined && head.by.id !== self;
+  };
+  // A person named in a comment is told once it is saved, and whoever suggested a change once somebody decided on it (notices/).
   const missed = useNotices<m.Value>({
     room, one: "Your comment", several: "comments",
-    seedOf: (e, self) => (e.value.t !== "state" && e.value.by.id === self && e.value.text && e.value.to?.some((p) => p.id !== self) ? e.id : null),
+    seedOf: (e, self) => (e.value.t === "state" ? (decided(e.value, self) ? `${e.id}.${e.value.at}` : null) : e.value.by.id === self && e.value.text && e.value.to?.some((p) => p.id !== self) ? e.id : null),
     notice: (e, seed, scope) => {
       const v = e.value;
-      if (v.t === "state") return null;
-      const id = v.t === "reply" ? v.on : e.id.slice(2), head = v.t === "reply" ? room?.get(m.threadKey(id))?.value : v;
+      const id = v.t === "thread" ? e.id.slice(2) : v.on, head = v.t === "thread" ? v : room?.get(m.threadKey(id))?.value;
       if (head?.t !== "thread") return null;
-      const people = (v.to ?? []).filter((p) => p.id !== scope.self?.id);
+      // Whoever suggested it hears of the decision, once: not of the reply that came with it too.
+      const people = v.t === "state" ? [head.by] : (v.to ?? []).filter((p) => p.id !== scope.self?.id && !(v.t === "reply" && v.deciding && p.id === head.by.id));
+      const to = v.t === "state" ? userAddress(head.by.id) : null, words = v.t === "state" ? `${to ? `${mentionToken(to)} ` : ""}your suggestion was ${v.how}.` : v.text;
       return {
         seed, people, channel: channelFor("comments on the note", titleOf(notes?.get(head.note)?.value.text ?? "")),
-        body: bodyOf(head.about.quote, wordsNaming(v.text, people), linkTo(scope, head.note, m.threadKey(id))),
+        body: bodyOf(head.about.quote, wordsNaming(words, people), linkTo(scope, head.note, m.threadKey(id))),
+        ...(v.t === "state" ? { what: "What you decided" } : {}),
       };
     },
   });
@@ -230,7 +263,7 @@ export function useTextComments({ notes, noteId, draft, text, mode, blocked, taR
 
   /** The words chosen in the note: in the text itself, or in Preview when they stand in the text only once. */
   const chosen = (): Anchor | string => {
-    const ta = mode === "preview" ? null : taRef.current, long = "Choose fewer words to comment on.";
+    const ta = mode === "preview" ? null : taRef.current, long = "Choose fewer words.";
     if (ta) return ta.selectionStart === ta.selectionEnd ? "Choose the words in the note first." : capture(ta.value, ta.selectionStart, ta.selectionEnd) ?? (ta.value.slice(ta.selectionStart, ta.selectionEnd).trim() ? long : "Choose the words in the note first.");
     const sel = window.getSelection(), words = sel && previewRef.current?.contains(sel.anchorNode) ? sel.toString().trim() : "";
     if (!words) return "Choose the words in the note first.";
@@ -239,14 +272,19 @@ export function useTextComments({ notes, noteId, draft, text, mode, blocked, taR
   };
 
   const live = useRef<{ start: () => void; step: (by: 1 | -1) => void }>({ start: () => {}, step: () => {} });
-  const start = () => {
+  /** The words in the note this moment. */
+  const wordsNow = () => taRef.current?.value ?? draftRef.current;
+  const start = (suggest = false) => {
     if (!noteId || !scopeKey) return;
     if (!canWrite) { show(null, "panel"); return; }
     const about = chosen();
     if (typeof about === "string") { if (compose) { show(null, "compose"); return; } mini.ui.toast(about); return; }
+    if (suggest && exactly(wordsNow(), about) === "twice") { mini.ui.toast("These words are in the note more than once. Choose a few more around them."); return; }
     if (space.full) { mini.ui.toastError("There is no room for more comments here. Clear old resolved ones first."); show(null, "panel"); return; }
-    // Words already written stay: they are put on what is chosen now.
-    composing.set(composeKey, { about, draft: compose?.draft ?? m.EMPTY });
+    // Words already written stay: they are put on what is chosen now. A new wording is of its own words, while those are there.
+    const same = compose?.about.quote === about.quote, typed = !!compose && reworded(compose);
+    if (compose && typed && !same && typeof exactly(wordsNow(), compose.about) !== "string") { show(null, "compose"); mini.ui.toast("Send or cancel the suggestion you are writing first."); return; }
+    composing.set(composeKey, { about, draft: compose?.draft ?? m.EMPTY, suggest, wording: compose && (same || typed) ? compose.wording : about.quote });
     show(null, "compose");
   };
   const step = (by: 1 | -1) => {
@@ -256,7 +294,25 @@ export function useTextComments({ notes, noteId, draft, text, mode, blocked, taR
     const to = list[at < 0 ? (by > 0 ? 0 : list.length - 1) : (at + by + list.length) % list.length];
     if (to) show(to.thread.id, "thread");
   };
-  live.current = { start, step };
+  live.current = { start: () => start(), step };
+  /** As it is after something was waited for: another note may be open by then, or this one no longer the person's to change. */
+  const now = useRef({ noteId, notes, fixed, blocked, onInput, flush });
+  now.current = { noteId, notes, fixed, blocked, onInput, flush };
+  /** Put an accepted wording into the note as typing does, on the text as it is this moment, or throw why not. */
+  const putIn = (t: m.Thread, suggest: string, dry = false) => {
+    const at = now.current;
+    if (at.noteId !== t.note || at.notes !== notes || at.blocked) throw new Refused("Another note was opened, so this was not accepted.");
+    if (at.fixed) throw new Refused("This note can't be changed right now.");
+    if (at.notes?.status !== "live") throw new Refused(OFFLINE);
+    if (composition.current) throw new Refused("Finish the word you are writing in the note first.");
+    const ta = taRef.current, was = wordsNow(), fit = fitOf(was, t.about, suggest);
+    if (!fit.can) throw new Refused(WHY[fit.why]);
+    const edit = editFor(was, fit.at, suggest, { from: ta?.selectionStart ?? 0, to: ta?.selectionEnd ?? 0 }), next = was.slice(0, edit.from) + edit.insert + was.slice(edit.to);
+    if (next.length > was.length && (next.length > MAX_TEXT || !fitsNote(next))) throw new Refused("The note would be too long with this.");
+    if (dry) return;
+    if (ta) { const top = ta.scrollTop; applyEdit(ta, edit); ta.scrollTop = top; } else at.onInput(next);
+    void at.flush();
+  };
 
   const on = scopeKey !== null && noteId !== null && !blocked;
   useEffect(() => {
@@ -276,26 +332,37 @@ export function useTextComments({ notes, noteId, draft, text, mode, blocked, taR
   if (!scopeKey || !notes || !noteId) return null;
   const openOnes = threads.filter((t) => !t.resolved);
   return {
-    team: scopeName(notes.scope), me, canWrite, here, busy, space, people, compose, composeAt,
+    team: scopeName(notes.scope), me, canWrite, canChange: canWrite && !fixed, here, busy, space, people, compose, composeAt,
     state: failed ? "failed" : room && !readable ? "shut" : ready ? "ready" : "loading",
     offline: room?.status === "offline",
-    open: openOnes.length, mine: openOnes.filter((t) => m.forMe(t, me)).length,
+    open: openOnes.length, suggested: openOnes.filter((t) => t.suggest !== undefined).length, mine: openOnes.filter((t) => m.forMe(t, me)).length,
     shown: ui.shown && !blocked, active: ui.active, asked: ui.asked,
     unsent: readable && room ? room.unsent().map((w) => ({ key: w.id, words: m.drawn((w.value as { text?: string } | undefined)?.text ?? ""), what: w.op === "del" ? "Something you deleted" : w.id.startsWith("s.") ? "A comment you resolved or reopened" : w.id.startsWith("r.") ? "A reply" : "A comment" })) : [],
-    missed, show, start, step,
+    missed, show, start: () => start(), suggest: () => start(true), step,
     toggle: () => (ui.shown ? setUi((u) => ({ ...u, shown: false })) : show(null, "panel")),
     close: () => setUi((u) => ({ ...u, shown: false })),
     write: (draft) => { if (compose) { composing.set(composeKey, { ...compose, draft }); changed(); } },
+    turn: (suggest) => {
+      if (!compose || compose.suggest === suggest) return;
+      if (suggest && exactly(wordsNow(), compose.about) === "twice") { mini.ui.toast("These words are in the note more than once. Choose a few more around them."); return; }
+      composing.set(composeKey, { ...compose, suggest }); changed();
+    },
+    reword: (wording) => { if (compose) { composing.set(composeKey, { ...compose, wording }); changed(); } },
     cancel: () => { composing.delete(composeKey); changed(); },
     post: async () => {
-      if (!compose || m.roomLeft(compose.draft) < 0 || !compose.draft.text.trim()) return false;
+      if (!compose || m.roomLeft(compose.draft) < 0) return false;
+      const { suggest } = compose, wording = cleaned(compose.wording, compose.about.quote), says = !!compose.draft.text.trim();
+      if (suggest ? noteOn(wording, compose.about.quote)?.stops : !says) return false;
       // The words may have moved, or been edited, while the comment was written: it is sent with how they stand now.
-      const now = taRef.current?.value ?? draft, at = locate(now, compose.about), about = (at && capture(now, at.from, at.to)) ?? compose.about;
-      const id = m.newId(), sent = m.toSend(compose.draft);
-      const ok = await send((r, by) => r.update(m.threadKey(id), { t: "thread", v: 1, note: noteId, about, ...sent, by, at: Date.now() }));
+      const words = wordsNow(), at = suggest ? exactly(words, compose.about) : locate(words, compose.about);
+      // A new wording is only for the words it was written for.
+      if (typeof at === "string") { mini.ui.toast(CHOOSE_AGAIN); return false; }
+      const about = (at && capture(words, at.from, at.to)) ?? compose.about;
+      const id = m.newId(), sent = says ? m.toSend(compose.draft) : { text: m.ONLY_SUGGESTED };
+      const ok = await send((r, by) => r.update(m.threadKey(id), { t: "thread", v: 1, note: noteId, about, ...sent, ...(suggest ? { suggest: wording } : {}), by, at: Date.now() }));
       if (!ok) return false;
       composing.delete(composeKey);
-      announce("Comment posted.");
+      announce(suggest ? "Suggestion sent." : "Comment posted.");
       show(id, "thread");
       return true;
     },
@@ -310,13 +377,37 @@ export function useTextComments({ notes, noteId, draft, text, mode, blocked, taR
       if (ok) { announce(resolved ? "Resolved." : "Reopened."); show(resolved ? null : t.id, resolved ? "panel" : "thread"); }
       return ok;
     },
+    decide: async (t, accept, d) => {
+      const { suggest } = t;
+      if (suggest === undefined || m.roomLeft(d) < 0) return false;
+      let answered = true;
+      const ok = await send(async (r, by) => {
+        if (accept) putIn(t, suggest, true);
+        await claim(r, by, t.id, accept ? "accepting" : "declined");
+        if (accept) {
+          // The note may have changed while that was on its way: then it is open again, and the note as it was.
+          try { putIn(t, suggest); } catch (e) { await reopen(r, by, t.id).catch(() => {}); throw e; }
+          // The words are in: should this not be saved, the state still says that they were on their way.
+          await settle(r, by, t.id).catch(() => {});
+        }
+        // Decided, whatever becomes of the words with it: they stay in the box, and are said not to be sent.
+        if (d.text.trim()) try { await r.update(m.replyKey(t.id, m.newId()), { t: "reply", on: t.id, ...m.toSend(d), by, at: Date.now(), deciding: true }); } catch { answered = false; }
+      });
+      // Its button may be gone now; what became of it is on its card.
+      if (!ok) { if (now.current.noteId === t.note) show(t.id, "thread"); return false; }
+      if (!answered) mini.ui.toastError("It is decided, but your reply was not sent.");
+      else replies.delete(t.id);
+      announce(accept ? (suggest ? "Accepted. The new words are in the note." : "Accepted. The words are out of the note.") : "Declined.");
+      show(null, "panel");
+      return answered;
+    },
     remove: async (t, note) => {
       if (!note.mine) return false;
       const first = note === t.first, left = t.replies.filter((r) => r.key !== note.key).length;
       const ok = await send(async (r, by) => {
         const head = r.get(m.threadKey(t.id));
         // The replies of others stay, under the words they are about.
-        if (first && left && head?.value.t === "thread") { const { to: _, ...rest } = head.value; await r.update(head.id, { ...rest, text: "", gone: true, by }); return; }
+        if (first && left && head?.value.t === "thread") { const { to: _, suggest: __, ...rest } = head.value; await r.update(head.id, { ...rest, text: "", gone: true, by }); return; }
         const keys = [note.key, ...(first || (!t.first && !left) ? [m.threadKey(t.id), m.stateKey(t.id)] : [])];
         await r.batch([...new Set(keys)].filter((k) => r.get(k)).map((id) => ({ op: "del" as const, id })));
       });
@@ -341,6 +432,6 @@ export function useTextComments({ notes, noteId, draft, text, mode, blocked, taR
     letGo: async (key) => { const w = room?.unsent().find((x) => x.id === key); if (room && w) await room.discardUnsent([w]).catch(() => {}); changed(); },
     retry: () => setTries((n) => n + 1),
     kept: (id) => replies.get(id) ?? m.EMPTY,
-    keep: (id, d) => { if (d.text) replies.set(id, d); else replies.delete(id); },
+    keep: (id, d) => { if (d.text) replies.set(id, d); else replies.delete(id); changed(); },
   };
 }

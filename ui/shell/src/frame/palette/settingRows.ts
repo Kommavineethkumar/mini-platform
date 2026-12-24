@@ -17,6 +17,7 @@ import { rowHere } from "../../state/desktopWords";
 import { reduceTransparency, transparencyReduced } from "../../state/glass";
 import { chooseMotion, textSizePref } from "../../state/looks";
 import { ENABLED_KEY } from "../../state/notificationsLogic";
+import { NEXT_UP_OFF_KEY, nextUpOn, showNextUp } from "../../state/nextUp";
 import { OPENED_OFF_KEY, keepOpened, openedOn } from "../../state/openedLately";
 import { isDesktop } from "../../state/popWindows";
 import { dnd, dndEnds, dndNow, setDnd, setDndUntil } from "../../state/proactive";
@@ -249,6 +250,11 @@ const ALL: readonly SettingEntry[] = [
     id: "command:setting.pick-up", title: "Pick up again", icon: "history", names: ["recent things in the launcher"], loses: true,
     at: { section: "general", row: "launcher-pick-up" }, stored: { device: OPENED_OFF_KEY }, about: "Before you type, the launcher shows the last few things you opened from it. Turning it off empties the list.",
     on: () => openedOn.value, turn: keepOpened, off: { label: "Off, and empty the list", said: "Off. The list is empty" },
+  }),
+  onOff({
+    id: "command:setting.next-up", title: "Show what is next", icon: "clock", names: ["next event in the launcher", "missed reminders"],
+    at: { section: "general", row: "launcher-next-up" }, stored: { device: NEXT_UP_OFF_KEY }, about: "Before you type, the launcher shows an event that is about to start, or a reminder you have not answered.",
+    on: () => nextUpOn.value, turn: showNextUp,
   }),
 ];
 

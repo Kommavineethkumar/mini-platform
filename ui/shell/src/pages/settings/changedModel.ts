@@ -15,6 +15,7 @@ import { gesturePrefs, saveGestures } from "../../state/gestures";
 import { GESTURE_DEFAULTS, PRESSES, STEP_CHOICES, SWIPES, pressOf, setPress, setSwipe, swipeOf, type StepTarget } from "../../state/gesturesModel";
 import { GLASS_DEFAULTS, lookPref, setLook, type Look } from "../../state/glass";
 import { DEFAULT_ICON_PACK, ICON_PACKS, iconPack, type IconPack } from "../../state/iconPacks";
+import { BELL_KEY } from "../../state/inboxBell";
 import { LAYOUT_MODES, layoutMode, setLayoutMode, type LayoutMode } from "../../state/layoutMode";
 import { DETAILS_KEY, DND_MIRROR_KEY } from "../../state/notificationsLogic";
 import { isDesktop } from "../../state/popWindows";
@@ -51,7 +52,7 @@ export const ENTRY_DEFAULTS: Readonly<Record<string, string | (() => string)>> =
   "command:setting.notifications": "off", "command:setting.agent-sound": "off", "command:setting.island": "off", "command:setting.clipboard": "on",
   // The host opens a new profile on the Dashboard where it is installed (api.rs `start_page`).
   "command:setting.start-page": () => (appById.value.get(DASHBOARD_APP_ID) && appById.value.get(DASHBOARD_APP_ID)?.enabled !== false ? DASHBOARD_START : "restore"),
-  "command:setting.reopen": "on", "command:setting.login": "off", "command:setting.keep-running": "off", "command:setting.pick-up": "on",
+  "command:setting.reopen": "on", "command:setting.login": "off", "command:setting.keep-running": "off", "command:setting.pick-up": "on", "command:setting.next-up": "on",
 };
 /** Turned on and off through the day, so being "changed" says nothing about them. */
 export const PASSING: ReadonlySet<string> = new Set(["command:setting.dnd", "command:setting.presenting", "command:toggleSidebar"]);
@@ -91,6 +92,7 @@ const SHELL: readonly Known[] = [
   { id: "layout-mode", section: "general", row: "layout-mode", title: "Layout mode", value: () => layoutMode.value, dflt: () => "shell", text: named(LAYOUT_MODES), set: (v) => setLayoutMode(v as LayoutMode) },
   core("notification-details", "notifications", "Show details in notifications", DETAILS_KEY, false, isDesktop),
   core("follow-dnd", "notifications", "Follow Do Not Disturb", DND_MIRROR_KEY, true, isDesktop),
+  core("inbox-waiting", "notifications", "Count only what waits on you", BELL_KEY, false),
   { id: "tab-tidy-offer", section: "tabs", row: "tab-tidy-offer", title: "Offer to tidy untouched tabs", value: () => tidyOfferMin.value, dflt: () => TIDY_OFFER_MIN, text: (v) => (v === 0 ? "Off" : `${v} tabs`), set: (v) => setTidyOfferMin(Number(v)) },
 ];
 

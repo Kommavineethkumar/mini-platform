@@ -106,6 +106,15 @@ export function App() {
     store.toast({ text: "The text is not kept here any more, so its page was opened." });
     void openAddress(a.url).catch((e) => store.failed("Could not open the page.", e));
   }, []);
+  /** The highlight a link into Articles names (Notes' "Your sources"), as soon as what is kept is known. */
+  const [asked, setAsked] = useState<{ article: string; id: string } | null>(null);
+  useEffect(() => {
+    if (!asked || !state.ready) return;
+    setAsked(null);
+    const a = state.marked.find((x) => x.id === asked.article), h = a?.items.find((x) => x.id === asked.id);
+    if (a && h) void openHighlight(a, h);
+    else store.toast({ text: "This highlight is not here any more." });
+  }, [asked, state.ready]);
   const toMarks = () => { search.close(); store.go(null); setTab("saved"); setSiteId(null); setMarksOn(true); if (list.current) list.current.scrollTop = 0; if (!now.current.wide) setReading(null); };
 
   /** To the row the article was opened from, with the keyboard on it. Beside the list the article stays until the next Escape. */
@@ -188,8 +197,9 @@ export function App() {
   const go = useCallback((params: unknown) => {
     const place = placeOf(params);
     if (!place) return;
-    if (place.tab) { search.close(); setTab(place.tab); setSiteId(null); setMarksOn(!!place.marks); }
+    if (place.tab) { search.close(); setTab(place.tab); setSiteId(place.site ?? null); setMarksOn(!!place.marks); }
     if (place.reading) { from.current = null; setReading(place.reading); if (place.reading.kind === "post") void store.mark([place.reading], true); }
+    if (place.mark) { const mark = place.mark; void store.renewMarked().then(() => setAsked(mark)); }
     if (place.add) setAdd(place.add);
     if (place.bring) setBringing(true);
     store.go(place.words ? { at: "words" } : null);

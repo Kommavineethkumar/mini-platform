@@ -98,6 +98,12 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     tools: ["platform.text.shorten.v1"],
     build: '{"id":"condense","reason":"…"}; mini.condense.text({text,level:"short"|"line",kind}) in a view, or ctx.cap("condense","text",{text,level,kind}) in a worker, gives {text,words,sourceWords,unchanged}. mini.condense.translate({texts,to:"en"}) gives {texts}, null for a passage the model lost.',
   },
+  "web.pdf": {
+    id: "web.pdf", title: "PDFs from the web", does: "Saves one PDF, from a public web address or the Downloads folder, into the PDFs folder of the workspace. For a person's press; an agent is refused.",
+    when: "An app the person reads PDFs in. To read a page or a PDF yourself, fetch its address instead.",
+    tools: [],
+    build: '{"id":"web.pdf","reason":"…"}; in a view mini.capStream("web.pdf","get",{url},{signal}) gives {type:"progress",received,total?} then {type:"done",path,name,size,reused,url} or {type:"error",error}; mini.cap("web.pdf","keep",{path}) takes a PDF from Downloads. Needs host.fs to read it.',
+  },
   "actions.invoke": {
     id: "actions.invoke", title: "Other apps' actions", does: "Calls any app's actions through the dispatcher, with its rules and approvals.",
     when: "This is how every tool call you make runs. Prefer an app's own action (Notes, Files, Browser) over a raw platform tool when both fit.",
@@ -112,8 +118,8 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
   },
   "portal.api": {
     id: "portal.api", title: "Portal", does: "Talks to the organisation's portal as the person.",
-    when: "Organisation data (people, approvals, shared tasks), what the team keeps on its shelf and says about its items (also of one item by its mini://open? link), who is here now and what they say of themselves (Out today, Back on Monday), what it did while the person was away, and where it said or decided something. Agents reach the first through the apps that use it (Team board, Check-in, Portal) and the second through Platform tools. Whatever teammates will see is asked about first.",
-    tools: ["platform.team.items.v1", "platform.team.item.v1", "platform.team.people.v1", "platform.team.recap.v1", "platform.team.search.v1", "platform.team.discussion.read.v1", "platform.team.discussion.join.v1", "platform.team.discussion.reply.v1", "platform.team.discussion.decide.v1", "platform.team.discussion.undecide.v1", "platform.team.discussion.resolve.v1", "platform.team.item.handover.v1", "platform.team.item.done.v1", "platform.team.shelf.keep.v1", "platform.team.shelf.remove.v1", "platform.team.status.set.v1", "platform.team.status.clear.v1", "teamboard.*", "checkin.*", "portal.*"],
+    when: "Organisation data (people, approvals, shared tasks), what the team keeps on its shelf and says about its items (also of one item by its mini://open? link), who is here now and what they say of themselves (Out today, Back on Monday), what the team's own words mean and who to ask about what, what it did while the person was away, where it said or decided something, which questions it asks, and who waits for whom. Agents reach the first through the apps that use it (Team board, Check-in, Portal) and the second through Platform tools. Whatever teammates will see is asked about first.",
+    tools: ["platform.team.items.v1", "platform.team.item.v1", "platform.team.people.v1", "platform.team.recap.v1", "platform.team.search.v1", "platform.team.discussion.read.v1", "platform.team.discussion.join.v1", "platform.team.discussion.reply.v1", "platform.team.discussion.decide.v1", "platform.team.discussion.undecide.v1", "platform.team.questions.v1", "platform.team.question.ask.v1", "platform.team.question.answer.v1", "platform.team.question.close.v1", "platform.team.waiting.v1", "platform.team.task.ask.v1", "platform.team.discussion.resolve.v1", "platform.team.item.handover.v1", "platform.team.item.done.v1", "platform.team.shelf.keep.v1", "platform.team.shelf.remove.v1", "platform.team.words.read.v1", "platform.team.words.explain.v1", "platform.team.status.set.v1", "platform.team.status.clear.v1", "teamboard.*", "checkin.*", "portal.*"],
     build: '{"id":"portal.api","reason":"…"}; ctx.cap("portal.api","request",{method,path,body?}).',
   },
   "shell.views": {

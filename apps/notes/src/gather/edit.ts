@@ -77,6 +77,22 @@ export function gatherEdit(text: string, caret: number, g: Gathered, shared: boo
   return { from, to, insert, selFrom: from + insert.length, selTo: from + insert.length };
 }
 
+/** Several rows in one edit, so one Undo takes them all back: those of one page or PDF stand over its one source line. */
+export function gathersEdit(text: string, caret: number, rows: readonly Gathered[], shared: boolean): Edit | null {
+  let next = text, at = caret;
+  for (const g of rows) {
+    const e = gatherEdit(next, at, g, shared);
+    if (!e) return null;
+    next = `${next.slice(0, e.from)}${e.insert}${next.slice(e.to)}`;
+    at = e.selFrom;
+  }
+  if (next === text) return null;
+  let from = 0, end = 0;
+  while (from < text.length && text[from] === next[from]) from++;
+  while (end < text.length - from && end < next.length - from && text[text.length - 1 - end] === next[next.length - 1 - end]) end++;
+  return { from, to: text.length - end, insert: next.slice(from, next.length - end), selFrom: at, selTo: at };
+}
+
 /** The row handed to Notes' own "Save to Notes" sheet, open on the choice of a note to add it to. */
 export function captureParams(g: Gathered): { capture: Record<string, unknown> } {
   const { title, selection, app, url, doc } = captureOf(g, false);

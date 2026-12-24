@@ -3,7 +3,7 @@
 // their time box and what is refused are the shelf's (kept/client.ts); nothing is asked while the panel is closed.
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, sourceKey, type SourceRef } from "@mini/sdk";
-import type { KeptItem, KeptProvider, KeptSource } from "@mini/sdk/kept";
+import { KEPT_LIMITS, type KeptItem, type KeptProvider, type KeptSource } from "@mini/sdk/kept";
 import type { NoteView } from "../core";
 import type { KeptClient, KeptReason } from "../kept/client";
 import { keptClient } from "../kept/host";
@@ -12,10 +12,10 @@ import { reasonWords } from "../shelf/model";
 import { citesOf } from "../sources/parse";
 import { fromKept, fromNotes, gatherAll, type Gathered } from "./model";
 
-/** Rows asked of an app at a time. */
-const ASK = 50;
+/** Rows asked of an app at a time, and how many times over with nothing searched for: a search looks through all of it. */
+const ASK = 50, ASK_LIST = KEPT_LIMITS.listItems, LISTS_MOST = 4;
 /** Places looked into for each quote kept from them: those the note cites, then the pages an app lists by their first highlight. */
-const CITED_MOST = 4, PAGES_MOST = 12;
+const CITED_MOST = 4, PAGES_MOST = 30;
 /** Together, so a long list of pages is not asked for all at once. */
 const AT_ONCE = 4;
 
@@ -67,7 +67,7 @@ export function useGather({ notes, openId, text, query, shared, clientOf = keptC
     void (async () => {
       const keys = new Set<string>();
       await Promise.all((await client.providers()).map(async (provider) => {
-        const r = await client.list(provider, { limit: ASK, ...(asked ? { query: asked } : {}) });
+        const r = await client.list(provider, { limit: ASK_LIST, ...(asked ? { query: asked } : {}) });
         if (!here()) return;
         setFailed((was) => {
           const next = new Map(was);
@@ -76,7 +76,14 @@ export function useGather({ notes, openId, text, query, shared, clientOf = keptC
         });
         if (!r.ok) return;
         const sources = new Map(r.value.sources.map((s) => [s.id, s]));
-        const first = r.value.items.flatMap((i) => fromKept(i, provider, sources.get(i.source)) ?? []);
+        const items = [...r.value.items];
+        for (let next = r.value.nextCursor, n = 1; !asked && next && n < LISTS_MOST; n++) {
+          const more = await client.list(provider, { limit: ASK_LIST, cursor: next });
+          if (!here()) return;
+          if (!more.ok) break;
+          items.push(...more.value.items); next = more.value.nextCursor;
+        }
+        const first = items.flatMap((i) => fromKept(i, provider, sources.get(i.source)) ?? []);
         for (const g of first) keys.add(g.key);
         setKept((was) => new Map([...was, ...first.filter((g) => !looked.current.has(g.key)).map((g) => [g.key, g] as const)]));
         setFound({ query: asked, keys: new Set(keys) });
@@ -90,7 +97,7 @@ export function useGather({ notes, openId, text, query, shared, clientOf = keptC
   const openPages = async (client: KeptClient, provider: KeptProvider, sources: ReadonlyMap<string, KeptSource>, first: readonly Gathered[], here: () => boolean) => {
     if (!provider.about) return;
     const mine = citesOf(cited.current).map((c) => c.place).filter((p, i, all) => all.findIndex((q) => sourceKey(q) === sourceKey(p)) === i).slice(0, CITED_MOST);
-    const pages = first.filter((g) => g.kind === "web" && g.words).slice(0, PAGES_MOST);
+    const pages = first.filter((g) => g.first).slice(0, PAGES_MOST);
     const places = [...pages.map((g) => ({ place: g.place as SourceRef, from: g as Gathered | null })), ...mine.map((place) => ({ place, from: null }))];
     await eachOf(places, async ({ place, from }) => {
       const subject = subjectOf(place), once = `${provider.appId}\n${sourceKey(place)}`;
@@ -101,11 +108,11 @@ export function useGather({ notes, openId, text, query, shared, clientOf = keptC
       if (!r.ok) return;
       const items: KeptItem[] = r.value.sections.flatMap((s) => s.items);
       const each = items.flatMap((i) => fromKept(i, provider, sources.get(i.source)) ?? []).filter((g) => g.words);
-      const listed = from ?? first.find((g) => g.kind === "web" && g.words && g.place && sourceKey(g.place) === sourceKey(place));
+      const listed = from ?? first.find((g) => g.first && g.place && sourceKey(g.place) === sourceKey(place));
       if (!each.length) return;
       // The page's own row stood for its highlights: they are here now, so it is not drawn again.
       if (listed) looked.current.add(listed.key);
-      setKept((was) => { const next = new Map(was); if (listed) next.delete(listed.key); for (const g of each) next.set(g.key, g); return next; });
+      setKept((was) => { const next = new Map(was); if (listed) next.delete(listed.key); for (const g of each) { const match = g.match ?? was.get(g.key)?.match; next.set(g.key, match ? { ...g, match } : g); } return next; });
     });
   };
 
@@ -115,7 +122,8 @@ export function useGather({ notes, openId, text, query, shared, clientOf = keptC
     if (!g.cut || !g.ask) return g;
     const r = await clientOf().item(g.ask.provider, g.ask.source, g.ask.id);
     const text = r.ok ? r.value.text?.trim() : "";
-    return text ? { ...g, words: text, cut: false } : g;
+    // An answer as long as one may be was cut at that length.
+    return text ? { ...g, words: text, cut: text.length >= KEPT_LIMITS.itemText } : g;
   }, []);
   const retry = useCallback(() => { clientOf().refresh({ held: true }); looked.current.clear(); setAttempt((n) => n + 1); }, []);
   const [appId, bad] = [...failed][0] ?? [];

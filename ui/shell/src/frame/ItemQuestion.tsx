@@ -74,7 +74,7 @@ export function QuestionCard({ m, q, t, decided, nameOf, children }: { m: Messag
       <p class="idisc-text" id={`${id}-q`}>{children}</p>
       <ul>
         {q.answers.map((answer, i) => {
-          const who = tally.picked[i], names = namesOf(who, me, nameOf), share = tally.people ? who.length / tally.people : 0;
+          const who = tally.picked[i], names = namesOf(who, me, nameOf, tally.via), share = tally.people ? who.length / tally.people : 0;
           return <li key={answer}>{can
             ? <AnswerButton answer={answer} who={who} names={names} share={share} on={mine.includes(i)} onPress={() => void press(i)} />
             : <div class="idisc-ans">
