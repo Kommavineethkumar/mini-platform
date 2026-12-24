@@ -13,7 +13,7 @@ import { CONSTRAIN_MS, HANDLE_HOVER_MS, HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, R
 import { draw, selectionBounds } from "../src/render";
 import { createSnapper } from "../src/snap";
 import { Layout } from "../src/spatial";
-import { keepAspect, resizeTurned, step, type Ctx, type Handle, type Input, type Mode } from "../src/tools";
+import { keepAspect, resizeMiddle, resizeTurned, step, type Ctx, type Handle, type Input, type Mode } from "../src/tools";
 import { useDrawLoop, type DrawLoopHost } from "../src/useDrawLoop";
 import { FIXED_PALETTE, recorder, rect, sceneOf } from "./fixtures/boards";
 
@@ -88,6 +88,33 @@ describe("Shift keeps the proportions while resizing", () => {
   it("the resize keeps where the pointer is and the box as dragged, for the size shown and the easing", () => {
     const { mode } = run([pressSe, to(300, 110, true)]);
     expect(mode).toMatchObject({ kind: "resizing", keep: true, at: { x: 300, y: 110 }, free: { w: 300, h: 110 }, rect: { w: 300, h: 150 } });
+  });
+});
+
+describe("Alt resizes from the middle", () => {
+  const start: Rect = { x: 0, y: 0, w: 200, h: 100 };
+  const middle = (r: Rect) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+  it("the other side goes as far the other way, and past the middle the shape does not vanish", () => {
+    expect(resizeMiddle(start, 0, "se", 20, 10)).toEqual({ x: -20, y: -10, w: 240, h: 120 });
+    expect(resizeMiddle(start, 0, "w", 20, 50)).toEqual({ x: 20, y: 0, w: 160, h: 100 });
+    expect(resizeMiddle(start, 0, "e", -100, 0).w).toBe(1);
+  });
+
+  it("holds the middle of a turned shape, and with Shift its proportions too", () => {
+    const rot = Math.PI / 5, r = resizeMiddle(start, rot, "ne", 30, -40), kept = keepAspect(start, rot, "ne", r, true);
+    expect(middle(r)).toEqual(middle(start));
+    expect(middle(kept)).toEqual(middle(start));
+    expect(kept.w / kept.h).toBeCloseTo(2, 1);
+  });
+
+  it("follows Alt pressed or let go part way", () => {
+    const c: Ctx = { tool: "select", selection: [A], viewport: vp, now: 0, readOnly: false, rectOf: () => ({ ...start }), within: () => [] };
+    const move = (alt: boolean, shift = false): Input => ({ type: "move", at: { x: 220, y: 100 }, screen: { x: 220, y: 100 }, alt, shift });
+    let mode = step({ kind: "idle" }, { type: "down", at: { x: 200, y: 100 }, screen: { x: 200, y: 100 }, hit: null, handle: "e", shift: false, pan: false }, c).mode;
+    const at = (i: Input) => { mode = step(mode, i, c).mode; return mode.kind === "resizing" ? mode.rect : null; };
+    expect(at(move(true))).toEqual({ x: -20, y: 0, w: 240, h: 100 });
+    expect(at(move(true, true))).toEqual({ x: -20, y: -10, w: 240, h: 120 });
+    expect(at(move(false))).toEqual({ x: 0, y: 0, w: 220, h: 100 });
   });
 });
 

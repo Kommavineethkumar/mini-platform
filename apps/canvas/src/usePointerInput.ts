@@ -657,7 +657,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       if ((e.key !== "Shift" && e.key !== "Alt") || activePointer.current === null) return;
       const m = hostRef.current.mode.current, p = lastPoint.current;
       if (e.key === "Alt") {
-        if (m.kind !== "dragging" || !p) return;
+        if ((m.kind !== "dragging" && m.kind !== "resizing") || !p) return;
         // On Windows, Alt let go would take the keyboard to the window's menu.
         e.preventDefault();
         if (e.repeat) return;
@@ -755,7 +755,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const m = mode.current;
     if (activePointer.current === e.pointerId) lastPoint.current = { at, screen };
     if (stroke.current && stroke.current.pointer === e.pointerId) { strokeAdd(stroke.current.st, at); laserSend(sendOf(stroke.current.st), false); }
-    if (activePointer.current === e.pointerId && m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, ...(m.kind === "connecting" ? aimAt(store.current, at, startOf(store.current, m)) : { over: null }), shift: e.shiftKey, ...(m.kind === "dragging" ? { alt: e.altKey } : {}) });
+    if (activePointer.current === e.pointerId && m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, ...(m.kind === "connecting" ? aimAt(store.current, at, startOf(store.current, m)) : { over: null }), shift: e.shiftKey, ...(m.kind === "dragging" || m.kind === "resizing" ? { alt: e.altKey } : {}) });
     // Over a handle, and for as long as it is dragged, the cursor shows which way it pulls; a closed hand while the
     // board is pulled along; elsewhere the stylesheet's cursor for the tool.
     const now = mode.current, grip = now.kind === "resizing" ? { handle: now.handle, rot: now.rot } : now.kind === "idle" ? handleUnder(at) : null;

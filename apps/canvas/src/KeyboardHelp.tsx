@@ -19,7 +19,7 @@ export const ARROWS = "Arrow keys";
 /** Shift held during a pointer gesture: dragging goes straight, drawing keeps a square or a straight line, resizing keeps the proportions. */
 export const SHIFT = "Shift";
 
-/** Alt held while dragging shapes (Option on a Mac). */
+/** Alt held while dragging or resizing shapes (Option on a Mac). */
 export const ALT = "Alt";
 
 /** One row: what happens, and the keys (in the platform's spelling, `Mod+Z`) that do it, any one of them. */
@@ -90,6 +90,7 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
       // Read by the pointer, not the key map (tools.ts `step`): Shift at a press or move squares the box or turns the line.
       { label: "While drawing, keep a square or a straight line", keys: [SHIFT], hold: true },
       { label: "While resizing, keep the proportions", keys: [SHIFT], hold: true },
+      { label: "While resizing, keep the middle where it is", keys: [ALT], hold: true },
     );
   }
   groups.push({ title: "View", rows: view });
