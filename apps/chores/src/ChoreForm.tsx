@@ -39,7 +39,7 @@ export function ChoreForm({ row, idea, sub, places, today, onSave, onClose }: { 
   const known = places.filter((p) => p.toLowerCase() !== place.trim().toLowerCase()).slice(0, PLACES_SHOWN);
 
   return (
-    <Dialog title={row ? "Edit chore" : "Add chore"} sub={sub} width={440} onClose={onClose}
+    <Dialog title={row ? "Edit chore" : "Add chore"} sub={sub} width={440} typed={[name, every, unit, last, date, place, notes, months]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{row ? "Save changes" : "Add chore"}</BusyButton></>}>
       <form class="ch-form" onSubmit={(e) => e.preventDefault()} onKeyDown={onEnter(() => void save())}>
         <Field label="What needs doing" value={name} onInput={setName} placeholder="Change the water filter" autoFocus />

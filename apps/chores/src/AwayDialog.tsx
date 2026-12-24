@@ -18,7 +18,7 @@ export function AwayDialog({ away, place, today, onSave, onClear, onClose }: { a
   }
   const save = () => run(() => onSave({ from, until }));
   return (
-    <Dialog title="When you are away" width={400} onClose={onClose}
+    <Dialog title="When you are away" width={400} typed={[from, until]} onClose={onClose}
       footer={<>
         {away && <span class="ch-foot-start"><Button disabled={busy} onClick={() => void run(onClear)}>{away.from > today ? "I’ll be here" : "I’m back"}</Button></span>}
         <Button onClick={onClose}>Cancel</Button>
