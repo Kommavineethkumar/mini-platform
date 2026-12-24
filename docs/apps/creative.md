@@ -253,6 +253,23 @@ Creative's Home shows the shelf above the sessions: the newest four cards, each 
 
 Under reduced motion nothing on the cards moves: they do not lift, drop or fill in, and the words still say where the card went. The idea comes from the publish flow in Vinny's live-building prototype, "Apps made together", where a finished app goes out as a launch card that credits co-builders; Creative makes the card from what people actually did in the session and keeps it inside the workspace.
 
+### Labs: Keep the room calm
+
+Off by default. Turn it on in Settings › Labs (`Keep the room calm`) or in Creative's own settings. It gives the host of a session (the person who started it, or ran it last) a few calm tools for when things go wrong, kept out of sight until then: one row in More, `Keep the room calm`, opens them.
+
+- **Pause the board:** nobody else can add, edit, move or delete cards for a moment. Votes and reactions still count. Everyone sees a soft band under the live header, `The host paused the board for a moment.`, with a mark that breathes slowly.
+- **Lock a lane:** the same for one lane. Its add field gives way to `<Host> locked this lane. You can still vote.`, a small lock drops shut beside its title, and other lanes' cards cannot be moved into it.
+- **Pause someone's reactions:** their reactions stop flying up on every screen, and their card reactions are left out. Only they are told, privately: `The host paused your reactions for now. Everything else works as before.`
+- **Ask someone to leave:** asked once more in place (`Ask Ben to leave? What they wrote stays.`). Their screen closes the session and shows `The host asked you to step out of this session.`, with `All sessions` and `Try again`. Cards they already wrote stay; new ones from them are left out while they are asked out. `Let back in` undoes it.
+- **Who can join:** `Anyone with the session` or `Only people here now`. Someone arriving after that sees `This session isn't taking new people right now.`
+- **Hide from everyone:** a row in a card's menu, for the host. The card leaves every board; the host gets `Show again` for a few seconds, and the panel lists hidden cards to bring back. The person who wrote it is told once that the host hid a card of theirs.
+
+While anything is in effect, a small shield beside More shows how many things (only the host sees it), and `Lift everything` at the foot of the panel turns them all back at once. Asking someone to leave and closing the session apply only while it runs; a pause, a lock or a hidden card stays until the host lifts it.
+
+Nobody is told who was paused or asked to leave, so nobody is shamed in front of the room. Every Creative screen honours what the host set, with or without the switch, but this is a courtesy each screen keeps, not a permission: a room has no per-person rights, and someone using another client could ignore it.
+
+The tools come from Vinny's live-building prototype, "Apps made together", where a host runs the room; Mini takes them past a kick button towards something gentler, where each step can be taken back and the person on the other end is spoken to kindly.
+
 ### Labs: Live sessions from the Schedule
 
 Off by default. Turn it on in Settings › Labs (`Live sessions from the Schedule`) or in Creative's own settings. It reads Schedule's planned live events and nothing else. Without Schedule the row says so in a line (`Planned live sessions show here once Schedule is installed and turned on.`), and if Creative has not yet been allowed to read them, the line points to Requests. The rest of Creative is unchanged.
