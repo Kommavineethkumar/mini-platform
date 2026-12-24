@@ -25,6 +25,7 @@ function action(v: unknown): ActionRef | undefined {
   const out: ActionRef = v.input === undefined ? { id, label } : { id, label, input: v.input };
   const icon = str(v.icon, 40); if (icon) out.icon = icon;
   const done = str(v.done, 80); if (done) out.done = done;
+  const hint = str(v.hint, 24); if (hint) out.hint = hint;
   const undoId = isObj(v.undo) ? str(v.undo.id, 200) : undefined;
   if (undoId) out.undo = (v.undo as Record<string, unknown>).input === undefined ? { id: undoId } : { id: undoId, input: (v.undo as Record<string, unknown>).input };
   return out;
@@ -81,6 +82,13 @@ function item(v: unknown): WidgetItem | null {
 
 export function emptyData(text: string, extra?: Partial<WidgetData>): WidgetData { return { kind: "empty", empty: { text }, ...extra }; }
 
+const rowsOf = (v: unknown): WidgetItem[] => (Array.isArray(v) ? v : []).slice(0, LIMITS.items * 3).map(item).filter((x): x is WidgetItem => !!x).slice(0, LIMITS.items);
+/** The figure an app gives over its rows or its chart: a whole count, a week's total, or `""` for none (CONTRACT § 3.7). */
+function figure(raw: Record<string, unknown>, d: WidgetData): void {
+  const v = fin(raw.value) ?? (typeof raw.value === "string" ? raw.value.slice(0, 80) : undefined); if (v !== undefined) d.value = v;
+  const unit = str(raw.unit, 24); if (unit) d.unit = unit;
+}
+
 export function normalizeWidgetData(raw: unknown): WidgetData {
   if (!isObj(raw)) return emptyData("This widget returned something Dashboard can't draw.");
   const kind = raw.kind as Kind;
@@ -112,7 +120,7 @@ export function normalizeWidgetData(raw: unknown): WidgetData {
     }
     case "list":
     case "timeline": {
-      const items = (Array.isArray(raw.items) ? raw.items : []).slice(0, LIMITS.items * 3).map(item).filter((x): x is WidgetItem => !!x).slice(0, LIMITS.items);
+      const items = rowsOf(raw.items);
       if (!items.length) {
         const e = isObj(raw.empty) ? raw.empty : {};
         const out: WidgetData = { kind: "empty", empty: { text: str(e.text, 200) ?? "Nothing here yet." } };
@@ -124,6 +132,7 @@ export function normalizeWidgetData(raw: unknown): WidgetData {
         return out;
       }
       d.items = items;
+      figure(raw, d);
       break;
     }
     case "chart": {
@@ -139,6 +148,8 @@ export function normalizeWidgetData(raw: unknown): WidgetData {
       }).filter((s): s is NonNullable<typeof s> => !!s);
       if (!series.length) return { ...emptyData("No data to chart yet."), ...(d.title ? { title: d.title } : {}) };
       d.series = series;
+      figure(raw, d);
+      const caption = str(raw.caption, 200); if (caption) d.caption = caption;
       break;
     }
     case "table": {
@@ -161,6 +172,7 @@ export function normalizeWidgetData(raw: unknown): WidgetData {
       const max = fin(p.max); const value = fin(p.value) ?? 0;
       d.progress = { value, max: max && max > 0 ? max : 100 };
       const label = str(p.label, 120); if (label) d.progress.label = label;
+      const left = rowsOf(raw.items); if (left.length) d.items = left;
       break;
     }
     case "empty": {

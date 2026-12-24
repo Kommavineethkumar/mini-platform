@@ -9,7 +9,7 @@ export type Tint = "accent" | "agent" | "ok" | "warn" | "danger";
 export const TINTS: Tint[] = ["accent", "agent", "ok", "warn", "danger"];
 
 export interface OpenTarget { app: string; view?: string; params?: unknown }
-export interface ActionRef { id: string; input?: unknown; label: string; icon?: string; done?: string; undo?: { id: string; input?: unknown } }
+export interface ActionRef { id: string; input?: unknown; label: string; icon?: string; done?: string; hint?: string; undo?: { id: string; input?: unknown } }
 export interface AddRef { id: string; label: string; field: string; placeholder?: string; input?: Record<string, unknown>; done?: string }
 export interface WidgetItem {
   id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: Tint;

@@ -1,0 +1,103 @@
+/* Files to come back to (Labs, labsFlags). None of these classes is drawn while the switch is off. */
+.flag-shape { flex: none; fill: var(--muted); stroke: var(--muted); }
+.flag-shape[data-mark="rose"] { fill: var(--mark); stroke: var(--mark); }
+.flag-shape[data-mark="amber"] { fill: var(--warn); stroke: var(--warn); }
+.flag-shape[data-mark="blue"] { fill: var(--progress); stroke: var(--progress); }
+.flag-shape[data-mark="green"] { fill: var(--ok); stroke: var(--ok); }
+.flag-shape[data-mark="violet"] { fill: var(--private); stroke: var(--private); }
+
+/* On a row the mark stands right after the name, where the eye already is. */
+.file-row:has(> .flag-on) > :is(.file-name, .file-text) { flex: 0 1 auto; }
+.flag-on { display: inline-flex; align-items: center; gap: var(--sp-1); flex: 1 0 auto; color: var(--ink2); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.file-row:has(> .flag-on .flag-due) > .row-date { display: none; }
+
+/* Over an open file. */
+.flag-line { display: flex; align-items: center; gap: var(--sp-2); flex: none; min-height: 36px; box-sizing: border-box; min-width: 0; margin: 0; padding: var(--sp-1) var(--sp-3); border: 0; border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); }
+.flag-line p { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); flex: 1; min-width: 0; margin: 0; color: var(--ink2); line-height: 1.45; overflow-wrap: anywhere; }
+.flag-line strong { color: var(--ink); font-weight: var(--fw-semibold); }
+.flag-line-day { color: var(--muted); }
+
+/* The panel that marks. */
+.flag-form { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2); font-size: var(--fs-sm); }
+.flag-form h2 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: inherit; letter-spacing: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.flag-cap { color: var(--muted); font-size: var(--fs-meta); }
+.flag-lately { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; margin: 0 calc(-1 * var(--sp-1)); padding: 0 0 var(--sp-2); border: 0; border-bottom: 1px solid var(--hair); }
+.flag-lately > .flag-cap { padding: 0 var(--sp-1); }
+.flag-lately button { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: var(--hit); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.flag-lately button > span { flex: none; }
+.flag-lately bdi { min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.flag-lately button:hover { background: var(--hover); }
+.flag-lately button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.flag-marks { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-1); min-width: 0; margin: 0; padding: 0; border: 0; }
+.flag-marks label { position: relative; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: var(--hit-lg); box-sizing: border-box; padding: 0 var(--sp-2); border-radius: var(--r-md); background: var(--fill); cursor: pointer; }
+.flag-marks label:hover { background: var(--fill2); }
+.flag-marks input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.flag-marks label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flag-marks label:has(input:checked) { background: var(--sel-strong); box-shadow: inset 0 0 0 var(--bw-md) var(--ink2); font-weight: var(--fw-medium); }
+.flag-marks label:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.flag-day { display: flex; flex-direction: column; gap: var(--sp-15); }
+.flag-note { display: flex; align-items: center; min-height: var(--hit-sm); margin: 0; color: var(--ink2); line-height: 1.45; }
+.flag-foot { display: flex; align-items: center; gap: var(--sp-2); }
+.flag-names { display: flex; flex-direction: column; gap: var(--sp-15); }
+.flag-names label { display: flex; align-items: center; gap: var(--sp-2); }
+
+/* Everything that is marked: it stands where the file list stands, a little wider. */
+.browser-body:has(> .flags-page) > .file-column { display: none; }
+.flags-page { display: flex; flex-direction: column; flex: 0 0 clamp(340px, 44%, 480px); min-width: 0; min-height: 0; border-right: 1px solid var(--hair); background: var(--side); }
+.narrow .flags-page { flex: 1; border-right: 0; }
+.flags-top { display: flex; align-items: center; gap: var(--sp-15); flex: none; min-height: 38px; padding: 0 var(--sp-15) 0 var(--sp-3); }
+.flags-top h2 { margin: 0; font-family: inherit; letter-spacing: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.flags-count { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.flags-chips { flex: none; padding: var(--sp-05) var(--sp-3) var(--sp-2); }
+.flags-body { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--sp-15) var(--sp-4); }
+.flags-body h3 { display: flex; align-items: center; gap: var(--sp-15); margin: 0; padding: var(--sp-3) var(--sp-2) var(--sp-1); font-family: inherit; letter-spacing: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.flags-body h3 .num { color: var(--faint); font-weight: var(--fw-regular); }
+.flags-body ul { margin: 0; padding: 0; list-style-type: ""; }
+.flag-item { position: relative; display: flex; align-items: flex-start; border-radius: var(--c-row-r, var(--r-sm)); content-visibility: auto; contain-intrinsic-size: auto 44px; }
+.flag-item:hover { background: var(--c-row-hov-c, var(--hover)); }
+.flag-item.open { background: var(--c-row-sel-c, var(--sel)); }
+.flag-open { display: flex; align-items: flex-start; gap: var(--sp-2); flex: 1; min-width: 0; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: inherit; background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.flag-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.flag-item .flag-shape { margin-top: var(--sp-05); }
+.flag-what { display: flex; flex-direction: column; gap: var(--sp-05); flex: 1; min-width: 0; }
+.flag-name { align-self: flex-start; max-width: 100%; overflow: hidden; font-size: var(--fs-body); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.open .flag-name { font-weight: var(--fw-medium); }
+.flag-sub { display: flex; min-width: 0; color: var(--ink2); font-size: var(--fs-meta); line-height: 1.4; }
+.flag-sub > * { flex: none; }
+.flag-sub > bdi, .flag-where { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flag-sub > :not(.sr-only) + :not(.sr-only)::before { content: "·"; margin: 0 var(--sp-1); color: var(--faint); }
+/* Where it is kept gives way before the words do, but never quite goes. */
+.flag-sub > .flag-where { flex-shrink: 3; min-width: min(6em, 40%); color: var(--muted); }
+.flag-away { display: block; }
+.flag-day-said { flex: none; padding-top: var(--sp-05); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.flag-day-said[data-past] { color: var(--ink); font-weight: var(--fw-medium); }
+.flag-tools { display: flex; flex: none; padding: var(--sp-1) var(--sp-1) 0 0; }
+.flag-lost { gap: var(--sp-2); padding: var(--sp-15) var(--sp-2); }
+.flag-lost .flag-name { color: var(--muted); }
+.flag-lost > .flag-shape { opacity: var(--op-dim); }
+.flag-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-1); }
+.flag-busy { display: inline-flex; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
+.flag-leads { display: flex; flex-direction: column; gap: var(--sp-1); }
+.flag-leads li { display: flex; align-items: center; gap: var(--sp-2); }
+.flag-leads li > span { display: flex; flex-direction: column; flex: 1; min-width: 0; font-size: var(--fs-sm); line-height: 1.4; }
+.flag-leads bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flag-leads small { color: var(--muted); font-size: var(--fs-meta); }
+.flags-gone { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: var(--sp-1) var(--sp-15) 0; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill); color: var(--ink2); font-size: var(--fs-sm); line-height: 1.4; }
+.flags-more { margin: 0; padding: var(--sp-3) var(--sp-2) 0; color: var(--muted); font-size: var(--fs-sm); }
+.flags-foot { display: flex; align-items: center; gap: var(--sp-2); flex: none; min-height: 38px; box-sizing: border-box; padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair); font-size: var(--fs-sm); }
+.flags-foot > span:not(.toolbar-grow) { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+
+/* With a pointer that hovers, Change stands where the day is while the row is pointed at; a finger always has both. */
+@media (hover: hover) {
+  .flag-tools > .ib:first-child { position: absolute; inset-inline-end: calc(var(--icon-hit) + var(--sp-1)); opacity: 0; }
+  .flag-item:hover > .flag-tools > .ib:first-child, .flag-tools > .ib:first-child:is(:focus-visible, [aria-expanded="true"]) { opacity: 1; }
+  .flag-item:is(:hover, :has(> .flag-tools > .ib:first-child:focus-visible)) .flag-day-said { visibility: hidden; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .flags-body { animation: mini-fade var(--dur-base) var(--ease); }
+}
+@media (forced-colors: active) {
+  .flags-page { border-right: 1px solid CanvasText; }
+  .flag-shape, .flag-shape[data-mark] { fill: CanvasText; stroke: CanvasText; }
+  .flag-marks label:has(input:checked), .flag-item.open { outline: 2px solid Highlight; outline-offset: -2px; }
+}

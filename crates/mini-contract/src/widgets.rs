@@ -164,6 +164,9 @@ pub struct WidgetExt {
     /// The capabilities this widget's runs may use: fewer than the app has, never more. Absent: the app's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub needs: Option<Vec<String>>,
+    /// What a person may choose about it where they put it (`widget_options.rs`): the answers are the `input` of its runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<Value>,
 }
 
 impl WidgetDef {
@@ -306,6 +309,9 @@ pub fn validate_widget(m: &Manifest, w: &WidgetDef) -> MiniResult<()> {
             }
         }
     }
+    if let Some(options) = &e.options {
+        crate::widget_options::check_options(options, &|a| m.action(a).map(|d| d.side_effect == SideEffect::None)).map_err(|x| bad(w, x))?;
+    }
     Ok(())
 }
 
@@ -412,6 +418,12 @@ pub const ENDS_AT_MAX: f64 = 4_102_444_800_000.0;
 pub const ACTIONS_MAX: usize = 3;
 /// Most entries a row's "More" menu may have (`items[].more`).
 pub const ROW_MORE_MAX: usize = 4;
+/// Longest `hint` of such an entry, in characters: a few quiet words after its label ("Mon 28 Dec").
+pub const HINT_MAX: usize = 24;
+
+fn good_hint(v: Option<&Value>) -> bool {
+    v.is_none_or(|h| h.is_null() || h.as_str().is_some_and(|s| s.chars().count() <= HINT_MAX))
+}
 
 /// What an IANA time zone looks like ("Asia/Tokyo", "Etc/GMT+3"). Whether it exists is asked where the time is drawn.
 fn zone_shaped(s: &str) -> bool {
@@ -425,7 +437,10 @@ fn check_more(v: Option<&Value>, at: &str) -> MiniResult<()> {
         None | Some(Value::Null) => Ok(()),
         Some(Value::Array(a)) if a.len() <= ROW_MORE_MAX => match a.iter().position(|a| !a.as_object().is_some_and(good_action)) {
             Some(i) => Err(inv(format!("{at}.more[{i}] needs id and label"))),
-            None => Ok(()),
+            None => match a.iter().position(|a| !good_hint(a.get("hint"))) {
+                Some(i) => Err(inv(format!("{at}.more[{i}].hint must be at most {HINT_MAX} characters"))),
+                None => Ok(()),
+            },
         },
         Some(_) => Err(inv(format!("{at}.more must be a list of at most {ROW_MORE_MAX}"))),
     }
@@ -573,6 +588,11 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
         }
         check_open(f.get("open"), "footer")?;
     }
+    if let Some(c) = o.get("chosen").filter(|c| !c.is_null()) {
+        if !c.as_object().is_some_and(|c| text_or_none(c, "text") && text_or_none(c, "gone")) {
+            return Err(inv("chosen needs text or gone"));
+        }
+    }
     Ok(())
 }
 
@@ -650,6 +670,26 @@ mod tests {
         both["detail"] = json!({"view": "detail"});
         both["detailAction"] = json!("thing.detail.v1");
         assert!(check(both).unwrap_err().contains("not both"));
+    }
+
+    #[test]
+    fn options_are_checked_and_handed_on_as_written() {
+        let options = json!([{"id": "note", "label": "Note", "kind": "choice", "choices": [{"value": "", "label": "Every note"}], "from": "thing.detail.v1"}, {"id": "days", "label": "Days ahead", "kind": "number", "default": 7, "min": 1, "max": 60}]);
+        let with = |o: Value| json!({"id": "a", "title": "A", "action": "thing.widget.v1", "options": o});
+        assert!(check(with(options.clone())).is_ok());
+        let w: WidgetDef = serde_json::from_value(with(options.clone())).unwrap();
+        assert_eq!(serde_json::to_value(&w).unwrap()["options"], options);
+        let mut write = options;
+        write[0]["from"] = json!("thing.write.v1");
+        assert!(check(with(write)).unwrap_err().contains("widget a: option note: from thing.write.v1 must have side effect none"));
+        assert!(check(with(json!([1, 2, 3, 4, 5]))).unwrap_err().contains("at most 4"));
+    }
+
+    #[test]
+    fn what_was_chosen_is_checked() {
+        let with = |c: Value| validate_data(&json!({"kind": "metric", "value": 1, "chosen": c}));
+        assert!(with(json!({"text": "Website"})).is_ok() && with(json!({"gone": "note"})).is_ok() && with(Value::Null).is_ok());
+        assert!(with(json!({"text": 3})).is_err() && with(json!("Website")).is_err());
     }
 
     #[test]
@@ -797,6 +837,17 @@ mod tests {
             (json!([null]), "items[0].more[0] needs id and label"),
         ] {
             assert_eq!(validate_data(&row(more.clone())).expect_err("refused").message, want, "{more}");
+        }
+    }
+
+    #[test]
+    fn an_entry_of_a_rows_menu_may_have_a_short_hint() {
+        let row = |hint: Value| json!({"kind": "list", "items": [{"title": "A", "more": [{"id": "a.b.v1", "label": "Go"}, {"id": "a.b.v1", "label": "Move to next week", "hint": hint}]}]});
+        for ok in [Value::Null, json!(""), json!("Mon 28 Dec"), json!("é".repeat(24))] {
+            assert!(validate_data(&row(ok.clone())).is_ok(), "{ok}");
+        }
+        for hint in [json!("é".repeat(25)), json!(28), json!({})] {
+            assert_eq!(validate_data(&row(hint.clone())).expect_err("refused").message, "items[0].more[1].hint must be at most 24 characters", "{hint}");
         }
     }
 

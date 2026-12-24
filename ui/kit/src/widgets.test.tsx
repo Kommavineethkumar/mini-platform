@@ -95,15 +95,15 @@ describe("a large card", () => {
 
   it("gives few rows two lines and many rows one, up to seven", () => {
     at({ kind: "list", items: items(3) });
-    expect([titles().length, form()]).toEqual([3, "roomy"]);
+    expect([titles().length, form()]).toEqual([3, "two"]);
     at({ kind: "list", items: items(7) });
     expect([titles().length, form()]).toEqual([7, "line"]);
     at({ kind: "list", items: items(9) });
     expect([titles().length, root.querySelector(".wv-more")?.textContent]).toEqual([6, "+3 more"]);
     at({ kind: "list", items: items(4) });
     expect(form()).toBe("two");
-    at({ kind: "list", items: [{ title: "A long title that needs the whole of a second line to be read", subtitle: "Due today" }] });
-    expect(form()).toBe("roomy");
+    at({ kind: "list", items: [{ title: "A long title that needs the whole of a second line to be read", subtitle: "Due today" }, ...items(1)] });
+    expect([...root.querySelectorAll(".wg-solid .wv-li")].map((li) => li.hasAttribute("data-wrap"))).toEqual([true, false]);
   });
 
   it("counts what is left out at the end of the footer line, and does not take a measure for a count", () => {
@@ -127,6 +127,73 @@ describe("a large card", () => {
     const act = { run: () => true };
     at({ kind: "timeline", items: [9, 12, 15].map((h) => ({ title: `At ${h}`, time: new Date(2026, 10, 20, h).getTime() - 60 * 60_000 * 2 })), add: { id: "e.add.v1", label: "Add", field: "text" }, actions: [{ id: "e.join.v1", label: "Join" }] }, "m", act);
     expect(titles()).toEqual(["At 12"]);
+  });
+});
+
+describe("rows whose title comes first", () => {
+  const draw = (data: WgData, size: "m" | "l" = "m", act = {}) => { render(null, root); render(<WidgetCard size={size} title="W" data={data} act={act} />, root); return root.querySelector<HTMLElement>(".wg-solid") as HTMLElement; };
+  const run = { title: "Book the train to Vienna", subtitle: "22 min", badge: "Needs you", time: Date.now() - 3 * 3_600_000 };
+
+  it("puts a badge and a time that would cut a title on the second line, for every row of the list alike", () => {
+    const pane = draw({ kind: "list", items: [run, { title: "Read", badge: "Done" }] });
+    expect(pane.querySelector("[data-under]")).not.toBeNull();
+    expect(pane.querySelector(".wv-badge")).toBeNull();
+    expect([...pane.querySelectorAll(".wv-under")].map((u) => [...u.children].map((c) => c.textContent))).toEqual([["Needs you", "22 min", "3 h ago"], ["Done"]]);
+    expect(draw({ kind: "list", items: [{ title: "Read", badge: "Done" }] }).querySelector(".wv-row > .wv-badge")?.textContent).toBe("Done");
+    render(<WidgetBody rows={4} data={{ kind: "list", items: [run] }} />, root);
+    expect(root.querySelector(".wv-under .wv-mark")?.textContent).toBe("Needs you");
+  });
+
+  it("keeps a row's button a button of its own there", () => {
+    const pressed = vi.fn(() => true);
+    const pane = draw({ kind: "list", items: [{ title: "A short paper about sleep", subtitle: "Finished", action: { id: "r.off.v1", label: "Take off" } }] }, "m", { run: pressed, open: () => {} });
+    const button = pane.querySelector<HTMLButtonElement>(".wv-li[data-btn] > button.wv-act");
+    button?.click();
+    expect(pressed).toHaveBeenCalledOnce();
+  });
+
+  it("marks a row that has no icon with a point, not with the ring of a tick box", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "widgets.css"), "utf8");
+    expect(css).not.toMatch(/\.wv-bullet[^{]*\{[^}]*inset 0 0 0/);
+    expect(draw({ kind: "list", items: [{ title: "On track", tint: "ok" }] }).querySelector(".wv-bullet")?.innerHTML).toBe("");
+  });
+
+  it("ends a timeline's second line in its own box, so it is cut with an ellipsis", () => {
+    render(<WidgetBody data={{ kind: "timeline", items: [{ title: "Team weekly", subtitle: "Meeting", time: 0 }] }} now={0} />, root);
+    expect(root.querySelector(".wv-when > .wv-when-t")?.textContent).toMatch(/ · Meeting$/);
+  });
+});
+
+describe("the figure of a widget", () => {
+  const settings: WgData = { kind: "list", value: "", subtitle: "Your settings", items: [{ title: "Talk to", subtitle: "Your main agent" }, { title: "Language", subtitle: "Automatic" }] };
+
+  it("is left out where the app sends an empty value, and the subtitle stands in its place", () => {
+    for (const size of ["m", "l"] as const) {
+      render(<WidgetCard size={size} title="Voice" data={settings} />, root);
+      expect(root.querySelector(".wv-value")).toBeNull();
+      expect(root.querySelector(".wg-glass .wv-headline")?.textContent).toBe("Your settings");
+      expect(root.querySelector(".wg-glass .wv-label")).toBeNull();
+    }
+    render(<WidgetCard size="s" title="Voice" data={settings} />, root);
+    expect(root.querySelector(".wv-say")?.textContent).toBe("Talk toYour main agent");
+    expect(root.querySelector(".wv-value")).toBeNull();
+  });
+
+  it("stands over a chart in the sidebar too", () => {
+    const series = [{ name: "Hours", points: [["Mon", 3], ["Tue", 7]] as [string, number][] }];
+    render(<WidgetBody rows={4} data={{ kind: "chart", unit: "h", series }} />, root);
+    expect(root.querySelector(".wv-mrow")?.textContent).toBe("7h");
+    render(<WidgetBody rows={4} data={{ kind: "chart", value: 15, series }} />, root);
+    expect(root.querySelector(".wv-value")?.textContent).toBe("15");
+    render(<WidgetBody data={{ kind: "chart", series }} slots={{ chart: () => <i>own</i> }} />, root);
+    expect(root.querySelector(".wv-value")).toBeNull();
+  });
+
+  it("keeps the count of what is left out beside the footer's button, not in its name", () => {
+    const items = Array.from({ length: 9 }, (_, i) => ({ title: `Row ${i}` }));
+    render(<WidgetCard size="l" title="W" data={{ kind: "list", items, footer: { text: "Open Board", open: { app: "b" } } }} act={{ open: () => {} }} />, root);
+    expect(root.querySelector("button.wv-foot")?.textContent).toBe("Open Board");
+    expect(root.querySelector(".wv-foot-line > .wv-foot-n")?.textContent).toMatch(/^\+\d more$/);
   });
 });
 
