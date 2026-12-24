@@ -82,7 +82,9 @@ describe("your own templates", () => {
     expect(all('[role="menu"] [role="menuitem"]').map((b) => b.textContent)).toEqual(["Meeting notes", "Things to do this week", "A page about a project", "To-do list", "Daily journal", "New recipe", "New notebook", "Import notes…"]);
     await press(all('[role="menuitem"]')[0]);
     expect(box().value).toMatch(/^# Meeting · .+\n\nWith: /);
-    expect(mini.kv.getPrefix).not.toHaveBeenCalled(); expect(mini.kv.get).not.toHaveBeenCalled();
+    expect(mini.kv.getPrefix).not.toHaveBeenCalled();
+    // The way back of a sent note (wayBack.ts) is the one thing an open note asks for by itself.
+    expect(vi.mocked(mini.kv.get).mock.calls.filter(([k]) => !k.startsWith("way:"))).toEqual([]);
   });
 
   it("makes one from a note compared with those like it, and leaves the note as it is", async () => {
