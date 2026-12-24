@@ -81,7 +81,7 @@ export async function remember(engine: MemoryEngine, input: RememberInput | unde
   const remembered = r.status === "duplicate" ? "already known" : task ? "task" : r.status === "proposed" ? "suggestion" : "note";
   const note =
     r.status === "proposed"
-      ? `Not saved yet: ${item.why ?? "the person has to confirm it."} It is in the Memory sheet under Suggested.`
+      ? `Not saved yet: ${item.why ?? "the person has to confirm it."} It is in the Memory sheet under To check, and is not used until they keep it.`
       : r.status === "duplicate"
         ? "Already in memory."
         : replaced.length

@@ -52,6 +52,7 @@ import { simulateDryRunTool } from "./permissions";
 import { OUTPUT_REF, readOutputForModel, readStepOutput, inheritedSpillNote, repeatedSpillNote, spillHeader, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
 import { instructionsCustomsNote, walledInstructions } from "./customs-instructions";
+import { withGuide } from "./team/guide";
 import { UNKNOWN_TERMINAL_ROOM, isTerminalAction, noSessionCustomsNote, readTerminalRooms, recordSessionUse, terminalCallStop, terminalCustomsNote, typedFileCustomsNote, wallTerminalOutput } from "./customs-terminal";
 import { reachedFileCustomsNote, wallOutputLines } from "./customs-reach";
 import { PANES_BROWSER, UNKNOWN_PANES_ROOM, noTabCustomsNote, panesCallStop, panesCustomsNote, panesWords, paneApp, readPaneRooms, scopedTabCheck, wallPanesOutput } from "./customs-panes";
@@ -1471,7 +1472,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const instructionsWall = await walledInstructions(p.store, opts.hooks?.inheritedProjectInstructions ?? (!isSub && projectScoped
     ? await loadProjectInstructions(p, { conversation: conv, actions, task: runId, mode: guard.mode, scope: runContext, now: now() }).catch(() => undefined)
     : undefined), filesHere, conv.worktree?.path);
-  const loadedProjectInfo = instructionsWall.info;
+  // The guidelines of the team this person works with, once they turned them on. A sub-agent has its parent's.
+  const loadedProjectInfo = isSub ? instructionsWall.info : await withGuide(p.store, instructionsWall.info, conv, reviewScope);
   const pinnedSource = isSub ? undefined : opts.pinnedContext ?? conv.pinnedContext;
   // Prompt 35: a reviewed run collects its context the same way the preview did and keeps only what the person approved.
   // Anything changed, missing or denied blocks the run (or, if the review says so, is left out); nothing unreviewed is

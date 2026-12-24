@@ -8,6 +8,7 @@ import { type EditFailure, FULL_DOCUMENT_WINS_BYTES } from "./edits";
 import { type AppHeader, documentOf } from "./format";
 import { appCapabilityBriefText } from "../capabilityBrief";
 import { type Minded, notesText } from "../appnotes";
+import { MAX_SOURCE_BYTES } from "./history";
 import { APP_KIT_CLASS_TEXT } from "./kit";
 import { DEFAULT_STYLE, frameFor, HELPER_SIGNATURES, type Style } from "./look";
 import { clip, withoutStyle } from "./planread";
@@ -74,8 +75,8 @@ export const SMALL_MEMORY_NOTE = "This model has a small memory, so keep apps si
 // The size numbers, read together:
 //   - The local model runs with a 65,536-token context window. The build prompt is kept inside
 //     BUILD_PROMPT_TOKEN_BUDGET (32,000) and the largest reply is MAX_TOKENS (28,000), so prompt and reply together
-//     stay near 60,000 tokens, inside the window. A turn that carries the app's file has EDIT_PROMPT_TOKEN_BUDGET (48,000), so
-//     the largest app that can be kept (96 KB) still gets its plan and its review with a change. engine.ts also clamps each reply to the window it is told about.
+//     stay near 60,000 tokens, inside the window. A turn that carries the app's file stays near 48,000, because
+//     with such a window the file may take 96 KB (`sourceLimit`); with a window of 100,000 or more it may take 160 KB, inside EDIT_PROMPT_TOKEN_BUDGET (72,000). engine.ts also clamps each reply to the window it is told about.
 //   - Finished apps came out at 22-41 KB in 7,900-13,200 reply tokens, and an app of five views at 62 KB in about 19,000,
 //     so a new app (written with an empty source) gets the whole MAX_TOKENS, and a change at least MIN_TOKENS. SIZE_TARGET_TEXT (20-35 KB) is the usual size: a
 //     target, not a limit, and no longer named in the prompts. `maxTokens` counts 1.3 tokens per 3 bytes plus
@@ -86,8 +87,7 @@ export const SMALL_MEMORY_NOTE = "This model has a small memory, so keep apps si
 //   - The base stylesheet and the app's style (look.ts) are written by code and cost no reply tokens, so the bytes go to
 //     behaviour.
 //   - Above 48 KB the checks warn (check.ts SIZE_WARN_BYTES); a whole-file reply is trusted up to 24 KB
-//     (edits.ts FULL_DOCUMENT_WINS_BYTES), so larger apps are changed with edit blocks; 96 KB is the hard error
-//     (SIZE_ERROR_BYTES).
+//     (edits.ts FULL_DOCUMENT_WINS_BYTES), so larger apps are changed with edit blocks; `sourceLimit` is the hard error.
 //   - A small-memory model (under 16,384 tokens of context) holds the prompt, a 12 KB file (about 5,300 tokens) and
 //     its reply, so SMALL_MEMORY_SOURCE_BYTES stays at 12 KB.
 const KB = 1024;
@@ -96,7 +96,7 @@ const MAX_TOKENS = 28000;
 const REPLY_HEADROOM_TOKENS = 3000;
 /**
  * The most a finished file may take, as the planner and the builder are told it: what a reply of MAX_TOKENS holds (code runs at
- * about 3.3 characters a token) and a little under what the checks refuse (check.ts SIZE_ERROR_BYTES). Not a size to aim for.
+ * about 3.3 characters a token) and under what the checks refuse (`sourceLimit`). Not a size to aim for.
  */
 export const FILE_LIMIT_KB = 90;
 /** The usual size of a finished app. A target, not a limit. */
@@ -185,9 +185,25 @@ Change: `;
 export const BUILD_PROMPT_TOKEN_BUDGET = 32000;
 /**
  * The same for a turn that carries the app's file (a change, its review, a polish): an app that has grown over many changes may
- * be up to 96 KB (history.ts MAX_SOURCE_BYTES), about 33,000 tokens by `estimateTokens`, and still gets its plan and its review.
+ * be up to 160 KB (history.ts MAX_SOURCE_BYTES), about 55,000 tokens by `estimateTokens`, and still gets its plan and its review. That is
+ * for a model with a window of ROOMY_WINDOW or more; for any other the file stays under 96 KB (`sourceLimit`), and its prompt near 48,000.
  */
-export const EDIT_PROMPT_TOKEN_BUDGET = 48000;
+export const EDIT_PROMPT_TOKEN_BUDGET = 72000;
+/** From this context window on, a change to the largest app that can be kept fits with its plan and its reply. */
+export const ROOMY_WINDOW = 100_000;
+/** The most the file may take for a model with a smaller window, or one that does not say: about 33,000 tokens of it. */
+const SMALLER_SOURCE_BYTES = 96 * KB;
+/** The largest file a turn may leave with this model. */
+export const sourceLimit = (contextWindow: number | undefined): number => (contextWindow !== undefined && contextWindow >= ROOMY_WINDOW ? MAX_SOURCE_BYTES : SMALLER_SOURCE_BYTES);
+/** With less than this left, a change is told to make room as it goes. */
+const LITTLE_ROOM_BYTES = 12 * KB;
+/** What a change is told about the size of the file: the model cannot count it, and learns of a limit only by being sent back. */
+export function sizeText(current: string, limit: number): string {
+  const size = bytes(current);
+  if (size < 60 * KB) return "";
+  const left = Math.max(0, Math.floor((limit - size) / KB));
+  return `SIZE: the file is ${Math.ceil(size / KB)} KB and may be up to ${limit / KB} KB, so ${left} KB are left${limit - size < LITTLE_ROOM_BYTES ? ". That is little: also shorten code that says the same thing twice, but take nothing away that the person can see or do" : ""}.`;
+}
 /** The most tokens the planning reply may take. A brief is a page of plain text, never the app. */
 export const BRIEF_MAX_TOKENS = 8000;
 /** A brief shorter than this says nothing the request did not, so it is dropped. */
@@ -372,9 +388,10 @@ export function fitBrief(brief: string, used: number, budget: number = BUILD_PRO
 export function editMessages(history: PromptHistory, current: string, change: string, notes?: Minded, plan: EditPlan = {}): PromptMessage[] {
   const first = fitAsk(history.turns[0]?.ask ?? change);
   change = fitAsk(change);
+  const size = sizeText(current, plan.limit ?? SMALLER_SOURCE_BYTES);
   const file = `@@APP\n${JSON.stringify({ ...history.header, drawn: undefined })}\n@@END\n${current}`;
   // A change of layout brings the new page structure (`pageText`); the style itself is code's, so STYLE lines stay out.
-  const asked = EDIT_INSTRUCTION + change + notesText(notes) + (plan.others ? `\n\n${plan.others}` : "") + (plan.page ? `\n\n${plan.page}` : "");
+  const asked = EDIT_INSTRUCTION + change + notesText(notes) + (plan.others ? `\n\n${plan.others}` : "") + (plan.page ? `\n\n${plan.page}` : "") + (size ? `\n\n${size}` : "");
   // The plan rides inside the same token budget: the change's own plan is fitted first, then the app's brief takes what is
   // left. A file so large that nothing is left gets neither, and the request is what it always was.
   let used = estimateTokens(SYSTEM_PROMPT) + estimateTokens(first) + estimateTokens(file) + estimateTokens(asked);
@@ -391,6 +408,8 @@ export function editMessages(history: PromptHistory, current: string, change: st
 
 /** The plans sent with a change: the brief kept with the app, and the plan of this change when it is a large one. */
 export interface EditPlan {
+  /** The largest file this turn may leave (`sourceLimit`). */
+  limit?: number;
   brief?: string;
   change?: string;
   /** The new page structure (`pageText`), only when the change moves the app to another layout. */
@@ -483,7 +502,9 @@ function repairText(repair: Repair): string {
         ...(repair.unused ? [`Your last reply could not be used, so the file is unchanged: ${repair.unused}`] : []),
         "The app has problems. Fix them with edit blocks only:",
         ...repair.problems.map(problemText),
-        "Keep everything else unchanged.",
+        repair.problems.some((p) => p.code === "html.size")
+          ? "To make room, shorten what is long or said twice: comments, repeated styles and markup, functions that do nearly the same. Take nothing away that the person can see or do, and keep every aria-label."
+          : "Keep everything else unchanged.",
         REPAIR_FORMAT,
       ].join("\n");
     case "truncated":
