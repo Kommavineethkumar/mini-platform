@@ -182,3 +182,81 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Mini is told which shared recipe is ope
   await s.press("Stop sharing");
   await until("both to name nothing", () => named.every((n) => n.mock.lastCall?.[0] === null));
 }, 120_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("Kim suggests changes to Sam’s recipe, Sam takes one and declines the next, and Lee can only read", async () => {
+  const t = await team({ people: ["Sam", "Kim", { name: "Lee", role: "viewer" }], apps: APPS });
+  ends.push(t.end);
+  const [sam, kim, lee] = [t.of("Sam"), t.of("Kim"), t.of("Lee")];
+  await sam.action("recipes.save.v1", { recipe: recipe({ steps: [{ action: "notes.search.v1", label: "Find the notes", input: { query: "{{q}}" } }, { action: "notes.search.v1", label: "Look elsewhere", input: { query: "plans", apiKey: "sk-live-abcdefghijklmnop" } }] }) });
+  const [ms, mk, ml] = await Promise.all([sam.mini(APP), kim.mini(APP), lee.mini(APP)]);
+  const s = await pageOf(ms), k = await pageOf(mk), l = await pageOf(ml);
+  const portal = await (await lee.mini(APP)).collab.room<unknown>(TEAM_ROOM, { scope: "team" });
+  ends.push(() => portal.close());
+  const raw = (kind: string) => portal.entries().find((e) => e.id.startsWith(`${kind}~`));
+  const own = async (who: typeof sam): Promise<Recipe> => (await who.action("recipes.list.v1", {})).recipes.find((r: Recipe) => r.title === "Friday digest" && !r.builtin);
+
+  await s.card("Friday digest");
+  await s.press("More for this recipe");
+  await s.press("Share with Studio…");
+  await s.press("Share recipe");
+  await k.press(/^Shared/);
+  await k.card("Friday digest");
+  await k.press("Add to my recipes");
+  await k.says("Added from Sam’s shared recipe.");
+
+  // Kim changes the copy. Nobody hears of it before Send changes.
+  const change = async (query: string) => {
+    const r = await own(kim);
+    await kim.action("recipes.save.v1", { recipe: { ...r, inputs: r.inputs.map((i) => ({ ...i, default: "a private topic" })), steps: r.steps.map((x, i) => (i ? x : { ...x, input: { query } })) } });
+    window.dispatchEvent(new Event("focus"));
+    await k.press("Suggest changes…");
+    await k.says("The value filled in for “About”, which stays yours.");
+  };
+  await change("{{q}} this week");
+  expect(portal.entries()).toHaveLength(1);
+  await k.press("Send changes");
+  await k.says("Sam has not answered yet.");
+  await until("the Portal to have it", () => raw("suggest"));
+  expect(raw("suggest")).toMatchObject({ by: kim.id, id: `suggest~${teamKey("digest", sam.id)}~${kim.id}` });
+  expect(JSON.stringify(portal.entries())).not.toMatch(/private topic|sk-live|quarterly/);
+
+  // Lee reads it, and the Portal takes nothing from Lee.
+  await l.press(/^Shared/);
+  await l.card("Friday digest");
+  await l.press("See the changes Kim suggested");
+  await l.says("What would change for Sam");
+  expect(l.button(/^(Take|Decline)/)).toBeUndefined();
+  await expect(portal.remove(raw("suggest")?.id ?? "")).rejects.toThrow();
+
+  // Sam takes it: Sam's recipe and what is shared change then, and what only Sam has stays there.
+  await s.press("See the suggestion");
+  await s.press("See the changes Kim suggested");
+  await s.says("What would change in your recipe");
+  expect((await own(sam)).steps[0]?.input?.query).toBe("{{q}}");
+  await s.press("Take the changes");
+  await until("Sam’s recipe to have it", async () => (await own(sam)).steps[0]?.input?.query === "{{q}} this week");
+  expect(await own(sam)).toMatchObject({ inputs: [{ default: "the quarterly numbers" }], steps: [{}, { input: { apiKey: "sk-live-abcdefghijklmnop" } }] });
+  await k.says("Sam took your changes");
+  await s.says("Shared with Studio.");
+  expect(JSON.stringify(raw("recipe"))).toContain("this week");
+  expect(JSON.stringify(portal.entries())).not.toMatch(/private topic|sk-live|quarterly/);
+  await l.says("Shared by Sam");
+
+  // Another one, after which Sam changes the recipe: Sam is told, sees it against the recipe as it is now, and declines.
+  await k.press(/^Clear/);
+  await until("the first one to be gone", () => !raw("suggest"));
+  await k.press("Open my copy");
+  await change("{{q}} this month");
+  await k.press("Send changes");
+  await s.says("Kim suggested changes");
+  const mine = await own(sam);
+  await sam.action("recipes.save.v1", { recipe: { ...mine, description: "Sam’s newer words" } });
+  await until("Sam’s page to read it", () => { window.dispatchEvent(new Event("focus")); return s.text().includes("Sam’s newer words"); });
+  await s.press("See the suggestion");
+  await s.press("See the changes Kim suggested");
+  await s.says("This recipe has changed since Kim added a copy.");
+  await s.says("was Sam’s newer words, now Finds the notes of the week");
+  await s.press("Decline");
+  await k.says("Sam declined your changes");
+  expect(await own(sam)).toMatchObject({ description: "Sam’s newer words", steps: [{ input: { query: "{{q}} this week" } }, {}] });
+}, 180_000);

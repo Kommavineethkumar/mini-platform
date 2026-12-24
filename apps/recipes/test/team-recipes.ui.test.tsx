@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import type { Recipe } from "../src/core";
+import { offerOf } from "../src/suggestions";
 import { type TeamRecipes, openTeamRecipes, teamKey } from "../src/teamRecipes";
 import { api } from "../src/ui/api";
 import { App } from "../src/ui/App";
@@ -60,6 +61,7 @@ beforeEach(() => {
   };
   vi.spyOn(api, "save").mockImplementation(async (recipe) => saved(recipe).r);
   vi.spyOn(api, "replace").mockImplementation(async (recipe) => { const { r, before } = saved(recipe); return { recipe: r, back: async () => { data.recipes = [...(data.recipes as Recipe[]).filter((x) => x.id !== r.id), before]; } }; });
+  vi.spyOn(api, "list").mockImplementation(async () => data.recipes as Recipe[]);
   vi.spyOn(api, "run").mockImplementation(async (id) => { calls.push(["run", id]); return { id: "run1", recipeId: id, via: "manual", status: "ok", summary: "Done", at: Date.now(), steps: [] } as never; });
   define("kv", kv);
   define("ui", { setTitle() {}, openView() {}, toast: (t: string, a?: string) => toasts.push([t, a]), toastError: (t: string) => toasts.push([`! ${t}`]) });
@@ -468,4 +470,216 @@ it("a teammate’s link leaves unsaved work where it is, and says where to go fr
   await open(ownScope());
   await m.link(SAMS);
   expect(toasts.at(-1)?.[0]).toBe("! That recipe is shared with a team. Switch to that workspace, then open it again.");
+});
+
+// ---------------------------------------------------------------- suggesting changes
+
+const SUGGESTED = `suggest~${SAMS}~usr_kim`, ANSWERED = `answer~${SAMS}~usr_kim`;
+const mine = () => (data.recipes as Recipe[])[0] as Recipe;
+const edit = async (over: Partial<Recipe>) => { data.recipes = [{ ...mine(), ...over, updatedAt: (mine().updatedAt ?? 0) + 1 }]; await act(() => { data.paint(); }); await settle(); };
+const undo = async () => { await act(() => { for (const cb of [...(listeners.get("command") ?? [])]) cb({ name: "toast.action", args: { action: "Undo" } }); }); await settle(); };
+/** Kim adds a copy of Sam's recipe. */
+const kimAdds = async (r = make()) => { await samShares(r); await open(); await tab(); await card(r.title); await press("Add to my recipes"); };
+/** Kim's own device, while the page is Sam's. */
+let kim: TeamRecipes | null = null;
+afterEach(() => { kim?.close(); kim = null; });
+const kimSuggests = async (change: Partial<Recipe>, note = "") => {
+  kim ??= await openTeamRecipes(collabOf(teamScope("usr_kim", "Kim"), net).collab);
+  const item = kim?.list().find((t) => t.key === SAMS);
+  if (!kim || !item) throw new Error("Sam shares nothing");
+  await kim.suggest(SAMS, offerOf({ ...item.opened.recipe, ...change }, item.opened.recipe), item.digest, note);
+  await settle();
+};
+const samOpens = async (r: Recipe) => { data.recipes = [r]; await samShares(r); await open(teamScope("usr_sam", "Sam")); };
+
+it("someone who changed their copy sees what goes, and only Send changes sends it", async () => {
+  await kimAdds();
+  expect(button("Suggest changes…")).toBeUndefined();
+  await edit({ steps: [{ action: "notes.search.v1", label: "Find notes", input: { query: "{{q}} this week", token: "sk-live-abcdefghijklmnop" } }], inputs: [{ name: "q", label: "About", type: "text", default: "My private plans" }] });
+  expect(words(sheet())).toContain("Added from Sam’s shared recipe, with changes of your own.");
+  const before = net.log.length;
+  await press("Suggest changes…");
+  const showed = words(dialog());
+  expect(showed).toContain("Suggest your changes to Sam");
+  expect(showed).toContain("Everyone in Garden can see them there, with your name.");
+  expect(showed).toContain("this week");
+  expect(showed).toContain("The value filled in for “About”, which stays yours.");
+  expect(showed).toContain("which looks like a password or key");
+  expect(net.log).toHaveLength(before);
+  const note = dialog()?.querySelector("textarea") as HTMLTextAreaElement;
+  await act(() => { note.value = "Only this week\u202e, password=hunter2222"; note.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(words(dialog())).toContain("Part of your note, which looks like a password or key.");
+  await press("Send changes", dialog());
+  expect(net.log).toHaveLength(before + 1);
+  expect(net.log.at(-1)).toMatchObject({ id: SUGGESTED, value: { kind: "suggestion", by: "Kim", note: "Only this week, password=(hidden)" } });
+  expect(JSON.stringify(net.log.at(-1))).not.toMatch(/private|sk-live|hunter|createdAt/);
+  expect(toasts.at(-1)?.[0]).toBe("Sent your changes to Sam");
+  expect(words(sheet())).toContain("You suggested changes just now. Sam has not answered yet.");
+  expect(button("Suggest changes…", sheet())).toBeUndefined();
+  await press("See the changes you suggested", sheet());
+  expect(words(dialog())).toContain("Only this week");
+  await press("Take it back", dialog());
+  expect(live()).toEqual([`recipe~${SAMS}`]);
+  expect(button("Suggest changes…", sheet())).toBeDefined();
+});
+
+it("the author sees who, the note and what would change, and nothing changes before Take the changes; Undo puts all of it back", async () => {
+  const own = make({ mode: "full", inputs: [{ name: "q", label: "About", type: "text", default: "Sam’s private topic" }], steps: [{ action: "notes.search.v1", label: "Find notes", input: { query: "{{q}}" } }, { action: "notes.search.v1", label: "Look elsewhere", input: { query: "x", apiKey: "sk-live-abcdefghijklmnop" } }] });
+  data.recipes = [own];
+  sam = await openTeamRecipes(collabOf(teamScope("usr_sam", "Sam"), net).collab);
+  await sam?.share(own, { defaults: false });
+  await open(teamScope("usr_sam", "Sam"));
+  const shared = JSON.stringify(net.entries.get(`recipe~${SAMS}`)?.value);
+  const steps = [{ action: "notes.search.v1", label: "Find notes", input: { query: "{{q}} this week" } }, { action: "notes.search.v1", label: "Look elsewhere", input: { query: "x", apiKey: "" } }];
+  await kimSuggests({ steps }, "Shorter results");
+  expect(words(root.querySelector(".rc-card"))).toContain("1 suggestion");
+  await card("Digest");
+  expect(words(sheet())).toContain("Kim suggested changes just now.");
+  await press("See the suggestion");
+  await press("See the changes Kim suggested");
+  expect(words(dialog())).toContain("Changes from Kim");
+  expect(words(dialog())).toContain("Shorter results");
+  expect(words(dialog())).toContain("What would change in your recipe");
+  expect(words(dialog())).toContain("this week");
+  expect(words(dialog())).toContain("runs in Full mode");
+  expect(words(dialog())).toContain("Api keyStays as you have it");
+  expect(words(dialog())).toContain("Filled in with: what you have now");
+  expect(words(dialog())).not.toMatch(/sk-live|Fill in its/);
+  expect(words(dialog())).not.toContain("has changed since");
+  expect(calls).toEqual([]);
+  expect(data.recipes).toEqual([own]);
+  await press("Take the changes", dialog());
+  // Sam's own value, key and mode stay, and none of them goes to the team.
+  expect(mine()).toMatchObject({ id: "digest", mode: "full", inputs: [{ default: "Sam’s private topic" }], steps: [{ input: { query: "{{q}} this week" } }, { input: { apiKey: "sk-live-abcdefghijklmnop" } }] });
+  expect(JSON.stringify(net.log)).not.toMatch(/private topic|sk-live/);
+  expect(JSON.stringify(net.entries.get(`recipe~${SAMS}`)?.value)).toContain("this week");
+  expect(net.entries.get(ANSWERED)).toMatchObject({ by: "usr_sam", value: { did: "taken" } });
+  expect(toasts.at(-1)).toEqual(["Took Kim’s changes into “Digest”", "Undo"]);
+  expect(words(sheet())).toContain("Shared with Garden.");
+  expect(kim?.suggestions()[0]?.answer?.did).toBe("taken");
+  await undo();
+  expect(mine()).toEqual(own);
+  expect(JSON.stringify(net.entries.get(`recipe~${SAMS}`)?.value)).toBe(shared);
+  expect(kim?.suggestions()[0]?.answer).toBeUndefined();
+  expect(words(sheet())).toContain("Kim suggested changes just now.");
+  expect(calls.map((c) => c[0])).toEqual(["save"]);
+});
+
+it("the author declines, with a way back, and the one who suggested sees it and clears it", async () => {
+  await samOpens(make());
+  await kimSuggests({ prompt: "Sum it up" });
+  await card("Digest");
+  await press("See the suggestion");
+  await press("See the changes Kim suggested");
+  await press("Decline", dialog());
+  expect(words(sheet())).not.toContain("Suggested changes");
+  expect(toasts.at(-1)).toEqual(["Declined Kim’s changes", "Undo"]);
+  await undo();
+  expect(words(sheet())).toContain("Kim suggested changes");
+  await press("See the changes Kim suggested");
+  await press("Decline", dialog());
+  expect(mine().prompt).toBe("");
+  await act(() => render(null, root));
+  await open();
+  await tab();
+  await card("Digest");
+  expect(words(sheet())).toContain("Sam declined your changes just now.");
+  await press("Clear: Sam declined your changes just now.");
+  expect(live()).toEqual([`recipe~${SAMS}`, ANSWERED]);
+  expect(words(sheet())).not.toContain("Suggested changes");
+});
+
+it("says so when the recipe has changed since, shows the change against what it is now, and never saves over a change it did not show", async () => {
+  await samOpens(make());
+  await kimSuggests({ prompt: "Sum it up" });
+  await edit({ description: "Sam’s newer words" });
+  await card("Digest");
+  await press("See the suggestion");
+  await press("See the changes Kim suggested");
+  expect(words(dialog())).toContain("This recipe has changed since Kim added a copy.");
+  expect(words(dialog())).toContain("was Sam’s newer words, now Sums up a week of notes");
+  // Changed once more elsewhere, which this view has not heard of.
+  vi.mocked(api.list).mockResolvedValueOnce([{ ...mine(), description: "Even newer", updatedAt: 99 }]);
+  await press("Take the changes", dialog());
+  expect(words(dialog()?.querySelector('[role="alert"]'))).toContain("Your recipe changed a moment ago.");
+  expect(calls).toEqual([]);
+  expect(net.entries.has(ANSWERED)).toBe(false);
+});
+
+it("what is read is what is taken: a newer suggestion is offered, and one taken back can’t be taken", async () => {
+  await samOpens(make());
+  await kimSuggests({ prompt: "First" });
+  await card("Digest");
+  await press("See the suggestion");
+  await press("See the changes Kim suggested");
+  await kimSuggests({ prompt: "Second" });
+  expect(words(dialog())).toContain("Kim sent newer changes while you were looking.");
+  expect(button("Take the changes", dialog())?.disabled).toBe(true);
+  await press("Show them", dialog());
+  expect(words(dialog())).toContain("Second");
+  await act(async () => { const s = kim?.suggestions()[0]; if (s) await kim?.withdraw(s); });
+  await settle();
+  expect(words(dialog())).toContain("Kim took this back.");
+  expect(button("Take the changes", dialog())?.disabled).toBe(true);
+  expect(button("Decline", dialog())?.disabled).toBe(true);
+});
+
+it("a taken suggestion leaves the copy in step with what is shared, and is not called a new version", async () => {
+  await kimAdds();
+  await edit({ prompt: "Sum it up" });
+  await press("Suggest changes…");
+  await press("Send changes", dialog());
+  const s = sam?.suggestions()[0];
+  if (!sam || !s) throw new Error("Sam has no suggestion");
+  await act(async () => { await sam?.shareInstead(SAMS, s.opened.recipe); await sam?.answer(s, "taken"); });
+  await settle();
+  expect(words(sheet())).not.toContain("while you were looking");
+  expect(words(sheet())).toContain("You have this in your recipes.");
+  await press("Close", sheet());
+  await tab();
+  expect(words(root.querySelector(".rc-card"))).not.toContain("New version");
+  await card("Digest");
+  expect(words(sheet())).toContain("Sam took your changes just now.");
+  await press("Clear: Sam took your changes just now.");
+  await press("Open my copy");
+  expect(words(sheet())).toContain("Added from Sam’s shared recipe.");
+  expect(button("Suggest changes…")).toBeUndefined();
+});
+
+it("a viewer can read what is suggested, and is offered nothing that writes", async () => {
+  await samShares();
+  await kimSuggests({ prompt: "Sum it up" });
+  await open(teamScope("usr_lee", "Lee", "viewer"));
+  await tab();
+  await card("Digest");
+  await press("See the changes Kim suggested");
+  expect(buttons(dialog()).map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual(["Close", "Close"]);
+  await press("Close", dialog());
+  await press("Add to my recipes");
+  await edit({ prompt: "My own" });
+  expect(words(sheet())).toContain("Added from Sam’s shared recipe.");
+  expect(button("Suggest changes…")).toBeUndefined();
+});
+
+it("offline a suggestion waits and says so, and a note being written keeps the sheet", async () => {
+  const m = shell();
+  const openView = vi.fn();
+  (mini.ui as unknown as { openView: unknown }).openView = openView;
+  await kimAdds();
+  await edit({ prompt: "Sum it up" });
+  net.offline("usr_kim", true);
+  await settle();
+  await press("Suggest changes…");
+  const note = dialog()?.querySelector("textarea") as HTMLTextAreaElement;
+  await act(() => { note.value = "Half a thought"; note.dispatchEvent(new Event("input", { bubbles: true })); });
+  await m.link(SAMS);
+  expect(openView).toHaveBeenCalledOnce();
+  expect((dialog()?.querySelector("textarea") as HTMLTextAreaElement).value).toBe("Half a thought");
+  await press("Send changes", dialog());
+  expect(toasts.at(-1)?.[0]).toBe("Your changes go to Sam once you are back online");
+  expect(words(sheet())).toContain("Your changes go to Sam once you are back online.");
+  expect(live()).toEqual([`recipe~${SAMS}`]);
+  await act(async () => { net.offline("usr_kim", false); });
+  await settle();
+  expect(live()).toContain(SUGGESTED);
 });
