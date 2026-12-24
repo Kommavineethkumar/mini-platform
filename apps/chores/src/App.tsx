@@ -42,7 +42,7 @@ export function App() {
   const yourTurn = shared?.list?.filter((c) => c.row.status === "due" && c.turn?.id === shared.me.id && c.line.length > 1).length ?? 0;
   // In a personal workspace there is nobody to share with, and nothing here says so.
   const switcher = shared && <Segmented label="Whose chores" value={side} onChange={setSide} items={[
-    { value: "yours", label: "Yours" }, { value: "shared", label: yourTurn ? <>Shared<span class="ch-yours"><Badge>{yourTurn}</Badge><span class="sr-only"> waiting for you</span></span></> : "Shared" }]} />;
+    { value: "yours", label: "Yours" }, { value: "shared", label: <><span class="ch-place">{shared.place}</span>{yourTurn > 0 && <span class="ch-yours"><Badge>{yourTurn}</Badge><span class="sr-only"> waiting for you</span></span>}</> }]} />;
   return shared && side === "shared"
     ? <SharedChores key={team?.key} shared={shared} today={own.list?.today ?? ""} switcher={switcher} wanted={wanted} onWanted={() => setWanted(null)} />
     : <OwnChores own={own} shared={shared} switcher={switcher} />;

@@ -50,7 +50,7 @@ const run = (action: string, input: unknown) => host.run(worker, action, input);
 const ids = () => team.all("chores").map((e) => e.id).sort();
 const put = (by: string, id: string, value: unknown) => act(async () => { team.put("chores", by, id, value); });
 const bins = (more = {}) => ({ v: 1, name: "Take out the bins", every: 1, unit: "week", log: ["2026-12-10"], ...more });
-async function mount(side: "Yours" | "Shared" = "Shared") { await act(async () => { render(<App />, root); }); await settle(); if (side === "Shared") await press("Shared"); }
+async function mount(side: "Yours" | "Shared" = "Shared") { await act(async () => { render(<App />, root); }); await settle(); if (side === "Shared") await press("Flat 4"); }
 
 beforeEach(() => {
   host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) });
@@ -68,7 +68,7 @@ describe("whose chores", () => {
     team.say({ ...team.scope(), kind: "personal" });
     await run("chores.add.v1", { name: "Descale the kettle", rhythm: "every 3 months" });
     await mount("Yours");
-    expect(has("Shared")).toBe(false);
+    expect(has("Flat 4")).toBe(false);
     await press("More for Descale the kettle");
     expect(buttons().map(nameOf).filter((n) => /share/i.test(n))).toEqual([]);
     expect(team.state.opened).toEqual([]);
@@ -160,7 +160,7 @@ describe("a shared chore", () => {
     await press("Take out the bins");
     await press("Take turns");
     expect(dialog()).toContain("Your turn");
-    expect(root.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Shared1 waiting for you");
+    expect(root.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Flat 41 waiting for you");
     await press("Pass it on");
     await press("Asha");
     expect(dialog()).toContain("Asha's turn, passed on by you");

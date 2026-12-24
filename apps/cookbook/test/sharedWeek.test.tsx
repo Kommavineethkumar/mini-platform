@@ -50,7 +50,7 @@ const put = async (id: string, value: unknown, by = "asha"): Promise<void> => { 
 const dinner = async (id: string, name: string, more = {}, dish?: object): Promise<void> => { await put(dinnerKey(id), { name, date: TODAY, at: 1, ...more }); if (dish) await put(dishKey(id), dish); };
 const ids = (): string[] => team.all("dinners").map((e) => e.id).sort();
 const key = async (k: string, more = {}): Promise<void> => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more })); }); await settle(); };
-async function open(side: "Yours" | "Shared" = "Shared"): Promise<void> { await act(async () => { render(<App />, root); }); await settle(); await press("This week"); if (side === "Shared") await press("Shared"); }
+async function open(side: "Yours" | "Shared" = "Shared"): Promise<void> { await act(async () => { render(<App />, root); }); await settle(); await press("This week"); if (side === "Shared") await press("Flat 4"); }
 
 beforeEach(() => {
   h.host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }); restore = h.host.clock.install();
@@ -64,7 +64,7 @@ describe("whose week", () => {
     team.say({ ...team.scope(), kind: "personal" });
     await run("cookbook.week.plan.v1", { text: "Leftovers" });
     await open("Yours");
-    expect(has("Shared")).toBe(false); expect(has("More")).toBe(false); expect(has("I’ll cook Leftovers")).toBe(false);
+    expect(has("Flat 4")).toBe(false); expect(has("More")).toBe(false); expect(has("I’ll cook Leftovers")).toBe(false);
     expect(team.state.opened).toEqual([]);
   });
   it("plans one of your dishes on the shared week, says what the others see, and takes it back", async () => {

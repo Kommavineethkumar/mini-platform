@@ -31,7 +31,7 @@ async function openCookbook(mini: Mini) {
 it.skipIf(!process.env.MINI_E2E_BINARY)("one shopping list, two people in the shop", async () => {
   const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
   try {
-    const open = async (who: string) => { const mini = await t.of(who).mini(APP); const page = await openCookbook(mini); await page.press("Shopping"); await page.press("Shared"); return { mini, ...page }; };
+    const open = async (who: string) => { const mini = await t.of(who).mini(APP); const page = await openCookbook(mini); await page.press("Shopping"); await page.press("Studio"); return { mini, ...page }; };
     const asha = await open("Asha"), ben = await open("Ben"), vic = await open("Vic");
     await vic.says("Nothing is on it yet.");
 
@@ -63,7 +63,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
   const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
   try {
     await t.of("Asha").action("cookbook.dish.add.v1", { name: "Dal", serves: 4, ingredients: ["200 g lentils", "2 onions"], steps: ["Cook the lentils."], notes: "Mum's way" });
-    const open = async (who: string) => { const mini = await t.of(who).mini(APP), page = await openCookbook(mini); await page.press("This week"); await page.press("Shared"); return { mini, ...page }; };
+    const open = async (who: string) => { const mini = await t.of(who).mini(APP), page = await openCookbook(mini); await page.press("This week"); await page.press("Studio"); return { mini, ...page }; };
     const asha = await open("Asha"), ben = await open("Ben"), vic = await open("Vic");
     await vic.says("You can look at this week but not change it.");
 
