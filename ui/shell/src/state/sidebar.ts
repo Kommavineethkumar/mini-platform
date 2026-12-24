@@ -159,6 +159,36 @@ export async function refreshSidebar() {
   }
 }
 
+/** Are the rows this window has those of the workspace in front? */
+const rowsAreHere = () => rowsWorkspace === activeWorkspaceId.peek();
+/**
+ * The rows the launcher's search may read: of the workspace in front, of apps that are on, and never a private one or any while
+ * Mini is locked. All apps' rows, also where the sidebar itself is narrowed to the apps of its window.
+ */
+export function searchRows(): SbEntry[] {
+  if (!rowsAreHere() || audienceContext.peek().locked) return [];
+  const on = appById.peek(), gone = hidden.peek();
+  return sidebarEntries.peek().filter((e) => {
+    const app = on.get(e.appId);
+    return !!app?.enabled && !gone.has(keyOf(e)) && !e.redacted && !(e.private ?? isManifestPrivate(app.manifest));
+  });
+}
+/**
+ * The same rows, read from the host first where this window does not follow their changes: the floating launcher, which hears no
+ * events, and a window whose sidebar was never shown. Null when they could not be read and
+ * while Mini is locked.
+ */
+export async function freshSearchRows(): Promise<SbEntry[] | null> {
+  const ready = () => hasSnapshot && rowsAreHere();
+  if (!wired || !ready()) {
+    const mine = seq + 1;
+    await refreshSidebar();
+    // A newer read took over from this one: its answer is the one to wait for.
+    if (!ready() && seq !== mine) await refreshSidebar();
+  }
+  return ready() && !audienceContext.peek().locked ? searchRows() : null;
+}
+
 /** How long entries that came with the first load stand in for the first `GET /api/v1/sidebar`. */
 const SEED_FRESH_MS = 10_000;
 let seeded: { workspace: string; at: number } | null = null;

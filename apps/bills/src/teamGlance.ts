@@ -11,6 +11,7 @@ const APP = "dev.mini.bills";
 export type TeamCopy = Copy<Value>;
 
 const meOf = (c: TeamCopy): Me => ({ id: c.me, name: "", manages: false });
+const asOf = (c: TeamCopy, today: string): string => (c.day === today ? "" : `as of ${dateText(c.day, today)}`);
 /** A worker has no locale of the person's, so amounts are plain, as everywhere Bills answers from there. */
 const price = (amount: number, currency: string, about?: boolean): string => `${about ? "about " : ""}${plainMoney(amount, cashOf(currency))}`;
 const who = (p: { id: string; name: string }, me: Me): string => (p.id === me.id ? "You" : p.name);
@@ -30,7 +31,7 @@ function item(row: Row, me: Me, today: string): LauncherItem {
 /** Beside the person's own bills in the launcher: the ones that still run. */
 export function teamSection(c: TeamCopy, today: string, max: number): LauncherSection {
   const me = meOf(c), rows = rowsOf(c.entries, today).filter((r) => r.where !== "over");
-  return { title: `Shared in ${c.name}${c.day === today ? "" : `, as of ${dateText(c.day, today)}`}`.slice(0, 60), items: rows.slice(0, max).map((r) => item(r, me, today)) };
+  return { title: [`Shared in ${c.name}`, asOf(c, today)].filter(Boolean).join(", ").slice(0, 60), items: rows.slice(0, max).map((r) => item(r, me, today)) };
 }
 
 /** What waits for this person: to be decided about, or to be cancelled. `own`: ids of their own bills, which say it themselves. */
@@ -38,7 +39,7 @@ export function teamWaiting(c: TeamCopy, own: ReadonlySet<string>, today: string
   const me = meOf(c);
   return rowsOf(c.entries, today).filter((r) => needsMe(r, me) && !own.has(r.key.slice(2))).map((r) => ({
     id: `team:${r.key}`, title: r.sub.name, icon: "bell", open: { app: APP, view: "main", params: { shared: r.key } },
-    subtitle: daysBetween(today, r.by) < 0 ? `Was to be cancelled by ${dateText(r.by, today)}` : `${r.where === "cancel" ? "Cancel it" : "Keep or cancel it"} ${byText(r.by, today)}`,
+    subtitle: [daysBetween(today, r.by) < 0 ? `Was to be cancelled by ${dateText(r.by, today)}` : `${r.where === "cancel" ? "Cancel it" : "Keep or cancel it"} ${byText(r.by, today)}`, asOf(c, today)].filter(Boolean).join(" · "),
   }));
 }
 
