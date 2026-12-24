@@ -13,7 +13,7 @@ import { mini } from "./mini";
 import type { PageNow } from "./watch/core/ask";
 import { everyWords } from "./watch/core/cadence";
 import { hostName, cut, watchUrl } from "./watch/core/page";
-import type { Check, PricePoint, ProblemCode } from "./watch/core/types";
+import type { Check, PricePoint, ProblemCode, ShopState } from "./watch/core/types";
 import { forgetLog, logOf, putLogBack, type LogCtx, type LogView } from "./watch/log/log";
 import type { ShownWatch } from "./watch/worker";
 import { WATCH_KV } from "./watch/store";
@@ -110,8 +110,8 @@ export interface Tried {
 export const tryWatch = (input: { url: string; ask?: string; allowModel?: boolean; tabId?: string }): Promise<Tried> => call("try", input, 125_000);
 export const planWatch = (ask: string): Promise<{ needsModel: boolean; modelReady: boolean | null }> => call("plan", { ask });
 
-export interface WatchChoice { ask: string; every: number; at: string | null; once: boolean; /** Of its own, or with the others in the daily summary (docs/design/page-updates.md). */ rightAway: boolean; days?: number; allowModel: boolean }
-const wire = (c: WatchChoice) => ({ ask: c.ask, every: `${c.every}m`, at: c.every >= 1440 ? c.at : null, once: c.once, tell: c.rightAway ? "notice" : "summary", allowModel: c.allowModel, ...(c.days ? { days: c.days } : {}) });
+export interface WatchChoice { ask: string; every: number; at: string | null; once: boolean; /** Of its own, or with the others in the daily summary (docs/design/page-updates.md). */ rightAway: boolean; days?: number; allowModel: boolean; /** Which size or price is meant, where the page has several. Null: none any more. */ shop?: ShopState | null }
+const wire = (c: WatchChoice) => ({ ask: c.ask, every: `${c.every}m`, at: c.every >= 1440 ? c.at : null, once: c.once, tell: c.rightAway ? "notice" : "summary", allowModel: c.allowModel, ...(c.days ? { days: c.days } : {}), ...(c.shop !== undefined ? { shop: c.shop } : {}) });
 const nameOf = (w: Pick<ShownWatch, "title" | "url">): string => cut(w.title || hostName(w.url), 50);
 
 /** When the person hears of it, after "tells you": "right away", "in the summary at 09:00". */
@@ -144,6 +144,8 @@ export async function changeWatch(was: ShownWatch, c: WatchChoice, url = was.url
 interface Results { checks: Check[]; prices?: PricePoint[] }
 const resultsOf = async (id: string): Promise<Results> => { const r = await call<Partial<Results>>("results", { id, limit: 40 }); return { checks: r.checks ?? [], ...(r.prices?.length ? { prices: r.prices } : {}) }; };
 export const lastChecks = async (id: string): Promise<Check[]> => (await resultsOf(id)).checks;
+/** How the price of a watch has moved, oldest first. */
+export const watchedPrices = async (id: string): Promise<PricePoint[]> => (await resultsOf(id)).prices ?? [];
 export const openNoticeSettings = (): void => { mini.ui.openView({ app: "core", view: "settings", params: { section: "notifications", row: "show-notifications" } }); };
 
 // ---------------------------------------------------------------- the list's presses

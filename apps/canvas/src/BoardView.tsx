@@ -6,7 +6,7 @@ import { EdgeMarks } from "./EdgeTabs";
 import type { FollowWho } from "./follow";
 import { FollowNote } from "./FollowNote";
 import { SpotlightNote } from "./SpotlightNote";
-import { RollCall } from "./RollList";
+import { HereCount, RollCall } from "./RollList";
 import { HopNote } from "./HopNote";
 import { Component, Fragment, type ComponentChildren, type JSX, type RefObject } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type MutableRef, type StateUpdater } from "preact/hooks";
@@ -391,6 +391,9 @@ export const NARROW_BAR = "(max-width: 560px), (pointer: coarse) and (max-width:
 const FLOAT_ACTIONS = "(max-width: 820px), (pointer: coarse) and (max-width: 1100px)";
 /** Below this a frame's own buttons and four faces do not fit on one row together: fewer faces, so picking a frame does not fold the bar. */
 const FEW_FACES_BAR = "(max-width: 1240px)";
+/** In the narrowest pane the tools take the row: who is here is one count, and Export is in More, so teammates who arrive do not fold the
+ *  bar in two and push the board down. Someone who may only view the board has no tools, and the room for both. */
+const TIGHT_BAR = "(max-width: 400px)";
 
 /** Whether the pane is narrow (NARROW_BAR), following it as the pane is resized. False where it cannot be told. */
 function useNarrow(ref: RefObject<HTMLElement>, width = NARROW_BAR): boolean {
@@ -557,7 +560,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const [allNotes, setAllNotes] = useState(false);
   const keysHelp = useKeyboardHelp(!nav.presenting);
   const barRef = useRef<HTMLElement>(null);
-  const narrow = useNarrow(barRef), faces = useNarrow(barRef, FEW_FACES_BAR) ? (narrow ? 1 : 2) : undefined;
+  const narrow = useNarrow(barRef), tight = useNarrow(barRef, TIGHT_BAR) && !readOnly, faces = useNarrow(barRef, FEW_FACES_BAR) ? (tight ? 0 : narrow ? 1 : 2) : undefined;
+  /** Opens Export under a button of the bar, where its own is not drawn. */
+  const openExport = useRef<((under: HTMLElement) => void) | null>(null);
   const floating = useNarrow(barRef, FLOAT_ACTIONS) || narrow;
   /** Who is here, opened by its own button and by the count after the faces. */
   const [hereOpen, setHereOpen] = useState(false);
@@ -862,6 +867,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (!selection.length) moreDaily.push(...starting);
   if (diagram.shown) moreDaily.push({ label: "Describe a diagram", icon: "wand", run: diagram.open });
   moreDaily.push({ label: "Layers", icon: "layers", check: layersOpen, run: () => setLayersOpen(!layersOpen) });
+  // Once More has closed, so that Export takes its place and the keyboard.
+  if (tight && !unavailable) moreDaily.push({ label: "Export…", icon: "download", run: () => { const under = barRef.current?.querySelector<HTMLElement>(':scope > [aria-label="More"]'); if (under) void Promise.resolve().then(() => openExport.current?.(under)); } });
   // A narrow pane folds Comments and the zoom figure into More; wide, they are on the bar.
   if (narrow && room) moreDaily.push({ label: "Comments", icon: "chat", check: feedbackOpen, sub: openWords(openThreads, forYou) || undefined, run: toggleFeedback });
   if (chat.status !== "off") moreDaily.push({ label: "Chat", icon: "users", check: chatOpen, sub: chat.unread > 0 && !chatOpen ? `${chat.unread} unread` : undefined, run: toggleChat });
@@ -1037,7 +1044,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         <span class="group">
           {!narrow && <ZoomMenu zoom={vp.zoom} stirring={zoomStirring} selection={selection.length > 0} onFit={fit} onActual={() => zoomBy(1 / vp.zoom)}
             onSelection={() => nav.goTo(selection)} onIn={() => zoomBy(1.25)} onOut={() => zoomBy(1 / 1.25)} />}
-          {!unavailable && <ExportMenu room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} doc={() => store.current.doc} selection={selection} say={sayExport} onCopyMermaid={mermaid.copy} onSaveNotes={p.saveToNotes} keepAs={p.copies?.rows} onSaveFiles={p.saveFiles?.open}
+          {!unavailable && <ExportMenu opener={tight ? openExport : undefined} room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} doc={() => store.current.doc} selection={selection} say={sayExport} onCopyMermaid={mermaid.copy} onSaveNotes={p.saveToNotes} keepAs={p.copies?.rows} onSaveFiles={p.saveFiles?.open}
             palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} team={() => mini.team ?? null} things={() => p.thingsNow?.current ?? null} />}
           {room && !narrow && (
             <Button size="sm" kind="ghost" icon="chat" pressed={feedbackOpen} label={openThreads ? `Comments, ${openWords(openThreads, forYou)}` : "Comments"} onClick={toggleFeedback}>
@@ -1053,8 +1060,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         {p.boardName}
         <span class="grow" />
         {room && team && (rs.status === "loading" || rs.status === "closed") && <Pill kind={status.kind} dot>{status.text}</Pill>}
-        {team && doorwayOn && door.items.length > 0 && <DoorwayStack door={door} max={faces} onOverflow={() => setHereOpen(true)} anchors={chipAnchors.current} />}
-        {team && !doorwayOn && rs.peers.length > 0 && (roll ? <RollCall {...roll} faces={faces} /> : <PresenceStack peers={rs.peers} max={faces} onOverflow={() => setHereOpen(true)} />)}
+        {team && (tight && (doorwayOn || !roll) ? rs.peers.length > 0 && <HereCount n={rs.peers.length} expanded={hereOpen} onClick={() => setHereOpen(true)} />
+          : doorwayOn ? door.items.length > 0 && <DoorwayStack door={door} max={faces} onOverflow={() => setHereOpen(true)} anchors={chipAnchors.current} />
+            : rs.peers.length > 0 && (roll ? <RollCall {...roll} faces={faces} /> : <PresenceStack peers={rs.peers} max={faces} onOverflow={() => setHereOpen(true)} />))}
         {room && <CollabStatusPill compact scope={room.scope} peers={rs.peers} status={rs.status} open={hereOpen} onOpenChange={setHereOpen} onWho={() => mini.collab.who?.()} />}
         <BoardMoreMenu daily={moreDaily} menu={{ label: "Command menu", icon: "search", shortcut: hintText(MENU_SHORTCUT), run: nav.openMenu }} rest={moreRest} />
       </header>
