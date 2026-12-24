@@ -188,8 +188,8 @@ The person who shared a file wants to know whether anyone has looked.
   says "Opened by Ben, Priya and 3 others".
 - **Nobody has opened it yet** is only for the person who shared it.
 - *After an update* it starts again: "Nobody has opened this version yet. Opened before the last update by Priya"
-- *Told before.* On top of Shared files: "Teammates see which shared files you open. One counts after 2 seconds in front of you, or when you
-  save a copy." It stays until **Got it** is pressed, once in each team on this device, and nothing is noted before it was on screen.
+- *Told before.* On top of Shared files: "Teammates see which shared files you open. A file counts as opened after 2 seconds, or when you save
+  a copy." It stays until **Got it** is pressed, once in each team on this device, and nothing is noted before it was on screen.
 - *Not shown* are people who may only look (the Portal takes no write from them), an older Mini, and what was opened before this was
   there. The list says so behind the press, because "nobody" would be too strong a word without it.
 

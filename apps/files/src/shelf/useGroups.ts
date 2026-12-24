@@ -56,8 +56,8 @@ export function useGroups(scopeKey: string | undefined, files: SharedFile[], tid
   }, [room, clean]);
 
   const here = (): ListRoom => {
-    if (!room || room.status !== "live") throw new ShelfProblem(OFFLINE);
-    return room;
+    if (room?.status === "live") return room;
+    throw new ShelfProblem(OFFLINE);
   };
   const drop = (id: string) => again(() => dropNow(here(), id));
   const nameOf = (into: ListRoom, id: string) => read(into.entries()).groups.get(id);

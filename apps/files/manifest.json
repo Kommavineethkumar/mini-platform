@@ -201,7 +201,7 @@
       "key": "labsShelf",
       "type": "boolean",
       "title": "Labs: Shared files",
-      "description": "In a team workspace, adds “Share with” to a file's More menu and “Shared files” to the folder's. Sharing puts a copy of that one file where everyone in the workspace can look at it, comment on it and save it; nothing is shared until you press “Share file”. When you update one you can say what changed; teammates see the difference and can bring the copy they saved up to date. You can also ask teammates for a file, share several picked files at once, and send words there from other apps with “Send to…”. Personal workspaces have no teammates, so nothing changes there. Off by default; also in Settings › Labs.",
+      "description": "In a team workspace, adds “Share with” to a file's More menu and “Shared files” to the folder's. Sharing puts a copy of that one file where everyone in the workspace can look at it, comment on it and save it; nothing is shared until you press “Share file”. When you update one you can say what changed; teammates see the difference and can bring the copy they saved up to date. Files there can be put in groups, and teammates see which ones you open. You can also ask teammates for a file, share several picked files at once, and send words there from other apps with “Send to…”. Personal workspaces have no teammates, so nothing changes there. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

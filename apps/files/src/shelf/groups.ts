@@ -25,7 +25,7 @@ export function checkGroup(id: string, value: unknown): string | null {
   if (!TOKEN.test(id) || value.id !== id) return "wrong id";
   if (value.kind === "in") return typeof value.group === "string" && TOKEN.test(value.group) ? null : "no group";
   if (value.kind !== "group") return "not about groups";
-  return typeof value.name === "string" && !!value.name && cleanGroup(value.name) === value.name ? null : "name not allowed";
+  return typeof value.name === "string" && value.name !== "" && cleanGroup(value.name) === value.name ? null : "name not allowed";
 }
 
 /** The groups and the places in them, as the room has them. */

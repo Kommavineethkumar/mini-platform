@@ -24,15 +24,10 @@ function NameField({ label, name, groups, but, disabled, onName, onEnter }: { la
 }
 
 export function GroupPick({ label, groups, value, disabled, onChange, onEnter }: { label: string; groups: readonly Group[]; value: Choice; disabled?: boolean; onChange: (next: Choice) => void; onEnter: () => void }) {
-  const name = useRef<HTMLDivElement>(null);
-  const pick = (to: string) => {
-    onChange({ ...value, to });
-    if (to === NEW) requestAnimationFrame(() => name.current?.querySelector("input")?.focus());
-  };
   const to = seen(value, groups);
   return <>
-    <Select label={label} value={to} disabled={disabled} onChange={pick} options={[{ value: "", label: "No group" }, ...groups.map((g) => ({ value: g.id, label: g.name })), { value: NEW, label: "New group…" }]} />
-    {to === NEW && <div ref={name}><NameField label="Name of the group" name={value.name} groups={groups} disabled={disabled} onName={(next) => onChange({ ...value, name: next })} onEnter={onEnter} /></div>}
+    <Select label={label} value={to} disabled={disabled} onChange={(next) => onChange({ ...value, to: next })} options={[{ value: "", label: "No group" }, ...groups.map((g) => ({ value: g.id, label: g.name })), { value: NEW, label: "New group…" }]} />
+    {to === NEW && <NameField label="Name of the group" name={value.name} groups={groups} disabled={disabled} onName={(next) => onChange({ ...value, name: next })} onEnter={onEnter} />}
   </>;
 }
 

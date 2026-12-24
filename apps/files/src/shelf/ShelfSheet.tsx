@@ -31,8 +31,10 @@ export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClo
   if (asks.needs.length) hadNeeds.current = true;
   const wantsFilter = rows.length >= FILTER_FROM || !!query;
   const groups = useGroups(host.scopeKey, rows, host.state === "live"), sorted = groups.groups;
-  const nameOf = (id: string) => groupOf(sorted, id)?.name;
-  const found = useMemo(() => new Set(filterRows(rows, query, nameOf).map((f) => f.id)), [rows, query, sorted]);
+  const found = useMemo(() => {
+    const names = new Map(sorted.flatMap((g) => g.files.map((f) => [f.id, g.name] as const)));
+    return new Set(filterRows(rows, query, (id) => names.get(id)).map((f) => f.id));
+  }, [rows, query, sorted]);
   // Which groups are shut is this device's own. A filter shows what it finds.
   const { device } = host, filtered = !!query.trim();
   const [folded, setFolded] = useState<Record<string, number>>();
@@ -130,7 +132,7 @@ export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClo
         : host.state === "removed" ? <EmptyPanel icon="lock" title="You no longer have access" body={`Ask someone in ${host.team} if you need to see its shared files.`} />
           : <div class={`shelf${both ? "" : " narrow"}`}>
             {host.state === "offline" && <Banner tone="warn" icon="cloudoff" role="status">You are offline. You can look at this list, and share, update or comment when you are back online.</Banner>}
-            {told === false && !host.readOnly && !!host.me && rows.length > 0 && <p class="shelf-note" role="note"><Icon name="info" size={13} /><span>Teammates see which shared files you open. One counts after 2 seconds in front of you, or when you save a copy. <button type="button" class="shelf-link" onClick={() => { setTold(true); void device.change("told", (all) => { all.opens = 1; }).catch(() => {}); }}>Got it</button></span></p>}
+            {told === false && !host.readOnly && !!host.me && rows.length > 0 && <p class="shelf-note" role="note"><Icon name="info" size={13} /><span>Teammates see which shared files you open. A file counts as opened after 2 seconds, or when you save a copy. <button type="button" class="shelf-link" onClick={() => { setTold(true); void device.change("told", (all) => { all.opens = 1; }).catch(() => {}); }}>Got it</button></span></p>}
             {!rows.length && !gone && !missing && !asks.needs.length && !hadNeeds.current ? <EmptyPanel icon="users" title="Nothing shared yet" secondary={askFor} body={host.readOnly ? `Files that people in ${host.team} share show up here.` : `Open a file, then pick “Share with ${host.team}” in its More menu. A copy shows up here for everyone in ${host.team}.`} />
               : <div class="shelf-split">
                 {(both || !detail) && <div class="shelf-side">
