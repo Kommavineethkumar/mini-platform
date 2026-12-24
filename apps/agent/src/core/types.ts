@@ -554,6 +554,8 @@ export interface Conversation {
   interactionMode?: InteractionMode;
   /** The setup chosen for this chat, as it was when it was last used here (core/setups.ts). Never on a bot's chat. */
   setup?: import("./setups").Setup;
+  /** How much this chat asks before it changes anything, when that is not the person's default (core/chat-mode.ts). */
+  permission?: Mode;
   /** The plan this chat is working from. */
   activePlan?: PlanArtifact;
   /** The same-project task graph this chat proposed (`task-graph:<id>`, core/task-graph.ts), shown in the Plan tab. */
@@ -633,6 +635,7 @@ export interface ConversationSummary {
   /** A run finished (or needs you) since the chat was last open. */
   unread?: boolean;
   interactionMode?: InteractionMode;
+  permission?: Mode;
   forkOf?: { conversationId: string; title: string };
   branchCount?: number;
   worktree?: WorktreeInfo;
@@ -1387,6 +1390,8 @@ export interface RunOptions {
   setup?: import("./setups").Setup;
   /** `mode` is what the person sees in this chat now, so it stands as it is; absent, the chat's setup can make it stricter. */
   modeOnScreen?: true;
+  /** What the person set this chat's `permission` to, kept on the chat; null: their default again. Absent: left as it is. */
+  keepPermission?: Mode | null;
   /** The chat is a worktree thread: work in this folder and branch (the system prompt says so). */
   worktree?: Pick<WorktreeInfo, "path" | "branch" | "base">;
   /** The model to switch to when the run's own keeps failing. */
