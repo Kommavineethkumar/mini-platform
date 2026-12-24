@@ -169,8 +169,12 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   cursor: pointer;
 }
 .ed .tab .x:hover { background: var(--fill2); color: var(--ink); }
-/* Inside its own edges: the row clips what is drawn past them. */
+/* The row clips what is drawn past its edges, so the ring goes round the inside of the whole tab, clear of the name. */
 .ed .tab button.name:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-xs); }
+@supports selector(:has(*)) {
+  .ed .tab:has(> button.name:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+  .ed .tab > button.name:focus-visible { outline-color: transparent; }
+}
 .ed .tab .x:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 /* Pure ground editor surface */
