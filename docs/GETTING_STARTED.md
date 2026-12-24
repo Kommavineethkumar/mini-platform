@@ -136,7 +136,7 @@ A backup is one locked file with what your apps keep. Make one now, and again fr
 3. Choose **A passphrase**, type a long password you will remember, and type it again. **Write it down.** Mini can't recover it.
 4. Press **Make backup**. Keep a copy of the file away from this computer, such as on a USB stick.
 
-**Have Mini do it for you:** beside **Back up automatically**, press **Set up**. Choose **Every day** or **Every week**, a folder and a passphrase, then press **Turn on**.
+**Have Mini do it for you:** beside **Back up automatically**, press **Set up**. Choose **Every day** or **Every week** and a folder. Under **What opens the backups**, choose **A passphrase** and type it, then press **Turn on**.
 
 **What is in it:** your notes, tasks, chats, what your other apps keep, your browsing history, and your Vault if you leave it ticked.
 
