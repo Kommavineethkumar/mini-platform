@@ -350,6 +350,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   notesteps: "Opens a note's commands as steps, and shows how each one went.",
   repeatrun: "Runs a command again each time you save, until you stop it.",
   termsay: "A command from plain words, and plain words for a command that failed.",
+  termatwork: "Tabs named by what runs in them, by project, and all of them at once.",
   runtime: "Says about how long a command still takes, and puts one on your Schedule for later.",
   termcard: "How the last command went, its table in Tables, or the run in Notes.",
   localsite: "A button opens the local address a running command printed.",

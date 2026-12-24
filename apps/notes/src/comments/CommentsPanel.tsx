@@ -74,7 +74,7 @@ function ThreadCard({ c, here: { thread: t, at, fit }, onDelete }: { c: TextComm
         </ol>
         {settled && <p class="nc-note">{settled}</p>}
         {asks && !t.resolved && c.canWrite && fit && !fit.can && <p class="nc-note">{WHY[fit.why]}</p>}
-        {c.canWrite && !t.resolved && <WordsBox label="Your reply" placeholder={asks ? "Write a reply, @ to mention. Accept or Decline sends it too." : "Write a reply, @ to mention"} verb="Reply" quiet={asks || changing} beside={!asks && settle} after={asks && verdict} rows={2} draft={reply} people={c.people} busy={c.busy} blocked={c.space.full}
+        {c.canWrite && !t.resolved && <WordsBox label="Your reply" placeholder={asks ? "Reply, or say why with Accept or Decline" : "Write a reply, @ to mention"} verb="Reply" quiet={asks || changing} beside={!asks && settle} after={asks && verdict} rows={2} draft={reply} people={c.people} busy={c.busy} blocked={c.space.full}
           onDraft={write} onSend={() => void c.reply(t, reply).then((ok) => { if (ok) write({ text: "", picked: [] }); })} />}
         {/* What was accepted is opened again only where the words it was about stand in the note as they did. */}
         {c.canWrite && t.resolved && (!asks || !t.resolved.how || t.resolved.how === "declined" || fit?.can) && <div class="nc-acts nc-end">{settle}</div>}

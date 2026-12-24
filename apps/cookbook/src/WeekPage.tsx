@@ -6,13 +6,14 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BringDialog } from "./BringDialog";
 import { type Desk, type Done, type ToastExtra, type WeekPlan, words } from "./api";
+import { copying } from "./DishPage";
 import { CountDialog } from "./CountDialog";
 import { addDays, dayAndMonth, dayInWords, rangeWords, weekName } from "./days";
 import { GUESTS_MAX, isEatingOut, LEFT_DAYS, LEFT_MAX, type LeftOver, type Planned } from "./dinners";
 import { type DishRow, LIMITS } from "./dish";
 import { More, type MoreItem, Words } from "./parts";
 import { LeftLine } from "./LeftOver";
-import { weekNote } from "./note";
+import { weekNote, weekText } from "./note";
 import type { NotFor } from "./notEaten";
 import { PlanDialog } from "./PlanDialog";
 import { ReadyDialog } from "./ReadyDialog";
@@ -84,7 +85,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
       { label: "Take off the plan", icon: "trash" as const, shortcut: "Delete", onSelect: () => void remove(m) },
     ]),
   ];
-  const extras: MoreItem[] = [...(desk.toNote && week.days.some((d) => d.meals.length) ? [{ label: "Put this week in a note", icon: "note" as const, onSelect: () => desk.toNote?.(weekNote(week), "These days are in a note now.") }] : []), ...more];
+  const extras: MoreItem[] = [...(week.days.some((d) => d.meals.length) ? [{ label: "Copy this week as text", icon: "copy" as const, onSelect: () => void copying(desk)(weekText(week, place), "Copied these days.") }] : []), ...(desk.toNote && week.days.some((d) => d.meals.length) ? [{ label: "Put this week in a note", icon: "note" as const, onSelect: () => desk.toNote?.(weekNote(week), "These days are in a note now.") }] : []), ...more];
 
   return (
     <>

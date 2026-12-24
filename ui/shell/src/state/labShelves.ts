@@ -66,8 +66,8 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
   [BROWSER_APP]: [
     ["Reading", ["readerzoom", "typeset", "rewrite", "translate", "gathered", "lookagain", "comparepages", "pagelinks", "pagewords", "videonotes"]],
     ["Quieter pages", ["cookienotices", "darkpages", "hideparts", "askwhere", "framerefused"]],
-    ["Doing things on a page", ["filldetails", "typedkept", "pagemarkup", "pageguide", "collectpage", "downloads"]],
-    ["Tabs and sound", ["sametab", "player", "enginesites"]],
+    ["Doing things on a page", ["filldetails", "typedkept", "pagemarkup", "pageguide", "collectpage", "pageoffers", "downloads"]],
+    ["Tabs and sound", ["sametab", "openlinks", "player", "enginesites"]],
     ["With the Agent", ["hands", "designpick", "practice"]],
     ["For people who make websites", ["pagechecks", "pagecalls", "xray", "exthole"]],
   ],

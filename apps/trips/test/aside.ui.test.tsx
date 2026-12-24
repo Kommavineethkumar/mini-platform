@@ -13,7 +13,7 @@ vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input), off = () => {};
   return { mini: {
     app: { id: "dev.mini.trips" }, context: { workspace: "local:ws_1" }, view: { id: "main", slot: "pane", get params() { return shell.params; } }, ui: { setTitle: off, openView: shell.openView, selectionFrom: () => off },
-    typed: () => ({ call }), call, invoke: shell.invoke, on: () => off, onViewParams: (fn: (p: unknown) => void) => { fn(shell.params); return off; }, settings: {}, request: async () => [],
+    typed: () => ({ call }), call, invoke: shell.invoke, on: () => off, activities: { onOpen: () => () => {} }, onViewParams: (fn: (p: unknown) => void) => { fn(shell.params); return off; }, settings: {}, request: async () => [],
     cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args), activeInterval: () => off,
   } };
 });

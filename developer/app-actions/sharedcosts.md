@@ -1504,6 +1504,7 @@ const out = await ctx.invoke("sharedcosts.group.update.v1", { group: "…" });
 | `currency` | string |  |
 | `archived` | boolean |  |
 | `intoSpending` | boolean | True: write the person's own share of each cost into the Spending app, for costs from today on. False stops it. |
+| `spendFrom` | string | For an undo, with intoSpending true: the day, YYYY-MM-DD, that it had started on. |
 | `trip` | string | The id of the trip in the Trips app that these costs are for. Empty takes the link away. At most 64 characters. |
 | `settleBy` | string | A day, YYYY-MM-DD, that everyone settles up by. Whoever still owes then sees it in their Schedule. Empty takes it away. |
 | `budget` | string or number | What the group wants to spend in all, in its currency. 0 takes it away. |

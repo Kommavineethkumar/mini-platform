@@ -11,7 +11,7 @@ import { createTeam } from "./teamRoom";
 type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve({}), collab: undefined as unknown, listeners: new Map<string, Set<Listener>>(),
-  shown: [] as unknown[], did: [] as string[], toasts: [] as { text: string; view?: unknown }[], front: undefined as ((active: boolean) => void) | undefined, settings: {} as Record<string, unknown>, open: undefined as ((key: string) => void) | undefined,
+  shown: [] as unknown[], linkable: [] as unknown[], did: [] as string[], toasts: [] as { text: string; view?: unknown }[], front: undefined as ((active: boolean) => void) | undefined, settings: {} as Record<string, unknown>, open: undefined as ((key: string) => void) | undefined,
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
@@ -20,7 +20,7 @@ vi.mock("@mini/sdk", () => {
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     onActive: (fn: (active: boolean) => void) => { shell.front = fn; fn(true); return () => {}; }, get settings() { return shell.settings; }, notify: { toast: async (t: { text: string }) => { shell.toasts.push(t); } },
     activeInterval: () => () => {}, get collab() { return shell.collab; },
-    shared: { did: (words: string, item?: { key: string; title: string }) => { shell.did.push(item ? `${item.title}: ${words}` : words); }, show: (s: unknown) => { shell.shown.push(s); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
+    shared: { did: (words: string, item?: { key: string; title: string }) => { shell.did.push(item ? `${item.title}: ${words}` : words); }, show: (s: unknown) => { shell.shown.push(s); }, linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
   } };
 });
 import { App } from "../src/App";
@@ -60,7 +60,7 @@ beforeEach(() => {
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input);
   shell.cap = async (capability, op, args) => (op === "getMany" ? host.ctx.cap(capability, op, args) : {});
-  shell.collab = team.collab; shell.listeners.clear(); shell.shown.length = 0; shell.did.length = 0; shell.toasts.length = 0; shell.settings = {};
+  shell.collab = team.collab; shell.listeners.clear(); shell.shown.length = 0; shell.linkable.length = 0; shell.did.length = 0; shell.toasts.length = 0; shell.settings = {};
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   Element.prototype.scrollIntoView = () => {};
   root = document.body.appendChild(document.createElement("div"));
@@ -351,6 +351,20 @@ it("makes a second change while the first is still on its way", async () => {
   expect(text()).not.toContain("Someone changed this first.");
   expect(team.values()["i:1"].had).toHaveLength(1);
   expect(team.values()["i:1"]).not.toHaveProperty("holder");
+});
+
+describe("the list as a message", () => {
+  it("is copied with everyone's name, my own too", async () => {
+    const writeText = vi.fn(async (_: string) => {});
+    vi.stubGlobal("navigator", { ...navigator, languages: ["en"], language: "en", clipboard: { writeText } });
+    team.put("u1", "i:1", { ...drill, holder: { ...me, since: "2026-12-20" } });
+    await mount();
+    await press("Studio");
+    await press("More");
+    await press("Copy as text");
+    expect(writeText).toHaveBeenCalledWith("What Studio shares, 24 December 2026\n\n1 thing, 1 in use.\n\nShelf\nDrill: Ben has it since 20 Dec. Asha looks after it.");
+    expect(text()).toContain("Copied as text");
+  });
 });
 
 describe("looking for what everyone has", () => {
@@ -700,6 +714,35 @@ it("opens the thing a teammate sent, or says that it is gone", async () => {
   expect(text()).toContain("Everyone in Studio sees this page.");
   await does(() => shell.open?.("i:9"));
   expect(text()).toContain("That thing is no longer shared.");
+});
+
+describe("linked to something in another app", () => {
+  const addOwn = async (name: string) => (await host.run<{ thing: { id: string } }>(worker, "belongings.add.v1", { name })).thing.id;
+  it("opens the person's own thing from its link, and offers only that one for linking", async () => {
+    team.put("u1", "i:1", drill);
+    const id = await addOwn("Kettle");
+    await mount();
+    await does(() => shell.open?.("i:1"));
+    expect(text()).toContain("Everyone in Studio sees this page.");
+    expect(shell.linkable.filter(Boolean)).toEqual([]);
+    await does(() => shell.open?.(`mine:${id}`));
+    expect(text()).not.toContain("Everyone in Studio sees this page.");
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${id}`, title: "Kettle" });
+    expect(shell.shown.at(-1)).toBeNull();
+    await press("Close");
+    expect(shell.linkable.at(-1)).toBeNull();
+  });
+  it("says so when it is gone, and never takes a team's thing for the person's own, or the other way round", async () => {
+    team.put("u1", "i:1", drill);
+    const id = await addOwn("Kettle");
+    await mount();
+    await does(() => shell.open?.("mine:i:1"));
+    expect(text()).toContain("That thing is not there any more.");
+    expect(text()).not.toContain("Everyone in Studio sees this page.");
+    await does(() => shell.open?.(id));
+    expect(text()).toContain("That thing is no longer shared.");
+    expect(shell.linkable.filter(Boolean)).toEqual([]);
+  });
 });
 
 describe("the shared things with the keyboard alone", () => {

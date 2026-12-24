@@ -22,7 +22,7 @@ import { River, useFrameWidth } from "./RiverView";
 import { BusyThen, FindTime } from "./FindTimeView";
 import { KeptDay, KeptDialog, KeptMonth, KeptRow, KeptThen, useKept } from "./KeptView";
 import { hitSaid, keptAfterMove, keptOn, keptSpans } from "./kept";
-import { awayAt as goneAt, awayOn, awayThenSaid, mostAway, mostAwaySaid, spanAlone, type Away } from "./away";
+import { awayAt as goneAt, awayOn, awayThenSaid, mostAway, mostAwaySaid, awayWithin, spanAlone, type Away } from "./away";
 import { daySaid as openOn } from "./openHours";
 import { AwayDay, AwayDialog as TeamAwayDialog, AwayLine as TeamAwayLine, AwayThen, useAway } from "./AwayView";
 import { BusyChoice, useBusy } from "./BusyView";
@@ -51,7 +51,7 @@ import { canFree } from "./spent";
 import { doneOnCard, useSpent } from "./useSpent";
 import { useLanded } from "./useLanded";
 import { canBeAway, isOwn, saysAway } from "./daysAway";
-import { useDaysAway } from "./useDaysAway";
+import { useDaysAway, type AwayView } from "./useDaysAway";
 import { AwayDialog, AwayLine, AwayTick, type AwayListProps } from "./DaysAwayView";
 import { blockSaid, itemTasks } from "./taskBlocks";
 import { peopleOn, slotLabel } from "./findTime";
@@ -439,7 +439,7 @@ export function App() {
   /** "Share when you are free" (Labs): its panel is open. */
   const [sharing, setSharing] = useState(false);
   /** Their own days away are open, at the list or at one of them. */
-  const [teamAwayOpen, setTeamAwayOpen] = useState<{ change?: Away } | null>(null);
+  const [teamAwayOpen, setTeamAwayOpen] = useState<{ change?: Away; days?: Pick<Away, "from" | "to"> } | null>(null);
   /** What the team keeps free of meetings is open. */
   const [keptOpen, setKeptOpen] = useState(false);
   /** Open hours (openHours.ts): their own, or what the others offer. */
@@ -2369,9 +2369,14 @@ export function App() {
     .map((g) => ({ ...g, planned: g.items.length > 0 || g.allDay.length > 0 || g.timed.length > 0 || g.marks.length > 0 || g.away.length > 0 }))
     .filter((g) => g.planned || (g.says && !q));
 
-  const agendaEmptyTitle = scope.kind !== "personal" && room.status === "offline"
+  const agendaOffline = scope.kind !== "personal" && room.status === "offline";
+  const agendaEmptyTitle = agendaOffline
     ? "Shared events can’t be confirmed while offline."
     : only && !q ? `Nothing of ${project.name} is planned this week.` : q ? `Nothing this week matches “${query.trim()}”.` : "Nothing is planned this week.";
+
+  /** The Agenda has nothing to show. When nothing is planned at all, its New event is the one that stands out, not the bar's. */
+  const agendaEmpty = view === "agenda" && !agenda.some((g) => g.planned), offersNew = agendaEmpty && canCreate && agendaEmptyTitle === "Nothing is planned this week.";
+  const newEvent = () => (labs.typeEvent ? setOpen({ mode: "line" }) : openNew(plainDraft(now)));
 
   const agendaKey = countedKeys();
 
@@ -2673,7 +2678,7 @@ export function App() {
   const toTalkAbout = whoIsComing && meeting && theirs && editing && talk.state !== "off" ? <TalkAbout key={`${meeting.event}@${meeting.day}`} talk={talk} meeting={meeting}
     start={talkStart?.event === meeting.event && talkStart.day === meeting.day ? talkStart.text : undefined} onStart={() => setTalkStart(null)}
     title={theirs.title} people={[theirs.host, ...theirs.attendees]} known={known} now={now}
-    ticksSteps={labs.nextSteps} startsFrom={labs.pointSets ? theirs.kind : undefined} openTask={(task) => { try { mini.ui.openView({ app: BOARD_APP, view: "main", params: { task } }); } catch (e) { setNotice(`Could not open that task: ${explain(e)}`); } }}
+    notesKey={meetingId(meeting.event, false, theirs, meeting.day)?.key} ticksSteps={labs.nextSteps} startsFrom={labs.pointSets ? theirs.kind : undefined} openTask={(task) => { try { mini.ui.openView({ app: BOARD_APP, view: "main", params: { task } }); } catch (e) { setNotice(`Could not open that task: ${explain(e)}`); } }}
     day={oneOff(editing.value) ? undefined : occurrenceDay} over={meeting.end <= now} hosts={!!talk.me && editing.value.host.id === talk.me.id} /> : undefined;
 
   const manyThen = meeting && theirs && manyAway(meeting.event, !oneOff(theirs), meeting.day, { ...theirs, start: meeting.start, end: meeting.end });
@@ -2723,6 +2728,12 @@ export function App() {
     return listed && { away: daysAway, view: listed, me, now, hour12, everyone: scope.kind === "personal" ? null : everyone, canAnswer: replies.state === "ready" && !replies.readOnly,
       onOpenEvent: (o) => { daysAway.setOpen(id); setAnchor(startOfDay(o.value.start)); openOccurrence(o); },
       onOpenTask: (task) => { try { mini.ui.openView({ app: BOARD_APP, view: "main", params: { task } }); } catch (e) { setNotice(`Could not open that task: ${explain(e)}`); } } };
+  };
+  /** From days marked for oneself to telling the team, with those days filled in. Only days ahead that nobody here was told of yet. */
+  const tellAway = (view: AwayView): (() => void) | null => {
+    const { start, end } = view.event.value, days = { from: dayKey(Math.max(start, now)), to: dayKey(end - 1) };
+    if (!offersAway || days.to < days.from || awayWithin(teamAway.all, me, days)) return null;
+    return () => { daysAway.setOpen(null); setNotice(null); setInfo(null); setTeamAwayOpen({ days }); };
   };
   /** Its tick, in the window of a whole-day event of the person's own: in sight when the title says it or it is ticked, else in the menu. */
   const awayFor = (id: string, there: boolean, host: Person): EventDialogProps["away"] => !labs.away ? undefined : (value, visibility, changed) => {
@@ -2858,7 +2869,7 @@ export function App() {
             }} />
           {unavailableShown.length > 0 && <span class="more-dot" aria-hidden="true" />}
         </span>}
-        <Button kind={(fitShown && fit.open) || restOpen ? undefined : "primary"} size="sm" icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event"} onClick={() => (labs.typeEvent ? setOpen({ mode: "line" }) : openNew(plainDraft(now)))}><span class="new-ev-t">New event</span></Button>
+        <Button kind={(fitShown && fit.open) || restOpen || offersNew ? undefined : "primary"} icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event"} onClick={newEvent}><span class="new-ev-t">New event</span></Button>
       </header>
 
       {view !== "river" && gathered?.state.board === "access-denied" && OVERLAY_SOURCES.some((s) => shownSources[s]) &&
@@ -2931,7 +2942,7 @@ export function App() {
 
       {saidLines.length > 0 && <SaidFound found={saidLines} query={q} me={me.id} onOpen={openMeeting} />}
 
-      {awaySays ? <AwayLine view={awaySays} onOpen={() => daysAway.setOpen(awaySays.event.id)} onClose={daysAway.putAway} /> : <WhichTimeLine which={which} onOpen={openQuestion} />}
+      {awaySays ? <AwayLine view={awaySays} onOpen={() => daysAway.setOpen(awaySays.event.id)} onTell={tellAway(awaySays)} onClose={daysAway.putAway} /> : <WhichTimeLine which={which} onOpen={openQuestion} />}
 
       {nextShown.length > 0 && (
         <section class="next" aria-label="Up next">
@@ -2989,7 +3000,9 @@ export function App() {
         />
       ) : view === "agenda" ? (
         <section class="agenda" aria-label="Agenda" ref={agendaRoot}>
-          {!agenda.some((g) => g.planned) && <EmptyPanel size="compact" icon={null} title={agendaEmptyTitle} body={canCreate && !q && agendaEmptyTitle === "Nothing is planned this week." ? "Choose New event to add one." : undefined} />}
+          {agendaEmpty && <EmptyPanel fill={agenda.length === 0} icon={agendaOffline ? "cloudoff" : q ? "search" : "cal"} title={agendaEmptyTitle}
+            action={offersNew ? { label: "New event", icon: "plus", onClick: newEvent } : undefined}
+            secondary={q ? { label: "Clear search", onClick: clearSearch } : undefined} />}
           {agenda.map((g) => (
             <div key={g.day} class="agenda-day" data-day={dayKey(g.day)}>
               <h2 data-flip-key={`day/${g.day}`}>{dayWord(g.day, now)}{todayStart === g.day || addDays(todayStart, 1) === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>
@@ -3148,7 +3161,7 @@ export function App() {
           now={now} hour12={hour12} otherZone={otherZone?.zone} onClose={() => setSharing(false)} />
       )}
       {teamAwayOpen && teamAway.state === "ready" && (
-        <TeamAwayDialog key={teamAwayOpen.change?.id ?? ""} away={teamAway} me={me} known={known} place={place} change={teamAwayOpen.change} now={now}
+        <TeamAwayDialog key={teamAwayOpen.change?.id ?? ""} away={teamAway} me={me} known={known} place={place} change={teamAwayOpen.change} days={teamAwayOpen.days} now={now}
           onShared={(said) => { setTeamAwayOpen(null); setInfo(said); }} onClose={() => setTeamAwayOpen(null)} />
       )}
       {keptOpen && kept.state === "ready" && (
@@ -3174,7 +3187,7 @@ export function App() {
         during={eventsDuring(menuItem, mineIn, now)} onOpenEvent={openDuring} onAway={sayAway(menuItem)} onShowDays={() => setAnchor(Math.max(todayStart, dayFromKey(menuItem.day) ?? todayStart))}
         onDone={canFinish(menuItem) ? () => void finish(menuItem) : undefined}
         onOpenApp={() => openItem(menuItem)} onOpenKept={openKept} onKeep={(at) => void keepHour(menuItem, at)} onOther={() => otherHour(menuItem)} onClose={() => setDateMenu(null)} />}
-      {daysAway.open && !open && (() => { const list = awayList(daysAway.open.event.id); return list && <AwayDialog {...list} onClose={() => daysAway.setOpen(null)} />; })()}
+      {daysAway.open && !open && (() => { const list = awayList(daysAway.open.event.id); return list && <AwayDialog {...list} onTell={tellAway(list.view)} onClose={() => daysAway.setOpen(null)} />; })()}
       {pickingApps && labs.appDates && <AppDatesDialog dates={appDates} now={now} onClose={() => setPickingApps(false)} />}
       {catching && catchShown && (
         <CatchUpDialog list={caught} state={talk.state === "failed" ? "failed" : talk.state === "ready" ? "ready" : "opening"} me={me} onRetry={talk.retry} onClose={closeCaught}
