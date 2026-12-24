@@ -352,6 +352,7 @@ Added 2026-12-24. "Add to…" beside a message in Portal's Messages makes a task
 - **What it starts with.** The line the message is most about, or the words selected in it, and a day if it names one. Everything can be changed before it is added.
 - **What a board learns.** The title as typed, and a link back in the task's notes. Not who wrote the message, in which conversation, or what else it said: people on a board may not be in the conversation, and the form says so. An event and a note stay with the person who made them.
 - **The way back.** A shared item with the key `message:<conversation>/<message>` in the Portal app. Portal reads the message as whoever follows it, so it opens only for people in that conversation.
+- **Copy link** puts that same way back on the clipboard, for a task, a note or another conversation (Portal 0.27.0). In a message it shows as "A message in Portal". It names the conversation's own place, says nothing of the message, and opens only for people in that conversation; the form says so once it is copied.
 - **In the conversation.** "Show the task in this conversation" sends the new task as a card (above). It is off to start with, since that is a message to everyone there.
 
 ### What comes first in the inbox
