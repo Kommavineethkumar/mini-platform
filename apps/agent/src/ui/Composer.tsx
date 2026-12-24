@@ -16,6 +16,7 @@ import { withSkill } from "../core/paletteSkills";
 import { SKILL_INPUT_CHARS } from "../core/skillSteps";
 import { bringable } from "../core/chatBring";
 import { dayLabel } from "../core/stream/days";
+import { pastMessages, recallStep, type Recalled } from "./pastMessages";
 import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "../core/templates";
 import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf, foldsWork, type ChatMode } from "../core/chat-mode";
 import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate, type RunOwnerView } from "../core/types";
@@ -1785,6 +1786,21 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   };
   /** Enter or Tab on the `/` list: the highlighted name, or the save row. */
   const takeSlash = () => (active === saveAt ? void saveLast() : pick(slash[active]!.name));
+  /** Up in an empty box brings back earlier messages, Down comes back; words changed since are the person's own and stay. */
+  const recalled = useRef<Recalled>();
+  const recall = (el: HTMLTextAreaElement, up: boolean): boolean => {
+    const step = recallStep(pastMessages(s.conv?.items ?? []), { text: el.value, from: el.selectionStart, to: el.selectionEnd }, recalled.current, up);
+    if (!step) return false;
+    recalled.current = step.text ? step : undefined;
+    edits.current++;
+    setText(step.text);
+    setCaret(step.text.length);
+    // An earlier message that ends in an @name brings its words back, not the list of names.
+    setMentionOff(mentionAt(step.text, step.text.length)?.start ?? -1);
+    c.saveDraft(convId, step.text);
+    requestAnimationFrame(() => { if (el.value === step.text) el.setSelectionRange(step.text.length, step.text.length); });
+    return true;
+  };
   /** A hero chip's text to finish: in front of an unsent draft, never in place of it. What another chip left untouched
    *  (a bare `/name `, or a starter's own words) is not a draft, so the new chip replaces it. */
   const offer = (prefix: string) => {
@@ -2111,7 +2127,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
                 e.preventDefault();
                 return;
               }
-              if (menuLen > 1 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+              if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && recall(e.currentTarget, e.key === "ArrowUp")) {
+                e.preventDefault();
+              } else if (menuLen > 1 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
                 e.preventDefault();
                 setSel((active + (e.key === "ArrowDown" ? 1 : -1) + menuLen) % menuLen);
               } else if (askOpen && e.key === "Escape") {

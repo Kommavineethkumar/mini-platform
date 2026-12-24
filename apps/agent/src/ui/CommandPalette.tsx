@@ -59,6 +59,8 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
   { keys: "enter", label: "Send, or queue or steer while a run is going", group: "Message box" },
   { keys: "alt+enter", label: "While a run is going, steer instead of queue, or the reverse", group: "Message box" },
   { keys: "shift+enter", label: "New line", group: "Message box" },
+  { keys: "up", label: "Bring back your earlier messages (from an empty box)", group: "Message box" },
+  { keys: "down", label: "Back to the later ones, then the empty box", group: "Message box" },
   { keys: "alt+up", label: "Move the selected queued message up", group: "Message box" },
   { keys: "alt+down", label: "Move the selected queued message down", group: "Message box" },
   { keys: "/", label: "Commands, templates and skills", group: "Message box" },
