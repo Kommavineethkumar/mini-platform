@@ -12,7 +12,7 @@ import { useShown } from "./motion";
 import { EntryDialog, ExplainDialog, SummaryDialog } from "./InfoDialogs";
 import { PaymentForm } from "./PaymentForm";
 import { groupOfTrip } from "./group";
-import { costs, type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled, saveFile, type Sharing, type Undo } from "./shared";
+import { costs, type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled, saveFile, showing, type Sharing, type Undo } from "./shared";
 import { ShareDialog, StopDialog } from "./ShareDialog";
 import { SpendingDialog } from "./SpendingDialog";
 import type { Made } from "./teamRooms";
@@ -78,7 +78,7 @@ export function App() {
   })();
   useEffect(() => mini.shared?.onOpen((id) => opened.current(id)), []);
   const named = group?.shared ? group : null;
-  useEffect(() => mini.shared?.show(named ? { key: named.id, title: named.name } : null), [named?.id, named?.name]);
+  useEffect(() => showing(named ? { key: named.id, title: named.name } : null), [named?.id, named?.name]);
 
   // Trips asks for the group that keeps a trip's costs. It is opened when there is one, and otherwise offered as a new one: nothing is
   // kept until the person says so. A teammate's group may only be known once the team's list has come.

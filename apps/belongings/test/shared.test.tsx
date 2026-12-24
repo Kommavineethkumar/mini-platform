@@ -10,13 +10,13 @@ import { createTeam } from "./teamRoom";
 
 type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
-  call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), collab: undefined as unknown, listeners: new Map<string, Set<Listener>>(),
+  call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve({}), collab: undefined as unknown, listeners: new Map<string, Set<Listener>>(),
   shown: [] as unknown[], open: undefined as ((key: string) => void) | undefined,
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
-    app: { id: "dev.mini.belongings" }, context: { workspace: "local:ws_1" }, view: { params: {} }, ui: { setTitle: () => {} }, typed: () => ({ call }), call, cap: async () => ({}),
+    app: { id: "dev.mini.belongings" }, context: { workspace: "local:ws_1" }, view: { params: {} }, ui: { setTitle: () => {} }, typed: () => ({ call }), call, cap: (capability: string, op: string, args: unknown) => shell.cap(capability, op, args),
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: () => () => {}, get collab() { return shell.collab; },
     shared: { show: (s: unknown) => { shell.shown.push(s); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
@@ -24,6 +24,7 @@ vi.mock("@mini/sdk", () => {
 });
 import { App } from "../src/App";
 
+const THUMB = `data:image/jpeg;base64,/9j/${"A".repeat(40)}`;
 const team = createTeam();
 let host: ReturnType<typeof createTestHost>, restore: () => void, root: HTMLElement;
 const settle = async () => { for (let i = 0; i < 8; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
@@ -56,6 +57,7 @@ beforeEach(() => {
   host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10), kv: { money: { v: 1, currency: "EUR" } } });
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input);
+  shell.cap = async (capability, op, args) => (op === "getMany" ? host.ctx.cap(capability, op, args) : {});
   shell.collab = team.collab; shell.listeners.clear(); shell.shown.length = 0;
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   Element.prototype.scrollIntoView = () => {};
@@ -95,6 +97,36 @@ describe("sharing a thing of one's own", () => {
     expect(shell.shown.at(-1)).toBeNull();
     await press("Undo");
     expect(Object.keys(team.values())).toEqual([key]);
+  });
+  it("shows the team its picture only when the person says so", async () => {
+    const { thing } = await host.run(worker, "belongings.add.v1", { name: "Projector" }) as { thing: { id: string } };
+    await host.run(worker, "belongings.photo.add.v1", { id: thing.id, photo: `${THUMB}BBBB`, thumb: THUMB });
+    await mount();
+    const share = async () => { await press("Projector"); await press("More for Projector"); await press("Share with Studio…"); };
+    const pictures = () => [...document.querySelectorAll<HTMLImageElement>(`img[src="${THUMB}"]`)].length;
+    await share();
+    expect(text()).toContain("notes and other photos stay with you.");
+    expect(input("Show this picture to Studio").checked).toBe(false);
+    await press("Share it");
+    expect(Object.keys(team.values())).toEqual([`i:${thing.id}`]);
+    await press("Undo");
+    expect(team.values()).toEqual({});
+    await press("More for Projector"); await press("Share with Studio…");
+    await does(() => input("Show this picture to Studio").click());
+    await press("Share it");
+    expect(team.values()[`p:${thing.id}`]).toEqual({ kind: "picture", url: THUMB });
+    await press("Open");
+    expect(pictures()).toBe(2); // the row and the page
+    // Taken off, brought back, and gone with the thing.
+    await press("More for Projector"); await press("Change what Studio sees…");
+    await press("Take the picture off"); await press("Save changes");
+    expect(Object.keys(team.values())).toEqual([`i:${thing.id}`]);
+    await press("Undo");
+    expect(team.values()[`p:${thing.id}`]).toEqual({ kind: "picture", url: THUMB });
+    await press("More for Projector"); await press("Stop sharing");
+    expect(team.values()).toEqual({});
+    await press("Undo");
+    expect(Object.keys(team.values()).sort()).toEqual([`i:${thing.id}`, `p:${thing.id}`]);
   });
 });
 

@@ -75,8 +75,9 @@ it("opens again when Save fails on a step's text, and says which step in words",
 
 it("names icons, actions and steps in words, keeping the ids in tooltips and values", async () => {
   await show({ ...BASE, actions: ["notes.create.v1", "files.*", "old.thing.v1"], steps: [{ action: "notes.create.v1", input: {} }] });
-  const icons = document.querySelector('[role="radiogroup"][aria-label="Icon"]');
-  expect(icons?.querySelector('button[aria-label="Terminal"]')).toBeTruthy();
+  const icons = document.querySelector('[role="group"][aria-label="Icon"]');
+  expect(icons?.querySelector('button[aria-label="Terminal"]')?.getAttribute("aria-pressed")).toBe("false");
+  expect(icons?.querySelectorAll('button[aria-pressed="true"]').length).toBeLessThanOrEqual(1);
   expect(icons?.querySelector('button[aria-label="Icon term"]')).toBeNull();
 
   const create = labelled("Create note");

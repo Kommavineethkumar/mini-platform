@@ -10,7 +10,7 @@ export const Dots = ({ text }: { text: string }) => <>{text.split(" · ").map((f
 export const Words = ({ children, class: extra }: { children: string; class?: string }) => <span dir="auto" class={["words", extra].filter(Boolean).join(" ")}>{children}</span>;
 
 export interface MoreItem { label: string; icon?: IconName; sub?: string; shortcut?: string; onSelect: () => void; danger?: boolean; /** Rows that take the menu's place when this one is pressed. */ rows?: MoreItem[] }
-const MENU_WIDTH = 230;
+const MENU_WIDTH = 250;
 
 /** The ⋯ button: what is not the main thing to do here. A row closes the menu, then runs. */
 export function More({ label, items }: { label: string; items: MoreItem[] }) {

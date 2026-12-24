@@ -92,8 +92,8 @@ export interface EventDialogProps {
   notesFor?: ((changed: boolean) => ComponentChildren) | undefined;
   /** "Ask which time suits" (WhichTimeView.tsx): leave the form for it, with what it holds. Left out where nobody can be asked. */
   onAskTimes?: ((draft: Draft) => void) | undefined;
-  /** What the time was set aside for in another app: the words, its title there, and what opens it. */
-  about?: { said: string; title: string; open: () => void; /** How the task stands ("Fit my tasks", Labs). */ more?: ComponentChildren } | undefined;
+  /** What the time was set aside for in another app: the words, its title there and what opens it (left out where `more` lists several), and how it stands ("Fit my tasks", Labs). */
+  about?: { said: string; title?: string; open?: () => void; more?: ComponentChildren } | undefined;
   /** What the date and the times were read from, when another app sent words and not a time. Gone once they are changed. */
   said?: string | undefined;
   /** The apps here, for the name of the one an event came from. */
@@ -535,7 +535,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
             <p class="when-said ask-times">Not sure when? <button type="button" onClick={() => onAskTimes(currentDraft.current)}>Ask which time suits</button></p>
           )}
           {!moreOpen && finding}
-          {about && <p class="when-said about-line">{about.said} <button type="button" class="about-open" onClick={about.open}>{about.title}</button></p>}
+          {about && <p class="when-said about-line">{about.said}{about.open && <> <button type="button" class="about-open" onClick={about.open}>{about.title}</button></>}</p>}
           {about?.more}
           {savedTiming && draft.visibility === initial.visibility && <section aria-label="Saved timing changes" class="when-said" role="status">
             {savedTiming === "unavailable" ? <p>The latest saved time can’t be confirmed here.</p> : <>

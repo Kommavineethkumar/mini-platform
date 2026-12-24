@@ -7,7 +7,7 @@ import { PHOTOS_MAX } from "./thing";
 import type { Shown } from "./useThings";
 
 /** Chooses pictures, or takes one that is pasted while this is on screen. `have` is how many the thing has already. */
-export function PictureAdder({ have, busy, onFiles }: { have: number; busy: boolean; onFiles: (files: File[]) => void }) {
+export function PictureAdder({ have, one, busy, onFiles }: { have: number; /** Only one is wanted. */ one?: boolean; busy: boolean; onFiles: (files: File[]) => void }) {
   const take = useRef(onFiles);
   take.current = onFiles;
   const place = useRef<HTMLDivElement>(null);
@@ -26,7 +26,7 @@ export function PictureAdder({ have, busy, onFiles }: { have: number; busy: bool
   return (
     <div ref={place}>
       {have >= PHOTOS_MAX ? <p class="hint">{`${PHOTOS_MAX} photos, the most a thing can have.`}</p>
-        : <FilePicker accept={ACCEPT} multiple disabled={busy} buttonLabel="Add photos" emptyText={busy ? "Adding…" : "or paste a picture"} onFiles={(files) => { if (files.length) onFiles(files); }} />}
+        : <FilePicker accept={ACCEPT} multiple={!one} disabled={busy} buttonLabel={one ? "Add a picture" : "Add photos"} emptyText={busy ? "Adding…" : "or paste a picture"} onFiles={(files) => { if (files.length) onFiles(files); }} />}
     </div>
   );
 }
