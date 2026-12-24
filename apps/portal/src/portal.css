@@ -784,6 +784,7 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 /* Policies: a high-risk rule is a sentence with its two buttons at the end. */
 .portal-rules { margin-top: var(--sp-2); }
 .portal-rule-words { flex: 1; min-width: 0; font-size: var(--fs-body); overflow-wrap: anywhere; }
+.portal-rule-nobody { display: block; margin-top: var(--sp-05); font-size: var(--fs-sm); color: var(--warn-ink); }
 .portal-rule-pair { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
 .portal-rule-pair > * { flex: 1 1 10rem; min-width: 0; }
 .portal-rule-says { margin: 0; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--wash); font-size: var(--fs-body); overflow-wrap: anywhere; }

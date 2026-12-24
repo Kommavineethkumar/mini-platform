@@ -36,6 +36,20 @@ it("says each high-risk rule as a sentence, and names every control of its dialo
   expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
 
+it("says that a rule for a word that is no role applies to nobody, and lets a role be chosen instead", async () => {
+  const rule = { action: "email.send", appliesTo: "Engineering", decision: "blocked", routeTo: "approvers", slaMinutes: 30 };
+  const changed = vi.fn();
+  await act(() => render(<FieldRow area={"agents" as never} f={{ kind: "rules", key: "rules", title: "High-risk actions", sub: "" } as never} first value={[rule] as never} onChange={changed} disabled={false} />, host));
+  expect(host.querySelector(".portal-rule-nobody")?.textContent).toBe("This rule applies to nobody: “Engineering” is not a role.");
+  await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="Edit rule email.send"]')?.click(); });
+  const whom = [...document.querySelectorAll<HTMLSelectElement>('[role="dialog"] select')].find((el) => [...el.options].some((o) => o.value === "Guests"));
+  if (!whom) throw new Error("no list of roles");
+  expect(whom.value).toBe("Engineering");
+  await act(async () => { whom.value = "Developers"; whom.dispatchEvent(new Event("change", { bubbles: true })); });
+  await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Keep changes")?.click(); });
+  expect(changed).toHaveBeenCalledExactlyOnceWith([{ ...rule, appliesTo: "Developers" }]);
+});
+
 it("names every filter and choice menu", () => {
   expect(found(/<Select(?:<[^>]*>)?\s[^\n]*?label=""[^\n]*/g, (tag) => tag.includes("ariaLabel="))).toEqual([]);
 });

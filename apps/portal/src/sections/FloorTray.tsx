@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton, NumberField, Select } from "@mini/kit";
 import { Note } from "../kitx";
 import { ROUTES, RULE_DECISIONS, type RiskRule } from "../policy";
+import { audienceOptions, audienceValue } from "../ruleWords";
 import type { Floor } from "../floor";
 import {
   NOTHING_SAVED, OUTCOMES, acceptDryRun, dotsOf, dropTargets, dryRunSentence, newTrayRule, portalTeamDryRun, roomDryRunLabel, ruleOf,
@@ -61,7 +62,7 @@ function RuleFields({ r, onChange, onRemove, removable, onChip, onPress, chipRef
       </button>
       <div class="floor-trayfields">
         <input class="inp mono" aria-label="Action" value={r.action} placeholder="terminal.run git push" onInput={(e) => onChange({ action: (e.target as HTMLInputElement).value })} />
-        <input class="inp" aria-label="Applies to" value={r.appliesTo} onInput={(e) => onChange({ appliesTo: (e.target as HTMLInputElement).value })} />
+        <Select label="" ariaLabel="Applies to" value={audienceValue(r.appliesTo)} options={audienceOptions(r.appliesTo)} onChange={(appliesTo) => onChange({ appliesTo })} />
         <Select label="" ariaLabel="Decision" value={r.decision} options={RULE_DECISIONS} onChange={(v) => onChange({ decision: v })} />
         {r.decision === "admin" && <>
           <Select label="" ariaLabel="Goes to" value={r.routeTo} options={ROUTES} onChange={(v) => onChange({ routeTo: v })} />
