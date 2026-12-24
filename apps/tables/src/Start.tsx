@@ -16,19 +16,12 @@ const FILTER_FROM = 9;
 
 type Look = { files: Found[]; part: boolean; state: "looking" | "done" | "no-folder" | "failed" };
 
-/** `turn` changes when the person comes back, and the list is looked up again under what is on screen. */
-export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMade }: {
-  place: Place; turn: number; taken: boolean; onOpen: (path: string) => void; onPick: () => void; onNew: () => void; onPaste: () => void; onMade: (m: Made) => void;
-}) {
+export interface Tables { recent: Recent[] | null; setRecent: (f: (r: Recent[] | null) => Recent[] | null) => void; made: Made[]; setMade: (f: (m: Made[]) => Made[]) => void; look: Look }
+/** The files opened here lately and those found in the workspace. `turn` changes when they are to be looked up again. */
+export function useTables(place: Place, turn: number, taken: boolean): Tables {
   const [recent, setRecent] = useState<Recent[] | null>(null);
   const [made, setMade] = useState<Made[]>([]);
   const [look, setLook] = useState<Look>({ files: [], part: false, state: "looking" });
-  const [words, setWords] = useState("");
-  const [all, setAll] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useKeepFocus(box);
-  useRowStops(box);
-
   useEffect(() => {
     let live = true;
     place.keep.recents().then((r) => { if (live) setRecent(r); }, () => { if (live) setRecent((r) => r ?? []); });
@@ -41,6 +34,19 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
     );
     return () => { live = false; };
   }, [place, turn, taken]);
+  return { recent, setRecent, made, setMade, look };
+}
+
+/** `turn` changes when the person comes back, and the list is looked up again under what is on screen. */
+export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMade }: {
+  place: Place; turn: number; taken: boolean; onOpen: (path: string) => void; onPick: () => void; onNew: () => void; onPaste: () => void; onMade: (m: Made) => void;
+}) {
+  const { recent, setRecent, made, setMade, look } = useTables(place, turn, taken);
+  const [words, setWords] = useState("");
+  const [all, setAll] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useKeepFocus(box);
+  useRowStops(box);
 
   const wanted = words.trim().toLowerCase();
   const fits = (path: string) => !wanted || path.toLowerCase().includes(wanted);
@@ -100,7 +106,7 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
   );
 }
 
-function Row({ path, note, time, onOpen, onForget }: { path: string; note: string; time: string; onOpen: (path: string) => void; onForget?: () => void }) {
+export function Row({ path, note, time, onOpen, onForget }: { path: string; note: string; time: string; onOpen: (path: string) => void; onForget?: () => void }) {
   const name = basename(path);
   return (
     <li>

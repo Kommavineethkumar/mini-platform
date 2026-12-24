@@ -1,4 +1,4 @@
-// End-to-end check of Files' lab "Tidy a folder" (`labsTidy`) against the real Mini host: real worker, real folder on disk.
+// End-to-end check of "Tidy this folder" in Files (on for everyone, off with its setting `labsTidy`) against the real Mini host: real worker, real folder on disk.
 // `--binary <mini>` or MINI_E2E_BINARY; pictures go to MINI_SHOTS.
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
@@ -31,18 +31,19 @@ try {
   const before = readdirSync(desk).sort();
 
   const open = async (opts = {}) => {
-    const v = await t.open(APP, { w: 1100, h: 760, settings: { labsTidy: true }, ...opts });
+    const v = await t.open(APP, { w: 1100, h: 760, settings: {}, ...opts });
     await v.frame.getByRole("option", { name: "Shared desk" }).click();
     await v.frame.locator(".file-row", { hasText: "Harbour launch plan.md" }).waitFor({ timeout: 20000 });
     return v;
   };
-  const tidy = async (f) => { await f.getByRole("button", { name: "More", exact: true }).click(); await f.getByRole("menuitem", { name: "Tidy this folder…" }).click(); const s = f.getByRole("dialog", { name: "Tidy Shared desk" }); await s.locator(".tidy-group").first().waitFor(); return s; };
+  const tidy = async (f) => { await f.getByRole("button", { name: "More", exact: true }).click(); await f.getByRole("menuitem", { name: "More…" }).click(); await f.getByRole("menuitem", { name: "Tidy this folder…" }).click(); const s = f.getByRole("dialog", { name: "Tidy Shared desk" }); await s.locator(".tidy-group").first().waitFor(); return s; };
   const line = (f) => f.locator('[data-mini-region="file-column/job-result"]');
 
   await check("switch off: nothing in the menu", async () => {
-    const { page, frame } = await open({ settings: {} });
+    const { page, frame } = await open({ settings: { labsTidy: false } });
     await frame.getByRole("button", { name: "More", exact: true }).click();
     await frame.getByRole("menuitem", { name: "Open Trash" }).waitFor();
+    await frame.getByRole("menuitem", { name: "More…" }).click();
     assert.equal(await frame.getByRole("menuitem", { name: /Tidy/ }).count(), 0);
     await page.close();
   });
@@ -67,7 +68,7 @@ try {
   await check("leaves out, renames, moves for real, and one Undo puts everything back", async () => {
     const sheet = frame.getByRole("dialog", { name: "Tidy Shared desk" });
     await sheet.getByRole("tab", { name: "By kind" }).click();
-    await sheet.getByText("1 file stays where it is, in no clear group").waitFor();
+    await sheet.getByText("1 file stays where it is").waitFor();
     await sheet.getByRole("button", { name: "Rename the folder Documents" }).focus();
     await page.keyboard.press("Enter");
     await page.keyboard.type("Reading");
@@ -80,7 +81,7 @@ try {
     assert.equal(readFileSync(join(desk, "Pictures/Signs.png"), "utf8"), "older signs");
     assert.equal(readFileSync(join(desk, "Reading/NW-104 brief.md"), "utf8"), "NW-104 brief.md\n");
     await line(frame).getByRole("button", { name: "Undo" }).click();
-    await line(frame).getByText("Put back 19 items. The 5 folders made for them went to Trash.").waitFor({ timeout: 30000 });
+    await line(frame).getByText("Put back 19 items. The 5 empty folders made for them are gone.").waitFor({ timeout: 30000 });
     assert.deepEqual(readdirSync(desk).sort(), before);
     assert.ok(existsSync(join(desk, "Pictures/Signs.png")));
     await snap(page, "tidy-undone-light-wide");

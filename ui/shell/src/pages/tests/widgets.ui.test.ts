@@ -374,9 +374,9 @@ describe("the sidebar widget block", () => {
       await act(async () => { presenting.value = false; orgAudience.value = { person: "hidden" }; });
       expect(button(root, "Open Notes")).toBeUndefined();
     } finally { await act(async () => { presenting.value = false; orgAudience.value = {}; }); }
-    await act(async () => { fail(new Error("read failed")); });
+    await act(async () => { fail(new Error("Notes did not answer.")); });
     await settle();
-    expect(root.textContent).toContain("read failed");
+    expect(root.textContent).toContain("Could not refresh: Notes did not answer.");
     await act(async () => { must(button(root, "Open Notes")).click(); });
     expect(layout.value.items.some((item) => item.appId === NOTES.id)).toBe(true);
   });
@@ -546,6 +546,20 @@ describe("the sidebar widget block", () => {
     expect(resume).toHaveBeenCalledWith(NOTES.id, "recent", undefined);
   });
 
+  it("keeps what it last showed beside how old that is, and reads an app that came back anew", async () => {
+    widgetNow.value = Date.now();
+    const data = { kind: "list", value: 3, subtitle: "open", items: [{ title: "One" }] } as never;
+    await mountBlock(st({ status: "error", error: "x is undefined", updatedAt: Date.now() - 14 * 60_000, data }));
+    expect(root.querySelector(".sw-subtitle")?.textContent).toBe("3 open · 14 min ago");
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Could not refresh. Updated 14 min ago.");
+    expect(button(root, "Retry")).toBeDefined();
+    const last = () => read.mock.calls.at(-1);
+    for (const tap of eventTaps) tap({ type: "apps.changed", at: 1, appId: NOTES.id, change: "enabled" });
+    expect(last()?.at(-1)).toBe(true);
+    for (const tap of eventTaps) tap({ type: "apps.changed", at: 1, appId: "dev.other", change: "enabled" });
+    expect(last()?.at(-1)).toBe(false);
+  });
+
   it("keeps its place when the app is off and offers to turn it on", async () => {
     await mountBlock(st({ status: "off", reason: "disabled", data: null }));
     expect(root.querySelector(".sw")).not.toBeNull();
@@ -553,11 +567,11 @@ describe("the sidebar widget block", () => {
     expect(button(root, "Turn on")).toBeDefined();
   });
 
-  it("keeps a card at rest to one row: what to do about a widget stands where its detail goes, and is heard once", async () => {
+  it("keeps a card at rest to one row: what it last said, that it is paused and what to do about it, heard once and in full", async () => {
     await mountBlock(st({ status: "paused", reason: "Paused: used too much" }));
     const row = must(root.querySelector(".sw-h"));
     expect(root.querySelector(".sw-status")).toBeNull();
-    expect(row.querySelector(".sw-subtitle")?.textContent).toBe("Paused: used too much");
+    expect(row.querySelector(".sw-subtitle")?.textContent).toMatch(/12.* · paused$/);
     expect(row.querySelector(".sw-line")?.getAttribute("aria-hidden")).toBe("true");
     expect(row.querySelector('[role="status"]')?.textContent).toBe("Paused: used too much");
     expect(row.contains(must(button(root, "Resume")))).toBe(true);

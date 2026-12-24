@@ -1,6 +1,6 @@
 import { bare, boardDoneColumn, reviewMoveReason } from "./core";
 import { Fragment, type ComponentChildren } from "preact";
-import { mergeText, mini, type CollabRoom } from "@mini/sdk";
+import { MAKE_APP_LABEL, mergeText, mini, type CollabRoom } from "@mini/sdk";
 import { viewClient } from "./api";
 import { pickName } from "./boardPeople";
 import { buildTaskPrompt } from "./handoff";
@@ -8,7 +8,7 @@ import { botLabel, loadBotPictures, loadBots, myBotAddress } from "./bots";
 import { applyDecisionTemplate, hasTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, BotAvatar, Button, Dialog, Disclosure, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, MenuSep, Pill, Popover, Sheet, Skeleton, WentTo, ago, modKey, modPressed, useBringUp, useWentTo, ADD_TO_PROJECT, addToProject, useCanAddToProject, useProjectHere } from "@mini/kit";
+import { Avatar, BotAvatar, Button, Dialog, Disclosure, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, MenuSep, Pill, Popover, Sheet, Skeleton, WentTo, ago, modKey, modPressed, useBringUp, useMakeApp, useWentTo, ADD_TO_PROJECT, addToProject, useCanAddToProject, useProjectHere } from "@mini/kit";
 import { botLookOf, userAddress } from "@mini/types";
 import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValue, FieldValues, Milestone, Risk, Task } from "./core";
@@ -28,6 +28,8 @@ import { StepsList, StepsStart, useSteps } from "./StepsList";
 import { keepBreaks, onlySteps, stepsOf } from "./steps";
 import { CommentWriters, NotesTaken, TaskPeople, useSayWriting } from "./presence";
 import { onThisBoard, openRecipesFor, useRecipesHere } from "./recipeThis";
+import { taskSeed } from "./makeAppFrom";
+import { makeAppThis } from "./makeAppThis";
 import { TaskProposals } from "./TaskProposals";
 import { usePlanTime } from "./PlanTime";
 import { planTask } from "./taskTime";
@@ -43,6 +45,7 @@ import { shownTask } from "./openTasks";
 import { useHandOver } from "./HandOver";
 import { useHowGoing } from "./AskProgress";
 import { ApprovalSaid, useApprovalWords } from "./ApprovalWords";
+import { useInboxSeen } from "./inboxSeen";
 import { NewBelow, NewLine, useNewLine, type NewComments } from "./NewComments";
 import { ViaPill } from "./ViaPill";
 import { COMMENT_BOX, MentionBox, TOLD_LINE, ToldLine } from "./MentionBox";
@@ -324,6 +327,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
   const setDiscard = (review?: typeof discard) => { currentDiscard.current = review; renderDiscard(review); };
   const [showProposals, setShowProposals] = useState(false);
   const recipesHere = useRecipesHere();
+  const makeApp = useMakeApp(); // Labs
   const [sheetMenu, setSheetMenu] = useState<{ x: number; y: number } | null>(null);
   const [reviewDraft, setReviewDraft] = useState<Pick<TaskPatch, "title" | "notes">>();
   useEffect(() => { if (!canEdit) setReviewDraft(undefined); }, [canEdit]);
@@ -634,6 +638,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
   handWords.current = () => hand.words() || how.words();
   useEffect(() => { if (comments) onHeard?.(task.id, comments); }, [comments]);
   const news = useNewLine({ reads, task, comments, meId, end: listEnd, busy: () => dirty || !!commentDraft.current.text.trim() });
+  useInboxSeen({ on: !personal, api, taskId: task.id, comments, meId, end: listEnd });
   useLayoutEffect(() => {
     if (!blockFollowing) return;
     const blocked = () => !sheet.open || dirty || !draftReviewed() ||
@@ -1042,6 +1047,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
           }}>Bring up in a meeting…</MenuItem>}
           {canAddToProject && meId && <MenuItem icon="folder" onClick={askProject}>{ADD_TO_PROJECT}</MenuItem>}
           {recipesHere && onThisBoard(task, !!data.board.personal, project) && <MenuItem icon="wand" disabled={dirty || saving} onClick={() => { closeSheetMenu(); openRecipesFor(task); }}>Run a recipe on this…</MenuItem>}
+          {makeApp && onThisBoard(task, !!data.board.personal, project) && <MenuItem icon="puzzle" disabled={dirty || saving || steps.busy()} onClick={() => { closeSheetMenu(); makeAppThis(taskSeed(task)); }}>{MAKE_APP_LABEL}</MenuItem>}
           <MenuItem icon="copy" onClick={copyTitle}>Copy title</MenuItem>
         </Popover>
       )}

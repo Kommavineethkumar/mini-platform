@@ -248,6 +248,12 @@ describe("toolbarMenu", () => {
     expect(m[at + 1]?.id).toBe("s9");
     expect(ids({ ...base, web: false })).not.toContain(KEPT_ABOUT_ITEM);
   });
+  it("offers Make an app from this right after the recipe row, only while Mini offers it", () => {
+    expect(ids(base)).not.toContain("page:makeApp");
+    const m = toolbarMenu({ ...base, makeApp: true });
+    expect(m[m.findIndex((x) => x.id === "page:recipe") + 1]).toEqual({ id: "page:makeApp", label: "Make an app from this…", icon: "puzzle" });
+    expect(ids({ ...base, makeApp: true, web: false })).not.toContain("page:makeApp");
+  });
   it("offers pointing a part out to the Agent only with the Labs switch on, on a web page, in the main window", () => {
     expect(ids(base)).not.toContain("menu:designPick");
     expect(ids({ ...base, designPick: false })).not.toContain("menu:designPick");
@@ -331,6 +337,12 @@ describe("toolbarMenu", () => {
     const m = ids({ ...base, snoozed: [{ id: "t9", title: "x", until: "y" }], hasPrivateTabs: true });
     expect(new Set(m).size).toBe(m.length);
   });
+});
+
+it("offers a page's files only where the page can be saved from", () => {
+  expect(toolbarMenu({ ...base, files: true }).find((m) => m.id === "menu:files")).toEqual({ id: "menu:files", label: "Save files from this page…", icon: "download" });
+  expect(toolbarMenu(base).some((m) => m.id === "menu:files")).toBe(false);
+  expect(toolbarMenu({ ...base, files: true, web: false }).some((m) => m.id === "menu:files")).toBe(false);
 });
 
 describe("suggestionRows", () => {

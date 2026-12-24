@@ -4,7 +4,7 @@ import { profiles } from "../profileState";
 import { computed, signal, useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { ACTED_MS, Button, Chip, Dialog, Empty, Field, Icon, IconButton, MenuItem, MenuSep, PageHead, Pill, RollingTally, SETTLE_SM, Segmented, Select, inShell, isApplePlatform, keyClick, useDelayed, useListMotion, useSettle } from "@mini/kit";
+import { ACTED_MS, Button, Chip, Dialog, Empty, Field, Icon, IconButton, MenuItem, MenuSep, PageHead, Pill, RollingTally, SETTLE_SM, Segmented, Select, inShell, inProjectLabel, isApplePlatform, keyClick, useDelayed, useListMotion, useProjectHere, useSettle } from "@mini/kit";
 import { occlude } from "../shell";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkFile, undoBookmarkImport, type BookmarkImport, type ImportBatch } from "../core/bookmarkImport";
 import { bookmarksFile, bookmarksFileName } from "../core/bookmarkExport";
@@ -21,7 +21,7 @@ import { OPEN_ALL_CAP, bookmarkUrlKey, fileBookmarks, fileBookmarksBack, findBoo
 import { siteSearchUrl, type SiteSearch } from "../core/siteSearch";
 import { hostOf, parseInput } from "../core/url";
 import { linkFor } from "../core/teamLinks";
-import { teamLinks } from "../teamPages";
+import { laterSide, teamLinks } from "../teamPages";
 import { START_KEPT_MAX, START_ROW, keepSite, keptOnStart, letGoSite, putSiteBack, startTiles, takeSiteOff } from "../core/startSites";
 import { changeStartSites, loadStartSites, startSites } from "../startSites";
 import { bookmarkPage } from "../bookmarkActions";
@@ -36,8 +36,12 @@ import { focusFell, useFocusBack } from "./focusFell";
 import { usePageSearchKeys } from "./pageSearch";
 import { StartWidgets } from "./StartWidgets";
 import { setLaterReading } from "../readLater";
-import { StartTeam } from "./StartTeam";
-import { StartLater } from "./StartLater";
+import { StartSlash } from "./StartSlash";
+import { StartWalks } from "./StartTeam";
+import { StartLate, StartUpdates, useStartNews } from "./StartUpdates";
+import { StartLater, StartLaterAll, laterRows } from "./StartLater";
+import { StartClosed, StartClosedAll, closedRows } from "./StartClosed";
+import { StartProject, StartProjectAll, projectTabLabel } from "./StartProject";
 import { useOpens, useStepSettle } from "./rowMotion";
 import { ClearDataPanel } from "./ClearData";
 import { ProjectOnlyRow, pageOf, useProjectOnly } from "./ProjectOnly";
@@ -50,6 +54,9 @@ import { lookAgainOn, snapshots } from "../lookAgain";
 import { historyChipText, historyOpensAtChange, historyRowTitle } from "../core/lookAgainHistory";
 import { historyChangeFor, lookUpHistoryChanges, resetHistoryChanges, type HistoryViewer } from "../lookAgainHistory";
 import { lookUpTileChanges, resetTileChanges, tileChangeFor, type TileViewer } from "../lookAgainTiles";
+import { recipesHere } from "@mini/sdk/recipe-offer";
+import { SEVERAL_MAX } from "@mini/sdk/run-on-several";
+import { forBookmarks } from "../recipeThis";
 
 // ---------------------------------------------------------------- start page
 
@@ -116,8 +123,12 @@ function setStartersHidden(v: boolean) {
   }).catch(() => { /* kept for this session */ });
 }
 
-export type StartPick = "recent" | "bookmarks";
-/** Stored per person: which list the start page's row shows. */
+/** The start page's one list, by tab. The rest of them are one press away, and a tab with nothing in it is not there. */
+export type StartPick = "project" | "recent" | "bookmarks" | "later" | "closed";
+/** In the order of the tabs. With no choice stored, the first that has something is shown. */
+const START_PICKS: readonly StartPick[] = ["project", "recent", "bookmarks", "later", "closed"];
+const PICK_LABELS: Record<StartPick, string> = { project: "Project", recent: "Recent", bookmarks: "Bookmarks", later: "Read later", closed: "Recently closed" };
+/** Stored per person: which list the start page shows. */
 export const START_PICK_KEY = "browser.startPick";
 /** null until read; "none" when nothing is stored. */
 export const startPick = signal<StartPick | "none" | null>(null);
@@ -126,7 +137,7 @@ async function loadStartPick() {
   let saved: StartPick | "none" = "none";
   try {
     const v = await mini.kv.get<string>(START_PICK_KEY);
-    if (v === "recent" || v === "bookmarks") saved = v;
+    saved = START_PICKS.find((x) => x === v) ?? "none";
   } catch { /* Start with the available list when the saved preference cannot be read. */ }
   // The list switch is usable while storage loads; its newer choice wins.
   if (startPick.peek() === null) startPick.value = saved;
@@ -277,7 +288,7 @@ function StartSearch({ onOpen, privateTab, viewer, draft, onDraftChange }: {
     <div class="start-field" ref={field}>
       <form role="search" aria-label="Search or enter address" class={`start-search${privateTab ? " private" : ""}`} onSubmit={submit} onKeyDown={holdEnter}>
         <span class="start-search-ic" aria-hidden="true"><Icon name="search" size={18} /></span>
-        <input ref={input} type="text" name="q" value={text} aria-label="Search or enter address" autoComplete="off" spellcheck={false}
+        <input ref={input} type="text" name="q" value={text} aria-label="Search or enter address" aria-keyshortcuts="/" autoComplete="off" spellcheck={false}
           placeholder={shownScope === "web" ? "Search or type an address" : `Search ${label} or type an address`}
           onCompositionStart={() => composition(true)}
           onCompositionEnd={e => { composition(false); finishText(e.currentTarget.value); }}
@@ -285,6 +296,7 @@ function StartSearch({ onOpen, privateTab, viewer, draft, onDraftChange }: {
             if (e.isComposing) composition(true);
             if (composing.current) setText(e.currentTarget.value); else finishText(e.currentTarget.value);
           }} />
+        <StartSlash />
         <button type="submit" class="start-go" aria-label={shownScope === "web" ? "Go" : `Search ${label} or open address`} title={shownScope === "web" ? "Go" : `Search ${label} or open address`} disabled={unfinished || !text.trim()}><Icon name="right" size={14} /></button>
         <button type="button" ref={chip} class="start-scope-chip" aria-expanded={!!menu} aria-controls={menu ? scopeListId : undefined} aria-label={`Search with: ${label}`} onClick={toggleMenu}>
           {label}<Icon name="down" size={12} />
@@ -760,17 +772,28 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
     if (active !== focus.from && active !== document.body) return;
     (hidden ? showSuggestions.current : hideSuggestions.current)?.focus({ preventScroll: true });
   }, [hidden, showStarters, fresh]);
+  // What only the person may see: a private tab leaves no trace, and the agent can read its own tab.
+  const own = !privateTab && !viewer?.agent;
+  const projectHere = useProjectHere();
+  const project = own && projectHere?.pages.length ? projectHere : null;
+  const news = useStartNews(!own);
   const lists = { recent: privateTab ? [] : recent, bookmarks: showStarters ? [] : marks.slice(0, START_TILES) };
-  const both = lists.recent.length > 0 && lists.bookmarks.length > 0;
+  const has: Record<StartPick, boolean> = {
+    project: !!project, recent: lists.recent.length > 0, bookmarks: lists.bookmarks.length > 0,
+    later: own && laterRows(viewer?.profile).length > 0, closed: own && closedRows().length > 0,
+  };
+  const picks = START_PICKS.filter((x) => has[x]);
   const stored = startPick.value;
-  const pick: StartPick = stored && stored !== "none" && lists[stored].length ? stored : lists.recent.length ? "recent" : "bookmarks";
-  const tiles = lists[pick];
-  // The other list was picked: its tiles settle where the first ones stood. Only the person's pick counts, not the saved one being read.
+  const pick = picks.find((x) => x === stored) ?? picks[0];
+  const tiles = pick === "recent" || pick === "bookmarks" ? lists[pick] : [];
+  const nameOfPick = pick === "recent" ? "Recently visited" : pick === "project" && project ? inProjectLabel(project) : pick ? PICK_LABELS[pick] : "";
+  // Another list was picked: its pages settle where the first ones stood. Only the person's pick counts, not the saved one being read.
   const tilesBox = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState(0);
   useSettle(tilesBox, picked, SETTLE_SM);
   const startBox = useRef<HTMLDivElement>(null);
-  useListMotion(startBox, [...(showStarters ? ["starters"] : []), ...(fresh ? ["import"] : [])], { selector: ":scope > [data-flip-key]" });
+  const showsNews = news.rows.length > 0 || !!news.team;
+  useListMotion(startBox, [...(showsNews ? ["new"] : []), ...(showStarters ? ["starters"] : []), ...(fresh ? ["import"] : [])], { selector: ":scope > [data-flip-key]" });
   // A tile's own menu, as on History and Bookmarks. A suggested site keeps its own bookmark button, so its menu leaves that out.
   const menu = useRowMenu();
   const menuTile = menu.at ? [...tiles, ...(showStarters ? STARTERS : [])].find((t) => t.url === menu.at?.id) : undefined;
@@ -814,7 +837,11 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
       {/* Mini's band already shows this tab's title, but not as a heading: this is where a screen reader lands. */}
       <h1 class="sr-only">{privateTab ? "Private tab" : "New tab"}</h1>
       <StartMark privateTab={privateTab} />
-      <StartSearch onOpen={onOpen} privateTab={privateTab} viewer={viewer} draft={searchDraft} onDraftChange={onSearchDraftChange} />
+      <div class="start-top">
+        <StartSearch onOpen={onOpen} privateTab={privateTab} viewer={viewer} draft={searchDraft} onDraftChange={onSearchDraftChange} />
+        {own && <StartLate news={news} />}
+      </div>
+      {own && <StartUpdates news={news} onTeam={() => { laterSide.value = "team"; onOpen("mini://readlater"); }} />}
       {privateTab && <PrivateNote />}
       {menuTile && <PageRowMenu menu={menu} label="Page actions" url={menuTile.url} ways={{ background: onOpenBackground, beside: onOpenBeside }}>
         {!showStarters && !findBookmark(bookmarks.value, menuTile.url) && <MenuItem icon="bookmark" onClick={menu.pick(() => bookmarkPage({ url: menuTile.url, title: menuTile.title, private: privateTab }))}>Add to bookmarks</MenuItem>}
@@ -830,29 +857,36 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
       {!privateTab && !recent.length && !fresh && chosen.off.length > 0 && (
         <div class="start-import"><button type="button" class="btn ghost sm" onClick={() => void showTakenOff()}>Show hidden sites again</button></div>
       )}
-      {tiles.length > 0 && (
-        <section class="start-picks" aria-label={pick === "recent" ? "Recently visited" : "Bookmarks"}>
+      {pick && (
+        <section class="start-picks" aria-label={nameOfPick}>
           <div class="start-picks-head">
-            {both ? <Segmented label="Show" value={pick} onChange={(v) => { setStartPick(v); setPicked((n) => n + 1); }} items={[{ value: "recent", label: "Recent" }, { value: "bookmarks", label: "Bookmarks" }]} /> : <span class="start-picks-title">{pick === "recent" ? "Recent" : "Bookmarks"}</span>}
-            <button type="button" class="start-link" aria-label={pick === "recent" ? "See all history" : "See all bookmarks"} onClick={() => onOpen(pick === "recent" ? "mini://history" : "mini://bookmarks")}>See all<Icon name="right" size={12} /></button>
+            {picks.length > 1
+              ? <Segmented label="Show" value={pick} onChange={(v) => { setStartPick(v); setPicked((n) => n + 1); }} items={picks.map((value) => ({ value, label: value === "project" && project ? projectTabLabel(project) : PICK_LABELS[value] }))} />
+              : <h2 class="start-picks-title">{pick === "project" ? nameOfPick : PICK_LABELS[pick]}</h2>}
+            {pick === "project" && project ? <StartProjectAll project={project} />
+              : pick === "closed" ? <StartClosedAll />
+              : pick === "later" ? <StartLaterAll profile={viewer?.profile} onAll={() => { if (viewer?.id) setLaterReading(viewer.id, null); onOpen("mini://readlater"); }} />
+              : <button type="button" class="start-link" aria-label={pick === "recent" ? "See all history" : "See all bookmarks"} onClick={() => onOpen(pick === "recent" ? "mini://history" : "mini://bookmarks")}>See all<Icon name="right" size={12} /></button>}
           </div>
-          <div ref={tilesBox} class="start-tiles" role={both ? "tabpanel" : undefined}>
-            {tiles.map((t) => <PageTile key={"id" in t ? `bookmark:${t.id}:${t.url}` : t.url} kept={pick === "recent" && keptOnStart(chosen, t.url)} url={t.url} title={t.title} viewer={viewer} onOpen={onOpen} onOpenAtChange={onOpenAtChange} onOpenBackground={onOpenBackground} onOpenBeside={onOpenBeside} menu={menu} />)}
+          <div ref={tilesBox} class={tiles.length ? "start-tiles" : undefined} role={picks.length > 1 ? "tabpanel" : undefined}>
+            {pick === "project" && project ? <StartProject project={project} />
+              : pick === "closed" ? <StartClosed />
+              : pick === "later" ? <StartLater profile={viewer?.profile} middle={(url) => middleOpens(onOpenBackground, url)}
+                onOpen={(url, e, copy) => openPage(url, undefined, e, copy && viewer?.id ? () => { if (viewer.id) setLaterReading(viewer.id, copy); onOpen("mini://readlater"); } : onOpen, undefined, { background: onOpenBackground, beside: onOpenBeside })} />
+              : tiles.map((t) => <PageTile key={"id" in t ? `bookmark:${t.id}:${t.url}` : t.url} kept={pick === "recent" && keptOnStart(chosen, t.url)} url={t.url} title={t.title} viewer={viewer} onOpen={onOpen} onOpenAtChange={onOpenAtChange} onOpenBackground={onOpenBackground} onOpenBeside={onOpenBeside} menu={menu} />)}
           </div>
         </section>
       )}
       {showStarters && (
         <section class="start-picks starters" aria-label="Suggested sites" data-flip-key="starters">
           <div class="start-picks-head">
-            <span class="start-picks-title">Suggested</span>
+            <h2 class="start-picks-title">Suggested</h2>
             <button ref={hideSuggestions} type="button" class="start-link" onClick={e => toggleSuggestions(true, e)}>Hide suggestions</button>
           </div>
           <div class="start-tiles">{STARTERS.slice(0, START_TILES).map((s) => <StarterTile key={s.url} s={s} onOpen={onOpen} onOpenBackground={onOpenBackground} menu={menu} />)}</div>
         </section>
       )}
-      {!privateTab && !viewer?.agent && <StartTeam onAll={() => onOpen("mini://readlater")} />}
-      {!privateTab && !viewer?.agent && <StartLater profile={viewer?.profile} onAll={() => { if (viewer?.id) setLaterReading(viewer.id, null); onOpen("mini://readlater"); }} middle={(url) => middleOpens(onOpenBackground, url)}
-        onOpen={(url, e, copy) => openPage(url, undefined, e, copy && viewer?.id ? () => { if (viewer.id) setLaterReading(viewer.id, copy); onOpen("mini://readlater"); } : onOpen, undefined, { background: onOpenBackground, beside: onOpenBeside })} />}
+      {own && <StartWalks />}
       {fresh && (
         <div class="start-import" data-flip-key="import">
           <ImportBookmarksButton kind="ghost" />
@@ -860,7 +894,7 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
         </div>
       )}
       {/* Last, so it arrives under everything else and nothing above it moves when the Dashboard answers. */}
-      <StartWidgets privateTab={privateTab || !!viewer?.agent} />
+      <StartWidgets privateTab={!own} />
     </div></div></div>
   );
 }
@@ -1854,6 +1888,10 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
       </p>
     );
   };
+  // "Run a recipe on these…": asked once Select is on, so the button is there when the first bookmark is ticked.
+  const [recipes, setRecipes] = useState(false);
+  useEffect(() => { let live = true; if (selecting) void recipesHere(mini).then((here) => { if (live) setRecipes(here); }); return () => { live = false; }; }, [selecting]);
+  const recipe = recipes && tickedItems.length ? forBookmarks(tickedItems) : null;
   const now = Date.now();
   return (
     <div class="int"><div class="int-in bm-manager" style={{ maxWidth: 960 }}>
@@ -1917,6 +1955,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
               {b.folders.length > 0 && <div class="bm-picked-move"><Select ariaLabel="Move the selected bookmarks to a folder" value="" onChange={(v) => { if (v) void fileTicked(v === "none" ? null : v); }}
                 options={[{ value: "", label: "Move to…" }, { value: "none", label: "Unfiled" }, ...b.folders.map((f) => ({ value: f.id, label: f.name }))]} /></div>}
               {onOpenBackground && <Button size="sm" disabled={opening} onClick={() => void openTicked()}>{tickedItems.length > OPEN_ALL_CAP ? `Open the first ${OPEN_ALL_CAP}` : "Open"}</Button>}
+              {recipe && <Button size="sm" title={recipe.label} onClick={() => mini.ui.openView(recipe.view)}>{tickedItems.length > SEVERAL_MAX ? recipe.label : "Run a recipe…"}</Button>}
               <Button size="sm" icon="trash" onClick={() => void removeTicked()}>Remove</Button>
             </>}
             <span class="bm-picked-end">
