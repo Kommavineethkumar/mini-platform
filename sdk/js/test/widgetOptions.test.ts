@@ -1,7 +1,7 @@
 // What a person may choose about a widget. The manifest cases are shared with crates/mini-contract/src/widget_options.rs.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { readWidgetChoices, widgetOptionProblems, widgetOptionValue, withWidgetOption, type WidgetOption } from "@mini/types";
+import { readWidgetChoices, readWidgetNone, widgetOptionProblems, widgetOptionValue, withWidgetOption, type WidgetOption } from "@mini/types";
 import { checkWidgetData } from "../src/widgets";
 import { checkManifest } from "../src/vite";
 
@@ -55,6 +55,8 @@ describe("what `from` answers", () => {
       .toEqual([{ value: "a", label: "Launch plan", hint: "3 open" }]);
     expect([...(readWidgetChoices({ choices: [{ value: "a", label: "x".repeat(300) }] })[0]?.label ?? "")]).toHaveLength(80);
     expect(readWidgetChoices("no")).toEqual([]);
+    expect(readWidgetNone({ choices: [], none: " Add a label\nto a task. " })).toBe("Add a label to a task.");
+    expect([readWidgetNone({ choices: [] }), readWidgetNone({ none: 3 }), readWidgetNone({ none: "x".repeat(161) }), readWidgetNone("no")]).toEqual([undefined, undefined, undefined, undefined]);
   });
 });
 
@@ -63,7 +65,8 @@ describe("what a widget's data says was chosen", () => {
     const data = (chosen: unknown) => checkWidgetData({ kind: "metric", value: 1, chosen });
     expect(data({ text: "Website" })).toBeNull();
     expect(data({ gone: "note" })).toBeNull();
-    expect(data({ text: 3 })).toBe("chosen needs text or gone");
-    expect(data("Website")).toBe("chosen needs text or gone");
+    expect(data({ ask: "note" })).toBeNull();
+    expect(data({ text: 3 })).toBe("chosen needs text, gone or ask");
+    expect(data("Website")).toBe("chosen needs text, gone or ask");
   });
 });
