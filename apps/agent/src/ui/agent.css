@@ -159,7 +159,6 @@ body { background: var(--ground); overflow: hidden; }
 /* "Can't be undone" is a band with room around its words; its words keep the other lines' edges. */
 .req.mini-approval[data-variant="compact"] .mini-approval-cell[data-undo="no"] { margin-inline: calc(var(--sp-2) * -1); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-sm); }
 /* Review, when it leads the row, is pulled back by its side padding: its icon stands on the labels' edge. */
-.req.mini-approval .mini-approval-verbs > .btn.ghost[data-action="review"]:first-child { margin-inline-start: calc(var(--sp-2) * -1); padding-inline: var(--sp-2); }
 /* A request in the thread (TRUST-SPEC 5.11): the compact card, then what it would change (diff, stained values, preview). */
 .req-thread { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 /* Agent IDs (Labs): who an MCP call signs in as, on its own line above the card's note. Information only. */
@@ -475,7 +474,7 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .meter.near .meter-bar > span { background: var(--agent); }
 
 .composer { position: relative; }
-.slash { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: var(--sp-15); display: flex; flex-direction: column; gap: var(--sp-05); z-index: 35; max-height: 260px; overflow: auto; }
+.slash { box-sizing: border-box; position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: var(--sp-15); display: flex; flex-direction: column; gap: var(--sp-05); z-index: 35; max-height: 260px; overflow: auto; }
 /* A row's second line starts under its name, not under its icon, and is not letter-spaced as the group's heading is. */
 .slash .mrow { letter-spacing: normal; text-transform: none; }
 .slash .mrow > .s { padding-inline-start: calc(var(--sp-3) + var(--sp-15)); }
@@ -741,8 +740,8 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-scope { display: inline-flex; align-items: center; gap: 5px; }
 .bs-scope code { font-size: var(--fs-micro); color: var(--faint); }
 .bs-note { font-size: calc(11.5px * var(--text-scale)); line-height: 1.45; }
-.bs-error { color: var(--danger-ink); background: var(--danger-wash); border-radius: var(--c-card-r, var(--r-md)); padding: 7px var(--sp-25); }
-.bs-ok { color: var(--ok-ink); background: var(--ok-wash); border-radius: var(--c-card-r, var(--r-md)); padding: 7px var(--sp-25); }
+.bs-error { color: var(--danger-ink); background: var(--danger-wash); border-radius: var(--c-card-r, var(--r-md)); padding: var(--sp-2) var(--sp-25); }
+.bs-ok { color: var(--ok-ink); background: var(--ok-wash); border-radius: var(--c-card-r, var(--r-md)); padding: var(--sp-2) var(--sp-25); }
 @media (max-width: 560px) { .bs-scopes { grid-template-columns: 1fr; } }
 
 /* ---------------------------------------------------------------- recovery: only when something is stuck, in plain words */

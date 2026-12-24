@@ -21,8 +21,11 @@ vi.mock("../state", () => ({ tabs, uid: (p: string) => `${p}-${++n}` }));
 vi.mock("../pages", () => ({ evalIn: async () => ({ text: "Paid", rows: [], label: "Status", mark: null }) }));
 vi.mock("../elementPop", () => ({ pickElement }));
 vi.mock("../siteCards", () => ({ cardShown: signal(false), siteCards, siteCardsOn, readPage, copyPage, saveSiteCard, setAwakeSite, setReadyCard, removeSiteCard: vi.fn(async () => true), loadSiteCards: async () => {}, mayHaveCard: () => true }));
-const { SiteCardDialog } = await import("./SiteCardDialog");
-const { cardDraft, closeCardDraft, openCardDraft } = await import("../siteCardEdit");
+// The person picks on the page and presses Make card (cardParts.ts has its own tests).
+const startParts = vi.fn(async (id: string, o: { want?: string }): Promise<boolean> => openPickedDraft(id, "https://shop.example/orders/1234", { parts: [{ path: "#p" }], by: "person", want: o.want }));
+vi.mock("../cardParts", () => ({ startParts: (id: string, o: { want?: string }) => startParts(id, o) }));
+const { SiteCardDialog, pickedNote } = await import("./SiteCardDialog");
+const { cardDraft, closeCardDraft, openCardDraft, openPickedDraft } = await import("../siteCardEdit");
 
 let root: HTMLElement;
 const text = () => document.body.textContent ?? "";
@@ -38,12 +41,12 @@ afterEach(() => { act(() => { closeCardDraft(); render(null, root); }); root.rem
 
 it("asks for a part first, and says what a card can't do", () => {
   expect(text()).toContain("Live card for shop.example");
-  expect(text()).toContain("Pick a part of the page and it shows here.");
+  expect(text()).toContain("Pick parts of the page and they show here.");
   expect(text()).toContain("What the card reads stays on this device. It can't press anything or read what you type.");
   expect(text()).not.toContain("Save card");
 });
 it("fills the preview from the page once a part is picked, then saves", async () => {
-  await press("Pick a part of the page");
+  await press("Pick parts of the page");
   expect(document.querySelector(".sc-preview .mini-pagecopy")?.shadowRoot?.textContent).toContain("Paid as drawn");
   await press("Only the facts");
   expect(document.querySelector(".sc-preview")?.textContent).toContain("Paid");
@@ -57,7 +60,7 @@ it("fills the preview from the page once a part is picked, then saves", async ()
   expect(cardDraft.value).toBeNull();
 });
 it("asks once before picked parts are lost", async () => {
-  await press("Pick a part of the page");
+  await press("Pick parts of the page");
   await press("Cancel");
   expect(text()).toContain("Close without saving this card?");
   await press("Keep editing");
@@ -81,7 +84,7 @@ it("hands the person's words to the agent as a draft there, and closes", async (
   expect(cardDraft.value).toBeNull();
 });
 it("says when the agent suggested the card, and waits while another tab is in front", async () => {
-  await press("Pick a part of the page");
+  await press("Pick parts of the page");
   await act(async () => { cardDraft.value = cardDraft.value && { ...cardDraft.value, suggested: "agent" }; });
   expect(text()).toContain("The agent suggested this card. Check it, then save it or close it.");
   await act(async () => { render(h(SiteCardDialog, { front: "other" }), root); });
@@ -92,7 +95,7 @@ it("says when the agent suggested the card, and waits while another tab is in fr
 describe("refreshing a card while its tab is asleep", () => {
   const toggle = () => document.querySelector<HTMLElement>('[role="switch"][aria-label="Refresh while the tab is asleep"]');
   it("is off, and asks for the site before it is on", async () => {
-    await press("Pick a part of the page");
+    await press("Pick parts of the page");
     expect(toggle()?.getAttribute("aria-checked")).toBe("false");
     await act(async () => { toggle()?.click(); });
     expect(text()).toContain("Let cards open shop.example in the background?");
@@ -115,7 +118,7 @@ describe("refreshing a card while its tab is asleep", () => {
 it("has a switch for the cards Mini suggests, and says when a card is one", async () => {
   const toggle = document.querySelector<HTMLElement>('[aria-label="Let Mini suggest cards"]');
   expect(toggle).not.toBeNull();
-  await press("Pick a part of the page");
+  await press("Pick parts of the page");
   await act(async () => { cardDraft.value = cardDraft.value && { ...cardDraft.value, suggested: "mini" }; });
   expect(text()).toContain("Mini suggested this card. Check it, then save it or close it.");
 });
@@ -147,7 +150,7 @@ it("keeps the keyboard beside a part that is removed, and on Save card when savi
   });
   watch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["disabled"] });
   try {
-    await press("Pick a part of the page");
+    await press("Pick parts of the page");
     let fail = () => {};
     saveSiteCard.mockImplementationOnce(() => new Promise((_, no) => { fail = () => no(new Error("fixture")); }));
     [...document.querySelectorAll("button")].find((b) => b.textContent === "Save card")?.focus();
@@ -160,4 +163,17 @@ it("keeps the keyboard beside a part that is removed, and on Save card when savi
     expect(remove?.isConnected).toBe(false);
     await vi.waitFor(() => expect(document.activeElement?.closest(".sc")).not.toBeNull());
   } finally { watch.disconnect(); boxes.mockRestore(); }
+});
+it("picks on the page with the words typed here, and says who chose the parts", async () => {
+  const field = document.querySelector<HTMLInputElement>('input[placeholder="Order status and delivery day"]');
+  await act(async () => { field!.value = "only the status"; field!.dispatchEvent(new Event("input", { bubbles: true })); });
+  await press("Pick parts of the page");
+  expect(startParts).toHaveBeenCalledExactlyOnceWith("t", { want: "only the status" });
+  expect(text()).toContain("These are the parts you picked. Check the card, then save it.");
+  expect(saveSiteCard).not.toHaveBeenCalled();
+});
+it("words the note by who chose, and says when parts didn't fit", () => {
+  expect(pickedNote({ picked: { by: "agent", left: 0 }, want: "only the score" })).toBe("The agent chose this from the parts you picked, for “only the score”. Check the card, then save it.");
+  expect(pickedNote({ picked: { by: "fallback", left: 0 }, want: "x" })).toContain("The agent didn't choose, so these are the parts as you picked them.");
+  expect(pickedNote({ picked: { by: "person", left: 2 }, id: "c" })).toContain("2 parts didn't fit: a card shows up to 4.");
 });
