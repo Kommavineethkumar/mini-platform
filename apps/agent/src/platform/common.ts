@@ -105,11 +105,12 @@ export function asProviderGroups(v: unknown): ProviderGroup[] {
 
 export { modelKey, parseModelKey } from "../core/tools";
 
-/** The context window of the model a run will use: the chosen one, else the host's default model. */
-export function windowFor(models: ModelInfo[], provider?: string, model?: string): number | undefined {
-  const m = model ? models.find((x) => x.id === model && (!provider || x.provider === provider)) ?? models.find((x) => x.id === model) : models.find((x) => x.default) ?? models[0];
-  return m?.contextWindow;
+/** The model a run will use: the chosen one, else the host's default model. */
+export function modelFor(models: ModelInfo[], provider?: string, model?: string): ModelInfo | undefined {
+  return model ? models.find((x) => x.id === model && (!provider || x.provider === provider)) ?? models.find((x) => x.id === model) : models.find((x) => x.default) ?? models[0];
 }
+/** Its context window. */
+export const windowFor = (models: ModelInfo[], provider?: string, model?: string): number | undefined => modelFor(models, provider, model)?.contextWindow;
 
 /** The request id out of what `actions.invoke/ask` returns (`{request}`: an id or the request itself). */
 export function requestId(v: unknown): string | undefined {

@@ -31,7 +31,8 @@ export interface QuickEvent {
   notes: string[];
 }
 export type QuickRepeat = { every: string } | { daily: string };
-export interface QuickReminder { kind: "reminder"; title: string; at: number; needsTime: boolean; repeat: QuickRepeat | null; notes: string[] }
+/** `minutes`: a timer, which is that long from the moment it is started, to the second. */
+export interface QuickReminder { kind: "reminder"; title: string; at: number; needsTime: boolean; repeat: QuickRepeat | null; notes: string[]; minutes?: number }
 /** `due`: the start of that day. */
 export interface QuickTask { kind: "task"; title: string; due: number | null; notes: string[] }
 export interface QuickFocus { kind: "focus"; title: string; minutes: number; notes: string[] }
@@ -447,7 +448,7 @@ function timerFrom(line: string, r: Reading): QuickReminder | null {
   }
   if (!minutes || minutes > DAY_MINUTES) return null;
   const title = titleOf(rest, [], "for|to|on|called");
-  return { kind: "reminder", title: named(title) ? title : `${minutes % 60 ? `${minutes}-minute` : `${minutes / 60}-hour`} timer is up`, at: Math.ceil(r.now / MINUTE + minutes) * MINUTE, needsTime: false, repeat: null, notes: [] };
+  return { kind: "reminder", title: named(title) ? title : `${minutes % 60 ? `${minutes}-minute` : `${minutes / 60}-hour`} timer is up`, at: r.now + minutes * MINUTE, needsTime: false, repeat: null, notes: [], minutes };
 }
 
 function focusFrom(line: string): QuickFocus | null {

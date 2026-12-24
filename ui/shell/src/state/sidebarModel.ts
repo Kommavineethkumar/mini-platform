@@ -15,7 +15,7 @@
 import type { KinLink as PublishedKin } from "@mini/types";
 import { floatWaiting, floatWaitingEntries, waitsOnYou } from "./agentRow";
 
-export type SidebarLayout = "thread" | "rooms" | "browser" | "day" | "stacks" | "zero" | "sites" | "journal" | "tape";
+export type SidebarLayout = "thread" | "rooms" | "browser" | "day" | "stacks" | "zero" | "journal" | "tape";
 /** `aka`: the words a layout was called before, kept so a search for the old name still finds it. */
 export const LAYOUTS: { id: SidebarLayout; label: string; hint: string; aka?: readonly string[] }[] = [
   { id: "thread", label: "Classic", hint: "Today's groups on a timeline; Day, Groups or Tabs in one tap", aka: ["Thread + Lens", "Lens"] },
@@ -24,7 +24,6 @@ export const LAYOUTS: { id: SidebarLayout; label: string; hint: string; aka?: re
   { id: "day", label: "Day", hint: "Today on a timeline, with snoozed items under Later" },
   { id: "stacks", label: "Groups", hint: "One group open, the others below it with small pictures", aka: ["Stacks"] },
   { id: "zero", label: "To do", hint: "Open and snoozed items in an inbox", aka: ["Tab Zero"] },
-  { id: "sites", label: "Sites", hint: "Browse tabs by site" },
 ];
 /** Layouts behind a Labs switch: listed in the sidebar menu only while their lab is on (frame/Sidebar.tsx). */
 export const LAB_LAYOUTS: { id: SidebarLayout; label: string; hint: string; lab: "journal" | "tape" }[] = [
@@ -78,11 +77,11 @@ export const isSnoozed = (e: SbEntry, now: number) => (e.snoozedUntil ?? 0) > no
 // Never cache full URLs here. Closed tabs can carry large query strings and private fragments.
 // Plain lowercase DNS names are already canonical. Leave ports, numeric hosts, IDNs and userinfo to URL.
 const plainSite = /^https?:\/\/([a-z0-9.-]+\.[a-z]+)(?:[/?#]|$)/;
-function siteHost(url: string, field: "host" | "hostname"): string {
+function siteHost(url: string): string {
   const plain = plainSite.exec(url)?.[1];
   if (plain && !plain.includes("xn--")) return plain;
   try {
-    return new URL(url)[field];
+    return new URL(url).hostname;
   } catch {
     return "";
   }
@@ -91,7 +90,7 @@ function siteHost(url: string, field: "host" | "hostname"): string {
 /** `https://www.example.com/x` → `example.com`. */
 export function domainOf(url?: string): string {
   if (!url) return "";
-  const host = siteHost(url, "hostname").toLowerCase();
+  const host = siteHost(url).toLowerCase();
   return host.startsWith("www.") ? host.slice(4) : host;
 }
 
@@ -781,23 +780,6 @@ export function tidyPrompt(loose: readonly SbEntry[], piles: readonly Pile[]): s
     existing.length ? `Existing groups: ${existing.join(", ")}. Put a tab into one of these when it fits; otherwise make a new group with a short name.` : "Make a few groups with short names.",
     "Use the Browser's actions to group the tabs. Do not close any tab.",
   ].join("\n");
-}
-
-// Group only by the exact published host: no guessed registrable domain or private URL.
-export function buildSites(entries: readonly SbEntry[], now: number) {
-  const sites = new Map<string, SbEntry[]>();
-  const other: SbEntry[] = [];
-  const live = present(entries, now);
-  for (const e of live) {
-    const host = e.kind === "tab" && !e.redacted && e.url ? siteHost(e.url, "host") : "";
-    if (!host) other.push(e);
-    else {
-      let arr = sites.get(host);
-      if (!arr) { arr = []; sites.set(host, arr); }
-      arr.push(e);
-    }
-  }
-  return { sites: [...sites].map(([host, list]) => ({ host, entries: list })), other };
 }
 
 export function buildInbox(entries: readonly SbEntry[], now: number) {
