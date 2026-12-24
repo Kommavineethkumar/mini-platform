@@ -111,6 +111,7 @@ describe("all of it", () => {
     expect(did(p)).toEqual([]);
     expect(listOf(r.run)).toMatchObject({ status: "denied", error: "You said no: Not this month", together: { status: "none" } });
     expect(said(p.requests[1])).toMatchObject({ isError: true, content: expect.stringContaining("Not this month") });
+    expect(r.run.unresolved).toEqual(["Plan Lisbon (denied)"]); // whatever the answer says, the chat says it was not done
   });
   it("goes on without a question where the mode asks none, and on a Mini that has no lists", async () => {
     for (const none of [true, false]) {
