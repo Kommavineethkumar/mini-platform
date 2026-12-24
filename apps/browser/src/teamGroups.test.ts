@@ -127,14 +127,15 @@ describe("sharing a group", () => {
     expect(offered("a")).toBe("Share 2 more with the team…");
   });
 
-  it("does not tick a page whose address may let anyone in", async () => {
+  it("does not tick a page whose address may let anyone in, or that opens only on this network", async () => {
     await act(async () => {
       await dispatch({ type: "createGroup", id: "gtrip", name: "Trip", tabId: "a" });
       await open("k", { group: "gtrip", url: "https://k.example/d/9f8Kq2LmX7wPzR4tVb6NcY1sHj3Dg5Ae" });
+      await open("n", { group: "gtrip", url: "http://192.168.1.20/printer" });
       await wait();
     });
     await share();
-    expect([...need(dialog()).querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].map((x) => x.checked)).toEqual([true, false]);
+    expect([...need(dialog()).querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].map((x) => x.checked)).toEqual([true, false, false]);
     expect(need(dialog()).textContent).toContain("may open for anyone who has the address");
   });
 
