@@ -23,6 +23,12 @@ export function cpu(p: number): string {
   return p < 10 ? `${p.toFixed(1)}%` : `${Math.round(p)}%`;
 }
 
+/** A part of a whole, as a person would say it: `under 1%`, `2%`. */
+export function share(part: number, whole: number): string {
+  const p = whole > 0 && Number.isFinite(part) ? (part / whole) * 100 : 0;
+  return p <= 0 ? "0%" : p < 1 ? "under 1%" : `${Math.round(p)}%`;
+}
+
 /** `45 s`, `3 min`, `2 h 5 min`, `3 d 4 h`. */
 export function duration(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));

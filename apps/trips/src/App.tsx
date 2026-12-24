@@ -1,6 +1,9 @@
 // What is on screen: the list of trips, or one trip on one of its tabs. Every change goes through the worker's actions; App says what
 // was done and holds the way back. In a team it also holds the rooms of the trips that are shared there.
+import { useBrought, windowOpen } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { asksFirstStep, EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, useKeepFocus, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
@@ -32,7 +35,9 @@ export function App() {
   /** How often Mini asked for the first step (`startWith: "first"`). */
   const [first, setFirst] = useState(0);
   const [deleted, setDeleted] = useState(false);
-  const [importing, setImporting] = useState<{ trip?: string } | null>(null);
+  const [importing, setImporting] = useState<{ trip?: string; brought?: BroughtFile[] } | null>(null);
+  // A file chosen in Mini's "Bring something in" opens the import with it; something half written stays.
+  useBrought((take) => onBroughtFiles(mini, take), (brought) => (windowOpen() ? "Finish or close what is open in Trips first." : setImporting({ brought })));
   /** Text another app sent, for a booking, and which of them it is. */
   const [arrived, setArrived] = useState<{ text: string; n: number; /** Added for it just now. */ to?: TripRow } | null>(null);
   const [reminder, setReminder] = useReminder(), [reminding, setReminding] = useState(false);
@@ -74,6 +79,11 @@ export function App() {
     tell: (text, undo, sub) => {
       const id: number = say({ text, ...(sub ? { sub } : {}), ...(undo ? { actions: [{ label: "Undo", run: async () => {
         drop(id);
+        if (typeof undo === "function") {
+          await attempt(desk, async () => { const left = await undo(); if (left) say({ text: left }); });
+          await reload();
+          return;
+        }
         // The undone thing may be the trip on screen: a copy that goes away again.
         const leaving = undo.action === "trips.delete.v1" && undo.input.trip === place?.trip;
         try {
@@ -161,7 +171,7 @@ export function App() {
         open(r.trip.id);
         desk.tell(`Added: ${r.trip.name}`, r.undo);
       }} />}
-      {importing && <ImportTrip trip={importing.trip} desk={desk} onOpen={(id) => { if (id !== place?.trip) open(id); }} onClose={() => setImporting(null)} />}
+      {importing && <ImportTrip brought={importing.brought} trip={importing.trip} desk={desk} onOpen={(id) => { if (id !== place?.trip) open(id); }} onClose={() => setImporting(null)} />}
       {reminding && <RemindDialog was={reminder} onClose={() => setReminding(false)} onSave={async (next) => { await setReminder(next); setReminding(false); say({ text: next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off" }); }} />}
       {arrived && list && (into
         ? <PasteBooking key={arrived.n} trip={into} trips={mine} text={arrived.text} onClose={() => settled({})} onSave={async (v, to) => {

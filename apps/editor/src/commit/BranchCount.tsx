@@ -1,7 +1,7 @@
 // Review and commit (Labs, `labsCommit`), in the status bar: the branch and how many files changed. Only for a folder git
 // knows, or one it could know if it were allowed to be asked.
 import { formatShortcut, Icon } from "@mini/kit";
-import { branchWord, countWord } from "./model";
+import { branchWord, countWord } from "./changes";
 import { repoHere, repoName } from "../repos/here";
 import { useRepoDir } from "../repos/useRepoHere";
 import { type CommitView, useCommitState } from "./useCommit";

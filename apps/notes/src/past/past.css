@@ -1,0 +1,14 @@
+/* An earlier version of a shared note: what changed since, passage by passage. */
+.notes .past-version { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.notes .past-shows { flex: none; display: flex; padding: var(--sp-2) var(--sp-35); }
+.notes .past-passages { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) max(var(--sp-35), calc((100% - 720px) / 2)) var(--sp-10); line-height: var(--lh); } /* style-ok: the note's own reading column (textarea.body in styles.css) */
+.notes .past-passages > p { margin: 0; }
+.notes .past-passages:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.notes .past-passage { display: flex; flex-direction: column; gap: var(--sp-2); }
+.notes .past-change { display: flex; align-items: flex-start; gap: var(--sp-3); }
+.notes .past-lines { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.notes .past-change > .btn { flex: none; }
+.notes .history-note { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin: var(--sp-2) 0 0; font-size: var(--fs-meta); color: var(--muted); }
+.notes.compact .past-shows, .notes.compact .past-passages { padding-inline: var(--sp-4); }
+.notes.compact .past-change { flex-direction: column; gap: var(--sp-1); }
+.notes.compact .past-lines { width: 100%; }

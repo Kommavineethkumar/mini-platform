@@ -352,11 +352,14 @@ function PrivateNote() {
   );
 }
 
+/** A file on its way from "Bring something in" to the Bookmarks page. */
+export const broughtBookmarks = signal<File | null>(null);
+
 /**
  * "Import bookmarks or tabs…": pick an exported bookmarks file (Safari, Chrome, Arc, Edge, Firefox), see its folders and untick
  * any to leave out (ImportPreview.tsx, flow ONB-18), then merge in what is ticked. Read here as text; nothing is sent.
  */
-export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookmarks or tabs…" }: { size?: "" | "sm"; kind?: "" | "ghost" | "primary"; label?: string }) {
+export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookmarks or tabs…", takesBrought }: { /** The one that reads a file from "Bring something in". */ takesBrought?: boolean; size?: "" | "sm"; kind?: "" | "ghost" | "primary"; label?: string }) {
   const input = useRef<HTMLInputElement>(null);
   type Pick = { workspace: string | undefined };
   const activePick = useRef<Pick>();
@@ -408,10 +411,20 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
     });
     return () => { activePick.current = undefined; off(); };
   }, []);
-  const onFile = async (e: Event) => {
+  const onFile = (e: Event) => {
     const el = e.currentTarget as HTMLInputElement;
     const file = el.files?.[0];
     if (!file || activePick.current) { if (file && previewing.current) el.value = ""; return; }
+    void readPick(file, () => { el.value = ""; });
+  };
+  // A file brought to Mini's page "Bring something in" is read here as one chosen with this button.
+  const waiting = takesBrought ? broughtBookmarks.value : null;
+  useEffect(() => {
+    if (!waiting || activePick.current) return;
+    broughtBookmarks.value = null;
+    void readPick(waiting, () => {});
+  }, [waiting, held]);
+  const readPick = async (file: File, done: () => void) => {
     const pick: Pick = { workspace: mini.context?.workspace };
     activePick.current = pick;
     setImported(undefined);
@@ -444,7 +457,7 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
       if (activePick.current === pick) {
         if (!previewing.current) activePick.current = undefined;
         setBusy(false);
-        el.value = "";
+        done();
       }
     }
   };
@@ -1916,7 +1929,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     <div class="int"><div class="int-in bm-manager" style={{ maxWidth: 960 }}>
       <PageHead icon="bookmark" title={<span ref={bookmarksHeading} tabIndex={-1}>Bookmarks</span>} count={showCounts ? b.items.length : undefined} right={<div class="bm-head">
         {/* With nothing saved, bringing bookmarks over is the thing to do here. The button stays in its place, so its Undo does too. */}
-        <ImportBookmarksButton kind={nothingSaved ? "primary" : undefined} />
+        <ImportBookmarksButton takesBrought kind={nothingSaved ? "primary" : undefined} />
         {b.items.length > 0 && !readStatus && <Button size="sm" icon="download" title="Save every bookmark in a file that other browsers can import" onClick={exportBookmarks}>Export bookmarks</Button>}
       </div>} />
       {readStatus === "loading" && <p role="status">Loading saved bookmarks…</p>}

@@ -32,8 +32,9 @@ button.gather-box:hover > .pick-tick:not([data-on]) { box-shadow: inset 0 0 0 1.
 button.gather-box:disabled { opacity: .4; cursor: default; }
 .gather-head-row > .gather-box { padding-top: var(--sp-15); }
 @media (pointer: coarse) { .gather-box { width: 40px; min-height: 40px; } }
-.gather-chosen { flex: none; display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.gather-chosen > span { flex: 1; min-width: 0; }
+.gather-chosen { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-1); padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.gather-chosen > span { flex: 1 0 auto; }
+.notes .gather .gather-chosen > span { flex-basis: 100%; }
 .mini-sheet .gather-chosen { position: sticky; bottom: 0; background: var(--sheet); }
 .gather-where { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; margin-top: var(--sp-05); }
 .gather-from { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

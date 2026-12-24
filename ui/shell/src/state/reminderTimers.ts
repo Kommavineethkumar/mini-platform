@@ -8,6 +8,7 @@ import { screenShared } from "./glanceSafeStore";
 import { activityState, receiveActivity, shellActivities } from "./islandActivities";
 import { ADD_MS, ADD_TIME, CANCEL, LATE_MS, NEAR_MS, REMINDERS_APP, REMINDER_FIRE, REMINDER_LIST, REMINDER_REMOVE, REMINDER_SET, TIMER_OWNER, nearTimers, nextLook, readTimers, remindersChanged, timerActivity, timerName, type Timer } from "./reminderTimersModel";
 import { dropHabits } from "./reminderWent";
+import { startStopwatch } from "./stopwatch";
 import { appById, eventTaps, navigate, toast } from "./store";
 
 const known = signal<Timer[]>([]);
@@ -68,7 +69,7 @@ export function wireReminderTimers(): void {
   shellActivities.set(TIMER_OWNER, (op, action, id) => {
     const t = known.peek().find((x) => x.id === id);
     if (op === "open") { navigate("reminders"); return; }
-    if (id === "@new") { void start(Number(action)); return; }
+    if (id === "@new") { if (action === ISLAND_TIMER.stopwatch) startStopwatch(); else void start(Number(action)); return; }
     if (!t) return;
     if (op === "dismiss") hidden.value = new Map([...hidden.peek(), [t.id, t.at]]);
     else if (action === ADD_TIME) void addTime(t);

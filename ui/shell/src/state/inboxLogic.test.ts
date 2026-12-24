@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { handoverBody, movedBody, stuckBody, takeBackBody, trackBody } from "@mini/briefs/handover";
+import { askHowBody, handoverBody, movedBody, stuckBody, takeBackBody, trackBody } from "@mini/briefs/handover";
 import type { AppNotification, ContextsTree, OrgNotification } from "@mini/types";
 import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, isDiscussion, itemKey, markRead, mergeOrg, sameWork, workKey, onlineIn, presenceLabel, hush, pruneBook, targetOf, toItems, unreadCount, view, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
 
@@ -91,6 +91,8 @@ describe("inbox rows", () => {
     // It moves again, so nobody waits for the reader; a question they asked before still does.
     expect(one(stuck, said("b", 9, trackBody("u")))).toMatchObject({ in: "new", what: "is on track with", count: 2 });
     expect(one(said("q", 5, "@{u} is Friday fine?"), said("b", 9, trackBody("u")))).toMatchObject({ in: "yours", what: "asked you in" });
+    // Asked how it goes before the assignment was read: the question leads, since its answer says that the reader has it too.
+    expect(one({ ...task("g", 5), kind: "task_assigned", taskId: "t_g", title: "Fix it", assignee: "user:u" } as unknown as OrgNotification, said("q", 9, askHowBody("u")))).toMatchObject({ in: "yours", what: "asked you in", said: "How is this going?", count: 2 });
     // Told to somebody else: a mention like any other.
     expect(one(said("a", 5, stuckBody("zed", "see @{u}"))).what).toBe("mentioned you in");
   });
