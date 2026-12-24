@@ -1,0 +1,435 @@
+// Plan today (Labs): the view over the board where a person decides what to do today. On one side their open tasks, what
+// slipped first; on the other the ones they picked, in order, with how long each takes and whether that fits. What is picked
+// stays on this device (useToday.tsx). The board itself changes only through its own saves: a new date (planDates.ts), or done.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { mini } from "@mini/sdk";
+import { Button, Disclosure, EmptyPanel, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Segmented, useFocusScope, useListMotion } from "@mini/kit";
+import { namesById } from "./boardPeople";
+import { assignedUserId, assigneeKind, assigneeName, explain, indexFromY } from "./core";
+import type { Column, Person, Task } from "./core";
+import { dayLabel, isDay } from "./plan";
+import { moveDates, putBack } from "./planDates";
+import type { DateBoard } from "./planDates";
+import { DEFAULT_LENGTH, LENGTHS, addPicks, busyOn, clockWords, dropPicks, fitParam, fitWords, freeMinutes, isMine, leftOver, leftOverWords, lengthWords, movedWords, picksOn, placePick, placedOn, planGroups, quickDays, setLength, settleDay, todayTasks, whenDue } from "./planToday";
+import type { Free, Kept, Span, TodayTask } from "./planToday";
+import type { Changed } from "./severalTasks";
+import { isBlocked, openBlockers } from "./triage";
+import type { TodayState } from "./useToday";
+import { waitingColumns } from "./waiting";
+
+const SCHEDULE = "dev.mini.schedule", EVENTS = "schedule.events.list.v1", BLOCKS = "schedule.blocks.list.v1", FOCUS = "focus.session.start.v1";
+/** Rows shown in a group before "Show n more". */
+const GROUP_CAP = 10;
+const TICK_MS = 30_000;
+
+export interface PlanTodayProps {
+  tasks: Task[]; columns: Column[]; doneColumn: string | undefined; people: Person[]; meId: string; personal: boolean;
+  /** Where the board lives, in words. */
+  where: string;
+  /** The last refresh failed: what is shown is the last confirmed board. */
+  stale: boolean;
+  canWrite: boolean;
+  today: TodayState;
+  dates: DateBoard;
+  onDatesEnd: (changed: number, failed: boolean) => void;
+  /** Moves a task to another column, by the board's own rules (a review, a blocker, its undo). */
+  onMove: (t: Task, column: string) => void;
+  onOpen: (t: Task) => void;
+  onClose: () => void;
+}
+
+/** What the other apps say about today: which are installed, when the person is busy, and which tasks have a time already. */
+function useAround(day: string) {
+  const [ids, setIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [busy, setBusy] = useState<Span[] | "unread" | null>(null);
+  const [placed, setPlaced] = useState<ReadonlyMap<string, Span>>(() => new Map());
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => mini.activeInterval(() => setNow(new Date()), TICK_MS), []);
+  useEffect(() => {
+    let turn = 0, live = true;
+    const read = async () => {
+      const mine = ++turn, current = () => live && mine === turn;
+      // Which actions are here is asked first, so an app that is not installed is never asked.
+      const answer = await mini.cap<{ actions?: { id?: unknown }[] }>("actions.invoke", "list", {}).catch(() => null);
+      if (!current()) return;
+      const have = new Set((Array.isArray(answer?.actions) ? answer.actions : []).map((a) => String(a?.id)));
+      setIds(have); setNow(new Date());
+      if (!have.has(EVENTS)) { setBusy(null); setPlaced(new Map()); return; }
+      const [events, blocks] = await Promise.all([
+        mini.call<unknown>(EVENTS, { from: day, to: day, limit: 100 }).catch(() => null),
+        have.has(BLOCKS) ? mini.call<unknown>(BLOCKS, { from: day, to: day }).catch(() => null) : null,
+      ]);
+      if (!current()) return;
+      setBusy(busyOn(events, day) ?? "unread");
+      setPlaced(placedOn(blocks, day));
+    };
+    void read();
+    const offShown = mini.on("visibility", (visible) => { if (visible) void read(); });
+    const onFocus = () => void read();
+    window.addEventListener("focus", onFocus);
+    return () => { live = false; offShown(); window.removeEventListener("focus", onFocus); };
+  }, [day]);
+  return { schedule: ids.has(EVENTS), focus: ids.has(FOCUS), busy, placed, minute: now.getHours() * 60 + now.getMinutes() };
+}
+
+/** A date moved from here: the row keeps its place and says so until this view closes. */
+interface Moved { due: string | null; to: string | null; changed: Changed; alone: boolean }
+type Side = "choose" | "today";
+interface Menu { x: number; y: number; ids: string[]; form: boolean; dated: boolean }
+/** What was just done to the list of today, where it was done, with the way back. */
+interface Said { at: "offer" | number; text: string; undo: (k: Kept) => Kept }
+
+const quoted = (t: Pick<Task, "title">): string => `“${t.title}”`;
+const tasksWord = (n: number): string => `${n} ${n === 1 ? "task" : "tasks"}`;
+
+export function PlanToday(p: PlanTodayProps) {
+  const { day, kept, change } = p.today;
+  const root = useRef<HTMLElement>(null);
+  useFocusScope(root, { onEscape: () => p.onClose(), trap: true, first: ["[data-pt-add]", ".pt-back"] });
+  const around = useAround(day);
+
+  const picks = kept ? picksOn(kept, day) : [];
+  const list = useMemo(() => todayTasks(picks, p.tasks, p.doneColumn), [kept, day, p.tasks, p.doneColumn]);
+  const open = list.filter((x) => !x.done);
+  const [said, setSaid] = useState<Said | null>(null);
+  const [words, setWords] = useState("");
+  const say = (w: string) => setWords((cur) => (cur === w ? `${w}\u00a0` : w));
+
+  // ---- dates
+  const [moved, setMoved] = useState<ReadonlyMap<string, Moved>>(() => new Map());
+  const [notes, setNotes] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [saving, setSaving] = useState<ReadonlySet<string>>(() => new Set());
+  /** The last change of several at once: its words, and the tasks its one Undo puts back. */
+  const [batch, setBatch] = useState<{ text: string; ids: string[]; to: string | null } | null>(null);
+  const [menu, setMenu] = useState<Menu | null>(null);
+  const [rowMenu, setRowMenu] = useState<{ x: number; y: number; id: string } | null>(null);
+  const [side, setSide] = useState<Side>("choose");
+  const [shown, setShown] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const [restOpen, setRestOpen] = useState(false);
+  const live = useRef(true);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+
+  const byId = useMemo(() => new Map(p.tasks.map((t) => [t.id, t])), [p.tasks]);
+  const isOpen = (id: string) => { const t = byId.get(id); return !!t && t.column !== p.doneColumn && isMine(t, p.meId, p.personal); };
+  const over = kept ? leftOver(kept, day, isOpen) : null;
+  const overTasks = (over?.picks ?? []).flatMap((x) => byId.get(x.id) ?? []);
+  const groups = useMemo(() => planGroups({
+    tasks: p.tasks, columns: p.columns, doneColumn: p.doneColumn, meId: p.meId, personal: p.personal, today: day,
+    picked: new Set([...picks, ...(over?.picks ?? [])].map((x) => x.id)), moved: new Map([...moved].map(([id, m]) => [id, m.due])),
+  }), [p.tasks, p.columns, p.doneColumn, p.meId, p.personal, day, kept, moved]);
+
+  // ---- where the keyboard is: what was pressed often leaves with the press
+  const want = useRef<(() => HTMLElement | null | undefined) | null>(null);
+  useLayoutEffect(() => {
+    const find = want.current;
+    if (!find) return;
+    want.current = null;
+    (find() ?? root.current?.querySelector<HTMLElement>(".pt-back"))?.focus({ preventScroll: true });
+  });
+  const all = (sel: string) => [...(root.current?.querySelectorAll<HTMLElement>(sel) ?? [])];
+  /** After a task left the list: the next one to add, or the one before it, or the list it went to. */
+  const toNextAdd = (id: string) => {
+    const was = all("[data-pt-add]").findIndex((el) => el.dataset.ptAdd === id);
+    want.current = () => { const now = all("[data-pt-add]"); return now[Math.min(Math.max(0, was), now.length - 1)] ?? root.current?.querySelector<HTMLElement>(".pt-today-h"); };
+  };
+  const toRow = (id: string) => { want.current = () => all("[data-pt-add]").find((el) => el.dataset.ptAdd === id); };
+
+  // ---- today
+  const add = (t: Task) => {
+    toNextAdd(t.id);
+    const minutes = over?.picks.find((x) => x.id === t.id)?.minutes ?? DEFAULT_LENGTH;
+    setSaid(null);
+    change((k) => addPicks(k, day, [{ id: t.id, minutes }]));
+    say(`${t.title} added to Today. ${fitWords([...list, { task: t, minutes, done: false }], { kind: "none" })}`);
+  };
+  const remove = (x: TodayTask) => {
+    const at = picks.findIndex((q) => q.id === x.task.id), was = picks[at];
+    if (!was) return;
+    want.current = () => root.current?.querySelector<HTMLElement>(".pt-said button");
+    change((k) => dropPicks(k, day, [was.id]));
+    setSaid({ at: list.indexOf(x), text: `Removed ${quoted(x.task)} from Today.`, undo: (k) => addPicks(k, day, [was], at) });
+    say(`${x.task.title} removed from Today`);
+  };
+  const place = (id: string, before: string | null, focus?: HTMLElement | null) => {
+    if (focus) want.current = () => (focus.isConnected ? focus : null);
+    setSaid(null);
+    change((k) => placePick(k, day, id, before));
+    const rest = list.filter((x) => x.task.id !== id), at = before === null ? rest.length : rest.findIndex((x) => x.task.id === before);
+    say(`${byId.get(id)?.title ?? "Task"}, position ${at + 1} of ${list.length}`);
+  };
+  /** One step up or down among the tasks as they are shown. */
+  const step = (id: string, dir: 1 | -1, focus: HTMLElement | null) => {
+    const i = list.findIndex((x) => x.task.id === id);
+    if (i < 0 || !list[i + dir]) return;
+    place(id, (dir < 0 ? list[i - 1] : list[i + 2])?.task.id ?? null, focus);
+  };
+  const bring = () => {
+    if (!over) return;
+    const { day: from, picks: left } = over;
+    want.current = () => root.current?.querySelector<HTMLElement>(".pt-said button");
+    change((k) => settleDay(addPicks(k, day, left), from, true));
+    setSaid({ at: "offer", text: `${tasksWord(left.length)} brought along to Today.`, undo: (k) => settleDay(dropPicks(k, day, left.map((x) => x.id)), from, false) });
+    say(`${tasksWord(left.length)} brought along to Today`);
+  };
+  const leave = () => {
+    if (!over) return;
+    const from = over.day;
+    want.current = () => root.current?.querySelector<HTMLElement>(".pt-said button");
+    change((k) => settleDay(k, from, true));
+    setSaid({ at: "offer", text: "Not brought along. They are still on the board.", undo: (k) => settleDay(k, from, false) });
+  };
+  const undoSaid = () => {
+    if (!said) return;
+    want.current = () => (said.at === "offer" ? root.current?.querySelector<HTMLElement>(".pt-offer button") : all(".pt-pick")[said.at]?.querySelector<HTMLElement>("button"));
+    change(said.undo);
+    setSaid(null);
+    say("Undone");
+  };
+  const camefrom = useRef(new Map<string, string>());
+  const toggleDone = (x: TodayTask) => {
+    if (!p.doneColumn) return;
+    if (!x.done) { camefrom.current.set(x.task.id, x.task.column); p.onMove(x.task, p.doneColumn); return; }
+    const waiting = waitingColumns(p.columns, p.doneColumn);
+    const back = camefrom.current.get(x.task.id) ?? p.columns.find((c) => c.id !== p.doneColumn && !waiting.has(c.id))?.id ?? p.columns[0]?.id;
+    if (back) p.onMove(x.task, back);
+  };
+
+  // ---- moving dates, one run after another: each reads the board again first
+  const line = useRef<Promise<unknown>>(Promise.resolve());
+  const inLine = (ids: string[], work: () => Promise<{ changed: Changed[]; notes: Map<string, string> }>, then: (r: { changed: Changed[]; notes: Map<string, string> }) => void) => {
+    setSaving((s) => new Set([...s, ...ids]));
+    line.current = line.current.then(work).catch((e) => ({ changed: [], notes: new Map(ids.map((id) => [id, explain(e)])) })).then((r) => {
+      if (live.current) {
+        setSaving((s) => { const n = new Set(s); for (const id of ids) n.delete(id); return n; });
+        setNotes((n) => { const m = new Map(n); for (const id of ids) { const why = r.notes.get(id); if (why) m.set(id, why); else m.delete(id); } return m; });
+        then(r);
+      }
+      p.onDatesEnd(r.changed.length, r.notes.size > 0);
+    });
+  };
+  const moveTo = (ids: string[], to: string | null) => {
+    setMenu(null);
+    const seen = ids.flatMap((id) => byId.get(id) ?? []), alone = ids.length === 1;
+    if (!seen.length) return;
+    setBatch(null);
+    inLine(ids, () => moveDates(seen, to, p.dates), (r) => {
+      setMoved((m) => new Map([...m, ...r.changed.map((c): [string, Moved] => [c.id, { due: c.due, to, changed: c, alone }])]));
+      const title = seen[0]?.title ?? "";
+      const text = alone ? (r.changed.length ? `${title}: ${movedWords(to, day).toLowerCase()}` : r.notes.get(ids[0] ?? "") ?? "")
+        : `${r.changed.length ? `${tasksWord(r.changed.length)} ${to === null ? (r.changed.length === 1 ? "has no date now" : "have no date now") : movedWords(to, day).replace(/^M/, "m")}.` : "Nothing was moved."}${r.notes.size ? ` ${r.notes.size} ${r.notes.size === 1 ? "was" : "were"} not.` : ""}`;
+      if (!alone) setBatch({ text, ids: r.changed.map((c) => c.id), to });
+      say(text);
+      // The button that was pressed is gone: its row's Undo, or the one for all of them, has the keyboard now.
+      if (!document.activeElement || document.activeElement === document.body || document.activeElement === root.current)
+        want.current = () => (alone ? all("[data-pt-undo]").find((el) => el.dataset.ptUndo === ids[0]) ?? all("[data-pt-add]").find((el) => el.dataset.ptAdd === ids[0]) : root.current?.querySelector<HTMLElement>(".pt-batch button") ?? all("[data-pt-add]")[0]);
+    });
+  };
+  const undoMove = (ids: string[], to: string | null) => {
+    const back = ids.flatMap((id) => moved.get(id)?.changed ?? []);
+    setBatch(null);
+    inLine(ids, () => putBack(back, to, p.dates), (r) => {
+      const undone = r.changed.length;
+      setMoved((m) => { const n = new Map(m); for (const c of back) n.delete(c.id); return n; });
+      say(undone ? `${tasksWord(undone)} put back` : [...r.notes.values()][0] ?? "");
+      if (ids[0]) toRow(ids[0]);
+    });
+  };
+
+  // ---- the other apps
+  const inPlan = open.flatMap((x) => around.placed.get(x.task.id) ?? []);
+  const free: Free = !around.schedule || around.busy === null ? { kind: "none" } : around.busy === "unread" ? { kind: "unread" } : { kind: "free", minutes: freeMinutes(around.busy, around.minute, inPlan), now: around.minute };
+  const toPlace = open.filter((x) => !around.placed.has(x.task.id));
+  const openSchedule = () => mini.ui.openView({ app: SCHEDULE, view: "main", ...(toPlace.length ? { params: { fit: fitParam(day, toPlace) } } : {}) });
+  const starting = useRef(false);
+  const startFocus = async (x: TodayTask) => {
+    if (starting.current) return;
+    starting.current = true;
+    try {
+      const r = await mini.intents.send({ intent: "focus.start", data: { title: x.task.title, minutes: x.minutes, linkedTaskId: x.task.id } });
+      const status = (r.output as { session?: { status?: unknown } } | undefined)?.session?.status;
+      if (r.ok && status === "active") mini.ui.toast(`Focus started: ${x.task.title}, ${lengthWords(x.minutes)}.`);
+      else if (r.status === "pending") mini.ui.toast("Focus is waiting for your answer in Requests.");
+      else if (r.status !== "cancelled") mini.ui.toastError(r.error?.code === "conflict" ? "A focus block is already running. Finish it in Focus, then start this one." : r.error?.message ?? "Focus did not say that it started. Check Focus before trying again.");
+    } catch (e) { mini.ui.toastError(explain(e)); }
+    finally { starting.current = false; }
+  };
+
+  // ---- drag to put today in order (the keyboard has Alt with the arrows, and the row's menu)
+  const listRef = useRef<HTMLOListElement>(null);
+  const dragging = useRef<string | null>(null);
+  const [drop, setDrop] = useState<number | null>(null);
+  const indexAt = (y: number) => indexFromY(all(".pt-pick").filter((el) => el.dataset.ptPick !== dragging.current).map((el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; }), y);
+  const others = () => list.filter((x) => x.task.id !== dragging.current);
+  useListMotion(listRef, list.map((x) => x.task.id));
+
+  const names = namesById(p.people, p.meId);
+  const column = (t: Task) => p.columns.find((c) => c.id === t.column)?.name ?? "";
+  const withWhom = (t: Task): string => {
+    if (isMine(t, p.meId, p.personal)) return "";
+    const id = assignedUserId(t);
+    return assigneeKind(t) === null ? "Nobody has this now" : `With ${(id && names.get(id)) || assigneeName(t)} now`;
+  };
+  const held = (t: Task): string => { const b = openBlockers(t)[0]; return b ? `Waits for ${quoted(b)}` : isBlocked(t) ? "Blocked" : ""; };
+  const openMenu = (e: MouseEvent, ids: string[], dated: boolean) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setMenu({ x: Math.max(8, r.right - 240), y: r.bottom + 4, ids, form: false, dated });
+  };
+  const next = open[0];
+  const menuTask = rowMenu ? list.find((x) => x.task.id === rowMenu.id) : undefined;
+  useEffect(() => { if (rowMenu && !menuTask) setRowMenu(null); }, [rowMenu, menuTask]);
+
+  const row = (t: Task, group: string) => {
+    const m = moved.get(t.id), late = group !== "today" && isDay(t.due) && t.due < day, busy = saving.has(t.id), note = notes.get(t.id);
+    const facts = [group === "today" ? "" : whenDue(m ? m.due : t.due, day), column(t), held(t)].filter(Boolean);
+    return (
+      <li key={t.id} class="pt-row" data-moved={m ? "" : undefined} aria-busy={busy || undefined}>
+        <button type="button" class="pt-title" title={t.title} onClick={() => p.onOpen(t)}>
+          <span class="pt-t">{t.title}</span>
+          <span class="pt-m">{busy ? "Saving…" : m ? movedWords(m.to, day) : facts.join(" · ")}</span>
+        </button>
+        {busy ? null : m
+          ? m.alone && <span class="pt-acts"><button type="button" class="btn sm ghost" data-pt-undo={t.id} aria-label={`Undo the new date of ${t.title}`} onClick={() => undoMove([t.id], m.to)}>Undo</button></span>
+          : <span class="pt-acts">
+              {late && p.canWrite && <Button size="sm" kind="ghost" haspopup="menu" label={`Move the date of ${t.title}`} onClick={(e) => openMenu(e, [t.id], true)}>Move date</Button>}
+              <button type="button" class="btn sm" data-pt-add={t.id} aria-label={`Add ${t.title} to Today`} onClick={() => add(t)}><Icon name="plus" size={12} />Add</button>
+            </span>}
+        {note && !m && !busy && <p class="pt-note" role="status">{note}</p>}
+      </li>
+    );
+  };
+  const rows = (id: string, tasks: Task[]) => {
+    const cap = shown.get(id) ?? GROUP_CAP, cut = tasks.length > cap + 1 ? tasks.slice(0, cap) : tasks;
+    return <>
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back. */}
+      <ul class="pt-rows" role="list">{cut.map((t) => row(t, id))}</ul>
+      {cut.length < tasks.length && <Button size="sm" kind="ghost" onClick={() => {
+        const from = cut[cut.length - 1]?.id;
+        want.current = () => { const at = all(".pt-title"), i = at.findIndex((el) => el.closest(".pt-row")?.querySelector<HTMLElement>("[data-pt-add]")?.dataset.ptAdd === from); return at[i + 1]; };
+        setShown((s) => new Map([...s, [id, cap + 30]]));
+      }}>Show {Math.min(30, tasks.length - cut.length)} more</Button>}
+    </>;
+  };
+  const head = (title: string, n: number, more?: ComponentChildren) => <div class="pt-gh"><h3>{title} {n > 0 && <span class="num muted">{n}</span>}</h3>{more}</div>;
+  const nothing = kept && !over && groups.length === 0;
+
+  return (
+    <section ref={root} class="tb-lab pt" role="dialog" aria-modal="true" aria-label="Plan today" tabIndex={-1}>
+      <header class="tb-lab-head">
+        <Button kind="ghost" icon="left" class="pt-back" onClick={p.onClose}>Back</Button>
+        <h2 class="tb-lab-h">Plan today</h2>
+        <span class="tb-lab-where muted ell">{dayLabel(day, { weekday: "long", month: "long", day: "numeric" })}{p.where ? ` · ${p.where}` : ""}</span>
+      </header>
+      <div class="pt-sides"><Segmented<Side> label="What to show" value={side} onChange={setSide} items={[{ value: "choose", label: "Choose" }, { value: "today", label: `Today · ${open.length}` }]} /></div>
+      <div class="pt-body" data-side={side}>
+        <section class="pt-choose" aria-label="Tasks to choose from">
+          {p.stale && <p class="pt-stale muted">The board could not refresh, so this is the last confirmed board.</p>}
+          {!p.personal && !p.meId && <p class="muted" role="status">Finding the tasks assigned to you…</p>}
+          {over && <section class="pt-group pt-offer" aria-label={leftOverWords(over.day, day)}>
+            {head(leftOverWords(over.day, day), over.picks.length, <span class="pt-acts">
+              <Button size="sm" kind="ghost" onClick={leave}>Leave them</Button>
+              <Button size="sm" onClick={bring}>{over.picks.length === 1 ? "Bring it along" : `Bring all ${over.picks.length} along`}</Button>
+            </span>)}
+            {rows("offer", overTasks)}
+          </section>}
+          {said?.at === "offer" && <SaidLine text={said.text} onUndo={undoSaid} />}
+          {groups.map((g) => {
+            if (g.id === "rest") return <Disclosure key="rest" class="pt-group" title={g.title} sub={tasksWord(g.tasks.length)} open={restOpen} onToggle={setRestOpen}>{restOpen && rows("rest", g.tasks)}</Disclosure>;
+            const left = g.id === "slipped" ? g.tasks.filter((t) => !moved.has(t.id)) : g.tasks;
+            return (
+              <section key={g.id} class="pt-group" aria-label={g.title}>
+                {head(g.title, left.length, g.id === "slipped" && (left.length === 0 ? <span class="muted pt-hint">All of these have a new date.</span>
+                  : left.length > 1 && p.canWrite && <Button size="sm" haspopup="menu" disabled={left.some((t) => saving.has(t.id))} onClick={(e) => openMenu(e, left.map((t) => t.id), true)}>Move all {left.length}</Button>))}
+                {g.id === "slipped" && batch && <SaidLine class="pt-batch" text={batch.text} onUndo={batch.ids.length ? () => undoMove(batch.ids, batch.to) : undefined} />}
+                {rows(g.id, g.tasks)}
+              </section>
+            );
+          })}
+          {nothing && (p.personal || p.meId) && <EmptyPanel size="compact" icon={null} title={open.length ? "Every open task of yours is in Today" : p.personal ? "No open tasks" : "No open tasks are assigned to you"}
+            body={open.length ? undefined : "Add a task on the board and it can be picked here."} />}
+        </section>
+
+        <section class="pt-today" aria-label="Today">
+          <h3 class="pt-today-h" tabIndex={-1}>Today</h3>
+          <p class="pt-fit num" role="status">{kept ? fitWords(list, free) : ""}</p>
+          {kept && list.length === 0 && !said && <EmptyPanel size="compact" icon="sun" title="Nothing picked yet" body="Add the few tasks you mean to do today. They stay on this device." />}
+          {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back. */}
+          <ol ref={listRef} class="pt-picks" role="list" aria-label="Picked for today, in order"
+            onDragOver={(e) => { if (!dragging.current) return; e.preventDefault(); const at = indexAt(e.clientY); setDrop((d) => (d === at ? d : at)); }}
+            onDrop={(e) => { const id = dragging.current; if (!id) return; e.preventDefault(); const before = others()[indexAt(e.clientY)]?.task.id ?? null; dragging.current = null; setDrop(null); place(id, before); }}>
+            {list.map((x, i) => {
+              const { task: t } = x, at = around.placed.get(t.id);
+              const facts = [x.done ? "Done" : x === next ? "Next" : "", at && !x.done ? `In your schedule at ${clockWords(at.from)}` : "", x.done ? "" : column(t), x.done ? "" : whenDue(t.due, day), x.done ? "" : held(t), withWhom(t)].filter(Boolean);
+              const here = drop !== null && others()[drop]?.task.id === t.id, last = drop !== null && i === list.length - 1 && drop >= others().length;
+              return [
+                said?.at === i && <li key="said"><SaidLine text={said.text} onUndo={undoSaid} /></li>,
+                <li key={t.id} data-flip-key={t.id} data-pt-pick={t.id} class="pt-pick" data-done={x.done ? "" : undefined} data-drop={here ? "before" : last ? "after" : undefined} draggable
+                  onDragStart={(e) => { dragging.current = t.id; e.dataTransfer?.setData("text/plain", t.title); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; }}
+                  onDragEnd={() => { dragging.current = null; setDrop(null); }}
+                  onKeyDown={(e) => {
+                    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+                    e.preventDefault(); e.stopPropagation();
+                    step(t.id, e.key === "ArrowUp" ? -1 : 1, e.target instanceof HTMLElement ? e.target : null);
+                  }}>
+                  {/* biome-ignore lint/a11y/useSemanticElements: the tick follows the board's answer (a review or a blocker can refuse it), which a checkbox input would show too early */}
+                  <button type="button" role="checkbox" aria-checked={x.done} aria-label={`${t.title}, done`} class="mini-check pt-check" disabled={!p.canWrite} onClick={() => toggleDone(x)}>
+                    <span class="box" aria-hidden="true" data-checked={x.done ? "" : undefined}>{x.done && <Icon name="check" size={11} />}</span>
+                  </button>
+                  <button type="button" class="pt-title" title={t.title} onClick={() => p.onOpen(t)}>
+                    <span class="pt-t">{t.title}</span>
+                    <span class="pt-m">{facts.join(" · ")}</span>
+                  </button>
+                  <span class="pt-acts">
+                    {x.done ? null : <select class="inp sm pt-len" aria-label={`Time for ${t.title}`} value={String(x.minutes)} onChange={(e) => { const n = Number(e.currentTarget.value); change((k) => setLength(k, day, t.id, n)); }}>
+                      {LENGTHS.map((n) => <option key={n} value={String(n)}>{lengthWords(n)}</option>)}
+                    </select>}
+                    <IconButton icon="more" label={`More for ${t.title}`} haspopup="menu" expanded={rowMenu?.id === t.id} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setRowMenu({ x: Math.max(8, r.right - 220), y: r.bottom + 4, id: t.id }); }} />
+                  </span>
+                  {x === next && around.focus && <Button size="sm" icon="play" class="pt-go" onClick={() => void startFocus(x)}>Start focus</Button>}
+                </li>,
+              ];
+            })}
+            {said !== null && said.at !== "offer" && said.at >= list.length && <li key="said"><SaidLine text={said.text} onUndo={undoSaid} /></li>}
+          </ol>
+          {around.schedule && open.length > 0 && <div class="pt-foot"><Button kind="primary" icon="cal" onClick={openSchedule}>{toPlace.length ? "Put it in my schedule" : "Open my schedule"}</Button></div>}
+        </section>
+      </div>
+
+      {menu && !menu.form && <Popover x={menu.x} y={menu.y} width={240} label="Move the date" onClose={() => setMenu(null)}>
+        {quickDays(day).map((q) => <MenuItem key={q.day} icon="cal" sub={q.sub} onClick={() => moveTo(menu.ids, q.day)}>{q.label}</MenuItem>)}
+        <MenuItem icon="cal" onClick={() => setMenu({ ...menu, form: true })}>Pick a date…</MenuItem>
+        <MenuSep />
+        <MenuItem icon="x" onClick={() => moveTo(menu.ids, null)}>No date</MenuItem>
+      </Popover>}
+      {menu?.form && <Popover role="dialog" modal x={menu.x} y={menu.y} width={240} label="Pick a date" onClose={() => setMenu(null)}>
+        <DateForm n={menu.ids.length} onSet={(to) => moveTo(menu.ids, to)} />
+      </Popover>}
+      {rowMenu && menuTask && (() => {
+        const i = list.indexOf(menuTask), id = menuTask.task.id, close = () => setRowMenu(null);
+        const button = () => root.current?.querySelector<HTMLElement>(`[data-pt-pick="${CSS.escape(id)}"] .mini-ib`) ?? null;
+        return <Popover x={rowMenu.x} y={rowMenu.y} width={220} label={menuTask.task.title} onClose={close}>
+          <MenuItem icon="note" onClick={() => { close(); p.onOpen(menuTask.task); }}>Open task</MenuItem>
+          {around.focus && !menuTask.done && <MenuItem icon="play" onClick={() => { close(); void startFocus(menuTask); }}>Start focus</MenuItem>}
+          {i > 0 && <MenuItem icon="up" shortcut="Alt+↑" onClick={() => { close(); step(id, -1, button()); }}>Move up</MenuItem>}
+          {i < list.length - 1 && <MenuItem icon="down" shortcut="Alt+↓" onClick={() => { close(); step(id, 1, button()); }}>Move down</MenuItem>}
+          <MenuItem icon="x" onClick={() => { close(); remove(menuTask); }}>Remove from Today</MenuItem>
+        </Popover>;
+      })()}
+      <div class="sr-only" aria-live="polite" aria-atomic="true">{words}</div>
+    </section>
+  );
+}
+
+function SaidLine({ text, onUndo, class: cls = "" }: { text: string; onUndo?: (() => void) | undefined; class?: string }) {
+  return <p class={`pt-said ${cls}`}><span>{text}</span>{onUndo && <Button size="sm" onClick={onUndo}>Undo</Button>}</p>;
+}
+
+function DateForm({ n, onSet }: { n: number; onSet: (day: string) => void }) {
+  const [day, setDay] = useState("");
+  return (
+    <form class="col-room-form" noValidate onSubmit={(e) => { e.preventDefault(); if (isDay(day)) onSet(day); }}>
+      <Field label={n === 1 ? "New date" : `New date for ${n} tasks`} type="date" value={day} onInput={setDay} />
+      <div class="col-room-acts"><Button size="sm" kind="primary" type="submit" disabled={!isDay(day)}>Move</Button></div>
+    </form>
+  );
+}
