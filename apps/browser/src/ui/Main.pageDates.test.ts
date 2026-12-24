@@ -12,6 +12,7 @@ import { Main } from "./Main";
 import { ready as init, mini } from "../mini";
 import { lookForSchedule } from "../pageDates";
 import { boot, dispatch, uid } from "../state";
+import { openMenuGroup } from "../test-support/moreMenu";
 
 // biome-ignore lint/suspicious/noExplicitAny: a band command's input and answer are whatever that command takes
 const handlers = new Map<string, (input: any) => any>();
@@ -52,6 +53,7 @@ it("waits under More… while Schedule is here, and reads the tab in front", asy
   const id = await open("https://acme.example/launch");
   await schedule(true);
   expect(await openMore()).toBe(false);
+  await openMenuGroup("Save from this page");
   await act(async () => { row(LABEL)?.click(); await settle(); });
   expect(addPageDates).toHaveBeenCalledExactlyOnceWith(id);
   expect(document.querySelector('[role="menu"]')).toBeNull();
@@ -63,6 +65,7 @@ it("is not there without Schedule, nor for a private tab, an agent's or a page o
   await open("https://acme.example/launch");
   await schedule(false);
   await openMore();
+  await openMenuGroup("Save from this page");
   expect(row(LABEL)).toBeUndefined();
   await schedule(true);
   await open("https://acme.example/private", { private: true });

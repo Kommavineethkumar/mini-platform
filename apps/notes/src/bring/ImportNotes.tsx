@@ -1,5 +1,6 @@
 // The import window: choose or drop what another tool exported, see what would be added, what is here already and what stays
 // behind, then one button. With "Pictures in notes" on, the pictures of an export come along (keepPictures.ts). With nothing chosen it also offers the way back from the last import.
+import { useGiven } from "@mini/bring/brought";
 import { BringFiles, DROP_FILES_MAX, type BroughtFile } from "@mini/bring/drop";
 import { refusalWords } from "@mini/bring/text";
 import { BusyButton, Button, Checkbox, Dialog, Disclosure, ErrorNote, LinkButton, ProgressLine, ago } from "@mini/kit";
@@ -20,12 +21,14 @@ const SAMPLE = 5, LEFT_SHOWN = 100;
 export interface ImportNotesProps {
   /** The workspace the window was opened in: nothing is written to another one. */
   workspace: string | undefined;
+  /** Files chosen already, in Mini's "Bring something in". */
+  brought?: BroughtFile[];
   onAdded: (added: Added) => void;
   onTakeBack: (last: LastImport) => void;
   onClose: () => void;
 }
 
-export default function ImportNotes({ workspace, onAdded, onTakeBack, onClose }: ImportNotesProps) {
+export default function ImportNotes({ workspace, brought, onAdded, onTakeBack, onClose }: ImportNotesProps) {
   const [chosen, setChosen] = useState<string[]>([]);
   const [reading, setReading] = useState<Reading | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
@@ -80,6 +83,7 @@ export default function ImportNotes({ workspace, onAdded, onTakeBack, onClose }:
     if (now()) setProgress(null);
   };
 
+  useGiven(brought, (files) => choose(files));
   // The switch was pressed in Settings while the window is open: the same files are read again with it.
   const readWith = useRef(withPictures);
   useEffect(() => {
