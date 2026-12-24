@@ -257,7 +257,7 @@ export function App() {
           onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks(page.deck))} onAgain={() => review(page.deck, page.from, page.all)} />
       )}
       </div>
-      {files?.way === "import" && <ImportDialog decks={library?.decks ?? []} brought={files.brought} tell={tell} refresh={refresh} onClose={() => setFiles(null)} />}
+      {files?.way === "import" && <ImportDialog decks={library?.decks ?? []} team={team} brought={files.brought} tell={tell} refresh={refresh} onClose={() => setFiles(null)} />}
       {files?.way === "export" && <ExportDialog decks={library?.decks ?? []} deck={files.deck} tell={tell} onClose={() => setFiles(null)} />}
       {askingLimit && <NewPerDay value={limit} onClose={() => setAskingLimit(false)} onSave={async (n) => {
         setLimit(perDay(await mini.updateSettings({ newPerDay: n })));

@@ -1,7 +1,7 @@
 // One place to choose files or drop them, for an import dialog. A drop anywhere on it counts; a dropped folder gives its files.
 import { FilePicker } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import "./drop.css";
 import { filesUnder } from "./folder";
 
@@ -39,6 +39,17 @@ export interface BringFilesProps {
 export function BringFiles(p: BringFilesProps) {
   const [over, setOver] = useState(false);
   const depth = useRef(0);
+  // A file let go just beside this would open in place of the whole app. It does nothing instead, unless something there took it.
+  useEffect(() => {
+    const miss = (e: DragEvent): void => {
+      if (e.defaultPrevented || !carriesFiles(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
+    };
+    window.addEventListener("dragover", miss);
+    window.addEventListener("drop", miss);
+    return () => { window.removeEventListener("dragover", miss); window.removeEventListener("drop", miss); };
+  }, []);
   const leave = (): void => {
     depth.current = 0;
     setOver(false);

@@ -12,7 +12,7 @@
 /* Presenting: private details are hidden everywhere; the chip says so, so it is not forgotten. */
 /* Active chips: Presenting and Do Not Disturb live in the Controls menu while off; on, they say so here, and a press turns them off. Under 1000 px they
    keep the icon and drop the words, so an active state is never hidden. */
-.tb-dnd-chip, .tb-pres-chip { font-size: calc(11.5px * var(--text-scale)); color: var(--agent-ink); background: var(--agent-wash); border-radius: var(--r-pill); padding: 3px var(--sp-2); min-height: var(--hit-sm); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.tb-dnd-chip, .tb-pres-chip { font-size: var(--fs-meta); color: var(--agent-ink); background: var(--agent-wash); border-radius: var(--r-pill); padding: 3px var(--sp-2); min-height: var(--hit-sm); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 @media (max-width: 1000px) { .tb-dnd-chip, .tb-pres-chip { max-width: 28px; overflow: hidden; padding: 3px 7px; } }
 
 /* Widgets placed in the top bar: compact chips (the status items' look) next to the strip. */

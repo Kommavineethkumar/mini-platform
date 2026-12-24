@@ -10,7 +10,7 @@
   container: cmap / inline-size;
 }
 .cmap-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
-.cmap-title { flex: 1; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
+.cmap-title { flex: 1; font-weight: var(--fw-semibold); font-size: var(--fs-title); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .cmap-legend { display: flex; gap: var(--sp-25); font-size: var(--fs-meta); color: var(--muted); flex-wrap: wrap; }
 .cmap-key { display: inline-block; width: 10px; height: 10px; border-radius: var(--r-sm); margin-right: var(--sp-1); vertical-align: -1px; background: var(--fill2); }
 /* Out of reach is a pale tile: its key keeps the tile's outline, or it is a key to nothing. */
@@ -36,9 +36,9 @@ button.cmap-tile { cursor: default; }
 button.cmap-tile[aria-disabled="true"] { cursor: default; }
 .cmap-top { display: flex; align-items: center; gap: var(--sp-1); width: 100%; min-width: 0; }
 .cmap-name { flex: 1; min-width: 0; font-weight: var(--fw-medium); overflow-wrap: break-word; }
-.cmap-sentence { font-size: var(--fs-meta); line-height: 1.3; color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.cmap-sentence { font-size: var(--fs-meta); line-height: var(--lh-tight); color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .cmap-tags { display: flex; gap: var(--sp-1); flex-wrap: wrap; }
-.cmap-tag { padding: 0 var(--sp-15); border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1.6; }
+.cmap-tag { padding: 0 var(--sp-15); border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: var(--lh-loose); }
 .cmap-tag[data-k="new"] { background: var(--accent-fill); color: var(--on-accent); }
 /* Wider: it asked for this before and now reaches further. Outlined, so it reads apart from brand new access. */
 .cmap-tag[data-k="wider"] { background: none; color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--sys-accent); }
@@ -60,7 +60,7 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
 .cmap-last { max-width: 100%; overflow-wrap: anywhere; font-size: var(--fs-meta); color: var(--muted); }
 /* A tile revoked a moment ago: "Revoked · Undo" under it while the undo window lasts. */
 .cmap-undo { font-size: var(--fs-meta); color: var(--muted); padding: 0 var(--sp-05); overflow-wrap: anywhere; }
-.cmap-undo-btn { border: 0; padding: 0; background: none; font: inherit; font-weight: var(--fw-semibold); color: var(--accent-text); cursor: default; text-decoration: underline; text-underline-offset: 2px; }
+.cmap-undo-btn { border: 0; padding: 0; background: none; font: inherit; font-weight: var(--fw-semibold); color: var(--accent-text); cursor: default; text-decoration: underline; text-underline-offset: var(--sp-05); }
 /* The brief map (before installing): the button that lights the parts the app can't reach too. */
 .cmap-more { margin-inline-start: var(--sp-1); border: 0; padding: 0; background: none; font: inherit; font-weight: var(--fw-semibold); color: var(--accent-text); cursor: default; text-decoration: underline; text-underline-offset: 2px; }
 .cmap-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
@@ -83,7 +83,7 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
 .cmap-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); align-items: start; }
 .cmap-mapcol { min-width: 0; }
 .cmap-says { min-width: 0; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); }
-.cmap-says-h { font-weight: var(--fw-semibold); font-size: var(--fs-sm); margin-bottom: var(--sp-1); }
+.cmap-says-h { font-weight: var(--fw-semibold); font-size: var(--fs-body); margin-bottom: var(--sp-1); }
 .cmap-says ul { list-style: none; margin: 0; padding: 0; }
 .cmap-says li {
   display: flex; gap: var(--sp-2); align-items: flex-start;

@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.56.0",
-    "sha256": "2485f9d984eedd49bba253e094f5328e321376c5ef1023d342fbb87e62df21d2",
-    "size": 2220109,
+    "version": "1.57.0",
+    "sha256": "efd2eca0b82dada629551197992f72c34925ad6fced220b81078028474bb617a",
+    "size": 2234154,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.56.0",
+      "version": "1.57.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5408,6 +5408,13 @@
           "default": "act"
         },
         {
+          "key": "planFirst",
+          "type": "boolean",
+          "title": "Plan before big jobs",
+          "description": "Before a big job the agent shows you a short plan, and changes nothing until you start it. Small requests go straight ahead. You can turn it on or off in each chat, from the Mode menu.",
+          "default": true
+        },
+        {
           "key": "maxSteps",
           "type": "number",
           "title": "Max steps per run",
@@ -5871,8 +5878,8 @@
   {
     "packageId": "dev.mini.articles",
     "version": "0.3.1",
-    "sha256": "9a3018d85033f491789d9b8e268a9f094ee5b9c7742641fdeba90acd9ea8b358",
-    "size": 328974,
+    "sha256": "6b7019c97f40bd02e1f79b3f683fb8c5dc34c4e32979718ea7bcaeada7521bb0",
+    "size": 329422,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
@@ -7882,8 +7889,8 @@
   {
     "packageId": "dev.mini.belongings",
     "version": "0.15.0",
-    "sha256": "ba0eb61b3796d1d20ba4aaf14a6bafcee15220b7c19b0a0d243ab54a9775bc97",
-    "size": 293723,
+    "sha256": "27262ccc7099dce5d985643cd3b70cde95ce5dc00784fe27f10b6dffb246258b",
+    "size": 294298,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
@@ -11136,8 +11143,8 @@
   {
     "packageId": "dev.mini.bills",
     "version": "0.18.0",
-    "sha256": "78da2ac2801bda6b35b4cd0846aa7862025ec60994b83c7aca74a10eb7a7cdca",
-    "size": 299139,
+    "sha256": "b0501ea44d8bc402417694e16e56224a0411ca1e153df41b2c4e588bece8f254",
+    "size": 299779,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
@@ -15010,8 +15017,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.46.0",
-    "sha256": "2b5ea67572fd6619c8573b07f89f11ce0ecee8834fc11a2d2c10c864d3af1851",
-    "size": 1297086,
+    "sha256": "20ad4133be6b5998756d80592002e8488f287eba3a36a10198f9854571db9b4c",
+    "size": 1297399,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -19687,8 +19694,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.12.1",
-    "sha256": "f43f0c5bc5ca8c6e5cdb598d78ce7cc0cfd34432fe4e962a20e32634f43d56ad",
-    "size": 1178682,
+    "sha256": "23294cc8b32943d25c32f15452af8c9bf39aace501adf027c420fdc76a478a63",
+    "size": 1179445,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -20647,8 +20654,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.20.0",
-    "sha256": "f984958d0ded17b0c44ad5b1b72f64cb5f1704723546a7ec1b6c5dd535b4290d",
-    "size": 821526,
+    "sha256": "0de38d5dbdc36416735b9949516374555e590ff61ac0eab904af638529bb1a9b",
+    "size": 822746,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -22572,14 +22579,14 @@
   },
   {
     "packageId": "dev.mini.capital",
-    "version": "0.10.0",
-    "sha256": "1d3c17ecd991b1c4a718d5a52341540e1265b926f0068e6f9d3c1124a89327e2",
-    "size": 254088,
+    "version": "0.11.0",
+    "sha256": "1ad0d24ec7cd18d93779ca73e63cd86f8050e36f68213a1d2d91d03eab25db54",
+    "size": 255249,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
       "name": "Capital",
-      "version": "0.10.0",
+      "version": "0.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22615,7 +22622,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Read your events from Schedule, finished blocks from Focus and your tasks from Board to suggest an open hour, what to plan, which hours are not here yet and what to write when you close one, share a follow-up to Board when you choose, and put an hour on your schedule, or take it off, when you choose"
+          "reason": "Read your events and working hours from Schedule, finished blocks from Focus and your tasks from Board to suggest an open hour, what to plan, which hours are not here yet and what to write when you close one, share a follow-up to Board when you choose, and put an hour on your schedule, or take it off, when you choose"
         },
         {
           "id": "shell.views",
@@ -23607,8 +23614,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.18.0",
-    "sha256": "53b1bb8631f5d6315183372bd3a3718f5b096b8da3e0b7f3c56977004c5db54a",
-    "size": 313763,
+    "sha256": "f55ad8245473b7a4136c2781aaac35a7c5ace90b296d34addf44991af2e92099",
+    "size": 316688,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -24107,8 +24114,8 @@
   {
     "packageId": "dev.mini.chores",
     "version": "0.17.0",
-    "sha256": "c7b4381a399f072da49b266dc9aaa05720865902b3ac81cd62f7271105b39bc3",
-    "size": 270738,
+    "sha256": "8c84bcf42a5a7cf0ebbcc85c7d1a103963266ca0268b740e213d278fca9296ab",
+    "size": 271308,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
@@ -26901,14 +26908,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.16.0",
-    "sha256": "084fd4ebbbaede2c918479efee36ce69f9d2bde0954b6de6693938b8a6f95c27",
-    "size": 324243,
+    "version": "0.17.0",
+    "sha256": "0dfb0174eb8861de51ad7e1bfb55cc4835c4e47c46f363130188203b77396d4b",
+    "size": 325519,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.16.0",
+      "version": "0.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30274,8 +30281,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.29.0",
-    "sha256": "3b6105292e124eddc6d9aa7e70cc5eaeb09d22e27be345abbbd15b9008053df3",
-    "size": 830066,
+    "sha256": "e6d6bffeb355aa8daef74c1d9556010349ac7735f5603062936eca501be53eda",
+    "size": 830643,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -31137,14 +31144,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.24.0",
-    "sha256": "b306b7ef6bc1f7a978dc2cc96b08141764795ac6665b6f331cb8173a4e854e63",
-    "size": 459854,
+    "version": "1.25.0",
+    "sha256": "5b5b0c4ccbde0c7d4dc55507345a51e07ac2c9a975f4d05bb12790d8051574e3",
+    "size": 461113,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.24.0",
+      "version": "1.25.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -31690,8 +31697,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.18.0",
-    "sha256": "2473e9956bba2cdc70dd19baa32cfd694fe1e9505767f32783259f3e32be0df6",
-    "size": 1190272,
+    "sha256": "219da3bee03849cd8bd0a751cb5fb1b0f923b7e5e5738c139cf3cea5469e840e",
+    "size": 1190695,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -32855,8 +32862,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.3.0",
-    "sha256": "cc581e057172ff5cfe0537ef49c121c075ffbe8ece9c2936b0b0056c13a383f2",
-    "size": 179813,
+    "sha256": "51233d40d7a4a47a77c424c06dae45a97f490d3f56ad4d0eb2ce3b4cd764ac9e",
+    "size": 180269,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -32948,8 +32955,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.20.0",
-    "sha256": "de1e3e8e480c9c15108b07efe0d3a857e5683dbcbe3187274a6dd5f70fcc7336",
-    "size": 1213694,
+    "sha256": "798530cc6792d688b044fc79b7709f4684af2a6aedd8b8b19cbf902e58f72e01",
+    "size": 1214182,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -35755,14 +35762,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.17.0",
-    "sha256": "01dd73c2fae384e4b46be2f06e96fe89519dfb24753bbe972410b0f4d7c042eb",
-    "size": 276525,
+    "version": "0.18.0",
+    "sha256": "88ac3762386eb22b818703cb43f742dd7fc396aa7e6bb639e08ed31421a7da82",
+    "size": 277418,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.17.0",
+      "version": "0.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -38624,8 +38631,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.22.0",
-    "sha256": "55ebe6acff95b1880d091cda3602c9a2ba2760291a752930fbe52f2f6c6750dd",
-    "size": 281176,
+    "sha256": "5bfb85e10cdb18f3409645098b89de17389cfe24d13a7cb14d84d610768abb73",
+    "size": 281648,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -38682,7 +38689,7 @@
       "actions": [
         {
           "id": "focus.session.start.v1",
-          "title": "Session Start",
+          "title": "Session start",
           "description": "Manage your private focus blocks.",
           "input": {
             "type": "object",
@@ -38730,7 +38737,7 @@
         },
         {
           "id": "focus.session.status.v1",
-          "title": "Session Status",
+          "title": "Session status",
           "description": "Manage your private focus blocks.",
           "input": {
             "type": "object",
@@ -38749,7 +38756,7 @@
         },
         {
           "id": "focus.session.pause.v1",
-          "title": "Session Pause",
+          "title": "Session pause",
           "description": "Manage your private focus blocks.",
           "input": {
             "type": "object",
@@ -38776,7 +38783,7 @@
         },
         {
           "id": "focus.session.resume.v1",
-          "title": "Session Resume",
+          "title": "Session resume",
           "description": "Manage your private focus blocks.",
           "input": {
             "type": "object",
@@ -38803,7 +38810,7 @@
         },
         {
           "id": "focus.session.complete.v1",
-          "title": "Session Complete",
+          "title": "Session complete",
           "description": "Manage your private focus blocks.",
           "input": {
             "type": "object",
@@ -38830,7 +38837,7 @@
         },
         {
           "id": "focus.session.cancel.v1",
-          "title": "Session Cancel",
+          "title": "Session cancel",
           "description": "Manage your private focus blocks.",
           "input": {
             "type": "object",
@@ -38957,7 +38964,7 @@
         },
         {
           "id": "focus.session.alarm.v1",
-          "title": "Session Alarm",
+          "title": "Session alarm",
           "description": "Scheduled wake-up that completes a focus block whose time has run out, or says that a break is over. Safe to run more than once.",
           "input": {
             "type": "object",
@@ -39086,7 +39093,7 @@
         },
         {
           "id": "focus.session.digest.v1",
-          "title": "Session Digest",
+          "title": "Session digest",
           "description": "Summary view: totals, focused minutes per day, categories and streak over the last days, built from the same records as focus.digest.list.v1. `text` says it in words, without what a block was about.",
           "input": {
             "type": "object",
@@ -39129,7 +39136,7 @@
         },
         {
           "id": "focus.digest.list.v1",
-          "title": "Digest List",
+          "title": "Digest list",
           "description": "Per-session records of completed focus blocks (title, category, links, planned and focused minutes, one-line summary), newest first. Cancelled sessions are not included.",
           "input": {
             "type": "object",
@@ -39208,7 +39215,7 @@
         },
         {
           "id": "focus.presets.list.v1",
-          "title": "Presets List",
+          "title": "Presets list",
           "description": "Manage your private focus blocks.",
           "input": {
             "type": "object",
@@ -39227,7 +39234,7 @@
         },
         {
           "id": "focus.presets.save.v1",
-          "title": "Presets Save",
+          "title": "Presets save",
           "description": "Manage your private focus blocks.",
           "input": {
             "type": "object",
@@ -39262,7 +39269,7 @@
         },
         {
           "id": "focus.widget.active.v1",
-          "title": "Widget Active",
+          "title": "Widget active",
           "description": "Manage your private focus blocks.",
           "input": {
             "type": "object",
@@ -39632,14 +39639,14 @@
   },
   {
     "packageId": "dev.mini.habits",
-    "version": "0.10.0",
-    "sha256": "0fbcf8eff985b8a9e97e3ebf77a21759376b89017684643a0e99400696a80f1b",
-    "size": 259712,
+    "version": "0.11.0",
+    "sha256": "ea4089a0c9c638cf8bf0da8d0273f0eaee3a8600a0d62263de6387124f9e1373",
+    "size": 260373,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
       "name": "Habits",
-      "version": "0.10.0",
+      "version": "0.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -43288,8 +43295,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.3.1",
-    "sha256": "083dc85a6c54ae37fb318d49d7f2652441e8233998827da66f6ff3aed779b99e",
-    "size": 197098,
+    "sha256": "bcb5686baab53e7e45c93923280da730faa7d35307d41018eb983e58f46dc8c3",
+    "size": 197573,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -43380,8 +43387,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.7.0",
-    "sha256": "7bf2ee95226024e275988feac6d560d0cbac58d84ce2ac4e18bcac2be36319eb",
-    "size": 249374,
+    "sha256": "dab351d75c7729d469b8696ffec532a761ea4c8bb8edbf222e3446542617f824",
+    "size": 249868,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -46528,8 +46535,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.21.0",
-    "sha256": "9df4b5737ee3afd36f6724a2637fe77a10b3c9ebd60090e55abd592acb0f93f8",
-    "size": 359352,
+    "sha256": "51f0d959e59910d753ac2c945e14348c12e228d15c53d3720f101233dde3d487",
+    "size": 359768,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -47163,14 +47170,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.48.0",
-    "sha256": "974a024a088b5935f766638cee6d691b3b8367e0f977c66638d68d3f16619a82",
-    "size": 878782,
+    "version": "1.49.0",
+    "sha256": "342c0cab2570fea3e4576a8b5cf152189c7413996126fb797dfc106a29201fcc",
+    "size": 879365,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.48.0",
+      "version": "1.49.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -50368,8 +50375,8 @@
   {
     "packageId": "dev.mini.people",
     "version": "0.8.0",
-    "sha256": "05d2cacd3a106e536acf811ca863f7f5107039ba378e501296f1659fabb67ac6",
-    "size": 317772,
+    "sha256": "168785640a05564a58719f5d9acfde1d9ebd190faeeae40fa21d107b53468ba7",
+    "size": 318315,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
@@ -57914,8 +57921,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.20.0",
-    "sha256": "d90dc5e645ad41f1292cca3366ab6f3f63faf0c67fb6dc32f894487e66d03d7a",
-    "size": 874842,
+    "sha256": "d3cfef328cd115e33b066e54dc9074ab0180fcd744eccb9fce33f65d8137ffe4",
+    "size": 877600,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -58736,8 +58743,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.17.0",
-    "sha256": "e4edc8ed866db854ce03f20e4fb3391cb2ea827604b311c6eb2ebfc012ff29f8",
-    "size": 1151137,
+    "sha256": "b922b9188e941db338a0e19c5c0bd757fdfd99ee6c9744a460ebee3d86cfaecb",
+    "size": 1151530,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -59859,8 +59866,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.23.0",
-    "sha256": "13935cd5e5607dbadb8b9e752b45e9fc8a8c041113cd9941580f5b1debb79ded",
-    "size": 486207,
+    "sha256": "a4b83bc4f8eef2e7cfe4888197780e127ec7d515002fadae648907a9cbf2874a",
+    "size": 486720,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -62235,8 +62242,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.15.0",
-    "sha256": "4fa7d87c9c44ee5445815100fd92bb950c6e1954044a765ee35326ac04eeb0b8",
-    "size": 381974,
+    "sha256": "f4ce5b1192977a01daf0eb533035618779713b7856a6ab245f84bbdeb5c78259",
+    "size": 382487,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -62579,14 +62586,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.52.0",
-    "sha256": "a30468246256268a325ad9532397c72634b8f3efba8bdab5c87300d5938c42a5",
-    "size": 473446,
+    "version": "0.54.0",
+    "sha256": "8f1b41d351549133e07313609fbbb5364267b05352cebea833025966b9dab486",
+    "size": 481885,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.52.0",
+      "version": "0.54.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -62605,7 +62612,17 @@
           "title": "Schedule",
           "slots": [
             "full-page",
-            "pane"
+            "pane",
+            {
+              "id": "meeting",
+              "title": "Meeting",
+              "slots": [
+                "sidebar-panel",
+                "pane"
+              ],
+              "default": "sidebar-panel",
+              "unlisted": true
+            }
           ],
           "default": "full-page"
         }
@@ -63495,6 +63512,70 @@
           "handler": "worker"
         },
         {
+          "id": "schedule.hours.read.v1",
+          "title": "My working hours, for Mini's own apps",
+          "description": "The hours the person works on some days, without lunch, for Focus, Capital, Board and the Dashboard to offer them their own time on this device. Refused to every other app, to assistants and to guests.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "Optional. First day, YYYY-MM-DD, local. Default today."
+              },
+              "to": {
+                "type": "string",
+                "description": "Optional. Last day, YYYY-MM-DD, local, included. Default six days after from. At most 31 days."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "own": {
+                "type": "boolean",
+                "description": "false when the person has set none: then these are the common hours, Monday to Friday, 8 AM to 6 PM"
+              },
+              "days": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "day": {
+                      "type": "string",
+                      "description": "YYYY-MM-DD"
+                    },
+                    "off": {
+                      "type": "boolean"
+                    },
+                    "hours": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "start": {
+                            "type": "string",
+                            "description": "local time, YYYY-MM-DDTHH:mm"
+                          },
+                          "end": {
+                            "type": "string",
+                            "description": "local time, YYYY-MM-DDTHH:mm"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "own",
+              "days"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "schedule.about.list.v1",
           "title": "When an app's tasks are planned",
           "description": "The coming Only me events set aside for an app's own tasks: the task's id, the event's id, and its start and end. Answered only to that app and to the person.",
@@ -64285,6 +64366,19 @@
           "default": false
         },
         {
+          "key": "labsWorkHours",
+          "type": "boolean",
+          "title": "Labs: My working hours",
+          "description": "Adds “My working hours…” to the More menu: the hours you work on each day, your days off, and a time for lunch if you want it kept free. Fit my tasks, Find a time, Hold focus time, Copy my free times, How full each day is and Where the week went then go by them, and so do Board, Capital, Focus, the Dashboard and Mini's launcher when they offer you time. The rest of the day is shaded a little in the Week and Day views. The hours stay on this device: nobody else sees them, no event is made, and assistants are answered as before. Until you set hours, Monday to Friday, 8 AM to 6 PM counts. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "workingHours",
+          "type": "json",
+          "title": "My working hours",
+          "description": "The hours, days off and lunch that count while the Labs switch My working hours is on. Change them in Schedule: More, My working hours…"
+        },
+        {
           "key": "labsAfterwards",
           "type": "boolean",
           "title": "Labs: After a meeting",
@@ -64295,7 +64389,7 @@
           "key": "labsDuring",
           "type": "boolean",
           "title": "Labs: While a meeting is on",
-          "description": "While one of your meetings is on, its card in Up next also says which point it is at, about how many minutes each open point has, and what comes after it. Tick the point off, write down what came of it, or add a next step, without opening the event. In the last five minutes it says how many points are still open. Everyone on the schedule sees what is written, as they do in the event. Never for an Only me event or one longer than four hours. Off by default; also in Settings › Labs.",
+          "description": "While one of your meetings is on, its card in Up next also says which point it is at, about how many minutes each open point has, and what comes after it. Tick the point off, write down what came of it, or add a next step, without opening the event. In the last five minutes it says how many points are still open. Keep it beside opens the same card in the side panel, with what was written down and what you have ready, next to the call or the board. Everyone on the schedule sees what is written, as they do in the event. Never for an Only me event or one longer than four hours. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -64400,8 +64494,8 @@
   {
     "packageId": "dev.mini.sharedcosts",
     "version": "0.15.0",
-    "sha256": "535659fcf777b43e89761a26ee25944bd0a68e8b161075eb2a0d2f88e1b772c5",
-    "size": 327023,
+    "sha256": "cd3dfcc49f621ddade8c207b64c7dfa66cd79375372a52b002983935ba778f7d",
+    "size": 327663,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
@@ -70981,8 +71075,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.4.0",
-    "sha256": "bd3eb40c4474843a5941bbeb4c2be818bfe7eaccc1bf7957dbf27a2258cbae38",
-    "size": 251611,
+    "sha256": "cc23cfb7a49bd0fdeb93e0571867a9f67e711eda18658c429cd1c275d2502fb9",
+    "size": 252129,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -72681,8 +72775,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.4.0",
-    "sha256": "0047a104336124e5d869c6483484728b6b36e83a2c67e8e0f69a9271becb95a1",
-    "size": 258741,
+    "sha256": "cf38d023d224828fa780a177c76868cf044f571c651ccb12925c5fe4cf5bc858",
+    "size": 259233,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -73153,8 +73247,8 @@
   {
     "packageId": "dev.mini.tables",
     "version": "0.5.1",
-    "sha256": "66054dc9b97ba4316c45085ad9f87998ef692e77f4dd8f2f1d8b1087a03c41ce",
-    "size": 346600,
+    "sha256": "e47fb23f66494ffc2ca2da062db13cdb5f95e9d48a3fb4ca7f1c7b7efec53936",
+    "size": 347019,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
@@ -73608,14 +73702,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.31.0",
-    "sha256": "0d0df414cce155cf1e5ec19acfef6d70b8f75417131a6771f4f457dab4c6cfe2",
-    "size": 693799,
+    "version": "1.34.0",
+    "sha256": "5d00d399979ba659a5c04e8eebf4d2f0b69177ab0c359f955ab1cfed6fbfc207",
+    "size": 699123,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.31.0",
+      "version": "1.34.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -75728,7 +75822,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, list your next meetings and put a task on the list of the one you pick, look in Notes, Canvas, Browser, Files, Agent, Builder and Schedule for something to link to a task while you search there, make a note for a task when you press New note, say which of your own notes a decision is from, and, with its Labs switch on, read when your Schedule is busy to say what fits today, list dated to-dos from your notes to pick for today and tick one in its note when you do, and see whether Focus is here and how long you focused on an open task"
+          "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, list your next meetings and put a task on the list of the one you pick, look in Notes, Canvas, Browser, Files, Agent, Builder and Schedule for something to link to a task while you search there, make a note for a task when you press New note, say which of your own notes a decision is from, and, with its Labs switch on, read when your Schedule is busy and the hours you work to say what fits today, list dated to-dos from your notes to pick for today and tick one in its note when you do, and see whether Focus is here and how long you focused on an open task"
         },
         {
           "id": "portal.api",
@@ -75767,8 +75861,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.28.0",
-    "sha256": "aed42a952a4cea331e361d0b5681ed7605a74f158f22a570e13c969d25f7fa94",
-    "size": 623317,
+    "sha256": "c774a3c38dab88ea8c587437d94d5e846bb09b1df2e94d9ce8d7c80db5948884",
+    "size": 623897,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -77367,8 +77461,8 @@
   {
     "packageId": "dev.mini.testing",
     "version": "1.2.0",
-    "sha256": "d4615583fd92118b73921008587c68e79b78f74dfd0c10589d5e475d147489b1",
-    "size": 292380,
+    "sha256": "d1dbcac90b4ebdded14388b6042e9894545530b935eae615986d2ceb7b694229",
+    "size": 292904,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.testing",
@@ -77948,8 +78042,8 @@
   {
     "packageId": "dev.mini.trips",
     "version": "0.14.0",
-    "sha256": "de6a444f89d48f3d3123dd0e4be8d770ac47444dd351f57c542da27ab9f4e237",
-    "size": 328946,
+    "sha256": "73ad70871d4569b53d330f56b2014c98dc40d4e40aaf0587626eef64b0295556",
+    "size": 329544,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
@@ -81956,14 +82050,14 @@
   },
   {
     "packageId": "dev.mini.vault",
-    "version": "1.11.0",
-    "sha256": "fb2c279e1e179bdb20ba8afe2d9d1931446f43e559adb3f0545f01180809832c",
-    "size": 233021,
+    "version": "1.12.0",
+    "sha256": "e85680441e5c25e49c1cafc1f29a58a70babb713b319fd86015a17976f670b89",
+    "size": 233561,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
       "name": "Vault",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -82128,8 +82222,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.17.0",
-    "sha256": "eb180e69ba0fcba581e23d0c4b131396faeb7cfc922006a9cab73c85fce53833",
-    "size": 325780,
+    "sha256": "292b8eed6cb8bf7d10aac1b1110116b792fc10fad97043f462ad75fa7a8ca872",
+    "size": 326251,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",

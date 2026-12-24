@@ -88,7 +88,7 @@
 :root[data-frame="leaf"] .leaf-sec ul { margin: 0; padding: 0; list-style: none; }
 :root[data-frame="leaf"] .leaf-h {
   display: flex; align-items: center; justify-content: space-between; height: 32px; margin: var(--sp-25) 0 0;
-  font-size: calc(12.5px * var(--text-scale, 1)); font-weight: var(--fw-semibold); letter-spacing: .02em; color: var(--muted);
+  font-size: var(--fs-sm); font-weight: var(--fw-semibold); letter-spacing: .02em; color: var(--muted);
 }
 /* An app's own list is headed by the app's name: a long one ends in an ellipsis instead of wrapping over the rows above and below. */
 :root[data-frame="leaf"] .leaf-h > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -101,7 +101,7 @@
 }
 :root[data-frame="leaf"] .leaf-hit {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-25); height: var(--leaf-row); padding: 0;
-  border: 0; background: none; color: var(--ink); font: inherit; font-size: calc(14px * var(--text-scale, 1)); text-align: left; cursor: default;
+  border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-title); text-align: left; cursor: default;
 }
 :root[data-frame="leaf"] .leaf-hit:focus-visible { outline: 2px solid var(--focus-ring, var(--leaf-mark)); outline-offset: 2px; border-radius: var(--r-xs); }
 :root[data-frame="leaf"] .leaf-lb {
@@ -118,7 +118,7 @@
 /* A chat's second text (when, or "Working"/"New reply"), written small at the right end of its line. */
 :root[data-frame="leaf"] .leaf-hint {
   flex: none; max-width: 84px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-style: normal; font-size: calc(12px * var(--text-scale, 1)); color: var(--leaf-faint);
+  font-style: normal; font-size: var(--fs-sm); color: var(--leaf-faint);
 }
 :root[data-frame="leaf"] .leaf-row[data-st="working"] .leaf-hint { color: var(--leaf-accent-text); }
 :root[data-frame="leaf"] .leaf-row[data-st="new"] .leaf-hint { font-weight: var(--fw-semibold); color: var(--ink); }
@@ -174,9 +174,9 @@
 :root[data-frame="leaf"] .leaf-foot .leaf-me:focus-visible { outline-offset: -2px; }
 :root[data-frame="leaf"] .leaf-foot .leaf-ib { flex: none; align-self: center; }
 /* The name, and under it the active organisation or workspace, smaller. */
-:root[data-frame="leaf"] .leaf-who { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+:root[data-frame="leaf"] .leaf-who { display: flex; flex-direction: column; min-width: 0; line-height: var(--lh-tight); }
 :root[data-frame="leaf"] .leaf-ctx {
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(12px * var(--text-scale, 1)); color: var(--leaf-faint);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--leaf-faint);
 }
 
 /* ───────────── narrow: the strip and the drawer ───────────── */
@@ -210,14 +210,14 @@
 }
 :root[data-frame="leaf"] .leaf-ttl {
   position: relative; display: flex; align-items: baseline; gap: var(--sp-25); min-width: 0; margin: 0;
-  font-size: calc(15px * var(--text-scale, 1)); line-height: var(--leaf-lh); font-weight: var(--fw-semibold); color: var(--ink); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: var(--fs-lead); line-height: var(--leaf-lh); font-weight: var(--fw-semibold); color: var(--ink); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
 /* The title line is a flex row, so each name is cut in its own box: the view's title gives way first, and an app name
    longer than half the line ends in an ellipsis too. */
 :root[data-frame="leaf"] .leaf-ttl > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 :root[data-frame="leaf"] .leaf-ttl > :is([data-crumb], .leaf-sl) { flex: none; }
 :root[data-frame="leaf"] .leaf-ttl > [data-crumb] { max-width: 50%; }
-:root[data-frame="leaf"] .leaf-ttl [data-crumb] { font-weight: var(--fw-regular); color: var(--faint); }
+:root[data-frame="leaf"] .leaf-ttl [data-crumb] { font-weight: var(--fw-regular); color: var(--muted); }
 :root[data-frame="leaf"] .leaf-sl { color: var(--faint); font-weight: var(--fw-regular); }
 :root[data-frame="leaf"] .leaf-ttl .leaf-tick { align-self: center; margin: 0 var(--sp-05) 0 0; }
 :root[data-frame="leaf"] .leaf-tools { flex: none; display: flex; align-items: center; margin-left: auto; }
@@ -240,7 +240,7 @@
 }
 :root[data-frame="leaf"] .leaf-status {
   display: inline-flex; align-items: center; gap: var(--sp-2); height: 36px; padding: 0 var(--sp-15); border: 0; background: none;
-  color: var(--muted); font: inherit; font-size: calc(13px * var(--text-scale, 1)); cursor: default;
+  color: var(--muted); font: inherit; font-size: var(--fs-body); cursor: default;
 }
 :root[data-frame="leaf"] .leaf-status:is(:hover, :focus-visible) { color: var(--ink); text-decoration: underline; text-decoration-color: var(--leaf-mark); }
 /* Pressed: the mock has none; the pen presses the paper, a 1px push down on the button's ink, so a press reads before release. */

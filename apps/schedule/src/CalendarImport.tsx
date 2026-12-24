@@ -85,6 +85,8 @@ export function CalendarImport<R extends ImportRoom>(o: CalendarImportProps<R>) 
     const record = await load();
     const room = record ? roomFor(record.private) : null;
     if (!record || !room) { say("There is no import to take back here.", true); return; }
+    // Before its events are read a room looks empty: they would all count as gone, and the way back would be forgotten.
+    if (room.status === "loading") { say("Your schedule is still opening. Try again in a moment.", true); return; }
     const t = { room, private: record.private };
     const { failure, ...result } = await takeBackEvents(room, record.items, { goOn: () => here(t) });
     if (!here(t)) return;
