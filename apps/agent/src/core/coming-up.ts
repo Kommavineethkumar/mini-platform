@@ -1,4 +1,4 @@
-// "What's coming up?" answered once, from every app that holds dates (docs/design/agent-coming-up.md). `agent.comingup.list.v1`
+// "What's coming up?" answered once, from every app that holds dates (docs/design/agent-coming-up.md). `agent.coming.list.v1`
 // asks each app through the read-only action it already gives an agent, as the run that asked, so the app's own rules, the
 // person's rules and the chat's mode hold as if the model had called it. Then it puts everything in date order.
 //
@@ -10,7 +10,10 @@
 // and is never moved, only marked. Pure but for the clock of this computer (`Date`): the worker gives it the calls.
 import { dayNumber, findDatesProviders } from "@mini/sdk/dates";
 
-export const COMING_UP = "agent.comingup.list.v1";
+export const COMING_UP = "agent.coming.list.v1";
+/** One line for the system prompt, where the tool is offered: with hundreds of tools a model would look for its calendar and stop there. */
+export const comingUpPrompt = (offered: boolean, toolName: (id: string) => string): string[] =>
+  offered ? [`- What is coming up, or what they have on a day or in a week: ${toolName(COMING_UP)} reads every app that holds dates at once (find_tools "coming up" loads it).`] : [];
 export const DAYS_USUAL = 7;
 /** Schedule answers for 31 days at a time, and one more on each side is read for a person in another time zone. */
 export const DAYS_MAX = 28;
@@ -227,7 +230,7 @@ async function notes(call: Call, a: Ask): Promise<Said> {
 
 async function bills(call: Call, a: Ask): Promise<Said> {
   const APP = "Bills", out = await call("bills.upcoming.v1", { days: a.days }), currency = isRow(out) ? str(out.currency) : "";
-  const cost = (r: Row): string => { const n = num(r.amount); return n === null ? "" : `${r.estimated === true ? "about " : ""}${n} ${currency}`.trim(); };
+  const cost = (r: Row): string => { const n = num(r.amount); return n === null ? "" : `${r.estimated === true ? "about " : ""}${n.toLocaleString("en-US")} ${currency}`.trim(); };
   return { items: [
     ...rows(out, "payments").flatMap((p): Found[] => (isDay(p.date) && line(p.name) ? [thing(p.date, APP, line(p.name), { late: p.date < a.today, detail: [cost(p), p.waiting === true ? "to pay" : ""].filter(Boolean).join(", "), open: { bill: str(p.id) } })] : [])),
     ...rows(out, "decisions").flatMap((d): Found[] => (isDay(d.by) && line(d.name, 90) ? [thing(d.by, APP, `Last day to cancel ${line(d.name, 90)}`, { detail: d.freeTrial === true ? "Free trial" : line(d.why, 80), open: { bill: str(d.id) } })] : [])),

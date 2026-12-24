@@ -57,8 +57,11 @@ export const OWN_TOOLS = new Set(["agent.memory.remember.v1", "agent.memory.forg
 export const PROGRESSIVE_TOOL_THRESHOLD = 48;
 /** The reserved tool name the host gives to the connect action (`mini_connect` in `mcp_client.rs`). */
 export const CONNECT_TOOL = "mini_connect";
-/** Always loaded under progressive discovery, like the agent's own tools: the model can ask what Mini can do before it activates anything. */
-const alwaysActive = (a: ActionInfo) => (a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id)) || isPlatformGuide(a) || (a.appId === RECIPES_APP && RECIPE_LOOKUPS.has(a.id));
+/**
+ * Always loaded under progressive discovery, like the agent's own tools: the model can ask what Mini can do before it activates anything.
+ * Not the look at the days ahead: with every step of every chat it cost 3% (`pnpm eval:agent`), and `find_tools` brings it when a day or a week is asked about.
+ */
+const alwaysActive = (a: ActionInfo) => (a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id) && a.id !== COMING_UP) || isPlatformGuide(a) || (a.appId === RECIPES_APP && RECIPE_LOOKUPS.has(a.id));
 const isPlatformGuide = (a: ActionInfo) => a.appId === PLATFORM_APP_ID && a.id === PLATFORM_GUIDE_ACTION;
 /** A Platform tools action an allowlist must name even when it only reads. The guide is documentation and stays open. */
 const platformGated = (a: ActionInfo) => a.appId === PLATFORM_APP_ID && !isPlatformGuide(a);

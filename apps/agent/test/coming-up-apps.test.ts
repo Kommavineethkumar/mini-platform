@@ -14,8 +14,11 @@ import habitsManifest from "../../habits/manifest.json";
 import habits from "../../habits/src/worker";
 import peopleManifest from "../../keepintouch/manifest.json";
 import people from "../../keepintouch/src/worker";
+import scheduleManifest from "../../schedule/manifest.json";
 import tripsManifest from "../../trips/manifest.json";
 import trips from "../../trips/src/worker";
+import { listEvents } from "../../schedule/src/agentEvents";
+import type { Stored } from "../../schedule/src/model";
 import { comingUp } from "../src/core/coming-up";
 
 const APPS = { belongings: [belongingsManifest, belongings], bills: [billsManifest, bills], chores: [choresManifest, chores], cookbook: [cookbookManifest, cookbook], habits: [habitsManifest, habits], keepintouch: [peopleManifest, people], trips: [tripsManifest, trips] } as const;
@@ -69,4 +72,22 @@ it("reads the real apps, in date order, as an agent would hear them", async () =
   expect(got.anyDay?.map((i) => i.what)).toEqual(["Swim"]);
   // A booking's code is asked for by name or not at all.
   expect(JSON.stringify(got)).not.toContain("SECRET1");
+});
+
+it("reads Schedule's own answer: repeats on each day, whole days, and a private event by its time alone", async () => {
+  const at = (d: number, h = 0, m = 0) => new Date(2026, 11, d, h, m).getTime(), me = { id: "me", name: "Vee" };
+  const stored = (id: string, title: string, start: number, end: number, more: object = {}): Stored =>
+    ({ id, private: false, value: { title, start, end, kind: "meeting", host: me, attendees: [me], repeat: "none", ...more }, ...("priv" in more ? { private: true } : {}) }) as unknown as Stored;
+  const all = [
+    stored("s", "Stand-up", at(21, 9, 30), at(21, 9, 45), { repeat: "daily" }), stored("h", "Holiday", at(25), at(26)),
+    stored("p", "Doctor", at(28, 8), at(28, 9), { priv: true }), { ...stored("o", "Their meeting", at(29, 8), at(29, 9)), value: { ...stored("o", "Their meeting", at(29, 8), at(29, 9)).value, host: { id: "mei", name: "Mei" }, attendees: [] } } as Stored,
+  ];
+  const { id, name, actions } = scheduleManifest, catalog = { actions: actions.map((a) => ({ ...a, appId: id, appName: name })) };
+  const got = await comingUp({}, { now: NOW, catalog, call: async (_a, input) => listEvents(all, input, NOW, { includePrivate: false, incomplete: false, me: ["me"] }) });
+  expect(got.days.map((d) => `${d.day}: ${d.items.map((i) => `${i.time ? `${i.time} ` : ""}${i.what}`).join(", ")}`)).toEqual([
+    // Today's stand-up was over at 09:45.
+    "2026-12-25: Holiday, 09:30 Stand-up", "2026-12-26: 09:30 Stand-up", "2026-12-27: 09:30 Stand-up", "2026-12-28: 08:00 A private event, 09:30 Stand-up", "2026-12-29: 09:30 Stand-up", "2026-12-30: 09:30 Stand-up",
+  ]);
+  expect(got.forOthers).toBe(1);
+  expect(JSON.stringify(got)).not.toMatch(/Doctor|Their meeting/);
 });

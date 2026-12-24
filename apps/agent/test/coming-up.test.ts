@@ -80,7 +80,7 @@ describe("one list, in date order", () => {
     expect(open("Stand-up")).toEqual({ app: "dev.mini.schedule", view: "main", params: { eventId: "e_Stand-up", day: "2026-12-24" } });
     expect(open("Call the bank")).toBeUndefined();
     expect(all.find((i) => i.what === "Flight to Goa")).toMatchObject({ placeTime: true, detail: "Leaves, Goa" });
-    expect(all.find((i) => i.what === "Rent")?.detail).toBe("24000 INR");
+    expect(all.find((i) => i.what === "Rent")?.detail).toBe("24,000 INR");
   });
   it("keeps whole days whole, says how long a thing runs, and puts what is on now on the first day", async () => {
     const { out } = ask({
@@ -225,6 +225,6 @@ describe("where it is offered", () => {
     expect(has(two.slice(0, 2))).toBe(false);
     expect(has(two, { comingUp: false })).toBe(false);
     expect(has(two, { allowedActions: ["bills.*"] })).toBe(false);
-    expect(has(two, { allowedActions: ["agent.comingup.*"] })).toBe(true);
+    expect(has(two, { allowedActions: ["agent.coming.*"] })).toBe(true);
   });
 });

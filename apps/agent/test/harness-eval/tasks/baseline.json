@@ -1,8 +1,8 @@
 {
-  "passed": 35,
-  "modelCalls": 261,
-  "toolCalls": 208,
-  "usd": 2.2982,
+  "passed": 36,
+  "modelCalls": 264,
+  "toolCalls": 210,
+  "usd": 2.3315,
   "tasks": {
     "add to a list": {
       "passed": true,
@@ -75,6 +75,12 @@
       "modelCalls": 5,
       "toolCalls": 6,
       "usd": 0.0448
+    },
+    "what is coming up": {
+      "passed": true,
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "usd": 0.0333
     },
     "remember for the next chat": {
       "passed": true,

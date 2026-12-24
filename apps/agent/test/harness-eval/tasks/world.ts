@@ -6,6 +6,7 @@
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { COMING_UP, comingUp } from "../../../src/core/coming-up";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine } from "../../../src/core/memory";
 import { remember, type RememberInput } from "../../../src/core/memory/actions";
 import type { ActionInfo, AskQuestion, AskResult, InvokeResponse, Mode } from "../../../src/core/types";
@@ -282,6 +283,9 @@ export class World extends FakePlatform {
       case "browser.read.v1":
         if (!this.page) refuse("not_found", "There is no agent tab open.");
         return { ...this.page, links: [] };
+      case COMING_UP:
+        // The real one (src/worker.ts), asking the apps played here as the same caller. The others answer that they are not available.
+        return comingUp(input, { now: NOW, catalog: { actions: this.actions }, call: (id, asked) => Promise.resolve(this.app(id, asked)) });
       case "agent.memory.remember.v1":
         return remember(this.memory, input as RememberInput, { who: { author: "agent", runId: "run", chatId: "chat" }, ctx: { workspace: "home" } });
       default:

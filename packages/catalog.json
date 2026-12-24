@@ -4330,9 +4330,9 @@
           "handler": "worker"
         },
         {
-          "id": "agent.comingup.list.v1",
-          "title": "See what's coming up",
-          "description": "Use this first when the person asks what is coming up, about their week, or what they have on some days. It reads every app that holds dates (Schedule, Trips, Reminders, Board, Notes, Bills, Chores, Habits, Keep in touch, Belongings, Cookbook) in one call and gives the things in date order, with what is late, the apps that were read and those that could not be. Today and the next six days without from and to. For one app's details use that app.",
+          "id": "agent.coming.list.v1",
+          "title": "List what's coming up",
+          "description": "Lists what is coming up on some days, in date order, from every app that holds dates: events in Schedule, trips, reminders, tasks on the Board, to-dos in Notes, bills, birthdays, chores, dinners, habits and things to return. One call in place of one for each app. Use it when the person asks what is coming up, about their week, or what they have on a day. It also says what is late and which apps could not be read. Today and the next six days unless from and to say otherwise.",
           "input": {
             "type": "object",
             "properties": {

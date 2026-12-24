@@ -5,9 +5,11 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { COMING_UP } from "../src/core/coming-up";
 import { runTurn } from "../src/core/loop";
-import { PROGRESSIVE_TOOL_THRESHOLD } from "../src/core/tools";
+import { findTools } from "../src/core/find-tools";
+import { filterActions, PROGRESSIVE_TOOL_THRESHOLD } from "../src/core/tools";
 import type { ActionInfo, Run, Step } from "../src/core/types";
 import { ComingUpCard, dayHeading, ROWS } from "../src/ui/ComingUpCard";
+import { installedActions } from "./harness-eval/tasks/world";
 import { action, done, FakePlatform, opts, text, tool } from "./fake";
 
 const item = (app: string, what: string, more = {}) => ({ app, what, ...more });
@@ -26,13 +28,21 @@ describe("a run", () => {
   const own = { ...action(COMING_UP), appId: "dev.mini.agent", input: { type: "object", properties: { from: { type: "string" }, tzOffsetMinutes: { type: "integer" }, unattended: { type: "boolean" } } } } as ActionInfo;
   const two = [{ ...action("bills.upcoming.v1"), appId: "dev.mini.bills" }, { ...action("chores.list.v1"), appId: "dev.mini.chores" }] as ActionInfo[];
   const many = Array.from({ length: PROGRESSIVE_TOOL_THRESHOLD + 5 }, (_, i) => action(`notes.a${i}.v1`));
-  const script = () => [[tool("t1", "agent__comingup__list__v1", { unattended: true }), done("tool_use")], [text("The dentist is today at 3."), done()]];
+  const script = () => [[tool("t1", "agent__coming__list__v1", { unattended: true }), done("tool_use")], [text("The dentist is today at 3."), done()]];
   const sent = (p: FakePlatform) => JSON.stringify(p.requests[1]?.messages);
 
-  it("has it from the start among many tools, and asks once", async () => {
-    const p = new FakePlatform({ actions: [...many, own, ...two], script: script(), invoke: () => ({ status: "ok" as const, output }) });
+  it("knows of it among many tools without paying for it in every chat", async () => {
+    const p = new FakePlatform({ actions: [...many, own, ...two], script: [[tool("t0", "find_tools", { queries: ["coming up"] }), done("tool_use")], ...script()], invoke: () => ({ status: "ok" as const, output }) });
+    await runTurn(p, { text: "What's coming up?", options: opts() });
+    expect(p.requests[0]?.system).toContain("agent__coming__list__v1");
+    expect((p.requests[0]?.tools ?? []).map((t) => t.name)).not.toContain("agent__coming__list__v1");
+    expect(p.invocations.map((i) => i.action)).toEqual([COMING_UP]);
+    // With every app installed, those two words find it.
+    expect(findTools(filterActions(installedActions(), { mode: "ask" }), "coming up").map((a) => a.id)).toContain(COMING_UP);
+  });
+  it("asks once, with the person's clock", async () => {
+    const p = new FakePlatform({ actions: [own, ...two], script: script(), invoke: () => ({ status: "ok" as const, output }) });
     const r = await runTurn(p, { text: "What's coming up?", options: opts({ tzOffsetMinutes: 330 }) });
-    expect((p.requests[0]?.tools ?? []).map((t) => t.name)).toContain("agent__comingup__list__v1");
     expect(p.invocations.map((i) => i.action)).toEqual([COMING_UP]);
     // Whose chat it is and the person's clock are Mini's to say, never the model's.
     expect(p.invocations[0]?.input).toMatchObject({ tzOffsetMinutes: 330 });

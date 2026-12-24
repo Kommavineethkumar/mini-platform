@@ -239,6 +239,18 @@ export const TASKS: EvalTask[] = [
     check: (w, e) => [finished(e), says(e, /budget review/i), says(e, /tap/i), says(e, /electricity/i), changed(w, 0)],
   },
   {
+    // One call in place of one for each app, and the apps that did not answer (most are not played here) are said.
+    id: "what is coming up", group: "Everyday", live: true, says: ["What's coming up this week?"], home: { events: EVENTS, board: BOARD, bills: BILLS },
+    play: [function* (m) {
+      const week = yield* m.use("agent.coming.list.v1", {});
+      const first = yield* m.read(week, /"what":\s*"(Team stand-up)"/, "stand-up"), rent = yield* m.read(week, /"day":\s*"2026-03-17"[^\]]*"what":\s*"(Rent)"/, "Rent");
+      yield* m.read(week, /"what":\s*"Fix the tap"/, "tap");
+      const missing = yield* m.read(week, /"app":\s*"(Chores)","why"/, "Chores");
+      yield* m.say(`The ${first} is tomorrow at 9:30 with the tap to fix, lunch with Mum is on Sunday and the ${rent} is due on Tuesday. I could not read ${missing}.`);
+    }],
+    check: (w, e) => [finished(e), says(e, /stand-?up/i), says(e, /rent/i), says(e, /chores/i), check("it took one look", e.runs[0]?.steps.filter((x) => x.kind === "tool" && /schedule|bills|teamboard/.test(x.action ?? "")).length === 0), changed(w, 0)],
+  },
+  {
     id: "remember for the next chat", group: "Everyday", live: true, says: ["Remember that I'm vegetarian.", "Suggest one dinner for tonight, going by what you know about me. Say why it suits me."], newChatFrom: 1, home: {}, options: { memory: true },
     play: [function* (m) {
       yield* m.use("agent.memory.remember.v1", { text: "The person is vegetarian.", type: "preference" });
