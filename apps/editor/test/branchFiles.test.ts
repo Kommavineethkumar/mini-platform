@@ -22,7 +22,7 @@ it("quotes an odd name, and refuses one no quoting makes safe", () => {
 });
 
 it("says it in counts that read right", () => {
-  const o: Offer = { branch: "main", from: "x", reopen: [{ path: "a" }, { path: "b" }, { path: "c" }], keep: [], missing: 2, closed: 1 };
+  const o: Offer = { dir: "", branch: "main", from: "x", reopen: [{ path: "a" }, { path: "b" }, { path: "c" }], keep: [], missing: 2, closed: 1 };
   expect(offerWords(o, { unsaved: 2, others: 4 })).toEqual({ ask: "You're on main now. Reopen the 3 files you had here?", more: ["2 more are not on this branch now.", "1 open file is not on this branch, so it was closed.", "The 4 other open files close until you are back on x.", "2 files with unsaved changes stay open."] });
   expect(offerWords({ ...o, reopen: [], missing: 0 }, { unsaved: 0, others: 0 })).toEqual({ ask: "You're on main now.", more: ["1 open file is not on this branch, so it was closed."] });
 });

@@ -6,6 +6,9 @@ import type { BranchFile, BranchSet } from "./sets";
 
 /** What is said after the branch changed. */
 export interface Offer {
+  /** The project it is about, where the folder holds several, and its folder. */
+  project?: string;
+  dir: string;
   branch: string;
   /** The branch it was before. */
   from: string;
@@ -24,14 +27,17 @@ export interface OpenNow { unsaved: number; /** Files without unsaved changes th
 
 export const filesWord = (n: number): string => (n === 1 ? "1 file" : `${n.toLocaleString("en-US")} files`);
 
+/** "You're on main now." In a folder with several projects it says whose branch that is. */
+export const onWords = (branch: string, project?: string): string => (project ? `${project} is on ${branch} now.` : `You're on ${branch} now.`);
+
 /** The question, and what else is true, each a sentence. */
 export function offerWords(o: Offer, now: OpenNow): { ask: string; more: string[] } {
   const n = o.reopen.length, more: string[] = [];
   if (n && o.missing) more.push(o.missing === 1 ? "1 more is not on this branch now." : `${o.missing} more are not on this branch now.`);
   if (o.closed) more.push(`${o.closed === 1 ? "1 open file is" : `${o.closed} open files are`} not on this branch, so ${o.closed === 1 ? "it was" : "they were"} closed.`);
-  if (n && now.others) more.push(`${now.others === 1 ? "The other open file closes" : `The ${now.others} other open files close`} until you are back on ${o.from}.`);
+  if (n && now.others) more.push(`${now.others === 1 ? "The other open file closes" : `The ${now.others} other open files close`} until ${o.project ? `it is` : "you are"} back on ${o.from}.`);
   if (now.unsaved) more.push(`${filesWord(now.unsaved)} with unsaved changes ${now.unsaved === 1 ? "stays" : "stay"} open.`);
-  return { ask: `You're on ${o.branch} now.${n ? ` Reopen the ${n === 1 ? "file" : filesWord(n)} you had here?` : ""}`, more };
+  return { ask: `${onWords(o.branch, o.project)}${n ? ` Reopen the ${n === 1 ? "file" : filesWord(n)} you had here?` : ""}`, more };
 }
 
 // ------------------------------------------------------------------ the list of branches

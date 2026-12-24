@@ -7,7 +7,7 @@
 // repository it was shown (`repo`), so it goes there even when another project came to the front meanwhile.
 import { mini } from "@mini/sdk";
 import type { Git } from "@mini/sdk";
-import type { GitDiff, GitDiffOptions, GitFileCommit, GitLogOptions, GitStatus } from "@mini/types";
+import type { GitBranch, GitDiff, GitDiffOptions, GitFileCommit, GitLogOptions, GitStatus } from "@mini/types";
 import { fsx } from "../files";
 import { basename, dirname, IGNORE_DIRS, join, toHostPath } from "../paths";
 import { patchUnder } from "./patchUnder";
@@ -159,9 +159,20 @@ async function status(again = true): Promise<GitStatus> {
   return statusUnder(dir, s);
 }
 
+/** The branches of the repository here, and which one that was: another project may come to the front before the answer is here. */
+async function branches(again = true): Promise<{ dir: string; branches: GitBranch[]; current: string | null }> {
+  const dir = repoHere.dir;
+  try { return { dir, ...(await mini.git.branches(dir ? { repo: toHostPath(dir) } : undefined)) }; } catch (e) {
+    if (!again || !(noRepo(e) || (dir && (e as { code?: unknown } | null)?.code === "not_found"))) throw e;
+    if (dir) repoHere.lost(); else if ((await repoHere.find()) === null) throw e;
+    return branches(!!dir);
+  }
+}
+
 /** `mini.git` with every path from the workspace folder, for the repository here. */
-export const gitHere: Pick<Git, "status" | "diff" | "log" | "stage" | "unstage" | "discard" | "commit" | "push"> = {
+export const gitHere: Pick<Git, "status" | "diff" | "log" | "stage" | "unstage" | "discard" | "commit" | "push"> & { branches(): ReturnType<typeof branches> } = {
   status: () => status(),
+  branches: () => branches(),
   async diff(o: GitDiffOptions = {}) { const t = to(o), d = await mini.git.diff(t.o); return t.dir ? diffUnder(t.dir, d) : d; },
   async log(o: GitLogOptions = {}): Promise<GitFileCommit[]> { return mini.git.log(to(o).o); },
   stage: (o) => mini.git.stage(to(o).o),

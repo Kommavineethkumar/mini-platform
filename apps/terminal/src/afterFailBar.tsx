@@ -18,6 +18,7 @@ import type { Clash } from "./clash";
 import type { Found } from "./problems";
 import { TELL_WORDS, type Tell } from "./sameChat";
 import { maskedText } from "./secretCover";
+import { projectFiles } from "./projectFiles";
 import type { Refused } from "./setAside";
 import type { FileLink } from "./shellint";
 import type { TestTries, TestTry } from "./testTries";
@@ -58,7 +59,7 @@ export interface AfterFailDeps {
 }
 
 type Rules = typeof import("./afterFail") & typeof import("./setAside") & typeof import("./clash");
-type Tests = typeof import("./testTries") & typeof import("./testList");
+type Tests = typeof import("./testTries") & typeof import("./testList") & typeof import("@mini/kit/src/goPackages");
 type Shown = { say: Said; entry: CmdEntry; /** Null: it ended before this pane was there to see. */ ms: number | null; found: Found | null; /** The command ran tests: which failed, or which pass now. */ tests: TestTry | null; /** git did not change the branch, for the changes that are not committed. */ refused: Refused | null; /** git stopped on files that both sides changed. */ clash: Clash | null };
 
 interface LineProps { shown: Shown; rules: Rules; at: number; canAsk: boolean; tell: Tell | null; cover: boolean; onStart(): void; onOpen(): void; onList: (() => void) | null; onAsk(): void; onAgain(): void; onPut(command: string): void; onSettle(): void; onClose(): void; tests: { words: string; open: boolean; toggle(): void } | null }
@@ -172,11 +173,13 @@ export class AfterFail {
   /** What this command says of tests. Null when it ran none that are known by name. */
   private async readTests(e: CmdEntry, lines: string[] | null): Promise<TestTry | null> {
     if (!lines) return null;
-    const m = this.tests ?? await Promise.all([import("./testTries"), import("./testList")]).then(([a, b]) => ({ ...a, ...b }), () => null);
+    const m = this.tests ?? await Promise.all([import("./testTries"), import("./testList"), import("@mini/kit/src/goPackages")]).then(([a, b, c]) => ({ ...a, ...b, ...c }), () => null);
     if (!m) return null;
     this.tests = m;
     this.tries ??= new m.TestTries();
-    return this.tries.ended(e, lines);
+    const said = this.tries.ended(e, lines);
+    await m.placeGoTests(said?.run ?? null, e, projectFiles);
+    return said;
   }
 
   private listProps(s: Shown): TestListProps | null {

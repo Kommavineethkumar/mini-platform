@@ -6,7 +6,7 @@ import { basename } from "../paths";
 
 export interface LeftOff {
   edit?: { path: string; line: number; at: number; /** The part of the file that line is in: in `total`, under `Install`. */ part?: { word: "in" | "near" | "under"; name: string } };
-  git?: { branch: string | null; files: ChangedFile[] };
+  git?: { branch: string | null; /** Which project, where the folder holds several. */ project?: string; files: ChangedFile[] };
   /** Files with edits that are not saved, kept as drafts. */
   drafts: string[];
   pins: string[];
@@ -44,7 +44,7 @@ export function fileRows(l: LeftOff): FileRow[] {
   const all = (paths: readonly string[]) => paths.map((path) => ({ path, opens: true }));
   const { git } = l;
   return [
-    ...(git ? row("git", "Not committed", git.files.map((f) => ({ path: f.path, opens: f.kind !== "deleted" && f.kind !== "folder" })), `${filesLabel(git.files.length)}${git.branch ? ` on ${git.branch}` : ""}`) : []),
+    ...(git ? row("git", "Not committed", git.files.map((f) => ({ path: f.path, opens: f.kind !== "deleted" && f.kind !== "folder" })), `${filesLabel(git.files.length)}${git.project ? ` in ${git.project}` : ""}${git.branch ? ` on ${git.branch}` : ""}`) : []),
     ...row("drafts", "Not saved", all(l.drafts)),
     ...row("pins", "Pinned", all(l.pins)),
   ];
@@ -59,6 +59,7 @@ const MAX_NAMED = 60;
 /** The facts as a short text. A file that may hold passwords or keys is counted and not named. */
 export function whereNote(l: LeftOff, now: number): string {
   const open = (paths: readonly string[]) => paths.filter((p) => !maySecret(p)), out: string[] = [];
+  if (l.git?.project) out.push(`Project: ${l.git.project}`);
   if (l.git?.branch) out.push(`Branch: ${l.git.branch}`);
   if (l.edit && !maySecret(l.edit.path)) out.push(`Last edited: ${l.edit.path}, line ${l.edit.line}${l.edit.part ? `, ${l.edit.part.word} \`${l.edit.part.name}\`` : ""} (${whenWords(l.edit.at, now)})`);
   if (l.git) {
