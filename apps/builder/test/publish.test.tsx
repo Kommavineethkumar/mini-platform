@@ -121,6 +121,26 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     expect((sent[0]?.manifest as { capabilities?: unknown } | undefined)?.capabilities).toEqual([{ id: "net.fetch", hosts: ["api.open-meteo.com"], publicOnly: true, reason: "Get the forecast." }]);
   });
 
+  it("says which version this Mini has, and offers Update and Open for it", async () => {
+    const openView = vi.fn();
+    await mount({ openView, installed: async () => [{ id: "com.acme.tally-a1b2c3", version: "1.0.3" }, { id: "dev.mini.notes", version: "2.0.0" }] }, { ...(await appDraft()), id: "com.acme.tally-a1b2c3" });
+    await act(async () => { publishButton()?.click(); });
+    await settle();
+    expect(panel()?.textContent).toContain("Version 1.0.3 is in your Mini");
+    expect(addRow()?.textContent?.trim()).toBe("Update in my Mini");
+    await press("Open");
+    expect(openView).toHaveBeenCalledWith({ app: "com.acme.tally-a1b2c3", view: "main" });
+    expect(panel()).toBeNull();
+  });
+
+  it("does not take another app in this Mini for it", async () => {
+    await mount({ installed: async () => [{ id: "dev.mini.notes", version: "2.0.0" }] });
+    await act(async () => { publishButton()?.click(); });
+    await settle();
+    expect(panel()?.textContent).toContain("Not in your Mini yet");
+    expect(addRow()?.textContent?.trim()).toBe("Add to my Mini");
+  });
+
   it("an app that only keeps its own data gets the plain note", async () => {
     await mount();
     await act(async () => { publishButton()?.click(); });
