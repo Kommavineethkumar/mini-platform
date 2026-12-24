@@ -244,6 +244,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   walkboard: "Go through the board one person at a time in a stand-up, then copy a summary.",
   whohasroom: "See how open tasks are spread, and hand a task nobody has to someone.",
   quietcards: "Marks the started cards that nobody has touched for a few days.",
+  sinceyou: "Says what changed on a board since you last had it open.",
+  tasksfromlist: "Turns pasted lines into tasks, after you check them.",
+  columnroom: "Shows when a column holds more cards than you want in it.",
   // Check-ins
   leftoff: "Your last check-in's open lines wait above the form, to mark done or carry on.",
   blockersstay: "Lists what is still in everyone's way, and since when.",

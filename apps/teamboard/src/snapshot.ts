@@ -17,6 +17,8 @@ export interface SnapshotFilter {
   kind?: Exclude<KindFilter, "all">;
   /** Gone quiet (Labs) is on: started cards with no change for this many days. */
   quiet?: number;
+  /** Since you last looked (Labs) is on: tasks that changed since the sharer's last visit. */
+  since?: true;
   milestone?: "none" | Pick<Milestone, "id" | "title">;
 }
 export interface SnapshotInput {
@@ -49,6 +51,7 @@ export function describeFilter(f: SnapshotFilter): string {
   else if (f.milestone) parts.push(`Milestone: ${f.milestone.title}`);
   for (const q of QUICK_FILTERS) if (f.quick.includes(q.id)) parts.push(q.label);
   if (f.quiet) parts.push(`Gone quiet for ${f.quiet} days`);
+  if (f.since) parts.push("Changed since the last visit");
   if (f.field?.value) parts.push(`${f.field.name}: ${f.field.value}`);
   if (f.query.trim()) parts.push(`“${f.query.trim()}”`);
   return parts.join(", ");
@@ -88,6 +91,7 @@ export function buildSnapshot(i: SnapshotInput): SnapshotRequest {
       who: i.filter.who, query: i.filter.query.trim(), quick: i.filter.quick, field: i.filter.field?.value ? i.filter.field : null,
       ...(i.filter.kind ? { kind: i.filter.kind } : {}),
       ...(i.filter.quiet ? { quiet: i.filter.quiet } : {}),
+      ...(i.filter.since ? { since: true } : {}),
       ...(i.filter.milestone ? { milestone: i.filter.milestone } : {}),
     },
     counts: { shown: i.shown.length, total: i.total },

@@ -23,6 +23,9 @@ const state = vi.hoisted(() => ({
   calls: [] as { method: string; path: string }[],
 }));
 
+// CollaborationInbox (on Home) uses the SDK event surface directly, unlike the host shim below.
+vi.mock("@mini/sdk", async orig => ({ ...await orig<typeof import("@mini/sdk")>(), mini: { on: () => () => {}, activeInterval: () => () => {} } }));
+
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
   return {

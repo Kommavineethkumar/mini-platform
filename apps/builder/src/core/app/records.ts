@@ -187,7 +187,7 @@ export const TABLE_USE = /(?<![\w$.])mini\s*\.\s*table(?![\w$])/;
 export const RECORDS_PLAN_TEXT = `everything the person keeps several of (tasks, leads, claims, contacts, notes) goes in a table: name it, give each field a type, say which field names a record, and link tables where one thing belongs to another. Types: ${FIELD_TYPES.join(", ")}; a choice lists its words in order, first one the default. Mini then lets the Agent and other apps find, add, change and remove those records with their fields, also while the app is closed, and the open app shows the change at once, so plan nothing for that. Totals are worked out from the records, never kept. Examples show only until the person adds a first record of their own, then the examples of every table go and do not come back: so a worked example either changes the examples, or adds a record and counts only what was added. A web address is a url field; link is only for another record of this app. At most ${RECORD_LIMITS.tables} tables. Settings and single values stay in localStorage.`;
 
 /** What a planner may promise a team (docs/design/builder-team-data.md). */
-export const TEAM_PLAN_TEXT = `- A team: the person can share an app's tables with their Mini workspace, and then everyone in it sees and changes the same records. Mini draws the line that turns this on and asks each teammate, so plan no sharing, invites or sign-in. When the request is for a team or a department (requests, leave, expenses, a pipeline, stock), plan for it: everything people keep together is in tables, with fields for who it is for, who does it and its status; Mini adds who added each record by itself, so offer "Mine" and "Everyone" and show that name. Settings and anything saved outside a table stay with each person. There are no roles and no hidden records, so never plan pay, health or other private facts about people in such an app, and do not promise that only some may do a step. It has to work just as well for one person before anything is shared.`;
+export const TEAM_PLAN_TEXT = `- A team: the person can share an app's tables with their Mini workspace, and then everyone in it sees and changes the same records. Mini draws the line that turns this on and asks each teammate, so plan no sharing, invites or sign-in. When the request is for a team or a department (requests, leave, expenses, a pipeline, stock), plan for it: everything people keep together is in tables, with fields for who it is for, who does it and its status; Mini adds who added each record by itself and knows the names of the teammates who use the app, to suggest when giving work to someone, so offer "Mine" and "Everyone" and show that name. Settings and anything saved outside a table stay with each person. There are no roles and no hidden records, so never plan pay, health or other private facts about people in such an app, and do not promise that only some may do a step. It has to work just as well for one person before anything is shared.`;
 
 /** How the builder writes tables (prompt.ts, the system prompt). */
 export const RECORDS_BUILD_TEXT = `RECORDS (everything the person keeps several of)
@@ -203,7 +203,8 @@ Then, in the script (nothing here is asynchronous, and Mini saves it):
 - leads.onChange(render): called right after the current code finishes, for every change by the person here or by Mini's Agent. Draw from all() in it, and do not call render() after a change yourself. A form being typed in must survive a redraw.
 - leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own; they carry demo: true, are never saved and need no demo(), and update() and remove() on one change it on screen only. Give examples of a linked table first, with ids to link to; one that a new record links to is kept by itself. The examples of every table go with the first record of the person's own.
 - Work out every total and count from the records each time; never store one. Keep settings with save(), not in a table. Changing an app: a new field is empty on old records; to rename or retype a field, add a new one, copy the value once at start where the new one is empty, and leave the old in the declaration. Do not keep a second copy of the records in localStorage.
-- A person can share the records with their workspace: Mini draws that line itself, at the top of the page or in an empty <div data-mini-team></div> where you want it. Never write your own sharing, sync or sign-in, and never say that only this person can see the records. Teammates' changes come through onChange. A shared record also has addedBy (the name of who added it) and mine (true when that is the person here); both are undefined while the records are only theirs, so a "Mine" filter is r.mine !== false. Show the name where who asked or who paid matters, and do not declare fields with those names.`;
+- A person can share the records with their workspace: Mini draws that line itself, at the top of the page or in an empty <div data-mini-team></div> where you want it. Never write your own sharing, sync or sign-in, and never say that only this person can see the records. Teammates' changes come through onChange. A shared record also has addedBy (the name of who added it) and mine (true when that is the person here); both are undefined while the records are only theirs, so a "Mine" filter is r.mine !== false. Show the name where who asked or who paid matters, and do not declare fields with those names.
+- mini.people() -> [{ name, me }], the teammates who use the shared records, [] while they are only this person's; records.onChange also runs when it changes. For a field that says who does something, offer these names as suggestions (<input list> with a <datalist>) and keep the name as text, so it works alone too.`;
 
 /** What is wrong with an app's tables: the declaration itself, and uses in the script that it does not cover. */
 export function tableProblems(html: string, script: string): string[] {
@@ -385,6 +386,8 @@ export interface RecordStore {
   /** Saves what is waiting. Called when the page goes away. */
   flush(): Promise<void>;
   /** A store the workspace shares: one change, settled only when the workspace has it. Null removes. */
+  /** Who uses the shared records: for an app that gives work to someone. */
+  people?(): { name: string; me: boolean }[];
   changeShared?(table: string, id: string, record: AppRecord | null): Promise<void>;
   /** Calls `fn` when a record was changed by anyone, this page included; `record` is null when it is gone. Without `id`: look again at everything. */
   watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
@@ -741,6 +744,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           if (!apis.has(t.name)) apis.set(t.name, api(t));
           return apis.get(t.name);
         },
+        people: () => store?.people?.() ?? [],
       };
     },
     async (host) => {
