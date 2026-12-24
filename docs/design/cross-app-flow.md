@@ -1086,6 +1086,25 @@ the note, last time's note and the record are one conditional write, and last ti
 | the card itself, `notify` `activity` | the same | "2 to-dos still open from last time", "Design review has ended", "3 to-dos in its notes" (or "1 decision in its notes" with no to-do open); buttons `notes.<event id>.<day>` (`me.` before an Only me event's id) and `review.<note id>` | Mini's own card at the top | an Only me or personal event is "A private event", without people; no word of a note | `around-meeting.test.ts` (PRIVACY) |
 | `apps/schedule/src/aroundPress.ts` | "Notes" on the card before; "Review" on the card after | Notes: `notes.meeting.start.v1` with the keys above, then `openView` `{ noteId }`. Review: `openView` `{ noteId, board: true, at }`; Notes opens the note with "Add to Board" up when Board is here and to-dos are open or something was decided (`apps/notes/src/board/ask.ts`), and drops an ask older than two minutes, since params come back with a restored window | Notes | nothing goes to Board until the press in that sheet | `around-press.test.ts`; `apps/notes/test/boardSend.ui.test.tsx` |
 
+## Schedule and Notes: the notes a team shares for a meeting
+
+An event that everyone in a team's workspace or project can see also has "Start shared notes", or "Open shared notes" once somebody has:
+one note in the team's Notes, with the same headings as a note of one's own, that everyone here can open and members write in together.
+It stands beside "Take notes", and the line under them says which is which before either press. On for everyone, no Labs switch.
+There is no such button for an Only me event, in a personal space, or for a Notes that does not know it.
+
+There is one such note for a meeting (one time of a series), however many people press at once. Its id is made from the event's id and
+day (`apps/notes/src/meeting/team.ts` `teamMeetingId`) and it is written only if there is no such note yet, as a team's note for today
+is. Schedule keeps nothing and nothing comes back to it. To-dos left open last time are not moved: that would write two shared notes with
+no way to do both or neither, and the steps a meeting left open are listed in the event already. Someone who can only read opens the note
+once it is there. Offline a note that is not on this device is not made. After somebody deletes it, the next press starts a new one; a
+window that comes back after a restart opens the note and never makes it (an ask older than two minutes, `at`).
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/schedule/src/sharedNotes.ts` `findShared` | an event that others here see opened in Schedule, and Schedule back in view with it open; only when the host lists the action | `notes.meeting.team.v1` `{ key }`, as in `notes.meeting.find.v1`. The answer is `{ team, noteId? }`, from the copy of the team's notes on this device; Schedule keeps only whether there is one | Notes | the title, times, people, notes and link of the event; every word of a note | `apps/schedule/test/shared-notes.ui.test.tsx`; `apps/notes/test/teamMeeting.two-people.integration.test.tsx` |
+| `sharedNotesView`, the press | "Start shared notes" or "Open shared notes" on the event | `openView` `{ app: "dev.mini.notes", view: "main", params: { teamMeeting: { v, at, workspace, project?, key, series?, title, start, end, dayText, timeText, people?, agenda? } } }`, the event as it is saved; `people` the names of everyone on it, `agenda` the open points under What to talk about, or the event's notes | Notes, which writes them in the team's room: everyone who can open the team's schedule could read each of them there | the join link, people's ids, whether it is live, what is typed in the form, the person's own notes. Notes drops an ask for another workspace or project than the one in front, and one whose key is an Only me event's | the same, and `apps/notes/test/teamMeeting.test.ts`, `teamMeeting.ui.test.tsx` |
+
 ## Board, Check-ins, Schedule and Notes: bring it up in a meeting
 
 "Bring up in a meeting…" is in the More menu of an open task on Board, and beside each blocker of the person's own latest check-in. It
@@ -1316,6 +1335,32 @@ without Notes there is no request and nothing is said.
 **What other apps are not told.** Picked to-dos are left out of `teamboard.today.list.v1`: Focus, Check-ins and Capital take each id
 there for a task of the board, to link to it or mark it done. Board does not put them in the schedule either, since
 `schedule.event.create.v1` lets an app speak only for its own tasks; "Fit my tasks" in Schedule gives them a time.
+
+## Schedule, Board, Capital, Focus and the Agent: a day plan
+
+"Plan my day" in Chat. The Agent asks Schedule for a plan, shows it, and saves it once the person agrees. Schedule owns the plan because
+it already knows the free time and has the fitting of "Fit my tasks" (`fitTasks.ts`); the plan is made by the code and not by the
+model, so breathing room, a break and "never over a meeting" hold whatever the model says. Capital's hours are taken time, and its
+backlog is offered beside the Board's tasks. Nothing is written to the Board or to Capital.
+
+- **The plan** (`schedule.day.plan.v1`, `dayPlan.ts` `planDay`) changes nothing. Tasks picked for the day or due by then are in it, the
+  other open ones are in `more`. Ten minutes stay free around everything, there is a break around noon, and at most four hours of tasks
+  go into a day, less on a full one. What does not fit is in `didNotFit`, with why and the next open time.
+- **Saving it** (`schedule.day.save.v1`, `daySave.ts` `saveDay`) writes Only me events with `about` naming the task and `plan` on them,
+  as one change with one Undo. All or nothing: when something is at one of the times by now, nothing is saved.
+- **Planning again** is the same call. A block that still works stays. One that a meeting landed on, or that passed unfinished, or that
+  the person asked to change gets another time, and one whose task is done comes off.
+- **What it never moves**: only a block with `plan`, without people, that does not repeat can be moved or taken off (`isPlanBlock`).
+  Meetings, other events and time the person set aside in Schedule or Board themselves are refused by the save too, not only left out
+  of the plan. A copy, or an event moved to a shared schedule, has no `plan`.
+- **Focus**: the plan names what `focus.session.start.v1` takes for the block that is on. The reminder of a plan's block has "Start
+  focus" (`focusCard.ts`), and "Start what you planned" in Focus sees these blocks as any other.
+
+| Exit (file) | Entry points | What crosses, exactly | To | What is kept back, and when it is refused | Tests |
+|---|---|---|---|---|---|
+| `apps/schedule/src/daySources.ts` `readPlanSources` | each `schedule.day.plan.v1` | `teamboard.today.list.v1`, `teamboard.tasks.list.v1` (`{ limit }`, in a team also `assignee: "me"`), `capital.backlog.list.v1`, `capital.hour.list.v1` for the day | Schedule's worker, in memory | an app that does not answer is named in `trouble` and the plan is made without it | `apps/schedule/test/day-plan.test.ts` |
+| the same action, its answer | the person's Agent, or another app the person let call actions | the day's blocks, the tasks' titles, lengths and due dates, and what is there already by its title and times | the asker | the title of an Only me event is "A private event" unless the asker may read those; notes, links and people never. Titles are marked as other people's words | the same |
+| `schedule.day.save.v1` | the Agent, after the person's yes; Mini's own approval card stands before it | `{ date, blocks: [{ id?, task?, title, date?, start, minutes }], remove: [id] }` | Schedule, the Only me events only | which event is in the way is not said, only that something is. Refused for any id that is not a plan's block | `apps/schedule/test/day-save.test.ts` |
 
 ## The person's day on Mini's own screens
 
