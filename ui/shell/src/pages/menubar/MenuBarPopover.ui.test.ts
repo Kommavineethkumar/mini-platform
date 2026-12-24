@@ -25,7 +25,7 @@ let root: HTMLElement;
 let send: ReturnType<typeof vi.fn>;
 let answer: (r: presenter.GlanceActResult) => void;
 const show = async (m: GlanceModel | null, snap = snapshot()) => {
-  await act(() => { presenter.glance.value = m; bridge.menubarSession.value = { shown: true, snapshot: snap as never }; });
+  await act(() => { presenter.glance.value = m; bridge.menubarSession.value = { ...bridge.menubarSession.peek(), shown: true, snapshot: snap as never }; });
 };
 const text = () => root.textContent ?? "";
 /** What the eye sees: the text without the words only a screen reader hears. */
@@ -83,14 +83,14 @@ describe("the menu bar popover", () => {
     const items = () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")];
     const words = () => items().map((i) => i.textContent?.trim());
     await tap(named("More"));
-    expect(words()).toEqual([PAUSE_LABEL, "Background tasks", "Settings", "Quit Mini"]);
+    expect(words()).toEqual([PAUSE_LABEL, "Background tasks", "Keep this window open", "Settings", "Quit Mini"]);
     await tap(items()[1]);
     expect(menubar).toHaveBeenLastCalledWith("running");
     expect(items()).toEqual([]);
     await show(model());
     await tap(named("More"));
-    expect(words()).toEqual([PAUSE_LABEL, "Background tasks", "Customize this window…", "Settings", "Quit Mini"]);
-    await tap(items()[2]);
+    expect(words()).toEqual([PAUSE_LABEL, "Background tasks", "Keep this window open", "Customize this window…", "Settings", "Quit Mini"]);
+    await tap(items()[3]);
     expect(send).toHaveBeenLastCalledWith({ kind: "open", target: "customize" });
   });
 
@@ -615,5 +615,70 @@ describe("the menu bar popover", () => {
     expect(root.querySelector(".mb-pop.is-open")).not.toBeNull();
     await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; });
     expect(root.querySelector(".mb-pop.is-open")).toBeNull();
+  });
+});
+
+describe("dragged off the menu bar", () => {
+  let posted: Record<string, unknown>[];
+  const kept = async (on: boolean) => { await act(() => { bridge.receiveMenubarShown({ shown: true, kept: on, snapshot: snapshot() }); }); };
+  const down = (el: Element | null, button = 0) => act(() => { must(el).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button })); });
+  beforeEach(async () => {
+    posted = [];
+    vi.stubGlobal("__MINI__", { desktop: true, platform: "macos" });
+    vi.stubGlobal("ipc", { postMessage: (raw: string) => { posted.push(JSON.parse(raw)); } });
+    await kept(false);
+    await show(model(ASK));
+    posted.length = 0;
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const drags = () => posted.filter((m) => m.type === "menubar.drag" || m.op === "startDrag");
+
+  it("the head moves the window, and its buttons and the other mouse buttons do not", async () => {
+    await down(named("Control panel"));
+    await down(root.querySelector(".mb-head"), 2);
+    expect(drags()).toEqual([]);
+    await down(root.querySelector(".mb-name"));
+    // The desktop hears first that it is a drag of this window, then moves it.
+    expect(drags()).toEqual([{ type: "menubar.drag" }, { type: "window", op: "startDrag" }]);
+  });
+
+  it("on Linux it waits for the pointer to move, so a plain click is never taken for a drag", async () => {
+    vi.stubGlobal("__MINI__", { desktop: true, platform: "linux" });
+    const at = (type: string, x: number, y: number) => act(() => { must(root.querySelector(".mb-name")).dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y })); });
+    await at("mousedown", 50, 20);
+    await at("mousemove", 51, 21);
+    await at("mouseup", 51, 21);
+    await at("mousemove", 90, 60);
+    expect(drags()).toEqual([]);
+    await at("mousedown", 50, 20);
+    await at("mousemove", 57, 20);
+    await at("mousemove", 70, 20);
+    expect(drags()).toHaveLength(2);
+  });
+
+  it("More keeps it open without a drag, and is not offered twice", async () => {
+    await tap(named("More"));
+    await tap([...document.querySelectorAll<HTMLElement>("[role='menuitem']")].find((m) => m.textContent?.includes("Keep this window open")));
+    expect(posted).toContainEqual({ type: "menubar.keep" });
+    await kept(true);
+    await tap(named("More"));
+    expect(document.body.textContent).not.toContain("Keep this window open");
+  });
+
+  it("kept open, it has a Close button in every view, and Escape no longer closes it", async () => {
+    expect(named("Close")).toBeNull();
+    await kept(true);
+    await key("Escape");
+    expect(posted.filter((m) => m.type === "menubar.close")).toEqual([]);
+    await tap(named("Control panel"));
+    expect(named("Close")).not.toBeNull();
+    await show(model({ ...ASK, chat: turns() }));
+    await tap(named("Back"));
+    await tap(root.querySelector<HTMLElement>(".mb-row.is-held"));
+    expect(view()).toBe("chat");
+    await tap(named("Close"));
+    expect(posted.filter((m) => m.type === "menubar.close")).toHaveLength(1);
+    await kept(false);
+    expect(named("Close")).toBeNull();
   });
 });
