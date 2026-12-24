@@ -178,6 +178,8 @@ impl Native {
                     self.answer_handoff(&opener, &win, &nonce, Err("That window could not take the request. Try again when it is ready."));
                 }
             }
+            #[cfg(target_os = "linux")]
+            NativeNote::MenubarDrop(answer) => self.tell_files(&answer),
             NativeNote::SystemAppsScanned(apps) => self.system_apps_scanned(apps),
             NativeNote::AgentNeedsBundle(call) => match self.child(&call.id) {
                 Ok(c) => call.run_with_bundle(c),

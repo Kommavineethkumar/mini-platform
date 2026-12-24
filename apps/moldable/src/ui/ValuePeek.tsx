@@ -24,7 +24,7 @@ export function ValuePeek({ value, session, onInspect }: { value: unknown; sessi
         <div class="mo-peek-view">
           {spec.kind === "table" ? <TableView {...spec} max={PEEK_ROWS} onInspect={onInspect} />
             : spec.kind === "list" ? <ListView rows={spec.rows.slice(0, PEEK_ROWS)} onInspect={onInspect} />
-            : <ChartView spec={spec.kind === "bars" ? { ...spec, items: spec.items.slice(0, PEEK_BARS) } : spec} onInspect={onInspect} />}
+            : <ChartView small spec={spec.kind === "bars" ? { ...spec, items: spec.items.slice(0, PEEK_BARS) } : spec} onInspect={onInspect} />}
         </div>
       )}
       <p class="mo-peek-foot">{spec ? note && <span>{note}</span> : <code>{label}</code>}<Button size="sm" onClick={() => onInspect(value, label)}>Inspect</Button></p>

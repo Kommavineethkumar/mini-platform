@@ -34,13 +34,13 @@ export function installToTerminal(c: Host, runId?: string): () => void {
   return () => { off(); host = undefined; here.set(false); };
 }
 
-/** Hand `line` to the Terminal, for a new tab in the chat's folder, or at `place`: a folder, and the session that may take it. False when it did not take it; the shell has then said why, unless it could not be asked. */
-export async function putInTerminal(line: string, place?: { cwd?: string; session?: string }): Promise<boolean> {
+/** Hand `line` to the Terminal, for a new tab in the chat's folder, or at `place`: a folder, the session that may take it, and the chat that waits to hear how it goes. False when it did not take it; the shell has then said why, unless it could not be asked. */
+export async function putInTerminal(line: string, place?: { cwd?: string; session?: string; chat?: string }): Promise<boolean> {
   if (!host) return false;
   const { c, runId } = host;
   const cwd = place ? place.cwd : chatShown(c, runId)?.worktree?.path;
   try {
-    return (await c.mini.intents.send({ intent: "open.terminal", data: { command: line, ...(cwd ? { cwd: tidyPath(cwd) } : {}), ...(place?.session ? { session: place.session } : {}) } })).ok;
+    return (await c.mini.intents.send({ intent: "open.terminal", data: { command: line, ...(cwd ? { cwd: tidyPath(cwd) } : {}), ...(place?.session ? { session: place.session } : {}), ...(place?.chat ? { reply: { chat: place.chat } } : {}) } })).ok;
   } catch {
     toastError(c, "Could not open the Terminal.");
     return false;
