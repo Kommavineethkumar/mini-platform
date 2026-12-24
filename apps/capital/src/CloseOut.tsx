@@ -9,7 +9,7 @@ import { MoreOptions } from "./MoreOptions";
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 
 /** The close-out of one hour. Shown with the hour's id as its key, so each hour starts from its own plan and never from what was
- *  written for the last one. What the day recorded about the hour is offered under "Actual activity" and put there, after the
+ *  written for the last one. What the day recorded about the hour is offered under "What happened" and put there, after the
  *  person's own words, only by "Use this". */
 export function CloseOut({ hour, lookedAt, energy, setEnergy, onSave, onCancel }: {
   hour: Row;
@@ -36,7 +36,7 @@ export function CloseOut({ hour, lookedAt, energy, setEnergy, onSave, onCancel }
   return <section ref={form} data-flip-key={`close/${text(hour.id)}`}><h2>Close out</h2>
     <form class="close-form" aria-label={`Close out ${name}`} onSubmit={e => { e.preventDefault(); onSave({ actualActivity: activity, output, score, focus, energy, interruptions, notes, followUp }, keep && followUp.trim() ? followUp.trim() : undefined); }}
       onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onCancel(); } }}>
-      <label class="close-activity">Actual activity<input id="close-activity" required value={activity} onInput={e => setActivity(e.currentTarget.value)}/></label>
+      <label class="close-activity">What happened<input id="close-activity" required value={activity} onInput={e => setActivity(e.currentTarget.value)}/></label>
       <HourKnown words={known} onUse={useKnown}/>
       <label>Output<input value={output} onInput={e => setOutput(e.currentTarget.value)}/></label>
       <label>Value (1–5)<input type="number" min="1" max="5" value={score} onInput={e => setScore(Number(e.currentTarget.value))}/></label>

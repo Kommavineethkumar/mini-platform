@@ -167,7 +167,7 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
     }
   };
   return (
-    <Dialog title="New worktree thread" sub="The chat works on its own branch, in its own copy of the folder. Its changes stay apart until you commit or merge them." width={480}
+    <Dialog title="New chat with its own branch and folder" sub="The chat works on its own branch, in its own copy of the folder. Its changes stay apart until you commit or merge them." width={480}
       onClose={dismiss}
       footer={<><span style={{ flex: 1 }} /><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy || bad || noRepo || shownPreview?.checking} onClick={() => void go()}>{busy ? "Making…" : "Make thread"}</Button></>}>
       <form class="ag-wt-form" onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
