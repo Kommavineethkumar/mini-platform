@@ -71,7 +71,8 @@ A personal workspace has no teammates, so none of it is there. People who can on
 
 The person's own words and the agent's answers go, and the checklist's lines when ticked, without their notes and owners. Steps, tool results, thinking, files, pictures, attachments, side questions, memory,
 the model and the cost stay. Anything that looks like a key or a password is replaced with `[redacted]` before the dialog shows it, so what
-is on screen is what goes; the dialog says when that happened and asks the person to read the rest.
+is on screen is what goes; the dialog says when that happened and asks the person to read the rest. The words a person writes for the team (a name, a note, a suggestion, a prompt, a guideline, a question or an
+answer) are not sent when they seem to hold one, and the person is told.
 
 Refused, with the reason: a chat kept in a project when that project is not the one open, a chat that was private or kept in a Room, a
 bot's, a mail or a task's chat, and one with a part that is no longer saved, since Mini can't check what was in it. An answer still being
@@ -166,8 +167,7 @@ takes what an attachment may hold (40,000 characters): the checklist first, then
 
 - Nothing in the workspace itself ends a share. Until the sharer opens the Agent there again, the messages of an ended one stay in its room,
   off every list, and a version of Mini from before this doesn't show a chat that has an end at all.
-- A name, a note, a suggestion, a prompt, a guideline, a question or an answer that seems to hold a key is not sent, and the person is told.
-  In messages and the checklist it is replaced. Redaction goes by what keys usually look like. It does not know a name, an address or a figure that should stay private.
+- Redaction goes by what keys usually look like. It does not know a name, an address or a figure that should stay private.
 - The hash shows damage, not who wrote it. A row whose `by` is not the account that wrote it is left out of the list.
 - Another device of the same person does not know which chat is behind a share, so it can stop sharing
   but not update, and shows suggestions on the shared chat's page only.

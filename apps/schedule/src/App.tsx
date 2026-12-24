@@ -107,7 +107,9 @@ import { useBring } from "./useBring";
 import { ReadyForDialog } from "./ReadyForDialog";
 import { thingSent, type ReadyThing } from "./readyFor";
 import { NOTHING, isEmpty, summaryText } from "./cameOfIt";
-import { SHARED_EVENT_WORDS, dayToOpen, useSharedEvent } from "./sharedEvent";
+import { SHARED_EVENT_WORDS, dayToOpen, useLinkableEvent, useSharedEvent } from "./sharedEvent";
+import { mineId } from "@mini/sdk/linked";
+import { eventLinkKey } from "./linkedEvents";
 import { BOARD_APP } from "./stepTask";
 import { ElsewhereLine } from "./ElsewhereLine";
 import { foundElsewhere, searchSaid } from "./elsewhere";
@@ -1196,8 +1198,11 @@ export function App() {
 
   // The open event as one of the team's shared items (sharedEvent.ts): only one that is on the shared schedule, by its title there.
   const openShared = shared && open?.mode === "edit" && !open.reviewed.private && ownsOverlayRoom() ? stored.find((s) => !s.private && s.id === open.reviewed.id) : undefined;
+  const onlyMine = (s: Stored) => s.private || room?.scope.kind === "personal";
+  const openOne = open?.mode === "edit" && ownsOverlayRoom() ? stored.find((s) => s.id === open.reviewed.id && s.private === open.reviewed.private) : undefined;
+  useLinkableEvent(openOne ? { key: eventLinkKey({ id: openOne.id, private: onlyMine(openOne) }), title: openOne.value.title } : null);
   useSharedEvent(openShared ? { key: openShared.id, title: openShared.value.title } : meets.item(meetsOpen), {
-    ready: !!room && rs.status !== "loading", busy: !!open || !!moving || sharing || !!teamAwayOpen || !!meetsOpen || keptOpen,
+    ready: !!room && rs.status !== "loading", waits: (key) => mineId(key) !== null && room?.scope.kind !== "personal" && !(privateRoom ? ps.status !== "loading" : privateRecovery !== null && privateRecovery !== "loading"), busy: !!open || !!moving || sharing || !!teamAwayOpen || !!meetsOpen || keptOpen,
     onWait: (key) => {
       const title = shared && stored.find((s) => !s.private && s.id === key)?.value.title;
       if (!title) return;
@@ -1205,6 +1210,15 @@ export function App() {
       if (typeof mini.ui.toast === "function") mini.ui.toast(said); else setSpoken(said);
     },
     onOpen: (key) => {
+      const ownId = mineId(key), mine = ownId ? stored.find((s) => s.id === ownId && onlyMine(s)) : undefined;
+      if (ownId) {
+        // One of this person's own, from an item it is linked to in another app.
+        const day = mine && dayToOpen(mine.value, Date.now()), at = mine && day ? occurrenceAt([mine], { eventId: ownId, day }) : null;
+        if (!at?.occurrence) { setNotice(SHARED_EVENT_WORDS.ownGone); return; }
+        setAnchor(at.dayStart);
+        openFound.current(at.occurrence);
+        return;
+      }
       if (!shared) { setNotice(SHARED_EVENT_WORDS.noTeam); return; }
       const offered = hoursKey(key);
       if (offered) { setMeetsOpen(offered); return; }
