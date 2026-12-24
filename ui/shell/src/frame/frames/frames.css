@@ -107,6 +107,9 @@
 .frame-run { flex: none; display: inline-flex; margin-inline-start: auto; }
 .frame-run:not(:has(.sb-run)) { display: contents; }
 .frame-run .sb-run { color: inherit; }
+/* the lamp's titles leave no room before the sign, and the ruler's rows run to the sidebar's edge */
+:root[data-frame="lamp"] .frame-run:has(.sb-run) { margin-inline-start: var(--sp-1); }
+:root[data-frame="ruler"] .frame-run:has(.sb-run) { margin-inline-end: var(--sp-3); }
 
 /* ───────────── the hosted field ─────────────
    (FrameField.tsx, class .frame-field): Browser's band drawn inside a frame's pane head. Its buttons keep the shell's floor for
