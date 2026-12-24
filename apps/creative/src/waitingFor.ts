@@ -16,6 +16,7 @@
 import type { MiniCollab } from "@mini/sdk";
 import { openIn, questionsOf } from "./answers";
 import { lastSeen } from "./catchUp";
+import { onDevice } from "./kept";
 import type { Landing } from "./landing";
 import { roomOf, validItem, type Entry, type Item, type Kind, type Listed, type SessionList } from "./model";
 import { pinsRoomOf, readSeen, threadsOf, validPin, type PinEntry, type PinItem } from "./pins";
@@ -49,7 +50,8 @@ const count = (n: number, one: string, many: string): string => `${n} ${n === 1 
 function lastThere(entries: readonly Entry<Item>[], me: string, looked: number | null): number | null {
   let at = looked;
   for (const { value } of entries) {
-    if (!("by" in value) || value.by?.id !== me) continue;
+    // Someone's action brought in from last time carries their name, but they may not have been here yet.
+    if (!("by" in value) || value.by?.id !== me || (value.t === "card" && value.last)) continue;
     const wrote = Math.max(value.at, value.t === "answer" ? value.edited ?? 0 : 0);
     if (at === null || wrote > at) at = wrote;
   }
@@ -100,12 +102,11 @@ export function waitingIn({ entries, pins = [], read = {}, kind, me, looked, now
 const KEY = (scope: string, session: string) => `creative.looked.${scope}.${session}`;
 /** When this person last had the session open on this device (Catch up, Labs, may have kept it too), or null. */
 export function lookedAt(scope: string, session: string): number | null {
-  let own = 0;
-  try { own = Number(localStorage.getItem(KEY(scope, session))); } catch { /* no storage */ }
+  const own = Number(onDevice.getItem(KEY(scope, session)));
   return Math.max(Number.isFinite(own) ? own : 0, lastSeen(scope, session) ?? 0) || null;
 }
 export function markLooked(scope: string, session: string, at = Date.now()): void {
-  try { localStorage.setItem(KEY(scope, session), String(Math.round(at))); } catch { /* no storage: a trace left in the room still counts */ }
+  onDevice.setItem(KEY(scope, session), String(Math.round(at)));
 }
 
 // ------------------------------------------------------------------ reading

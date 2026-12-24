@@ -16,7 +16,8 @@ import { withSkill } from "../core/paletteSkills";
 import { SKILL_INPUT_CHARS } from "../core/skillSteps";
 import { bringable } from "../core/chatBring";
 import { dayLabel } from "../core/stream/days";
-import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "../core/templates";
+import { pastMessages, recallStep, type Recalled } from "./pastMessages";
+import { UI_SLASH_COMMANDS, mentionAt, savedWords, type AtMention, type MentionKind } from "../core/templates";
 import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf, foldsWork, type ChatMode } from "../core/chat-mode";
 import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate, type RunOwnerView } from "../core/types";
 import { readSettings } from "../core/settings";
@@ -29,6 +30,7 @@ import { besideRows, type BesideRow } from "./besideChips";
 import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi, UiState } from "./controller";
 import type { SkillAsk } from "./uiState";
 import { foreignRunWords, viewKind, type RecoveredDraft } from "./uiState";
+import { CompareChip, CompareSheet, comparedCount } from "./CompareOffer";
 import { ProjectDraftChoice } from "./ProjectDraftChoice";
 import { ScheduleRows } from "./ScheduleRows";
 import { HeroOrb } from "./DitherBackdrop";
@@ -127,7 +129,7 @@ const RESEARCH_SUB = "Read more sources, cite them, allow more steps";
 export const HERO_ACT_PLACEHOLDER = "What should Mini do?";
 
 export const IMODE_INFO: Record<InteractionMode, { label: string; sub: string; icon: string; placeholder: string }> = {
-  act: { label: "Act", sub: "Carries out the request", icon: "play", placeholder: "Ask the agent to do something" },
+  act: { label: "Work", sub: "Carries out the request", icon: "play", placeholder: "Ask the agent to do something" },
   plan: { label: "Plan", sub: "Investigates read-only and proposes a plan for you to approve", icon: "list", placeholder: "Describe what to plan; nothing changes until you approve" },
   review: { label: "Review", sub: "Reads and reports findings; changes nothing", icon: "eye", placeholder: "Say what to review; nothing is changed" },
 };
@@ -642,8 +644,8 @@ function useRoomAbove(ref: { current: HTMLElement | null }, max: number): number
   return room;
 }
 
-const SLASH_GROUPS: [SlashSuggestion["kind"], string][] = [["command", "Commands"], ["template", "Templates"], ["skill", "Skills"]];
-const SLASH_ICON: Record<SlashSuggestion["kind"], string> = { command: "layers", template: "doc", skill: "wand" };
+const SLASH_GROUPS: [SlashSuggestion["kind"], string][] = [["saved", "Saved prompts"], ["command", "Commands"], ["template", "Templates"], ["skill", "Skills"]];
+const SLASH_ICON: Record<SlashSuggestion["kind"], string> = { saved: "pin", command: "layers", template: "doc", skill: "wand" };
 
 /** The open list of suggestions (`/` or `@`), and each of its rows: the box names the row Enter takes, so it is read as the arrows move. */
 const SUGGESTIONS_ID = "ag-suggestions";
@@ -810,7 +812,7 @@ type AddView = "main" | "files" | "context" | "image";
  * - Add context: what the installed apps can read now (this page, the terminal), and a mention or a "/" command.
  * - Add an image: from disk (or paste or drop one), or a Browser screenshot when Browser can take one.
  */
-function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, hero }: { c: Controller; s: UiState; sources: AttachSource[]; onPickImages: () => void; onPickDocuments: () => void; onInsert?: (text: string) => void; hero?: boolean }) {
+function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, onCompare, hero }: { c: Controller; s: UiState; sources: AttachSource[]; onPickImages: () => void; onPickDocuments: () => void; onInsert?: (text: string) => void; /** Labs (Compare sources): set while the message holds sources that can be compared. */ onCompare?: () => void; hero?: boolean }) {
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState("");
   const [view, setView] = useState<AddView>("main");
@@ -886,6 +888,7 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
                   if (shots.length) setView("image");
                   else { close(); onPickImages(); }
                 })}
+                {onCompare && row("grid", "Compare sources…", "A table of what each one says, with its own words", () => { close(); onCompare(); })}
               </>
             )}
             {view === "files" && fileSrc && (
@@ -1283,6 +1286,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     bumpDraftRetry(n => n + 1);
   };
   const noModels = s.modelsLoaded && !s.models.length;
+  // Labs (Compare sources): the sheet for the questions, opened by the chip beside the attachments or from Add.
+  const [comparing, setComparing] = useState(false);
+  const canCompare = !noModels && !s.failedSend && comparedCount(c, s) > 0;
+  const openCompare = () => setComparing(true);
   const dictationTarget = mic && !noModels && !draftLocked ? draftTarget : undefined;
   // Where the person's caret stays while words are added at the end of the box: only when it is not already at the end.
   const keepCaret = useRef<number>();
@@ -1766,7 +1773,11 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     c.saveDraft(convId, value);
     ta.current?.focus();
   };
-  const pick = (name: string) => fill(`/${name} `);
+  /** A saved prompt comes back as its own words, to send or change; the rest as `/name `. */
+  const pick = (name: string) => {
+    const saved = s.templates?.find((t) => t.saved && t.name === name);
+    fill(saved ? savedWords(saved) : `/${name} `);
+  };
   /** "Save last run as skill…": the run view's Save as recipe, for this chat's last run. The "/" only opened the list. */
   const savingLast = useRef(false);
   const saveLast = async () => {
@@ -1785,6 +1796,21 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   };
   /** Enter or Tab on the `/` list: the highlighted name, or the save row. */
   const takeSlash = () => (active === saveAt ? void saveLast() : pick(slash[active]!.name));
+  /** Up in an empty box brings back earlier messages, Down comes back; words changed since are the person's own and stay. */
+  const recalled = useRef<Recalled>();
+  const recall = (el: HTMLTextAreaElement, up: boolean): boolean => {
+    const step = recallStep(pastMessages(s.conv?.items ?? []), { text: el.value, from: el.selectionStart, to: el.selectionEnd }, recalled.current, up);
+    if (!step) return false;
+    recalled.current = step.text ? step : undefined;
+    edits.current++;
+    setText(step.text);
+    setCaret(step.text.length);
+    // An earlier message that ends in an @name brings its words back, not the list of names.
+    setMentionOff(mentionAt(step.text, step.text.length)?.start ?? -1);
+    c.saveDraft(convId, step.text);
+    requestAnimationFrame(() => { if (el.value === step.text) el.setSelectionRange(step.text.length, step.text.length); });
+    return true;
+  };
   /** A hero chip's text to finish: in front of an unsent draft, never in place of it. What another chip left untouched
    *  (a bare `/name `, or a starter's own words) is not a draft, so the new chip replaces it. */
   const offer = (prefix: string) => {
@@ -2000,7 +2026,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         {hero ? <div class="hero-notes">{notes}</div> : notes}
         {hero && (
           <div class="hero-tools">
-            <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onPickDocuments={pickDocuments} onInsert={insert} hero />
+            <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onPickDocuments={pickDocuments} onInsert={insert} {...(canCompare ? { onCompare: openCompare } : {})} hero />
             <button type="button" class="pick hero-ib" aria-pressed={s.research} aria-label="Research" onClick={() => c.setResearch(!s.research)} title="Research: read more sources, cite them, allow more steps">
               <Icon name="book" size={19} stroke={1.3} /><span class="visually-hidden">Research</span>
             </button>
@@ -2020,8 +2046,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           {(s.attachments.length > 0 || compact || (shades && (s.research || !!s.ensemble))) && (
             <div class="chips">
               <AttachmentChips c={c} s={s} />
+              <CompareChip c={c} s={s} disabled={noModels || !!s.failedSend} onOpen={openCompare} />
               {shades && <ToolChips c={c} s={s} />}
-              {compact && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onPickDocuments={pickDocuments} onInsert={insert} />}
+              {compact && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onPickDocuments={pickDocuments} onInsert={insert} {...(canCompare ? { onCompare: openCompare } : {})} />}
               {compact && !hero && canReview && (
                 <Button size="sm" kind="ghost" class="composer-review chips-end" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}>Review context</Button>
               )}
@@ -2111,7 +2138,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
                 e.preventDefault();
                 return;
               }
-              if (menuLen > 1 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+              if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && recall(e.currentTarget, e.key === "ArrowUp")) {
+                e.preventDefault();
+              } else if (menuLen > 1 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
                 e.preventDefault();
                 setSel((active + (e.key === "ArrowDown" ? 1 : -1) + menuLen) % menuLen);
               } else if (askOpen && e.key === "Escape") {
@@ -2150,7 +2179,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               takeDocuments(chosen.filter((f) => !pics.includes(f)));
             }} />
           <div class="bar" style={{ rowGap: "var(--sp-1)" }} data-mini-region="composer/toolbar" data-mini-region-label="Message box toolbar">
-            {!compact && !hero && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onPickDocuments={pickDocuments} onInsert={insert} />}
+            {!compact && !hero && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onPickDocuments={pickDocuments} onInsert={insert} {...(canCompare ? { onCompare: openCompare } : {})} />}
             {mic && dict.listening ? <Listening d={dict} /> : <>
             <ModePicker c={c} s={s} hero={!!hero} />
             <ModelPicker c={c} s={s} hero={!!hero} />
@@ -2196,6 +2225,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         )}
         {hero?.below}
       </div>
+      {comparing && <CompareSheet c={c} s={s} onClose={() => setComparing(false)} />}
     </div>
   );
 }

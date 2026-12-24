@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.moldable",
   "name": "Moldable",
-  "version": "0.10.0",
+  "version": "0.12.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Make a system explainable: inspect live objects through custom views you write as small scripts, keep findings in linked notebook pages, and check them with examples.",
+  "description": "Make a system explainable: inspect live objects through custom views you write as small scripts, keep findings in linked notebook pages, and check them with examples. In a team workspace, write pages together.",
   "icon": "icon.svg",
   "category": "developer",
   "kind": "app",
@@ -530,7 +530,7 @@
     {
       "id": "shell.sidebar",
       "create": "New page",
-      "reason": "Show the notebook pages you have open in Mini's sidebar",
+      "reason": "Show the pages, files and script you have open in Mini's sidebar",
       "privacy": "private"
     }
   ],

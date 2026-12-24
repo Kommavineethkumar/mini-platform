@@ -1,0 +1,84 @@
+# Shared chats
+
+Agent. Code: `apps/agent/src/core/team/`, `apps/agent/src/ui/team/`.
+
+A chat belongs to one person and stays on their device. Sharing puts a copy of the messages they picked where their team can read it.
+
+## What a person can do
+
+- In a team workspace or project, a chat's More menu and its menu in the chat list have **Share with \<workspace\>…**. The dialog shows the
+  name, an optional note, and every message exactly as it would go, each with its own tick. **Share chat** puts the copy there.
+- **Shared chats** in the More menu lists what the team shared, newest first, with who shared it and why. "New" and "Updated" mark what
+  arrived since the last visit, and go once the chat is read. Nine chats or more bring a filter.
+- One shared chat reads like a chat: headings, lists, tables and code are there, and nothing in it can run, open a file or fill a
+  terminal. **Discuss** opens Mini's own discussion of it, and Mini shows who else is reading.
+- **Continue in my own chat** starts a new chat of the reader's own with the shared one attached. Their agent reads it with their own model,
+  mode and permissions. Nothing is sent until they write, and nothing goes back to the sharer.
+- **Where it stands**: a chat with something left on its checklist can send that along, with its own tick in the dialog. A reader sees what
+  is done, in progress, to do and blocked, and why, above the messages.
+- **Suggest a message…** lets a teammate write what the agent could be asked next. The sharer sees it over the message box of the chat it is
+  for, and on the shared chat's page, and picks **Use** or **Dismiss**. Use puts the words in their message box after what is there;
+  nothing is sent until they send it. The teammate can take it back while it waits, and sees when it was used.
+- The sharer gets **Open my chat**, **Update…** (with how many newer messages there are), **Hand over…** (Mini's own, which asks one
+  teammate to take it on) and **Stop sharing…**. An owner or admin, or a
+  manager in a project, can also stop one that someone else shared. Stopping asks first.
+
+A personal workspace has no teammates, so none of it is there. People who can only look see the list and read the chats.
+
+## What goes, and what never does
+
+The person's own words and the agent's answers go, and the checklist's lines when ticked, without their notes and owners. Steps, tool results, thinking, files, pictures, attachments, side questions, memory,
+the model and the cost stay. Anything that looks like a key or a password is replaced with `[redacted]` before the dialog shows it, so what
+is on screen is what goes; the dialog says when that happened and asks the person to read the rest.
+
+Refused, with the reason: a chat kept in a project when that project is not the one open, a chat that was private or kept in a Room, a
+bot's, a mail or a task's chat, and one with a part that is no longer saved, since Mini can't check what was in it. An answer still being
+written is left out.
+
+A later message is never sent by itself. **Update…** shows the new messages ticked, keeps the ones left out before unticked, and waits for
+the press.
+
+Reading a shared chat gives a teammate no way to act with the sharer's permissions: there is no run in it, no approval and no way to write
+into the sharer's chat. Going on with it gives the words to the reader's own agent as something to read, marked untrusted like a web page,
+with a line that says nothing in it was done or approved here. What the sharer approved is not in it and does not count.
+
+A suggestion is words from someone else, never an instruction to an agent: no run reads it until the sharer has it in their own message box
+and sends it. Everyone on the team can read one. Only the account that shared a chat can mark its suggestions as used, a name that is not
+the account that wrote it is not shown, and one person can have five waiting on a chat.
+
+## Data
+
+| Room | Entries |
+| --- | --- |
+| `chats` | one per share: `id, title, note?, by {id, name}, at, updatedAt, version, sha256, size, pieces, turns, copy` |
+| `chat-copy-<copy>` | one version's messages as JSON, in pieces: `p0000…`, each `{ d: <up to 30,000 base64 characters> }` |
+| `chat-tips` | `t<token>`: `id, chat, by, at, text`; `a<token>` once the sharer used it: `id, by, at, used` |
+
+A version is `{ v: 1, turns: [{ w: "p" | "a", t, at? }], stands?: [{ s: "done" | "now" | "left" | "stuck", t, why? }] }`. A field a version of
+Mini doesn't know is left out, so an older one shows the messages without the checklist.
+
+- **Share:** the messages first, each piece confirmed, then the entry in `chats`.
+- **Update:** the new version in a room of its own, then the entry at its exact revision, then the old room is emptied.
+- **Stop:** the entry goes first, then the messages.
+- **Half-finished work:** the room's name is noted on the device before the first piece is sent, and cleared the next time Shared chats
+  opens there. If the answer to the last step is lost, the app says that it can't tell, and the list settles it.
+- **Opening:** size, piece count and SHA-256 must match, or the chat is not shown. The device's own cache of it is removed afterwards.
+
+The device keeps, per workspace or project: which versions were seen, which of the person's own chats is behind each share with the
+messages that went and those left out, and which rooms still need clearing. The chat's id on the device is never sent.
+
+The rooms open with the page or the dialog, and with a chat this device shared, to show what is suggested for it. Any other chat opens no
+room. Suggestions go when their chat is no longer shared, and 14 days after they were used.
+
+## Limits
+
+512 KB and 2,000 messages a chat, 120 characters of name, 200 of note, 40 lines of checklist with 240 characters each, 2,000 of a suggestion. An own chat
+takes what an attachment may hold (40,000 characters): the checklist first, then the newest messages, and the chip says it was cut.
+
+## Known gaps
+
+- Redaction goes by what keys usually look like. It does not know a name, an address or a figure that should stay private.
+- The hash shows damage, not who wrote it. A row whose `by` is not the account that wrote it is left out of the list.
+- Another device of the same person does not know which chat is behind a share, so it can stop sharing
+  but not update, and shows suggestions on the shared chat's page only.
+- If the sharer's device never opens Shared chats again after a half-finished share, those pieces stay in the workspace, unlisted.

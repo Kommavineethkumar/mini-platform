@@ -55,9 +55,30 @@ describe("a tab another app asked for in the Terminal is opened once", () => {
     const l = fromLayout(toLayout({ mode: 1, items: [{ id: "a", appId: TERMINAL, viewId: "main", slot: "pane", params: asked }] }));
     expect(l.items[0]?.params).toBeUndefined();
   });
+  it("shows the changes another app asked for once, too", () => {
+    const changes = { intent: "show.changes", data: { paths: ["/w/a.ts"] }, from: "dev.mini.agent" };
+    expect(withoutHandoff("dev.mini.editor", changes)).toBeUndefined();
+    expect(restingParams("dev.mini.editor", { ...changes, path: "b.ts" })).toEqual({ path: "b.ts" });
+  });
   it("does not touch a file or link another app opened", () => {
     const file = { intent: "open.file", data: { path: "/w/a.ts" }, from: TERMINAL };
     expect(withoutHandoff("dev.mini.editor", file)).toBe(file);
     expect(restingParams("dev.mini.editor", file)).toBe(file);
+  });
+});
+
+describe("someone's details sent to People are used once", () => {
+  const PEOPLE = "dev.mini.people", text = { intent: "share.text", data: { text: "Asha Rao, asha@example.com" }, from: "dev.mini.browser" };
+  it("leaves the pane once its frame has them, and is not kept in anything saved", () => {
+    expect(withoutHandoff(PEOPLE, text)).toBeUndefined();
+    expect(withoutHandoff(PEOPLE, { intent: "share.file", data: { name: "a.vcf", mime: "text/vcard", base64: "QQ==" }, from: "dev.mini.files" })).toBeUndefined();
+    const l = toLayout({ mode: 1, items: [{ id: "a", appId: PEOPLE, viewId: "main", slot: "pane", params: text }] });
+    expect(fromLayout(l).items[0]?.params).toBeUndefined();
+  });
+  it("does not touch who was open, or text sent to another app", () => {
+    const who = { person: "c_1" };
+    expect(withoutHandoff(PEOPLE, who)).toBe(who);
+    expect(withoutHandoff("dev.mini.notes", text)).toBe(text);
+    expect(restingParams("dev.mini.notes", text)).toBe(text);
   });
 });

@@ -19,12 +19,15 @@ import { parsePointFocusedMessage, parsePointHoldMessage, parsePointPartMessage,
 import { parseBarFillShown, type BarFillShownMessage } from "@mini/types/barFill";
 import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/barPreview";
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
+import { parsePagesInto, type PagesInto } from "@mini/types/pageDrop";
+import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
 import { SHARED_ASKS, parseSharedItem, parseSharedKey, type SharedAsk, type SharedItem } from "@mini/types/sharedItem";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
 import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
 import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDid";
 import { ENV_PROPOSED, envProposalOf, type EnvProposal } from "@mini/types/projectEnv";
+import { NAMES_ASKED } from "@mini/types/projectNames";
 import { GRAVITY_FRONT, parseGravityFront, type GravityFrontMessage } from "./gravityFrontMsg";
 import { GRAVITY_SOON, parseGravitySoon, type GravitySoonMessage } from "./gravitySoonMsg";
 import { GRAVITY_PLACE, parseGravityPlace, type GravityPlaceMessage } from "./gravityPlacePaneMsg";
@@ -59,6 +62,10 @@ export type AppMessage =
   | { type: "shared.ask"; act: SharedAsk }
   /** Open an item in the app it belongs to: the app gets the key and nothing else. */
   | { type: "shared.open"; app: string; key: string; context?: Context }
+  /** What this view shows takes Browser tabs dropped on it, as a board, a note or a chat, or nothing (state/pageTakers.ts). */
+  | { type: "pages.into"; into: PagesInto | null }
+  /** What the paired phone shows while this view presents, or null (state/phonePadStore.ts). */
+  | { type: "phone.show"; pad: PhonePad | null }
   | { type: "island"; state: string; text: string; progress?: unknown }
   | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string; ifOpen?: true; arrive?: "glow" }
   /** The app asks to close its own view (the frame that sent it); the shell decides (AppFrame). */
@@ -131,6 +138,8 @@ export type AppMessage =
   | { type: "kin.open"; tabId: string; ref: string }
   /** Projects (labs): the person pressed on an environment the Agent proposed; the shell only opens its sheet with it (frame/projectEnvFrames.ts). */
   | ({ type: "project.environment" } & EnvProposal)
+  /** Projects (labs): the Agent asks for names in the person's projects (frame/projectNamesFrames.ts). */
+  | { type: "project.names"; id: string; project?: string; workspace?: string }
   /** Stain (labs): a press on a mark in a Notes or Editor Preview, the value and site the shell told that frame (frame/stainNotes.ts). */
   | { type: "stain.show"; value: string; origin: string }
   /** Stain (labs, round one hundred and one): the Agent's memory sheet forgot a value it put into Mini; the relays ask again (frame/stainNotes.ts). */
@@ -144,7 +153,7 @@ export type AppMessage =
   | HandTargetMessage
   /** Phone as a remote hand (labs): what the frame's press did, answering the shell's `hand.press`. */
   | HandDoneMessage
-  | { type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean; place?: SeamPlace }
+  | { type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean; place?: SeamPlace; whereFrom?: boolean }
   /** Flow BRW-21: the Browser's right-click menu ran one of the Lasso card's text shortcuts (the shell acts on it only from the Browser's frame). */
   | { type: "lasso.run"; action: LassoRunAction; text: string; rect?: { x: number; y: number; w: number; h: number }; url?: string; title?: string }
   /** Liquid Glass: the app's `data-glass` elements, in its viewport (state/glassBridge.ts, CONTRACT § 5). */
@@ -342,6 +351,14 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const item = d.item === null ? null : parseSharedItem(d.item);
       return item || d.item === null ? { type: "shared.show", item } : null;
     }
+    case "pages.into": {
+      const into = parsePagesInto(d.into);
+      return into || d.into === null ? { type: "pages.into", into } : null;
+    }
+    case "phone.show": {
+      const pad = d.pad === null ? null : parsePhonePad(d.pad);
+      return pad || d.pad === null ? { type: "phone.show", pad } : null;
+    }
     case "shared.ask": {
       const act = SHARED_ASKS.find((a) => a === d.act);
       return act ? { type: "shared.ask", act } : null;
@@ -464,6 +481,9 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const p = envProposalOf(d);
       return p ? { type: ENV_PROPOSED, ...p } : null;
     }
+    case NAMES_ASKED: // Projects (labs): read only from an Agent frame, with the lab on; answered with names only (frame/projectNamesFrames.ts)
+      return typeof d.id === "string" && /^[\w-]{1,40}$/.test(d.id) && (d.project === undefined || (typeof d.project === "string" && d.project.length <= 200)) && (d.workspace === undefined || (typeof d.workspace === "string" && d.workspace.length <= 200))
+        ? { type: NAMES_ASKED, id: d.id, ...(d.project === undefined ? {} : { project: d.project }), ...(d.workspace === undefined ? {} : { workspace: d.workspace }) } : null;
     case "stain.show": // Stain (labs): read only from Notes or the Editor, with the lab on, for a value the shell told that frame (frame/stainNotes.ts)
       return stainValue(d.value) && stainOrigin(d.origin) ? { type: "stain.show", value: d.value, origin: d.origin } : null;
     case "stain.forgot": // Stain (labs): carries nothing; heard only from an Agent frame, and only makes the Notes and Editor relays ask the Agent again (frame/stainNotes.ts)
@@ -505,6 +525,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
         ...(isPrivate ? { private: true } : {}),
         // Living seams: where in the app the text was selected (`mini.seam.place`, ids only), never with a private selection.
         ...(place ? { place } : {}),
+        // The app can show where these words come from (an answer of the Agent that read something).
+        ...(d.whereFrom === true && !isPrivate && d.text ? { whereFrom: true } : {}),
       };
     }
     case "lasso.run": { // flow BRW-21: a Lasso shortcut from the Browser's right-click menu, on the text it names

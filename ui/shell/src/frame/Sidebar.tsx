@@ -1,7 +1,7 @@
 // The core sidebar (S1). Mini draws it; apps only publish entries (`shell.sidebar`, CONTRACT § 3.4).
 // Layouts the person switches between from the sidebar's menu or Settings › General (`sidebar.layout`, per
 // window): Thread (the default: Day, Stacks and Tabs lenses, adapting to the open app and the split panes), Arc-style
-// ("Browser"), Day and Stacks, then To do (an inbox) and Sites. Around them: the workspace switcher, search, apps, the sidebar
+// ("Browser"), Day and Stacks, then To do (an inbox). Around them: the workspace switcher, search, apps, the sidebar
 // panel slot, the run card and the footer. Styles: sidebar.css.
 import { anchorOf, slowUse } from "../state/firstHints";
 import { toggleSidebar } from "./TopBand";
@@ -46,7 +46,6 @@ import { labSiteCards } from "../state/labSignals";
 import { CardOffer } from "./sidebar/CardOffer";
 import { TapeList, TimeRibbon } from "./sidebar/Tape";
 import { InboxList } from "./sidebar/Inbox";
-import { SitesList } from "./sidebar/Sites";
 import { sidebarLayoutEntries as entries, lensFor, lensIsAuto, now, rowShow } from "../state/sidebar";
 import { horizontalTabApps, sidebarTabsFor, toolbarStates } from "../state/toolbar";
 import { currentPeekEdge } from "../state/sidebarPeek";
@@ -65,6 +64,7 @@ import { useNewTabReveal } from "./sidebar/useNewTabReveal";
 import { EntryIcon, onListKey, tileLabel } from "./sidebar/rows";
 import { sidebarCommand } from "./sidebar/commands";
 import { dropOnPinStrip, leave, overPinStrip, PIN_STRIP, sbDrop } from "./sidebar/dnd";
+import { PinFirst } from "./sidebar/PinFirst";
 import { useAttentionHold } from "./sidebar/attentionHold";
 import { EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
 import { SnoozePicker } from "./sidebar/SnoozePicker";
@@ -109,7 +109,7 @@ function LayoutMenu({ x, y, onClose, scope }: { x: number; y: number; onClose: (
   const cur = sidebarLayout.value;
   const labs = LAB_LAYOUTS.filter((l) => (l.lab === "journal" && labJournal.value) || (l.lab === "tape" && labTape.value));
   const pick = (l: SidebarLayout) => () => { onClose(); setSidebarLayout(l, "window"); };
-  const ICON: Record<SidebarLayout, string> = { thread: "branch", rooms: "columns", browser: "list", day: "clock", stacks: "layers", zero: "check", sites: "globe", journal: "book", tape: "history" };
+  const ICON: Record<SidebarLayout, string> = { thread: "branch", rooms: "columns", browser: "list", day: "clock", stacks: "layers", zero: "check", journal: "book", tape: "history" };
   const stage = shellStageMode.value;
   const strip = stage === "launcher-strip";
   const filled = shellSkin.value === "sidebar";
@@ -233,6 +233,8 @@ function PendingAppButton({ a, big, tab }: { a: SetupApp; big?: boolean; tab?: 0
 }
 
 // ---------------------------------------------------------------- the sidebar
+/** The layouts that show pinned tabs as tiles above their list. */
+const PINS_ABOVE: ReadonlySet<SidebarLayout> = new Set(["browser", "thread", "day", "stacks"]);
 type Menu = { kind: "ctx" | "acct" | "layout"; x: number; y: number } | null;
 
 /** The "All apps" button of the rail, of the apps row and the last tile of the pinned row: the kit tooltip with its shortcut as keycaps (the OS `title` carries the same words in "native" mode). `tab`: its tabIndex in a `RovingStrip`. */
@@ -511,6 +513,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
               {(tab) => pins.map((e, i) => <PinButton key={keyOf(e)} e={e} tab={tab(i)} onMenu={onMenu} />)}
             </RovingStrip>
           )}
+          {!placed && pins.length === 0 && PINS_ABOVE.has(lay) && <PinFirst />}
           {/* One row: the pins, then "All apps" as its last tile (the other pins wait in the launcher's Pinned section). */}
           {!placed && (lay === "browser" || lay === "thread") && (favApps.length + pins.length + pending.length + apps_.length > 0) && (
             <RovingStrip count={pins.length + favApps.length + pending.length + (apps_.length > 0 ? 1 : 0)} class="sb-pins" label="Favourites and apps" pinDrop data-mini-region="shell.sidebar.pins" data-mini-region-label="Favourites">
@@ -534,7 +537,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
 
       <div class="sb-listwrap" style={railFit ? { minHeight: `${railFit.tabsPx}px` } : undefined}>
         <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} data-arrows={placed || (!rail && !OWN_KEYS.has(lay)) ? "" : undefined} onKeyDown={placed || (!rail && !OWN_KEYS.has(lay)) ? onListKey : undefined} aria-label={project ? project.name : loose ? "Not in a project" : lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Groups" : "Tabs and items"}>
-          {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : project ? <ProjectList p={project} onMenu={onMenu} /> : loose ? <LooseList onMenu={onMenu} /> : lay === "thread" ? <ThreadList key={tabScope} onMenu={onMenu} tabScope={tabScope} search={tabSearch} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
+          {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : project ? <ProjectList p={project} onMenu={onMenu} /> : loose ? <LooseList onMenu={onMenu} /> : lay === "thread" ? <ThreadList key={tabScope} onMenu={onMenu} tabScope={tabScope} search={tabSearch} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
         </nav>
         <CurrentTabChip list={listRef} rail={rail} />
       </div>

@@ -9,7 +9,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :where(.page, .mini-dialog) :where(p, h1, h2, h3, ul, fieldset) { margin: 0; padding: 0; }
 :where(.page, .mini-dialog) :where(ul) { list-style: none; }
 .waiting { display: grid; gap: var(--sp-4); }
+/* A group is read in a few frames: grey bars for that long would only blink. */
+.waiting { animation: mini-fade var(--dur-enter) var(--ease) var(--dur-slow) backwards; }
 .starters { justify-content: center; }
+.figure { white-space: nowrap; }
+.reveal { display: contents; }
 
 /* ---------------------------------------------------------------- the head */
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
@@ -17,11 +21,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .head-text h1 { overflow-wrap: anywhere; }
 .head-text h1:focus { outline: none; }
 .head-text .muted { margin-top: var(--sp-05); font-size: var(--fs-sm); }
+.shared { display: flex; align-items: baseline; gap: var(--sp-1); }
+.shared > svg { flex: none; align-self: center; }
+.shared > span { min-width: 0; overflow-wrap: anywhere; }
 .head-acts { display: flex; align-items: center; gap: var(--sp-2); margin-inline-start: auto; }
 .state { font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 
+/* The one question to a teammate, above everything that waits for its answer. */
+.who { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); }
+.who h2 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+
 /* ---------------------------------------------------------------- lists */
 .card-list { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
+/* An entry on its way to another day (the kit's useListMotion lifts it) is not cut off by the edge of the day it goes to. */
+.card-list:has(> li[style*="z-index"]) { overflow: visible; }
 .card-list > li + li { border-top: 1px solid var(--hair-0); }
 .card-list .mini-lr, .card-list .mini-lr-main { border-radius: 0; }
 .card-list :is(.mini-lr-main, .mini-lr:not([data-actions])) { padding-block: var(--sp-2); }
@@ -45,6 +58,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .pays { display: grid; gap: var(--sp-1); }
 .pay { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--hit-lg); }
 .pay-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.all { padding-top: var(--sp-2); font-size: var(--fs-sm); }
 .balances { margin-inline: calc(-1 * var(--sp-2)); }
 .balance { display: grid; grid-template-columns: minmax(0, 1fr) 72px auto; align-items: center; gap: var(--sp-2); box-sizing: border-box; width: 100%; min-height: var(--hit-lg); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
 .balance:hover { background: var(--c-row-hov-c, var(--hover)); }
@@ -94,6 +108,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .person { display: grid; grid-template-columns: minmax(0, 1fr) minmax(84px, auto); align-items: center; gap: var(--sp-3); min-height: var(--field-h); }
 .person > .muted { font-size: var(--fs-sm); }
 .person-me { padding-inline-start: var(--sp-25); }
+.says { display: grid; gap: var(--sp-25); }
+.says > p { text-wrap: pretty; overflow-wrap: anywhere; }
+.facts { display: grid; gap: var(--sp-2); margin: 0; }
+.facts > div { display: flex; justify-content: space-between; gap: var(--sp-4); }
+.facts :is(dt, dd) { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.facts dd { text-align: end; white-space: pre-line; }
 .explain { width: 100%; border-collapse: collapse; }
 .explain :is(td, th) { padding: var(--sp-15) 0; text-align: start; font-weight: var(--fw-regular); vertical-align: top; }
 .explain tr + tr td, .explain tfoot :is(td, th) { border-top: 1px solid var(--hair-0); }

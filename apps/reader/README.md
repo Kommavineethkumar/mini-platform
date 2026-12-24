@@ -28,6 +28,9 @@ src/reading/queries.ts outline / text slice / search / citation over a model (UI
 src/openPdfs.ts      which PDFs have a row in Mini's sidebar (pure); useOpenPdfs.ts says them and answers a press, a close and the plus
 src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)
 src/review.ts        document reviews: share plan, anchors, links, Portal client (ReviewPanel.tsx is its panel)
+src/live/            live reviews: who else is reading, comments that arrive by themselves, following a teammate, the review as a shared item
+src/team/            team highlights (Labs): Study's excerpts shared with a team workspace, their marks, cards and replies
+src/reviewMarks/     review notes on the page (Labs): underlined passages and their numbered markers
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
 src/App.tsx          view, Chrome.tsx glass toolbar + sidebar, PageList.tsx canvases, Reflow.tsx article
 vendor/pdfjs/        pdf.js 4.5.136 (Apache-2.0), minified; see its README
@@ -81,6 +84,13 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   and their like, matched to the one caption, heading, note or reference entry that carries the label. Nothing is offered for a
   label that is missing or found twice, or that names another document (`section 12 of the Act`). It has no panel and no More
   row: it shares the card, the marks and the way back of Terms explained, so the two never open two cards. English words only.
+* **Review notes on the page** (`labsReviewMarks`, `src/reviewMarks/`). With a review open, each passage with a comment is underlined and has
+  a numbered marker in the margin, in the pages and in the reading view; a marker opens its comment, a comment shows its mark. No panel
+  of its own: it belongs to the review panel. See [docs/design/document-review.md](../../docs/design/document-review.md).
+* **Team highlights** (`labsTeamMarks`, `src/team/`). In a team workspace or project, More › **Share highlights with …** shares the
+  passages the person keeps in Study, and their notes, with teammates who have the same file. Theirs show on the pages, in the
+  reading view and in the Study panel, with replies, and what came since the person last looked is marked New. PDFs only. Loaded only with the switch on and in a team; Study's own tools come with it. See
+  [docs/design/reader-team-highlights.md](../../docs/design/reader-team-highlights.md).
 
 ## Open at a passage
 
@@ -93,6 +103,22 @@ light goes with the next press on the page, or Escape. A pane that has the PDF o
 
 A selection may run from one page to the next: *Save selection to Notes*, *Ask the Agent* and *Copy citation* use the words of
 both pages (`selectionPages.ts`). The citation reads "pages 3 to 4"; the source kept with the words names the first.
+
+## Where a PDF is from, and where it is now
+
+`src/home/` keeps, by workspace and path, the page of the web a PDF was downloaded from (the Browser's `source` on `open.file`), a
+fingerprint of the file (its size and a hash of its first and last 64 KiB) and the paths it had before.
+
+* The address shows in Properties, where it can be opened, copied or removed; *Open the web page* is in More only when there is
+  one. *Copy citation*, *Save to Notes* and *Ask the Agent* take it along.
+* What the Reader keeps is keyed by path. When a file opens with a known fingerprint, nothing kept at its path and nothing at the
+  old one, `carry.ts` brings the excerpts, reviews, pin and page over, with Undo. Two copies are never put together, and nothing
+  kept at the new path is replaced.
+* Links to the old path (Notes, Canvas, the Agent) open the file where it is now (`session.renamedTo`), and a line says so. A file
+  that is at the old path again is the one that opens.
+* *Find it*, in All PDFs and where a PDF could not be opened, lists the folder's PDFs with the same file first (`folderPdfs.ts`).
+  A PDF last opened before this was added has no fingerprint, so there the person chooses.
+* A file another app names by its full path on this computer opens when it is inside the workspace folder.
 
 ## Study (Labs: `labsStudy`)
 
@@ -119,7 +145,9 @@ device (this one file under its name, its page text, the project) before sending
 review link (`open.review` intent, or view params `{review: {reviewId, revision, page, quote?}}`; never a path) opens that
 revision, its bytes checked against the recorded SHA-256, at the passage; when the passage cannot be marked (no text layer,
 not on that page) the review panel shows the page's text. Notes stay on the revision they were written on and say where
-they are in the latest one. See [docs/design/document-review.md](../../docs/design/document-review.md).
+they are in the latest one. While a review is open, teammates' comments show by themselves and are marked New, *Reading now* says who else has it
+open and on what page, and *Follow* keeps you on a person's page until you scroll, turn a page or press `Esc` (`src/live/`; only in
+the project the review was shared in). See [docs/design/document-review.md](../../docs/design/document-review.md).
 
 Outgoing, through standard intents (the sender never learns who handles them): **Ask the Agent about this page/selection**
 (`ask.agent` with the text attached, and for a workspace PDF where it is from: path, page and the words) and **Save page/selection to Notes** (`share.text`, which opens Notes' Save to Notes sheet with the path and page as the source), **Save PDF to Notes** and **Notes about this PDF** (under More › More…).
@@ -140,7 +168,7 @@ no place in the workspace to open again. Rows belong to the workspace they were 
 ## Keyboard
 
 `N`/`→`/`]` next page · `P`/`←`/`[` previous · `Home`/`End` · `G` go to page · `R` reading view · `T` next colour mode · `H` Extra contrast ·
-`+`/`-` zoom (pages) or text size (reading view) · `L` line spacing · `S` sidebar · `Ctrl/⌘ F` find (`Enter`/`Shift+Enter` next/previous) · `Esc` closes the innermost layer.
+`+`/`-` zoom (pages) or text size (reading view) · `L` line spacing · `S` sidebar · `Ctrl/⌘ F` find (`Enter`/`Shift+Enter` next/previous) · `Esc` closes the innermost layer, or stops following a teammate.
 
 ## Where things moved
 

@@ -331,7 +331,7 @@ export function habitView(h: Habit, marks: Marks, today: number): HabitView {
 export function todayWords(h: HabitView): string {
   if (h.status !== "active") return h.note;
   const { state, amount } = h.today;
-  const words: Record<DayState, string> = { done: "Done today", partly: `${amount} of ${h.amount}${h.unit ? ` ${h.unit}` : ""} today`, open: "Not done yet today", notdone: "Not done today", skipped: "Skipped today", paused: "Paused", off: "Not due today" };
+  const words: Record<DayState, string> = { done: "Done today", partly: `${amount} of ${h.amount}${h.unit ? ` ${h.unit}` : ""} today`, open: h.amount > 1 ? `0 of ${h.amount}${h.unit ? ` ${h.unit}` : ""} today` : "Not done yet today", notdone: "Not done today", skipped: "Skipped today", paused: "Paused", off: "Not due today" };
   if (h.every === "week" && state === "off") return `${h.week.done} of ${h.week.of} this week`;
   return h.every === "week" ? `${words[state]} · ${h.week.done} of ${h.week.of} this week` : words[state];
 }
@@ -344,6 +344,14 @@ export function tally(habits: readonly Pick<HabitView, "today">[]): Tally {
   const total = due.length - skipped;
   const text = [total ? `${done} of ${total} done` : skipped ? "" : "Nothing due today", skipped ? `${skipped} skipped` : ""].filter(Boolean).join(", ");
   return { done, total, skipped, text };
+}
+
+/** Due today and not done or skipped yet. */
+export const isLeft = (h: Pick<HabitView, "today">): boolean => h.today.due && (h.today.state === "open" || h.today.state === "partly");
+/** The evening reminder. It can be seen by others, so it names nothing. */
+export function reminderText(habits: readonly Pick<HabitView, "today">[]): string | null {
+  const left = habits.filter(isLeft).length;
+  return left ? `${left} ${left === 1 ? "habit" : "habits"} left today` : null;
 }
 
 /** The view of a habit just after a press, until the worker has answered. */

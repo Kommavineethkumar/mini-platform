@@ -27,6 +27,7 @@ body { overflow: hidden; background: var(--ground); }
 
 .bar { min-height: 44px; flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-5) var(--sp-15); }
 .dash.embedded .bar { min-height: 40px; padding: var(--sp-15) var(--sp-5) var(--sp-1); }
+@media (max-width: 520px) { .bar .edit-hint { display: none; } }
 .bar h1 { margin: 0 var(--sp-15) 0 0; font-size: var(--fs-lg); line-height: 22px; font-weight: var(--fw-semibold); letter-spacing: -0.015em; }
 .bar .grow { flex: 1; }
 .bar-btns { margin-inline-start: auto; display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; justify-content: flex-end; }
@@ -129,6 +130,8 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .li-s { font-size: calc(11.5px * var(--text-scale)); line-height: 15px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .li-time { font-size: var(--fs-meta); color: var(--faint); flex: none; font-family: var(--mono); font-variant-numeric: tabular-nums; }
 /* A widget list that scrolls inside its tile keeps its "All …" link in view and fades the edge rows continue past. */
+/* Room for the scrollbar, so it never lies on the times at the end of a row. */
+.wv-main.dash-scroll { padding-inline-end: var(--sp-2); }
 .dash-scroll[data-more-end] { -webkit-mask-image: linear-gradient(to bottom, var(--ink) calc(100% - var(--sp-6)), transparent); mask-image: linear-gradient(to bottom, var(--ink) calc(100% - var(--sp-6)), transparent); }
 .dash-scroll[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--sp-6), var(--ink) calc(100% - var(--sp-6)), transparent); mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--sp-6), var(--ink) calc(100% - var(--sp-6)), transparent); }
 .dash-scroll[data-more-start]:not([data-more-end]) { -webkit-mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--sp-6)); mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--sp-6)); }
@@ -183,6 +186,62 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .c-send:disabled { background: var(--fill2); color: var(--faint); }
 .g-status { font-size: var(--fs-sm); color: var(--muted); }
 
+/* ---- Write it down (ui/Capture.tsx): the greeting's composer and the tile are one box. While it is empty it looks as it always did; with words in
+   it the four places they can go take the row under it, and the line beside them says what Enter does. */
+.cap-in { display: block; resize: none; overflow: hidden auto; max-height: calc(1.4em * 5); box-sizing: border-box; overflow-wrap: anywhere; }
+.cap-to { min-width: 0; margin: 0; padding: 1px; border: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.cap-to .btn { gap: var(--sp-15); }
+.cap-enter { font-size: var(--fs-sm); opacity: .72; }
+.cap-said { flex: 1 1 180px; margin-inline-start: var(--sp-1); min-width: 0; overflow-wrap: anywhere; }
+.cap-said.is-bad { color: var(--danger-ink); }
+/* Under an empty box a word about what is under way stands before the send mark, which keeps its corner. */
+.composer[data-blank] .cap-said { flex: 0 1 auto; }
+.composer[data-blank] .c-send { order: 1; align-self: flex-end; }
+.composer[data-blank] .chips { flex: 1 1 0; min-width: 0; }
+.composer[data-blank] .c-spacer { display: none; }
+.greet .c-bar { min-height: 28px; }
+.cap-tile { flex: 1; gap: var(--sp-1); padding: 0; background: transparent; box-shadow: none; }
+.dark .cap-tile, .cap-tile:focus-within, .dark .cap-tile:focus-within { box-shadow: none; }
+.cap-tile .cap-in { flex: 1; min-height: 28px; max-height: none; padding: var(--sp-15) var(--sp-2); border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: clamp for a tall box */ background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-body); }
+.cap-tile .cap-in:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.cap-tile .c-bar { flex: none; min-height: 28px; }
+/* A medium greeting has room for one line and one row under it. */
+.w[data-size="m"] .greet .composer:not([data-blank]) { gap: var(--sp-05); padding: var(--sp-1) var(--sp-25); }
+.w[data-size="m"] .greet .cap-in { max-height: calc(1.4em + var(--sp-2)); }
+.w[data-size="m"] .greet .cap-key { display: none; }
+.cap-idle { display: inline-flex; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
+.cap-idle > span { margin-left: var(--sp-05); }
+
+/* ---- Pin to Dashboard (ui/PinTiles.tsx): what other apps sent here. A list row keeps its depth, a box its line. */
+.pin-li { display: flex; align-items: baseline; gap: var(--sp-2); padding: var(--sp-05) 0 var(--sp-05) calc(var(--depth, 0) * var(--sp-5)); font-size: var(--fs-body); line-height: 1.45; overflow-wrap: anywhere; }
+.pin-mark { flex: none; min-width: 12px; color: var(--muted); text-align: center; }
+.pin-check .mini-check { flex: 1; cursor: pointer; }
+.pin-check[data-done] { color: var(--muted); }
+.pin-check[data-done] .mini-check > span:last-child { text-decoration: line-through; text-decoration-color: var(--faint); }
+.pin-note .md p:last-child { margin-bottom: var(--sp-15); }
+.pin-cut { margin: var(--sp-15) 0 0; font-size: var(--fs-sm); }
+.pin-foot { box-sizing: content-box; min-height: 24px; margin-top: var(--sp-1); padding-top: var(--sp-1); gap: var(--sp-2); }
+.pin-ticks { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.pin-count { font-size: var(--fs-meta); font-weight: var(--fw-medium); color: inherit; white-space: nowrap; }
+.w[data-size="s"] .pin-count, .w[data-size="s"] .pin-ticks { display: none; }
+.pin-open { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-1); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; text-align: left; overflow: hidden; color: var(--ink); }
+.wg-body .pin-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.pin-site { flex: none; display: flex; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); min-width: 0; }
+.pin-open:hover .pin-site { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.pin-site > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pin-ex { font-size: var(--fs-body); line-height: 1.45; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.w[data-size="l"] .pin-ex { -webkit-line-clamp: 10; }
+/* In a small tile the header cuts the title short, so the title itself stands where the words would. */
+.pin-name { display: none; }
+.w[data-size="s"] .pin-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.w[data-size="s"] .pin-ex { display: none; }
+.pin-what { display: flex; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); margin-bottom: var(--sp-3); border-radius: var(--c-group-r, var(--r-md)); background: var(--c-group-c, var(--fill)); box-shadow: var(--c-group-sh, none); }
+.pin-what-t { min-width: 0; display: flex; flex-direction: column; gap: 1px; overflow-wrap: anywhere; }
+/* A finger cannot point at a tile first, so what came from another app keeps its menu button in sight. */
+@media (hover: none) { .w:is([data-kind="note"], [data-kind="page"]) .wh-r { opacity: 1; } }
+
+/* One row across the grid holds the box with its suggestions on one line: the third waits for a wider one. */
+@container (max-width: 900px) { .w[data-size="xl"] .greet .chips > :nth-child(n+3) { display: none; } }
 .w[data-size="m"] .greet .chips, .w[data-size="m"] .greet .g-date { display: none; }
 .w[data-size="m"] .greet { gap: var(--sp-15); }
 .w[data-size="m"] .g-hello { font-size: calc(17px * var(--text-scale)); line-height: 22px; }
@@ -398,6 +457,8 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .cat-card { flex: none; display: flex; flex-direction: column; gap: 7px; padding: var(--sp-25); border-radius: var(--c-card-r, 18px); background: color-mix(in srgb, var(--raised) 72%, transparent); box-shadow: 0 0 0 .5px var(--hair), 0 1px 2px rgba(0,0,0,.04); outline: none; }
 .cat-card:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); }
 .cat-grab { position: relative; display: grid; place-items: center; padding: var(--sp-3) var(--sp-15); border-radius: 13px; background: var(--dash-canvas); box-shadow: inset 0 0 0 .5px var(--hair); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+/* No sample to draw (Catalog.tsx): the name itself is what is dragged. */
+.cat-plain { display: block; padding: 0; border-radius: var(--r-sm); background: none; box-shadow: none; }
 .cat-card[data-ok="no"] .cat-grab { opacity: .72; }
 .cat-card[data-ok="no"] .cat-grab { cursor: default; }
 /* A card's size picker and Sidebar wait until the card is hovered or focused; on touch they always show. */
@@ -410,6 +471,7 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .cat-desc p { margin: 0; }
 .cat-desc-ic { width: 40px; height: 40px; border-radius: var(--c-tile-r, var(--r-xl)); display: grid; place-items: center; background: var(--wg-chip); box-shadow: var(--wg-pane-rim); color: var(--wg-ink-2); }
 .cat-na { position: absolute; left: 10px; bottom: 8px; padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--pill-shadow); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
+.cat-plain .cat-na { position: static; display: inline-block; margin-top: var(--sp-15); }
 .cat-meta { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .cat-ic { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: var(--c-tile-r, 7px); background: var(--fill2); color: var(--muted); overflow: hidden; }
 .cat-tx { min-width: 0; display: flex; flex-direction: column; }
@@ -432,9 +494,12 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .cat-side[data-ok="no"] { background: var(--pop); color: var(--muted); box-shadow: inset 0 0 0 1.5px var(--hair2), var(--pop-shadow); }
 /* the copy of the card that follows the pointer */
 .cat-ghost { position: fixed !important; left: 0; top: 0; z-index: 80; margin: 0; pointer-events: none; opacity: .94; box-shadow: var(--pop-shadow); border-radius: var(--c-card-r, 18px); transition: none; }
-.cat-ghost .cat-meta, .cat-ghost .cat-row, .cat-ghost .cat-d { display: none; }
+.cat-ghost.cat-plain { padding: var(--sp-25); background: var(--pop); }
+.cat-ghost .cat-row, .cat-ghost .cat-d { display: none; }
 .cat-ghost[data-ok="no"]::after { content: "Not available here"; position: absolute; left: 50%; bottom: -12px; transform: translateX(-50%); padding: var(--sp-1) var(--sp-25); border-radius: var(--r-pill); background: var(--badge-red); color: #fff; font-size: calc(11.5px * var(--text-scale)); font-weight: 650; white-space: nowrap; }
-.cat-ghost[data-ok="no"] { opacity: .7; filter: grayscale(.5); }
+/* The card is dimmed, not the label under it: faded and greyed with the card, its white words fell under 4.5:1. */
+.cat-ghost[data-ok="no"] { opacity: 1; }
+.cat-ghost[data-ok="no"] > * { opacity: .7; filter: grayscale(.5); }
 
 /* ---- Edit widget */
 .ew { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-15) var(--sp-15) var(--sp-1); }
@@ -549,6 +614,8 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .lc .wv { --wv-ink: var(--ink); --wv-ink-2: var(--muted); --wv-hair: var(--hair); }
 .lc .wv-main, .lc .td, .lc .dash-scroll { overflow: visible; -webkit-mask-image: none; mask-image: none; }
 .lc .wv-title, .lc .wv-sub, .lc .wv-when, .lc .wv-cap, .lc .wv-badge, .lc .li-tx > span, .lc .td-item-t, .lc .wv-table :is(th, td) { white-space: normal; overflow: visible; overflow-wrap: anywhere; -webkit-line-clamp: none; }
+/* A medium list shares its width with the count beside it: a long name takes a second line there instead of being cut to a few letters. */
+.w[data-size="m"] .wv-main .wv-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 .lc .wv-when { display: inline; }
 .lc .wv-table-wrap { overflow: auto visible; }
 .lc .wv-table:not(.wv) { font-size: var(--fs-body); }
@@ -556,6 +623,9 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .lc .chart { height: min(340px, 45vh); min-height: 200px; flex: none; }
 /* The header keeps room for one more button than usual. */
 .w[data-look] > .wg:not([data-split]) .wg-hd { padding-right: calc(2 * var(--sp-10)); }
+/* ...and while the tile is pointed at, for the button of its own menu (ui/TileMenu.tsx). */
+.w[data-menu] > .wg:not([data-split]):is(:hover, :focus-within) .wg-hd { padding-right: calc(2 * var(--sp-10)); }
+.w[data-look][data-menu] > .wg:not([data-split]):is(:hover, :focus-within) .wg-hd { padding-right: calc(2 * var(--sp-10) + var(--sp-6)); }
 /* The keys of Needs you work on the Dashboard, not in a dialog, so the line that names them stays away. */
 .lc .org-note:not(.ny-note) { display: none; }
 .lc-values { width: 100%; margin-top: var(--sp-4); border-collapse: collapse; font-size: var(--fs-sm); }
@@ -609,18 +679,49 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 @media (max-width: 400px) { .nt-card { padding-inline: var(--sp-3); } .nt-note { padding-inline: var(--sp-3); } }
 @media (prefers-contrast: more) { .nt-card { box-shadow: 0 0 0 1px var(--hair3); } }
 @media (forced-colors: active) { .nt-card, .nt-wait > .btn { border: 1px solid CanvasText; } }
-/* Writing one (ui/NoticeDialog.tsx). */
+/* Both lists can have something waiting: the second button stands under the first. */
+.nt-wait ~ .nt-wait { top: calc(var(--sp-05) + var(--hit) + var(--sp-1)); }
+/* Ask the team (ui/Questions.tsx): a question among the notices' own rows, its answers, and behind each a thin bar as wide as its share. */
+.qs-out { margin: 0; max-width: 100%; font-size: var(--fs-lead); line-height: 1.4; overflow-wrap: anywhere; }
+.qs-all { flex: 1 0 100%; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
+.qs-answers { list-style: none; box-sizing: border-box; width: 100%; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.qs-a { position: relative; box-sizing: border-box; width: 100%; min-height: max(32px, var(--hit)); display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); overflow: hidden; background: var(--fill); color: var(--ink); font: inherit; font-size: var(--fs-body); line-height: var(--lh); text-align: start; transition: background-color var(--dur-fast) var(--ease); }
+button.qs-a:hover { background: linear-gradient(var(--hover), var(--hover)), var(--fill); }
+button.qs-a:active { background: linear-gradient(var(--press), var(--press)), var(--fill); }
+button.qs-a[aria-disabled="true"], button.qs-a[aria-disabled="true"]:is(:hover, :active) { background: var(--fill); }
+.qs-bar { position: absolute; inset-block-end: 0; inset-inline-start: 0; block-size: 3px; max-inline-size: 100%; background: var(--ctl-line); pointer-events: none; transition: inline-size var(--dur-slow) var(--ease); }
+.qs-a[aria-checked="true"] > .qs-bar, .qs-a[data-most] > .qs-bar { background: var(--accent); }
+.qs-tick { flex: none; position: relative; display: inline-flex; }
+.qs-tick > .box { width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+button.qs-a[aria-disabled="true"] > .qs-tick { opacity: var(--op-disabled); }
+.qs-words { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); }
+.qs-t, .qs-who { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.qs-a[aria-checked="true"] .qs-t, .qs-a[data-most] .qs-t { font-weight: var(--fw-semibold); }
+.qs-who { font-size: var(--fs-sm); color: var(--muted); }
+.qs-n { flex: none; font-size: var(--fs-sm); line-height: inherit; color: var(--muted); }
+.qs-every { display: inline-flex; margin-inline-start: calc(-1 * var(--sp-2)); }
+.qs-why { color: var(--danger-ink); }
+:root[data-motion="reduced"] .qs-bar { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .qs-bar { transition: none; } }
+@media (forced-colors: active) { .qs-a { border: 1px solid CanvasText; } .qs-bar { background: Highlight; forced-color-adjust: none; } }
+/* Writing one (ui/NoticeDialog.tsx, ui/QuestionDialog.tsx). */
 .nd { display: flex; flex-direction: column; gap: var(--sp-35); }
 .nd-until { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-25); }
 .nd-until > * { min-width: 0; max-width: 100%; }
 .nd-until > :first-child { flex: 1 1 200px; }
+.nd-when > :first-child { flex-basis: 100%; }
+.nd-list { min-width: 0; margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.nd-list > legend { padding: 0; }
+.nd-kept { margin: 0; padding-inline-start: var(--sp-4); font-size: var(--fs-body); overflow-wrap: anywhere; }
+.nd-asked { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .nd-add { display: inline-flex; margin-inline-start: calc(-1 * var(--sp-2)); }
 .nd-say, .nd-problem { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .nd-say { color: var(--muted); }
 .nd-problem { color: var(--danger-ink); }
 
 /* Team today (ui/TeamToday.tsx): one line from each person in a team workspace, above the grid. One row high until somebody has written. */
-.tt { position: relative; box-sizing: border-box; max-width: 1400px; margin: 0 auto var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-4); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); animation: mini-fade var(--dur-enter) var(--ease) both; }
+/* `section.tt`: the kit calls the words of a toast and the title of a dialog .tt too, and those are no cards. */
+section.tt { position: relative; box-sizing: border-box; max-width: 1400px; margin: 0 auto var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-4); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); animation: mini-fade var(--dur-enter) var(--ease) both; }
 .tt-title { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
 .tt-row { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .tt-row > .mini-ib { margin-top: calc((var(--field-h) - var(--icon-hit)) / 2); }
@@ -645,15 +746,15 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .tt-all { display: inline-flex; margin-inline-start: calc(-1 * var(--sp-15)); }
 .tt-next { padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
 .tt-quiet { color: var(--muted); }
-:root[data-motion="reduced"] :is(.tt, .tt-line, .cu-line) { animation: none; }
-@media (max-width: 400px) { .tt { padding-inline: var(--sp-3); } .tt-own:not(.tt-form) { flex-wrap: wrap; } .tt-mine { flex-basis: 100%; } }
-@media (prefers-contrast: more) { .tt { box-shadow: 0 0 0 1px var(--hair3); } }
-@media (forced-colors: active) { .tt { border: 1px solid CanvasText; } }
+:root[data-motion="reduced"] :is(section.tt, .tt-line, .cu-line) { animation: none; }
+@media (max-width: 400px) { section.tt { padding-inline: var(--sp-3); } .tt-own:not(.tt-form) { flex-wrap: wrap; } .tt-mine { flex-basis: 100%; } }
+@media (prefers-contrast: more) { section.tt { box-shadow: 0 0 0 1px var(--hair3); } }
+@media (forced-colors: active) { section.tt { border: 1px solid CanvasText; } }
 
 /* Coming up for the team (ui/TeamDates.tsx): a short card beside Team today where there is room, under it where there is not. */
 .tops { max-width: 1400px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: stretch; gap: 0 var(--sp-3); }
-.tops > .tt { flex: 3 1 420px; min-width: 0; margin-inline: 0; }
-.tops > .cu { flex: 2 1 300px; }
+.tops > section.tt { flex: 3 1 420px; min-width: 0; margin-inline: 0; }
+.tops > section.cu { flex: 2 1 300px; }
 .cu-head { display: flex; align-items: center; gap: var(--sp-2); }
 .cu-head > .tt-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .cu > .tt-lines { gap: var(--sp-05); }

@@ -4,6 +4,8 @@
 .set-group-head { padding: var(--sp-3) 0 var(--sp-05); }
 /* A group that only says why it has no options here (Appearance, Top bar in a theme frame): the same room under the note as over it. */
 .set-group-head:last-child { padding-bottom: var(--sp-3); }
+/* An error said inside a card stands clear of the row above it and of the card's edge below it. */
+.set-group > .mini-error-note { margin: var(--sp-1) 0 var(--sp-35); }
 /* The card title is an h3 (a heading for assistive tech, SettingGroup): it keeps the text face and spacing of the row it
    always was, not the browser's heading margins or the kit's display face for headings. */
 .set-group-head .t { margin: 0; font: inherit; letter-spacing: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); }

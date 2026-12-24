@@ -1,7 +1,7 @@
-// Line up (Labs, `labsLineUp`, off by default): one step from a loose pile of notes to a neat wall, the way a
-// facilitator tidies sticky notes after a brainstorm. Select the shapes and choose Line up: they glide into a grid in
-// the order you read them (rows top to bottom, each row left to right), keeping the spacing you already use. The note
-// that follows offers the other two ways without choosing again: By colour puts each colour in its own column (an
+// Tidy up: one step from a loose pile of notes to a neat wall, the way a
+// facilitator tidies sticky notes after a brainstorm. Select the shapes and choose Tidy up: they glide into a grid in
+// the order you read them (rows top to bottom, each row left to right), keeping the spacing you already use. With
+// Line up (Labs, `labsLineUp`, off by default) the note that follows offers the other two ways without choosing again: By colour puts each colour in its own column (an
 // affinity sort), and By votes, while a dot vote's votes are shown, puts the shapes with the most dots first. Put back
 // returns everything to where it was. Each way is one undo step and is shared like any move.
 //

@@ -108,3 +108,27 @@ button.cell:is([data-state="off"], [data-state="open"], [data-state="notdone"]):
 .more-fields { gap: var(--sp-3); }
 .pair { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
 .pair > * { flex: 1 1 8em; min-width: 0; }
+.amount { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2); }
+.amount > .muted { line-height: var(--field-h); }
+.deleted { margin-inline: calc(-1 * var(--sp-3)); }
+.deleted p { margin: 0; padding-inline: var(--sp-3); }
+.deleted .mini-lr-actions { opacity: 1; }
+
+/* ------------------------------------------------------------ kept together */
+.with { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); }
+.with h2, .others h2 { margin: 0; overflow-wrap: anywhere; }
+.with .muted { font-size: var(--fs-sm); }
+.with-news { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.with-news li { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); }
+.with-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.with-days { display: flex; flex-direction: column; gap: var(--sp-2); }
+.with-count { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); }
+.with-dots { list-style: none; margin: 0; padding: 0; display: flex; max-width: 320px; }
+.with-dots li { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-micro); }
+.with-dots li[data-today] { color: var(--ink); font-weight: var(--fw-semibold); }
+.dots { display: flex; flex-direction: column-reverse; align-items: center; justify-content: flex-start; gap: var(--sp-05); min-height: 8px; color: var(--ink); font-size: var(--fs-sm); }
+.dots i { width: 8px; height: 8px; border-radius: var(--r-round); background: var(--ok-fill); }
+.others { margin-top: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-1); }
+.others h2 { padding-inline: var(--sp-3); }
+.others-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-15) var(--sp-2); }
+.goal-none { margin-inline-end: auto; }

@@ -6,16 +6,28 @@ import { Icon, Kbd } from "@mini/kit";
 /** Where the selection's last line ends, on screen; null with none. */
 export type SelectionEnd = () => { x: number; y: number; top: number } | null;
 
+/** Where the live selection ends, for the reading view, whose words are ordinary text. */
+export const selectionEnd: SelectionEnd = () => {
+  const sel = window.getSelection?.();
+  if (!sel?.rangeCount || sel.isCollapsed) return null;
+  const rects = Array.from(sel.getRangeAt(0).getClientRects()).filter((b) => b.width > 0 && b.height > 0), first = rects[0], last = rects.at(-1);
+  return first && last ? { x: last.right, y: last.bottom, top: first.top } : null;
+};
+
 const editable = (t: EventTarget | null): boolean => {
   const el = t instanceof Element ? t : null;
   return !!el?.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']");
 };
 
-/** The chip's place inside the Reader's box: below the selection's end, or above its start when there is no room below. */
+/** The floating bar's own height and the gap under it, which the chip never goes behind. */
+const BAR = 54;
+
+/** The chip's place inside the Reader's box: above the selection's start, or below its end when there is no room above. Mini's own
+ *  menu for selected words opens under them, so a chip there would be covered. */
 export function chipPlace(end: { x: number; y: number; top: number }, root: { left: number; top: number; width: number; height: number }, size = { w: 112, h: 32 }) {
   const x = Math.min(Math.max(8, end.x - root.left - size.w / 2), Math.max(8, root.width - size.w - 8));
-  const below = end.y - root.top + 8;
-  const y = below + size.h + 8 > root.height ? Math.max(8, end.top - root.top - size.h - 8) : below;
+  const above = end.top - root.top - size.h - 4;
+  const y = above >= BAR ? above : Math.min(end.y - root.top + 8, Math.max(BAR, root.height - size.h - 8));
   return { x, y };
 }
 

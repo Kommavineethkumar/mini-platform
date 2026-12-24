@@ -13,6 +13,8 @@
 import { createLabSwitch, type LabCommandSource } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { sidebarEntries, type Note } from "./core";
+import { trimBareLinkTail } from "./inline";
+export { trimBareLinkTail };
 
 /** The command the shell sends (the same name as `KIN_COMMAND` in ui/shell/src/frame/kinNotes.ts). */
 export const KIN_COMMAND = "labs.kin";
@@ -56,24 +58,6 @@ export async function openFromNote(url: string, row: string, deps: { send?: Send
 
 const MD_LINK = /\[([^\]\n]*)\]\(([^)\s]+)\)/g;
 const BARE_LINK = /https?:\/\/[^\s<>]+/gi;
-const TAIL = /[.,;:!?'"]$/;
-
-/** A bare address without the punctuation that ends its sentence, and without a closing `)` it never opened. */
-export function trimBareLinkTail(url: string): string {
-  let unpaired = 0;
-  for (const c of url) {
-    if (c === ")") unpaired++;
-    if (c === "(") unpaired--;
-  }
-  let end = url.length;
-  while (end > 0) {
-    const c = url.charAt(end - 1);
-    if (TAIL.test(c)) end--;
-    else if (c === ")" && unpaired > 0) { end--; unpaired--; }
-    else break;
-  }
-  return url.slice(0, end);
-}
 
 /**
  * The web link (http or https) whose span in `text` holds `offset` (a caret position, so its end counts too), else
