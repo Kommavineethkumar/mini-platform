@@ -10,6 +10,8 @@
 //   safe   the app decides whether the thing is still as the run left it. One that refuses is reported and the others go on.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { type RunRecord, APP_ID } from "./core";
+import { within } from "./clock";
+import { changeKv } from "./kvChange";
 import type { ListedAction } from "./practice";
 import { type LeftStep, type StepUndo, plainLine, tooOldToUndo, undoDeletes, undoProblem, waysBack } from "./runHints";
 import { undoneText, withUndone, withWays } from "./runDid";
@@ -88,7 +90,7 @@ function whyLeft(e: unknown): Omit<LeftStep, "step"> {
 /** One undo of a run at a time. False when another is going. */
 async function claim(ctx: WorkerCtx, d: RunUndoDeps, key: string, now: number): Promise<boolean> {
   const held = await d.get<number>(key);
-  if (held !== null && now - held < CLAIM_MS) return false;
+  if (held !== null && within(held, now, CLAIM_MS)) return false;
   try {
     const cas = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchange", { key, expected: held === null ? { present: false } : { present: true, value: held }, replacement: { present: true, value: now } });
     if (typeof cas?.swapped === "boolean") return cas.swapped;
@@ -119,8 +121,7 @@ export async function undoRun(input: RunUndoInput, ctx: WorkerCtx, d: RunUndoDep
     const change = async (to: (r: RunRecord) => RunRecord) => {
       if (run) run = to(run);
       for (const key of d.keys) {
-        const list = await d.get<RunRecord[]>(key);
-        if (list?.some((r) => r.id === target.runId)) await d.set(key, list.map((r) => (r.id === target.runId ? to(r) : r)));
+        await changeKv<RunRecord[]>(ctx, key, (list) => (list?.some((r) => r.id === target.runId) ? list.map((r) => (r.id === target.runId ? to(r) : r)) : undefined));
       }
     };
     const mark = (undone: number[], left: LeftStep[]) => { const at = Date.now(); return change((r) => withUndone(r, undone, left, at)); };

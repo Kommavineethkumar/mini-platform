@@ -25,6 +25,9 @@ import {
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { canBeFirst, chainProblem, intoCommand, mayOf, readAfter, waitsFor } from "./chain";
 import { startNext } from "./chainStart";
+import { within } from "./clock";
+import { isCutOff, keepCutOff, keepNotStarted } from "./cutOff";
+import { changeKv } from "./kvChange";
 import { EVENT_KEY, type SentEvent, eventStarts, takeEvent, waitingEvent } from "./eventStart";
 import { FINISHED, answersFromEvent, eventCooldown, fillFor, knownEvent, needsEvent, startsItself } from "./events";
 import {
@@ -119,10 +122,11 @@ import { plainWhy } from "./whyFailed";
 import { textJoin, textLines } from "./textParts";
 import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
 import { ONLY_YOU, checkUndoCaller, undoRun, undoTarget } from "./runUndo";
-import { type RunningMark, DRAFT_ROW, isLive, recipeEntries } from "./sidebar";
+import { type RunningMark, DRAFT_ROW, recipeEntries } from "./sidebar";
 import { NOTE_TURN_ON, checkNoteCaller, keptList, noteIdOf, noteRecipeId, noteRoutineOf, noteScheduleView, recipeFromNote, runKeyOf, scheduleOfNote } from "./noteRuns";
 import { definitionDigest } from "@mini/sdk/runs";
 import { setRest } from "@mini/sdk/openItems";
+import { withWholeText } from "@mini/sdk/wholeText";
 import type { SidebarEntry } from "@mini/types";
 
 const kv = {
@@ -443,7 +447,7 @@ async function takeManualFlag(ctx: WorkerCtx, id: string): Promise<{ by: Creator
   if (flag === null) return undefined;
   await kv.del(ctx, KEY.manual + id);
   const at = typeof flag === "number" ? flag : flag.at ?? 0;
-  if (Date.now() - at >= 120_000) return undefined;
+  if (!within(at, Date.now(), 120_000)) return undefined;
   return typeof flag === "number" ? { by: "you" } : { by: flag.by ?? "agent", ...(flag.alone ? { alone: true } : {}) };
 }
 
@@ -453,6 +457,8 @@ async function takeManualFlag(ctx: WorkerCtx, id: string): Promise<{ by: Creator
  */
 async function startForEvent(ctx: WorkerCtx, id: string, sent: SentEvent): Promise<"started" | "busy" | RunRecord> {
   if (await waitingEvent(kv, ctx, id)) return "busy";
+  const routine = await kv.get<Routine>(ctx, KEY.routine + id);
+  if (routine) await keepNotStarted(ctx, routine).catch(() => undefined);
   await kv.set(ctx, EVENT_KEY + id, sent);
   try {
     const res = await ctx.cap<{ started?: boolean; skipped?: boolean }>("schedule", "run", { id });
@@ -472,7 +478,7 @@ async function claimStart(ctx: WorkerCtx, routine: Routine): Promise<boolean> {
   const now = Date.now();
   const windowMs = Math.max(0, routine.cooldownSec ?? 30) * 1000;
   const last = await kv.get<number>(ctx, key);
-  if (last !== null && now - last < windowMs) return false;
+  if (last !== null && within(last, now, windowMs)) return false;
   try {
     const cas = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchange", {
       key,
@@ -532,9 +538,16 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, sen
     if (deferredRetry) await clearDeferral(ctx, id);
     return skip("This routine no longer exists.");
   }
+  // The host fires a routine only when no run of it goes on: one still marked as running was cut off.
+  if (!manualAsked && firedBy === "you") {
+    try {
+      await keepCutOff(ctx, (await kv.values<RunningMark>(ctx, KEY.running)).filter((m) => m?.routineId === id), () => true);
+      if (routine.schedule.kind !== "event") await keepNotStarted(ctx, routine);
+    } catch (e) { ctx.log("run cut off not kept", errText(e)); }
+  }
   const runNow = !manualAsked && !deferredRetry ? await takeManualFlag(ctx, id) : undefined, runNowBy = runNow?.by;
   // started for an event: the host fires the same action as a tick, and what happened waits beside the routine (eventStart.ts)
-  const taken = !manualAsked && !deferredRetry && !sent && runNowBy === undefined && window === undefined && firedBy === "you" ? await takeEvent(kv, ctx, id) : undefined;
+  const taken = !manualAsked && !deferredRetry && !sent && runNowBy === undefined && window === undefined && firedBy === "you" ? await takeEvent(kv, ctx, id, routine.schedule.kind === "event") : undefined;
   const event = sent ?? taken;
   // only the host's schedule makes a scheduled firing: anyone else's is like a Run now, with no window (a window it named
   // would be claimed in the Agent before the host's real firing of it)
@@ -573,8 +586,8 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, sen
       // few minutes would fill its history with these, so skips in a row keep one line there, the latest.
       if (deferredRetry) await clearDeferral(ctx, id);
       rec = { ...skip(SKIPPED_NOTE), note: SKIPPED_NOTE };
-      const past = (await kv.get<RunRecord[]>(ctx, KEY.history + id)) ?? [];
-      await kv.set(ctx, KEY.history + id, [rec, ...(past[0]?.note === SKIPPED_NOTE ? past.slice(1) : past)].slice(0, MAX_HISTORY));
+      const line = rec;
+      await changeKv<RunRecord[]>(ctx, KEY.history + id, (past) => [line, ...(past?.[0]?.note === SKIPPED_NOTE ? past.slice(1) : past ?? [])].slice(0, MAX_HISTORY));
       await afterScheduledFire(ctx, id, rec, { reregister: !deferredRetry, held: true, slot });
       return rec;
     }
@@ -726,6 +739,18 @@ async function checkChain(ctx: WorkerCtx, r: Routine, code: string): Promise<voi
   if (!r.triggerOnEvent) return;
   const problem = chainProblem(r, await listRoutinesOnly(ctx), mayOf(await allRecipes(ctx)));
   if (problem) throw Object.assign(new Error(problem), { code, detail: { routine: r.id } });
+}
+
+/** Runs that Mini closing cut off, or never let start, get their line in the history (cutOff.ts). Never fails what asked. */
+async function tidyCutOff(ctx: WorkerCtx): Promise<void> {
+  try {
+    const now = Date.now(), over = (await kv.values<RunningMark>(ctx, KEY.running)).filter((m) => m && isCutOff(m, now));
+    const waiting = await kv.keys(ctx, EVENT_KEY);
+    if (!over.length && !waiting.length) return;
+    const routines = await listRoutinesOnly(ctx);
+    await keepCutOff(ctx, over, (id) => routines.some((r) => r.id === id));
+    for (const r of routines) if (waiting.includes(EVENT_KEY + r.id)) await keepNotStarted(ctx, r);
+  } catch (e) { ctx.log("runs cut off not kept", errText(e)); }
 }
 
 /** The routines with the host's view merged in: a routine the host switched off (repeated failures) shows as paused with why. */
@@ -963,7 +988,7 @@ const STOPPED = "you stopped the run";
  * Neither the mark nor the sidebar can fail the run.
  */
 async function execute(ctx: WorkerCtx, recipe: Recipe, values: Record<string, string>, o: ExecOpts): Promise<RunOutput> {
-  const mark: RunningMark = { runId: newId("run"), recipeId: recipe.id, at: Date.now() };
+  const mark: RunningMark = { runId: newId("run"), recipeId: recipe.id, at: Date.now(), via: o.via, ...(o.routineId ? { routineId: o.routineId } : {}), ...(ctx.deadlineAt ? { until: ctx.deadlineAt } : {}) };
   let marked = false;
   try { await kv.set(ctx, KEY.running + mark.runId, mark); marked = true; } catch (e) { ctx.log("running mark not kept", errText(e)); }
   if (marked) await publishSidebar(ctx);
@@ -985,7 +1010,10 @@ async function execute(ctx: WorkerCtx, recipe: Recipe, values: Record<string, st
 async function publishSidebar(ctx: WorkerCtx) {
   try {
     const now = Date.now();
-    const [recipes, manual, routines, marks] = await Promise.all([allRecipes(ctx), kv.get<RunRecord[]>(ctx, KEY.recent), listRoutinesOnly(ctx), kv.values<RunningMark>(ctx, KEY.running)]);
+    const [recipes, routines, all] = await Promise.all([allRecipes(ctx), listRoutinesOnly(ctx), kv.values<RunningMark>(ctx, KEY.running)]);
+    const over = all.filter((m) => m && isCutOff(m, now)), marks = all.filter((m) => !over.includes(m));
+    if (over.length) await keepCutOff(ctx, over, (id) => routines.some((r) => r.id === id)).catch((e: unknown) => ctx.log("runs cut off not kept", errText(e)));
+    const manual = await kv.get<RunRecord[]>(ctx, KEY.recent);
     const ofRecipes = routines.filter((r) => !isHeartbeat(r));
     const history = ofRecipes.length ? await kv.many<RunRecord[]>(ctx, ofRecipes.map((r) => KEY.history + r.id)) : new Map<string, RunRecord[]>();
     const runs = [...(manual ?? []), ...[...history.values()].flat()];
@@ -996,9 +1024,6 @@ async function publishSidebar(ctx: WorkerCtx) {
       upsert: async (entries) => { await ctx.cap("shell.sidebar", "upsert", { entries }); return entries.length; },
       remove: async (ids) => { await ctx.cap("shell.sidebar", "remove", { ids }); return ids.length; },
     }, DRAFT_ROW, recipeEntries(runs, marks, (id) => titles.get(id), now));
-    for (const m of marks) {
-      if (m?.runId && !isLive(m, now)) await kv.del(ctx, KEY.running + m.runId).catch(() => undefined);
-    }
   } catch (e) { ctx.log("sidebar not updated", errText(e)); }
 }
 
@@ -1218,9 +1243,10 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
 async function remember(ctx: WorkerCtx, key: string, rec: RunRecord) {
   const { handoff: _h, ...plain } = rec as RunOutput;
   const slim: RunRecord = { ...plain, steps: rec.steps.map((s) => (s.output === undefined ? s : { ...s, output: slimOutput(withoutHint(s.output)) })) };
-  const list = (await kv.get<RunRecord[]>(ctx, key)) ?? [];
-  const runs = [slim, ...list];
-  await kv.set(ctx, key, lettingGo(key === KEY.recent ? keepRuns(runs) : runs.slice(0, MAX_HISTORY), Date.now()));
+  await changeKv<RunRecord[]>(ctx, key, (list) => {
+    const runs = [slim, ...(list ?? [])];
+    return lettingGo(key === KEY.recent ? keepRuns(runs) : runs.slice(0, MAX_HISTORY), Date.now());
+  });
 }
 
 async function notify(ctx: WorkerCtx, how: Routine["notify"], rec: RunRecord, label: string, news = false) {
@@ -1247,7 +1273,7 @@ async function checked(ctx: WorkerCtx, raw: unknown): Promise<Recipe> {
   return validateRecipe(raw, (id) => OWN[id]?.side ?? host.get(id));
 }
 
-export default defineWorker<RecipesActions>({
+export default withWholeText(defineWorker<RecipesActions>({
   async "recipes.list.v1"(input, ctx) {
     let list = await allRecipes(ctx);
     const cat = input?.category;
@@ -1566,10 +1592,12 @@ export default defineWorker<RecipesActions>({
   },
 
   async "recipes.routines.list.v1"(_input, ctx) {
+    await tidyCutOff(ctx);
     return { routines: await reconciledRoutines(ctx) };
   },
 
   async "recipes.routine.list.v1"(_input, ctx) {
+    await tidyCutOff(ctx);
     return { routines: await reconciledRoutines(ctx) };
   },
 
@@ -1740,6 +1768,7 @@ export default defineWorker<RecipesActions>({
       kv.del(ctx, KEY.routine + r.id),
       kv.del(ctx, KEY.history + r.id),
       kv.del(ctx, KEY.manual + r.id),
+      kv.del(ctx, EVENT_KEY + r.id),
       kv.del(ctx, KEY.noteDef + r.id),
       clearDeferral(ctx, r.id),
     ]);
@@ -1816,5 +1845,4 @@ export default defineWorker<RecipesActions>({
   async "recipes.text.join.v1"(input, ctx) {
     return textJoin(input, { tz: (await tzFor(ctx, undefined)).tz, now: Date.now() });
   },
-});
-
+}));
