@@ -139,12 +139,13 @@ describe("sounds", async () => {
     expect(rise.slice(0, 3)).toEqual([523.25, 659.25, 880]);
     expect(s.momentCue([null]).length).toBeGreaterThan(1);
   });
-  it("is off until turned on, and remembers the choice on this device", () => {
+  it("is off until turned on, and is Creative's one sound switch", async () => {
+    const engine = await import("../src/sound");
     expect(s.soundOn()).toBe(false);
     const seen: boolean[] = [];
     const off = s.onSoundChange(() => seen.push(s.soundOn()));
     s.setSoundOn(true);
-    expect(globalThis.localStorage?.getItem(s.SOUND_STORE) ?? "on").toBe("on");
+    expect(engine.soundState().on).toBe(true);
     s.setSoundOn(false);
     off();
     expect(seen).toEqual([true, false]);
