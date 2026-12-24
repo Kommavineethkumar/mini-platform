@@ -1754,7 +1754,7 @@ export function App() {
     saving: (target) => !!writingFile.current && !!selectionRef.current && (selectionRef.current === target || selectionRef.current.startsWith(`${target}/`)),
     follow: (from, to) => followItem(from, to, true),
     finished: () => { void loadFolder(pathRef.current, true, true); void loadBookmarks(true); if (searching) setSearchAttempt((n) => n + 1); },
-    focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair,
+    focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair, share: shelf.many,
   });
   const rowMenu = useRowMenu<(typeof shown)[number]>({
     workspace: itemWorkspace, shown, point: rowCursor,
