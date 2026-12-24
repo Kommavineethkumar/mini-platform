@@ -1107,7 +1107,7 @@ describe("new conversations", () => {
     await mount();
     await newOne();
     const to = dialog().querySelector("#msg-new-dm") as HTMLInputElement;
-    await act(async () => { to.dispatchEvent(new FocusEvent("focus")); });
+    await act(async () => { to.focus(); });
     await type(to, "ca");
     await key(to, "Enter");
     expect(dialog().querySelector(".msg-chip")?.textContent).toContain("Cal");
@@ -1122,7 +1122,7 @@ describe("new conversations", () => {
     await mount();
     await newOne();
     const to = dialog().querySelector("#msg-new-dm") as HTMLInputElement;
-    await act(() => { to.dispatchEvent(new FocusEvent("focus")); });
+    await act(() => { to.focus(); });
     await type(to, "ca");
     const old = dialog().querySelector('[role="option"]') as HTMLElement;
     expect(old.textContent).toContain("Cal");
@@ -1148,7 +1148,7 @@ describe("new conversations", () => {
     await mount();
     await newOne();
     const to = dialog().querySelector("#msg-new-dm") as HTMLInputElement;
-    await act(() => { to.dispatchEvent(new FocusEvent("focus")); });
+    await act(() => { to.focus(); });
     await type(to, "ca");
     const rows = dialog().querySelectorAll<HTMLElement>('[role="option"]');
     expect(rows).toHaveLength(2);

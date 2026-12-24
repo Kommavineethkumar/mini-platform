@@ -1,0 +1,421 @@
+{
+ "board": {
+  "title": "Search and reports off MySQL",
+  "goal": "Search uses Elasticsearch and reports use ClickHouse, both copied live from MySQL.",
+  "decision": {
+   "title": "Follow MySQL's change log",
+   "note": "It catches every edit with one connection, and the shop's own code stays as it is.",
+   "object": {
+    "is": "signpost"
+   }
+  },
+  "picture": {
+   "title": "How a row gets from MySQL to the site",
+   "parts": [
+    {
+     "id": "mysql",
+     "kind": "outside",
+     "title": "MySQL",
+     "note": "The shop keeps writing here. I only read from it.",
+     "facts": {
+      "Products": "2.4M",
+      "Orders": "38.6M"
+     },
+     "source": "Table counts in MySQL, 21 December",
+     "object": {
+      "is": "store"
+     }
+    },
+    {
+     "id": "conns",
+     "kind": "limit",
+     "title": "Connections to MySQL",
+     "value": "At most 6 connections",
+     "note": "The backfill gets what the live copy and the checks leave free.",
+     "facts": {
+      "Live copy": "1",
+      "Backfill": "4",
+      "Checks": "1"
+     },
+     "object": {
+      "is": "ports",
+      "count": 6,
+      "max": 6
+     }
+    },
+    {
+     "id": "live",
+     "kind": "part",
+     "title": "Live copy",
+     "note": "Passes on each product or order change as it happens.",
+     "state": "done",
+     "object": {
+      "is": "belt",
+      "size": "small",
+      "moving": true
+     }
+    },
+    {
+     "id": "backfill",
+     "kind": "part",
+     "title": "Backfill of old rows",
+     "note": "Goes from the oldest row to the newest, and slows down when the shop is busy.",
+     "facts": {
+      "Rows read": "25.4M",
+      "Rows left": "15.6M"
+     },
+     "state": "doing",
+     "object": {
+      "is": "belt",
+      "size": "big",
+      "moving": true
+     }
+    },
+    {
+     "id": "reshape",
+     "kind": "change",
+     "title": "Reformat the rows",
+     "note": "Makes one search page per product or order, and one flat report row per order.",
+     "state": "done",
+     "object": {
+      "is": "machine",
+      "out": "pages"
+     }
+    },
+    {
+     "id": "failed",
+     "kind": "problem",
+     "tag": "Set aside",
+     "title": "Failed rows",
+     "note": "Phone orders with no currency. They wait here and can be sent through again.",
+     "facts": {
+      "Waiting": "312"
+     },
+     "object": {
+      "is": "tray",
+      "count": 4
+     }
+    },
+    {
+     "id": "es",
+     "kind": "store",
+     "title": "Elasticsearch",
+     "note": "Will answer every search on the site.",
+     "state": "doing",
+     "object": {
+      "is": "store"
+     }
+    },
+    {
+     "id": "ch",
+     "kind": "store",
+     "title": "ClickHouse",
+     "note": "Will feed the sales and stock reports.",
+     "state": "doing",
+     "object": {
+      "is": "store"
+     }
+    },
+    {
+     "id": "site",
+     "kind": "part",
+     "title": "Shop site",
+     "note": "Search and reports still read MySQL until we switch.",
+     "when": "2027-01-12",
+     "state": "todo",
+     "object": {
+      "is": "switch",
+      "on": "left"
+     }
+    }
+   ],
+   "links": [
+    [
+     "mysql",
+     "conns"
+    ],
+    [
+     "conns",
+     "live"
+    ],
+    [
+     "conns",
+     "backfill"
+    ],
+    [
+     "live",
+     "reshape"
+    ],
+    [
+     "backfill",
+     "reshape"
+    ],
+    [
+     "reshape",
+     "failed",
+     "side"
+    ],
+    [
+     "reshape",
+     "es"
+    ],
+    [
+     "reshape",
+     "ch"
+    ],
+    [
+     "es",
+     "site"
+    ],
+    [
+     "ch",
+     "site"
+    ]
+   ]
+  },
+  "checks": {
+   "title": "Before we switch the site over",
+   "items": [
+    {
+     "id": "rows",
+     "title": "Every row is accounted for",
+     "value": "41.0M rows, none missing",
+     "note": "Each row must be copied or on the failed list. Runs when the backfill ends.",
+     "state": "todo",
+     "object": {
+      "is": "counter",
+      "a": "25.4M",
+      "b": "41.0M"
+     }
+    },
+    {
+     "id": "totals",
+     "title": "Sales totals match",
+     "value": "Equal to the cent",
+     "note": "The test day is 27 November. MySQL says $2,412,306. ClickHouse has no rows for that day yet.",
+     "state": "todo",
+     "object": {
+      "is": "counter",
+      "a": "$2.41M"
+     }
+    },
+    {
+     "id": "results",
+     "title": "Search finds the same things",
+     "value": "At least 98 of 100 agree",
+     "note": "A first try with 20 searches agreed each time. That is too few to count.",
+     "state": "todo",
+     "object": {
+      "is": "dots",
+      "done": 20,
+      "bad": 0
+     }
+    },
+    {
+     "id": "delay",
+     "title": "Changes arrive quickly",
+     "value": "At most 5 seconds",
+     "note": "The slowest change in three days took 2.1 seconds.",
+     "state": "pass",
+     "object": {
+      "is": "dial",
+      "value": 2.1,
+      "limit": 5,
+      "max": 10,
+      "unit": "s"
+     }
+    },
+    {
+     "id": "back",
+     "title": "We can switch back",
+     "value": "Within 5 minutes",
+     "note": "I will practise this on the test site first.",
+     "state": "todo",
+     "object": {
+      "is": "clock"
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s1",
+    "title": "Start the live copy",
+    "note": "It has run since 18 December.",
+    "state": "done"
+   },
+   {
+    "id": "s2",
+    "title": "Build the reformatting",
+    "note": "The live copy and the backfill share it.",
+    "state": "done"
+   },
+   {
+    "id": "s3",
+    "title": "Add the failed rows list",
+    "note": "One bad row no longer stops the rest.",
+    "state": "done"
+   },
+   {
+    "id": "s4",
+    "title": "Backfill the old rows",
+    "note": "41.0M rows in all.",
+    "when": "2026-12-26",
+    "state": "doing"
+   },
+   {
+    "id": "s5",
+    "title": "Run the checks",
+    "note": "Four are left. Two of them need the backfill to end first.",
+    "state": "todo"
+   },
+   {
+    "id": "s6",
+    "title": "Send the failed rows again",
+    "note": "I need to know which currency to use.",
+    "state": "todo",
+    "asks": true
+   },
+   {
+    "id": "s7",
+    "title": "Switch the site over",
+    "note": "Reports first, then search, once all five checks pass.",
+    "when": "2027-01-12",
+    "state": "todo",
+    "asks": true
+   },
+   {
+    "id": "s8",
+    "title": "Remove the old search from MySQL",
+    "note": "Until then we can still switch back.",
+    "when": "2027-01-26",
+    "state": "todo",
+    "asks": true
+   }
+  ],
+  "thinking": [
+   {
+    "id": "n1",
+    "kind": "question",
+    "title": "Which currency for orders without one?",
+    "note": "I suggest US dollars, because all these phone orders have a US address.",
+    "when": "2026-12-30"
+   },
+   {
+    "id": "n2",
+    "kind": "noticed",
+    "title": "An old copy could replace a new edit",
+    "note": "The backfill can arrive after a newer change. Each row now has a version, and the older one is dropped."
+   },
+   {
+    "id": "n3",
+    "kind": "idea",
+    "title": "Change the search format later",
+    "note": "I can build a second search copy beside the first and swap them, so search never goes down."
+   },
+   {
+    "id": "n4",
+    "kind": "thought",
+    "title": "Checkout still reads MySQL",
+    "note": "Checkout needs the exact stock at that moment. A copy two seconds old could oversell, so I left it alone."
+   }
+  ]
+ },
+ "change": {
+  "picture": {
+   "parts": [
+    {
+     "id": "conns",
+     "value": "At most 4 connections",
+     "facts": {
+      "Live copy": "1",
+      "Backfill": "0",
+      "Checks": "1"
+     },
+     "object": {
+      "count": 2,
+      "max": 4
+     },
+     "why": "You lowered the limit from 6 to 4"
+    },
+    {
+     "id": "backfill",
+     "note": "All old rows have been read. It no longer uses any connections.",
+     "facts": {
+      "Rows read": "41.0M",
+      "Rows left": "0"
+     },
+     "state": "done",
+     "object": {
+      "moving": false
+     },
+     "why": "It finished, using 2 connections after you lowered the limit"
+    },
+    {
+     "id": "failed",
+     "facts": {
+      "Waiting": "480"
+     },
+     "state": "wait",
+     "why": "The rest of the backfill added 168 orders with no currency"
+    },
+    {
+     "id": "es",
+     "state": "done",
+     "why": "All old rows are in, except the 480 on the failed list"
+    }
+   ]
+  },
+  "checks": {
+   "items": [
+    {
+     "id": "rows",
+     "note": "All rows are copied except 480, and those are on the failed list.",
+     "state": "pass",
+     "object": {
+      "a": "41.0M"
+     },
+     "why": "The backfill finished, so I ran it"
+    },
+    {
+     "id": "totals",
+     "note": "ClickHouse is $11,240 short for 27 November. 84 orders from that day are on the failed list.",
+     "state": "fail",
+     "object": {
+      "b": "$2.40M"
+     },
+     "why": "Orders with no currency never reached the reports"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s4",
+    "state": "done"
+   },
+   {
+    "id": "s5",
+    "note": "Two passed and one failed. Two are still to run.",
+    "state": "doing"
+   },
+   {
+    "id": "s6",
+    "note": "Tell me the currency. Then I send all 480 and run the sales check again.",
+    "state": "wait",
+    "why": "The sales check cannot pass without them"
+   }
+  ],
+  "thinking": [
+   {
+    "id": "n1",
+    "why": "The failed sales check now depends on your answer"
+   },
+   {
+    "id": "n5",
+    "kind": "noticed",
+    "title": "The gap has one cause",
+    "note": "The 84 missing orders from 27 November add up to exactly $11,240, so nothing else is wrong that day."
+   }
+  ]
+ }
+}

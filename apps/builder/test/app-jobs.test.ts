@@ -111,6 +111,8 @@ describe("reading the jobs of a page", () => {
     for (const code of ['document.title = "x";', "window.x = 1;", 'alert("x");', "setInterval(f, 1);", "await mini.fs.read('a');", 'new Intl.RelativeTimeFormat("en");', 'd.toLocaleString("en", { dateStyle: "medium" });']) {
       expect(messages(page(block(code))), code).toContain('The job "daily-summary" uses');
     }
+    expect(messages(page(block('const f = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", currencyDisplay: "narrowSymbol" }); return f.format(1);')))).toContain("leave it out; style, currency");
+    expect(messages(page(block('const f = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }); return f.format(1);')))).toBe("");
     expect(messages(page(block('// document.title\nreturn "Read the document. window. alert(now)";')))).toBe("");
   });
 

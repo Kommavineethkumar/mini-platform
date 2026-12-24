@@ -1067,3 +1067,110 @@ button.mb-stat:hover {
 .mb-tile[data-on] .s {
   color: inherit;
 }
+
+.mb-apps {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--sp-1);
+}
+
+.mb-app {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-2) 2px;
+  border: 0;
+  border-radius: var(--r-lg);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-tight);
+  transition: background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+
+.mb-app:hover {
+  background: var(--fill2);
+}
+
+.mb-app:focus-visible {
+  outline-offset: -2px;
+}
+
+.mb-app:active {
+  transform: scale(var(--press-scale));
+}
+
+.mb-app .t {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mb-app-letter {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-lg);
+  background: var(--fill2);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+}
+
+/* Copied text and pictures waiting to go with the next message, and the names of those that went. */
+.mb-files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mb-file {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  padding-left: var(--sp-2);
+  border-radius: var(--r-md);
+  background: var(--fill2);
+  font-size: var(--fs-sm);
+}
+
+.mb-file img {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-xs);
+  object-fit: cover;
+}
+
+.mb-file-t {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mb-file-s {
+  color: var(--muted);
+}
+
+.mb-you-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-05) var(--sp-2);
+  margin-bottom: var(--sp-05);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.mb-you-files span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}

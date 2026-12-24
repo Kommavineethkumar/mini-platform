@@ -280,6 +280,24 @@ describe("the menu bar popover", () => {
     expect(send).toHaveBeenLastCalledWith({ kind: "open", target: { appId: "dev.mini.notes" } });
   });
 
+  it("says a running focus session once: its row on home, its line where there is no row", async () => {
+    const entry = { key: "dev.mini.focus/@island", appId: "dev.mini.focus", appName: "Focus", title: "Focus · 25m left", actions: [] };
+    const row = { appId: "dev.mini.focus", widget: "active", title: "Focus", text: "12 min left" };
+    const counts = { requests: 0, urgent: 0, activities: 1 };
+    await show(model({ ...ASK, activities: [entry], widgets: [row], counts }));
+    expect(root.querySelector("[aria-label='Working now']")).toBeNull();
+    expect(root.querySelector("[aria-label='Status']")?.textContent).toBe("Focus12 min left");
+    expect(root.querySelector(".mb-line")?.textContent).toBe("1 running");
+    expect(root.querySelector("[aria-label='Try one of these']")).toBeNull();
+    await tap(named("Control panel"));
+    expect(text()).toContain("Focus · 25m left");
+    await tap(named("Back"));
+    // Without the row, or once the session has ended, its own line is what there is.
+    await show(model({ ...ASK, activities: [entry], counts }));
+    expect(text()).toContain("Focus · 25m left");
+    await show(model({ ...ASK, activities: [{ ...entry, title: "Focus block complete", ended: true }], widgets: [row], counts }));
+    expect(text()).toContain("Focus block complete");
+  });
 
   it("announces a request that arrives while it is open, once", async () => {
     const live = () => root.querySelector("[aria-live=polite]")?.textContent;
@@ -366,6 +384,10 @@ describe("the menu bar popover", () => {
     expect(named("Copy the answer")).toBeNull();
     await press("Try again");
     expect(send).toHaveBeenLastCalledWith({ kind: "ask", to: "agent", text: "Hi" });
+    // The picture that went with it is not kept here: the words alone would ask something else.
+    await open({ at: Date.now(), turns: [{ id: "q", who: "you", text: "What is this?", files: [{ name: "Copied picture", kind: "image" }] }, { id: "a", who: "mini", text: "No model is set up", state: "error" }] });
+    expect(root.querySelector(".mb-you-files")?.textContent).toBe("Copied picture");
+    expect(button("Try again")).toBeUndefined();
     if (own) Object.defineProperty(navigator, "clipboard", own); else Reflect.deleteProperty(navigator, "clipboard");
   });
 
@@ -457,6 +479,18 @@ describe("the menu bar popover", () => {
     await tap(tile("New app"));
     expect(view()).toBe("home");
     expect(box().placeholder).toBe("Describe an app to make");
+  });
+
+  it("opens a pinned app and All apps from the control panel", async () => {
+    await show(model({ ...ASK, apps: [{ appId: "dev.mini.browser", name: "Browser" }, { appId: "com.example.later", name: "later" }] }));
+    await tap(root.querySelector<HTMLElement>('[aria-label="Control panel"]')!);
+    const app = (name: string) => root.querySelector<HTMLElement>(`.mb-app[aria-label="${name}"]`)!;
+    expect(app("Open Browser").querySelector("img")?.getAttribute("src")).toMatch(/^data:image\/svg/);
+    expect(app("Open later").querySelector(".mb-app-letter")?.textContent).toBe("L");
+    await tap(app("Open Browser"));
+    expect(send).toHaveBeenLastCalledWith({ kind: "open", target: { appId: "dev.mini.browser" } });
+    await tap(app("All apps"));
+    expect(send).toHaveBeenLastCalledWith({ kind: "open", target: "apps" });
   });
 
   it("leaves no tile alone on a row", () => {

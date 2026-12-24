@@ -6,35 +6,24 @@
 //
 // Everything it presses is an action the default chrome already offers (../actions.tsx), and everything it reads is a shared
 // model (../model.ts); the drawer's open/close rules are ../drawer.ts, as the leaf's are.
-import { useEffect, useId, useLayoutEffect, useReducer, useRef } from "preact/hooks";
-import { Icon, formatShortcut } from "@mini/kit";
+import { useEffect, useId, useReducer, useRef } from "preact/hooks";
+import { Icon } from "@mini/kit";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
 import { openApp } from "../../../state/launcher";
-import { focused, itemTitle } from "../../../state/store";
+import { itemTitle } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
-import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
+import { AccountMenuButton, attention, MoreActionsButton, openPalette, trafficProps, useAppButton, useSplit } from "../actions";
 import { FrameMenuButton } from "../FrameMenu";
 import { reduceDrawer, type DrawerEvent } from "../drawer";
 import { FrameField } from "../FrameField";
 import { useIndicator } from "../indicator";
-import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
+import { frameApps, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import { useNarrow } from "../narrow";
 import type { FrameDef, PaneHeadProps } from "../registry";
-import { useOptimisticCurrent } from "../useCurrent";
+import { AGENT_APP, appStatusLabel, entryHint, paneKind, SCROLL_MARGIN, SplitButton, TabCloseButton, useDismissLayer, useFrameLists } from "../shared";
 import { pairOf, positionOf, twoDigit } from "./pairs";
 import { InboxButton } from "../../Inbox";
-
-const AGENT = "dev.mini.agent";
-const BROWSER = "dev.mini.browser";
-/** The lists shown from every app (Tabs, Chats); they come before the focused app's own lists, as the mock orders them. */
-const GLOBAL_KINDS = new Set<SbEntry["kind"]>(["tab", "chat"]);
-/** The current row keeps this much room above and below it when the lists scroll to show it. */
-const SCROLL_MARGIN = 28;
-/** A kit menu, list or dialog layered over the page (found by role: they render through the kit's portal). One opened from the
- *  drop-down takes Escape and focus before the drop-down does. */
-const LAYERS = ["menu", "listbox", "dialog"].map((r) => `[role="${r}"]`).join(", ");
-const layerOpen = (): boolean => document.querySelector(LAYERS) !== null;
 
 /** The dock's apps (the enabled ones, in order): their ids number every app and pick its colour pair. */
 function useDock(): { apps: ChromeApp[]; pair: (appId: string | null | undefined) => number | undefined; position: (appId: string | null | undefined) => number | null } {
@@ -55,7 +44,7 @@ function Block({ entry, n, focusedApp }: { entry: ChromeApp; n: number; focusedA
   const { app, open, current, working } = entry;
   const { props, menu } = useAppButton(app);
   const needs = attention(app.id);
-  const label = `${app.manifest.name}${open ? ", open" : ""}${working ? ", working" : needs ? ", needs attention" : ""}`;
+  const label = appStatusLabel(entry, needs);
   return (
     <li class="po-cell">
       <button type="button" class="po-blk" data-pair={pairOf(n)} aria-label={label} title={label} aria-current={current ? "true" : undefined}
@@ -71,18 +60,14 @@ function Block({ entry, n, focusedApp }: { entry: ChromeApp; n: number; focusedA
 
 /** A numbered row, strictly on the list's grid; a tab also has a close button. */
 function Row({ e, n, current, onPick }: { e: SbEntry; n: number; current: boolean; onPick: (e: SbEntry) => void }) {
-  const hint = e.subtitle ? `${e.title}, ${e.subtitle}` : e.title;
+  const hint = entryHint(e);
   return (
     <li class="po-row" data-st={rowState(e)}>
       <button type="button" class="po-pick" aria-label={hint} title={hint} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
         <b aria-hidden="true">{twoDigit(n)}</b>
         <span>{e.title}</span>
       </button>
-      {e.kind === "tab" && (
-        <button type="button" class="frame-hit po-x" aria-label={`Close ${e.title}`} title="Close tab" onClick={() => void closeEntry(e)}>
-          <Icon name="x" size={14} stroke={2.4} />
-        </button>
-      )}
+      <TabCloseButton entry={e} class="po-x" size={14} stroke={2.4} />
     </li>
   );
 }
@@ -121,32 +106,11 @@ function Field() {
   const shut = narrow && !open;
   const { apps, pair, position } = useDock();
 
-  const f = focused.value;
-  const appId = f?.appId ?? null;
+  const { f, appId, globalLists: sharedLists, ownLists: appLists, currentKey, activate, adds, name, context, palette } = useFrameLists();
   const focusedApp = apps.find((a) => a.app.id === appId) ?? null;
   const n = position(appId);
-  const lists = frameLists.value;
-  const rows = focusedRows(lists, appId);
-  const { currentKey, activate } = useOptimisticCurrent(rows, appId);
-  // The mock's order: the lists every app shares (tabs, chats) first, then the focused app's own (bookmarks, history, downloads).
-  const sharedLists = lists.filter((l) => GLOBAL_KINDS.has(l.kind));
-  const appLists = lists.filter((l) => !GLOBAL_KINDS.has(l.kind));
-  // The "+" row ends the first list holding an app's rows (its tabs or its chats), the list that app's "new" action adds to.
-  const newOf = useNewActionOf();
-  const adds = new Map<ChromeList["kind"], { label: string; press: () => void }>();
-  const claimed = new Set<string>();
-  for (const l of [...sharedLists, ...appLists]) {
-    const owner = l.entries[0]?.appId;
-    if (owner === undefined || claimed.has(owner)) continue;
-    claimed.add(owner);
-    const a = newOf(owner);
-    if (a) adds.set(l.kind, a);
-  }
-  const agent = apps.find((a) => a.app.id === AGENT);
-  const agentWorking = !!agent?.working && appId !== AGENT;
-  const name = frameUserName.value;
-  const context = frameContextName.value;
-  const palette = formatShortcut("Mod+K");
+  const agent = apps.find((a) => a.app.id === AGENT_APP);
+  const agentWorking = !!agent?.working && appId !== AGENT_APP;
 
   // No sliding mark (the current row is inverted); the hook only scrolls the current row into view when it changes.
   useIndicator(run, noMark, '.po-pick[aria-current="true"]', currentKey, { axis: "y", scrollMargin: SCROLL_MARGIN });
@@ -190,34 +154,13 @@ function Field() {
 
   // While open: a press outside the field closes it; Escape closes it and returns focus to the button, unless a menu or dialog
   // opened from inside took the key first.
-  useLayoutEffect(() => {
-    if (!open) return;
-    const down = (e: PointerEvent) => {
-      if (nav.current?.contains(e.target as Node)) return;
-      send({ type: "stage" });
-    };
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      const handled = e.defaultPrevented || layerOpen();
-      send({ type: "escape", handled });
-      if (handled) return;
-      e.preventDefault();
-      btn.current?.focus();
-    };
-    document.addEventListener("pointerdown", down, true);
-    document.addEventListener("keydown", key);
-    return () => {
-      document.removeEventListener("pointerdown", down, true);
-      document.removeEventListener("keydown", key);
-    };
-  }, [open]);
-  const focusOut = (e: FocusEvent) => {
-    if (!open) return;
-    const to = e.relatedTarget;
-    // Focus going nowhere (the window blurring, a press on blank page) is the stage press's business, not this one's.
-    if (!(to instanceof Element)) return;
-    send({ type: "focusout", inside: !!nav.current?.contains(to) || !!to.closest(LAYERS) });
-  };
+  const focusOut = useDismissLayer(open, {
+    container: nav,
+    opener: btn,
+    onStage: () => send({ type: "stage" }),
+    onEscape: (handled) => send({ type: "escape", handled }),
+    onFocusOut: (inside) => send({ type: "focusout", inside }),
+  });
 
   const pick = (e: SbEntry) => { send({ type: "pick" }); void activate(e); };
   const group = (l: ChromeList) => <Group key={l.kind} list={l} currentKey={currentKey} add={adds.get(l.kind) ?? null} onPick={pick} />;
@@ -279,7 +222,7 @@ export function PosterPaneHead({ item, focusedPane, multi, onPointerDown }: Pane
   const app = itemTitle(item).app;
   const title = viewTitle(item) || app;
   const split = useSplit();
-  const kind = item.appId === BROWSER ? "browser" : item.appId === AGENT ? "agent" : "app";
+  const kind = paneKind(item.appId);
   const working = frameApps.value.find((a) => a.app.id === item.appId)?.working ?? false;
   return (
     <div class="po-band" data-pair={pair(item.appId)} data-app={kind} data-working={working ? "" : undefined}
@@ -289,11 +232,7 @@ export function PosterPaneHead({ item, focusedPane, multi, onPointerDown }: Pane
       {/* The Agent draws its own composer at the foot of its view, so its band has no field. */}
       {kind !== "agent" ? <FrameField item={item} class="po-line" variant="bare" /> : <span class="po-line" />}
       <div class="po-tools">
-        {split && (
-          <button type="button" class="frame-hit po-ib" aria-label={split.label} title={split.label} aria-pressed={split.on} onClick={split.press}>
-            <Icon name="split" size={20} stroke={2.2} />
-          </button>
-        )}
+        <SplitButton split={split} class="frame-hit po-ib" size={20} stroke={2.2} />
         <MoreActionsButton class="frame-hit po-ib">
           <Icon name="more" size={20} stroke={2.2} />
         </MoreActionsButton>

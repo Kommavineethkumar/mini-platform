@@ -1,0 +1,298 @@
+{
+ "board": {
+  "title": "Library yearly report",
+  "goal": "A yearly report of at most 12 pages, ready for the city council on January 20.",
+  "decision": {
+   "title": "Results first, the ask last",
+   "note": "The council sees what the library did this year before it reads what we ask for.",
+   "object": {
+    "is": "signpost"
+   }
+  },
+  "picture": {
+   "title": "The report, in reading order",
+   "parts": [
+    {
+     "id": "visits",
+     "kind": "part",
+     "tag": "Section",
+     "title": "Visits",
+     "value": "212,000 visits, up 9%",
+     "note": "The numbers come from the door counters.",
+     "state": "done",
+     "object": {
+      "is": "counter",
+      "a": "212k"
+     }
+    },
+    {
+     "id": "children",
+     "kind": "part",
+     "tag": "Section",
+     "title": "Children's reading program",
+     "value": "1,340 children, up from 900",
+     "note": "The numbers come from the program sign-up sheet.",
+     "state": "done",
+     "object": {
+      "is": "chart",
+      "bars": [
+       900,
+       1340
+      ]
+     }
+    },
+    {
+     "id": "north",
+     "kind": "part",
+     "tag": "Section",
+     "title": "The new north branch",
+     "value": "31,000 visits since June",
+     "note": "It opened in June. The numbers come from the branch log.",
+     "state": "doing",
+     "object": {
+      "is": "storefront"
+     }
+    },
+    {
+     "id": "money",
+     "kind": "part",
+     "tag": "Section",
+     "title": "Money",
+     "value": "2% under budget",
+     "note": "The library spent $3.1 million. The numbers come from the finance export.",
+     "state": "todo",
+     "object": {
+      "is": "dial",
+      "value": 98,
+      "limit": 100,
+      "max": 120,
+      "unit": "%"
+     }
+    },
+    {
+     "id": "ask",
+     "kind": "part",
+     "tag": "The ask",
+     "title": "Longer Sunday hours",
+     "value": "$140,000",
+     "note": "This is what the library asks the council for next year.",
+     "state": "todo",
+     "object": {
+      "is": "calendar",
+      "day": "Sun"
+     }
+    },
+    {
+     "id": "gap",
+     "kind": "problem",
+     "title": "Broken door counter in March",
+     "value": "11 days are estimated",
+     "note": "The main branch counter was broken, so I used the year before. The report must say so.",
+     "object": {
+      "is": "bug"
+     }
+    }
+   ],
+   "links": [
+    [
+     "visits",
+     "children"
+    ],
+    [
+     "children",
+     "north"
+    ],
+    [
+     "north",
+     "money"
+    ],
+    [
+     "money",
+     "ask"
+    ],
+    [
+     "gap",
+     "visits",
+     "side"
+    ]
+   ]
+  },
+  "checks": {
+   "title": "Before it goes to the council",
+   "items": [
+    {
+     "id": "numbers",
+     "title": "Every number matches its source",
+     "note": "I check this once all five parts are written.",
+     "state": "todo",
+     "object": {
+      "is": "checklist"
+     }
+    },
+    {
+     "id": "estimate",
+     "title": "The report admits the March estimate",
+     "value": "11 days",
+     "note": "Readers must see that these days were not counted.",
+     "state": "todo",
+     "object": {
+      "is": "sign",
+      "text": "11 days"
+     }
+    },
+    {
+     "id": "length",
+     "title": "The report is short enough",
+     "value": "At most 12 pages",
+     "note": "I count the pages when the last part is written.",
+     "state": "todo",
+     "object": {
+      "is": "page",
+      "pages": 3
+     }
+    },
+    {
+     "id": "date",
+     "title": "It is ready in time",
+     "value": "January 20",
+     "note": "Your review has to fit in before this date.",
+     "state": "todo",
+     "object": {
+      "is": "calendar",
+      "day": "20"
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s1",
+    "title": "Collect the numbers",
+    "note": "They come from four sources.",
+    "state": "done"
+   },
+   {
+    "id": "s2",
+    "title": "Write visits and children's program",
+    "note": "The first two parts are written.",
+    "state": "done"
+   },
+   {
+    "id": "s3",
+    "title": "Write the north branch part",
+    "note": "I am writing this now.",
+    "state": "doing"
+   },
+   {
+    "id": "s4",
+    "title": "Write the money part",
+    "state": "todo"
+   },
+   {
+    "id": "s5",
+    "title": "Write the Sunday hours ask",
+    "state": "todo"
+   },
+   {
+    "id": "s6",
+    "title": "Check every number",
+    "note": "I compare each one with its source.",
+    "state": "todo"
+   },
+   {
+    "id": "s7",
+    "title": "Your review",
+    "note": "You read the whole report and say yes or ask for changes.",
+    "state": "todo",
+    "asks": true
+   }
+  ],
+  "thinking": [
+   {
+    "id": "n1",
+    "kind": "noticed",
+    "title": "Is all of the growth the new branch?",
+    "note": "If the 212,000 includes its 31,000 visits, visits elsewhere fell. I will check before we say 9%."
+   },
+   {
+    "id": "n2",
+    "kind": "thought",
+    "title": "The March estimate may be low",
+    "note": "I used last year's days, and visits are up since then. I left them as they were and did not add growth."
+   },
+   {
+    "id": "n3",
+    "kind": "question",
+    "title": "Which day can you review the report?",
+    "note": "It has to be before January 20, with time left for your changes."
+   }
+  ]
+ },
+ "change": {
+  "decision": {
+   "title": "Open with the Sunday hours ask",
+   "note": "The council reads the request first, and the results after it show why it makes sense.",
+   "why": "Changed because you asked for the ask to come first"
+  },
+  "picture": {
+   "parts": [
+    {
+     "id": "ask",
+     "why": "Moved from last to first because you asked for it"
+    },
+    {
+     "id": "north",
+     "state": "done"
+    },
+    {
+     "id": "money",
+     "state": "doing"
+    }
+   ],
+   "links": [
+    [
+     "money",
+     "ask",
+     "remove"
+    ],
+    [
+     "ask",
+     "visits",
+     "new"
+    ]
+   ],
+   "order": [
+    "ask",
+    "visits",
+    "children",
+    "north",
+    "money",
+    "gap"
+   ]
+  },
+  "steps": [
+   {
+    "id": "s3",
+    "note": "This part is written.",
+    "state": "done"
+   },
+   {
+    "id": "s4",
+    "note": "I am writing this now.",
+    "state": "doing"
+   },
+   {
+    "id": "s5",
+    "note": "It is written last but opens the report."
+   }
+  ],
+  "thinking": [
+   {
+    "id": "n4",
+    "kind": "thought",
+    "title": "The ask now has to stand alone",
+    "note": "Readers meet it before any results, so I will put one or two key numbers in its first lines."
+   }
+  ]
+ }
+}

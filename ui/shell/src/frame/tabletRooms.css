@@ -60,3 +60,5 @@ html:root[data-tablet-rooms] { --hit: 44px; --hit-sm: 44px; --hit-lg: 48px; --ic
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) :is(.panes[data-tablet] > .pane[data-slide-over="open"], .tr-sheet, .tr-slide-bar, .tr-scrim) { animation: none; }
 }
+/* Forced colours: the room you are in is a ring drawn as a shadow, so it is outlined instead. */
+@media (forced-colors: active) { .tr-card[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }

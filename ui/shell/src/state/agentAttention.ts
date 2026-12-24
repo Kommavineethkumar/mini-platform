@@ -13,6 +13,7 @@ import { appById, eventTaps, failToast, islands, openView, pendingRequests, read
 import { decideRefusal } from "./trustModel";
 import { stainLabOn } from "./stainLab";
 import { summaryShown } from "./summaryShown";
+import { voiceLive } from "./talkPointLive";
 
 // The same test as `agentApp` in the store, but over every installed app, not only the launchable ones.
 const isAgent = (appId: string) => appById.value.get(appId)?.manifest.category === "agent" || appId.split(".").pop() === "agent";
@@ -112,6 +113,8 @@ export function wireAgentAttention(): void {
     untracked(() => {
       finishedRuns.value = remember(finishedRuns.peek(), seen.runs);
       if (finishedSound.peek()) playChime();
+      // On a call the answer is spoken, and a notice after every sentence would lie over Hang up. The inbox still has them.
+      if (voiceLive.peek().call) return;
       for (const r of seen.runs) {
         toast(`${nameOf(r.appId)} finished${r.text ? `: ${r.text}` : ""}`, { icon: "check", action: "Open", onAction: () => openAgent(r.appId) });
       }

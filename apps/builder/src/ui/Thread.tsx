@@ -176,7 +176,7 @@ function PlanView({ plan }: { plan?: string }) {
   if (parts.length === 0) return null;
   return (
     <details class="bd-turn-plan">
-      <summary>See the plan</summary>
+      <summary><Icon name="right" size={12} />See the plan</summary>
       <div class="bd-turn-plan-body">
         {parts.map((part) => (
           <section key={part.label}>
@@ -512,7 +512,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         {offer.length > 0 && !unsent && (
           <ChipGroup class="bd-turn-next" label={ideas ? "Ideas from your app" : "Ideas for a next change"}>
             {offer.map((idea) => (
-              <Chip key={idea.ask} size="sm" {...(idea.why ? { title: idea.why, icon: "wand" } : {})} onClick={() => fill(idea)}>{idea.ask}</Chip>
+              <Chip key={idea.ask} size="sm" {...(idea.why ? { title: idea.why } : {})} onClick={() => fill(idea)}>{idea.ask}</Chip>
             ))}
           </ChipGroup>
         )}

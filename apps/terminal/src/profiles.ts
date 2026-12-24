@@ -102,6 +102,10 @@ export function spawnArgs(p: Profile, extra: { cwd?: string; cols: number; rows:
 
 // ------------------------------------------------------------------ snippets
 
+/** What a snippet's text and the list of them are cut to when they are read back. */
+export const SNIPPET_MAX_CHARS = 8192;
+export const SNIPPETS_MAX = 200;
+
 export interface Snippet {
   id: string;
   name: string;
@@ -114,10 +118,10 @@ export interface Snippet {
 export function readSnippets(raw: unknown): Snippet[] {
   if (!Array.isArray(raw)) return [];
   const out: Snippet[] = [];
-  for (const r of raw.slice(0, 200)) {
+  for (const r of raw.slice(0, SNIPPETS_MAX)) {
     if (!r || typeof r !== "object") continue;
     const o = r as Record<string, unknown>;
-    const id = str(o.id, 64), name = str(o.name, 80).trim(), text = str(o.text, 8192);
+    const id = str(o.id, 64), name = str(o.name, 80).trim(), text = str(o.text, SNIPPET_MAX_CHARS);
     if (!id || !name || !text.trim() || out.some((s) => s.id === id)) continue;
     out.push({ id, name, text, run: o.run === true });
   }
@@ -134,6 +138,21 @@ export function placeholders(text: string): string[] {
 /** Fill the placeholders. Values are inserted as typed: the person sees the whole line before it runs. */
 export function expandSnippet(text: string, values: Record<string, string>): string {
   return text.replace(/\{\{\s*([A-Za-z_][\w-]{0,31})\s*\}\}/g, (_, k: string) => values[k] ?? "");
+}
+
+/** The filled-in text in pieces, for the preview: a part still empty comes back as its name, marked `empty`. */
+export function snippetParts(text: string, values: Record<string, string>): { text: string; empty: boolean }[] {
+  const out: { text: string; empty: boolean }[] = [];
+  let at = 0;
+  for (const m of text.matchAll(/\{\{\s*([A-Za-z_][\w-]{0,31})\s*\}\}/g)) {
+    if (m.index > at) out.push({ text: text.slice(at, m.index), empty: false });
+    const name = m[1] ?? "";
+    const value = values[name] ?? "";
+    out.push(value ? { text: value, empty: false } : { text: name, empty: true });
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push({ text: text.slice(at), empty: false });
+  return out;
 }
 
 /** What is written to the shell for a snippet: multi-line snippets keep their lines; `run` adds the final Enter. */

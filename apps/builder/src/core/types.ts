@@ -51,6 +51,9 @@ export interface Draft {
   visual?: import("./visual").VisualProject;
   /** An html app the model writes (build plan §1.11). Never set together with `visual`. */
   app?: AppDraft;
+  /** What an agent asked for on the person's behalf (`builder.draft.create.v1`), in its own words: Start offers it in the box, and
+   *  the app is built in this project once the person presses Make it. Means nothing once there is an `app`. */
+  asked?: string;
   /** Which blueprint this started from (and which parts the manifest builder adds for each surface). */
   blueprint: string;
   id: string;
