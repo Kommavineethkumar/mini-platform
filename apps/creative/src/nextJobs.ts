@@ -35,13 +35,18 @@ export function recapShare(s: SessionRef, board: Board, veiled: boolean, day: st
   return { intent: "share.text", data: { text: `${[head, ...lanes].join("\n\n").replace(/\n{3,}/g, "\n\n").trim()}\n${extra}`, title: name(s), back: back(s) } };
 }
 
-export interface NextCard { id: string; text: string }
-/** The cards Make tasks offers: the lane of actions or decisions, then cards labelled Action in the other lanes that are not finished. */
+export interface NextCard { id: string; text: string; /** It asks for something to be done, so it comes ticked. */ on: boolean }
+/**
+ * The cards Make tasks offers. Ticked: the lane of actions or decisions, then cards labelled Action in the other lanes. After them, not
+ * ticked, every other card of a lane that is not finished: what got the most votes is often the thing to do, though nobody moved it.
+ */
 export function taskCards(kind: Kind, board: Board, veiled: boolean): NextCard[] {
   const lane = ACTION_LANE[kind];
   const own = board.lanes.find((l) => l.lane.id === lane)?.cards ?? [];
-  const labelled = board.lanes.filter((l) => l.lane.id !== lane && !FINISHED.has(l.lane.id)).flatMap((l) => l.cards.filter((c) => c.card.label === "action"));
-  return [...ordered(own, veiled), ...ordered(labelled, veiled)].slice(0, NEXT_LIMITS.tasks).map((c) => ({ id: c.id, text: words(c) }));
+  const others = board.lanes.filter((l) => l.lane.id !== lane && !FINISHED.has(l.lane.id)).flatMap((l) => l.cards);
+  const rows = (cards: readonly CardView[], on: boolean) => ordered(cards, veiled).map((c) => ({ id: c.id, text: words(c), on }));
+  const asks = (c: CardView) => c.card.label === "action";
+  return [...rows(own, true), ...rows(others.filter(asks), true), ...rows(others.filter((c) => !asks(c)), false)].slice(0, NEXT_LIMITS.tasks);
 }
 
 /**
@@ -58,13 +63,29 @@ export function tasksShare(s: SessionRef, cards: readonly NextCard[]): Share | n
   return { intent: "share.text", data: { text: `${cards.map((c) => `- [ ] ${c.text}`).join("\n")}\n`, title: `Tasks from ${name(s)}`, back: back(s) } };
 }
 
-/** Plan a follow-up: a new event named for the session, with what is still open as its notes. Schedule asks when. */
-export function followUpShare(s: SessionRef, board: Board, veiled: boolean): Share {
+/** The same weekday and time as `at`, in the first week after `now`, to the half hour, as local time without a zone. */
+export function weekOn(at: number, now: number): string {
+  const d = new Date(at);
+  d.setMinutes(d.getMinutes() < 30 ? 0 : 30, 0, 0);
+  const days = Math.floor((now - d.getTime()) / 86_400_000);
+  d.setDate(d.getDate() + 7 * Math.max(1, Math.ceil((days + 1) / 7)));
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+/** Plan a follow-up: a new event named for the session, with what it is about as its notes, lane by lane under the lane's name, at `start` (`weekOn`). Schedule opens it filled in, and the person says when it is. */
+export function followUpShare(s: SessionRef, board: Board, veiled: boolean, start: string): Share {
   const lanes = OPEN_LANES[s.kind];
-  const open = lanes.flatMap((id) => ordered(board.lanes.find((l) => l.lane.id === id)?.cards ?? [], veiled));
+  const parts = lanes.flatMap((id) => { const l = board.lanes.find((x) => x.lane.id === id); return l ? [{ title: l.lane.title, cards: ordered(l.cards, veiled) }] : []; });
   const asked = board.lanes.filter((l) => !lanes.includes(l.lane.id) && !FINISHED.has(l.lane.id)).flatMap((l) => ordered(l.cards.filter((c) => c.card.label === "question" || c.card.label === "action"), veiled));
-  const points = [...open, ...asked].slice(0, NEXT_LIMITS.points).map((c) => `- ${isLabel(c.card.label) && c.card.label !== "action" ? `${LABEL_TEXT[c.card.label]}: ` : ""}${words(c)}`);
-  let notes = points.length ? "Still open:" : "";
-  for (const p of points) { if (notes.length + p.length + 1 > NEXT_LIMITS.notes) break; notes += `\n${p}`; }
-  return { intent: "create.event", data: { title: `Follow-up: ${name(s)}`, ...(notes ? { notes } : {}), back: back(s) } };
+  const point = (c: CardView) => `- ${isLabel(c.card.label) && c.card.label !== "action" ? `${LABEL_TEXT[c.card.label]}: ` : ""}${words(c)}`;
+  let notes = "", room: number = NEXT_LIMITS.points;
+  for (const { title, cards } of [...parts, { title: "Also open", cards: asked }]) {
+    const points = cards.slice(0, room).map(point);
+    if (!points.length) continue;
+    let part = `${title}:`;
+    for (const p of points) { if (notes.length + part.length + p.length + 3 > NEXT_LIMITS.notes) { room = 0; break; } part += `\n${p}`; room--; }
+    if (part.includes("\n")) notes += `${notes ? "\n\n" : ""}${part}`;
+  }
+  return { intent: "create.event", data: { title: `Follow-up: ${name(s)}`, ...(notes ? { notes } : {}), start, back: back(s) } };
 }

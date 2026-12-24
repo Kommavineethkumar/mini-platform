@@ -5,7 +5,7 @@ import { readSent, type SentIn } from "@mini/kit";
 import { TAKE_LIMITS } from "../src/handoff";
 import { boardOf, voteId, type Card, type Entry, type Item } from "../src/model";
 import { openSource, readSentOffer, sourceLabel } from "../src/sentIn";
-import { followUpShare, NEXT_LIMITS, recapShare, taskCards, tasksShare } from "../src/nextJobs";
+import { followUpShare, NEXT_LIMITS, recapShare, taskCards, tasksShare, weekOn } from "../src/nextJobs";
 
 const sent = (data: Record<string, unknown>, intent = "share.text", from = "dev.mini.voice"): SentIn => { const r = readSent({ intent, data, from }, parseIntentBack); if (!r?.ok) throw new Error("refused"); return r.value; };
 const by = { id: "u1", name: "Rico" }, amy = { id: "u2", name: "Amy" };
@@ -29,7 +29,7 @@ describe("a session about what was sent", () => {
   it("reads words that are only an address as a page, and drops an address no card can hold", () => {
     const only = readSentOffer(sent({ text: "https://example.com/a" }), "s12345678");
     expect(only).toMatchObject({ title: "example.com", cards: ["example.com\nhttps://example.com/a"], sent: { url: "https://example.com/a" } });
-    expect(sourceLabel(only.sent)).toBe("Open page");
+    expect(sourceLabel(only.sent)).toBe("Open example.com");
     expect(readSentOffer(sent({ url: `https://example.com/${"a".repeat(1000)}`, title: "Long" }, "share.url"), "s12345678").cards).toEqual(["Long"]);
   });
   it("opens the way back only in the app the host named", async () => {
@@ -42,6 +42,7 @@ describe("a session about what was sent", () => {
   });
 });
 
+const AT = "2026-12-31T10:00";
 describe("What next", () => {
   const entries = [card("c1", "ideas", "Hack week"), card("c2", "ideas", "Lisbon", { label: "question" }), card("c3", "decided", "Book the\nvenue"), card("c4", "decided", "Set a budget"), card("c5", "ideas", "Call Sam", { label: "action" }), vote("c4"), vote("c4", by), vote("c2")];
   const board = boardOf(entries, "brainstorm", "u1");
@@ -54,25 +55,37 @@ describe("What next", () => {
     });
   });
   it("veils a board handed to it unveiled", () => {
-    const all = [recapShare(S("brainstorm"), board, true, "today"), tasksShare(S("brainstorm"), taskCards("brainstorm", board, true)), followUpShare(S("brainstorm"), board, true)];
+    const all = [recapShare(S("brainstorm"), board, true, "today"), tasksShare(S("brainstorm"), taskCards("brainstorm", board, true)), followUpShare(S("brainstorm"), board, true, AT)];
     expect(JSON.stringify(all)).not.toMatch(/votes?\b|\(\d|Rico|Amy|u1|u2/);
-    expect(taskCards("brainstorm", board, true).map((c) => c.text)).toEqual(["Book the venue", "Set a budget", "Call Sam"]);
-    expect(taskCards("brainstorm", board, false).map((c) => c.text)).toEqual(["Set a budget", "Book the venue", "Call Sam"]);
+    const said = (veiled: boolean) => taskCards("brainstorm", board, veiled).map((c) => (c.on ? c.text : `(${c.text})`));
+    expect(said(true)).toEqual(["Book the venue", "Set a budget", "Call Sam", "(Hack week)", "(Lisbon)"]);
+    expect(said(false)).toEqual(["Set a budget", "Book the venue", "Call Sam", "(Lisbon)", "(Hack week)"]);
   });
   it("takes each kind's own lane, and nothing that is finished", () => {
     const lanes = { meeting: "actions", build: "todo", review: "change" } as const;
     for (const [kind, lane] of Object.entries(lanes) as ["meeting" | "build" | "review", string][]) {
       const done = kind === "build" ? "done" : kind === "review" ? "good" : "agenda";
       const b = boardOf([card("c1", lane, "Do it"), card("c2", done, "Over", kind === "meeting" ? {} : { label: "action" })], kind, "u1");
-      expect(taskCards(kind, b, false).map((c) => c.text)).toEqual(["Do it"]);
-      expect(followUpShare(S(kind), b, false).data).toMatchObject({ title: "Follow-up: Offsite ideas", notes: "Still open:\n- Do it" });
+      expect(taskCards(kind, b, false).filter((c) => c.on || kind !== "meeting").map((c) => c.text)).toEqual(["Do it"]);
+      expect(followUpShare(S(kind), b, false, AT).data).toMatchObject({ title: "Follow-up: Offsite ideas", notes: `${{ meeting: "Actions", build: "To build", review: "To change" }[kind]}:\n- Do it`, start: AT });
     }
-    expect(followUpShare(S("meeting"), boardOf([], "meeting", "u1"), false).data).toEqual({ title: "Follow-up: Offsite ideas", back: { view: "main", params: { session: "s1" } } });
+    expect(taskCards("review", boardOf([card("c1", "good", "The wording")], "review", "u1"), false)).toEqual([]);
+    expect(followUpShare(S("meeting"), boardOf([], "meeting", "u1"), false, AT).data).toEqual({ title: "Follow-up: Offsite ideas", start: AT, back: { view: "main", params: { session: "s1" } } });
+  });
+  it("says in a follow-up what was decided, then what else is open, under the lanes' own names", () => {
+    expect((followUpShare(S("brainstorm"), board, false, AT).data as { notes?: string }).notes).toBe("Decided:\n- Set a budget\n- Book the venue\n\nAlso open:\n- Question: Lisbon\n- Call Sam");
+  });
+  it("offers the follow-up for the same time a week on, and never in the past", () => {
+    const at = (d: number, h: number, m: number) => new Date(2026, 11, d, h, m).getTime();
+    expect(weekOn(at(24, 10, 47), at(24, 10, 47))).toBe("2026-12-31T10:30");
+    expect(weekOn(at(24, 14, 0), at(24, 9, 0))).toBe("2026-12-31T14:00");
+    expect(weekOn(at(1, 9, 10), at(24, 10, 0))).toBe("2026-12-29T09:00");
+    expect(weekOn(at(3, 9, 0), at(24, 10, 0))).toBe("2026-12-31T09:00");
   });
   it("stays inside what the host takes for a big session", () => {
     const big = boardOf(Array.from({ length: 300 }, (_, i) => card(`c${i}`, "actions", "é".repeat(500))), "meeting", "u1");
     expect(taskCards("meeting", big, false)).toHaveLength(NEXT_LIMITS.tasks);
-    expect(String((followUpShare(S("meeting"), big, false).data as { notes?: string }).notes).length).toBeLessThanOrEqual(NEXT_LIMITS.notes);
+    expect(String((followUpShare(S("meeting"), big, false, AT).data as { notes?: string }).notes).length).toBeLessThanOrEqual(NEXT_LIMITS.notes);
     const one = tasksShare(S("meeting"), taskCards("meeting", big, false).slice(0, 1));
     expect(new TextEncoder().encode(String(one?.data.title)).length).toBeLessThanOrEqual(500);
     expect(tasksShare(S("meeting"), [])).toBeNull();

@@ -647,7 +647,7 @@ describe("words and pages from any app, into Creative", () => {
     await send(page);
     expect(sheet()?.textContent).toContain("From Browser: A post");
     expect([...(sheet()?.querySelectorAll(".offer-list li") ?? [])].map((l) => l.textContent)).toEqual(["A post\nhttps://example.com/post", "What it says."]);
-    await act(async () => { button("Open page", sheet())?.click(); });
+    await act(async () => { button("Open example.com", sheet())?.click(); });
     expect(fx.send).toHaveBeenCalledWith({ intent: "open.url", data: { url: "https://example.com/post" } });
   });
 
@@ -686,7 +686,7 @@ describe("What next, at the foot of the recap", () => {
   it("keeps one primary button and the jobs in one menu", async () => {
     await foot();
     expect([...root.querySelectorAll(".recap-foot button")].map((b) => b.textContent?.trim())).toEqual(["Copy summary", "What next"]);
-    expect(items().map((i) => i.textContent?.trim())).toEqual(["Send to…", "Make tasks…", "Plan a follow-up", "Put on a board", "Make an app from this", "Save as file"]);
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Make tasks…", "Plan a follow-up", "Put on a board", "Make an app from this", "Send to…", "Save as file"]);
   });
 
   it("sends the recap as Markdown, with a way back that is the session's id alone", async () => {
@@ -718,9 +718,13 @@ describe("What next, at the foot of the recap", () => {
     await press("Make tasks…");
     const sheet = () => document.body.querySelector<HTMLElement>(".creative-offer");
     const go = () => [...(sheet()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === "Send to…");
-    expect(sheet()?.textContent).toContain("All 3 cards will become tasks.");
-    expect(sheet()?.textContent).not.toContain("Only a note");
+    expect(sheet()?.textContent).toContain("3 of 4 cards will become tasks.");
+    // Over the whole session: the recap clips and moves what is inside it, a sheet too.
+    expect(sheet()?.closest(".recap")).toBeNull();
+    const ticked = () => boxes().map((b) => b.checked);
     const boxes = () => [...(sheet()?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? [])];
+    // What asks for something is ticked; any other card is there to pick.
+    expect(ticked()).toEqual([true, true, true, false]);
     await act(async () => { boxes()[1]?.click(); });
     fx.send.mockResolvedValueOnce({ ok: false, handler: null, status: "cancelled" });
     await act(async () => { go()?.click(); });
@@ -737,16 +741,21 @@ describe("What next, at the foot of the recap", () => {
   it("plans a follow-up with what is still open", async () => {
     await foot();
     await press("Plan a follow-up");
-    expect(last()).toEqual({ intent: "create.event", data: { title: "Follow-up: Offsite ideas", notes: "Still open:\n- Book the venue", back } });
+    expect(last()).toEqual({ intent: "create.event", data: { title: "Follow-up: Offsite ideas", notes: "Decided:\n- Book the venue", start: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:[03]0$/), back } });
   });
 
-  it("does not offer tasks when no card asks for something to be done, and says when a send failed", async () => {
+  it("ticks nothing when no card asks for something to be done, and says when a send failed", async () => {
     fx.rooms.set("*", fakeRoom([{ id: "c1", value: { t: "card", text: "Hack week", lane: "ideas", by, at: 1 } }]));
     await act(async () => { render(<Session opening={{ session: "s-offsite", title: "Offsite", kind: "brainstorm" }} onBack={() => {}} />, root); });
     await flush();
     await act(async () => { root.querySelector<HTMLElement>(".recap-toggle")?.click(); });
     await whatNext();
-    expect(item("Make tasks…")).toBeUndefined();
+    await press("Make tasks…");
+    const sheet = document.body.querySelector<HTMLElement>(".creative-offer");
+    expect(sheet?.textContent).toContain("Pick at least one card.");
+    expect([...(sheet?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === "Send to…")?.disabled).toBe(true);
+    await act(async () => { [...(sheet?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === "Cancel")?.click(); });
+    await whatNext();
     fx.send.mockRejectedValueOnce(new Error("The shell did not answer."));
     await press("Send to…");
     expect(root.querySelector(".creative-notice")?.textContent).toContain("It could not be sent: The shell did not answer.");
