@@ -6,8 +6,8 @@ export interface PageEdits {
   title(title: string): void;
   /** `from`: what the field showed before this change. */
   write(id: string, source: string, from: string): void;
-  /** Adds a snippet at this place and gives the id it has there. */
-  insert(snippet: Snippet, at: number): string;
+  /** Adds a snippet at this place and gives the id it has there. `undone`: it is one the person deleted a moment ago. */
+  insert(snippet: Snippet, at: number, undone?: boolean): string;
   move(id: string, by: -1 | 1): void;
   remove(id: string): void;
 }
@@ -31,7 +31,7 @@ export function ownEdits(page: Page, change: (page: Page) => void): PageEdits {
 export const teamEdits = (book: TeamBook, page: string): PageEdits | null => (!book.canWrite ? null : {
   title: (title) => book.setTitle(page, title),
   write: (id, source, from) => book.write(page, id, source, from),
-  insert: (snippet, at) => book.insert(page, snippet.kind, snippet.source, at),
+  insert: (snippet, at, undone) => book.insert(page, snippet.kind, snippet.source, at, undone ? "undone" : "added"),
   move: (id, by) => book.move(page, id, by),
   remove: (id) => book.removePart(page, id),
 });
