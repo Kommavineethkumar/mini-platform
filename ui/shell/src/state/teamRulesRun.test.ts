@@ -1,0 +1,212 @@
+// @vitest-environment happy-dom
+// What a team's rules do, against a small stand-in for the Portal: when one runs and when it does not, once for each thing done, what
+// it writes, and taking it back. teamRules.e2e.test.ts does the same with several people on the real Portal.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ruleId, ruleValue, runsOf, type RuleWords } from "@mini/types/teamRules";
+
+type Entry = { value: unknown; seq: number; by: string; at: number };
+type Task = Record<string, unknown> & { id: string; title: string; column: string; assignee: string | null; updatedAt: number; createdAt: number; commentCount: number };
+const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, Entry>>, tasks: {} as Record<string, Task>, seq: 0, me: "u_ben", calls: [] as string[], bodies: [] as Record<string, unknown>[], refuse: {} as Record<string, number>, twice: false }));
+vi.mock("../api/client", async (orig) => {
+  const m = await orig<typeof import("../api/client")>();
+  const req = async (method: string, path: string, body?: { ops: { op: string; id: string; value?: unknown; ifSeq?: number }[] }) => {
+    const name = /\/([a-z-]+)(?:\/ops)?(?:\?|$)/.exec(path)?.[1] ?? "";
+    portal.rooms[name] ??= {};
+    const room = portal.rooms[name];
+    if (method === "GET") return { head: portal.seq, entries: structuredClone(room) };
+    const applied: object[] = [], rejected: object[] = [];
+    (body?.ops ?? []).forEach((op, i) => {
+      if (op.ifSeq !== undefined && op.ifSeq !== (room[op.id]?.seq ?? 0)) { rejected.push({ i, code: "conflict" }); return; }
+      portal.seq++;
+      if (op.op === "set") room[op.id] = { value: op.value, seq: portal.seq, by: portal.me, at: Date.now() }; else delete room[op.id];
+      applied.push({ i, seq: portal.seq });
+    });
+    return { applied, rejected };
+  };
+  const call = async (_a: string, method: string, path: string, body?: Record<string, unknown>) => {
+    const [, id, more] = /^tasks\/([^/]+)(\/comments)?$/.exec(path) ?? [], what = more ? "COMMENT" : method;
+    if (method !== "GET") { portal.calls.push(`${what} ${path}`); portal.bodies.push(body ?? {}); }
+    const no = portal.refuse[what];
+    if (no) throw new m.HostError(no, { code: no === 502 ? "upstream_error" : no === 403 ? "forbidden" : "blocked_by_dependencies", message: "This task waits for another one." } as never);
+    if (!id) { const t = { commentCount: 0, assignee: null, column: "todo", ...body, id: `new${++portal.seq}`, updatedAt: portal.seq, createdAt: Date.now() } as Task; portal.tasks[t.id] = t; return { task: t }; }
+    const t = portal.tasks[id];
+    if (!t) throw new m.HostError(404, { code: "not_found", message: "gone" } as never);
+    if (more) { t.commentCount++; return {}; }
+    if (method === "PATCH") Object.assign(t, body, { updatedAt: ++portal.seq });
+    if (method === "DELETE") { delete portal.tasks[id]; return {}; }
+    return { task: structuredClone(t), standing: { done: t.column === "done" } };
+  };
+  return { ...m, req, api: { ...m.api, portal: call } };
+});
+
+import { contexts, status, toasts } from "./store";
+import { rulesSheet } from "./teamRulesOpen";
+import { heard, resetRulesForTests } from "./teamRulesRun";
+import { forgetRules } from "./teamRulesStore";
+import { ruleMayStart } from "./teamRulesOpen";
+import { resetShelfForTests } from "./teamShelf";
+
+const PRIYA = { id: "u_priya", name: "Priya" }, BEN = { id: "u_ben", name: "Ben" };
+const tree = (role = "member") => ({
+  active: { account: "acc", org: "org", workspace: "acc/ws" }, local: [{ id: "local:me", name: "Mine" }],
+  accounts: [{ id: "acc", status: "online", user: { id: "u_ben", name: "Ben" }, orgs: [{ id: "org", name: "Acme", role: "member", workspaces: [{ id: "acc/ws", name: "Design", role, projects: [] }] }] }],
+}) as never;
+const rule = (id: string, words: RuleWords, on = true, at = 0) => { portal.rooms.rules ??= {}; portal.rooms.rules[ruleId(id)] = { value: ruleValue({ ...words, on, by: PRIYA, pos: ++portal.seq }), seq: portal.seq, by: "u_priya", at }; forgetRules(); };
+const task = (id: string, o: Partial<Task> = {}) => { portal.tasks[id] = { id, title: `Task ${id}`, column: "todo", assignee: null, updatedAt: 1, createdAt: 1, commentCount: 0, ...o }; };
+const ev = (action: string, targetId: string, detail: object = {}, o: object = {}) => ({ type: "portal.event", mine: true, account: "acc", orgId: "org", workspaceId: "ws", seq: ++portal.seq, ts: Date.now(), action, targetId, detail, ...o }) as never;
+const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+const settle = async () => { await wait(2600); await wait(1200); };
+const move = async (id: string, column: string, o: object = {}) => { (portal.tasks[id] as Task).column = column; heard(ev("task.moved", id, { from: "To do", to: column }, o)); await settle(); };
+const runs = () => runsOf(Object.entries(portal.rooms.ruleruns ?? {}).map(([id, e]) => ({ id, ...e })));
+const did = () => runs().map((r) => r.steps.map((s) => s.words));
+const REVIEW = { id: "review", name: "Review" };
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date("2027-03-01T09:00:00") });
+  localStorage.clear(); resetRulesForTests(); resetShelfForTests();
+  Object.assign(portal, { rooms: {}, tasks: {}, seq: 0, calls: [], bodies: [], refuse: {}, me: "u_ben" });
+  status.value = "online" as never; toasts.value = []; rulesSheet.value = null; contexts.value = tree();
+});
+afterEach(() => { vi.useRealTimers(); });
+
+describe("when it runs", () => {
+  it("does each step for the one who did it, says it was a rule, and writes down what it did", async () => {
+    rule("r", { when: { on: "done" }, does: [{ do: "task", title: "Check it", to: PRIYA, days: 1 }, { do: "say", text: "Please look", to: PRIYA }, { do: "shelf" }] });
+    task("t1", { title: "Launch page" });
+    await move("t1", "done");
+    expect(portal.calls).toEqual(["POST workspaces/ws/tasks", "COMMENT tasks/t1/comments"]);
+    expect(portal.bodies).toEqual([{ title: "Check it: Launch page", via: "Team rule", assignee: "user:u_priya", due: "2027-03-02" }, { body: "@{user:u_priya} Please look", via: "Team rule" }]);
+    expect(did()).toEqual([["Added the task “Check it: Launch page” for Priya", "Wrote “Please look” on it and told Priya", "Put it on the team shelf"]]);
+    expect(runs()[0]).toMatchObject({ rule: "r", state: "done", who: BEN, item: { key: "t1", title: "Launch page" }, words: "When a task is finished, add a task “Check it” for Priya, due the next day, write “Please look” on it and tell Priya, and put it on the team shelf" });
+    expect(Object.values(portal.rooms.shelf ?? {})[0]?.value).toMatchObject({ key: "t1", via: "Team rule" });
+    expect(toasts.value[0]?.text).toBe("Team rule for “Launch page”: added the task “Check it: Launch page” for Priya. Wrote “Please look” on it and told Priya. Put it on the team shelf");
+  });
+  it("waits until the task has come to rest, and runs only for where it is then", async () => {
+    rule("a", { when: { on: "moved", column: REVIEW }, does: [{ do: "give", to: PRIYA }] });
+    rule("b", { when: { on: "done" }, does: [{ do: "shelf" }] });
+    task("t1");
+    portal.tasks.t1 = { ...(portal.tasks.t1 as Task), column: "review" };
+    heard(ev("task.moved", "t1", { from: "To do", to: "Review" }));
+    await wait(1000);
+    await move("t1", "done");
+    expect(did()).toEqual([["Put it on the team shelf"]]);
+  });
+  it("runs for a task that is added, and for one that is given to somebody", async () => {
+    rule("a", { when: { on: "added" }, does: [{ do: "say", text: "Who takes this?" }] });
+    rule("g", { when: { on: "given", to: PRIYA }, does: [{ do: "move", column: REVIEW }] });
+    task("t1", { createdAt: Date.now(), assignee: "user:u_priya" });
+    heard(ev("task.created", "t1", { assignee: "user:u_priya" }));
+    await settle();
+    expect(did().flat().sort()).toEqual(["Moved it to Review", "Wrote “Who takes this?” on it"]);
+    // Put back after it was deleted, it is not new; the task it adds itself has no second rule.
+    task("t2", { createdAt: Date.now() - 5 * 864e5 });
+    heard(ev("task.created", "t2"));
+    await settle();
+    expect(runs().filter((r) => r.item.key === "t2")).toEqual([]);
+  });
+  it("leaves out what is so already, and says nothing when that is all", async () => {
+    rule("r", { when: { on: "moved", column: REVIEW }, does: [{ do: "give", to: PRIYA }] });
+    task("t1", { assignee: "user:u_priya" });
+    await move("t1", "review");
+    expect([runs(), toasts.value, portal.calls]).toEqual([[], [], []]);
+  });
+});
+
+describe("when it does not", () => {
+  const DONE: RuleWords = { when: { on: "done" }, does: [{ do: "shelf" }] };
+  it("does nothing while it is off, for what was done before it was on, or for somebody who does not want it", async () => {
+    rule("off", DONE, false); rule("later", DONE, true, Date.now() + 60_000);
+    task("t1");
+    await move("t1", "done");
+    expect(runs()).toEqual([]);
+    rule("on", DONE);
+    portal.rooms.rules = { ...portal.rooms.rules, "off-u_ben": { value: { v: 1, off: true }, seq: 99, by: "u_ben", at: 0 } };
+    await move("t1", "done");
+    expect(runs()).toEqual([]);
+  });
+  it("does nothing for somebody who may only look, or in a place they are not in", async () => {
+    rule("on", DONE); task("t1");
+    contexts.value = tree("viewer");
+    await move("t1", "done");
+    contexts.value = tree();
+    await move("t1", "done", { workspaceId: "other" });
+    expect([runs(), portal.calls]).toEqual([[], []]);
+  });
+  it("never starts from what a rule did, or from what a teammate did", () => {
+    const may = (o: object, detail: object = {}) => ruleMayStart(ev("task.moved", "t1", detail, o));
+    expect([may({}), may({}, { via: "Team rule" }), may({ mine: false }), may({ action: "comment.created" }), may({ type: "portal.collab.ops" })]).toEqual([true, false, false, false, false]);
+  });
+  it("does not run for a new place in the same column", async () => {
+    rule("on", DONE); task("t1", { column: "done" });
+    heard(ev("task.moved", "t1", { from: "Done", to: "Done" }));
+    await settle();
+    expect(runs()).toEqual([]);
+  });
+});
+
+describe("once", () => {
+  const DONE: RuleWords = { when: { on: "done" }, does: [{ do: "task", title: "Check it", to: "none" }] };
+  it("leaves it to the other computer of the same person that began first", async () => {
+    rule("on", DONE); task("t1", { column: "done" });
+    const same = ev("task.moved", "t1", { from: "To do", to: "Done" });
+    heard(same); await settle();
+    resetRulesForTests();
+    heard(same); await settle();
+    expect([runs().length, portal.calls.length]).toEqual([1, 1]);
+  });
+  it("does not do it again when the task goes back and forth, and does after a while", async () => {
+    rule("on", DONE); task("t1");
+    await move("t1", "done"); await move("t1", "todo"); await move("t1", "done");
+    expect(runs()).toHaveLength(1);
+    await wait(11 * 60_000);
+    await move("t1", "todo"); await move("t1", "done");
+    expect(runs()).toHaveLength(2);
+  });
+  it("rests after many at once, and says so one time", async () => {
+    rule("on", { when: { on: "done" }, does: [{ do: "say", text: "Done" }] });
+    for (let i = 0; i < 25; i++) { task(`t${i}`, { column: "done" }); heard(ev("task.moved", `t${i}`, { from: "To do", to: "Done" })); }
+    await settle();
+    expect(runs()).toHaveLength(20);
+    expect(toasts.value.filter((t) => /resting for a minute/.test(t.text))).toHaveLength(1);
+    expect(toasts.value.some((t) => t.text === "Your team’s rules did 20 things")).toBe(true);
+  });
+});
+
+describe("when a step does not go through", () => {
+  it("says why, still does the next one, and lists both", async () => {
+    rule("r", { when: { on: "moved", column: REVIEW }, does: [{ do: "give", to: PRIYA }, { do: "say", text: "Look" }] });
+    task("t1"); portal.refuse.PATCH = 403;
+    await move("t1", "review");
+    expect(did()).toEqual([["Not given to Priya: you may not do that here", "Wrote “Look” on it"]]);
+    expect(runs()[0]?.steps.map((s) => s.ok)).toEqual([false, true]);
+    portal.refuse = { PATCH: 409 }; task("t2");
+    await move("t2", "review");
+    expect(did()[0]?.[0]).toBe("Not given to Priya: This task waits for another one");
+  });
+});
+
+describe("taking it back", () => {
+  const ALL: RuleWords = { when: { on: "moved", column: REVIEW }, does: [{ do: "task", title: "Check it", to: "none" }, { do: "give", to: PRIYA }, { do: "shelf" }] };
+  const undo = async () => { const t = toasts.value.find((x) => x.action === "Undo"); t?.onAction?.(); await wait(200); };
+  it("takes out the task, gives the first one back and clears the shelf", async () => {
+    rule("r", ALL); task("t1", { assignee: "user:u_ben" });
+    await move("t1", "review");
+    expect(Object.keys(portal.tasks)).toHaveLength(2);
+    await undo();
+    expect(Object.keys(portal.tasks)).toEqual(["t1"]);
+    expect(portal.tasks.t1?.assignee).toBe("user:u_ben");
+    expect(portal.rooms.shelf).toEqual({});
+    expect(runs()[0]?.state).toBe("undone");
+    expect(toasts.value.at(-1)?.text).toBe("What the rule did is taken back");
+  });
+  it("leaves what somebody has worked on since", async () => {
+    rule("r", ALL); task("t1");
+    await move("t1", "review");
+    for (const t of Object.values(portal.tasks)) t.updatedAt += 1000;
+    (portal.tasks.t1 as Task).assignee = "user:u_zoe";
+    await undo();
+    expect(Object.keys(portal.tasks)).toHaveLength(2);
+    expect(portal.tasks.t1?.assignee).toBe("user:u_zoe");
+    expect(toasts.value.at(-1)?.text).toBe("Taken back, except what somebody has changed since");
+  });
+});
