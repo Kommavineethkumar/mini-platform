@@ -15,6 +15,7 @@ import { handedTask } from "./focusTasks";
 import { FromLine, RecentFrom } from "./FromLine";
 import { LineToNote, noteOf } from "./LineToNote";
 import { BEST_HOURS_LAB, BLOCK_PLAN_LAB, FOCUS_TASKS_LAB, GOAL_LAB, NEXT_STEP_LAB, PARK_LAB, PLANNED_LAB, QUIET_DIAL_LAB } from "./labs";
+import { justEnded } from "./takeBreak";
 import { AHEAD_MS, breaksThatFit, nextOf, onNow, runsInto } from "./nextEvent";
 import { NextEventLine, RunningEventLine, UNREAD, useDayEvents } from "./NextEventView";
 import { minutesLeft, type PlanRow } from "./focusTogether";
@@ -60,7 +61,7 @@ export function focusTitle(state: Status | undefined, seconds?: number): string 
   const left = (base: string) => (seconds === undefined ? base : `${clock(seconds)} · ${base}`);
   if (state?.status === "active") return left(state.session?.title || "Focus block");
   if (state?.status === "paused") return left(`${state.session?.title || "Focus block"} · Paused`);
-  if (state?.session?.status === "completed") return "Block complete";
+  if (state?.session?.status === "completed" && justEnded(state.session, Date.now())) return "Block complete";
   return "Start a block";
 }
 
@@ -776,6 +777,10 @@ export function App() {
   };
   const savingPreset = savingPresetAt === generation.current;
   const completed = !active && state?.session?.status === "completed";
+  // "Take a breath" is for the minutes after a block. Later, or once the plan has moved on to a time block that is on, the screen is
+  // ready for the next one again. What the block still asks (is the task done, a line for the note) stays until it is answered.
+  const lately = completed && justEnded(state.session ?? {}, Date.now()), minuteNow = useMinute(lately);
+  const breath = lately && !((planned.shown?.lead.start ?? Infinity) <= minuteNow);
   const linkedHourId = completed ? state.session?.linkedHourId : undefined;
   const completedGeneration = generation.current;
   const closeOutHour = () => {
@@ -829,7 +834,7 @@ export function App() {
   const toIntention = () => { setTimeout(() => intentionInput.current?.focus(), 0); };
   // A break never runs into the next event: one that would is not offered, and the line about that event says why.
   const breaks = breaksThatFit([BREAK_MIN, LONG_BREAK_MIN], events, Date.now());
-  const breakTime = breakUntil !== undefined || (completed && breaks.length < 2);
+  const breakTime = breakUntil !== undefined || (breath && breaks.length < 2);
   // Another block for the task just worked on, as long as the last one. While its title still stands in the intention, Start is that.
   const lastTask = taskLink.finished;
   const keepGoing = lastTask && taskLink.fromPick(title.trim())?.taskId !== lastTask.taskId
@@ -859,13 +864,13 @@ export function App() {
         <p class="done">On a break until {timeOfDay(breakUntil)}.</p>
         <button type="button" class="sec-btn quiet" onClick={() => endBreak("Break ended.")}><Icon name="x" size={14} />End break</button>
       </div>
-      : completed && <div class="done-row">
+      : breath && <div class="done-row">
         <p class="done">{doneWords((state && summaryOf(state)) || celebration || "Block complete")}. Take a breath.</p>
         {breaks.includes(BREAK_MIN) && <button type="button" class="sec-btn" onClick={() => startBreak(BREAK_MIN)} disabled={starting}><Icon name="clock" size={14} />Take a {BREAK_MIN} min break</button>}
         {breaks.includes(LONG_BREAK_MIN) && <button type="button" class="sec-btn quiet" aria-label={`Take a ${LONG_BREAK_MIN} min break`} title="A longer break, for after a few blocks" onClick={() => startBreak(LONG_BREAK_MIN)} disabled={starting}>{LONG_BREAK_MIN} min</button>}
       </div>}
     {/* A Capital hour has its own way back above this list. */}
-    {completed && blockFrom && !from && !(linkedHourId && blockFrom.app === "dev.mini.capital") && <FromLine origin={blockFrom} beside="" onProblem={setError} />}
+    {breath && blockFrom && !from && !(linkedHourId && blockFrom.app === "dev.mini.capital") && <FromLine origin={blockFrom} beside="" onProblem={setError} />}
     {completed && noteId && draftWorkspace && <LineToNote key={`${draftWorkspace} ${state.session?.startedAt}`} noteId={noteId} workspace={draftWorkspace} />}
     {nextLab && completed && <NextStepField key={`${draftWorkspace} ${state?.session?.startedAt}`} lab={nextStep} />}
     {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour} disabled={timerUnavailable || starting}><Icon name="chart" size={14} />Close out hour in Capital</button>}
@@ -877,7 +882,7 @@ export function App() {
   // Motion (docs/design/design-system/motion.md): the stage settles when the person starts, finishes or cancels a block. A block
   // that ends by itself does not move anything. What stands under the stage follows it, and a finished block joins the list.
   const page = useRef<HTMLElement>(null), stage = useRef<HTMLElement>(null);
-  const showing = active ? "timer" : breakUntil !== undefined ? "break" : completed ? "done" : "setup", shownBefore = useRef(showing);
+  const showing = active ? "timer" : breakUntil !== undefined ? "break" : breath ? "done" : "setup", shownBefore = useRef(showing);
   useLayoutEffect(() => {
     // From one ready screen to another (a break after a block) only a line under the dial changes: that is no new stage.
     const swapped = (shownBefore.current === "timer") !== (showing === "timer");
@@ -962,7 +967,7 @@ export function App() {
         once={{ minutes: minutesPlanned === null ? once : undefined, onSet: n => { presetChoiceRevision.current++; updateDraft({ once: n, until: undefined }); }, onStart: () => card.current?.querySelector<HTMLElement>(".cta")?.focus() }} />}
       {planning
         ? composing && !plan.full && <button type="button" class={plan.canStart ? "sec-btn" : "btn primary cta"} onClick={addToPlan} disabled={starting}><Icon name="plus" size={14} />Add to plan</button>
-        : <button type="button" class="btn primary cta" onClick={() => start()} disabled={starting || timerUnavailable}><Icon name="play" size={14} />{starting ? "Starting focus…" : minutesPlanned !== null && until ? `Focus until ${timeOfDay(until.at)}` : completed ? `Start another ${minutes}m` : `Start ${minutes}m focus`}</button>}
+        : <button type="button" class="btn primary cta" onClick={() => start()} disabled={starting || timerUnavailable}><Icon name="play" size={14} />{starting ? "Starting focus…" : minutesPlanned !== null && until ? `Focus until ${timeOfDay(until.at)}` : breath ? `Start another ${minutes}m` : `Start ${minutes}m focus`}</button>}
       <CancelledBlock key={`${draftWorkspace} ${state?.session?.startedAt}`} session={state?.session} disabled={controlling || starting || timerUnavailable} onBringBack={was => controlTimer("restore", { status: was })} />
       {/* One place speaks for the schedule: what was planned for now, with the next event in it, or that event alone. */}
       {now.event && planned.settled && <NextEventLine events={events} minutes={dialMinutes} soon={breakTime} disabled={starting || timerUnavailable} {...untilNext} />}

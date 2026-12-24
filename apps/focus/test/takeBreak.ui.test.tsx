@@ -52,3 +52,22 @@ it("still counts down on the screen when the break could not be kept", async () 
   await flush();
   expect(caption()).toBe("Break");
 });
+
+it("stops saying take a breath a quarter of an hour after the block, also when Focus is opened hours later", async () => {
+  await mount(); await press("Start"); await go(5 * MIN); await press("Finish early");
+  expect(root.querySelector(".done")?.textContent).toContain("Take a breath.");
+  await go(14 * MIN); await act(async () => { host.tick(); });
+  expect(find("Take a 5 min break")).toBeTruthy();
+  await go(2 * MIN); await act(async () => { host.tick(); }); await flush();
+  const ready = () => {
+    expect(root.querySelector(".done-row")).toBeNull();
+    expect(find("Take a 5 min break")).toBeUndefined();
+    expect(find("Start 25m focus")).toBeTruthy();
+  };
+  ready();
+  act(() => render(null, root));
+  await go(5 * 60 * MIN); await mount();
+  ready();
+  // The block itself is still in the day's list.
+  expect(root.querySelector(".recent")?.textContent).toContain("Today");
+});
