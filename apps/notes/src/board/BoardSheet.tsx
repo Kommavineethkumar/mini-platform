@@ -5,7 +5,7 @@ import { Button, Checkbox, DateField, ErrorNote, Field, Icon, NumberField, Selec
 import type { Context } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { dayOf, type Todo } from "../todos/model";
-import { TITLE_MAX, fromNote, needValue, rowsOf, taskInput, tasksWord, titleWith, type BoardNow, type Need, type Row, type Rows } from "./model";
+import { TITLE_MAX, fromNote, needValue, rowsOf, taskInput, tasksWord, titleWith, withSentTo, type BoardNow, type Need, type Row, type Rows } from "./model";
 import { addOne, boardKey, readBoard, readSent, settleOpen, why, type BoardDeps } from "./send";
 import "./board.css";
 
@@ -51,7 +51,7 @@ export function BoardSheet(p: BoardSheetProps) {
     setProblem(null);
     try {
       const [now_, before] = await Promise.all([readBoard(p.deps, p.personal), readSent(p.deps, p.noteId, board)]);
-      const sent = await settleOpen(p.deps, p.noteId, before, now_.tasks);
+      const sent = withSentTo(await settleOpen(p.deps, p.noteId, before, now_.tasks), now_.tasks, p.noteId, board);
       if (!mine()) return;
       seen.current = new Set(sent.map((s) => s.key));
       const next = rowsOf(now.current.text, now_, sent, { me: p.me, today });

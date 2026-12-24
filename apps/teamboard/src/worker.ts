@@ -25,12 +25,13 @@ import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, per
 
 /** `teamboard.personal.work.v1`'s time limit (its manifest `timeoutMs`): one run must end, and be reported, inside it. */
 export const PERSONAL_ACTION_TIMEOUT_MS = 600_000;
+import { ORIGINS, sentBy, type WayBack } from "./origins";
 import type { KvStore, PersonalRun, RunPersonal, StopPersonal } from "./personal";
 
 export type Actions = {
   "teamboard.tasks.list.v1": {
     input: { assignee?: string; column?: string; label?: string; query?: string; limit?: number; fields?: Record<string, unknown> };
-    output: { board: { workspace: string | null; project: string | null; columns: { id: string; name: string }[]; doneColumn?: string; readOnly?: true }; tasks: SlimTask[] };
+    output: { board: { workspace: string | null; project: string | null; columns: { id: string; name: string }[]; doneColumn?: string; readOnly?: true }; tasks: (SlimTask & { from?: WayBack })[] };
   };
   "teamboard.report.v1": { input: { days?: number; project?: string; assignee?: string } | undefined; output: BoardReport };
   "teamboard.portfolio.schedule.v1": { input: PortfolioScheduleInput; output: PortfolioScheduleView };
@@ -319,11 +320,14 @@ export default defineWorker<Actions>({
     if (want !== undefined && (typeof want !== "object" || want === null || Array.isArray(want))) throw new Error('"fields" must be an object like {"Priority": "High"}.');
     const defs = data.board.fields ?? [];
     const done = boardDoneColumn(data.board);
+    // An app that sent tasks here learns which ones, so a note can say where its to-dos went. A personal board's only, and only its own.
+    const app = ctx.actor.kind === "app" && isPersonal(ctx) ? ctx.actor.appId : undefined;
+    const sent = app ? sentBy(await workerStore(ctx).get(ORIGINS).catch(() => null), app) : undefined;
     const tasks = data.tasks
       .filter((t: Task) => !col || t.column === col)
       .filter((t: Task) => !want || matchesFieldFilter(visibleFields(defs), t.fields, want, data.people))
       .slice(0, limit)
-      .map((t: Task) => ({ ...slimTask(t, data.board.columns, 600, defs, data.people), ...blockedFacts(t, done) }));
+      .map((t: Task) => ({ ...slimTask(t, data.board.columns, 600, defs, data.people), ...blockedFacts(t, done), ...(sent?.has(t.id) ? { from: sent.get(t.id) } : {}) }));
     const doneColumn = data.board.reviewWorkflow?.doneColumn;
     return { board: { workspace: data.board.workspace?.name ?? null, project: data.board.project?.name ?? null, columns: data.board.columns,
       ...(doneColumn ? { doneColumn } : {}), ...(data.can.write ? {} : { readOnly: true as const }) }, tasks };

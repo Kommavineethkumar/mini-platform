@@ -108,6 +108,7 @@
                 "labels": {"type": "array", "items": {"type": "string"}},
                 "updatedAt": {"type": "number", "description": "ms time"},
                 "blocked": {"type": "boolean", "description": "whether something holds it up; left out when the board does not know"},
+                "from": {"type": "object", "description": "{view, params}: the way back you gave when you sent this task (`back`, share.text). Only on a personal board, and only to the app that sent it"},
                 "blockedBy": {"type": "array", "items": {"type": "string"}, "description": "titles of the open tasks it waits for, when known"}
               }
             }

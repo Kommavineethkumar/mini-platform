@@ -1286,13 +1286,24 @@ it("an empty feed offers one next step that puts the cursor in the form", async 
   expect(document.activeElement).toBe(host.querySelector(".composer textarea"));
 });
 
+it("opens the check-in it was sent from again, and says when that one is gone", async () => {
+  mocks.store.set(key({ workspace: "local:one" }, "updates"), [{ id: "c2", body: "Second", health: "on_track", createdAt: 200 }, { id: "c1", body: "Shipped login", health: "on_track", createdAt: 100 }]);
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Shipped login"));
+  await act(async () => { must(listeners.get("command"), "command")({ name: "view.params", args: { update: "c1" } }); });
+  await vi.waitFor(() => expect(host.querySelector(".entry-marked")?.textContent).toContain("Shipped login"));
+  await act(async () => { must(listeners.get("command"), "command")({ name: "view.params", args: { update: "gone" } }); });
+  await vi.waitFor(() => expect(host.textContent).toContain("That check-in is not in this list any more."));
+});
+
 it("copies a past check-in as text", async () => {
   const writeText = vi.fn(async () => {});
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
   mocks.store.set(key({ workspace: "local:one" }, "updates"), [{ id: "c1", body: "Shipped login", health: "on_track", createdAt: 100 }]);
   await act(async () => { render(<App />, host); });
   await vi.waitFor(() => expect(host.textContent).toContain("Shipped login"));
-  await act(async () => { must(host.querySelector<HTMLButtonElement>('[aria-label="Copy as text"]'), "copy").click(); });
+  await act(async () => { must(host.querySelector<HTMLButtonElement>('[aria-label="More for this check-in"]'), "more").click(); });
+  await act(async () => { must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent === "Copy as text"), "copy").click(); });
   await vi.waitFor(() => expect(host.textContent).toContain("Check-in copied."));
   expect(writeText).toHaveBeenCalledWith("Shipped login");
 });

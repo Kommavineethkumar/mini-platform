@@ -6,6 +6,7 @@ import { bare, composeDraft, selectedByDefault, type Bucket, explain, sourceLabe
 import { CheckPanel } from "./CheckPanel";
 import { addedLines, addLines, sameText, taskBase, unsaid, wordsOf, type Kept, type Step } from "./draftStep";
 import { EditCheckin } from "./EditCheckin";
+import { EntryMore } from "./EntryMore";
 import { boxesOf, changeOwn } from "./ownEdit";
 import { useKeepFocus } from "./keepFocus";
 import { blank, useKeptDraft } from "./keptDraft";
@@ -59,6 +60,11 @@ const MODES = [{ value: "checkins", label: "Check-ins" }, { value: "gates", labe
 function setTitle(title: string): void {
   try { mini.ui?.setTitle?.(title, title === APP_NAME ? undefined : APP_NAME); } catch { /* not hosted */ }
 }
+const updateOf = (params: unknown): string | null => {
+  const id = (params as { update?: unknown } | null | undefined)?.update;
+  return typeof id === "string" && id.length <= 200 && id ? id : null;
+};
+
 export function App() {
   const [ctx, setCtx] = useState<Context>(mini.context as Context);
   const activeContext = useRef(ctx);
@@ -506,11 +512,21 @@ export function App() {
   const feedHeading = useRef<HTMLHeadingElement>(null);
   const [onScreen, setOnScreen] = useState(true);
   useEffect(() => mini.on("visibility", setOnScreen), []);
-  const marked = useMarkedEntry(labs.blockersStay, ctx, view);
+  const marked = useMarkedEntry(true, ctx, view);
   const weeks = useWeekFilter(labs.healthWeeks, ctx, feed, sharedFeed), inWeek = weeks.within(feed);
   // The health chips count what the week holds; a kind that is no longer there is not kept as a filter.
   const healthChips = healthCounts(inWeek ?? []), health1 = healthChips.some(c => c.health === onlyHealth) ? onlyHealth : null;
   const shown = health1 ? inWeek?.filter(u => u.health === health1) : inWeek;
+  // `{ update }` in the view params: the way back to a check-in that was sent to another app (EntryMore.tsx).
+  const [wanted, setWanted] = useState<string | null>(() => updateOf(mini.view?.params));
+  useEffect(() => mini.on("command", ({ name, args }) => { const id = name === "view.params" ? updateOf(args) : null; if (id) setWanted(id); }), []);
+  useEffect(() => {
+    if (!wanted || !feed) return;
+    setWanted(null);
+    if (!feed.some(u => u.id === wanted)) { setNotice("That check-in is not in this list any more."); return; }
+    setMode("checkins"); setSearch(""); setOnlyHealth(null); weeks.pick(null);
+    marked.open(wanted);
+  }, [wanted, feed]);
   // The check-in just posted settles in on top and the earlier ones make room; another health or week is another list. The first read moves nothing.
   const stack = useRef<HTMLElement>(null), feedRead = useRef(false);
   const [entries] = useState<RefObject<HTMLElement | null>>(() => ({ get current() { return feedRead.current ? stack.current : null; } }));
@@ -822,9 +838,7 @@ export function App() {
         {healthChips.map(c => <Chip key={c.health} pressed={health1 === c.health} count={c.count} onClick={() => setOnlyHealth(health1 === c.health ? null : c.health)}>{healthLabel(c.health)}</Chip>)}
       </ChipGroup>}
       {shown && search.trim() && !shown.some(u => matches(u, search)) && <Empty icon="search" title="No check-ins match" sub={`Nothing ${health1 ? `${healthLabel(health1).toLowerCase()} ` : ""}${weeks.picked ? "in this week " : ""}mentions “${search.trim()}”.`} action={<Button onClick={() => setSearch("")}>Clear search</Button>} />}
-      {shown?.filter(u => matches(u, search)).map(u => <article class="entry" key={u.id} data-flip-key={u.id} data-row={u.id} {...marked.props(u.id)}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy">{personal(ctx) && editing?.update.id !== u.id && boxesOf(u.body) && <span data-edit={u.id}><IconButton icon="edit" label="Edit this check-in" onClick={() => { setNotice(""); setEditing({ ctx, update: u }); }} /></span>}<IconButton icon="copy" label="Copy as text" onClick={() => {
-        void navigator.clipboard?.writeText(u.body).then(() => setNotice("Check-in copied."), () => setNotice("Could not copy this check-in."));
-      }} /></span></div><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time>{editing?.ctx === ctx && editing.update.id === u.id
+      {shown?.filter(u => matches(u, search)).map(u => <article class="entry" key={u.id} data-flip-key={u.id} data-row={u.id} {...marked.props(u.id)}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy">{personal(ctx) && editing?.update.id !== u.id && boxesOf(u.body) && <span data-edit={u.id}><IconButton icon="edit" label="Edit this check-in" onClick={() => { setNotice(""); setEditing({ ctx, update: u }); }} /></span>}<EntryMore u={u} onNotice={setNotice} /></span></div><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time>{editing?.ctx === ctx && editing.update.id === u.id
         ? <EditCheckin ctx={ctx} update={editing.update} was={boxesOf(editing.update.body) ?? wordsOf(empty)} onSave={(words, next) => saveEdit(editing.update, words, next)} onClose={() => { edited.current = u.id; setEditing(null); }} />
         : labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id)} blockers={drawBlockers(u)} /> : <WrittenBody body={u.body} blockers={drawBlockers(u)} />}{sharedFeed && <EntryTalk u={u} talk={talk} visible={onScreen} onNotice={setNotice} />}</article>)}
     </section> : <section class="stack">

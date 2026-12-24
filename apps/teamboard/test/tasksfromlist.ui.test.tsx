@@ -99,7 +99,7 @@ it("reads the lines as tasks, and adds the ones that are kept, one after another
   expect(rows()[0]?.textContent).toContain("Due Fri, Mar 13");
   expect(rows()[1]?.textContent).toContain("Ticked off in your list, so it is left out.");
   expect(rows()[2]?.textContent).toContain("Nobody on this board is called “bob”");
-  expect(dialog()?.textContent).toContain("There is no undo for a whole list");
+  expect(dialog()?.textContent).toContain("You can take the whole list back right after");
   await type(rows()[3]?.querySelector<HTMLInputElement>("input.inp"), "Book the big room");
   await press(rows()[2]?.querySelector<HTMLElement>('input[type="checkbox"]'));
   expect(primary()?.textContent).toBe("Add 2 tasks");

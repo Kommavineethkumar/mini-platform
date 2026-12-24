@@ -201,11 +201,27 @@ the board's limits, and shown as text; a page has to be http or https, loses a n
 - **The way back:** "From Notes: Launch plan" opens the source again when the sender gave a `back`; words the person sent from the launcher name no app. On
   a personal board it is kept beside each task on this device (`teamboard.from` in Board's `storage.kv`: app, title and `back`, the last 200, dropped with
   the task and put back by its Undo), never on the task, so no action hands it out. On a team's board nothing of it is stored: a link to a private note must
-  not reach the team.
+  not reach the team. Its card shows the sender's icon in the corner.
+- **Undo** takes back what one press added, from a list or one task, as long as nobody changed, opened or commented on it since (`undo.ts` `addedLeft`).
 - A finished hand-off is remembered by view and a digest of its words (`teamboard.arrived`), so a restored layout does not offer it again.
 
-**Into Notes** (`share.text` with a `back`, `apps/notes/src/capture/capture.ts` `parseCapture`): it is that app's own thing, so it is kept as the text it
-is and not as a quote, and "From Board" on the sheet opens it there. The saved note says "via Board"; `back` is never kept in it.
+**Into Notes** (`share.text`, `apps/notes/src/capture/capture.ts` `parseCapture`): words from a page or a PDF are a passage and kept as a quote. Any other
+text is the sender's own thing (a task, an answer, a list, the person's words) and is kept as the text it is; what a terminal printed, and code out of a
+file, keep their lines in a code block (`readable`).
+
+- **The way back** stays beside the note on this device (`way:<note id>` in Notes' `storage.kv`: app, title and `back`, the last 12, dropped with the
+  note; `apps/notes/src/wayBack.ts`), and shows under the note as "From Renew the passport · Board". The note's text only says "via Board". A note
+  kept for a team has none.
+- A capture that was saved or cancelled is remembered by pane and a digest (`panes:over`, `apps/notes/src/dealtWith.ts`), so a restored layout says that
+  it is in Notes already instead of offering it as new. The same keeps a new note, a question or a title to type from being repeated.
+
+**From Board back to Notes:** under a note, "5 tasks on Board, 2 done" (`apps/notes/src/board/useOnBoard.ts`) counts what went there from the note's own
+sheet (`board:<note id>`) and through "Send to…". For the second, `teamboard.tasks.list.v1` tells an app which tasks of a **personal** board it sent
+itself (`from: { view, params }`, the `back` it gave), and tells it nothing about any other app's. Notes asks only for a note something of which went to
+Board (`went:<note id>`). A to-do whose task is finished can be ticked there, with an Undo.
+
+**Check-ins** (`apps/checkin/src/EntryMore.tsx`, a past check-in's More, "Send to…"): `share.text` with the check-in as it reads, its author and day as
+the title, and `back: { view: "main", params: { update } }`, which opens it again. Replies, who read it and every other id stay.
 
 ### Send a contacts file
 

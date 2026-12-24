@@ -261,7 +261,8 @@ it("works beside every Labs option, the filters and Copy, and closes its room on
   expect(root.querySelector(".who-line")).not.toBeNull();
   await click("Reply to Asha");
   await write("Kept while I look around");
-  await tap(must(entry("2").querySelector<HTMLElement>('[aria-label="Copy as text"]'), "copy"));
+  await tap(must(entry("2").querySelector<HTMLElement>('[aria-label="More for this check-in"]'), "more"));
+  await tap(must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(b => b.textContent === "Copy as text"), "copy"));
   expect(copied).toHaveBeenCalledWith(one);
   await send("portal.invalidate", {});
   expect(area()?.value).toBe("Kept while I look around");

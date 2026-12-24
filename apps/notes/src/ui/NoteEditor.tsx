@@ -33,7 +33,9 @@ import { useOutline } from "../outline/useOutline";
 import { wordsLine } from "../readingTime";
 import { useNotePictures } from "../pictures/useNotePictures";
 import { RelatedNotes } from "../related/RelatedNotes";
+import { markWent, wentToBoard } from "../board/useOnBoard";
 import { sendNote } from "../sendTo";
+import { NoteTrail } from "./NoteTrail";
 import { useFollowUp } from "../followup/useFollowUp";
 import { useBoardSend } from "../board/useBoardSend";
 import type { Todos } from "../todos/useTodos";
@@ -185,13 +187,16 @@ export function NoteEditor({
   const templates = useTemplates({ refs: { selRef, taRef, workspace }, sel, current, draft, text: previewDraft, notes, personal: !room && !team, readOnly, blocked: locked || readOnly || !!conflict || !!previewing, writing: writable && showWrite && !previewing, visit: shown.current.visit, startFrom, onInput, menu: { startKind, onImport: files.pick } });
   const runRecipe = useRecipeThis(current, draftTitle, !!room || (team && !personalCopy));
   const selected = () => { const ta = taRef.current; return showWrite && ta && ta.value === draft ? ta.value.slice(ta.selectionStart, ta.selectionEnd) : ""; };
+  const [sentNow, setSentNow] = useState(0);
   /** Send to…: the note is saved first, so that a new one can be opened again from where it was sent. */
   const sendTo = async (words: string) => {
     const text = draft, title = draftTitle, ws = workspace.current;
     await flush();
     if (ws !== mini.context?.workspace) { void mini.ui.toastError("This note belongs to another workspace, so it was not sent."); return; }
     const now = selRef.current;
-    await sendNote({ id: now.kind === "note" && (sel.kind === "new" || (sel.kind === "note" && sel.id === now.id)) ? now.id : undefined, title, text }, words);
+    const id = now.kind === "note" && (sel.kind === "new" || (sel.kind === "note" && sel.id === now.id)) ? now.id : undefined;
+    const to = await sendNote({ id, title, text }, words);
+    if (id && wentToBoard(to)) { await markWent(id, ws); setSentNow((n) => n + 1); }
   };
   return (
     <section ref={editor} class="editor" aria-label={sel.kind === "trash" ? "Deleted note" : "Note editor"} data-mini-region="editor" data-mini-region-label="Note editor">
@@ -312,6 +317,7 @@ export function NoteEditor({
               {backlinks.map((n) => <Chip key={n.id} class="backlink" title={`Open “${n.title}”`} onClick={() => void openNote(n.id)}>{n.title}</Chip>)}
             </nav>
           )}
+          {!previewing && !room && !team && sel.kind === "note" && <NoteTrail noteId={sel.id} draft={draft} fixed={locked || readOnly || !!conflict} again={`${sentNow} ${!!boardSend.sheet}`} flush={flush} tick={tickTodo} />}
           {related && !previewing && sel.kind === "note" && <RelatedNotes id={sel.id} text={previewDraft} draft={draft} notes={notes} taRef={taRef} composition={composition} fixed={locked || readOnly || !!conflict} onInput={onInput} openNote={openNote} />}
           {!previewing && templates.offer}
           {failCard && (

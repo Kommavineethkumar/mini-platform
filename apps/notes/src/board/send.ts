@@ -13,6 +13,10 @@ export const BOARD_ACTIONS: readonly string[] = [TASKS, PEOPLE, FIELDS, CREATE];
 const MOST = 500;
 
 export const sentKey = (noteId: string): string => `board:${noteId}`;
+/** Set once a note was handed to Board through "Send to…" (useOnBoard.ts). Whether tasks were made there is for Board to say. */
+export const wentKey = (noteId: string): string => `went:${noteId}`;
+/** The ways back to what a note was made of in other apps (wayBack.ts). */
+export const wayKey = (noteId: string): string => `way:${noteId}`;
 /** Which board a place shows: a project's own, else the workspace's. */
 export const boardKey = (at: Pick<Context, "workspace" | "project">): string => `${at.workspace}/${at.project ?? ""}`;
 
@@ -52,7 +56,7 @@ async function read(deps: BoardDeps, action: string, input: unknown): Promise<un
   throw r.status === "denied" ? r.error : Object.assign(new Error("It waits for your OK in Requests."), { code: "pending" });
 }
 
-async function readTasks(deps: BoardDeps, query?: string) {
+export async function readTasks(deps: BoardDeps, query?: string) {
   const got = tasksOf(await read(deps, TASKS, { limit: MOST, ...(query ? { query } : {}) }), MOST);
   if (!got) throw new Error("Board answered something Notes cannot read.");
   return got;

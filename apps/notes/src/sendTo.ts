@@ -21,12 +21,13 @@ export function noteShare(note: { id: string | undefined; title: string; text: s
   return { cut, data: { title: cutTo(note.title, TITLE_MAX), text, ...(note.id ? { back: { view: "main", params: { noteId: note.id } } } : {}) } };
 }
 
-/** Ask Mini which app takes it, and hand it over. Mini's chooser says what became of it; only a cut is said here. */
-export async function sendNote(note: { id: string | undefined; title: string; text: string }, selection: string): Promise<void> {
+/** Ask Mini which app takes it, and hand it over. Mini's chooser says what became of it; only a cut is said here. Answers who took it. */
+export async function sendNote(note: { id: string | undefined; title: string; text: string }, selection: string): Promise<string | null> {
   const made = noteShare(note, selection);
-  if (!made) return;
+  if (!made) return null;
   try {
     const r = await mini.intents.send({ intent: "share.text", choose: true, data: made.data });
     if (r.ok && made.cut) void mini.ui.toast(`${selection.trim() ? "The selection" : "This note"} is long, so only its first ${SEND_MAX.toLocaleString("en-US")} characters were sent.`);
-  } catch (e) { void mini.ui.toastError(e instanceof Error ? e.message : "This note could not be sent."); }
+    return r.ok ? r.handler : null;
+  } catch (e) { void mini.ui.toastError(e instanceof Error ? e.message : "This note could not be sent."); return null; }
 }

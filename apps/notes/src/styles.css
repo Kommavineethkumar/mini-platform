@@ -246,6 +246,10 @@ body { overflow: hidden; background: var(--ground); }
 .notes.compact :is(.collaboration, .surface-strip, .baton-strip, .history, .backlinks, .foot) { padding-inline: var(--sp-4); }
 .notes .backlinks-label { display: inline-flex; align-items: center; gap: 5px; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); margin-right: var(--sp-1); }
 .notes .backlink { max-width: 220px; }
+/* Where the note came from and went. Its board line is said whole. */
+.notes .trail-board { max-width: none; }
+.notes .trail-said { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); padding-inline-start: var(--sp-1); }
+.notes.compact .trail > * { flex: none; }
 /* In a narrow pane the links keep to one row that scrolls sideways: wrapped, they took the note's room and were cut mid-chip. */
 .notes.compact .backlinks { flex-wrap: nowrap; }
 .notes.compact :is(.backlinks-label, .backlink) { flex: none; }
