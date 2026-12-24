@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { api, explain } from "./api";
+import { inOneLine } from "./keepfolder/keep";
 import { afterUndo, holdChange, lastChange, takeAway, takeBack, undoneWords, type Change, type HeldChange, type UndoSteps } from "./undoLast";
 
 /** The button's label; the shell sends it back as `toast.action`. */
@@ -21,6 +22,8 @@ export interface UndoHost {
   gone: (path: string) => void;
   /** The open file has edits that are not saved, so it is not taken away. */
   holdsDraft: (path: string) => boolean;
+  /** Files put back from a kept folder are as they were before: these changed on disk, and these are gone again. */
+  changed: (back: readonly string[], gone: readonly string[]) => void;
   /** All of it is back. */
   done: (change: Change, path: string) => void;
 }
@@ -52,6 +55,19 @@ export function useUndoLast(host: UndoHost): { /** `words` with an Undo beside t
         if (!current()) return;
         mini.ui.toast(undoneWords(change, ""));
         now.current.done(change, "");
+        return;
+      }
+      if (change.kind === "putBack") {
+        const edited = change.paths.find(now.current.holdsDraft);
+        if (edited) throw new Error(`Save or discard your edits to ${edited} first, then undo.`);
+        let out: Awaited<ReturnType<typeof api.undoPutBack>>;
+        try { out = await api.undoPutBack(change.id); }
+        catch (error) { throw new Error(`Undo did not finish. ${explain(error)}`); }
+        finally { held.current = held.current.filter((h) => h !== last); }
+        if (!current()) return;
+        if (typeof out?.text !== "string") throw new Error("Files could not confirm the undo. Check the folder before trying again.");
+        mini.ui.toast(inOneLine(out));
+        now.current.changed(out.back, out.gone);
         return;
       }
       let path: string, reached: string | undefined;

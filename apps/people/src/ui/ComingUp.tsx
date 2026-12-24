@@ -1,9 +1,9 @@
 // The page when no one is open: the days that come next, in the order they come. It is what an address book never tells.
 import type { ComponentChildren } from "preact";
-import { Avatar } from "@mini/kit";
 import { dayWords } from "../core/days";
 import type { Coming } from "../types";
 import { howSoon } from "./days";
+import { Face } from "./Photo";
 
 export const COMING_DAYS = 30;
 const MOST = 12;
@@ -18,7 +18,7 @@ export function soonSaid(list: Coming[]): string {
   return `${c.name}: ${c.label.charAt(0).toLocaleLowerCase()}${c.label.slice(1)} ${howSoon(c.inDays)}${more ? `, and ${more} more` : ""}`;
 }
 
-export function ComingUp({ list, onOpen, back }: { list: Coming[]; onOpen: (id: string) => void; back?: ComponentChildren }) {
+export function ComingUp({ list, photoOf, onOpen, back }: { list: Coming[]; photoOf: (id: string) => string | undefined; onOpen: (id: string) => void; back?: ComponentChildren }) {
   return (
     <div class="pp-page pp-coming">
       <header class="pp-page-head">{back}<h1>Coming up</h1></header>
@@ -29,7 +29,7 @@ export function ComingUp({ list, onOpen, back }: { list: Coming[]; onOpen: (id: 
             {list.slice(0, MOST).map((c) => (
               <li key={`${c.id}-${c.kind}-${c.label}`}>
                 <button type="button" class="pp-soon-row" onClick={() => onOpen(c.id)}>
-                  <Avatar name={c.name} size={36} />
+                  <Face name={c.name} size={36} photo={photoOf(c.id)} />
                   <span class="pp-soon-text"><bdi class="pp-row-name">{c.name}</bdi><span class="pp-row-under"><bdi>{c.label}</bdi></span></span>
                   <span class="pp-soon-when"><span data-near={c.inDays <= 1 ? "" : undefined}>{capital(howSoon(c.inDays))}</span><span class="pp-quiet">{dayShown(c)}</span></span>
                 </button>
