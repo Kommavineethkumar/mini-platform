@@ -42,6 +42,8 @@ export interface AgentEvent {
   link?: string;
   live?: true;
   busy?: true;
+  /** Only the person can see it. Mini's launcher leaves such events out of its search. */
+  onlyMe?: true;
 }
 
 export interface EventList {
@@ -111,6 +113,7 @@ function detail(o: Occurrence): AgentEvent {
     ...(notes ? { notes } : {}),
     ...(isJoinLink(e.link) ? { link: e.link } : {}),
     ...(!o.private && e.live ? { live: true as const } : {}),
+    ...(o.private ? { onlyMe: true as const } : {}),
   };
 }
 

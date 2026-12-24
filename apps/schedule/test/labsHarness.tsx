@@ -46,6 +46,8 @@ export const lab = {
   /** The shell's toast. Left out, the host has none, and what it would say is spoken in the page. */
   toast: undefined as ((text: string, action?: string) => void) | undefined,
   onCommand: undefined as ((c: { name: string; args?: unknown }) => void) | undefined,
+  /** Whoever listens for what the view is opened with. */
+  onViewParams: new Set<(p: Record<string, unknown>, h: { initial: boolean; resume: boolean }) => void>(),
   kind: "workspace",
   shared: new FakeRoom({}),
   mine: new FakeRoom({}),
@@ -74,7 +76,10 @@ export const sdkMock = (real: object) => ({
       lab.onSettings = cb;
       return () => { lab.onSettings = undefined; };
     },
-    onViewParams: () => () => {},
+    onViewParams: (fn: (p: Record<string, unknown>, h: { initial: boolean; resume: boolean }) => void) => {
+      lab.onViewParams.add(fn);
+      return () => { lab.onViewParams.delete(fn); };
+    },
     collab: {
       room: async (name: string) => {
         if (name === "schedule") return lab.shared;
@@ -142,6 +147,9 @@ export async function tearDown() {
 
 export const buttons = (within: ParentNode = document) => [...within.querySelectorAll("button")];
 export const button = (text: string, within: ParentNode = document) => buttons(within).find((b) => b.textContent?.trim() === text || b.getAttribute("aria-label") === text);
+/** Mini hands the view its params, as when the launcher opens it at something. */
+export const handOver = (params: Record<string, unknown>, handoff: { initial?: boolean; resume?: boolean } = {}) =>
+  act(async () => { for (const fn of lab.onViewParams) fn(params, { initial: false, resume: false, ...handoff }); await new Promise((r) => setTimeout(r, 0)); });
 /** Click, then let what the press started (a write and its answer) settle. */
 export const click = async (el: HTMLElement | null | undefined, what: string) => {
   await act(async () => { need(el, what).click(); await new Promise((r) => setTimeout(r, 0)); });

@@ -2,6 +2,7 @@
 // conversations from the Agent (`agent.conversations.list.v1`, or a `…search` action when one exists). Only actions
 // that are in the catalog are called, so a missing or switched-off app is simply absent; a failing call is ignored.
 // The omni-search adds notes, files, board tasks, recipes and bots, each from its app's own read-only (`none`) action.
+// Events, PDFs, notebook pages, Capital, terminal sessions and routines come from `crossSources.ts` the same way.
 //
 // Workspace search (P8): every call carries the workspace the search started in (`context`), so each app answers from
 // its own storage for that workspace and nothing else; each hit records that workspace. The Editor adds the files it has
@@ -10,13 +11,16 @@
 // just before it opens (`checkHit`): one that is gone fails with a clear message instead of opening something else.
 import type { BotAvatarState } from "@mini/kit";
 import { botLookOf, type ActionInfo, type BotLookInfo, type Context, type InvokeRequest, type InvokeResponse } from "@mini/types";
+import { goneWords, moreNoun, moreSources, stillThere, type MoreKind } from "./crossSources";
 import { titleMatch } from "./rank";
 
-export type CrossKind = "tab" | "bookmark" | "history" | "chat" | "note" | "file" | "recent" | "task" | "recipe" | "bot";
+export type CrossKind = "tab" | "bookmark" | "history" | "chat" | "note" | "file" | "recent" | "task" | "recipe" | "bot" | MoreKind;
 export interface CrossHit {
   id: string; kind: CrossKind; title: string; sub?: string; url?: string; appId: string; ref?: string;
   /** The workspace the search ran in. A hit is only ever opened in it. */
   workspace?: string;
+  /** The view params that open exactly this (crossSources.ts); the older kinds make theirs in `hitTarget`. */
+  params?: Record<string, unknown>;
   /** A file hit: the line the text was found on, when the app says. */
   line?: number;
   /** Text the app matched that is not on the row (a note's body, a task's notes), so a stale answer can still be filtered. */
@@ -160,7 +164,7 @@ export function hitTarget(h: CrossHit, installed: (appId: string) => boolean): {
     // Teamboard's board reads `task`; `taskId` is the name the action contract uses.
     case "task": return { appId: h.appId, params: { task: h.ref, taskId: h.ref } };
     case "recipe": return { appId: h.appId, params: { recipeId: h.ref } };
-    default: return null;
+    default: return h.params ? { appId: h.appId, params: h.params } : null;
   }
 }
 
@@ -202,19 +206,22 @@ export async function searchWorkspace(q: string, actions: readonly ActionInfo[],
   const find = (re: RegExp) => actions.find((a) => re.test(a.id) && a.sideEffect === "none");
   /** A search action by id, only when it is read-only: the palette never runs something that changes things just because a person typed. */
   const read = (id: string) => { const a = byId.get(id); return a?.sideEffect === "none" ? a : undefined; };
-  const call = async (a: ActionInfo | undefined, input: Record<string, unknown>, map: (out: unknown, q: string, appId: string) => CrossHit[]): Promise<CrossHit[]> => {
-    if (a?.sideEffect !== "none") return [];
+  const ask = async <T>(a: ActionInfo | undefined, input: Record<string, unknown>, map: (out: unknown, appId: string) => T): Promise<T | undefined> => {
+    if (a?.sideEffect !== "none") return undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const deadline = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), SEARCH_SOURCE_TIMEOUT_MS); });
       const r = await Promise.race([invoke({ action: a.id, input, ...(context ? { context } : {}) }), deadline]);
-      if (r?.status === "ok") return map(r.output, query, a.appId).map((h) => (context ? { ...h, workspace } : h));
+      if (r?.status === "ok") return map(r.output, a.appId);
     } catch { /* named below */ }
     finally { if (timer !== undefined) clearTimeout(timer); }
     const name = a.appName || a.appId;
     if (!failed.includes(name)) failed.push(name);
-    return [];
+    return undefined;
   };
+  const here = (h: CrossHit): CrossHit => (context ? { ...h, workspace } : h);
+  const call = async (a: ActionInfo | undefined, input: Record<string, unknown>, map: (out: unknown, q: string, appId: string) => CrossHit[]): Promise<CrossHit[]> =>
+    (await ask(a, input, (out, appId) => map(out, query, appId).map(here))) ?? [];
   const chatSearch = find(/^agent\.(conversations|chats)\.search(\.v\d+)?$/);
   /** A source is asked only when its kind is wanted. */
   const want = (k: CrossKind, a: ActionInfo | undefined) => (!kinds || kinds.has(k) ? a : undefined);
@@ -229,6 +236,7 @@ export async function searchWorkspace(q: string, actions: readonly ActionInfo[],
     call(want("task", read("teamboard.tasks.list.v1")), { query, limit: 8 }, hitsFromTasks),
     call(want("recipe", read("recipes.list.v1")), { q: query }, hitsFromRecipes),
     call(want("bot", read("agent.bots.list.v1")), { q: query, limit: 8 }, hitsFromBots),
+    ...moreSources({ query, now: Date.now(), read: (kind, id) => want(kind, read(id)), ask }).map(async (found) => (await found).map(here)),
   ];
   // Deliver useful rows while the remaining apps work. Preserve source priority even
   // when results arrive out of order. Later replies must not mutate a prior snapshot.
@@ -284,7 +292,8 @@ export async function checkHit(h: CrossHit, deps: CheckDeps): Promise<CheckedHit
   if (h.workspace !== undefined && h.workspace !== ws) return { ok: false, message: "That result is from another workspace. Search again here." };
   const target = hitTarget(h, deps.installed);
   if (!target) return { ok: false, message: "Mini can't open that result." };
-  const noun = CHECKED_NOUN[h.kind];
+  const more = moreNoun(h.kind);
+  const noun = CHECKED_NOUN[h.kind] ?? more;
   if (noun) {
     const has = (id: string) => deps.actions.some((a) => a.id === id && a.appId === h.appId && a.sideEffect === "none");
     const ask = async (id: string, input: Record<string, unknown>): Promise<unknown> => {
@@ -295,7 +304,8 @@ export async function checkHit(h: CrossHit, deps: CheckDeps): Promise<CheckedHit
     };
     let there: boolean;
     try {
-      if (h.kind === "tab") {
+      if (more) there = await stillThere(h, ask);
+      else if (h.kind === "tab") {
         there = arr((await ask("browser.tabs.list.v1", {}) as { tabs?: unknown })?.tabs).some((t) => t.id === h.ref && t.private !== true);
       } else if (h.kind === "recent") {
         there = arr((await ask("editor.files.recent.v1", { path: h.ref }) as { files?: unknown })?.files).some((f) => f.path === h.ref && f.exists === true);
@@ -309,6 +319,7 @@ export async function checkHit(h: CrossHit, deps: CheckDeps): Promise<CheckedHit
       return { ok: false, message: `Mini couldn't check that this ${noun} is still there, so it didn't open it.` };
     }
     if (!there) {
+      if (more) return { ok: false, message: goneWords(h) };
       if (h.kind === "tab") return { ok: false, message: `"${h.title}" is no longer available. The tab was closed.` };
       if (h.kind === "recent") return { ok: false, message: `${h.ref} is no longer available. It was moved or deleted.` };
       return { ok: false, message: `The conversation "${h.title}" is no longer available.` };
