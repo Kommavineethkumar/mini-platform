@@ -298,6 +298,7 @@ export type LabId =
   | "relatednotes"
   | "followup"
   | "notetables"
+  | "tableask"
   | "notepictures"
   | "comparefiles"
   | "foldernote"
@@ -1966,6 +1967,13 @@ export const LABS: readonly Lab[] = [
     sentence: "With the caret in a table, a small bar adds a row or a column, lines the columns up, or deletes one. Tab moves from cell to cell and makes a new row at the end. Each step has one Undo.",
     where: "Open note: a small bar when the caret is in a table",
     switch: { kind: "app", app: NOTES_APP, key: "labsNoteTables" },
+  },
+  {
+    id: "tableask",
+    name: "Ask a table in a note",
+    sentence: "In Preview, press a table's heading to sort it, read what its number columns add up to, and ask it something in plain words. The answer opens under the table, and one press keeps it in the note. Looking never changes the note, and no model is called.",
+    where: "Open note: Preview, under a table",
+    switch: { kind: "app", app: NOTES_APP, key: "labsTableAsk" },
   },
   {
     id: "asknotes",
