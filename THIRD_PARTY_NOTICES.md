@@ -297,8 +297,8 @@ Applies to:
 * memoffset 0.9.1 (linux only) - Copyright (c) 2017 Gilad Naaman
 * mime 0.3.18 - Copyright (c) 2014 Sean McArthur
 * mime_guess 2.0.5 - Copyright (c) 2015 Austin Bonander
-* miniz_oxide 0.8.9 (linux, macos only) [LICENSE] - Copyright 2013-2014 RAD Game Tools and Valve Software; Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC; Copyright (c) 2017 Frommi; Copyright (c) 2017-2024 oyvindln
-* miniz_oxide 0.8.9 (linux, macos only) [LICENSE-MIT.md] - Copyright 2013-2014 RAD Game Tools and Valve Software; Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC; Copyright (c) 2017 Frommi; Copyright (c) 2017-2024 oyvindln
+* miniz_oxide 0.8.9 [LICENSE] - Copyright 2013-2014 RAD Game Tools and Valve Software; Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC; Copyright (c) 2017 Frommi; Copyright (c) 2017-2024 oyvindln
+* miniz_oxide 0.8.9 [LICENSE-MIT.md] - Copyright 2013-2014 RAD Game Tools and Valve Software; Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC; Copyright (c) 2017 Frommi; Copyright (c) 2017-2024 oyvindln
 * miniz_oxide 0.9.1 [LICENSE] - Copyright 2013-2014 RAD Game Tools and Valve Software; Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC; Copyright (c) 2017 Frommi; Copyright (c) 2017-2024 oyvindln
 * miniz_oxide 0.9.1 [LICENSE-MIT.md] - Copyright 2013-2014 RAD Game Tools and Valve Software; Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC; Copyright (c) 2017 Frommi; Copyright (c) 2017-2024 oyvindln
 * mio 1.2.4 - Copyright (c) 2014 Carl Lerche and other MIO contributors
@@ -341,7 +341,7 @@ Applies to:
 * pin-project-lite 0.2.17
 * piper 0.2.5 (linux only)
 * pkcs8 0.10.2 - Copyright (c) 2020-2023 The RustCrypto Project Developers
-* png 0.18.1 (linux, macos only) - Copyright (c) 2015 nwin
+* png 0.18.1 - Copyright (c) 2015 nwin
 * polling 3.11.0 (linux only)
 * poly1305 0.9.1 - Copyright (c) 2015-2026 The RustCrypto Project Developers
 * polyval 0.7.3 - Copyright (c) 2019-2026 The RustCrypto Project Developers
@@ -537,7 +537,7 @@ SOFTWARE.
 
 Applies to:
 
-* fdeflate 0.3.7 (linux, macos only)
+* fdeflate 0.3.7
 * simdutf8 0.1.5
 
 #### MIT text 4 of 8
@@ -2985,7 +2985,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | fallible-iterator | 0.3.0 | Rust crate | MIT/Apache-2.0 | MIT | all |
 | fallible-streaming-iterator | 0.1.9 | Rust crate | MIT/Apache-2.0 | MIT | all |
 | fastrand | 2.5.0 | Rust crate | Apache-2.0 OR MIT | MIT | all |
-| fdeflate | 0.3.7 | Rust crate | MIT OR Apache-2.0 | MIT | linux, macos |
+| fdeflate | 0.3.7 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | field-offset | 0.3.6 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
 | filedescriptor | 0.8.3 | Rust crate | MIT | MIT | all |
 | filetime | 0.2.29 | Rust crate | MIT/Apache-2.0 | MIT | all |
@@ -3083,7 +3083,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | memoffset | 0.9.1 | Rust crate | MIT | MIT | linux |
 | mime | 0.3.18 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | mime_guess | 2.0.5 | Rust crate | MIT | MIT | all |
-| miniz_oxide | 0.8.9 | Rust crate | MIT OR Zlib OR Apache-2.0 | MIT | linux, macos |
+| miniz_oxide | 0.8.9 | Rust crate | MIT OR Zlib OR Apache-2.0 | MIT | all |
 | miniz_oxide | 0.9.1 | Rust crate | MIT OR Zlib OR Apache-2.0 | MIT | all |
 | mio | 1.2.4 | Rust crate | MIT | MIT | all |
 | muda | 0.21.2 | Rust crate | Apache-2.0 OR MIT | MIT | all |
@@ -3127,7 +3127,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | pin-project-lite | 0.2.17 | Rust crate | Apache-2.0 OR MIT | MIT | all |
 | piper | 0.2.5 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
 | pkcs8 | 0.10.2 | Rust crate | Apache-2.0 OR MIT | MIT | all |
-| png | 0.18.1 | Rust crate | MIT OR Apache-2.0 | MIT | linux, macos |
+| png | 0.18.1 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | polling | 3.11.0 | Rust crate | Apache-2.0 OR MIT | MIT | linux |
 | poly1305 | 0.9.1 | Rust crate | Apache-2.0 OR MIT | MIT | all |
 | polyval | 0.7.3 | Rust crate | Apache-2.0 OR MIT | MIT | all |
