@@ -93,6 +93,26 @@ describe("other ways to ask", () => {
   for (const [name, list] of SURE) it.each(list)(`${name}: %s`, (words, sentence) => { const got = read(table(name), words, NOW); expect(said(table(name), got.question)).toBe(sentence); expect(got.sure).toBe(true); });
   for (const [name, list] of NOT_SURE) it.each(list)(`${name}, not sure: %s`, (words) => { expect(read(table(name), words, NOW).sure).toBe(false); });
 
+  it("reads its own sentences about all of this back, or says that it is not sure", () => {
+    const DAY = 86_400_000, day = (n: number): number => Date.UTC(2026, 0, 1) + n * DAY;
+    let x = 11, sure = 0, asked = 0;
+    const next = (n: number): number => { x = (x * 48271) % 2147483647; return x % n; };
+    for (const make of Object.values(TABLES)) for (let i = 0; i < 350; i++) {
+      const sheet = make(), any = (): number => next(sheet.columns.length), c = any(), from = next(100), of = (["rows", "sum", "average", "different"] as const)[next(4)], by = { column: any(), ...(next(2) ? { every: (["month", "week", "weekday"] as const)[next(3)] } : {}) };
+      const only = next(3) ? [] : [sheet.columns[c]?.kind !== "date" ? { column: c, is: "any", values: [sheet.text(next(sheet.rows), c)] } : next(2) ? { column: c, is: "weekday", days: [next(7)] } : { column: c, is: "outside", from: day(from), to: day(from + 30) - 1 }];
+      const shapes = [{ by, share: true }, { pick: { column: any(), down: next(2) > 0, top: 1 + next(5) } }, { by, groupsWhere: next(2) ? { from: 1 + next(5) } : { to: 1 + next(200) } }, { by, order: "latest" }, { compare: { column: any(), of: [{ from: day(0), to: day(31) - 1 }, { from: day(59), to: day(90) - 1 }] } }, { by, mean: true }];
+      const q = fits(sheet, { measure: of === "rows" ? { of } : { of, column: any() }, only, ...shapes[next(6)] });
+      if (!q) continue;
+      asked++;
+      const back = read(sheet, said(sheet, q), NOW);
+      if (!back.sure || !back.question) continue;
+      sure++;
+      const one = answer(sheet, q), two = answer(sheet, back.question), figures = (a: typeof one) => [a.all.value, a.rows, a.groups.map((g) => [g.label, g.value, g.partShown]), a.mean?.value, a.change?.value, a.dropped, a.tied];
+      expect(figures(two), said(sheet, q)).toEqual(figures(one));
+    }
+    expect(sure / asked).toBeGreaterThan(0.75);
+  });
+
   it("does not take a column of shares or percentages for a share", () => {
     const sheet = { ...budget(), columns: budget().columns.map((c, i) => i === 4 ? { ...c, name: "Shares" } : c) };
     expect(read(sheet, "total shares by person", NOW)).not.toMatchObject({ question: { share: true } });

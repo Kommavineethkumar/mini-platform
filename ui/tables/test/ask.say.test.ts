@@ -74,6 +74,10 @@ describe("starters", () => {
       if (q.by) expect(answer(s, q).groups.length).toBeGreaterThan(1);
     }
   });
+  it("offers the biggest few of a longer list, and only of what adds up", () => {
+    const long = sheetOf(["Shop", date("Day"), money("Amount")], Array.from({ length: 30 }, (_, i) => [["Bakery", "Market", "Cafe"][i % 3] ?? "", `2026-0${1 + (i % 4)}-1${i % 9}`, `$${3 + i}.00`]));
+    expect(list(long)).toEqual(["Add up Amount for each Shop, highest first", "Add up Amount for each month of Day, earliest first", "Show the 5 rows with the highest Amount", "Count the rows for each Shop, most first"]);
+  });
   it("has none for a table with nothing in it", () => {
     expect(starters(sheetOf([], []))).toEqual([]);
     expect(starters(sheetOf(["A", number("B")], []))).toEqual([]);

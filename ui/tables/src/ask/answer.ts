@@ -130,11 +130,11 @@ export function answer(sheet: Sheet, asked: Question): Answer {
   });
 
   if (mean) {
-    const of = list.filter((g) => isKind(parts, g.i) && g.group.value !== null), n = of.length + parts.unshown, inside = of.flatMap((g) => g.group.rows);
+    const of = list.filter((g) => isKind(parts, g.i) && g.group.value !== null), n = of.length + parts.unshown, inside = of.reduce((s, g) => s + g.group.rows.length, 0);
     // Added up from the rows, to the cent; different people of each month are counted anew each month.
-    const sum = measure.of === "different" ? of.reduce((s, g) => s + (g.group.value ?? 0), 0) : figure(sheet, measure, inside);
+    const sum = measure.of === "different" ? of.reduce((s, g) => s + (g.group.value ?? 0), 0) : inside === rows.length ? all.value : figure(sheet, measure, of.flatMap((g) => g.group.rows));
     const value = n && sum !== null ? sum / n : null;
-    more.mean = { value, shown: shown(sheet, measure, value, true), groups: n, out: rows.length - of.reduce((s, g) => s + g.group.rows.length, 0) };
+    more.mean = { value, shown: shown(sheet, measure, value, true), groups: n, out: rows.length - inside };
   }
   let kept = list;
   if (groupsWhere) {

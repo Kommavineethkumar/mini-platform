@@ -57,7 +57,7 @@ export function readShares(draft: Draft): void {
   // The last one after a verb is what is asked about; those before it say which rows.
   const last = [...line.marks].reverse().find((w) => w[0] === "V") ?? "";
   if (!draft.mark) line.take(`${strong}(V\\d+)(?= (?:(?!V\\d)\\S+ )*$)`, (m) => value(m[1]));
-  if (!draft.mark) for (const v of line.marks.filter((w) => w[0] === "V")) if (!draft.mark) line.take(`${strong}(${v})`, (m) => value(m[1]));
+  if (!draft.mark) line.take(`${strong}(V\\d+)`, (m) => draft.mark ? null : value(m[1]));
   if (!draft.mark) line.take(`(V\\d+) share`, (m) => { const got = value(m[1]); return got && "share"; });
   if (!draft.mark && line.marks.filter((w) => w[0] === "V").length === 1) line.take(`(?:from|for|on|by|to) (?:the )?(${last})`, (m) => value(m[1]));
   // "The percentage of food spending" may be of the food, or the food's.
@@ -93,6 +93,12 @@ export function readWhole(draft: Draft): void {
 /** "People who spent over 100 in total", "categories with fewer than 3 rows", "months where we spent more than 150". */
 export function readGroupLimits(draft: Draft): void {
   const { line, sheet } = draft;
+  for (const [cmp, limits] of LIMITS) line.take(`(?:(?:and|then|keep|only|show) )*results (?:of )?${cmp}`, (m) => {
+    const [a, b] = m.slice(1).filter(Boolean).map((n) => line.ref(n, "number"));
+    if (!a || draft.results) return null;
+    draft.results = (step) => limits(a.n, b?.n ?? a.n, step);
+    return ";";
+  });
   if (line.has("(?:how|count|number) (?:many )?(?:of )?(?:the )?(?:different )?C\\d+")) return;
   const link = `(?:(?:that|which|who|where|with|when|has|is|having|whose|there|we|i|they|did|do|does|the|their|our|a|in|only) )*`;
   const lead = "(?:which|what|any|all|the|show|list|find|only)";
@@ -202,7 +208,7 @@ export function readPicks(draft: Draft): void {
   line.take(`${of}(?:(?:which|what|the) )*(?:(N\\d+) )?(${noun}) (?:(?:with|that|has|is) )+(?:the )?(highest|lowest|most|fewest|latest|earliest) (C\\d+)`, (m) => {
     const timely = /latest|earliest/.test(m[4]), column = number(m[5], timely);
     // "Which product has the highest price" asks for a figure of each, and "the most hours" for sums.
-    if (column === null || (!m[2] && (/which|what/.test(m[0]) || m[3][0] !== "C")) || /most|fewest/.test(m[4])) return null;
+    if (column === null || (!m[2] && (/which|what/.test(m[0]) || (m[3][0] !== "C" && m[3] !== "row"))) || /most|fewest/.test(m[4])) return null;
     const left = rows(m[3], false);
     if (left === null || !pick(m[4], m[2], column)) return null;
     figure(m[1]);
@@ -243,7 +249,14 @@ export function readMeans(draft: Draft): void {
   if (!by || draft.measure || draft.share || draft.pick || draft.which || draft.top !== undefined || !line.has("average")) return;
   const steps = !!by.every && by.every !== "weekday", used = (measure: Measure): string => { draft.measure = measure; draft.mean = true; return ";"; };
   // How many of something, on average: every group has one such number.
-  line.take(`(?:on )?average ${SOFT}(?:number|count)(?: of)? ${SOFT}(C\\d+|V\\d+|${ROWS})|how many ${SOFT}(C\\d+|${ROWS}) (?:(?!average)\\S+ )*?(?:on )?average`, (m) => {
+  const then = "(?:(?:;|,|the|a|our|we|have|has|is|in|of|for|all) )*";
+  line.take(`(?:on )?average ${then}total ${then}(C\\d+)`, (m) => {
+    if (draft.measure || (!steps && !m[0].startsWith("on "))) return null;
+    const c = draft.col(m[1], (i) => canAdd(sheet.columns[i]));
+    return c === null ? null : used({ of: "sum", column: c });
+  });
+  line.take(`(?:on )?average ${then}(?:number|count) of different (?:values? (?:of|in) )?(C\\d+)`, (m) => { const c = draft.measure ? null : draft.col(m[1]); return c === null ? null : used({ of: "different", column: c }); });
+  line.take(`(?:on )?average ${then}(?:number|count)(?: of)? ${SOFT}(C\\d+|V\\d+|${ROWS})|how many ${SOFT}(C\\d+|${ROWS}) (?:(?!average)\\S+ )*?(?:on )?average`, (m) => {
     const noun = m[1] ?? m[2];
     if (draft.measure) return null;
     if (m[2] && / [CVNTF]\d* /.test(m[0].slice(m[0].indexOf(m[2]) + m[2].length))) return null;

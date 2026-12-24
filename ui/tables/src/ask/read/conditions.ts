@@ -6,7 +6,6 @@ import { COMMON } from "../lexicon";
 import { plain } from "../line";
 import { isId, isLevel } from "../names";
 import { stepOf } from "../say";
-import { whole } from "../time";
 import { namedInPart } from "../vocabulary";
 import type { Draft } from "./draft";
 import { ROWS } from "./words";
@@ -20,7 +19,7 @@ export function readUnits(draft: Draft): void {
 
 /** What is said of a column that is named: "status is open", "amount over 500", "no category", "what contains lunch". */
 export function readConditions(draft: Draft): void {
-  const { line } = draft, C = "(C\\d+)", N = "(N\\d+)", V = "(V\\d+)", intro = "(?:(?:where|only|with|whose|if|when|that|which|and) )?(?:the )?";
+  const { line } = draft, C = "(C\\d+)", V = "(V\\d+)", intro = "(?:(?:where|only|with|whose|if|when|that|which|and) )?(?:the )?";
   // "Average order total" is a total; "order" only says of what.
   line.take(`${C} (?=C\\d+ )`, (m) => { const ref = line.ref(m[1], "col"), next = line.ref(draft.next(m[1]), "col"); return ref?.part && next?.cols.some((i) => draft.kind(i) === "number") ? ";" : null; });
   line.take(`${C} (?:value|amount|worth)`, (m) => line.ref(m[1], "col")?.part ? "amount" : null);

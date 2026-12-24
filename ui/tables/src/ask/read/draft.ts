@@ -20,6 +20,8 @@ export class Draft {
   mark: string[] | null = null;
   pick: Question["pick"];
   groupsWhere: Question["groupsWhere"];
+  /** "Then keep only results over 100", until the figure is known and with it how far "over" goes. */
+  results: ((step: number) => NonNullable<Question["groupsWhere"]>) | null = null;
   compare: Question["compare"];
   mean = false;
   readonly only: { at: number; filter: Filter }[] = [];

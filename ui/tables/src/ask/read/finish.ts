@@ -7,6 +7,7 @@ import { ALIKE, MEMBERS, PEOPLE, QUIET, SPENDING } from "../lexicon";
 import { plain } from "../line";
 import { isMoneyColumn, isPieces, outgoing, single, splitName } from "../names";
 import { keep } from "../rows";
+import { figureStep } from "../say";
 import { DAY } from "../show";
 import { namedInPart } from "../vocabulary";
 import type { Draft } from "./draft";
@@ -90,12 +91,13 @@ export function finish(draft: Draft, typed: string): Reading {
   // "Money out and in": something was still to come.
   if (new RegExp(`(?:^| )(?:and|or|,)(?: (?!; |F )(?:${[...QUIET].filter((w) => /^\p{Ll}+$/u.test(w)).join("|")}))+ *$`, "u").test(line.marks.join(" ")) || /(?:^| )(?:and|or)$/.test(line.marks.join(" "))) draft.doubt = true;
   if (draft.unsaidLimit && (draft.by || draft.measure.of === "different")) draft.doubt = true;
-  const dated = draft.by && draft.kind(draft.by.column) === "date", dates = draft.measure.of !== "rows" && draft.kind(draft.measure.column) === "date";
+  const dated = draft.by && draft.kind(draft.by.column) === "date", dates = (draft.measure.of === "highest" || draft.measure.of === "lowest") && draft.kind(draft.measure.column) === "date";
   if (draft.sorted === "latest" || draft.sorted === "earliest") {
     if (dates) draft.order = draft.sorted === "latest" ? "most" : "least";
     else if (draft.sorted === "latest" ? canBeLatest(sheet, draft.by ?? undefined) : dated) draft.order = draft.sorted === "latest" ? "latest" : "own";
     else missed.push(`${draft.sorted} first`);
   } else if (draft.sorted) { if (draft.by) draft.order = draft.sorted; else missed.push("first"); }
+  if (draft.results) { if (draft.by && !draft.groupsWhere) draft.groupsWhere = draft.results(figureStep(sheet, draft.measure)); else draft.doubt = true; }
   // Of each category the five biggest, or the categories of the five biggest?
   if (draft.pick && (draft.by || draft.compare || draft.top !== undefined)) draft.doubt = true;
   if (draft.compare && draft.by) draft.doubt = true;

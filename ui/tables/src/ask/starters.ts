@@ -7,7 +7,7 @@ import { calendarOf, split } from "./groups";
 import { keep, values } from "./rows";
 import { isId, isLevel, isMoneyColumn, isWho, outgoing, single, splitName, spread } from "./names";
 
-const MOST = 4, MANY = 12;
+const MOST = 4, MANY = 12, MANY_ROWS = 20;
 
 export const starters = (sheet: Sheet): Question[] => once(sheet, "starters", () => make(sheet)).map((q) => structuredClone(q));
 
@@ -78,6 +78,8 @@ function make(sheet: Sheet): Question[] {
     // Salaries by the year people started add up to nothing anyone asks for; how many started does.
     if (when) add({ measure: named(when.i, /^(start|started|end|ended|birth|birthday|hire|hired|join|joined|expiry)$/) ? { of: "rows" } : measure, by: { column: when.i }, only: spent, order: "own" });
     flagged(measure.of === "sum" && isMoneyColumn(sheet, measure.column) ? measure : { of: "rows" });
+    // A long list has a few rows that stand out, and they are what people scroll for.
+    if (measure.of === "sum" && sheet.rows >= MANY_ROWS) add({ measure: { of: "rows" }, only: spent, pick: { column: measure.column, down: true, top: 5 } });
     if (second) add({ measure, only: only(second), ...by(second) });
     if (other && (when || first)) add({ measure: { of: other.adds ? "sum" : "average", column: other.i }, only: [], ...(when && other.adds ? { by: { column: when.i }, order: "own" } : first ? by(first) : {}) });
     if (first) add({ measure: { of: "rows" }, only: [], ...by(first) });
