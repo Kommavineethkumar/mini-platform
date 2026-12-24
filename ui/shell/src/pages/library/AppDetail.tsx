@@ -5,14 +5,15 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
-import { Button, KV, Pill, Sheet, textPx } from "@mini/kit";
+import { Banner, Button, KV, Pill, Sheet, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { CapabilityMap } from "../common/CapabilityMap";
 import { listingLines, listingSentences, type ListingUpdate } from "../common/touchMap";
 import { labLibBlocked, labTouch } from "../../state/labs";
 import { apps as appsSignal } from "../../state";
-import { activeContext, appById } from "../../state/store";
+import { activeContext, appById, status as hostStatus } from "../../state/store";
+import { appTags, missingFor, missingLine } from "./appTags";
 import { openApp as openShellApp } from "../../state/launcher";
 import { useLoad } from "../common/hooks";
 import { AppIcon, Cap, Chips, Loading } from "../common/ui";
@@ -137,6 +138,9 @@ export function AppDetail(props: {
   const updateNotes = e.updateAvailable && Boolean(e.whatsNew || asksMore);
   // LIB-02: once installed, the primary button opens it (when it is on and has a screen); an update keeps Update first.
   const shellApp = e.installed ? appById.value.get(e.packageId) : undefined;
+  const availability = hostStatus.value?.capabilityAvailability;
+  const tags = appTags(e, availability);
+  const missing = missingFor(e, availability);
   const openable = Boolean(shellApp?.enabled && shellApp.manifest.views?.length) && !e.updateAvailable;
   return (
     <Sheet title={props.engine?.label ?? e.name} sub={entryByline(e, props.tree)} width={440} onClose={() => { versions.leave(); props.onClose(); }}
@@ -144,7 +148,7 @@ export function AppDetail(props: {
         {e.installed && <Button onClick={props.onSettings}>Settings</Button>}
         {openable && shellApp && <Button kind="primary" onClick={() => { openShellApp(shellApp); props.onClose(); }}>Open</Button>}
         {e.updateAvailable && <Button kind="primary" onClick={props.onUpdate}>Update to {e.version}</Button>}
-        {!e.installed && !blockedHere && !block && <Button kind="primary" onClick={props.onGet}>{props.engine ? "Set up in Settings" : "Install"}</Button>}
+        {!e.installed && !blockedHere && !block && <Button kind={missing.length ? undefined : "primary"} onClick={props.onGet}>{props.engine ? "Set up in Settings" : missing.length ? "Install anyway" : "Install"}</Button>}
       </>}>
       {blockedHere && <div role="status" style={{ display: "flex", gap: "var(--sp-2)", padding: "var(--sp-2) var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--danger-wash)", fontSize: "var(--fs-sm)" }}>
         Version {blockedHere.version} was blocked by the portal operator{blockedHere.blockedAt ? ` on ${new Date(blockedHere.blockedAt).toLocaleDateString()}` : ""}. {e.installed ? "Your copy keeps working, but it can’t be reinstalled or updated to this version." : "It can’t be installed."} Ask your admin for the reason.
@@ -155,6 +159,7 @@ export function AppDetail(props: {
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: "var(--fs-body)", color: "var(--muted)" }}>
             <Pill>{kindLabel(e)}</Pill>{" "}
+            {tags.map((t) => <span key={t.id} data-tag={t.id} title={t.title}><Pill kind={t.kind}>{t.label}</Pill>{" "}</span>)}
             <span>{e.installed ? (installedVersion ? `Installed version ${installedVersion}` : "Installed version not confirmed") : `Version ${e.version}`}</span>
             {e.installed && e.version !== installedVersion && <span> · Listed version {e.version}</span>}
           </div>
@@ -164,6 +169,7 @@ export function AppDetail(props: {
       </div>
       {e.installed && props.openApp && <AddOnWarningNote hostId={e.packageId} hostName={e.name} openApp={props.openApp} toast={props.toast} onTurnedOff={props.onChanged} />}
       <p style={{ margin: 0, fontSize: "var(--fs-body)" }}>{e.summary || e.description || "No description."}</p>
+      {missing.length > 0 && <Banner tone="warn" role="note" attrs={{ "data-testid": "app-missing" }}>{missingLine(missing)}</Banner>}
       {props.engine && <EngineFacts engine={props.engine} />}
       {e.screenshots && e.screenshots.length > 0 && <Screenshots shots={e.screenshots} />}
       {updateNotes && (

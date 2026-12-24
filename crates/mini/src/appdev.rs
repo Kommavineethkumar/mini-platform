@@ -232,6 +232,8 @@ pub struct NewApp {
     pub pack_type: Option<String>,
     /// Services only (`--script`): one plain `worker.js` and a manifest, nothing to install or build.
     pub script: bool,
+    /// A project outside the Mini repository (`--sdk`): the folder `node tools/pack-sdk.mjs --out DIR` wrote.
+    pub sdk: Option<PathBuf>,
 }
 
 fn title_case(name: &str) -> String {
@@ -280,6 +282,43 @@ fn plain_text(what: &str, v: &str) -> Result<()> {
         bail!("{what} \"{v}\" cannot be empty or contain quotes, backslashes or line breaks.");
     }
     Ok(())
+}
+
+/// The packed `@mini/*` packages in `dir` (`mini-sdk.json`, written by `tools/pack-sdk.mjs`) as `file:` dependencies.
+fn sdk_files(dir: &Path) -> Result<Vec<(String, String)>> {
+    let shown = dir.display();
+    let index: Value = std::fs::read(dir.join("mini-sdk.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .filter(|v: &Value| v["schema"] == 1)
+        .ok_or_else(|| anyhow!("--sdk \"{shown}\" has no packed Mini packages. Make them in a Mini checkout: node tools/pack-sdk.mjs --out {shown}"))?;
+    let at = std::path::absolute(dir)?;
+    let mut out = Vec::new();
+    for (name, file) in index["packages"].as_object().into_iter().flatten() {
+        let file = file.as_str().unwrap_or_default();
+        let plain = file.ends_with(".tgz") && file.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+        if !plain || !at.join(file).is_file() {
+            bail!("--sdk \"{shown}\" is missing {file}. Pack the packages again.");
+        }
+        out.push((name.clone(), format!("file:{}", at.join(file).to_string_lossy().replace('\\', "/"))));
+    }
+    Ok(out)
+}
+
+/// A template file for a project outside the repository: the packed packages in `package.json`, and the base options in
+/// `tsconfig.json`. The same edits as `outsideFile` in `tools/create-app.mjs`.
+fn outside_file(rel: &str, mut text: String, sdk: &[(String, String)]) -> String {
+    match rel {
+        "package.json" => {
+            for (name, at) in sdk {
+                text = text.replace(&format!("\"{name}\": \"workspace:*\""), &format!("\"{name}\": {}", Value::from(at.as_str())));
+            }
+            // The preset's types name Node, which the workspace has at its root.
+            text.replacen("\"devDependencies\": {\n", "\"devDependencies\": {\n    \"@types/node\": \"^22\",\n", 1)
+        }
+        "tsconfig.json" => text.replace("\"../../tsconfig.base.json\"", "\"@mini/sdk/tsconfig.app.json\""),
+        _ => text,
+    }
 }
 
 /// Write `<parent>/<name>` from the template of the kind. Returns the folder and the files written.
@@ -432,6 +471,10 @@ pub fn scaffold(app: &NewApp, parent: &Path) -> Result<(PathBuf, Vec<String>)> {
         text
     };
 
+    let sdk = match &app.sdk {
+        Some(dir) if !app.script => Some(sdk_files(dir)?),
+        _ => None,
+    };
     let target = parent.join(name);
     if target.exists() {
         bail!("{} already exists; pick another name.", target.display());
@@ -459,7 +502,12 @@ pub fn scaffold(app: &NewApp, parent: &Path) -> Result<(PathBuf, Vec<String>)> {
         let text = f
             .contents_utf8()
             .ok_or_else(|| anyhow!("template file {rel} is not text"))?;
-        files.push((rel, render(text)));
+        let text = render(text);
+        let text = match &sdk {
+            Some(sdk) => outside_file(&rel, text, sdk),
+            None => text,
+        };
+        files.push((rel, text));
     }
     if let Some(extra) = pack_cfg["files"].as_object() {
         for (path, text) in extra {
@@ -973,6 +1021,27 @@ mod tests {
             tmp.path()
         )
         .is_err());
+    }
+
+    #[test]
+    fn new_with_sdk_depends_on_the_packed_files_and_no_workspace() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sdk = tmp.path().join("sdk");
+        let with = |name: &str| NewApp { sdk: Some(sdk.clone()), ..app(name) };
+        assert!(scaffold(&with("far-away"), tmp.path()).unwrap_err().to_string().contains("node tools/pack-sdk.mjs"));
+        std::fs::create_dir_all(&sdk).unwrap();
+        std::fs::write(sdk.join("mini-sdk.json"), r#"{"schema":1,"packages":{"@mini/kit":"mini-kit-0.1.0.tgz","@mini/sdk":"mini-sdk-0.1.0.tgz","@mini/types":"mini-types-0.1.0.tgz"}}"#).unwrap();
+        assert!(scaffold(&with("far-away"), tmp.path()).unwrap_err().to_string().contains("is missing"));
+        for p in ["kit", "sdk", "types"] {
+            std::fs::write(sdk.join(format!("mini-{p}-0.1.0.tgz")), "x").unwrap();
+        }
+        let (dir, _) = scaffold(&with("far-away"), tmp.path()).unwrap();
+        let package = std::fs::read_to_string(dir.join("package.json")).unwrap();
+        assert!(!package.contains("workspace:"), "{package}");
+        let package: Value = serde_json::from_str(&package).unwrap();
+        assert!(package["dependencies"]["@mini/kit"].as_str().unwrap().starts_with("file:"));
+        assert_eq!(package["devDependencies"]["@types/node"], "^22");
+        assert!(std::fs::read_to_string(dir.join("tsconfig.json")).unwrap().contains("@mini/sdk/tsconfig.app.json"));
     }
 
     fn built(tmp: &Path) -> PathBuf {

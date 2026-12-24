@@ -13,7 +13,7 @@ import { Button, Chip, EmptyPanel, ErrorCard, ErrorNote, Icon, IconButton, Kbd, 
 import type { NotesRoom } from "../collab";
 import { ConflictBanner } from "../ConflictBanner";
 import type { Choice } from "../conflict";
-import { kindOf, type NoteKind, type NoteView } from "../core";
+import { agentsOnlyRead, kindOf, type AgentAccess, type NoteKind, type NoteView } from "../core";
 import { BatonReviewSlot, BatonStripSlot } from "../labs/BatonSlots";
 import { AlsoOnMenu, SurfaceStrip } from "../labs/SurfaceStrip";
 import type { Baton } from "../labs/useBaton";
@@ -212,6 +212,7 @@ export function NoteEditor({
             {save === "stored" && <>Stored text matches your draft</>}
             {!previewing && save === "idle" && current && <>Last edited · {ago(current.updatedAt)}</>}
             <span style={{ flex: 1 }} />
+            {agentsOnlyRead(current) && <span class="agents-read" title="Only you can change this note. Change this under More."><Icon name="lock" size={11} /> Agents can only read</span>}
             <span class="num" title="Reading time at about 220 words a minute">{wordsLine(wordsCount)}</span>
           </div>
         </>

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -242,7 +242,7 @@
     {
       "id": "notes.get.v1",
       "title": "Read a note",
-      "description": "Reads one note by its id: its text and when it last changed. A note in Trash is not read.",
+      "description": "Reads one note by its id: its text and when it last changed. A note in Trash is not read. agentAccess read means agents may read this note but not change it.",
       "input": {
         "type": "object",
         "properties": {
@@ -275,7 +275,7 @@
     {
       "id": "notes.update.v1",
       "title": "Update a note",
-      "description": "Changes a note's text, pinned state and/or kind.",
+      "description": "Changes a note's text, pinned state and/or kind. A note whose agentAccess is read may be read by agents and never changed, moved to Trash or put back by them; only the person can change that mark.",
       "input": {
         "type": "object",
         "properties": {
@@ -690,6 +690,32 @@
       "handler": "ui"
     },
     {
+      "id": "notes.launcher.search.v1",
+      "title": "Search notes in the launcher",
+      "description": "Your notes as a screen of Mini's launcher: recent ones, or the ones that match. To read notes, use notes.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "notes.about.v1",
       "title": "Find what is kept about something",
       "description": "Finds what Notes already keeps about a web page, an Agent chat or a document. Give one of url, chatId or path. For a page: clips saved from it, other notes that cite it, and a few kept from the same site. For a chat: the notes it made and the notes that cite it. For a document: the notes that name its path. Changes nothing; notes in Trash are left out.",
@@ -982,6 +1008,39 @@
         "title": "Search",
         "icon": "search",
         "action": "notes.search.open.v1"
+      }
+    ]
+  },
+  "launcher": {
+    "commands": [
+      {
+        "id": "search",
+        "title": "Search notes",
+        "subtitle": "Find a note, then open, copy or pin it",
+        "icon": "search",
+        "keywords": [
+          "find note"
+        ],
+        "mode": "screen",
+        "action": "notes.launcher.search.v1"
+      },
+      {
+        "id": "jot",
+        "title": "Save a quick note",
+        "icon": "plus",
+        "keywords": [
+          "jot",
+          "write down"
+        ],
+        "mode": "run",
+        "action": "notes.create.v1",
+        "arguments": [
+          {
+            "name": "text",
+            "title": "Note",
+            "required": true
+          }
+        ]
       }
     ]
   },
