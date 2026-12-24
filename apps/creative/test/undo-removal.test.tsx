@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// Forgiving steps: a deleted card, a card moved to another lane and a session taken off the list can be put back
-// for a few seconds.
+// Forgiving steps: a deleted, moved, labelled or edited card, and a session taken off the list or renamed, can be put
+// back for a few seconds.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,8 +8,8 @@ import type { CollabRoomState } from "@mini/kit";
 import { Home } from "../src/Home";
 import { voteId, type SessionInfo } from "../src/model";
 import type { Room } from "../src/rooms";
-import { LABEL_PASSED, listKept, MOVE_PASSED, Session } from "../src/Session";
-import { UNDO_MS } from "../src/undo";
+import { EDIT_PASSED, LABEL_PASSED, listKept, MOVE_PASSED, Session } from "../src/Session";
+import { RENAMED, RENAME_PASSED, UNDO_MS } from "../src/undo";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown }));
 
@@ -430,6 +430,105 @@ describe("a labelled card", () => {
     await press("c1", "l");
     expect(undoNotice()).toBeNull();
     expect(root.textContent).toContain("The label was not changed: No network");
+  });
+});
+
+describe("an edited card and a renamed session", () => {
+  const by = { id: "me", name: "Rico" };
+  const card = (id: string, text: string): Row => ({ id, value: { t: "card", text, lane: "ideas", by, at: 1 } });
+  const words = (id: string) => root.querySelector(`[data-card="${id}"] .card-text`)?.textContent;
+  const said = () => root.querySelector('main > [role="status"].sr-only')?.textContent;
+  const undo = async () => { await click(named("Undo")); await flush(); };
+  const patching = (rows: Row[]) => {
+    const room = fakeRoom(rows);
+    room.patch = vi.fn(async (id: string, change: object) => {
+      const i = rows.findIndex(e => e.id === id);
+      rows[i] = { id, value: { ...(rows[i]?.value as object), ...change } };
+      room.changed();
+    }) as typeof room.patch;
+    return room;
+  };
+  async function open(rows: Row[], rename?: (title: string, base: string) => Promise<unknown>) {
+    const room = patching(rows);
+    fx.room = room;
+    await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} rename={rename} onBack={() => {}} />, root); });
+    await flush();
+    return room;
+  }
+  const type = async (el: HTMLInputElement | HTMLTextAreaElement | null | undefined, v: string) => {
+    await act(() => { if (!el) throw new Error("Missing field"); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { el?.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await flush();
+  };
+  const edit = async (id: string, v: string) => {
+    const el = root.querySelector<HTMLElement>(`[data-card="${id}"]`);
+    await act(async () => { el?.focus(); el?.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true, cancelable: true })); });
+    await type(root.querySelector<HTMLTextAreaElement>(".card-edit textarea"), v);
+  };
+
+  it("a card gets its earlier words back, and the keyboard", async () => {
+    await open([card("c1", "Hack week")]);
+    await edit("c1", "Hack week in May");
+    expect(words("c1")).toBe("Hack week in May");
+    expect(undoNotice()?.textContent).toContain("Card changed");
+    expect(said()).toBe("Saved Hack week in May");
+    await undo();
+    expect(words("c1")).toBe("Hack week");
+    expect(undoNotice()).toBeNull();
+    expect(said()).toBe("Put back Hack week");
+    expect(document.activeElement).toBe(root.querySelector('[data-card="c1"]'));
+  });
+
+  it("leaves words someone else has written since, and offers nothing when the edit was not saved", async () => {
+    const rows = [card("c1", "Hack week")];
+    const room = await open(rows);
+    await edit("c1", "Hack week in May");
+    rows[0] = card("c1", "Hack week in June");
+    await act(() => room.changed());
+    await undo();
+    expect(words("c1")).toBe("Hack week in June");
+    expect(root.querySelector(".creative-notice")?.textContent).toContain(EDIT_PASSED);
+    vi.mocked(room.patch).mockImplementationOnce(async () => { throw new Error("No network"); });
+    await edit("c1", "Lost");
+    expect(undoNotice()).toBeNull();
+    expect(root.textContent).toContain("The card was not changed: No network");
+  });
+
+  it("a session renamed at its top gets its title back", async () => {
+    const rename = vi.fn(async () => {});
+    await open([card("c1", "Hack week")], rename);
+    await click(root.querySelector(".title-button"));
+    await type(root.querySelector<HTMLInputElement>(".title-input"), "Spring offsite");
+    expect(rename).toHaveBeenLastCalledWith("Spring offsite", "Offsite ideas");
+    expect(undoNotice()?.textContent).toContain(RENAMED);
+    await undo();
+    expect(rename).toHaveBeenLastCalledWith("Offsite ideas", "Spring offsite");
+    expect(document.activeElement).toBe(root.querySelector(".title-button"));
+  });
+
+  it("a session renamed on its row gets its title back, unless someone has renamed it since", async () => {
+    const session = (title: string): Row => ({ id: "s1", value: { title, kind: "meeting", by, at: 1_700_000_000_000 } satisfies SessionInfo });
+    const rows = [session("Planning")], room = patching(rows);
+    const show = () => act(() => render(<Home room={room as unknown as Room<SessionInfo>} state={{ entries: [...rows], peers: [], status: "live", readOnly: false } as unknown as CollabRoomState<SessionInfo, unknown>} error={null} now={Date.now()} onOpen={() => {}} />, root));
+    room.changed = () => { void show(); };
+    const title = () => root.querySelector('[data-session="s1"] .t')?.textContent;
+    const renameTo = async (v: string) => { await click(named(`Rename ${title()}`)); await type(root.querySelector<HTMLInputElement>(".title-input"), v); };
+    await show();
+    await renameTo("Spring planning");
+    expect(title()).toBe("Spring planning");
+    expect(undoNotice()?.textContent).toContain(RENAMED);
+    const button = named("Undo");
+    button?.focus();
+    await click(button);
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(title()).toBe("Planning");
+    expect(document.activeElement).toBe(root.querySelector('[data-session="s1"] .session-open'));
+    await renameTo("Spring planning");
+    rows[0] = session("Amy's planning");
+    await show();
+    await undo();
+    expect(title()).toBe("Amy's planning");
+    expect(root.querySelector(".creative-notice")?.textContent).toContain(RENAME_PASSED);
   });
 });
 

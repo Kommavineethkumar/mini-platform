@@ -11,7 +11,7 @@ import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
 import { HOME_SHORTCUTS, KEYS } from "./shortcuts";
 import { explain, ME, type Room } from "./rooms";
 import { fadeOutRow } from "./slide";
-import { UndoNotice, useUndo } from "./undo";
+import { RENAMED, RENAME_PASSED, RENAME_UNDO_FAILED, UndoNotice, useUndo } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { markWhen, rememberedCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
@@ -515,8 +515,16 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
     const have = room?.get(row.session)?.value;
     if (!room || !have || rs.readOnly) return false;
     // Against the title the edit started from: a rename someone else made meanwhile is not overwritten.
-    try { await room.patch(row.session, { title }, { ...have, title: base }); setNotice((n) => (n?.startsWith(RENAME_FAILED) ? null : n)); return true; }
+    try { await room.patch(row.session, { title }, { ...have, title: base }); }
     catch (e) { setNotice(`${RENAME_FAILED}: ${explain(e)}`); return false; }
+    setNotice((n) => (n?.startsWith(RENAME_FAILED) || n === RENAME_PASSED ? null : n));
+    offerUndo(room, { text: RENAMED, items: [], of: row.session, failed: RENAME_UNDO_FAILED, restore: async () => {
+      const now = room.get(row.session)?.value;
+      if (now?.title !== title) { setNotice(RENAME_PASSED); return false; }
+      await room.patch(row.session, { title: base }, now);
+      return true;
+    } });
+    return true;
   };
   type UndoFocus = { from: HTMLButtonElement; fallback: HTMLElement | null; release(): void };
   const undoFocus = useRef<UndoFocus>();
@@ -537,7 +545,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
     return attempt;
   };
   const undoForget = () => {
-    const back = undoOffer?.items[0]?.id, list = lists.current, scope = room?.scope;
+    const back = undoOffer?.of ?? undoOffer?.items[0]?.id, why = undoOffer?.failed ?? "The session could not be put back on the list", list = lists.current, scope = room?.scope;
     const focus = watchUndoFocus(screen.current?.querySelector<HTMLButtonElement>(".creative-undo .mini-banner-actions button"));
     undo().then((ok) => {
       if (!ok || !back || !focus || undoFocus.current !== focus) { focus?.release(); return; }
@@ -556,7 +564,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       }, 0);
     }, (e: unknown) => {
       focus?.release();
-      setNotice(`The session could not be put back on the list: ${explain(e)}`);
+      setNotice(`${why}: ${explain(e)}`);
     });
   };
 

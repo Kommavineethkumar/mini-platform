@@ -8,7 +8,7 @@
 import type { JSX } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
+import { CollabConflictError, CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
 import {
   ariaKeyShortcuts, AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LIVE_REACTION_MARKS, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, modPressed, motionLevel, frameHidden, Popover, Spinner,
   Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useAutoChunk, useCollabRoom, useDoorway, useLiveSession, withTrail, type CollabPeerLike, type TrailStop,
@@ -38,7 +38,7 @@ import { LaneSwitch, laneStep, useNarrow, useSwipe, useTouchOnly } from "./LaneS
 import { HoldMoveSaid, useHoldMove, useHoldMoveLab } from "./HoldCarry";
 import { useLaneLife, useLaneLifeLab } from "./LaneLifeWatch";
 import { ThumbDock, useThumbReachLab } from "./ThumbDock";
-import { NoticeSlot, UndoNotice, useUndo } from "./undo";
+import { NoticeSlot, RENAMED, RENAME_PASSED, RENAME_UNDO_FAILED, UndoNotice, useUndo } from "./undo";
 import { unsentKey, type CardDraft } from "./unfinished";
 import { onDevice } from "./kept";
 import { appCardTimes, onSessionTold, refreshedAppCards } from "./sessionInStep";
@@ -110,6 +110,10 @@ export const listKept = (kept: number): string =>
 const UNDO_FAILED = "The card was not moved back";
 const MOVE_FAILED = "The card was not moved";
 const LIST_UNDO_FAILED = "The cards were not taken off the board";
+const EDIT_FAILED = "The card was not changed";
+const EDIT_UNDO_FAILED = "The card was not put back as it was";
+/** Undo of an edit, when someone has changed the words or deleted the card meanwhile: their change stays. */
+export const EDIT_PASSED = "Someone changed this card after your edit, so it stays as it is.";
 const LABEL_FAILED = "The label was not changed";
 const LABEL_UNDO_FAILED = "The label was not put back";
 /** Undo of a label, when someone has changed the card's label or deleted the card meanwhile: their change stays. */
@@ -2326,7 +2330,18 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   useEffect(() => (room ? onSessionTold((t) => {
     if (t.session === opening.session && rawRoom(t.room as object) === rawRoom(room)) offerUndo(room, { text: t.said, items: [], restore: t.undo });
   }) : undefined), [room, opening.session, offerUndo]);
-  const renameTo = useMemo(() => rename && ((title: string, base: string) => track(rename(title, base))), [rename, track]);
+  const renameNow = useRef(rename);
+  renameNow.current = rename;
+  const renameTo = useMemo(() => rename && ((title: string, base: string) => track(rename(title, base)).then((done) => {
+    // Taken back in the same notice as a card. The new title is on the screen already, and is not read out again.
+    if (room) offerUndo(room, { text: RENAMED, items: [], failed: RENAME_UNDO_FAILED, restore: async () => {
+      if (!renameNow.current) return false;
+      screen.current?.querySelector<HTMLElement>(".title-button")?.focus();
+      try { await renameNow.current(base, title); return true; }
+      catch (e) { if (!(e instanceof CollabConflictError)) throw e; setNotice({ text: RENAME_PASSED, tone: "ok" }); return false; }
+    } });
+    return done;
+  })), [rename, track, room, offerUndo]);
   const renameFailed = useCallback((e: unknown) => failed("The title was not changed")(e), [failed]);
   // `failure`, when given, is the plain line for a call that threw or was refused for no named reason; the call's
   // settlement is returned so a button can show it is busy until then.
@@ -2522,7 +2537,23 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       if (stackRow) track(r?.batch([{ op: "del" as const, id: stackRow.id }]) ?? Promise.resolve()).catch(failed(STACK_FAILED, c.id));
     },
     rewrite(c, text) {
-      return patchCard(c, { text }, "The card was not changed").then((ok) => {
+      const r = ctxRef.current.room, was = c.card.text;
+      return patchCard(c, { text }, EDIT_FAILED).then((ok) => {
+        if (ok && r && !r.readOnly && ctxRef.current.room === r) {
+          offerUndo(r, {
+            text: "Card changed", items: [], said: true,
+            restore: async () => {
+              const now = r.get(c.id)?.value;
+              if (now?.t !== "card" || now.text !== text) { setNotice({ text: EDIT_PASSED, tone: "ok" }); return false; }
+              followFocus.current = { id: c.id, sure: true };
+              setSaid("");
+              const back = await patchCard({ ...c, card: now }, { text: was }, EDIT_UNDO_FAILED);
+              if (back) setSaid(`Put back ${oneLine(was, 40)}`);
+              return back;
+            },
+          });
+          setNotice((n) => (n?.tone === "ok" ? null : n));
+        }
         // One polite line for everyone using a screen reader; the card shows the tick.
         if (ok && saveWord.current !== "saving" && saveWord.current !== "saved") setSaid(`Saved ${oneLine(text, 40)}`);
         return ok;
