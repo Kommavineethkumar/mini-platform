@@ -52,7 +52,7 @@ export function findMany(s: Pick<Sent, "text" | "title" | "reads">, o: { now: nu
   const rows: ManyRow[] = [];
   let under: { day: number; name: string; line: string } | null = null, past = 0, rest = 0, used = 0;
   for (const [i, { line, typed }] of read.entries()) {
-    if (!typed || typed.repeat !== "none") continue;
+    if (typed?.repeat !== "none") continue;
     const named = typed.dayNamed && typed.day !== null && DAY_WORDS.test(line);
     const timed = typed.start !== null && CLOCK_WORDS.test(line);
     if (!named && !(timed && under)) continue;

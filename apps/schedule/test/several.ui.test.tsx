@@ -32,7 +32,7 @@ it("shows the lines, makes only what stays ticked, and remembers here where they
   await send(PLAN);
   expect(dialog()?.textContent).toContain("Events from “Lisbon”");
   expect(rows()).toHaveLength(3);
-  expect(rows()[0]?.querySelector("q")?.textContent).toBe("10:40 Flight");
+  expect(rows()[0]?.querySelector(".sv-line")?.textContent).toBe("Mon 28 Dec, 10:40 Flight");
   expect(made()).toEqual([]);
   await act(async () => { rows()[1]?.querySelector<HTMLElement>("input[type=checkbox], [role=checkbox]")?.click(); });
   await set("Title of event 1", "Flight to Lisbon");
