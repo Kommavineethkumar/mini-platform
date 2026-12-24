@@ -154,3 +154,12 @@ its own "Bring them in" offer ready ("Update from the session" in [trail.md](tra
 ## What the script drives, and what stood in
 
 Real: the Mini shell in Chrome, the Browser, the intent chooser, the Agent, Requests, the host's permission check, the file on disk, the Editor. Stood in: the model. A local OpenAI-compatible server (the same one `change-set.e2e.mjs` uses) answers with a `editor.write.v1` call and then a text; nothing else is faked.
+
+## Shared items (every app)
+
+An app that calls `mini.shared.show` (CONTRACT § 5, "Shared items") names the item its view shows. That name leaves the app:
+
+| Exit (file) | Entry points | What is sent | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `sdk/js/src/shared.ts` `show`, read in `ui/shell/src/state/sharedItems.ts` `sharedViews` | the item on show, each time it changes | the item's key and title (120 characters each), the app and the view: no content, no view params | the people of the workspace or project the view works in | a view in a personal workspace or a personal copy is not listed; the app says `null` for a private item | `sharedItems.ui.test.ts`, `shared.test.ts` |
+| the way back: `sharedItems.ts` `openShared` | a teammate's item, opened from Mini's own lists | `{ sharedItem: key }` and nothing beside it | an app of this workspace | never a teammate's view params, address or app outside the workspace | `sharedItems.ui.test.ts` |
