@@ -38,7 +38,7 @@ const ids = new Map<string, string>();
 let made = 0;
 const SAID = "said|";
 /** What a reply was begun under, when more was said in the same place while it was written. */
-const repliesTo = (id: string): Said | undefined => { const what = [...ids].find(([w, was]) => was === id && w.startsWith(SAID))?.[0]; return what && saidBefore(what.slice(SAID.length)); };
+const repliesTo = (id: string): Said | undefined => { const what = [...ids].find(([w, was]) => was === id && w.startsWith(SAID))?.[0]; return what ? saidBefore(what.slice(SAID.length)) : undefined; };
 function idFor(what: string): string {
   const was = ids.get(what);
   if (was) return was;
