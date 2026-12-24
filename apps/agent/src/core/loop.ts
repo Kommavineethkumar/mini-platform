@@ -49,6 +49,8 @@ import { carryBookFor, personTexts, type CarryBook } from "./stain-carry";
 import { writtenSpotOf } from "./stain-copies";
 import { leaveStainChatIfWalled, nameStainChat } from "./stain-chat";
 import { askedByPerson, sayAttended } from "./asked";
+import { aboutSearch, askedApps, canSearchApps, searchApps, searchSources, searchSummary, searchTitle, thingsText, type Answer, type Search } from "./search-apps";
+import { searchCallStopped, wallSearchOutput } from "./customs-search";
 import { forOneQuestion, markOneQuestion, withoutMarks, withoutOneQuestion } from "./one-question";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
 import { carriedRead, carriedSet } from "./customs-carried";
@@ -147,6 +149,7 @@ import {
   SUBMIT_TASK_GRAPH,
   TASK_ASSIGN_TOOL,
   TEAM_CHATS,
+  SEARCH_APPS,
   TODO_TOOL,
   VIRTUAL_TOOLS,
   TODO_UPDATE_TOOL,
@@ -364,6 +367,10 @@ const MAX_OPEN_REMINDERS = 5;
 const TOOL_LIST_WAITS_MS = [300, 1_200];
 /** The wait before a read that failed for a passing reason is tried once more. */
 const READ_RETRY_MS = 500;
+/** How long one app has to answer a search over many (core/search-apps.ts): a slow one is named, and the others are not held up. */
+const SEARCH_ANSWER_MS = 6000;
+/** What the host says of a read that this run or the person's settings do not allow. */
+const CLOSED_ERRORS: ReadonlySet<string> = new Set(["forbidden", "denied_by_rule", "request_denied", "capability_not_granted", "capability_not_declared", "unauthenticated"]);
 /** The most `runTurn` waits for the run-health stamp at settle; a missed stamp is repaired later by `backfillStamps`. */
 const STAMP_BUDGET_MS = 2_000;
 /** The most `runTurn` waits to learn who may call `report_issue`: a read budget, not a rule threshold. */
@@ -1724,7 +1731,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   const reportScope = isSub || dryRun || ephemeral ? "off" : await readScope();
   const reportOffered = reportScope === "all" || (reportScope === "bots" && !!conv.bot);
-  const virtualBase = { surface: surfaceUi, projects: !!lookNames, teamChats: !!teamChats, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, planFirst, startPlan: !!waitingPlan, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
+  const virtualBase = { surface: surfaceUi, projects: !!lookNames, teamChats: !!teamChats, searchApps: !workRun && !dryRun && canSearchApps(offered), report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, planFirst, startPlan: !!waitingPlan, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, the ones earlier turns of the chat showed it, and
@@ -2748,6 +2755,69 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       await saveRun();
       return res(content, failed);
     }
+    if (tu.name === SEARCH_APPS) {
+      if (!virtualBase.searchApps) return res("There is nothing to search across apps in this run. Use an app's own search.", true);
+      const asked = askedApps(tu.input);
+      if (!asked) return res("question is required: a few words about what to find.", true);
+      const step: Step = { id: newId("step"), kind: "tool", action: virtualActionId(SEARCH_APPS), toolUseId: tu.id, risk: "read", title: searchTitle(asked), input: storable(tu.input, 4000), status: "running", startedAt: now() };
+      run.steps.push(step);
+      run.segments.push({ type: "step", stepId: step.id });
+      textSeg = undefined;
+      thinkSeg = undefined;
+      await saveRun();
+      /** The searches that answer with other people's words (a page's title, a teammate, an invite) or an earlier chat's, and whose. */
+      const whose = new Map<string, string>();
+      let kept = 0;
+      const answers: Search = await searchApps(asked, {
+        offered, installed: actions, now: now(),
+        ask: async (a, input) => {
+          const r = await askQuietly(a, input);
+          if (r.is !== "ok") return r;
+          const web = inspectResult(a.id, r.output);
+          if (web.web) whose.set(a.id, a.id.startsWith("browser.") ? "a saved web page" : web.source);
+          if (!filesHere) return r;
+          const wall = await wallSearchOutput(p.store, a, r.output, filesHere);
+          kept += wall.kept;
+          return { is: "ok", output: wall.output };
+        },
+      });
+      if (signal?.aborted) {
+        step.status = "stopped";
+        step.endedAt = now();
+        return res("Stopped by the person before this finished.", true);
+      }
+      const said = thingsText(answers, (id) => allTools.nameOf.get(id));
+      const told = guidesFor([...activeActionIds]);
+      // The tools that read the best results in full, so opening one takes one step and not a look for its tool first.
+      const readers = progressive ? [...new Set(answers.things.slice(0, 3).flatMap((t) => t.readWith ?? []))].flatMap((id) => offered.find((a) => a.id === id) ?? []) : [];
+      const loaded = activateActions(readers, allTools, tools, activeActionIds);
+      if (loaded.length) {
+        specs = makeSpecs();
+        overhead = estimateTokens([], systemNow(), specs);
+      }
+      const src = searchSources(answers);
+      if (src.length) {
+        step.sources = src;
+        addSources(run.sources, src);
+      }
+      const { things, ...rest } = answers;
+      step.output = storable({ ...rest, things: things.map(({ source: _s, score: _n, ...t }) => t) }, 16_000);
+      step.summary = searchSummary(answers);
+      step.status = "ok";
+      step.endedAt = now();
+      let content = said;
+      if (said) {
+        // Other people's words are held to a web page's rules; the person's own are data too, and a warning when they hold orders.
+        const found = scanText(said);
+        const from = [...new Set(answers.things.flatMap((t) => whose.get(t.action) ?? []))].join(", ");
+        carry?.markIn(said);
+        if (from) guard.recordStain(from, said);
+        if (from || found.flagged) content = wrapUntrusted(SEARCH_APPS, { web: true, source: from || "the person's apps", ...found, notice: "", envelope: false }, said);
+        if (found.flagged) content += flagOrders({ source: from || "the person's apps", reasons: found.reasons });
+      }
+      await saveRun();
+      return loadedWith([content, aboutSearch(answers), kept ? `Left out: ${kept} kept in another room.` : ""].filter(Boolean).join("\n\n"), loaded, told);
+    }
     if (tu.name === SUBMIT_PLAN) {
       if (!virtualBase.plan && !(planGate && !executingPlan)) return res("submit_plan is only available in plan mode.", true);
       const parsed = parsePlan(tu.input, { now: now(), newId, short: !!planGate });
@@ -3493,6 +3563,36 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
    * `retried`: the person chose Retry for this call after an interruption left its outcome unknown.
    */
   // The retry key of each side-effecting call of the turn in hand, by tool-use id (core/invoke-key.ts).
+  /**
+   * One read of an app for a search over many (core/search-apps.ts), held to what a call by the model is: the run's rules, hooks and
+   * Rooms, the host's own word, and what the app tells an agent. It never asks the person: a read that would is left out instead.
+   */
+  const askQuietly = async (action: ActionInfo, input: Record<string, unknown>): Promise<Answer> => {
+    try {
+      const gated = await prepareToolCall({ action: action.id, info: action, schema: action.input, input, mode: guard.mode, rules: permissionRules, host: guard.current, hooks: opts.hooks, run, signal });
+      if (gated.kind === "denied" || gated.call.requiresApproval || action.sideEffect !== "none" || action.asks) return { is: "closed" };
+      if (filesHere && await searchCallStopped(p.store, action, gated.call.input, filesHere)) return { is: "closed" };
+      let scoped = guard.scope(action, gated.call.input, runId, run.title, chatKinOfRun(run));
+      if (takes(action, "unattended") && isPlain(scoped)) scoped = sayAttended(scoped, run, askedByPerson(run, conv!, opts, { sub: isSub, driven: goalDriven }));
+      const late = new AbortController();
+      const timer = setTimeout(() => late.abort(), SEARCH_ANSWER_MS);
+      const both = anySignal(signal, late.signal);
+      try {
+        const r = await untilStopped(p.invoke(action.id, scoped, runId, gated.call.mode, runContext, undefined, both.signal), both.signal);
+        if (r.status === "ok") return { is: "ok", output: r.output };
+        // Nobody is asked for a look around: the question the host put up is taken back.
+        if (r.status === "pending") await p.cancelRequest?.(r.request).catch(() => undefined);
+        return { is: "closed" };
+      } finally {
+        clearTimeout(timer);
+        both.dispose();
+      }
+    } catch (e) {
+      const code = errorCode(e) ?? "";
+      // An app with no such place here (the team, in a personal workspace) refuses the call as a wrong one: it has nothing to say.
+      return { is: code === "invalid_input" ? "absent" : CLOSED_ERRORS.has(code) ? "closed" : "failed" };
+    }
+  };
   const invokeKeys = new Map<string, string>();
   const execTool = async (tu: ToolUse, stopReason?: string, reattach?: { request: string; expiresAt?: number }, retried = false): Promise<ContentBlock> => {
     if (awaitingHandoff && !recipientTool(tu.name)) {

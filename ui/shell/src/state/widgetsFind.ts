@@ -12,6 +12,9 @@ const lower = (s: string) => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() 
 /** A sample file in a button's name ("Keep plan.md") is not what every person will see: say "a file". */
 const generic = (label: string) => label.trim().replace(/\S+\.[a-z]{1,5}\b/i, "a file");
 
+/** Whether a row of this widget is ticked off in place. */
+export const ticks = (d: WidgetData | null | undefined): boolean => (d?.items ?? []).some((i) => i.action?.icon === "check");
+
 /** What a person can do in this widget without opening its app: "Tick off", "add a task". Empty for a widget that only shows. */
 export function inPlace(d: WidgetData | null | undefined): string[] {
   if (!d) return [];

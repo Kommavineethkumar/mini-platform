@@ -332,6 +332,24 @@ describe("Store", () => {
     s.dispose();
   });
 
+  it("takes the answer's undo before the button's own, and offers none when nothing changed", async () => {
+    let output: unknown;
+    const def = (id: string) => ({ id, appId: "dev.mini.notes", title: id, sideEffect: "local" as const }), ran: string[] = [];
+    const host = fakeHost({ async actions() { return [def("notes.tick.v1"), def("notes.untick.v1"), def("notes.back.v1")]; }, async invokePerson(a) { ran.push(a); return output; } });
+    const s = new Store({ host, kv: memoryKv(), saveDelayMs: 0, clock: manual() });
+    await s.load();
+    const inst = s.doc.value?.items[0]?.id ?? "", tickOff = { id: "notes.tick.v1", label: "Mark done", done: "Marked done", undo: { id: "notes.untick.v1" } };
+    for (const [answer, back] of [[{}, "notes.untick.v1"], [{ undo: { action: "notes.back.v1" } }, "notes.back.v1"], [{ undo: null }, undefined]] as const) {
+      output = answer;
+      await s.runAction(inst, tickOff);
+      const undo = s.toastUndo.value;
+      expect(!!undo).toBe(!!back);
+      undo?.(); await tick();
+      if (back) expect(ran.at(-1)).toBe(back);
+    }
+    s.dispose();
+  });
+
   it("adds a pasted list one by one, says once how many with one Undo, and answers why one was not added", async () => {
     const ran: [string, unknown][] = [];
     const def = (id: string) => ({ id, appId: "dev.mini.notes", title: id, sideEffect: "local" as const });
