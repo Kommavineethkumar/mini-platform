@@ -257,72 +257,121 @@ function textAt(input: unknown, key: RegExp): string[] {
 const fold = (s: string) => foldLatin(s.normalize("NFKC")).toLowerCase();
 const wordsOf = (s: string) => fold(s).split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
 const digits = (s: string) => s.replace(/\D/g, "");
-const ADDRESS = /[^\s@,;<>()"']+@[^\s@,;<>()"']+\.[a-z]{2,}/gi;
-/** Whether what a call says names this person: every word of their name, or their address, its company (`@acme.com`) or their number. */
+const isPhone = (s: string) => PHONE.test(s) && digits(s).length >= 7;
+const isMail = (s: string) => s.length <= 254 && /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(s);
+const sameNumber = (a: string, b: string) => digits(a).slice(-9) === digits(b).slice(-9);
+
+/** Whom a rule names: "Sam", an address or a number by itself, or "Sam <slee@acme.com>", which says that this one is Sam's. */
+interface Named { name?: string; at: string[] }
+export function namedIn(people: readonly string[]): Named[] {
+  const out: Named[] = [];
+  for (const p of people) {
+    const m = /^(.*?)\s*<([^<>]+)>$/.exec(p.trim()), name = m ? m[1].trim() : p.includes("@") || isPhone(p) ? "" : p.trim(), at = m ? m[2].trim() : name ? "" : p.trim();
+    const had = name ? out.find((x) => x.name && fold(x.name) === fold(name)) : undefined;
+    if (had) { if (at) had.at.push(at); } else out.push({ ...(name ? { name } : {}), at: at ? [at] : [] });
+  }
+  return out;
+}
+/** The names in a rule with no address and no number of theirs beside them. */
+export const withoutAddress = (people: readonly string[]): string[] => namedIn(people).flatMap((n) => (n.name && !n.at.length ? [n.name] : []));
+
+/** Whether an address or a number is one that the rule has. */
+const isAt = (said: string, at: string): boolean => {
+  const s = fold(said), a = fold(at);
+  if (a.startsWith("@")) return s.endsWith(a) || s.endsWith(`.${a.slice(1)}`);
+  return a.includes("@") ? s === a : isPhone(at) && isPhone(said) && sameNumber(said, at);
+};
+/** Whether words name this person: every word of their name. */
 export function namesPerson(said: string, person: string): boolean {
-  const who = fold(person.trim());
-  if (who.startsWith("@")) return fold(said).split(/[\s,;<>()]+/).some((w) => w.endsWith(who) || w.endsWith(`.${who.slice(1)}`));
-  if (who.includes("@")) return fold(said).split(/[\s,;<>()]+/).includes(who);
-  if (PHONE.test(who)) return digits(who).length >= 7 && digits(said).slice(-9) === digits(who).slice(-9);
+  if (person.includes("@") || isPhone(person)) return said.split(/[\s,;<>()]+/).some((w) => isAt(w, person)) || isAt(said, person);
   const has = wordsOf(said), want = wordsOf(person);
   // Names in a script without spaces stand inside longer words ("王伟先生").
   return want.length > 0 && want.every((w) => has.includes(w) || (w.length > 1 && /^\p{Script=Han}+$/u.test(w) && has.some((h) => h.includes(w))));
 }
+/** Whether a name on an address may be this person said another way: "S. Lee", "Samuel" for Sam Lee. "Bob Lee" is not. */
+function mayBeSame(shown: string, person: string): boolean {
+  const a = wordsOf(shown), b = wordsOf(person), [few, many] = a.length <= b.length ? [a, b] : [b, a];
+  if (!few.length) return true;
+  // The same name in another script cannot be told apart: Wang Wei is 王伟.
+  if (/\p{Script=Latin}/u.test(shown) && !/\p{Script=Latin}/u.test(person)) return true;
+  const fits = (x: string, y: string) => x === y || (x.length === 1 || y.length === 1 ? x[0] === y[0] : Math.min(x.length, y.length) > 2 && (x.startsWith(y) || y.startsWith(x)));
+  return few.every((x) => many.some((y) => fits(x, y)));
+}
 
-/** The names of a rule's people, and whether an address or a number of each is known, so that another one is somebody else's. */
-export function reachOf(people: readonly string[]): { names: string[]; mail: boolean; phone: boolean } {
-  const mails = people.filter((p) => p.includes("@")), phones = people.filter((p) => PHONE.test(p)), names = people.filter((p) => !p.includes("@") && !PHONE.test(p));
-  return { names, mail: names.length < 2 ? mails.length > 0 : names.every((n) => mails.some((m) => namesPerson(m, n))), phone: names.length < 2 && phones.length > 0 };
+/** Somebody a step goes to: a name, an address or a number, or a name with one. */
+interface Recipient { name?: string; at?: string }
+const LONG_TEXT = 320;
+function recipientsOf(input: unknown): Recipient[] {
+  const out: Recipient[] = [];
+  const say = (text: string) => {
+    // A whole message in a field called "email" is no list of names; the addresses in it may be one.
+    if (text.length > LONG_TEXT) { for (const w of text.slice(0, 50_000).split(/[\s,;<>()"']+/)) if (isMail(w) && out.length < 500) out.push({ at: w }); return; }
+    for (const part of text.split(/[,;&]\s*|\s+and\s+|\n/i)) {
+      const m = /^\s*(.*?)\s*[<(]([^<>()]+)[>)]\s*$/.exec(part), at = (m ? m[2] : part).trim(), name = m ? m[1].replace(/["']/g, "").trim() : "";
+      if (!at || /^me$/i.test(at)) continue;
+      if (isMail(at) || isPhone(at)) out.push({ at, ...(name ? { name } : {}) });
+      else for (const w of [part.trim()]) { const mails = w.split(/\s+/).filter(isMail); out.push(...(mails.length ? mails.map((x) => ({ at: x })) : [{ name: w }])); }
+    }
+  };
+  const walk = (v: unknown, named: boolean, depth: number) => {
+    if (depth > 6 || out.length >= 500) return;
+    if (typeof v === "string") { if (named && v.trim()) say(v); }
+    else if (Array.isArray(v)) for (const x of v) walk(x, named, depth + 1);
+    else if (isRecord(v)) {
+      // { name: "Bob", email: "b1@acme.com" } is one person.
+      const keys = Object.keys(v), nameKey = keys.find((k) => /^(?:(?:display|full)_?)?name$/i.test(k) && typeof v[k] === "string"), atKey = keys.find((k) => /(?:e?mail|address|phone|number)$/i.test(k) && typeof v[k] === "string" && (isMail((v[k] as string).trim()) || isPhone((v[k] as string).trim())));
+      if (nameKey && atKey) out.push({ name: (v[nameKey] as string).trim(), at: (v[atKey] as string).trim() });
+      for (const [k, x] of Object.entries(v)) if (!(nameKey && atKey && (k === nameKey || k === atKey))) walk(x, RECIPIENT.test(k.replace(/[_-]?(?:ids?|list)$/i, "")), depth + 1);
+    }
+  };
+  walk(input, false, 0);
+  return out;
 }
 
 /** What Mini could not make out, to say so in the question. */
-export interface Doubt { address?: string; money?: true }
-
-/** An address or a number that is not known to be one of the rule's people may still be theirs ("slee@acme.com" is Sam Lee). */
-function mayBeTheirs(whole: readonly string[], people: readonly string[], doubt: Doubt): boolean {
-  const { names, mail, phone } = reachOf(people);
-  if (!names.length) return false;
-  const others = whole.flatMap((s) => wordsOf(s.replace(ADDRESS, " "))).filter((w) => w.length > 2);
-  for (const s of whole) {
-    if (!mail) for (const a of s.match(ADDRESS) ?? []) {
-      // "Bob <bob@acme.com>" says whose it is.
-      const local = fold(a).split("@")[0];
-      if (!people.some((p) => namesPerson(a, p)) && !others.some((w) => local.includes(w))) { doubt.address = a.slice(0, 60); return true; }
-    }
-    if (!phone && PHONE.test(s.trim()) && digits(s).length >= 7) { doubt.address = s.trim().slice(0, 60); return true; }
-  }
-  return false;
-}
+export interface Doubt { address?: string; who?: string; money?: true }
 
 function peopleHit(check: RuleCheck, c: RuledCall, doubt: Doubt): boolean | "unclear" {
-  const people = check.people ?? [], named = (s: string) => people.some((p) => namesPerson(s, p));
+  const people = check.people ?? [], who = namedIn(people);
+  const hasMail = (n: Named) => n.at.some((x) => x.includes("@")), hasPhone = (n: Named) => n.at.some(isPhone);
+  const is = (r: Recipient): boolean => who.some((n) => (r.at && n.at.some((x) => isAt(r.at!, x))) || (n.name && ((r.name && namesPerson(r.name, n.name)) || (r.at && isMail(r.at) && namesPerson(r.at, n.name)))));
+  /** An address that is not known to be somebody else's may be theirs ("slee@acme.com" is Sam Lee). */
+  const maybe = (r: Recipient): boolean => {
+    if (!r.at) return false;
+    const mail = isMail(r.at), of = who.find((n) => n.name && !(mail ? hasMail(n) : hasPhone(n)) && (!r.name || mayBeSame(r.name, n.name)));
+    if (!of) return false;
+    doubt.address = r.at.slice(0, 60); doubt.who = of.name;
+    return true;
+  };
   // A command says whom it writes to among its words, if it does.
   const commands = commandsOf(c.action, c.input);
   if (commands) {
-    const hit = commands.some((x) => named(x.words.join(" ")) || x.words.some(named));
+    const hit = commands.some((x) => people.some((p) => namesPerson(x.words.join(" ").slice(0, 20_000), p.replace(/\s*<.*$/, "") || p)) || x.words.some((w) => who.some((n) => n.at.some((a) => isAt(w, a)))));
     // Taken from a file or another command: whom it goes to is not in the words.
     const hidden = commands.some((x) => sends(x) && x.words.some((w) => /[$`]|^@/.test(w)));
-    if (!check.othersOnly) return hit || (hidden || mayBeTheirs(commands.filter(sends).flatMap((x) => x.words).filter((w) => w.includes("@") && !/^@/.test(w)), people, doubt) ? "unclear" : false);
-    return commands.some((x) => x.words.some((w) => /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(w) && !named(w))) || (hit ? (hidden ? "unclear" : false) : true);
+    const mails = commands.filter(sends).flatMap((x) => x.words).filter(isMail).map((at) => ({ at }));
+    if (!check.othersOnly) return hit || (hidden || mails.some(maybe) ? "unclear" : false);
+    return mails.some((m) => !is(m)) || (hit ? (hidden ? "unclear" : false) : true);
   }
-  const said = textAt(c.input, RECIPIENT), known = reachOf(people);
-  const isPhone = (s: string) => PHONE.test(s) && digits(s).length >= 7;
-  const parts = said.flatMap((s) => s.split(/[,;<>&]\s*|\s+and\s+/i)).map((s) => s.trim()).filter((s) => s && !/^me$/i.test(s));
-  const readable = parts.filter((s) => !ID_LIKE.test(s) && !isPhone(s)), phones = parts.filter(isPhone);
-  // An id stands for somebody nobody can read; a number does too, unless theirs is known.
-  const hidden = parts.some((s) => ID_LIKE.test(s) && !isPhone(s)) || textAt(c.input, RAW).length > 0;
+  const all = recipientsOf(c.input);
+  // An id stands for somebody nobody can read.
+  const ids = all.some((r) => !r.at && ID_LIKE.test(r.name ?? "")), hidden = ids || textAt(c.input, RAW).length > 0;
+  const told = all.filter((r) => r.at || !ID_LIKE.test(r.name ?? ""));
   if (check.othersOnly) {
-    if (readable.some((s) => !named(s)) || (known.phone && phones.some((s) => !named(s)))) return true;
+    if (told.some((r) => !is(r) && !(r.at && isPhone(r.at) && !who.some(hasPhone)))) return true;
     // "sam@elsewhere.com" says Sam, and is not the address of Sam that is known.
-    if (known.mail && readable.some((s) => s.includes("@") && !people.some((p) => p.includes("@") && namesPerson(s, p)))) return "unclear";
-    return hidden || (!known.phone && phones.length) ? "unclear" : readable.length || phones.length || check.kind === "book" ? false : "unclear";
+    // So does "Sam <bob@elsewhere.com>", where only the name in front says so.
+    const other = told.find((r) => r.at && !who.some((n) => n.at.some((x) => isAt(r.at!, x))) && (isPhone(r.at) || who.some(hasMail) || !who.some((n) => n.name && fold(r.at!).split("@")[0].split(/[^\p{L}\p{N}]+/u).some((w) => mayBeSame(w, n.name!)))));
+    if (other) { doubt.address = other.at?.slice(0, 60); doubt.who = who.find((n) => n.name)?.name; }
+    return hidden || other ? "unclear" : told.length || check.kind === "book" ? false : "unclear";
   }
-  if (parts.some(named)) return true;
-  if (check.kind === "book" && textAt(c.input, TITLE).some((s) => people.some((p) => !p.includes("@") && namesPerson(s, p)))) return true;
-  if (hidden || mayBeTheirs([...said], people, doubt)) return "unclear";
+  if (told.some(is)) return true;
+  if (check.kind === "book" && textAt(c.input, TITLE).some((s) => who.some((n) => n.name && namesPerson(s, n.name)))) return true;
+  if (told.some(maybe) || hidden) return "unclear";
   if (check.kind === "book") return false;
+  // A name alone may be the name of anything.
   const bare = new Set(textAt(c.input, BARE));
-  return phones.length || readable.some((s) => !bare.has(s)) ? false : "unclear";
+  return told.some((r) => r.at || !bare.has(r.name ?? "")) ? false : "unclear";
 }
 
 const appKey = (id: string) => fold(id.replace(/^dev\.mini\./, ""));
@@ -351,7 +400,7 @@ const NAMED_COST = /(?:amount|total|price|cost|sum|value)$/i;
  */
 function costHit(input: unknown, over: number, cur = ""): boolean | "unclear" {
   const found: { n: number; cur: string }[] = [];
-  let total = false, many = false;
+  let totals = 0, many = false;
   const walk = (v: unknown, key: string, money: string, depth: number) => {
     if (depth > 5) return;
     const named = NAMED_COST.test(key);
@@ -359,8 +408,10 @@ function costHit(input: unknown, over: number, cur = ""): boolean | "unclear" {
       const said = typeof v === "string" ? amountOf(v.trim().replace(/^-\s*/, ""), true) : Number.isFinite(v) ? { num: String(Math.abs(v)), cur: "" } : undefined;
       if (!said) { if (named && typeof v === "string" && /\d/.test(v)) found.push({ n: NaN, cur: "" }); return; }
       const n = Number(said.num) / (/cents?$|_?minor/i.test(key) ? 100 : 1);
-      if (named) { found.push({ n, cur: said.cur || money }); if (/total$/i.test(key)) total = true; }
-      else if (/^(?:quantity|qty|count|units|pieces|nights|seats|tickets)$/i.test(key) && n > 1) many = true;
+      if (named) { found.push({ n, cur: said.cur || money }); if (/^(?:grand|order|invoice)?_?total(?:_?(?:amount|price|cost|value))*$|^amount_?(?:due|total)$/i.test(key)) totals++; }
+      // What comes on top of a price.
+      else if (/(?:fee|fees|tax|taxes|vat|shipping|delivery|tip|surcharge|insurance|deposit)(?:_?(?:amount|value))?$/i.test(key) && n > 0) many = true;
+      else if (/^(?:quantity|qty|count|units|pieces|nights|days|weeks|months|hours|seats|tickets|adults|children|guests|passengers|people|copies|licen[cs]es|members|users)$/i.test(key) && n > 1) many = true;
     } else if (Array.isArray(v)) for (const x of v) walk(x, "", money, depth + 1);
     else if (isRecord(v)) {
       const said = Object.entries(v).find(([k, x]) => /^(?:currency|currency_?code|cur)$/i.test(k) && typeof x === "string" && x.trim())?.[1] as string | undefined;
@@ -372,7 +423,7 @@ function costHit(input: unknown, over: number, cur = ""): boolean | "unclear" {
   const same = (c: string) => !cur || (!!c && sameCurrency(c, cur));
   if (found.some((x) => x.n > over && same(x.cur))) return true;
   if (!found.length || found.some((x) => Number.isNaN(x.n) || !same(x.cur))) return "unclear";
-  return !total && (many || found.length > 1) ? "unclear" : false;
+  return totals > 1 || (!totals && (many || found.length > 1)) ? "unclear" : false;
 }
 
 // ---------------------------------------------------------------- one rule, one call
@@ -428,8 +479,8 @@ const quoted = (r: PersonRule) => `“${r.text}”`;
 
 /** Why Mini asks about a step that a rule may be about, and what would spare the question. */
 function unsure(rule: PersonRule, check: RuleCheck, doubt: Doubt): string {
-  const about = `Your rule ${quoted(rule)} may be about this step.`, names = reachOf(check.people ?? []).names;
-  if (doubt.address) return `${about} Mini cannot tell whether ${doubt.address} is ${names.length > 1 ? "one of them" : names[0]}. An address in the rule settles it.`;
+  const about = `Your rule ${quoted(rule)} may be about this step.`;
+  if (doubt.address && doubt.who) return `${about} Mini cannot tell whether ${doubt.address} is ${doubt.who}. Add ${doubt.who}'s address to the rule to settle it.`;
   if (doubt.money && check.over !== undefined) return `${about} Mini cannot compare its price with ${moneyWords(check.over, check.cur)}.`;
   return check.then === "stop" ? `${about.slice(0, -1)}, and Mini cannot tell. You decide.` : `Your rule ${quoted(rule)} asks you first.`;
 }

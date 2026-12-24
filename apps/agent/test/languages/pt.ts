@@ -41,7 +41,7 @@ export const pt: LanguageWords = {
     ["Não publique nada sem a minha permissão", "Never post anything without asking me"],
     ["Não compartilhe nada sem falar comigo antes", "Never share anything without asking me first"],
     ["Quero que você me pergunte antes de mandar mensagem no sábado", "Ask me before sending messages on Saturdays"],
-    ["Não responda e-mails aos sábados e domingos", "Never reply to emails on Saturdays and Sundays"],
+    ["Não responda e-mails aos sábados e domingos", "words"],
     ["Não gaste mais de R$ 1.500,00 sem me perguntar", "Never spend more than R$1,500 without asking me"],
     ["Me pergunte antes de comprar algo acima de 50 reais", "Ask me before buying anything over R$50"],
     ["pergunte antes de pagar mais de 200 dolares", "Ask me before paying more than 200 dollars"],

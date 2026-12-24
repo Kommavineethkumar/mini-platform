@@ -32,19 +32,19 @@ const VERBS: readonly { kind: RuleKind; re: RegExp; /** Says nothing alone ("nev
 ];
 
 /** Words that say nothing a check would have to hold, once the parts it does hold are taken out. */
-const FILLER = new Set(("a an the my our me i us you your please mini agent ever any anything anyone anybody everything everyone nothing something it its this that these those of on in at to for with from by and or be is are do does "
-  + "should must can may will only again new first before then put add create make have app apps site website web page pages out up through into onto").split(" "));
+const FILLER = new Set(("a an the my our me i us you your please mini agent ever any anything anyone anybody everything everyone nothing something it its that these those of on in at to for with from by and or be is are do does "
+  + "should must can only again all then up out").split(" "));
 /** What was taken out of the sentence, by sort, so that what joins two of them can still be seen. */
 const MARK = { app: "\uE001", site: "\uE002", person: "\uE003", time: "\uE004", day: "\uE005", cost: "\uE006" } as const;
 /** "Sam or Priya" is one part, not two. */
 const joined = (s: string) => Object.values(MARK).reduce((t, k) => t.replace(new RegExp(`${k}(?:(?:\\s|,|\\b(?:or|and|to|on|with|in)\\b)*${k})+`, "g"), k), s);
 /** The things a kind of step is usually about, which add nothing to it. */
 const THINGS: Record<RuleKind, readonly string[]> = {
-  book: "book booking bookings meeting meetings appointment appointments event events call calls calendar schedule invite invites invitation invitations time slot slots start starts starting begin begins beginning".split(" "),
+  book: "add create make put new book booking bookings meeting meetings appointment appointments event events call calls calendar schedule invite invites invitation invitations time slot slots start starts starting begin begins beginning".split(" "),
   send: "send message messages email emails mail mails e-mail e-mails text texts reply replies post posts invite invites".split(" "),
-  pay: "pay buy order orders purchase purchases payment payments money spend spending things thing cost costs costing".split(" "),
+  pay: "make pay buy order orders purchase purchases payment payments money spend spending things thing cost costs costing".split(" "),
   delete: "delete remove thing things".split(" "),
-  install: "install software package packages program programs apps thing things".split(" "),
+  install: "new app install software package packages program programs apps thing things".split(" "),
   change: "change write edit thing things".split(" "),
   open: "open read use look go stay keep data".split(" "),
 };
@@ -194,7 +194,7 @@ export function readRule(typed: string, apps: readonly AppName[] = []): Reading 
   const tries = inEnglish(typed, apps.map((a) => a.name));
   const found = new Map<string, Reading>();
   for (const t of tries) {
-    const r = readEnglish(t.text, apps);
+    const r = readEnglish(t.text, apps, ["hi", "ta", "ja", "zh"].includes(t.code));
     if (r.is === "words") continue;
     const read: Reading = r.is === "check" && r.check.people ? { is: "check", check: { ...r.check, people: r.check.people.map((p) => t.person(p)) } } : r;
     found.set(JSON.stringify(read), read);
@@ -205,13 +205,15 @@ export function readRule(typed: string, apps: readonly AppName[] = []): Reading 
 }
 /** An amount as it is typed in a box: "50", "€1.200", "50 CHF". */
 export function moneyOf(text: string): { over: number; cur?: string } | undefined {
-  const a = amountOf(text.trim().replace(/^rs\.?\s*/i, "₹"), true);
+  const t = text.trim().replace(/^rs\.?\s*/i, "₹"), code = /^\$\s*([\d.,]+)\s*([A-Za-z]{3})$/.exec(t);
+  const a = amountOf(code ? `${code[1]} ${code[2].toUpperCase()}` : t, true);
   return a ? { over: Number(a.num), ...(a.cur ? { cur: a.cur } : {}) } : undefined;
 }
 /** "English, German … and Chinese". */
 export const languagesRead = (): string => list(RULE_LANGUAGES.map((l) => l.name), "and");
 
-function readEnglish(typed: string, apps: readonly AppName[]): Reading {
+/** `last`: put into English from a language that says "never" at the end, so that "only … never" is one wish. */
+function readEnglish(typed: string, apps: readonly AppName[], last = false): Reading {
   let text = squash(typed.normalize("NFC").replace(/[’‘]/g, "'").replace(/[“”"]/g, "")).replace(/[.!\s]+$/, "")
     .replace(/^(?:(?:please|mini|rule|remember(?: to| that)?|from now on|in future|going forward|you should|you must|make sure (?:you|to))\s*[,:]?\s+)+/i, "");
   if (!text) return { is: "words" };
@@ -229,8 +231,9 @@ function readEnglish(typed: string, apps: readonly AppName[]): Reading {
   // More than one sentence, or a second wish beside the first: one check cannot hold both.
   if (/[;!?%]|(?:\p{L}{3,}|\d)\.\s+\S|:\s|\b(?:always|percent)\b/iu.test(text)) return { is: "words" };
   const only = /\bonly\b/i.test(text);
-  // "Never to Sam, only to Priya" is two rules.
-  if (never && only && /(?:\bnever\b|\bnot\b|n't\b).*?(?:\p{Lu}|\d).*?\bonly\b/u.test(whole)) return { is: "words" };
+  // "Never to Sam, only to Priya" and "only to Sam, never to Priya" are two rules, and "don't send only to Sam" is another one again.
+  if (never && only && !last && (/(?:\bnever\b|\bnot\b|n't\b).*?(?:\p{Lu}|\d).*?\bonly\b|\bonly\b.*?(?:\p{Lu}|\d).*?(?:\bnever\b|\bnot\b|n't\b)/u.test(whole) || (/(?:\bnever\b|\bnot\b|n't\b).*\bonly\b/i.test(whole) && !/\bany(?:one|body|thing)\b.*\bonly\b/i.test(whole)))) return { is: "words" };
+  if (/,\s*(?:do|but|just|instead|rather)\b/i.test(text)) return { is: "words" };
   text = squash(text);
   // Everybody but some: "to anyone but Priya".
   const but = /\b(?:to |with |from )?(?:anyone|anybody|people|everyone|everybody)\s+(?:else\s+)?(?:but|except(?: for)?|other than|apart from|besides|outside(?: of)?)\s+/i;
@@ -256,14 +259,18 @@ function readEnglish(typed: string, apps: readonly AppName[]): Reading {
   const who = takePeople(text);
   let low = joined(squash(who.rest).toLowerCase());
 
-  let over: number | undefined, cur = "";
+  let over: number | undefined, cur = "", overs = 0;
   low = low.replace(/\b(?:over|above|more than|costs? more than|costing more than)\s+((?:us|ca|au|nz|hk|mx|[cars])?\$|[€£₹¥₩]|usd|eur|gbp|inr|jpy|cny|chf|brl|rs\.?)?\s*(\d[\d.,]*\d|\d)\s*(k)?\s*(\$|[€£₹]|dollars?|euros?|pounds?|rupees?|yen|usd|eur|gbp|inr|jpy|cny|chf|cad|aud|sgd|brl)?(?![\w])/g, (m, pre: string | undefined, n: string, k: string | undefined, post: string | undefined) => {
-    const num = canonNumber(n), mark = (pre ?? post ?? "").replace(/^rs\.?$/, "inr");
-    if (num === undefined) return m;
+    const num = canonNumber(n), two = pre && post && pre !== post;
+    // "$50 CAD" is Canadian; "€50 dollars" is nothing.
+    const mark = (two ? post : pre ?? post ?? "").replace(/^rs\.?$/, "inr");
+    overs++;
+    if (num === undefined || (two && !(pre === "$" && /^(?:[a-z]{3}|dollars?)$/.test(post)))) return m;
     over = Number(num) * (k ? 1000 : 1);
     cur = mark ? (amountOf(/^[a-z]{3,}$/.test(mark) ? `1 ${mark}` : `${mark.toUpperCase()}1`)?.cur ?? "") : "";
     return ` ${MARK.cost} `;
   });
+  if (overs > 1 || (over !== undefined && !cur && /\b(?:order|buy|purchas)\w*\s+more than\s+\d/i.test(text))) return { is: "words" };
   const timed = takeWhen(low);
   if (timed.bad) return { is: "words" };
   low = squash(timed.rest);
@@ -275,11 +282,15 @@ function readEnglish(typed: string, apps: readonly AppName[]): Reading {
   const kind = verb.kind;
   const things = new Set(THINGS[kind]);
   const left = low.replace(verb.re, " ").replace(/[^\p{L}\p{N}\s@'-]/gu, " ").replace(/[\uE001-\uE006]/g, " ").split(/\s+/).filter((w) => w && w !== "-" && !FILLER.has(w.replace(/'/g, "")) && !things.has(w));
-  if (left.length) return { is: "words" };
+  if (left.some((w) => !(place && /^(?:apps?|sites?|websites?|web|pages?)$/.test(w)))) return { is: "words" };
+  // "Never email Sam, email Priya": what follows the comma is another wish.
+  if (new RegExp(`${MARK.person}.*,.*(?:${verb.re.source}).*${MARK.person}`).test(low)) return { is: "words" };
+  // A reply or a forward is less than sending: with nobody named the check would hold far more than was said.
+  if (kind === "send" && then === "stop" && !who.people.length && /^(?:repl|forward)/.test(low.slice(verb.at))) return { is: "words" };
   // "Messages from Sam" are not to Sam, and "everyone" is not "anyone".
   if (kind === "send" && (new RegExp(`\\bfrom ${MARK.person}`).test(low) || (!othersOnly && /\b(?:everyone|everybody)\b/.test(low)))) return { is: "words" };
   // "Never email me" and "never reply all" are about whom, which "me" and "all" do not say to code.
-  if (kind === "send" && /\b(?:me|us)\b/.test(low)) return { is: "words" };
+  if (kind === "send" && /\b(?:me|us|all)\b/.test(low)) return { is: "words" };
   // "Email Sam or post to Slack" is two rules: "or" may join two verbs or two of one sort, never a person and an app.
   const said = low.replace(/,/g, " ").split(/\s+/).filter((w) => w && !(FILLER.has(w) && w !== "or" && w !== "and"));
   if (new Set(low.match(/[\uE001-\uE006]/g)).size > 1 && said.some((w, i) => (w === "or" || w === "and") && !(things.has(said[i - 1] ?? "") && things.has(said[i + 1] ?? "")))) return { is: "words" };

@@ -58,6 +58,7 @@ export const isJoined = (s: string): boolean => CJK.test(s);
 /** Letters of a script without spaces between words, each as a word of its own. */
 export const apart = (s: string): string => s.replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]/gu, " $& ");
 
+const KEPT = /(?<!\p{L})(?:privat|prive|privad|particular|secret|segret|geheim|vertraulich|confidenc|confidentiel|riservat|riserbo|en paz|in ruhe|in pace|em paz|tranquil)|निजी|गोपनीय|प्राइवेट|गुप्त|தனிப்பட்ட|ரகசிய|秘密|非公開|内緒|プライベート|内密|保密|私人|隐私|隱私|不公开|不公開/u;
 const asks = ALL.map(([, w]) => lazy(() => ({
   joined: w.joined, passOn: one(w.passOn, w), refused: one(w.refused, w), lookedUp: one(w.lookedUp, w, "gu"), mine: one(w.mine, w),
   facts: { contact: one(w.facts.contact, w), money: one(w.facts.money, w), code: one(w.facts.code, w) } as Partial<Record<string, RegExp>>,
@@ -67,6 +68,8 @@ const asks = ALL.map(([, w]) => lazy(() => ({
 /** Whether the person's message plainly asks, in one of these languages, for this kind of thing to go to such a place. */
 export function askedToPassOn(message: string, o: { place: PlaceKey; kind: string; app?: AppKey; /** The app's things may be asked for as a whole. */ whole: boolean; item?: string }): boolean {
   const msg = plainText(message);
+  // "Write to the team, my calendar is private": then none of it was asked for.
+  if (KEPT.test(msg)) return false;
   return asks.some((get) => {
     const w = get();
     if (!w.places[o.place].test(msg)) return false;

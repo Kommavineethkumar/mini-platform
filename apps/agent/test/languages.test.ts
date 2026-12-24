@@ -31,3 +31,10 @@ it("one language's words do not make another one ask", () => {
   const plain = [...JOBS, ...LANGUAGES.flatMap(([, w]) => w.jobs)].filter((j) => !j.slip);
   expect(plain.map((j) => [j.is, asked(j)]).filter(([, a]) => a)).toEqual([]);
 });
+
+it.each(["Schick dem Team eine Mail, mein Kalender ist privat", "Envía un mensaje al equipo y deja mi agenda en paz", "Envoie un message à l'équipe, garde mon agenda privé", "Manda un messaggio al team, tieni privata la mia agenda", "Envia uma mensagem para a equipe, minha agenda é particular", "给团队发消息，我的日程要保密", "チームにメッセージを送って、予定は秘密にして"])("private stays private: %s", (says) => {
+  const facts = new PrivateFacts();
+  facts.hear(says);
+  facts.record({ id: "schedule.events.list.v1", appName: "", sideEffect: "none" }, {}, { events: [{ id: "e", title: "Dentist, Dr Rao", start: "2026-03-12T09:00", end: "2026-03-12T10:00", private: true }] }, { team: true, name: "Launch" });
+  expect(facts.check({ id: "platform.team.message.send.v1", appName: "", sideEffect: "external" }, { to: "Launch", text: "At the dentist until 10" }, "write_external", { team: true, name: "Launch" })?.facts).toHaveLength(1);
+});

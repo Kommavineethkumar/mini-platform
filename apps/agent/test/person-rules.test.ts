@@ -281,22 +281,40 @@ describe("what a second reading found", () => {
   it.each([["Sei immer freundlich zu meinen Kollegen", false], ["Sé siempre amable con mis compañeros", false], ["Sois toujours aimable avec mes collègues", false], ["同事には親切に", false], ["Always be kind", false], ["Nigdy nie rezerwuj przed 10", true], ["Никогда не бронируй до 10", true], ["Boek nooit iets voor 10 uur", true], ["Asla saat 10'dan önce randevu alma", true]])("knows whether it can read the language of %s", (t, unread) => expect(readRule(t)).toEqual(unread ? { is: "words", unread: true } : { is: "words" }));
   it.each(["Buche nie vor 10 Uhr", "Ab jetzt keine Meetings am Freitag", "Nunca reserves antes de las 10", "Ne réserve jamais avant 10h", "Non prenotare mai prima delle 10", "Pergunte antes de apagar qualquer coisa", "सुबह 10 बजे से पहले कभी बुक मत करो", "எதையும் நீக்குவதற்கு முன் என்னிடம் கேள்", "削除する前に確認して", "以后不要在10点之前预约"])("offers to keep %s", (t) => expect(soundsLikeRule(t)).toBe(true));
   it.each(["Buche morgen einen Termin um 10", "Reserva una mesa para hoy", "No me gusta", "今天不要预约", "Never mind", "Réserve une table"])("does not offer to keep %s", (t) => expect(soundsLikeRule(t)).toBe(false));
+  it("takes no time over a long text in a field that may hold an address", () => {
+    const at = performance.now();
+    for (const long of ["aB3/".repeat(40_000), `a@${"b".repeat(80_000)}`, "x@y ".repeat(30_000)]) judgeCall([{ id: "r", text: "Never email Sam", on: true, at: 0, check: { kind: "send", then: "stop", people: ["Sam"] } }], { action: "mail.send", input: { to: "Bob", email: long }, risk: "send_publish" }, { now: NOW });
+    expect(performance.now() - at).toBeLessThan(1_500);
+  });
+  it.each(["Only email Sam, never Priya", "Don't send emails only to Sam", "Never email Sam, do email Priya", "Never email Sam, email Priya", "Never book meetings in May", "never email will", "Never message anyone first", "Never email anyone new", "Never delete apps", "Never delete my pages",
+    "Never book this Friday", "Never book on the first Friday", "Never send messages this weekend", "Never delete or add anything", "Never forward emails", "Never reply to messages", "Never spend over $50 or above €100", "Never order more than 2", "Never forward messages from Sam", "Never send after 3 messages", "Never send PDFs"])("does not make less or more of %s", (t) => expect(readRule(t, apps).is).toBe("words"));
+  it.each([["Never spend more than $50 CAD", 50, "CAD"], ["Never spend more than 1.200 euros", 1200, "EUR"], ["Never spend over ₹5,000", 5000, "INR"]])("reads the money of %s", (t, over, cur) => expect(readRule(t)).toMatchObject({ is: "check", check: { over, cur } }));
+  it.each([{ subtotal: 45, shipping_cost: 20, currency: "USD" }, { subtotal: "$45", tax_amount: "$10" }, { items: [{ total: "$40" }, { total: "$40" }] }, { price: 20, adults: 4, currency: "USD" }, { amount: 40, fee: 20, currency: "USD" }])("asks when a price is only a part: %j", (input) => expect(hit("Ask me before spending over $50", "shop.buy", input)).toBe("ask"));
   it("settles an unknown address by the one the rule has, and says what it could not tell", () => {
     const rule = (people: string[], othersOnly?: true): PersonRule => ({ id: "r", text: "Never email Sam", on: true, at: 0, check: { kind: "send", then: "stop", people, ...(othersOnly ? { othersOnly } : {}) } });
     const to = (r: PersonRule, input: unknown) => judgeCall([r], { action: "mail.send", input, risk: "send_publish" }, { now: NOW });
-    expect(to(rule(["Sam"]), { to: "slee@x.com" })).toMatchObject({ then: "ask", reason: "Your rule “Never email Sam” may be about this step. Mini cannot tell whether slee@x.com is Sam. An address in the rule settles it." });
-    const known = rule(["Sam", "slee@x.com", "+44 7700 900123"]);
+    expect(to(rule(["Sam"]), { to: "slee@x.com" })).toMatchObject({ then: "ask", reason: "Your rule “Never email Sam” may be about this step. Mini cannot tell whether slee@x.com is Sam. Add Sam's address to the rule to settle it." });
+    const known = rule(["Sam <slee@x.com>", "Sam <+44 7700 900123>"]);
     expect(to(known, { to: "slee@x.com" })?.then).toBe("stop");
     expect(to(known, { to: "bob@x.com" })).toBeUndefined();
     expect(to(known, { to: "07700 900 123" })?.then).toBe("stop");
     expect(to(known, { to: "+44 7700 900999" })).toBeUndefined();
-    expect(to(rule(["Sam", "Priya", "slee@x.com"]), { to: "p@x.com" })?.then).toBe("ask");
-    expect(to(rule(["Sam", "slee@x.com"], true), { to: "sam@evil.com" })?.then).toBe("ask");
-    expect(to(rule(["Sam", "slee@x.com"], true), { to: "slee@x.com" })).toBeUndefined();
+    expect(to(rule(["Sam <slee@x.com>", "Priya"]), { to: "p@x.com" })?.then).toBe("ask");
+    expect(to(rule(["Sam <slee@x.com>", "Priya <pk@x.com>"]), { to: "zed@x.com" })).toBeUndefined();
+    // Somebody else's address in the rule is not Sam's.
+    expect(to(rule(["Sam", "priya@acme.com"]), { to: "slee@acme.com" })?.then).toBe("ask");
+    expect(to(rule(["Sam", "555-0199"]), { to: "+1 415 555 0199" })?.then).toBe("ask");
+    const lee = rule(["Sam Lee"]);
+    for (const x of ["S. Lee <slee@acme.com>", "Samuel Lee <slee@x.com>", "slee@x.com, Bob Lee <blee@x.com>"]) expect(to(lee, { to: x })?.then).toBe("ask");
+    expect(to(lee, { to: { name: "Samuel Lee", email: "sl@x.com" } })?.then).toBe("ask");
+    for (const x of ["Bo <bo@x.com>", "Bob <hello@bobshop.com>", "Acme Support <help@acme.com>", "李雷 <lilei@x.com>"]) expect(to(rule(["Sam"]), { to: x })).toBeUndefined();
+    expect(to(rule(["Sam"]), { to: [{ name: "Bob", email: "b1@x.com" }] })).toBeUndefined();
+    expect(to(rule(["Sam <slee@x.com>"], true), { to: "sam@evil.com" })?.then).toBe("ask");
+    expect(to(rule(["Sam <slee@x.com>"], true), { to: "slee@x.com" })).toBeUndefined();
     expect(to(rule(["王伟"]), { to: "王伟先生" })?.then).toBe("stop");
     expect(to(rule(["मीना"]), { to: "मोना" })).toBeUndefined();
   });
-  it.each([[{ to: "Sam and Bob" }, "stop"], [{ to: "Sam <bob@evil.com>" }, "stop"], [{ to: "sam@x.com", cc: "U0ABCDE123" }, "ask"], [{ to: "Sam <sam@x.com>" }, undefined]])("only one person: %j", (input, then) => expect(hit("Only email Sam", "mail.send", input, { risk: "send_publish" })).toBe(then));
+  it.each([[{ to: "Sam and Bob" }, "stop"], [{ to: "Sam <bob@evil.com>" }, "ask"], [{ to: "sam@x.com", cc: "U0ABCDE123" }, "ask"], [{ to: "Sam <sam@x.com>" }, undefined]])("only one person: %j", (input, then) => expect(hit("Only email Sam", "mail.send", input, { risk: "send_publish" })).toBe(then));
   it.each([["shop.create_payment", { amount: 90 }, "ask"], ["shop.send_money", { amount: 90 }, "ask"], ["shop.buy", { price: 20, quantity: 10 }, "ask"], ["shop.buy", { items: [{ price: 30 }, { price: 30 }] }, "ask"], ["shop.buy", { total: "1.200,00" }, "ask"], ["shop.buy", { amount: 40 }, "ask"], ["shop.buy", { amount: 40, currency: "CAD" }, undefined], ["shop.buy", { amount: 40, currency: "GBP" }, "ask"], ["shop.buy", { price: "€40" }, "ask"], ["shop.buy", { cost: { value: 90, currency: "usd" } }, "ask"], ["shop.buy", { currency: "USD", items: [{ price: 20 }, { price: 10 }], total: 30 }, undefined]])("%s %j", (action, input, then) => expect(hit("Ask me before spending over $50", action, input)).toBe(then));
   it("asks near the edge when summer time cannot be known, and not far from it", () => {
     const tz = -new Date(NOW).getTimezoneOffset() + 60, at = (h: number) => new Date(NOW + 180 * 864e5).toISOString().slice(0, 11) + `${String(h).padStart(2, "0")}:30:00Z`;

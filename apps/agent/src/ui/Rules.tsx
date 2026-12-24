@@ -4,7 +4,7 @@
 import { Button, Checkbox, Chip, ErrorNote, Field, Icon, IconButton, Segmented, Select, SettingRow, TextArea, Toggle, ago, textPx } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AGENT_APP_ID } from "../core/types";
-import { reachOf } from "../core/person-rule-check";
+import { withoutAddress } from "../core/person-rule-check";
 import { readRule, checkWords, languagesRead, moneyOf, typedClock, type AppName } from "../core/person-rule-words";
 import { moneyWords } from "../core/money-words";
 import { RULE_KINDS, RULE_LIMITS, type PersonRule, type RuleCheck, type RuleKind, type RuleOutcome, type RuleUse, type RuleWhen } from "../core/person-rules";
@@ -35,7 +35,7 @@ export const useWords = (u: RuleUse | undefined): string => (u ? `Used ${u.times
 
 
 /** The parts of a check, by hand. `value` undefined: the agent only reads the rule. */
-function CheckParts({ value, onChange, apps, disabled }: { value: RuleCheck | undefined; onChange: (c: RuleCheck | undefined) => void; apps: AppName[]; disabled: boolean }) {
+function CheckParts({ onBad, value, onChange, apps, disabled }: { /** A part cannot be read, so the rule is not saved yet. */ onBad: (bad: boolean) => void; value: RuleCheck | undefined; onChange: (c: RuleCheck | undefined) => void; apps: AppName[]; disabled: boolean }) {
   const [people, setPeople] = useState(value?.people?.join(", ") ?? "");
   const [sites, setSites] = useState(value?.sites?.join(", ") ?? "");
   const [over, setOver] = useState(value?.over === undefined ? "" : value.cur ? moneyWords(value.over, value.cur) : String(value.over));
@@ -52,6 +52,8 @@ function CheckParts({ value, onChange, apps, disabled }: { value: RuleCheck | un
   const [from, setFrom] = useState(w?.from ? clock(w.from) : "");
   const [to, setTo] = useState(w?.to === undefined || w.to === 1440 ? "" : clock(w.to));
   const bad = [from, to].some((v) => v.trim() && typedClock(v) === undefined) || (!!from.trim() && typedClock(from) === typedClock(to));
+  const badMoney = value?.kind === "pay" && !!over.trim() && !moneyOf(over);
+  useEffect(() => onBad(bad || badMoney), [bad, badMoney]);
   const chosen = value?.apps ?? [];
   const whom = value?.kind === "send" || value?.kind === "book";
   return (
@@ -74,11 +76,12 @@ function CheckParts({ value, onChange, apps, disabled }: { value: RuleCheck | un
           {w && <Segmented kind="choice" label="Which times these are" value={w.only ? "only" : "not"} onChange={(v) => setWhen({ only: v === "only" ? true : undefined })} items={[{ value: "not", label: "Not at these times" }, { value: "only", label: "Only at these times" }]} />}
         </fieldset>
         {whom && <>
-          <Field label={value.kind === "book" ? "With these people" : "To these people"} value={people} disabled={disabled} placeholder="Sam, priya@example.com" hint="Add their address or number too. Without one, Mini asks you about each it does not know."
+          <Field label={value.kind === "book" ? "With these people" : "To these people"} value={people} disabled={disabled} placeholder="Sam, Priya <priya@example.com>" hint="With their address, like the second one, Mini knows which are theirs. Without it, Mini asks you about each it does not know."
             onInput={(v) => { setPeople(v); const p = list(v); set({ people: p, ...(p ? {} : { othersOnly: undefined }) }); }} />
           {value.people && <Checkbox size="sm" checked={!!value.othersOnly} onChange={(on) => set({ othersOnly: on ? true : undefined })} label="Everyone but them" />}
         </>}
-        {value.kind === "pay" && <Field label="Only above this amount" value={over} disabled={disabled} placeholder="$50" hint="With its currency. Mini asks you when a price is in another one." onInput={(v) => { setOver(v); const m = moneyOf(v); set({ over: m?.over, cur: m?.cur }); }} />}
+        {value.kind === "pay" && <Field label="Only above this amount" value={over} disabled={disabled} placeholder="$50" hint="With its currency. Mini asks you when a price is in another one." onInput={(v) => { setOver(v); const m = moneyOf(v); if (m || !v.trim()) set({ over: m?.over, cur: m?.cur }); }} />}
+        {value.kind === "pay" && badMoney && <div class="muted" role="status" style={small}>Write an amount, like $50 or 50 EUR.</div>}
         <div>
           <Select label="In this app" value="" placeholder="Any app" disabled={disabled} options={[{ value: "", label: chosen.length ? "Add another app" : "Any app" }, ...apps.filter((a) => !chosen.some((x) => x.id === a.id)).map((a) => ({ value: a.id, label: a.name }))]}
             onChange={(id) => { const a = apps.find((x) => x.id === id); if (a) set({ apps: [...chosen, a].slice(0, RULE_LIMITS.names) }); }} />
@@ -99,36 +102,40 @@ function RuleForm({ rule, start, starters, apps, busy, onSave, onCancel, onReach
   const reading = useMemo(() => readRule(text, apps), [text, apps]);
   const read = reading.is === "check" ? reading.check : undefined;
   /** Set once the person chose the parts themselves; from then on their words do not change them. */
-  const [own, setOwn] = useState<{ check?: RuleCheck } | undefined>(() => (rule && !same(rule.check, readRule(rule.text, apps).is === "check" ? (readRule(rule.text, apps) as { check: RuleCheck }).check : undefined) ? { check: rule.check } : undefined));
+  const [own, setOwn] = useState<{ check?: RuleCheck; /** Only addresses were added to what was read: other words are read afresh. */ found?: true } | undefined>(() => (rule && !same(rule.check, readRule(rule.text, apps).is === "check" ? (readRule(rule.text, apps) as { check: RuleCheck }).check : undefined) ? { check: rule.check } : undefined));
   const [parts, setParts] = useState(!!own);
+  const [bad, setBad] = useState(false);
   const check = own ? own.check : read;
   // The parts are drawn again when other words are read, and stay as they are once the person sets them.
   const shape = useRef("");
   if (!own) shape.current = JSON.stringify(read ?? null);
   const typed = !!text.trim();
   // A name alone does not say which address is theirs, so Mini would ask about each one it does not know.
-  const known = check?.people && (check.kind === "send" || check.kind === "book") ? reachOf(check.people) : undefined;
-  const lacks = known && !known.mail && !known.phone ? known.names : [];
+  const lacks = check?.people && (check.kind === "send" || check.kind === "book") ? withoutAddress(check.people) : [];
+  const wrote = useRef(text);
+  wrote.current = text;
   const [looking, setLooking] = useState(false);
   const [found, setFound] = useState("");
   const reach = async () => {
     if (!onReach || !check || looking) return;
     setLooking(true);
     const got = await onReach(lacks).finally(() => setLooking(false));
-    if (got.at.length) setOwn({ check: clean({ ...check, people: [...new Set([...(check.people ?? []), ...got.at])].slice(0, RULE_LIMITS.names) }) });
+    // Other words were written meanwhile: what was found is not about them.
+    if (wrote.current !== text) return;
+    if (got.at.length) setOwn({ check: clean({ ...check, people: [...new Set([...(check.people ?? []).filter((p) => !got.at.some((a) => a.startsWith(`${p} <`))), ...got.at])].slice(0, RULE_LIMITS.names) }), found: true });
     setFound(got.words);
   };
   useEffect(() => { setFound(""); }, [text]);
   const looser = reading.is === "looser";
   useEffect(() => { if (rule || start) box.current?.querySelector("textarea")?.focus(); }, []);
   const save = async () => {
-    if (!typed || looser || busy) return;
+    if (!typed || looser || busy || (bad && parts)) return;
     if (await onSave({ ...(rule ? { id: rule.id } : {}), text, ...(check ? { check: clean(check) } : {}) }) && !rule) { setText(""); setOwn(undefined); setParts(false); }
   };
   return (
     <form class="yr-form" aria-label={rule ? "Change this rule" : "Write a rule"} onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <div ref={box} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && (e.target as HTMLElement).tagName === "TEXTAREA") { e.preventDefault(); void save(); } }}>
-        <TextArea label={rule ? "Your rule" : "Write a rule"} rows={2} value={text} onInput={setText} maxLength={RULE_LIMITS.text} disabled={busy} placeholder="Never book before 10" />
+        <TextArea label={rule ? "Your rule" : "Write a rule"} rows={2} value={text} onInput={(v) => { setText(v); if (own?.found) setOwn(undefined); }} maxLength={RULE_LIMITS.text} disabled={busy} placeholder="Never book before 10" />
       </div>
       {!typed && !rule && starters && <div class="hk-row" role="group" aria-label="Examples">{STARTERS.map((t) => <Chip key={t} size="sm" onClick={() => { setText(t); box.current?.querySelector("textarea")?.focus(); }}>{t}</Chip>)}</div>}
       {typed && <div role="status" class="yr-reads"><Icon name={looser ? "warn" : check ? "shield" : "agent"} size={14} /><span>{looser ? LOOSER : check ? checkWords(check, clock) : reading.is === "words" && reading.unread ? unread() : READ_ONLY}</span></div>}
@@ -138,14 +145,14 @@ function RuleForm({ rule, start, starters, apps, busy, onSave, onCancel, onReach
       {typed && !looser && (
         <details class="ag-fold" open={parts || undefined} onToggle={(e) => setParts(e.currentTarget.open)}>
           <summary>Set what Mini checks</summary>
-          {parts && <CheckParts key={shape.current} value={check} apps={apps} disabled={busy} onChange={(c) => setOwn({ check: clean(c) })} />}
+          {parts && <CheckParts key={shape.current} onBad={setBad} value={check} apps={apps} disabled={busy} onChange={(c) => setOwn({ check: clean(c) })} />}
         </details>
       )}
       {(typed || rule) && (
         <div class="hk-row">
           <span style={{ flex: 1 }} />
           {(rule || typed) && <Button size="sm" disabled={busy} onClick={() => { if (rule) onCancel?.(); else { setText(""); setOwn(undefined); setParts(false); } }}>Cancel</Button>}
-          <Button size="sm" kind="primary" type="submit" disabled={busy || !typed || looser}>{rule ? "Save rule" : "Add rule"}</Button>
+          <Button size="sm" kind="primary" type="submit" disabled={busy || !typed || looser || (bad && parts)}>{rule ? "Save rule" : "Add rule"}</Button>
         </div>
       )}
     </form>

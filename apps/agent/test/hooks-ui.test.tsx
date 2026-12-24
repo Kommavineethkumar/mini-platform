@@ -155,10 +155,10 @@ describe("the rules a person writes", () => {
     expect(page()).toContain("More than one person in People fits Sam.");
     await press("Find Sam's address in People");
     expect(d.invoke).toHaveBeenLastCalledWith("people.lookup.v1", { name: "Sam", fields: ["email", "phone"], unattended: false });
-    expect(page()).toContain("to Sam or slee@example.com");
+    expect(page()).toContain("to Sam <slee@example.com>");
     expect(find("Find Sam's address in People")).toBeUndefined();
     await press("Add rule");
-    expect((await loadRules({ store: d.kv, personStore: d.person }))[0].check?.people).toEqual(["Sam", "slee@example.com"]);
+    expect((await loadRules({ store: d.kv, personStore: d.person }))[0].check?.people).toEqual(["Sam <slee@example.com>"]);
   });
   it("says when one was used, in the list and in the log", async () => {
     const d = await draw();

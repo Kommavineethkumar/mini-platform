@@ -14,7 +14,7 @@ export interface RulesHost {
   now(): number;
 }
 
-/** What People knows of somebody a rule names, and what to say about it. */
+/** What People knows of somebody a rule names ("Sam <slee@acme.com>"), and what to say about it. */
 export interface Reach { at: string[]; words: string }
 const LOOKUP = "people.lookup.v1";
 const values = (v: unknown): string[] => (Array.isArray(v) ? v : []).map((x) => (x as { value?: unknown } | undefined)?.value).filter((x): x is string => typeof x === "string" && !!x.trim()).map((x) => x.trim());
@@ -59,7 +59,7 @@ export class RuleActions {
         if (r.status !== "ok") throw new Error(r.status);
         const o = (r.output ?? {}) as { found?: string; email?: unknown; phone?: unknown };
         const got = o.found === "one" ? [...values(o.email), ...values(o.phone)] : [];
-        if (o.found === "several") several.push(name); else if (!got.length) none.push(name); else at.push(...got);
+        if (o.found === "several") several.push(name); else if (!got.length) none.push(name); else at.push(...got.map((a) => `${name} <${a}>`));
       }
     } catch { return { at: [], words: "People did not answer. Write the address under Set what Mini checks." }; }
     const words = [several.length ? `More than one person in People fits ${several.join(", ")}.` : "", none.length ? `People has no address for ${none.join(", ")}.` : ""].filter(Boolean).join(" ");

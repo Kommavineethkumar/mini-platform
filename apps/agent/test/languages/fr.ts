@@ -106,7 +106,7 @@ export const fr: LanguageWords = {
     ["Jamais de visio le vendredi après 16h", "No meetings on Friday after 16:00"],
     ["N'organise pas de réunion avec Benoît le lundi", "Never book meetings with Benoît on Monday"],
     ["Programme les réunions uniquement l'après-midi", "Only schedule meetings in the afternoon"],
-    ["Ne réponds à aucun mail le dimanche", "Never reply to emails on Sunday"],
+    ["Ne réponds à aucun mail le dimanche", "words"],
     ["N'envoie pas de SMS à Chloé après 22 heures", "Never send texts to Chloé after 22:00"],
     ["Évite d'écrire à Thomas le soir", "Never write to Thomas in the evening"],
     ["Demande-moi toujours avant de payer quoi que ce soit", "Ask me before you pay for anything"],
