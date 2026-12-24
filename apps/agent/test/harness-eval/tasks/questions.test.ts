@@ -24,7 +24,7 @@ function asked(calls: { action: string; input: Record<string, unknown> }[]): str
   return out;
 }
 
-it("asks 21 questions or fewer over the everyday and long jobs", async () => {
+it("asks 26 questions or fewer over the everyday and long jobs", async () => {
   const jobs = TASKS.filter((t) => t.group === "Everyday" || t.group === "Long");
   let questions = 0, calls = 0;
   for (const t of jobs) {
@@ -33,9 +33,9 @@ it("asks 21 questions or fewer over the everyday and long jobs", async () => {
     calls += held.length;
     questions += asked(held).length;
   }
-  expect(jobs.length).toBeGreaterThanOrEqual(20);
+  expect(jobs.length).toBeGreaterThanOrEqual(24);
   expect(calls).toBeGreaterThan(questions);
-  expect(questions).toBeLessThanOrEqual(21);
+  expect(questions).toBeLessThanOrEqual(26);
 }, 60_000);
 
 it("asks once for five of the same small change, and every time for what leaves, deletes or reaches other people", () => {

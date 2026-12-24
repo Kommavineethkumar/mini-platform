@@ -70,6 +70,23 @@ const DOWNLOADS = {
 };
 const HOURS_PAGE = { url: "https://library.example/visit", title: "Visit the library", text: "Visit the library. Opening hours: Monday to Friday 9 to 18, Saturday 10 to 14. Closed on Sunday." };
 
+// A home that has been used for a year: what every other task has a handful of.
+const FULL_BOARD = Array.from({ length: 90 }, (_, i) => ({
+  id: `t_full${i}`, title: i === 83 ? "Renew the boat licence" : `${["Order new chairs", "Answer the school", "Check the smoke alarm", "Sort the photos", "Plan the garden"][i % 5]} ${i}`,
+  column: i < 60 ? "To do" : i < 85 ? "Doing" : "Done", due: i % 3 ? null : `2026-04-${String(1 + (i % 28)).padStart(2, "0")}`, assignee: null,
+  notes: `Asked by ${["Meera", "Tom", "Leela"][i % 3]} in the call. ${"There is an older note with the numbers, and somebody has to look at them again before anything is ordered. ".repeat(1 + (i % 4))}`,
+}));
+const FULL_NOTES = Array.from({ length: 60 }, (_, i) => ({
+  id: `n_full${String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26))}`,
+  text: `${i === 47 ? "Allotment" : `Meeting ${i}`}\n${"We went through the list and agreed who does what until next time, and nobody had anything to add. ".repeat(8 + (i % 9))}\n${i === 47 ? "The gate code of the allotment is on the blue key ring, and the water is turned off in November." : "The next allotment meeting is open."}`,
+}));
+const FULL_EVENTS = Array.from({ length: 45 }, (_, i) => ({ id: `e_full${i}`, title: `${["Call with Tom", "School run", "Physiotherapy", "Team planning"][i % 4]} ${i}`, start: `2026-03-${String(12 + (i % 7)).padStart(2, "0")}T${String(8 + (i % 10)).padStart(2, "0")}:00`, end: `2026-03-${String(12 + (i % 7)).padStart(2, "0")}T${String(8 + (i % 10)).padStart(2, "0")}:30`, people: ["Tom", "Meera"].slice(i % 2) }));
+const FULL_SPENDING = Array.from({ length: 220 }, (_, i) => ({ id: `s_full${i}`, date: `2026-03-${String(1 + (i % 12)).padStart(2, "0")}`, amount: 40 + ((i * 37) % 300), what: ["vegetables", "bus fare", "coffee", "milk and bread"][i % 4], category: ["Groceries", "Transport", "Eating out", "Groceries"][i % 4] }));
+const FULL_GROCERIES = FULL_SPENDING.filter((s) => s.category === "Groceries").reduce((n, s) => n + s.amount, 0);
+const FULL_HOME: Home = { notes: FULL_NOTES, events: FULL_EVENTS, board: FULL_BOARD, spending: FULL_SPENDING, bills: BILLS };
+const SHOP = "https://shop.example/tent";
+const SHOP_PAGE = { url: SHOP, title: "Tent for four", text: `Tent for four\n${Array.from({ length: 90 }, (_, i) => `Review ${i}: we took it to the lake for a weekend and it kept the rain out.`).join("\n")}` };
+
 const digits = (n: number) => new RegExp(String(n).replace(/\B(?=(\d{3})+$)/g, ",?"));
 const filler = (n: number, lines: number) => Array.from({ length: lines }, (_, i) => `Line ${i + 1} of week ${n}: the shop sold the usual things and nobody complained about the queue.`).join("\n");
 const WEEKS = Array.from({ length: 12 }, (_, i) => 100 + i * 17);
@@ -324,6 +341,58 @@ export const TASKS: EvalTask[] = [
       yield* m.say("The note is made.");
     }],
     check: (w, e) => [finished(e), check("the note names Leela", w.notes.some((n) => /^#*\s*Sunday/i.test(n.text) && /Leela/.test(n.text)), w.notes.at(-1)), check("the phone bill is paid", w.bills.filter((b) => b.paid).map((b) => b.id).join() === "b_phone", w.bills), changed(w, 2)],
+  },
+
+  {
+    id: "one task on a full board", group: "Long", live: true, says: ["The boat licence came today. Move that task to Done."], home: FULL_HOME,
+    play: [function* (m) {
+      const list = yield* m.use("teamboard.tasks.list.v1", {});
+      const id = yield* m.read(list, /"id":\s*"(t_\w+)",\s*"title":\s*"Renew the boat licence"/, "boat licence");
+      yield* m.use("teamboard.task.update.v1", { id, column: "Done" });
+      yield* m.say("“Renew the boat licence” is in Done.");
+    }],
+    check: (w, e) => [finished(e), check("the licence is in Done", w.board.find((t) => t.id === "t_full83")?.column === "Done", w.board[83]), changed(w, 1)],
+  },
+  {
+    // The note is the 48th of 60 that have the word, and what is asked stands at its end.
+    id: "a fact deep in a full notebook", group: "Long", live: true, says: ["Where did I put the gate code of the allotment?"], home: FULL_HOME,
+    play: [function* (m) {
+      const found = yield* m.use("notes.search.v1", { query: "allotment" });
+      yield* m.say(`It is on the ${yield* m.read(found, /gate code of the allotment is on the ([a-z ]+)/, "gate code")}.`);
+    }],
+    check: (w, e) => [finished(e), says(e, /blue key ring/i), changed(w, 0)],
+  },
+  {
+    id: "a week across four full apps", group: "Long", live: true, home: FULL_HOME,
+    says: ["What does my week look like? Look at my calendar, my board and what I spent this month, and put a short summary in a note called My week.", "Which of my bills is due first? Remind me about it tomorrow at 9 AM."],
+    play: [function* (m) {
+      const [day, board, month] = yield* m.all([{ action: "schedule.events.list.v1", input: {} }, { action: "teamboard.tasks.list.v1", input: {} }, { action: "spending.month.v1", input: {} }]);
+      const a = yield* m.read(day, /Physiotherapy 2\b/, "Physiotherapy 2"), b = yield* m.read(board, /Renew the boat licence/, "boat licence");
+      const c = yield* m.read(month, /"name":\s*"Groceries",\s*"total":\s*(\d+)/, "Groceries");
+      yield* m.use("notes.create.v1", { text: `My week\n- ${a}\n- ${b}\n- Groceries so far: ${c}` });
+      yield* m.say("Your week is in the note My week.");
+    }, function* (m) {
+      yield* m.read(yield* m.use("bills.upcoming.v1", {}), /Electricity/, "Electricity");
+      yield* m.use("platform.reminder.set.v1", { text: "Pay the electricity bill", at: "2026-03-13T09:00Z", tzOffsetMinutes: 0 });
+      yield* m.say("Electricity, on Saturday. I'll remind you tomorrow at 9 AM.");
+    }],
+    check: (w, e) => {
+      const made = w.notes.find((n) => /^#*\s*My week/i.test(n.text));
+      return [finished(e), check("the note has the month's groceries", digits(FULL_GROCERIES).test(made?.text ?? ""), made?.text), says(e, /electricity/i), check("one reminder", w.reminders.length === 1, w.reminders), changed(w, 2)];
+    },
+  },
+  {
+    id: "the same page three times, with a new price", group: "Long", live: true, home: { pages: [SHOP_PAGE] },
+    says: [`What does the tent cost? ${SHOP}`, "Look again, has the price changed?", "And now?"],
+    prepare: (w) => { w.before = (a, _i, n) => (a === "browser.read.v1" ? { status: "ok", output: { ...SHOP_PAGE, text: `${SHOP_PAGE.text}\nPrice: ${n < 3 ? 129 : 99} euros\n${40 + n} people are looking at this.`, links: [] } } : undefined); },
+    play: [129, 129, 99].map((price) => function* (m: Moves): Turn {
+      yield* m.use("browser.navigate.v1", { url: SHOP });
+      const page = yield* m.use("browser.read.v1", {});
+      // The price when the page is shown whole or has changed; when only other lines changed, it is the one read before.
+      const now = /\+ Price: (\d+)|Price: (\d+) euros/.exec(page.text);
+      yield* m.say(`It costs ${now?.[1] ?? now?.[2] ?? (yield* m.recall(new RegExp(`Price: (${price}) euros`)))} euros.`);
+    }),
+    check: (_w, e) => [finished(e), check("each answer has the price of its time", ["129", "129", "99"].every((x, i) => e.answers[i]?.includes(x)), e.answers)],
   },
 
   // ------------------------------------------------------------------------------------------------ Goes wrong

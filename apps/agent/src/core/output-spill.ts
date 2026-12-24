@@ -12,6 +12,8 @@ export const SPILL_MAX_CHARS = 256 * 1024;
 export const READ_OUTPUT_DEFAULT = 8_000;
 export const READ_OUTPUT_MAX = 20_000;
 const MAX_GREP_LINES = 200;
+/** Up to so many matching lines are shown whole, when a line is no longer than this; more, or longer, show the part around the match. */
+const FEW_MATCHES = 3, ROW_CHARS = 4_000;
 /** Refs the model may name: `out:` followed by run and step ids. */
 export const OUTPUT_REF = /\bout:[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+/g;
 
@@ -194,6 +196,8 @@ export async function readStepOutput(store: KvStore, outputRef: string, opts: Re
       const lines = doc.text.slice(from).split(lineEnd);
       const firstLine = doc.text.slice(0, from).split(lineEnd).length;
       const hits: string[] = [];
+      // A few matches, each a row of a list: the whole row is the answer, not a window of it.
+      const few = !opts.literalGrep && lines.filter((l) => locate(l) >= 0).length <= FEW_MATCHES;
       let matches = 0;
       let size = 0;
       for (let i = 0; i < lines.length; i++) {
@@ -202,7 +206,7 @@ export async function readStepOutput(store: KvStore, outputRef: string, opts: Re
         matches++;
         if (hits.length >= MAX_GREP_LINES || size >= length) continue;
         const prefix = `${firstLine + i}: `;
-        const width = Math.min(500, Math.max(0, length - size - prefix.length));
+        const width = Math.min(few && lines[i].length <= ROW_CHARS ? ROW_CHARS : 500, Math.max(0, length - size - prefix.length));
         // Show the match even in minified output. Keep short lines and their original line numbers intact.
         const before = Math.min(Math.floor(width / 4), Math.max(0, width - query.length));
         const start = Math.max(0, Math.min(at - before, lines[i].length - width));
