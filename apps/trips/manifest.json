@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -371,7 +371,7 @@
     {
       "id": "trips.get.v1",
       "title": "Open a trip",
-      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
+      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list; for a trip the person's team shares also who booked what and who brings what for everyone. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
       "input": {
         "type": "object",
         "properties": {
@@ -560,6 +560,10 @@
                       "addedBy": {
                         "type": "string",
                         "description": "On a shared trip, the teammate who added it"
+                      },
+                      "open": {
+                        "type": "boolean",
+                        "description": "On a shared trip, a booking that nobody made yet"
                       }
                     },
                     "required": [
@@ -635,6 +639,10 @@
                 "addedBy": {
                   "type": "string",
                   "description": "On a shared trip, the teammate who added it"
+                },
+                "open": {
+                  "type": "boolean",
+                  "description": "On a shared trip, a booking that nobody made yet"
                 }
               },
               "required": [
@@ -699,6 +707,10 @@
                 "addedBy": {
                   "type": "string",
                   "description": "On a shared trip, the teammate who added it"
+                },
+                "open": {
+                  "type": "boolean",
+                  "description": "On a shared trip, a booking that nobody made yet"
                 }
               },
               "required": [
@@ -782,6 +794,14 @@
                 "onlyYou": {
                   "type": "boolean",
                   "description": "On a shared trip, whether its code and phone number are known to the person alone"
+                },
+                "who": {
+                  "type": "string",
+                  "description": "On a shared trip, who booked it: an id from “people”"
+                },
+                "open": {
+                  "type": "boolean",
+                  "description": "On a shared trip, whether nobody booked it yet"
                 }
               },
               "required": [
@@ -854,6 +874,59 @@
               "total",
               "groups"
             ]
+          },
+          "people": {
+            "type": "array",
+            "description": "Only for a shared trip: the person first, then the others on it",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "you": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            }
+          },
+          "bring": {
+            "type": "array",
+            "description": "Only for a shared trip: things that one person brings for everyone. They can only be changed in Trips itself",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "integer"
+                },
+                "packed": {
+                  "type": "boolean"
+                },
+                "who": {
+                  "type": "string",
+                  "description": "Who brings it: an id from “people”. Left out while nobody does"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "amount",
+                "packed"
+              ]
+            }
           }
         },
         "required": [
@@ -1817,6 +1890,11 @@
           "onlyMe": {
             "type": "boolean",
             "description": "On a shared trip: whether the code and phone number stay with the person. True unless they say everyone may see them"
+          },
+          "bookedBy": {
+            "type": "string",
+            "description": "On a shared trip: who booked it, by their name, or “me”. Empty when nobody booked it yet",
+            "maxLength": 120
           }
         },
         "required": [
@@ -1882,6 +1960,14 @@
               "onlyYou": {
                 "type": "boolean",
                 "description": "On a shared trip, whether its code and phone number are known to the person alone"
+              },
+              "who": {
+                "type": "string",
+                "description": "On a shared trip, who booked it: an id from “people”"
+              },
+              "open": {
+                "type": "boolean",
+                "description": "On a shared trip, whether nobody booked it yet"
               }
             },
             "required": [
@@ -1995,6 +2081,11 @@
           "onlyMe": {
             "type": "boolean",
             "description": "On a shared trip: whether the code and phone number stay with the person. True unless they say everyone may see them"
+          },
+          "bookedBy": {
+            "type": "string",
+            "description": "On a shared trip: who booked it, by their name, or “me”. Empty when nobody booked it yet",
+            "maxLength": 120
           }
         },
         "required": [
@@ -2060,6 +2151,14 @@
               "onlyYou": {
                 "type": "boolean",
                 "description": "On a shared trip, whether its code and phone number are known to the person alone"
+              },
+              "who": {
+                "type": "string",
+                "description": "On a shared trip, who booked it: an id from “people”"
+              },
+              "open": {
+                "type": "boolean",
+                "description": "On a shared trip, whether nobody booked it yet"
               }
             },
             "required": [
