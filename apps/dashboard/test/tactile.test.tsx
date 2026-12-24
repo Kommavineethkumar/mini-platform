@@ -129,7 +129,7 @@ describe("SetupChecklistCard on the Dashboard", () => {
     const h = host({ async activity() { return [ev("a1", "user")]; } });
     const s = await mount(h, kv, doc());
     await act(() => { btn("Ask")!.click(); });
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Ask the agent anything");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Ask the Agent, or write something down");
     expect(h.openView).not.toHaveBeenCalled();
     s.dispose();
     render(null, root);

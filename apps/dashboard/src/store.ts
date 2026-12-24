@@ -11,6 +11,8 @@ import { INBOX_KEY, INBOX_PREFIX, applyInbox } from "./core/inbox";
 import { builtinSpec } from "./core/builtins";
 import { AGENT_APP, BRIEFING_SOURCES, type AppSource, type BriefingInput, type BriefingRun } from "./core/briefing";
 import { DayParts } from "./dayPartsState";
+import { Pins } from "./pinState";
+import { pinOf, pinTitle } from "./core/pins";
 import { addCommandCenter, presetDoc, presetOf, type PresetId } from "./core/presets";
 import { NO_POLICY, chooseDoc, parsePolicy, parseTeamLayout, resolveInline, type DashPolicy, type TeamLayout } from "./core/orgPolicy";
 import { labOn } from "./core/labs";
@@ -43,6 +45,8 @@ export class Store {
   readonly toastIcon = signal<"check" | "warn" | "info">("check");
   /** The layout from before the last preset, while its toast still offers Undo. */
   readonly presetUndo = signal<Doc | undefined>(undefined);
+  /** What the toast offers to do about what it just said (an Undo). Gone with the toast, and with the next thing said. */
+  readonly toastAction = signal<{ label: string; run(): void } | undefined>(undefined);
   /** The instance whose keyboard focus must survive a re-render. */
   focusId: string | null = null;
   /** The organization's published Dashboard policy (D4). Absent outside an org. */
@@ -60,6 +64,8 @@ export class Store {
   readonly takenAreas = signal<TakenRecord>({});
   /** A dashboard for each part of the day (Labs, `labsDayparts`): the tiles kept for another part are neither drawn nor refreshed. */
   readonly dayParts: DayParts;
+  /** Pin to Dashboard: what other apps send here. */
+  readonly pins: Pins;
   private stopParts: () => void;
   /** The dashboard on screen is the team's, not yet the person's own (it is not saved until they change something). */
   private fromTeam = false;
@@ -78,7 +84,7 @@ export class Store {
   private saveDelay: number;
   private now: () => number;
   private epoch = 0;
-  private workspace: () => string;
+  readonly workspace: () => string;
   private contextKey: () => string;
   private boardScopeEpoch = signal(0);
   private boardContextSeen: string;
@@ -148,6 +154,7 @@ export class Store {
     this.clock = o.clock ?? realClock;
     this.scheduler = new Scheduler({ clock: o.clock });
     this.dayParts = new DayParts(this, () => this.now());
+    this.pins = new Pins(this);
     // A tile set aside stops refreshing, and one that comes back reads at once.
     this.stopParts = effect(() => { void this.dayParts.aside.value; untracked(() => this.schedule()); });
   }
@@ -209,6 +216,7 @@ export class Store {
     if (inbox || this.pending.has(workspace)) this.saveSoon();
     this.sync();
     if (!this.hidden) this.scheduler.resume();
+    this.pins.loaded();
   }
 
   /** When the apps' widgets were last asked for: coming back to the window re-asks, but at most every 20 seconds. */
@@ -366,7 +374,7 @@ export class Store {
     this.sync();
     this.saveSoon();
   }
-  say(text: string, icon: "check" | "warn" | "info" = "check"): void { this.presetUndo.value = undefined; this.toastIcon.value = icon; this.toastText.value = text; this.announce.value = text; }
+  say(text: string, icon: "check" | "warn" | "info" = "check"): void { this.presetUndo.value = undefined; this.toastAction.value = undefined; this.toastIcon.value = icon; this.toastText.value = text; this.announce.value = text; }
 
   add(inst: Omit<Instance, "id">, custom?: CustomWidget): string {
     const id = uid();
@@ -382,6 +390,14 @@ export class Store {
     this.focusId = inst.id;
     this.edit((x) => addInstance(custom ? upsertCustom(x, custom) : x, inst, Math.max(0, Math.min(index, x.items.length))));
     return true;
+  }
+  /** This dashboard is the team's layout, and the person has not made it their own by changing it. */
+  followsTeam(): boolean { return this.fromTeam && this.doc.peek()?.edited === false; }
+  /** An Undo of one change: the layout as it was before it, and still the team's when it was. */
+  putBack(before: Doc, team: boolean): void {
+    if (this.fixed.value) return;
+    if (team) { this.resetToDefault(); return; }
+    this.doc.value = before; this.sync(); this.saveSoon();
   }
   /** Dashboard that writes itself (labs.dashwrite): told when the person presses something in a tile. Set by main.tsx. */
   writer: { press(id: string): void } | null = null;
@@ -505,7 +521,7 @@ export class Store {
   }
   titleOf(inst: Instance): string {
     if (inst.title) return inst.title;
-    if (inst.ref.t === "builtin") return builtinSpec(inst.ref.id)?.title ?? "Widget";
+    if (inst.ref.t === "builtin") { const pin = pinOf(inst); return pin ? pinTitle(pin) : builtinSpec(inst.ref.id)?.title ?? "Widget"; }
     if (inst.ref.t === "app") return this.decl(inst)?.title ?? "Widget";
     if (inst.ref.t === "action") return inst.ref.label;
     return this.custom(inst)?.title ?? "Widget";

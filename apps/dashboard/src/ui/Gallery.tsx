@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, EmptyPanel, Field, Icon, Segmented } from "@mini/kit";
-import { BUILTINS } from "../core/builtins";
+import { OFFERED } from "../core/builtins";
 import { cellsFor } from "../core/grid";
 import { buildInput, fieldsOf, initialValues, type Raw } from "../core/schemaForm";
 import { normalizeWidgetData } from "../core/data";
@@ -30,7 +30,7 @@ function stillOffered(store: Store, { ref }: Entry): boolean {
 }
 
 export function entriesOf(store: Store): Entry[] {
-  const builtins: Entry[] = BUILTINS.map((b) => ({ key: `b:${b.id}`, ref: { t: "builtin", id: b.id }, title: b.title, description: b.description, appId: DASH_APP, appName: "Dashboard", builtinIcon: b.icon, sizes: b.sizes, defaultSize: b.defaultSize, schema: b.schema }));
+  const builtins: Entry[] = OFFERED.map((b) => ({ key: `b:${b.id}`, ref: { t: "builtin", id: b.id }, title: b.title, description: b.description, appId: DASH_APP, appName: "Dashboard", builtinIcon: b.icon, sizes: b.sizes, defaultSize: b.defaultSize, schema: b.schema }));
   const apps: Entry[] = store.decls.value.filter(onDashboard).map((w) => ({ key: `a:${w.appId}:${w.id}`, ref: { t: "app", app: w.appId, widget: w.id }, title: w.title, description: w.description ?? "", appId: w.appId, appName: w.appName, iconUrl: store.host.appIconUrl(w.appId), sizes: w.sizes, defaultSize: w.defaultSize, schema: w.input, decl: w }));
   // Pinned actions (AK8): any action that does something, as a tile with one button.
   const pins: Entry[] = store.pinnable.value.map((a) => ({

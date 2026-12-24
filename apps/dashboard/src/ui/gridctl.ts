@@ -1,11 +1,14 @@
 // The grid's controller. Cards are absolutely positioned and moved with `transform`, so reordering and resizing animate on the
 // compositor instead of re-flowing a CSS grid. Drag and keyboard changes preview live, then commit to the store once.
 import { cellWidth, cellsFor, columnsFor, insertIndexForCell, keyboardTarget, moveItem, pack, rectOf, sizeForCells, stepSize, totalHeight, type Cell, type Cols, type Dir, type Metrics, type Rect } from "../core/grid";
+import { reducedMotion } from "@mini/kit";
 import type { Instance, Size } from "../core/types";
 import type { Store } from "../store";
 
 export const GAP = 14;
 export const ROW_H = 150;
+/** How long a tile that was just pinned keeps its ring. */
+export const ARRIVED_MS = 2400;
 const PHANTOM = "\u0000drop";
 
 /** Where a widget of `size` lands when its centre is under the point (px, py), relative to the grid's top-left corner. */
@@ -66,7 +69,7 @@ export class GridCtl {
     });
     this.ro.observe(box);
   }
-  detach() { this.ro?.disconnect(); this.ro = null; this.box = null; }
+  detach() { if (this.lit) window.clearTimeout(this.lit.timer); this.lit = null; this.ro?.disconnect(); this.ro = null; this.box = null; }
 
   register(id: string, el: HTMLElement | null) { if (el) this.els.set(id, el); else this.els.delete(id); }
 
@@ -78,6 +81,22 @@ export class GridCtl {
     // Outside edit mode a tile has no tabindex (a click on its blank space must not focus it and then ring the whole
     // tile at the next key press), so make it focusable just for this programmatic move.
     if (fid) { const el = this.els.get(fid); if (el && !el.hasAttribute("tabindex")) el.tabIndex = -1; el?.focus({ preventScroll: true }); this.store.focusId = null; }
+  }
+
+  private lit: { el: HTMLElement; timer: number } | null = null;
+  /** Bring a tile into sight and mark it for a moment (`data-arrived`, styles.css), without a glide when motion is reduced. False when it is not drawn. */
+  reveal(id: string): boolean {
+    const el = this.els.get(id), r = this.rects.get(id), s = this.scroller;
+    if (!el || !r || !this.box) return false;
+    if (s) {
+      const top = this.box.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop + r.y;
+      // Already whole in sight: nothing moves. Else to the middle, or to its top when it is taller than the pane.
+      if (top < s.scrollTop || top + r.h > s.scrollTop + s.clientHeight) s.scrollTo?.({ top: Math.max(0, top - Math.max(GAP, (s.clientHeight - r.h) / 2)), behavior: reducedMotion() ? "auto" : "smooth" });
+    }
+    if (this.lit) { window.clearTimeout(this.lit.timer); delete this.lit.el.dataset.arrived; }
+    el.dataset.arrived = "1";
+    this.lit = { el, timer: window.setTimeout(() => { delete el.dataset.arrived; this.lit = null; }, ARRIVED_MS) };
+    return true;
   }
 
   private sizeOf(i: Instance): Size { return this.sizes.get(i.id) ?? i.size; }

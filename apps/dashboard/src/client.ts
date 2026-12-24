@@ -24,6 +24,9 @@ export interface AppSummary { count: number | null; apps: { id: string; name: st
 export interface HostWidget { status: "loading" | "ok" | "stale" | "error" | "paused" | "off"; data: unknown; updatedAt?: number | null; reason?: string; error?: string }
 export interface OpenArgs { app: string; view?: string; params?: unknown; slot?: string }
 
+/** What became of a hand-off: `none` means no app here takes it, `cancelled` that the person closed the chooser. */
+export interface SentIntent { ok: boolean; status: string; handler?: string | null; message?: string }
+
 export interface HostApi {
   widgets(): Promise<WidgetList>;
   actions(): Promise<ActionDef[]>;
@@ -43,6 +46,11 @@ export interface HostApi {
   openView(a: OpenArgs): void;
   /** `ask.agent`: the intent chooser first; when no one answers, the Agent's own panel. */
   askAgent(prompt: string, attachments?: { kind: string; title: string; label: string; text: string }[]): Promise<"intent" | "view" | "cancelled" | "pending">;
+  /**
+   * Hand something to another app (CONTRACT § 3.8): Mini shows its chooser, or uses the app the person chose for good. `choose`
+   * always asks. Rejects only when no answer came at all.
+   */
+  sendIntent?(intent: string, data: Record<string, unknown>, choose?: boolean): Promise<SentIntent>;
   toast(text: string): void;
   /** The org policy of the current workspace (`GET /api/v1/policy`). Answers "no policy" when there is none or the host cannot say. */
   policy?(): Promise<unknown>;

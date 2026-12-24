@@ -8,11 +8,12 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, Kbd, Pill, Select, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
-import { BUILTINS } from "../core/builtins";
+import { OFFERED } from "../core/builtins";
 import { cellsFor } from "../core/grid";
 import { newKeys, noteSeen, readSeen, writeSeen } from "../core/newWidgets";
 import { SIZES, type Size, type WidgetData, type WidgetDecl } from "../core/types";
 import type { Store } from "../store";
+import { Capture } from "./Capture";
 import { catalogDrag, gridRef, modal, useStore } from "./ctx";
 import { GAP, ROW_H } from "./gridctl";
 
@@ -28,7 +29,7 @@ export interface CatEntry {
 
 /** Everything the catalog offers: built-ins, installed apps' widgets (every placement), then the Library's. */
 export function catalogEntries(store: Pick<Store, "decls" | "library">): CatEntry[] {
-  const builtins: CatEntry[] = BUILTINS.map((b) => ({ key: `b:${b.id}`, kind: "builtin", title: b.title, description: b.description, appId: DASH_APP, appName: "Dashboard", sizes: b.sizes, defaultSize: b.defaultSize, placements: ["dashboard"], builtinId: b.id, builtinIcon: b.icon }));
+  const builtins: CatEntry[] = OFFERED.map((b) => ({ key: `b:${b.id}`, kind: "builtin", title: b.title, description: b.description, appId: DASH_APP, appName: "Dashboard", sizes: b.sizes, defaultSize: b.defaultSize, placements: ["dashboard"], builtinId: b.id, builtinIcon: b.icon }));
   const app = (w: WidgetDecl, kind: "app" | "library"): CatEntry => ({ key: `${kind === "app" ? "a" : "l"}:${w.appId}:${w.id}`, kind, title: w.title, description: w.description ?? "", appId: w.appId, appName: w.appName, sizes: w.sizes, defaultSize: w.defaultSize, placements: w.placements ?? ["dashboard"], preview: w.preview, decl: w });
   const installed = store.decls.value.map((w) => app(w, "app"));
   const have = new Set(installed.map((e) => `${e.appId}/${e.decl!.id}`));
@@ -165,7 +166,7 @@ export function CatalogPreview({ e, size, width }: { e: CatEntry; size: Size; wi
     <div class="cat-pv" style={{ width: `${W * k}px`, height: `${H * k}px` }}>
       <div class="cat-pv-in" style={{ width: `${W}px`, height: `${H}px`, transform: `scale(${k})` }}>
         <WidgetCard size={size} title={e.title} icon={iconOf(store, e)} preset={widgetPreset("glass")} data={data}
-          body={data ? undefined : <div class="cat-desc"><span class="cat-desc-ic">{e.builtinIcon ? <Icon name={e.builtinIcon} size={22} /> : <Icon name="layers" size={22} />}</span><p>{e.description || (e.kind === "builtin" ? "Shows live information from Mini." : "No preview.")}</p></div>} />
+          body={data ? undefined : e.builtinId === "capture" ? <Capture inst={{ id: "preview", ref: { t: "builtin", id: "capture" }, size }} preview /> : <div class="cat-desc"><span class="cat-desc-ic">{e.builtinIcon ? <Icon name={e.builtinIcon} size={22} /> : <Icon name="layers" size={22} />}</span><p>{e.description || (e.kind === "builtin" ? "Shows live information from Mini." : "No preview.")}</p></div>} />
       </div>
     </div>
   );

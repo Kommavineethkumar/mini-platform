@@ -120,6 +120,10 @@ export function createHost(bridge: Bridge): HostApi {
       mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt, send: true, source: "dashboard", ...(attachments?.length ? { attachments } : {}) } });
       return "view";
     },
+    async sendIntent(intent, data, choose) {
+      const r = await mini.intents.send({ intent, data, ...(choose ? { choose: true } : {}) });
+      return { ok: r.ok, status: r.status ?? (r.ok ? "ok" : "error"), handler: r.handler, ...(r.error?.message ? { message: r.error.message } : {}) };
+    },
     toast: (t) => mini.ui.toast(t),
     async policy() { try { return await get("/api/v1/policy?context=current"); } catch { return null; } },
     async orgConfig() {

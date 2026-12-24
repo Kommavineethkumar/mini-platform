@@ -12,6 +12,7 @@ import { watchSuggestions, wireSuggestions } from "./ui/Suggested";
 import { watchCopyCall } from "./ui/copyCall";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { wirePastedTile } from "./ui/pastedTile";
+import { wirePins } from "./pinState";
 import { watchPointParts } from "./pointParts";
 import { watchStart } from "./startPublisher";
 import "./styles.css";
@@ -78,6 +79,8 @@ mini.ready().then(async () => {
   // A dropped event or a reconnect may have hidden an apps change: look again.
   mini.onResync?.(() => { if (store.hidden) store.oweDecls(); else void store.refreshDecls(); });
   mini.on("activity.appended", (e) => { const a = (e as { activity?: { appId?: string } }).activity; if (a?.appId === "dev.mini.dashboard" && !store.hidden) void store.pullInbox(); });
+
+  wirePins({ view: mini.view, initial: () => mini.intents?.initial() ?? null, onIntent: (fn) => { mini.on("intent", fn); }, onParams: (fn) => { mini.on("params", fn); }, store });
 
   await store.load();
   if (store.hidden) store.scheduler.pause();

@@ -8,6 +8,7 @@ import { Suggested, cards } from "./Suggested";
 import { WrittenForYou } from "./WrittenForYou";
 import { SendChecks } from "./SendChecks";
 import { ConfirmTile } from "./ActionTile";
+import { PinAsk } from "./PinAsk";
 import { PulseStrip, SetupChecklist, useSetupAndPulse } from "./Setup";
 import { useLazy } from "./lazy";
 import { audience } from "./Redacted";
@@ -136,7 +137,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const activeTitle = m?.t === "gallery" ? "Add widget" : m?.t === "builder" ? (m.edit ? "Edit widget" : "Build widget") : m?.t === "io" ? "Export or import"
     : m?.t === "reset" ? "Reset" : m?.t === "settings" ? "Widget settings" : store.editing.value ? "Editing" : "Overview";
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Dashboard"); } catch { /* not hosted */ } }, [activeTitle]);
-  useEffect(() => { const t = store.toastText.value; if (!t) return; const h = setTimeout(() => { if (store.toastText.value === t) store.toastText.value = undefined; }, 4200); return () => clearTimeout(h); }, [store.toastText.value]);
+  useEffect(() => { const t = store.toastText.value; if (!t) return; const h = setTimeout(() => { if (store.toastText.value === t) store.toastText.value = undefined; }, store.toastAction.peek() ? 9000 : 4200); return () => clearTimeout(h); }, [store.toastText.value]);
 
   return (
     <StoreCtx.Provider value={store}>
@@ -166,8 +167,9 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
         </div>
         </div>
         <div class="sr" aria-live="polite" role="status">{store.announce.value}</div>
-        {store.toastText.value && <div class="toast-pos"><Toast text={store.toastText.value} icon={store.toastIcon.value} {...(store.presetUndo.value ? { action: "Undo", onAction: () => store.undoPreset() } : {})} /></div>}
+        {store.toastText.value && <div class="toast-pos"><Toast text={store.toastText.value} icon={store.toastIcon.value} {...(store.presetUndo.value ? { action: "Undo", onAction: () => store.undoPreset() } : store.toastAction.value ? { action: store.toastAction.value.label, onAction: store.toastAction.value.run } : {})} /></div>}
         <ConfirmTile />
+        <PinAsk />
         {lookOn && lookMod && <lookMod.LookDialog store={store} id={m.id} />}
         {m?.t === "gallery" && galleryMod && <galleryMod.Gallery />}
         {m?.t === "builder" && builderMod && <builderMod.Builder edit={m.edit} seedAction={m.seed?.decl?.action} />}
