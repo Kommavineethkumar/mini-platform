@@ -492,6 +492,13 @@
       "title": "Labs: Plan a few blocks",
       "description": "Plan a few blocks, under the Start button, lines up two to five focus blocks: give each an intention and a length (or pick one of your tasks when that lab is on), move or remove them, and see when each would start and end with 5 minute breaks between. You start the first; when a block ends, a break and then Start next are offered, and nothing starts by itself. While a block runs, the times of the rest follow it. The plan is for today only: it is kept on this device for each workspace and clears at midnight or when its last block is done. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsQuietDial",
+      "type": "boolean",
+      "title": "Labs: A calmer timer",
+      "description": "While a focus block runs, a small menu under the dial chooses what it shows: the full clock, minutes only, or the ring with no numbers. The window title follows the choice, and without seconds the dial moves every 15 seconds. The exact time is there when you point at the dial, reach it with the keyboard or press it; a screen reader always gets the minutes left. The last minute, a pause and the end are said in words. The block is timed the same, and the choice is kept on this device for each workspace. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ]
 }

@@ -551,3 +551,13 @@ body {
 .plan-ahead .plan-b { display: flex; align-items: baseline; gap: var(--sp-2); }
 .plan-ahead .plan-t { flex: 1; min-width: 0; }
 .plan-ahead .plan-m { flex: none; }
+
+/* A calmer timer: a dial that shows less, and the small menu under it (QuietDialView.tsx). */
+.dial-peek { width: 100%; padding: 0; border: 0; border-radius: 50%; background: transparent; font: inherit; color: inherit; cursor: default; } /* style-ok: the shape of the ring it fills */
+.dial-peek:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -14px; }
+.dial-words { max-width: 160px; font-size: var(--fs-body); }
+.dial.last .arc { stroke: var(--accent); stroke-width: 4; }
+.dial.last .dial-words { color: var(--ink); font-weight: var(--fw-medium); }
+.ends-off { visibility: hidden; }
+.stage-card .face-choice { margin-top: calc(-1 * var(--sp-2)); }
+@media (forced-colors: active) { .dial.last .arc { stroke: Highlight; } }

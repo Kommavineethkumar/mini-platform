@@ -1,19 +1,22 @@
 import { Chip, Icon, inShell } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BarDryRunView, timeOfDay, useBarDryRun } from "./BarDryRun";
 import { BestHours } from "./BestHoursView";
 import { BlockPlanAhead, BlockPlanList, BlockPlanStart, useBlockPlan } from "./BlockPlanView";
 import { Durations } from "./Durations";
 import { FocusTasks, OpenTaskButton, useTaskLink } from "./FocusTasksView";
-import { BEST_HOURS_LAB, BLOCK_PLAN_LAB, FOCUS_TASKS_LAB, NEXT_STEP_LAB, PARK_LAB } from "./labs";
+import { BEST_HOURS_LAB, BLOCK_PLAN_LAB, FOCUS_TASKS_LAB, NEXT_STEP_LAB, PARK_LAB, QUIET_DIAL_LAB } from "./labs";
 import { NextStepCard, NextStepField, useNextStep } from "./NextStep";
 import { ParkedList, ParkField } from "./ParkThought";
+import { quietTitle, stepped } from "./quietDial";
+import { FaceChoice, QuietFaceView, usePeek, useTimerFace, type TimerFace } from "./QuietDialView";
 import { useLabs } from "./useLab";
 import { useParked } from "./useParked";
 
 export const APP_NAME = "Focus";
-const LABS = [FOCUS_TASKS_LAB, PARK_LAB, BEST_HOURS_LAB, NEXT_STEP_LAB, BLOCK_PLAN_LAB] as const;
+const LABS = [FOCUS_TASKS_LAB, PARK_LAB, BEST_HOURS_LAB, NEXT_STEP_LAB, BLOCK_PLAN_LAB, QUIET_DIAL_LAB] as const;
 const WORKSPACE_CHANGED = "Workspace changed; reopen Focus.";
 /** What the person reads for a failed call: the message alone, never the error's class name (`String(e)` gives "MiniApiError: ..."). */
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -67,9 +70,9 @@ const TICKS = Array.from({ length: 12 }, (_, i) => {
   return { x1: CX + r1 * Math.sin(a), y1: CX - r1 * Math.cos(a), x2: CX + r2 * Math.sin(a), y2: CX - r2 * Math.cos(a) };
 });
 
-function Dial(props: { fraction: number; time: string; caption: string; state: "idle" | "active" | "paused"; title?: string }) {
+function Dial(props: { fraction: number; time: string; caption: string; state: "idle" | "active" | "paused"; title?: string; last?: boolean; face?: ComponentChildren }) {
   const f = Math.min(1, Math.max(0, props.fraction));
-  return <div class={`dial ${props.state}`} title={props.title}>
+  return <div class={`dial ${props.state}${props.last ? " last" : ""}`} title={props.title}>
     <svg viewBox={`0 0 ${DIAL} ${DIAL}`} aria-hidden="true" focusable="false">
       <g class="ticks">
         {TICKS.map((t, i) => <line key={i} x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} />)}
@@ -77,10 +80,10 @@ function Dial(props: { fraction: number; time: string; caption: string; state: "
       <circle class="track" cx={CX} cy={CX} r={R} />
       <circle class="arc" cx={CX} cy={CX} r={R} stroke-dasharray={`${C} ${C}`} stroke-dashoffset={C * (1 - f)} transform={`rotate(-90 ${CX} ${CX})`} />
     </svg>
-    <div class="dial-face">
+    {props.face ?? <div class="dial-face">
       <p class="time">{props.time}</p>
       <p class="dial-caption">{props.caption}</p>
-    </div>
+    </div>}
   </div>;
 }
 
@@ -93,7 +96,13 @@ function TimerDial(props: {
   baseProgress: number;
   state: Status | undefined;
   onExpire: () => void;
+  /** A calmer timer (labs): what the dial and the window title show. Left out, they show the full clock. */
+  timer?: TimerFace;
 }) {
+  const face = props.timer?.face, quiet = face === "minutes" || face === "ring" ? face : undefined;
+  const peek = usePeek(!!quiet);
+  // A quiet dial moves by steps; only while the exact time is asked for does it follow every second.
+  const coarse = !!quiet && !peek.peeking;
   const [now, setNow] = useState(() => props.syncedAt);
   useEffect(() => {
     setNow(props.syncedAt);
@@ -101,20 +110,26 @@ function TimerDial(props: {
   useEffect(() => {
     if (props.paused || props.deadline === undefined) return;
     // No ticks while the shell has this frame parked; showing it again redraws at once if a second has passed.
-    const stopTick = mini.activeInterval(() => setNow(Date.now()), 1000);
+    const deadline = props.deadline;
+    const read = () => (coarse ? deadline - stepped((deadline - Date.now()) / 1000) * 1000 : Date.now());
+    const stopTick = mini.activeInterval(() => setNow(read()), 1000);
+    if (quiet) setNow(read());
     const settlement = setTimeout(() => { setNow(Date.now()); props.onExpire(); }, Math.max(0, props.deadline - Date.now()));
     return () => { stopTick(); clearTimeout(settlement); };
-  }, [props.paused, props.deadline]);
+  }, [props.paused, props.deadline, coarse]);
   const effectiveNow = Math.max(now, props.syncedAt);
   const seconds = !props.paused && props.deadline !== undefined ? Math.max(0, Math.ceil((props.deadline - effectiveNow) / 1000)) : props.remainingSeconds;
-  const windowTitle = focusTitle(props.state, seconds);
+  const drawn = quiet && !props.paused ? stepped(seconds) : seconds;
+  const windowTitle = quiet ? quietTitle(props.state?.session?.title || "Focus block", quiet, drawn, props.paused) : focusTitle(props.state, seconds);
   useEffect(() => { setTitle(windowTitle); }, [windowTitle]);
-  const progress = !props.paused && props.durationMin ? Math.min(1, Math.max(0, 1 - seconds / (props.durationMin * 60))) : props.baseProgress;
+  const progress = !props.paused && props.durationMin ? Math.min(1, Math.max(0, 1 - (coarse ? drawn : seconds) / (props.durationMin * 60))) : props.baseProgress;
   return <>
     <Dial state={props.paused ? "paused" : "active"} fraction={1 - progress} time={clock(seconds)} caption={props.paused ? "Paused" : "Remaining"}
-      title={props.durationMin ? `${props.durationMin} min block` : undefined} />
+      title={props.durationMin ? `${props.durationMin} min block` : undefined}
+      {...(quiet ? { last: !props.paused && drawn <= 60, face: <QuietFaceView face={quiet} seconds={drawn} paused={props.paused} exact={peek.peeking ? clock(seconds) : undefined} peek={peek.on} /> } : {})} />
     <progress class="sr-only" aria-label="Focus progress" value={progress} max={1} />
-    {!props.paused && props.deadline !== undefined && <p class="ends">Ends at {timeOfDay(props.deadline)}</p>}
+    {!props.paused && props.deadline !== undefined && <p class={quiet === "ring" && coarse ? "ends ends-off" : "ends"}>Ends at {timeOfDay(props.deadline)}</p>}
+    {props.timer && <FaceChoice timer={props.timer} />}
   </>;
 }
 
@@ -396,12 +411,13 @@ export function App() {
     return () => { alive.current = false; invalidate.current = () => {}; refreshPresets.current = () => {}; refreshStatus.current = () => {}; refreshDigests.current = () => {}; offStorage(); offHello(); offLag(); offVis(); offContext(); document.removeEventListener("visibilitychange", onVisibility); stopFallback(); clearTimeout(midnight); };
   }, []);
   // Labs, each off by default and followed live (labs.ts).
-  const [tasksLab = false, parkLab = false, hoursLab = false, nextLab = false, planLab = false] = useLabs(LABS);
+  const [tasksLab = false, parkLab = false, hoursLab = false, nextLab = false, planLab = false, quietLab = false] = useLabs(LABS);
   const taskLink = useTaskLink(tasksLab, draftWorkspace, state?.session);
   const parked = useParked(parkLab, draftWorkspace);
   const nextStep = useNextStep(nextLab, draftWorkspace, state?.session, title);
   const intentionInput = useRef<HTMLInputElement>(null);
   const plan = useBlockPlan(planLab, draftWorkspace, state?.session);
+  const timerFace = useTimerFace(quietLab, draftWorkspace);
   const [addingBlock, setAddingBlock] = useState(false);
   useEffect(() => { setAddingBlock(false); }, [state?.session?.startedAt, plan.planning]);
   /** The intention, changed by the person: typed, "Again", a task or a next step. */
@@ -564,6 +580,7 @@ export function App() {
         baseProgress={state?.progress ?? 0}
         state={state}
         onExpire={() => invalidate.current()}
+        {...(timerFace ? { timer: timerFace } : {})}
       />
       <div class="actions">
         <button type="button" class="cta" title={paused ? "Resume the timer" : "Pause the timer"} onClick={toggle} disabled={controlling || timerUnavailable}><Icon name={paused ? "play" : "pause"} size={14} stroke={1.6} />{paused ? "Resume" : "Pause"}</button>
@@ -604,9 +621,9 @@ export function App() {
           onStart={b => { const step = nextStep.taking(b.title); begin({ title: b.title, minutes: b.minutes }, answer => { plan.started(answer, b.id); taskLink.started(answer, b.task); nextStep.started(answer, step); }); }} />
       </>}
       {nextLab && state && composing && !(planning && plan.blocks.some(b => b.title === nextStep.offer?.step)) && <NextStepCard key={draftWorkspace} lab={nextStep} disabled={starting}
-        onUse={step => { intend({ title: step }); intentionInput.current?.focus(); setAnnouncement(`${step} is the intention. Press Start when you are ready.`); }} />}
+        onUse={step => { intend({ title: step }); intentionInput.current?.focus(); setAnnouncement(`${step} is the intention. ${planning ? "Press Add to plan to line it up." : "Press Start when you are ready."}`); }} />}
       {tasksLab && state && composing && <FocusTasks key={draftWorkspace} pickedId={taskLink.fromPick(title.trim())?.taskId} disabled={starting}
-        onPick={(task, place) => { taskLink.pick(task, place); intend({ title: task.title }); setAnnouncement(`${task.title} is the intention. Press Start when you are ready.`); }} />}
+        onPick={(task, place) => { taskLink.pick(task, place); intend({ title: task.title }); setAnnouncement(`${task.title} is the intention. ${planning ? "Press Add to plan to line it up." : "Press Start when you are ready."}`); }} />}
       {composing && <details class="custom" open={customOpen} onToggle={e => setCustomOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary><Icon name="plus" size={12} />Custom preset</summary>
         <div class="custom-row">
