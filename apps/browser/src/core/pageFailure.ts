@@ -15,7 +15,7 @@
 
 export type PageFailureKind =
   | "dns" | "offline" | "interrupted" | "refused" | "timeout" | "reset" | "cert" | "tls" | "proxy" | "redirects" | "blocked" | "invalid"
-  | "crash" | "stopped" | "closed" | "engine" | "grant" | "other";
+  | "crash" | "stopped" | "closed" | "engine" | "grant" | "app" | "other";
 
 /** What a button does. Each runs only on the person's press. */
 export type PageFix = "retry" | "reload" | "builtin";
@@ -80,6 +80,8 @@ const REDIRECTS = /\bERR_TOO_MANY_REDIRECTS\b|too many redirects/i;
 const BLOCKED = /\bERR_BLOCKED_BY_(?:CLIENT|ADMINISTRATOR|RESPONSE)\b/;
 const INVALID = /\bERR_(?:INVALID_URL|UNKNOWN_URL_SCHEME|DISALLOWED_URL_SCHEME|ADDRESS_INVALID|FILE_NOT_FOUND|INVALID_REDIRECT)\b|unsupported URL/i;
 
+/** A private, agent or project tab where Mini runs without its desktop app (pages.ts `iframeIsolationError`). */
+const NEEDS_APP = /only in the Mini desktop app/;
 /** The Browser's own sentence for a missing grant (pages.ts GRANT_HINT). */
 const GRANT = /^Mini hasn't allowed the Browser to show web pages\b/;
 /** The advice engineFailureText (engines/model.ts) puts after an engine's failure; the card gives it as buttons instead. */
@@ -281,6 +283,14 @@ export function pageFailure(input: PageFailureInput): PageFailure {
       safe: "Nothing was sent anywhere, and your other tabs keep working.",
       todo: "Check the address.",
       details: withCode(details),
+    };
+  }
+  if (NEEDS_APP.test(raw)) {
+    return {
+      kind: "app", tone: "blocked", title: "This tab needs the Mini desktop app",
+      happened: raw,
+      safe: nothingSent,
+      todo: input.url ? "Open this page in the Mini desktop app, or in an ordinary tab here." : "Open the Mini desktop app.",
     };
   }
   if (GRANT.test(raw)) {

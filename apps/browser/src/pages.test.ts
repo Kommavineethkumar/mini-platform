@@ -840,7 +840,7 @@ describe("iframe fallback", () => {
     const id = flags.private ? "private-tab" : "agent-tab";
     await open(id, "https://secret.example/", flags);
     await P.ensurePage(S.tabs.value.tabs.find((t) => t.id === id)!);
-    await vi.waitFor(() => expect(P.pages.value[id]?.failed).toContain("isolated browser engine"));
+    await vi.waitFor(() => expect(P.pages.value[id]?.failed).toContain("only in the Mini desktop app"));
     await P.navigate(id, "https://secret.example/next");
     expect(P.iframeSrc.value[id]).toBeUndefined();
     expect(wv.create).not.toHaveBeenCalled();
@@ -849,7 +849,7 @@ describe("iframe fallback", () => {
   it("does not fall back to an iframe for an isolated tab when the host role is unknown", async () => {
     wv.create.mockRejectedValue(new MiniApiError("unsupported_role", "no desktop"));
     await open("isolated", "https://secret.example/", { private: true });
-    await vi.waitFor(() => expect(P.pages.value.isolated?.failed).toContain("isolated browser engine"));
+    await vi.waitFor(() => expect(P.pages.value.isolated?.failed).toContain("only in the Mini desktop app"));
     expect(P.iframeSrc.value.isolated).toBeUndefined();
   });
 
@@ -1427,7 +1427,7 @@ describe("project profiles (Prompt 33)", () => {
     await open("p", "https://plain.example/");
     await vi.waitFor(() => expect(P.mode.value).toBe("iframe"));
     await open("a", "https://site.example/", { profile: "project-prj-acme" });
-    await vi.waitFor(() => expect(P.pages.value.a?.failed).toMatch(/Project profiles need/));
+    await vi.waitFor(() => expect(P.pages.value.a?.failed).toMatch(/project profile open pages only/));
     expect(P.iframeSrc.value.a).toBeUndefined();
   });
 });
