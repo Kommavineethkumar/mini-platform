@@ -155,5 +155,31 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     expect((await trips(asha)).map((x) => x.id).sort()).toEqual([lisbon, secret].sort());
     await until("an empty room", () => room.entries().length === 0);
     room.close();
+
+    // A trip without dates: Asha suggests some, Ben can too, and whoever goes sees the same dates once one of them picks those.
+    const porto: string = (await asha.action("trips.add.v1", { name: "Porto" })).trip.id;
+    await pa.press("All trips");
+    await until("Porto", () => pa.text().includes("Porto"));
+    await pa.opens(porto);
+    await pa.press("More");
+    await pa.press("Share with Studio…");
+    await pa.press("Share trip");
+    await pa.press("Suggest dates");
+    const [first, last] = await until("the boxes", () => { const all = [...document.querySelectorAll<HTMLInputElement>(".mini-dialog input")]; return all.length === 2 ? all : null; });
+    for (const [at, day] of [[first, "2030-05-14"], [last, "2030-05-21"]] as const) if (at) { at.value = day; at.dispatchEvent(new Event("input", { bubbles: true })); at.dispatchEvent(new Event("change", { bubbles: true })); }
+    await pa.press("Suggest");
+    await pa.says("14 to 21 May 2030");
+    await closed();
+    await pb.says("Porto");
+    await pb.opens(porto);
+    await pb.press("I’m going");
+    await pb.press("I can: 14 to 21 May 2030");
+    await pb.says("You and Asha can");
+    await pa.says("14 to 21 May 2030 suits everyone who is going.");
+    await pa.press("Use these dates");
+    for (const p of [pa, pb]) await p.says("Tue 14 May");
+    await until("Porto for Vic", async () => (await trips(vic)).some((x) => x.id === porto && x.dates === "14 to 21 May 2030"));
+    expect(pa.did.slice(-3)).toEqual(["shared it", "suggested dates", "set the dates"]);
+    expect(pb.did.slice(-2)).toEqual(["is going", "said which dates suit them"]);
   } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
 }, 90_000);

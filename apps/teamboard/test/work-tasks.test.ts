@@ -3,7 +3,9 @@
 import { afterEach, expect, it } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { linkOf, stored, type Work } from "../src/linkedWork";
+import type { Ctx } from "../src/core";
 import { personalApi, personalKey } from "../src/personal";
+import { privateKey, readPrivate, type PrivateWork } from "../src/privateWork";
 import { WORK_TASKS_MAX } from "../src/workTasks";
 import worker, { workerStore } from "../src/worker";
 import { PRIYA, fakePortal } from "./fake-portal";
@@ -116,6 +118,61 @@ it("reads a personal board's links as the board on this device wrote them, and m
   expect(await ask(about(NOTE), ctx)).toEqual({ total: 1, tasks: [{ id: task.id, title: "Fix login", column: "To do", done: false }] });
   await room.remove(key);
   expect(await ask(about(NOTE), ctx)).toEqual({ tasks: [], total: 0 });
+});
+
+/** A host with `storage.kv` beside the fake portal. */
+function withKv(p: ReturnType<typeof fakePortal>, actor: WorkerCtx["actor"], kv: Map<string, unknown>, more: Partial<WorkerCtx> = {}): WorkerCtx {
+  const ctx = p.ctxFor(actor);
+  return { ...ctx, ...more, cap: (async (cap: string, op: string, a: { key: string }) => (cap === "storage.kv" && op === "get" ? { value: kv.get(a.key) ?? null } : ctx.cap(cap, op, a as never))) as WorkerCtx["cap"] };
+}
+const app = (appId: string) => ({ kind: "app", appId }) as WorkerCtx["actor"];
+const FILE = { view: "main", params: { path: "docs/plan.md" } };
+
+it("tells an app which tasks its own thing is on, from what this person linked, and nobody else", async () => {
+  const p = fakePortal();
+  for (const title of ["Fix login", "Tell support"]) await create({ title }, p.ctxFor());
+  const [login, support] = p.tasks.map((t) => t.id) as [string, string];
+  const key = privateKey(p.ctxFor().context as Ctx);
+  const mine = (task: string, w: PrivateWork, at: number) => ({ task, at, ...w });
+  const kv = new Map<string, unknown>([[key, { v: 1, links: [
+    mine(support, { app: "dev.mini.files", title: "plan.md", back: FILE }, 2), mine(login, { app: "dev.mini.files", title: "plan.md", back: FILE }, 1),
+    mine(login, { app: "com.acme.tables", title: "Row 4", back: { view: "row", params: { row: 4 } } }, 3),
+  ] }]]);
+  p.calls.length = 0;
+  expect((await ask({ back: FILE }, withKv(p, app("dev.mini.files"), kv))).tasks.map((t) => t.id)).toEqual([login, support]);
+  expect((await ask({ back: { view: "row", params: { row: 4 } } }, withKv(p, app("com.acme.tables"), kv))).tasks.map((t) => t.id)).toEqual([login]);
+  // The same words from another app are another thing.
+  expect(await ask({ back: FILE }, withKv(p, app("com.acme.tables"), kv))).toEqual({ tasks: [], total: 0 });
+  expect(await ask({ back: FILE }, withKv(p, app("dev.mini.editor"), kv))).toEqual({ tasks: [], total: 0 });
+  // The room is not read for it, and nothing of the link goes to the portal.
+  expect(JSON.stringify(p.calls)).not.toMatch(/board\.work|plan\.md|dev\.mini\.files/);
+  for (const [actor, more] of [[{ kind: "user" }, {}], [{ kind: "agent" }, {}], [{ kind: "external", name: "x" }, {}], [app("dev.mini.files"), { task: "run_1" }]] as const)
+    await expect(ask({ back: FILE }, withKv(p, actor as WorkerCtx["actor"], kv, more as Partial<WorkerCtx>))).rejects.toMatchObject({ code: "forbidden" });
+  for (const back of [{ view: "main", params: { path: "../x" } }, { path: "docs/plan.md" }, "x"]) await expect(ask({ back } as never, withKv(p, app("dev.mini.files"), kv))).rejects.toMatchObject({ code: "invalid_input" });
+});
+
+it("answers the Browser for a page the board shares, whatever words were picked on it", async () => {
+  const p = fakePortal();
+  await create({ title: "Fix login" }, p.ctxFor());
+  p.rooms.set(ROOM, rows(["tsk_1", { from: "browser", title: "Docs", back: { url: "https://example.com/docs" } }, 1]));
+  const page = { back: { view: "main", params: { url: "https://example.com/docs?utm_source=x", quote: "words" } } };
+  expect(await ask(page, p.ctxFor(app("dev.mini.browser")))).toMatchObject({ total: 1, tasks: [{ id: "tsk_1" }] });
+  await expect(ask({ from: "browser", back: { url: "https://example.com/docs" } }, p.ctxFor())).rejects.toMatchObject({ code: "invalid_input" });
+});
+
+it("takes this person's own links away with a task deleted on the personal board", async () => {
+  const kv = new Map<string, unknown>(), context = { workspace: "local" };
+  const ctx = { actor: { kind: "user" }, context, settings: {}, log() {}, invoke: async () => ({}), async cap(_c: string, op: string, a: { key: string; value: unknown }) {
+    if (op === "get") return { value: kv.get(a.key) ?? null };
+    if (op === "set") { kv.set(a.key, structuredClone(a.value)); return {}; }
+    throw Object.assign(new Error(op), { code: "unsupported" });
+  } } as unknown as WorkerCtx;
+  const board = personalApi(workerStore(ctx), { workspace: "local" });
+  const a = await board.createTask({ title: "A" }), b = await board.createTask({ title: "B" });
+  const key = privateKey(context as Ctx);
+  kv.set(key, { v: 1, links: [a, b].map((t) => ({ task: t.id, at: 1, app: "dev.mini.files", title: "plan.md", back: FILE })) });
+  await worker["teamboard.task.delete.v1"]({ id: a.id }, ctx);
+  expect(readPrivate(kv.get(key)).map((l) => l.task)).toEqual([b.id]);
 });
 
 const CARD: Work = { from: "creative", title: "Book the room", back: { session: "s1", title: "Retro", kind: "review", card: "c1" } };

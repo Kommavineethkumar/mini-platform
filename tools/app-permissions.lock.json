@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.37.0",
+    "version": "1.38.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -68,7 +68,7 @@
     }
   },
   "dev.mini.bills": {
-    "version": "0.6.0",
+    "version": "0.7.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -177,7 +177,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.17.0",
+    "version": "0.18.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -227,7 +227,7 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.13.0",
+    "version": "1.14.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -372,7 +372,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.12.0",
+    "version": "1.13.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -431,7 +431,7 @@
     }
   },
   "dev.mini.reader": {
-    "version": "1.8.0",
+    "version": "1.9.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -588,7 +588,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.7.0",
+    "version": "0.8.0",
     "permissions": {
       "actions.invoke": {
         "actions": [

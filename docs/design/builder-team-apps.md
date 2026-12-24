@@ -68,15 +68,20 @@ It is there where Builder is open in a workspace or project, and nothing about i
 
 An app that keeps records for a team can't be judged by one person alone: does the board fill up, does the other one see who took a job?
 
-1. **Try it together** is under any app that keeps records in tables ([records](builder-app-records.md)), and in the maker's window.
-   The app starts again, and what anyone adds to it this way is there for everyone who does the same, at once. The line under it says
-   who is here: "Ben is here too. You see what each other adds."
+1. **Try it together** is under the app, and in the maker's window. An app that keeps records in tables
+   ([records](builder-app-records.md)) starts again, and what anyone adds to it this way is there for everyone who does the same, at once. The line under it says
+   who is here: "Ben is here too. You see what each other adds and selects."
 2. The app's own code runs as it will when it is finished and its records are shared ([shared records](builder-team-data.md)): it reads
    who added a record, and `mini.people()` gives the names of those who are trying it.
 3. They are records to try with. Nobody's own records are read, and none of these go into an app that someone copies or adds. They stay
    when the maker shows a newer version, or suggests one, so the same example can be tried with both. **Clear…** takes them away for
    everyone, and asks first. They also go when the maker stops showing the app.
 4. Without that press the app is tried alone, as before: what is typed in it stays in its frame and is not kept.
+
+5. **Select a part**, which is how a comment gets its place, also shows it to whoever tries the same version at that moment: a dashed ring
+   in the app, in the colour that this person has all over Mini, with their name on it, and "Ben points at Button: Add" under the app.
+   **Go to it** brings it into view. It lasts as long as the part is selected, and is never stored. This works in every app, with
+   records or without.
 
 ### Handing an app over
 
