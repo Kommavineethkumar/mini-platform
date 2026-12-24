@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { ErrorNote, MenuItem, MenuSep, Skeleton, Spinner, Toolbar, ToolbarButton, formatShortcut } from "@mini/kit";
 import { DATA_ACCEPT, DATA_MAX_BYTES, readData } from "../core/dataFile";
 import { earlier, pageFromScript, readHistory, remember, scriptTitle } from "../core/playHistory";
-import { ADD_VIEW_SNIPPET, FIRST_SCRIPT } from "../core/samples";
+import { EXAMPLE_VIEW, FIRST_SCRIPT } from "../core/samples";
 import type { Outcome } from "../core/session";
 import { listPages, savePage } from "../pages";
 import type { SurfaceProps } from "../services";
@@ -35,13 +35,13 @@ export function Playground({ services, inspect, active = true, incoming, announc
   const { session, store, openPages, onStored } = services;
   const [source, setSource] = useState<string | null>(null); // null: saved text not read yet
   const [result, setResult] = useState<Result>({ state: "idle" });
-  const [ran, setRan] = useState(0);
   const [history, setHistory] = useState<string[]>([]);
   const [chosen, setChosen] = useState(false); // the person edited or ran it in this view
   const text = useRef<string | null>(null); text.current = source;
   const saved = useRef<string>(); // as storage has it, as far as this view knows
   const signal = useRef<{ aborted: boolean } | null>(null);
   const running = result.state === "running";
+  const [exampleLeads, setExampleLeads] = useState(false);
 
   useEffect(() => { store.get<string>("play:source").then((kept) => { saved.current ??= kept; setSource((now) => now ?? kept ?? FIRST_SCRIPT); }); }, [store]);
   const edit = (next: string) => { setChosen(true); setSource(next); };
@@ -75,7 +75,8 @@ export function Playground({ services, inspect, active = true, incoming, announc
   }
 
   useEffect(() => { void store.get("play:history").then((saved) => setHistory((now) => (now.length ? now : readHistory(saved)))); }, [store]);
-  const keep = (script: string) => { if (!script.trim()) return; const next = remember(history, script); setHistory(next); void store.set("play:history", next); };
+  const scripts = useRef(history); scripts.current = history;
+  const keep = (script: string) => { if (!script.trim()) return; const next = remember(scripts.current, script); scripts.current = next; setHistory(next); void store.set("play:history", next); };
   // The script it replaces joins the list, run or not, so going back to it is one press too.
   const bringBack = (script: string) => { if (source !== null) keep(source); edit(script); setResult({ state: "idle" }); };
   const saveAsPage = async () => {
@@ -102,7 +103,14 @@ export function Playground({ services, inspect, active = true, incoming, announc
   };
   const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
 
-  async function run(mode: RunMode) {
+  /** The example takes the script's place, which stays under More, Earlier scripts, unless it is the untouched starter. */
+  const openExample = () => {
+    if (source !== null && source !== FIRST_SCRIPT) keep(source);
+    edit(EXAMPLE_VIEW);
+    void run("inspect", EXAMPLE_VIEW);
+  };
+
+  async function run(mode: RunMode, source = text.current) {
     if (source === null || signal.current) return;
     keep(source);
     setChosen(true);
@@ -114,7 +122,6 @@ export function Playground({ services, inspect, active = true, incoming, announc
     if (ctl.aborted) return setResult({ state: "stopped" });
     setResult({ state: "done", outcome, source, full: mode === "print" });
     if (!outcome.result.ok) return;
-    setRan((n) => n + 1);
     // A script that calls inspect() asked for it; "Run and inspect" opens the last inspected value, else the final one.
     const last = outcome.inspected.length - 1;
     if (mode === "inspect" || last >= 0) inspect(last >= 0 ? outcome.inspected[last] : outcome.result.value);
@@ -131,7 +138,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
       <input ref={picker} type="file" accept={DATA_ACCEPT} hidden aria-hidden="true" tabIndex={-1} data-data-file
         onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; void openData(f); }} />
       <Toolbar roving={false} role="group" label="Script actions" class="mo-toolbar">
-        <ToolbarButton kind="primary" icon="play" disabled={running} onClick={() => run("run")}>Run</ToolbarButton>
+        <ToolbarButton kind={exampleLeads ? "plain" : "primary"} icon="play" disabled={running} onClick={() => run("run")}>Run</ToolbarButton>
         <ToolbarButton kind="plain" icon="eye" disabled={running} title="Open the result as an object you can explore" onClick={() => run("inspect")}>Run and inspect</ToolbarButton>
         {running && <ToolbarButton kind="plain" icon="stop" onClick={() => { if (signal.current) signal.current.aborted = true; }}>Stop</ToolbarButton>}
         <MenuButton iconOnly icon="more" label="More" width={280}>
@@ -152,8 +159,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
       </Toolbar>
       {data.error && <ErrorNote error={data.error} />}
       {data.said && <p role="status" class="mo-note">{data.said}</p>}
-      <Coach services={services} ran={ran} running={running}
-        onAddView={() => { if (source !== null) edit(`${source.trimEnd()}\n\n${ADD_VIEW_SNIPPET}`); }}
+      <Coach services={services} running={running} onLead={setExampleLeads} onExample={openExample}
         onLoadSample={async () => { await services.loadSample(); onOpenSurface("notebook"); }} />
       {source === null ? <Skeleton height={200} /> : <Editor value={source} onChange={edit} onRun={run}
         errorLine={failed && result.state === "done" && result.source === source ? failed.line : undefined} />}

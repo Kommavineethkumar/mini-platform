@@ -35,6 +35,9 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
 - **Take back** removes one's own comment and puts its words back in the box, to be changed or let go. What was begun and not sent is still
   there when the comments are opened again, until the app is closed. Guests and viewers read.
 - Someone who removes a record takes its comments out of sight. They come back with it.
+- **While the app is closed**, Mini's own **What changed** ([collaboration-framework.md](collaboration-framework.md)) says that something was
+  done here: "Priya added a deal", "commented on a deal", "shared these records". One line for each kind of record, never which one or
+  what it says. A press opens the app with the list above already open, one's own name first.
 
 - The line is drawn again when a teammate comes or goes. The keyboard stays on the button it was on; where that button is gone it
   goes to the last one, which only closes.
@@ -135,6 +138,9 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
   the list, cannot be put back from here.
 - A room holds 2,000 entries, 64 KB each, 4 MB together. That is per table. An app alone on one Mini can keep 20,000 records.
   Sharing with more than 2,000 in one table is refused before anything is sent.
+- What changed is told only of what a person did by hand: within a few seconds of a press or a key, and once the Portal has it. What the
+  app does by itself, what its actions do for the Agent and what is changed offline is not. An app published before this tells nothing
+  until it is published again.
 - A comment can be taken back by whoever wrote it, not by an admin; an admin can delete the shared records with all of them.
 - Every record, and what is said about it, is seen by everyone in the workspace. There is no "only my manager sees this": do not share salaries this way.
 

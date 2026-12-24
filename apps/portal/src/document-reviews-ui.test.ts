@@ -3,7 +3,7 @@
 // (the latest revision, page 1), and when no handler can open it the available page text is shown instead.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 
 
@@ -41,6 +41,7 @@ vi.mock("./portal", async (orig) => {
   },
 }; });
 
+beforeAll(() => import("./sections/DocumentReviews"), 30_000);
 const root = document.createElement("div");
 afterEach(() => { render(null, root); world.list = "reviews"; world.listReads = 0; world.context.workspace = "review-workspace"; world.sent.length = 0; world.reader = true; world.reply = null; world.fallbackReads = 0; world.fallbackHasText = true; world.fallbackHold = null; world.failFallback = false; world.latestListed = 2; world.latestDetail = 2; world.notePage = null; world.secondNote = false; world.detail = { id: "drv_1", projectId: "p1" }; world.fallback = { id: "drv_1", projectId: "p1", page: 1 }; });
 
@@ -119,7 +120,7 @@ it("does not open an older revision when Portal listed a newer document review",
   world.latestListed = 3;
   const { DocumentReviews } = await import("./sections/DocumentReviews");
   await act(async () => { render(h(DocumentReviews, { projectId: "p1" }), root); });
-  await vi.waitFor(() => expect(root.textContent).toContain("Vendor plan · rev 3"));
+  await vi.waitFor(() => expect(root.textContent).toContain("Vendor plan · Revision 3"));
   await act(() => root.querySelector<HTMLButtonElement>("button.portal-rowbtn")?.click());
   await vi.waitFor(() => expect(root.textContent).toContain("Portal returned older document review details."));
   expect(root.textContent).not.toContain("Open in Reader");
@@ -171,7 +172,7 @@ it.each([{ prior: 3, listed: 4 }, { prior: 4, listed: 3 }])(
     world.latestListed = listed;
     world.latestDetail = 3;
     await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
-    await vi.waitFor(() => expect(root.textContent).toContain(`Vendor plan · rev ${listed}`));
+    await vi.waitFor(() => expect(root.textContent).toContain(`Vendor plan · Revision ${listed}`));
     await vi.waitFor(() => expect(root.textContent).toContain("Portal returned older document review details."));
     expect(root.textContent).not.toContain("Open in Reader");
     expect(world.sent).toHaveLength(1);

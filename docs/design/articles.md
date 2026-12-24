@@ -53,6 +53,31 @@ hour at most, and may miss some." A real feed always wins: it is looked for firs
 * **What it cannot do.** Posts that only a page's script draws, release notes that are all on one page, and dates without a year.
 * The Browser offers "Follow this site" only on a page that names a feed. For other sites, Add is the way.
 
+## Videos and podcasts
+
+A video channel and a podcast offer their posts like any site. What comes is a description and something to play, so it is shown as that.
+
+* **What counts as one** (`core/playsIn.ts`). YouTube names its video; a player named for the post (PeerTube, Vimeo) or a file of sound or video
+  attached to it does too. It stays an article when its text is one: at least 100 words for each minute of the recording (a text that was
+  read out has about 150, notes have far fewer), and from 150 words on, or 400 when no length is given or a player is named. An episode
+  with a number is always an episode. A video in the text or loosely beside it changes nothing. Posts kept by older versions stay as
+  they are until their site sends something new; they are then filled in, and stay read.
+* **Time is not mixed.** Reading, and watching and hearing, are said apart: "24 new from 7 sites, about 38 minutes to read and 3 to watch or
+  hear (at least 1 h 54 min)". "At least" when a site gives no length for some, as YouTube does for all. No length is guessed.
+* **Opening one** shows its picture, one button (**Watch** or **Listen**) and the description or notes. Times at the start or end of a line
+  lead to that moment on YouTube, whose addresses can say so. A video opens on its page; an episode opens its sound file, because its page is
+  often only that of the show. "Get the whole post", minutes to read, how far it was read, and reading aloud are not there for it.
+* **No player here.** An app may only load through the host, 10 MB a request and a whole answer at a time, which is less than most episodes;
+  loading from the sites themselves would tell each of them who is listening, and needs a wider permission. The Browser plays them already, and has
+  controls for what plays in another tab.
+* **Saving, and ready offline,** keep the notes and the picture, or the address when there are no notes, never the page of the player. The
+  copy says that watching needs a connection. Pressing Watch or Listen on a saved one puts it under Finished.
+* **The short version** shows its title and length, and asks for no line: descriptions are half advertising.
+* **Leaving them out** needs no setting: a video is found by the word "video" and an episode by "podcast", whatever the title says, and Fewer
+  like this offers that word. It also finds articles that mention it, as every word does.
+* **Adding.** The page of a channel, an @name or a show works when it names its posts. A YouTube address with the channel's id also works when
+  the page does not. An address whose page cannot be read at all (not on the public web, not there, refused) offers no Save page.
+
 ## From the Browser
 
 * **Read page later** (the Browser's own list of addresses) also keeps the page itself here while Articles is on: one press, one
@@ -126,9 +151,9 @@ Saved, so there is one way to search; the field under Sites only finds a site by
   Reader keep, found by their words too, and a press quotes one with the article's address. Each opens here at its place. Only the person
   and Notes are answered; followed sites, their posts and the copies made to be ready offline are not listed.
 
-## Listen
+## Read aloud
 
-* **Listen** (or L) reads the article aloud from where the person is: the title, headings, paragraphs, points of lists, and "Picture:" with its
+* **Read aloud** (or L; "Listen" is only the button of a podcast) reads the article aloud from where the person is: the title, headings, paragraphs, points of lists, and "Picture:" with its
   caption. Not code, tables, addresses, or a picture's description. The bar under the article has pause, one paragraph back and on, speed, stop.
 * **Not through Voice.** `voice.speak.v1` is for a short answer: it returns before it has spoken, takes 1200 letters, opens Voice, and may
   listen afterwards. Articles uses what Voice itself speaks with, `speechSynthesis`, in its own view, so it needs no permission. The voice

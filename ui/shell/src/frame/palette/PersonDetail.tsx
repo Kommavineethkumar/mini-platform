@@ -37,7 +37,7 @@ export function PersonDetail({ item, people, deps }: { item: PaletteItem; people
     if (!r) return;
     const t = setTimeout(() => people.look(r.person), PERSON_REST_MS);
     return () => clearTimeout(t);
-  }, [r?.person.key]);
+  }, [r?.person.key, r?.person.kept]);
   if (!r) return null;
   const t = people.togetherWith(r.person), parts = t ? togetherParts(t) : [], verbs = people.verbs(item);
   const team = r.person.from === "team";

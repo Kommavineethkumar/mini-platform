@@ -87,7 +87,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
       {shared ? sharing?.canStop && <MenuItem icon="lock" onClick={pick(() => setOpen("stop"))}>Stop sharing…</MenuItem>
         : <MenuItem icon="trash" danger onClick={pick(() => void remove())}>Delete trip</MenuItem>}
     </Popover>}
-    {open === "edit" && <TripForm trip={trip} planned={[...data.days.flatMap((d) => d.entries), ...data.outside].filter((e) => e.kind === "item").length} onClose={() => setOpen(null)} onSave={async (v) => {
+    {open === "edit" && <TripForm trip={trip} planned={[...data.days.flatMap((d) => d.entries), ...data.outside].filter((e) => e.kind === "item").length} due={(data.todo ?? []).filter((t) => t.day && !t.done).length} onClose={() => setOpen(null)} onSave={async (v) => {
       const r = await trips.call("trips.update.v1", { trip: trip.id, ...v }, made.current);
       setOpen(null);
       const now = await desk.reload(), out = now && r.trip.from ? now.outside.length : 0;
