@@ -25,8 +25,6 @@ export interface Todos {
   /** The way in, for the notes list. */
   row: ComponentChildren;
   page: ComponentChildren;
-  /** Put the page away (another one takes its place). */
-  close: () => void;
   /** Tick (or untick) one to-do through Notes' own save; answers why not in words, or null. Works with the switch off too. */
   tick: (todo: Todo, done: boolean) => Promise<string | null>;
   /** Another page takes the editor's place. */
