@@ -7,7 +7,8 @@ import type { CollabHost } from "./collab";
 import { errorFrom } from "./http";
 import { MiniApiError } from "./errors";
 import { isRecord, sameData } from "./protocol";
-import { didWords, mountTeamBar, titleOf, titleOfAll, type DidWhat, type TableWords } from "./teamBar";
+import { didWords, mountTeamBar, personOn, titleOf, titleOfAll, type BarApp, type DidWhat, type TableWords } from "./teamBar";
+import { offerNames } from "./teamNames";
 import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
 import { teamShown, type RecordAt, type TeamShown } from "./teamShown";
 
@@ -141,7 +142,7 @@ const byHand = (): boolean => (typeof navigator === "undefined" ? undefined : na
 const itemKey = (table: string | null) => (table && table.length <= 100 ? `records:${table}` : "records");
 
 /** One store for the page over both: the app's own while records are private, the team's while they are shared. */
-export function pageStore(own: PageStore, team: TeamRecords, tables: readonly string[], did: Did = () => {}, talk?: (table: string, id: string) => void, shown?: Pick<TeamShown, "at" | "can" | "hand">): PageStore {
+export function pageStore(own: PageStore, team: TeamRecords, tables: readonly string[], did: Did = () => {}, talk?: (table: string, id: string) => void, shown?: Pick<TeamShown, "at" | "can" | "hand">, kept: (on: RecordAt, was: RecordValue | undefined, now: RecordValue) => void = () => {}): PageStore {
   /** What the page was last given of each shared record: what an edit started from. */
   const given = new Map<string, Map<string, RecordValue>>(tables.map((t) => [t, new Map()]));
   const seen = (t: string) => { const m = given.get(t) ?? new Map<string, RecordValue>(); given.set(t, m); return m; };
@@ -174,7 +175,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       if (!shared()) { own.put(t, record, from); return; }
       const base = seen(t).get(record.id), value = outgoing(t, record), hand = byHand();
       seen(t).set(record.id, value);
-      team.store(t).set(record.id, value, base).then(() => { if (hand && team.sent(t, record.id) && !(base && sameData(base, value))) did(base ? "changed" : "added", t); }, (e) => undo(e, t, record));
+      team.store(t).set(record.id, value, base).then(() => { if (hand && team.sent(t, record.id) && !(base && sameData(base, value))) { did(base ? "changed" : "added", t); kept({ table: t, id: record.id }, base, value); } }, (e) => undo(e, t, record));
     },
     drop(t, id) {
       if (!shared()) { own.drop(t, id); return; }
@@ -248,12 +249,17 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
     bridge.post("shared.did", { words: didWords(what, on, o.words, many), item: { key: itemKey(on), title: titleOfAll(on ? [on] : o.tables, o.words) }, whole: true });
   };
   let talk: ((table: string, id: string) => void) | undefined;
-  const shown = teamShown(bridge, team, (table, value) => { const t = titleOf(table, value, o.words); return t.charAt(0).toUpperCase() + t.slice(1); });
+  const told = teamShown(bridge, team, (table, value) => { const t = titleOf(table, value, o.words); return t.charAt(0).toUpperCase() + t.slice(1); });
+  // Somebody whose name is on the record is most likely whom it goes to: they are chosen already.
+  let handed: Parameters<NonNullable<BarApp["onHand"]>>[0] | undefined;
+  const shown: TeamShown = { ...told, hand: (on, to) => { told.hand(on, to ?? personOn(team, o.words, on)); handed?.(on); } };
+  let kept: Parameters<NonNullable<BarApp["onKept"]>>[0] | undefined;
   team.onState(() => shown.look());
   for (const t of o.tables) team.store(t).subscribe(() => shown.look());
-  const store = pageStore(o.store, team, o.tables, did, (t, id) => talk?.(t, id), shown);
-  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, onTalk: (cb) => { talk = cb; }, ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
+  const store = pageStore(o.store, team, o.tables, did, (t, id) => talk?.(t, id), shown, (on, was, now) => kept?.(on, was, now));
+  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, onTalk: (cb) => { talk = cb; }, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; }, ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
     onShow: (on) => shown.at("line", on ?? null), can: shown.can, hand: shown.hand, ...(bridge.onRecordPressed ? { onSent: bridge.onRecordPressed } : {}) });
+  offerNames(o.doc ?? document, team, o.words);
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);
   return store;
 }

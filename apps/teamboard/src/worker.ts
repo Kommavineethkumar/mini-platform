@@ -520,7 +520,7 @@ export default defineWorker<Actions>({
   async "teamboard.today.todo.tick.v1"(input, ctx) {
     mayPick(ctx.actor, ctx.task);
     const today = dayString(new Date()), store = workerStore(ctx), key = todayKey(ctx.context as Ctx), done = input?.done !== false;
-    if (!boardLab(ctx.settings, PLAN_LAB)) throw Object.assign(new Error("Plan today is off. Turn it on in Settings › Labs."), { code: "conflict" });
+    if (!boardLab(ctx.settings, PLAN_LAB)) throw Object.assign(new Error("Plan today is off. Turn it on in Settings › Advanced › Labs."), { code: "conflict" });
     const { todo } = picksOn(parseKept(await store.get(key), today), today).find((p) => p.id === input?.id) ?? {};
     const line = todo && tickInput(todo, done, ctx.context.workspace);
     if (!line) throw Object.assign(new Error("That to-do is not in your plan for today any more."), { code: "not_found" });
@@ -534,7 +534,7 @@ export default defineWorker<Actions>({
   async "teamboard.today.pick.v1"(input, ctx) {
     mayPick(ctx.actor, ctx.task);
     const today = dayString(new Date()), ask = readCarry(input, today);
-    if (!boardLab(ctx.settings, PLAN_LAB)) throw Object.assign(new Error("Plan today is off. Turn it on in Settings › Labs."), { code: "conflict" });
+    if (!boardLab(ctx.settings, PLAN_LAB)) throw Object.assign(new Error("Plan today is off. Turn it on in Settings › Advanced › Labs."), { code: "conflict" });
     let was = new Set<string>();
     const kept = await writeKept(workerStore(ctx), todayKey(ctx.context as Ctx), today, (k) => { was = new Set(picksOn(k, ask.day).map((p) => p.id)); return carry(k, ask); });
     const now = new Set(picksOn(kept, ask.day).map((p) => p.id));

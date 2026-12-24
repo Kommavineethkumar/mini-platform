@@ -154,7 +154,7 @@ export function Glide() {
 
   const select = (i: number, opts: { overview?: boolean } = {}) => {
     const s = live.current;
-    if (!s || s.phase !== "choose") return;
+    if (s?.phase !== "choose") return;
     const next: Session = { ...s, sel: stepIndex(i, 0, s.items.length), overview: opts.overview ?? false };
     update(next);
     anim.current?.to(camVec(choiceCamera(next)));
@@ -184,7 +184,7 @@ export function Glide() {
 
   const land = (i?: number) => {
     const s = live.current;
-    if (!s || s.phase !== "choose") return;
+    if (s?.phase !== "choose") return;
     const sel = i ?? s.sel;
     // The chosen view as it stands now: the session's list is a snapshot, so views may have closed or focus moved since.
     const it = findItem(layout.peek(), s.items[sel]?.id);
@@ -220,7 +220,7 @@ export function Glide() {
 
   const cancel = () => {
     const s = live.current;
-    if (!s || s.phase !== "choose") return;
+    if (s?.phase !== "choose") return;
     update({ ...s, phase: "leaving", overview: false });
     waypoint.current = null;
     const a = anim.current;

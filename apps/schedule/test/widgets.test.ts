@@ -329,7 +329,7 @@ describe("the widget action", () => {
     log: () => {},
   });
 
-  it.each([false, true])("shows only this account and organization in the Schedule widget (River: %s)", async labsRiver => {
+  it.each([false, true])("shows only this account and organisation in the Schedule widget (River: %s)", async labsRiver => {
     const { default: worker } = await import("../src/worker");
     const start = at(5, 9), now = vi.spyOn(Date, "now").mockReturnValue(at(5, 8));
     const context = { account: "acc", org: "org", workspace: "ws1", ...(labsRiver ? { project: "pr1" } : {}) };
@@ -343,7 +343,7 @@ describe("the widget action", () => {
     const data = {
       [`${prefix("acc", "org")}/e/review`]: saved("Current team review", 0),
       [`${prefix("different-account", "org")}/e/review`]: saved("Different account fixture", -10 * 60_000),
-      [`${prefix("acc", "different-org")}/e/review`]: saved("Different organization fixture", -5 * 60_000),
+      [`${prefix("acc", "different-org")}/e/review`]: saved("Different organisation fixture", -5 * 60_000),
       [`${ONLY_ME}/e/reminder`]: saved("Only me reminder", 40 * 60_000),
     };
     const fixture = ctx({ labsRiver }, data);

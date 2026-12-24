@@ -1,7 +1,7 @@
 /* Review and commit (Labs, commit/ChangesView.tsx): the list with the message under it, and one file's change beside it. It
    stands over the file and its tabs and leaves the status bar in sight. */
 .ed .col:has(> .ed-commit) { position: relative; }
-.ed .ed-commit { position: absolute; inset: 0 0 calc(26px * var(--text-scale) + var(--bw)); z-index: 4; /* style-ok: over the file and its tabs, under the Editor's own panels */ display: flex; flex-direction: column; min-height: 0; background: var(--ground-solid); outline: none; font-size: var(--fs-sm); color: var(--ink2); }
+.ed .ed-commit { position: absolute; inset: 0 0 calc(var(--status-h) + var(--bw)); z-index: 4; /* style-ok: over the file and its tabs, under the Editor's own panels */ display: flex; flex-direction: column; min-height: 0; background: var(--ground-solid); outline: none; font-size: var(--fs-sm); color: var(--ink2); }
 .ed .ed-commit { --exit: on; --exit-scale: var(--motion-settle-sm); }
 .ed .gc-head { flex: none; display: flex; align-items: center; gap: var(--sp-25); min-height: calc(var(--bar-h) + var(--bw)); box-sizing: border-box; padding: 0 var(--sp-15) 0 var(--sp-3); border-bottom: 1px solid var(--hair); }
 .ed .gc-head h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }

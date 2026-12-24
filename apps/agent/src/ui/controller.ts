@@ -154,7 +154,8 @@ import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitMerged, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import { actionMessage, type SurfaceActed, type SurfaceShown } from "../core/surface";
-import { keptChange, noteGroupUndone, putGroupBack, type TogetherChange } from "../core/together";
+import { keptChange, noteGroupUndone, putGroupBack, type MadeChange, type TogetherChange } from "../core/together";
+import { leaveOff } from "../core/together-run";
 import { createSurfaceWaits } from "./surfaceModel";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
 import { ghostRewind, ghostShownText, type GhostSent } from "../core/replay-ghost";
@@ -1458,7 +1459,7 @@ export class Controller {
 
   private unavailableModelMessage(): string {
     if (!this.state.modelsLoaded) return "Mini is still checking available models.";
-    return this.state.modelsError ? "Could not check available models. Retry the model check." : "Add a model in Settings › Models first.";
+    return this.state.modelsError ? "Could not check available models. Retry the model check." : "Add a model in Settings › Agent › Models first.";
   }
 
   private windowsLearning = false;
@@ -5080,11 +5081,11 @@ export class Controller {
   async compact(focus = ""): Promise<void> {
     const conv = this.state.conv;
     if (!conv) {
-      this.set({ error: "There is nothing to summarize yet." });
+      this.set({ error: "There is nothing to summarise yet." });
       return;
     }
     if (this.state.session.running) {
-      this.set({ error: "Wait for the agent to finish before summarizing the chat." });
+      this.set({ error: "Wait for the agent to finish before summarising the chat." });
       return;
     }
     if (!this.state.models.length) {
@@ -5098,10 +5099,10 @@ export class Controller {
       const { compactChat } = await loadEngine(), cfg = readSettings(this.mini.settings);
       const r = await this.store.withBotLock(conv.id, () => compactChat(this.platform, { conversationId: conv.id, provider: pm.provider, model: pm.model, contextWindow: this.window(), focus: focus || undefined, ...easyOptions(cfg), modelPrices: cfg.modelPrices }));
       this.set({
-        info: !r ? "Nothing to summarize yet." : r.replaced ? `Summarized ${r.replaced} earlier message${r.replaced === 1 ? "" : "s"}${r.writer ? ` with ${this.state.models.find((m) => m.id === r.writer)?.name ?? r.writer}` : ""}.` : `Shortened ${r.shrunk} old tool result${r.shrunk === 1 ? "" : "s"}.`,
+        info: !r ? "Nothing to summarise yet." : r.replaced ? `Summarised ${r.replaced} earlier message${r.replaced === 1 ? "" : "s"}${r.writer ? ` with ${this.state.models.find((m) => m.id === r.writer)?.name ?? r.writer}` : ""}.` : `Shortened ${r.shrunk} old tool result${r.shrunk === 1 ? "" : "s"}.`,
       });
     } catch (e) {
-      this.set({ error: `Could not summarize the chat: ${errMessage(e)}` });
+      this.set({ error: `Could not summarise the chat: ${errMessage(e)}` });
     } finally {
       this.set({ compacting: false });
     }
@@ -8286,13 +8287,18 @@ export class Controller {
       const files = (conv.checkpoints ?? []).flatMap((x) => x.files);
       // One that was under way when Mini closed may or may not be there.
       for (const x of together.changes) if (x.state === "making") x.state = "unknown";
-      const back: TogetherChange[] = [];
+      const back: TogetherChange[] = [], loaded = new Map<number, MadeChange>();
       await putGroupBack({
         p: this.byPress(), together, task: `together:${stepId}`,
         ctx: conv.projectId ? { workspace: conv.projectWorkspace, project: conv.projectId } : undefined,
-        load: (i) => keptChange(this.store.kv, together.changes[i], next.steps, files),
+        load: async (i) => {
+          const made = await keptChange(this.store.kv, together.changes[i], next.steps, files);
+          if (made) loaded.set(i, made);
+          return made;
+        },
         onBack: (i) => {
-          const change = together.changes[i];
+          const change = together.changes[i], made = loaded.get(i);
+          if (made) leaveOff(next, made);
           back.push(change);
           const step = next.steps.find((x) => x.id === change.stepId);
           if (step) step.takenBack = true;

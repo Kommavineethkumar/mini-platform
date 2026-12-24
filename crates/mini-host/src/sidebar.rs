@@ -1212,7 +1212,7 @@ mod kin_tests {
             id: "dev.mini.browser".into(),
             version: "0.1.0".into(),
             dir: dir.path().to_path_buf(),
-            manifest,
+            manifest: manifest.into(),
             scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
             enabled: true,
             required: false,

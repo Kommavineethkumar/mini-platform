@@ -228,7 +228,7 @@ export function SidebarWidgets() {
   // A set the person gave a time comes by itself while the sidebar is there (state/mySetsStore.ts).
   useEffect(watchSetTimes, []);
   const full = sidebarFull.value;
-  const judge = (): "ok" | "no" | "full" => { const g = draggingWidget.current; if (!g || !g.placements.includes("sidebar")) return "no"; return full ? "full" : "ok"; };
+  const judge = (): "ok" | "no" | "full" => { const g = draggingWidget.current; if (!g?.placements.includes("sidebar")) return "no"; return full ? "full" : "ok"; };
   const over = (e: DragEvent) => { if (!e.dataTransfer?.types.includes(WIDGET_DRAG_TYPE)) return; e.preventDefault(); const j = judge(); e.dataTransfer.dropEffect = j === "ok" ? "copy" : "none"; setDrop(j); };
   const dropped = (e: DragEvent) => {
     const g = draggingWidget.current; setDrop("");
@@ -240,7 +240,7 @@ export function SidebarWidgets() {
   const addName = full ? `Widgets (${list.length} of ${SIDEBAR_WIDGETS_MAX})` : "Add widget";
   const addTitle = full ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets` : undefined;
   return (
-    <div class="sb-widgets" role="region" aria-label="Widgets" data-rest-scope="" data-drop={drop || undefined} {...({ ondragover: over, ondragleave: () => setDrop(""), ondrop: dropped } as Record<string, unknown>) /* lower case: the DOM event names, whatever the engine exposes */}>
+    <section class="sb-widgets" aria-label="Widgets" data-rest-scope="" data-drop={drop || undefined} {...({ ondragover: over, ondragleave: () => setDrop(""), ondrop: dropped } as Record<string, unknown>) /* lower case: the DOM event names, whatever the engine exposes */}>
       {list.length > 0 && (
         <div class="sw-head">
           <SectionHead id={WIDGETS_FOLD} title="Widgets" count={list.length} />
@@ -262,6 +262,6 @@ export function SidebarWidgets() {
           <Icon name="plus" size={13} /><span class="t">{addName}</span>
         </button>
       )}
-    </div>
+    </section>
   );
 }

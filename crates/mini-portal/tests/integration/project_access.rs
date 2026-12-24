@@ -106,7 +106,7 @@ fn the_view_explains_direct_workspace_and_inherited_org_access() {
 
     let adam = person(&view, &t.adam_id).expect("an org admin is listed");
     assert_eq!(reason_kinds(adam), ["org", "project"]);
-    assert!(adam["reasons"][0]["text"].as_str().unwrap().contains("every project in the organization"));
+    assert!(adam["reasons"][0]["text"].as_str().unwrap().contains("every project in the organisation"));
     let op = person(&view, &me_id(&p, &t.c.w.op)).expect("the org owner is listed");
     assert_eq!(reason_kinds(op), ["operator", "org"]);
     assert!(person(&view, &me_id(&p, &t.c.outsider)).is_none(), "someone with no path in is not listed");
@@ -143,7 +143,7 @@ fn an_org_admins_access_is_reported_as_kept_and_stays_kept() {
     assert!(pv["lost"].as_array().unwrap().is_empty());
     assert_eq!(pv["keptBecause"][0]["kind"], "org");
     let summary = pv["summary"].as_str().unwrap();
-    assert!(summary.starts_with("Nothing changes for adam") && summary.contains("organization admin"), "{summary}");
+    assert!(summary.starts_with("Nothing changes for adam") && summary.contains("organisation admin"), "{summary}");
 
     let done = p.ok(apply(&p, &t, &t.mia, change, &pv["fingerprint"]));
     assert_eq!(done["verification"]["ok"], true);

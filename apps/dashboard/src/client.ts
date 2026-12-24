@@ -1,5 +1,6 @@
 // The Dashboard's view of the host, as one typed interface. The real implementation talks HTTP with the app token and the
 // SDK; tests use a fake with the same shape. Everything the person could read as an error is turned into plain words here.
+import type { ActionsWanted } from "@mini/sdk";
 import { widgetOptionProblems, type Context, type WidgetOption } from "@mini/types";
 import type { ActionDef, JsonSchema, Size, WidgetDecl } from "./core/types";
 import { MIN_REFRESH, SIZES } from "./core/types";
@@ -45,7 +46,8 @@ export interface PressOptions { onPending?: () => void; onAllowed?: () => void; 
 
 export interface HostApi {
   widgets(): Promise<WidgetList>;
-  actions(): Promise<ActionDef[]>;
+  /** The actions here. All of them is a couple of megabytes: whoever knows which it looks for names them in `only`. */
+  actions(only?: ActionsWanted): Promise<ActionDef[]>;
   /** Run an action to draw a widget. A `none` action that needs a decision is reported, never waited for. `at`: in another place the person has; the host refuses one they do not. */
   invokeRead(action: string, input: unknown, at?: Context): Promise<unknown>;
   /**

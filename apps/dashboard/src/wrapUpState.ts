@@ -154,7 +154,7 @@ export class WrapUp {
 
   /** What was picked for today, which of today's times are over and which are to come, which to-dos in Notes were for today, and what this Board can do. A missing or odd answer says nothing. */
   private async plan(): Promise<Pick<WrapInput, "picks" | "passed" | "day" | "canPick" | "fixed" | "dated">> {
-    const { store } = this, all = await store.host.actions().catch(() => null), ids = new Set(all?.map((a) => a.id));
+    const { store } = this, all = await store.host.actions({ ids: [DATED_TODOS, PLANNED_TODAY, PICK_TASKS, UPDATE_TASK], apps: [TEAMBOARD_APP, CHECKIN_APP] }).catch(() => null), ids = new Set(all?.map((a) => a.id));
     if (!this.gone) this.canCheckin.value = !!all?.some((a) => a.appId === CHECKIN_APP);
     const now = this.now(), first = new Date(now); first.setHours(12, 0, 0, 0); first.setDate(first.getDate() - TODO_DAYS);
     const todos = this.decl(NOTES_APP, "todos") && ids.has(DATED_TODOS) ? store.readOther(DATED_TODOS, { today: dayOf(now), from: dayOf(first.getTime()), to: dayOf(now) }).catch(() => null) : null;

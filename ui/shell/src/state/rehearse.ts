@@ -181,7 +181,7 @@ export function rehearsalFor(id: StepId, s: Scene, keys?: string): Rehearsal {
     case "labs": {
       const card: Box = { x: st.x + st.w / 2 - 170, y: st.y + st.h / 2 - 60, w: 340, h: 120 };
       const sw: Box = { x: card.x + 20, y: card.y + 58, w: card.w - 40, h: 36 };
-      return { path: [s.from, { x: sw.x + sw.w - 22, y: sw.y + sw.h / 2 }], ghosts: [{ kind: "panel", box: card, label: "Settings › Labs", delay: 0 }, { kind: "switch", box: sw, label: "A new idea", delay: 0.16 }] };
+      return { path: [s.from, { x: sw.x + sw.w - 22, y: sw.y + sw.h / 2 }], ghosts: [{ kind: "panel", box: card, label: "Settings › Advanced › Labs", delay: 0 }, { kind: "switch", box: sw, label: "A new idea", delay: 0.16 }] };
     }
   }
 }

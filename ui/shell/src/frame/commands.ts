@@ -436,7 +436,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "closeWindow", title: "Close window", sub: "Close or hide this window", keywords: ["close", "hide", "main", "runtime", "window"], icon: "x", available: () => true, shortcut: "Mod+Shift+W" },
   { name: "detachPane", title: "Open this pane in a new window", sub: "It leaves this window; bring it back from Windows…", keywords: ["detach", "pop out to its own window", "focused", "tear off", "pop out", "new window"], icon: "window", available: () => !!focused.value && !(isRuntimeWindow && layout.value.items.length <= 1) },
   { name: "openAsApp", title: "Open this pane as an app", sub: onLinux("Its own window and its own icon in the taskbar and app launcher", `Its own window and its own icon in ${dockName()}`), keywords: ["fledge", "open as an app", "own app", "standalone app", "dock icon", "taskbar", "launcher"], icon: "box", available: () => !isRuntimeWindow && !!focused.value && canOpenAsApp(focused.value) },
-  { name: "editShortcuts", title: "Change keyboard shortcuts…", sub: "Settings › Shortcuts: find an action and record its key", keywords: ["shortcuts", "keys", "keyboard", "hotkey", "chord", "bind", "rebind", "record", "hyper", "caps lock"], icon: "keyboard", available: () => true },
+  { name: "editShortcuts", title: "Change keyboard shortcuts…", sub: "Settings › General › Shortcuts: find an action and record its key", keywords: ["shortcuts", "keys", "keyboard", "hotkey", "chord", "bind", "rebind", "record", "hyper", "caps lock"], icon: "keyboard", available: () => true },
   { name: "layoutLab", title: "Try moving panes and windows", sub: "A practice page for layouts", keywords: ["layout & runtime lab", "runtimes", "practice", "layout", "lab", "magnet", "detent", "runtime", "windows", "tear off", "merge", "tour"], icon: "columns", available: () => true },
   ...LAYOUT_MODES.map((m) => ({
     name: modeCommand(m.id),
@@ -676,7 +676,7 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(STARTER_PREFIX)) return runStarterCommand(name);
   // Tab for the desk (labs.desktab; frame/deskTabCommands.ts).
   if (DESKTAB_NAMES.includes(name)) return runDeskTabCommand(name);
-  const run = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : undefined;
+  const run = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (run) run();
   return Boolean(run);
 }

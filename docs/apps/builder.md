@@ -160,14 +160,14 @@ what to do.
 
 ## Copy an app to another workspace (Labs)
 
-With **Copy an app to another workspace** on in Settings › Labs, `Copy to another workspace…` is under More and in an app's menu under
+With **Copy an app to another workspace** on in Settings › Advanced › Labs, `Copy to another workspace…` is under More and in an app's menu under
 Your apps, when you have another workspace. Mini asks where it goes and says what goes along and what stays. Copy the same app again
 to bring that copy to your newest version, or a copy to bring your changes back to the app it came from. When both were changed, Mini
 offers to put both together where that works ([how it works](../design/builder-carry.md)).
 
 ## Board kits (Labs)
 
-With **Board kits** on in Settings › Labs, `New…` also offers `Board kit`: the colours, words, small objects and starting boards
+With **Board kits** on in Settings › Advanced › Labs, `New…` also offers `Board kit`: the colours, words, small objects and starting boards
 (scenes) for the boards that agents draw in Canvas. It has three parts, `Look`, `Objects` and `Scenes`, beside a board that shows
 each change at once in light or dark.
 

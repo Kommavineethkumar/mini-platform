@@ -465,7 +465,7 @@ export class Store {
   private edit(fn: (d: Doc) => Doc, what: Omit<Step, "before">): void {
     this.kept = false; this.added = undefined;
     const d = this.doc.value; if (!d) return;
-    if (this.fixed.value) { this.say("Your organization sets this dashboard, so it can't be changed here.", "info"); return; }
+    if (this.fixed.value) { this.say("Your organisation sets this dashboard, so it can't be changed here.", "info"); return; }
     const next = fn(d);
     if (next === d) return;
     if (!this.joined && !sameLayout(d, next)) this.keep(d, what);
@@ -582,7 +582,7 @@ export class Store {
   place(o: { app: string; widget: string; size: Size; cell?: { col: number; row: number }; cols?: Cols; style?: unknown; input?: Record<string, unknown> }): { ok: true; id: string; index: number } | { ok: false; reason: string } {
     const d = this.doc.value;
     if (!d) return { ok: false, reason: "Your dashboard is still loading." };
-    if (this.fixed.value) { const reason = "Your organization sets this dashboard, so it can't be changed here."; this.say(reason, "warn"); return { ok: false, reason }; }
+    if (this.fixed.value) { const reason = "Your organisation sets this dashboard, so it can't be changed here."; this.say(reason, "warn"); return { ok: false, reason }; }
     const decl = this.decls.value.find((w) => w.appId === o.app && w.id === o.widget);
     const lib = decl ? undefined : this.library.value.find((w) => w.appId === o.app && w.id === o.widget);
     if (!decl) { const reason = lib ? `Install ${lib.appName} first to use ${lib.title}.` : "That widget is not available any more."; this.say(reason, "warn"); return { ok: false, reason }; }
@@ -623,7 +623,7 @@ export class Store {
   applyPreset(id: PresetId): void {
     const preset = presetOf(id);
     if (!preset || !this.doc.value) return;
-    if (this.fixed.value) { this.say("Your organization sets this dashboard, so it can't be changed here.", "info"); return; }
+    if (this.fixed.value) { this.say("Your organisation sets this dashboard, so it can't be changed here.", "info"); return; }
     if (id === "default") { this.resetToDefault(); this.did("Switched to the Default layout."); return; }
     const { doc, missing } = presetDoc(id, this.decls.value);
     this.replaceDoc(doc);
@@ -632,7 +632,7 @@ export class Store {
   /** Add the Today briefing and Bots to this dashboard, keeping everything already on it. */
   addCommandCenter(): void {
     const d = this.doc.value; if (!d) return;
-    if (this.fixed.value) { this.say("Your organization sets this dashboard, so it can't be changed here.", "info"); return; }
+    if (this.fixed.value) { this.say("Your organisation sets this dashboard, so it can't be changed here.", "info"); return; }
     const r = addCommandCenter(d, this.decls.value);
     if (r.doc !== d) this.show(r.doc.items.find((i) => !d.items.includes(i))?.id);
     if (r.doc !== d) this.edit(() => r.doc, { said: `${r.added.join(" and ")} taken off again.` });

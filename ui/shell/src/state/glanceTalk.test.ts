@@ -145,7 +145,7 @@ describe("what it says about a problem", () => {
     expect(talkError({ kind: "setup", message: "x" })).toMatchObject({ fix: "voice" });
     const mic = talkError({ kind: "mic_denied", message: "Allow it in Settings, then try again. Mini can't open these settings for you.", steps: ["One"] });
     expect(mic).toEqual({ title: "Mini can't use the microphone", text: "Allow it in Settings, then try again.", steps: ["One"], fix: "microphone" });
-    expect(talkError({ kind: "transcribe", message: "Set up a model in Settings › Models." })).toMatchObject({ fix: "models" });
+    expect(talkError({ kind: "transcribe", message: "Set up a model in Settings › Agent › Models." })).toMatchObject({ fix: "models" });
     expect(talkError(null)).toEqual({ title: "That did not work", text: "Something went wrong." });
   });
 });

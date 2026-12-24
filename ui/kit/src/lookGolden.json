@@ -377,7 +377,7 @@
  ],
  "linux.css": [
   "@font-face{font-family: \"Mini Emoji\";src: local(\"Noto Color Emoji\"), local(\"NotoColorEmoji\"), local(\"Twemoji\"), local(\"JoyPixels\");unicode-range: U+1F1E6-1F1FF, U+1F300-1F64F, U+1F680-1F6FF, U+1F900-1F9FF, U+1FA70-1FAFF;}",
-  ":root[data-platform=\"linux\"]{--sans: \"Mini Emoji\", -webkit-system-font, system-ui, var(--cjk), sans-serif;--mono: \"Google Sans Code\", monospace, var(--cjk-mono), var(--cjk);--cjk: \"Noto Sans CJK SC\", \"Source Han Sans SC\", \"Noto Sans SC\", \"WenQuanYi Micro Hei\", \"Noto Sans CJK JP\", \"Noto Sans CJK KR\", \"IPAPGothic\", \"NanumGothic\";--cjk-mono: \"Noto Sans Mono CJK SC\";}",
+  ":root[data-platform=\"linux\"]{--sans: -webkit-system-font, \"Mini Emoji\", system-ui, var(--cjk), sans-serif;--mono: \"Google Sans Code\", monospace, var(--cjk-mono), var(--cjk);--cjk: \"Noto Sans CJK SC\", \"Source Han Sans SC\", \"Noto Sans SC\", \"WenQuanYi Micro Hei\", \"Noto Sans CJK JP\", \"Noto Sans CJK KR\", \"IPAPGothic\", \"NanumGothic\";--cjk-mono: \"Noto Sans Mono CJK SC\";}",
   ":root[data-platform=\"linux\"][data-han=\"ja\"]{--cjk: \"Noto Sans CJK JP\", \"Source Han Sans\", \"Source Han Sans JP\", \"Noto Sans JP\", \"IPAPGothic\", \"VL PGothic\", \"Noto Sans CJK SC\", \"Noto Sans CJK KR\";--cjk-mono: \"Noto Sans Mono CJK JP\", \"IPAGothic\";}",
   ":root[data-platform=\"linux\"][data-han=\"ko\"]{--cjk: \"Noto Sans CJK KR\", \"Source Han Sans K\", \"Source Han Sans KR\", \"Noto Sans KR\", \"NanumGothic\", \"UnDotum\", \"Noto Sans CJK SC\", \"Noto Sans CJK JP\";--cjk-mono: \"Noto Sans Mono CJK KR\", \"NanumGothicCoding\";}",
   ":root[data-platform=\"linux\"][data-han=\"zh-Hant\"]{--cjk: \"Noto Sans CJK TC\", \"Source Han Sans TC\", \"Noto Sans TC\", \"AR PL UMing TW\", \"WenQuanYi Micro Hei\", \"Noto Sans CJK JP\", \"Noto Sans CJK KR\";--cjk-mono: \"Noto Sans Mono CJK TC\";}",
@@ -1416,7 +1416,7 @@
   ".mini-seg > button:active:not([aria-selected=\"true\"]){background-color: var(--press);}",
   ".mini-seg > button[aria-selected=\"true\"]{color: var(--ink);transition: color var(--dur-fast) var(--ease);}",
   ".mini-seg > button:focus-visible{outline-offset: -1px;}",
-  ".mini-seg .thumb{position: absolute;z-index: 0;top: 2px;bottom: 2px;left: 0;border-radius: var(--r-sm);background: var(--raised);box-shadow: var(--pill-shadow);transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease);will-change: transform;pointer-events: none;}",
+  ".mini-seg .thumb{position: absolute;z-index: 0;top: 2px;bottom: 2px;left: 0;border-radius: var(--r-sm);background: var(--raised);box-shadow: var(--pill-shadow);transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease);pointer-events: none;}",
   ".dark .mini-seg .thumb{background: #26262b;}",
   ".mini-seg:not(.ready) .thumb{transition: none;}",
   ".mini-tabs{position: relative;display: flex;gap: 18px;padding-bottom: 1px;box-shadow: inset 0 -1px 0 var(--hair);max-width: 100%;overflow-x: auto;overflow-y: hidden;scrollbar-width: none;}",

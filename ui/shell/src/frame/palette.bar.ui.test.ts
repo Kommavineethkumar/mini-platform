@@ -85,7 +85,7 @@ describe("Palette · bar", () => {
   const NAMES: Record<string, string> = { [FILES]: "Files", [NOTES]: "Notes" };
   const HOST_ACTIONS = Object.entries(ACTIONS).flatMap(([appId, list]) => list.map(([id, title]) => ({ id, title, sideEffect: "none", handler: "worker", appId, appName: NAMES[appId] })));
 
-  let paneEls: HTMLElement[] = [];
+  const paneEls: HTMLElement[] = [];
   const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
   const palette = () => env.root.querySelector<HTMLElement>(".palette")!;
   const sections = () => [...env.root.querySelectorAll(".pal-sec")].map((s) => s.textContent);
@@ -127,9 +127,6 @@ describe("Palette · bar", () => {
     Object.assign(mockApi, {
       actions: async () => HOST_ACTIONS, coreSettings: async () => ({}), iconUrl: () => "",
     });
-  });
-
-  beforeEach(() => {
     apps.value = [];
     layout.value = emptyLayout();
     focusedId.value = null;
@@ -146,7 +143,7 @@ describe("Palette · bar", () => {
       act(() => render(h(Palette, {}), env.root)); await flush();
       expect(palette().classList.contains("anchored")).toBe(false);
       expect(palette().getAttribute("style")).toBeNull();
-      expect(palette().getAttribute("aria-label")).toBe("Command palette");
+      expect(palette().getAttribute("aria-label")).toBe("Command bar");
       expect(env.root.querySelector(".pal-bar-tail")).toBeNull();
       expect(sections()[0]).toBe("Actions");
       expect(sections()).not.toContain("In Notes");
@@ -354,9 +351,6 @@ describe("Palette · answers", () => {
         invoke: async (r: InvokeRequest) => { invokes.push(r); return { status: "ok", invocation: "i", output: OUTPUT[r.action] ?? {} }; },
         usage: async () => usageInfo.peek() ?? { enabled: false, apps: [] }, usageRecord: async () => ({}),
     });
-  });
-
-  beforeEach(() => {
     palettePins.value = [];
     barAnswers.value = [];
     invokes.length = 0;
@@ -523,9 +517,6 @@ describe("Palette · copycall", () => {
     Object.assign(mockApi, {
       actions: async () => HOST_ACTIONS, coreSettings: async () => ({}), iconUrl: () => "", invoke: vi.fn(async () => ({ status: "ok" })),
     });
-  });
-
-  beforeEach(() => {
     writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText, readText: async () => "" } });
     apps.value = [{ id: NOTES, enabled: true, version: "1", scope: { kind: "personal" }, manifest: { name: "Notes", views: [{ id: "main", title: "Notes" }], actions: [] } }] as never;
@@ -859,9 +850,6 @@ describe("Palette · flows", () => {
         invoke: async (r: InvokeRequest) => { invokes.push(r); return { status: "ok", invocation: "i", output: {} }; },
         usage: async () => usageInfo.peek() ?? { enabled: false, apps: [] }, usageRecord: async () => ({}),
     });
-  });
-
-  beforeEach(() => {
     palettePins.value = [];
     invokes.length = 0;
     lassoSelection.value = null;
@@ -1402,9 +1390,6 @@ describe("Palette · paste call", () => {
     Object.assign(mockApi, {
       actions: async () => HOST_ACTIONS, coreSettings: async () => ({}), iconUrl: () => "", invoke: vi.fn(async () => ({ status: "ok" })),
     });
-  });
-
-  beforeEach(() => {
     apps.value = [{ id: NOTES, enabled: true, version: "1", scope: { kind: "personal" }, manifest: { name: "Notes", views: [{ id: "main", title: "Notes" }], actions: [] } }] as never;
     layout.value = emptyLayout();
     labBar.value = false;
@@ -1515,9 +1500,6 @@ describe("Palette · reel", () => {
     Object.assign(mockApi, {
       actions: async () => HOST_ACTIONS, coreSettings: async () => ({}), iconUrl: () => "", invoke: (r: { action: string }) => invoke(r),
     });
-  });
-
-  beforeEach(() => {
     apps.value = [{ id: NOTES, enabled: true, version: "1", scope: { kind: "personal" }, manifest: { name: "Notes", views: [{ id: "main", title: "Notes" }], actions: [] } }] as never;
     layout.value = emptyLayout();
     labBar.value = false;
@@ -1760,9 +1742,6 @@ describe("Palette · undo", () => {
         invoke: async (r: InvokeRequest) => { invokes.push(r); return { status: "ok", invocation: "i", output: OUTPUT[r.action] ?? {} }; },
         usage: async () => usageInfo.peek() ?? { enabled: false, apps: [] }, usageRecord: async () => ({}),
     });
-  });
-
-  beforeEach(() => {
     palettePins.value = [];
     barUndo.value = null; barUndoAsk.value = null;
     invokes.length = 0;

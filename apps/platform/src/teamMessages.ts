@@ -95,7 +95,7 @@ export async function teamMessages(ctx: WorkerCtx, input: { with?: unknown; conv
 async function calledSo(ctx: WorkerCtx, at: Place, c: MailItem, me: Address, to: string): Promise<void> {
   // Two projects can each have a “general”. The card says only `to`, so it has to fit one of the person's conversations and no other.
   const [all, where] = await Promise.all([conversationsOf(ctx, at, me), placesOf(ctx, at)]), same = (a: string, b: string) => flat(a).toLowerCase() === flat(b).toLowerCase();
-  const title = titleOf(c, me), full = (x: MailItem) => `${titleOf(x, me)} · ${where(x) || "everyone in the organization"}`;
+  const title = titleOf(c, me), full = (x: MailItem) => `${titleOf(x, me)} · ${where(x) || "everyone in the organisation"}`;
   const twice = (name: string) => all.some((x) => x.id !== c.id && (same(titleOf(x, me), name) || same(full(x), name)));
   const name = [title, full(c)].find((n) => !twice(n));
   if (!name) throw coded("conflict", `The person has more than one conversation called “${title}” in the same place, so this one is answered in Mini, in Portal's Messages.`);

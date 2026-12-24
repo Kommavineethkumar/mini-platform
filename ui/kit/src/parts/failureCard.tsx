@@ -13,7 +13,7 @@
 // Only the head and the three sentences are live; the diff, the offer, the actions and the details sit outside it, so a
 // changing offer, a ticked line or opening Details is not announced again. Escape closes open details and gives focus back to
 // their button. CSS in failureCard.css.
-import { ComponentChildren, JSX } from "preact";
+import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Icon, useFieldId } from "../components";
 import type { IconName } from "../icons";
@@ -223,9 +223,9 @@ export function FailureCard({ title, happened, safe, todo, staged, tone = "error
         </div>
       )}
       {hasDetails && open && (
-        <div class="mini-fail-details" id={detailsId} role="region" aria-label={L.details}>
+        <section class="mini-fail-details" id={detailsId} aria-label={L.details}>
           {typeof details === "string" ? <pre class="mono">{details}</pre> : details}
-        </div>
+        </section>
       )}
     </div>
   );

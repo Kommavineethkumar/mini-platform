@@ -127,7 +127,7 @@ export function AroundNote({ lib, about, trail, setTrail, go, back, openAt, setV
         onPointerEnter={() => setLit(tie)} onPointerLeave={() => setLit(null)} onFocusIn={() => setLit(tie)} onFocusOut={() => setLit(null)}>
         <button type="button" class="links-go" data-land={tie} title={`Put “${n.note.title}” in the middle`} onClick={() => put({ id: n.note.id, ...(link ? { link } : {}) })}
           onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); openAt(n.note.id, tie, link); } }}>
-          <span class="links-title">{n.note.title}</span>
+          <span class="links-title" dir="auto" title={n.note.title}>{n.note.title}</span>
           <span class="sr-only">: </span>
           {first && <Said link={first} />}
           {(n.links.length > 1 || n.both) && <span class="links-more">{[n.both ? "Links both ways" : "", n.links.length > 1 ? `In ${n.links.length} places` : ""].filter(Boolean).join(" · ")}</span>}
@@ -162,7 +162,7 @@ export function AroundNote({ lib, about, trail, setTrail, go, back, openAt, setV
       <div ref={grid} class="links-around">
         <svg ref={svg} class="links-lines" aria-hidden="true">{[...into.map((n) => `into:${n.note.id}`), ...out.map((n) => `out:${n.note.id}`)].map((t) => <path key={t} data-tie={t} class={lit === t ? "lit" : undefined} />)}</svg>
         <section ref={middle} class="links-middle" aria-label="The note in the middle" data-flip-key={id}>
-          <h3>{note.title}</h3>
+          <h3 dir="auto">{note.title}</h3>
           <p>Edited {ago(note.updatedAt).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase())}</p>
           {note.opening && <p class="links-opening">{note.opening}</p>}
           <button type="button" class="btn sm primary" data-land="middle" onClick={() => openAt(id, "middle", stop?.link)}>Open note</button>
@@ -178,7 +178,7 @@ export function AroundNote({ lib, about, trail, setTrail, go, back, openAt, setV
               <li key={b.id}>
                 <button type="button" class="links-go" data-land={`near:${b.id}`} title={`Put “${b.title}” in the middle`} onClick={() => put({ id: b.id })}
                   onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); openAt(b.id, `near:${b.id}`); } }}>
-                  <span class="links-title">{b.title}</span><span class="sr-only">: </span><span class="links-said">{b.why}</span>
+                  <span class="links-title" dir="auto" title={b.title}>{b.title}</span><span class="sr-only">: </span><span class="links-said">{b.why}</span>
                 </button>
                 {fixes && <Button size="sm" label={`Link “${note.title}” to “${b.title}”`} busy={busy} onClick={() => void fixes.link(note, b.title)}>Link</Button>}
               </li>

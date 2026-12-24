@@ -129,7 +129,7 @@ const ALL: readonly SettingEntry[] = [
   },
   {
     id: "command:setting.transparency", title: "Reduce transparency", icon: "eye", names: ["reduced transparency"],
-    at: { section: "appearance", row: "transparency" }, stored: { core: TRANSPARENCY_KEY }, about: "Turns menus, the launcher and glass solid.",
+    at: { section: "appearance", row: "transparency" }, stored: { core: TRANSPARENCY_KEY }, about: "Turns menus, the command bar and glass solid.",
     value: () => transparencyPref.value,
     options: () => [{ value: "reduced", label: "On", words: ON }, { value: "full", label: "Off", words: OFF }, { value: "system", label: "Match the system", words: ["system", "auto"], said: "It matches the system" }],
     set: (v) => setTransparency(v as Transparency),
@@ -166,7 +166,7 @@ const ALL: readonly SettingEntry[] = [
   }),
   onOff({
     id: "command:setting.topbar-search", title: "Search in the top bar", icon: "search", names: ["top bar search", "search entry"], shows: true, mainOnly: true, here: topBar,
-    at: { section: "appearance", row: "topbar-search" }, stored: { device: "mini.topbar.search" }, about: "A search button in the top bar that opens the launcher.",
+    at: { section: "appearance", row: "topbar-search" }, stored: { device: "mini.topbar.search" }, about: "A search button in the top bar that opens the command bar.",
     on: () => topbarSearchEntry.value, turn: (on) => { topbarSearchEntry.value = on; },
   }),
   onOff({
@@ -247,13 +247,13 @@ const ALL: readonly SettingEntry[] = [
     at: { section: "general", row: "keep-running" }, about: "Mini keeps working when its last window is closed.",
   }, KEEP_KEY, keepView),
   onOff({
-    id: "command:setting.pick-up", title: "Pick up again", icon: "history", names: ["recent things in the launcher"], loses: true,
-    at: { section: "general", row: "launcher-pick-up" }, stored: { device: OPENED_OFF_KEY }, about: "Before you type, the launcher shows the last few things you opened from it. Turning it off empties the list.",
+    id: "command:setting.pick-up", title: "Pick up again", icon: "history", names: ["recent things in the command bar"], loses: true,
+    at: { section: "general", row: "launcher-pick-up" }, stored: { device: OPENED_OFF_KEY }, about: "Before you type, the command bar shows the last few things you opened from it. Turning it off empties the list.",
     on: () => openedOn.value, turn: keepOpened, off: { label: "Off, and empty the list", said: "Off. The list is empty" },
   }),
   onOff({
-    id: "command:setting.next-up", title: "Show what is next", icon: "clock", names: ["next event in the launcher", "missed reminders"],
-    at: { section: "general", row: "launcher-next-up" }, stored: { device: NEXT_UP_OFF_KEY }, about: "Before you type, the launcher shows an event that is about to start, or a reminder you have not answered.",
+    id: "command:setting.next-up", title: "Show what is next", icon: "clock", names: ["next event in the command bar", "missed reminders"],
+    at: { section: "general", row: "launcher-next-up" }, stored: { device: NEXT_UP_OFF_KEY }, about: "Before you type, the command bar shows an event that is about to start, or a reminder you have not answered.",
     on: () => nextUpOn.value, turn: showNextUp,
   }),
 ];

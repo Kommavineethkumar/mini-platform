@@ -4,10 +4,12 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Button } from "@mini/kit";
 import { emptyVoiceSession, type VoiceSessionState } from "@mini/sdk/voice-session";
 import { readSettings } from "../src/core/settings";
 import type { Host } from "../src/platform/host";
 import { Main } from "../src/ui/Main";
+import { SpeakBox } from "../src/ui/SpeakBox";
 
 const voice = vi.hoisted(() => ({ state: null as unknown as VoiceSessionState }));
 vi.mock("@mini/sdk", () => ({ mini: {
@@ -39,6 +41,18 @@ describe("Voice", () => {
     expect(root.querySelector("main h1")?.textContent).toBe("Voice");
     expect(root.querySelector("main h2")?.textContent).toBe("Voice needs a speech model");
     expect(live()).toEqual([]);
+  });
+
+  it("leads with typing while nothing can write down speech, and says what speaking needs before it is pressed", async () => {
+    const box = async (engineLabel: string, value = "") => {
+      const speech = { state: { ...emptyVoiceSession(), engineLabel }, call: async () => undefined };
+      await act(async () => { render(<SpeakBox label="Debrief text" value={value} onText={() => {}} speech={speech} onStart={() => {}} onBusy={() => {}} long={{ placeholder: "", speak: "Record a debrief" }} first={(_busy, deaf) => <Button kind={deaf ? "primary" : ""}>Make a draft</Button>} />, root); });
+      return [...root.querySelectorAll(".btn.primary")].map((b) => b.textContent);
+    };
+    expect(await box("No voice model")).toEqual(["Make a draft"]);
+    expect(root.textContent).toContain("To say it instead, Voice needs a speech model. Add one in Settings › Agent › Models.");
+    expect(await box("On this device")).toEqual(["Record a debrief"]);
+    expect(root.textContent).not.toContain("needs a speech model");
   });
 
   it("says its state, not the words still being heard, and then the answer", async () => {
