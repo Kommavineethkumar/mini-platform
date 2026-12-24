@@ -652,8 +652,9 @@ async fn dropping_the_flow_handle_releases_a_paused_shell() {
     assert!(first > 0 && mgr.info(&id).unwrap()["status"] == "running");
     drop(flow); // the view closed; the shell must go on running to the end without anyone watching
     wait_exited(&mgr, &id);
-    let (_tx, _rx, snap) = mgr.attach(&id).unwrap();
-    assert!(String::from_utf8_lossy(&snap).contains("FLOW-DONE"));
+    // The exit can be known a moment before the last of the output is read into the scrollback.
+    let out = read_until(&mgr, &id, "FLOW-DONE", Duration::from_secs(10)).await;
+    assert!(out.contains("FLOW-DONE"));
 }
 
 #[tokio::test]

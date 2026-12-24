@@ -14,8 +14,15 @@ export type NotesRoom = CollabRoom<Note, NotesArrangement>;
 export type NotesStore = Pick<typeof api, "list" | "search" | "create" | "update" | "remove">;
 
 export const NOTES_ROOM = "notes";
-/** The personal fork of the team room. */
+/** The personal fork of a workspace's team room. */
 export const COPY_ROOM = "notes.personal";
+/** The personal fork for `scope`. Each project has its own: what is personal is kept per workspace, and its projects share that. */
+export function copyRoom(scope: Pick<CollabScope, "kind" | "projectId">): string {
+  if (scope.kind !== "project" || !scope.projectId) return COPY_ROOM;
+  let h = 0x811c9dc5;
+  for (const c of new TextEncoder().encode(scope.projectId)) h = Math.imul(h ^ c, 0x01000193) >>> 0;
+  return `${COPY_ROOM}.${h.toString(36)}`;
+}
 /** A note of `MAX_TEXT` characters does not fit one entry; the room says so in plain words when it is refused. */
 export const NOTE_ENTRY_BYTES = 64 * 1024;
 

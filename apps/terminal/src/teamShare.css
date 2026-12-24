@@ -17,9 +17,22 @@
 .shareleft { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-sm); }
 .sharehint { flex: 1 1 calc(var(--sp-12) * 3); min-width: 0; color: var(--muted); font-size: var(--fs-sm); text-align: end; }
 
+/* Suggested commands (Suggestions.tsx): each with its note, who and when, and what to do with it. */
+.suggests { display: flex; flex-direction: column; gap: var(--sp-4); margin: 0; padding: 0; list-style: none; }
+.suggests .sharepre { max-height: none; }
+.suggests .sharenote { margin-top: var(--sp-15); }
+.suggestfoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-15); }
+.suggestwho { flex: 1 1 calc(var(--sp-12) * 2); min-width: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.suggestworked { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ok-ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.suggestform { display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-2); }
+/* A line of its own under who and when. */
+.term .shareworked { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--ok-ink); }
+
 .term .sharebar { flex-wrap: nowrap; color: var(--muted); font-size: var(--fs-sm); }
 .term .sharebar svg { flex: none; }
-.term .sharenew { flex: none; margin-inline-start: var(--sp-15); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.term .sharenew { display: inline-flex; flex: none; align-items: center; gap: var(--sp-1); margin-inline-start: var(--sp-15); color: var(--progress-ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.term .sharenew::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--progress); }
+@media (forced-colors: active) { .term .sharenew::before { forced-color-adjust: none; background: Highlight; } }
 
 .term .teambtn { position: relative; display: inline-flex; }
 /* Its list is open: the button stays held. */
@@ -27,3 +40,27 @@
 /* Something new from the team. The button's name says how many. */
 .term .teambtn[data-new]::after { content: ""; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--accent); pointer-events: none; }
 @media (forced-colors: active) { .term .teambtn[data-new]::after { background: Highlight; } }
+
+/* A runbook: opened beside the terminal (RunbookPanel.tsx) and written (RunbookDialog.tsx). */
+.term .bookbar { flex-wrap: nowrap; align-items: flex-start; padding-inline-start: var(--sp-15); }
+.term .bookbar .ib { flex: none; }
+.term .bookbar h3 { margin: 0; min-width: 0; padding-block: var(--sp-05); overflow-wrap: anywhere; font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh); }
+.term .bookbody { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3) var(--sp-15); }
+.term .bookfacts { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.term .bookdone { display: flex; flex-direction: column; gap: var(--sp-15); }
+.term .bookdone p { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.term .bookdone > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
+.term .bookdone [role="status"] { color: var(--ink); font-weight: var(--fw-medium); }
+.term .booksteps { display: flex; flex-direction: column; gap: var(--sp-4); margin: 0; padding: 0; list-style: none; }
+.term .bookmark { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-body); }
+.term .bookmark > .spanel-tick { flex: none; }
+.term .bookstep :is(.mini-check, .bookmark) > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.term .bookwho { display: block; color: var(--muted); font-size: var(--fs-sm); }
+/* Under the words of its step, not under the box. */
+.term .bookcmd { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); margin-top: var(--sp-15); padding-inline-start: calc(var(--sp-4) + var(--sp-2)); }
+.term .bookcmd > :is(.sharepre, .shareleft) { width: 100%; margin: 0; }
+/* Read whole before it is used: it wraps, and none of it scrolls out of sight. */
+.term .bookcmd > .sharepre { max-height: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bookedit { display: flex; flex-direction: column; gap: var(--sp-4); margin: 0; padding: 0; list-style: none; }
+.bookedit fieldset { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; }
+.bookedit .sharehead { min-height: var(--hit-sm); }

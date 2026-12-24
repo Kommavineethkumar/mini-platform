@@ -155,6 +155,11 @@ async function boot() {
     // Apps shown to the team while they are being made (core/teamApps.ts), and the open one as a shared item.
     ...(inside ? {
       teamApps: () => import("./core/teamApps").then((m) => m.openTeamApps(mini.collab)),
+      onTeam: (f: () => void) => {
+        const now = () => { try { return mini.collab.scope().key; } catch { return undefined; } };
+        let key = now();
+        return mini.collab.onScope((s) => { if (s.key !== key) { key = s.key; f(); } });
+      },
       teamSeen: { get: () => mini.kv.get("team-seen"), set: (v: Record<string, number>) => mini.kv.set("team-seen", v) },
       ...((mini as { shared?: MiniShared }).shared ? { shared: mini.shared } : {}),
     } : {}),

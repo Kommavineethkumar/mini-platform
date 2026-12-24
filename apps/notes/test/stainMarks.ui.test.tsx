@@ -36,7 +36,7 @@ const mount = async (mode: "preview" | "write") => { sdk.params = { noteId: "n_1
 const marks = () => [...host.querySelectorAll(".preview .md-stain")] as HTMLElement[];
 const SITE = "harbourferries.example";
 const WORDS = "From harbourferries.example: the Agent wrote this here from a web page.";
-const PRESS_WORDS = `${WORDS} Press to see what Stain kept.`;
+const PRESS_WORDS = `${WORDS} Press to see what Mini kept from web pages.`;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -58,7 +58,7 @@ describe("values from web pages in an open note, with Stain on", () => {
     }
     expect(marks()[1]?.getAttribute("title")).toBe(WORDS);
     expect(marks()[1]?.getAttribute("aria-description")).toBe(WORDS);
-    expect(marks()[3]?.getAttribute("title")).toBe("From fares.example: the Agent wrote this here from a web page. Press to see what Stain kept.");
+    expect(marks()[3]?.getAttribute("title")).toBe("From fares.example: the Agent wrote this here from a web page. Press to see what Mini kept from web pages.");
     // The link stays a link, its mark inside it; a longer address that only holds the value is not marked.
     expect(marks()[1]?.closest("a")?.getAttribute("href")).toBe("https://harbourferries.example/pay");
     expect(preview.textContent).toContain("Not xpay@harbourferries.example.");

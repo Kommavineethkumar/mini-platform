@@ -1,9 +1,11 @@
-// The person's own row in "Here now" (PeopleHere.tsx): what they say of how things are with them, for how long, and clearing it. One
-// button until they press it. State is in state/teamStatus.ts, the rules in teamStatusLogic.ts.
+// The person's own row in "Here now" (PeopleHere.tsx): what they say of how things are with them, for how long, and clearing it. The
+// same row as a teammate's, with one button until they press it. State is in state/teamStatus.ts, the rules in teamStatusLogic.ts.
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, ErrorNote, Field, Select } from "@mini/kit";
+import { Avatar, Button, Chip, ChipGroup, ErrorNote, Field, Select } from "@mini/kit";
 import { announce } from "../state/announce";
+import { openAway } from "../state/coverStore";
 import { showOpen } from "../state/peopleHere";
+import { portalTarget } from "../state/sharedLayouts";
 import { canSay, clearStatus, myStatus, sayStatus, statusClock, statusForm, toldWho } from "../state/teamStatus";
 import { READY, STATUS_MAX, dayAfter, endOn, inAnHour, statusWords, tomorrow, type End } from "../state/teamStatusLogic";
 
@@ -14,7 +16,7 @@ const UNTIL: { value: Until; label: string }[] = [
 /** Where the choice starts when a status is changed: at the kind of end it has. */
 const untilOf = (s: End | undefined, now: number): Until => (!s ? "hour" : s.until === undefined ? "clear" : !s.day ? "hour" : s.day === dayAfter(now, 1) ? "tomorrow" : "day");
 
-export function MyStatus() {
+export function MyStatus({ onClose }: { onClose: () => void }) {
   const box = useRef<HTMLElement>(null);
   const open = statusForm.value, mine = myStatus.value;
   const [busy, setBusy] = useState(false);
@@ -36,18 +38,23 @@ export function MyStatus() {
   };
   return (
     <section class="people-me" aria-label="Your status" ref={box}>
-      {open ? <Form onDone={() => { setFailed(null); statusForm.value = false; }} /> : mine ? (
-        <div class="people-me-said">
+      {open ? <Form onDone={() => { setFailed(null); statusForm.value = false; }} /> : (
+        <div class="people-me-row">
+          <span class="inbox-lead" aria-hidden="true"><Avatar name={portalTarget.value?.myName ?? "You"} size={28} /></span>
           <div class="inbox-text">
             <div class="people-name">You</div>
-            <div class="people-status">{statusWords(mine, statusClock.value)}</div>
+            {mine && <div class="people-status">{statusWords(mine, statusClock.value)}</div>}
           </div>
           <div class="inbox-actions">
-            <Button size="sm" kind="ghost" label="Change your status" onClick={() => { statusForm.value = true; }}>Change</Button>
-            <Button size="sm" kind="ghost" label="Clear your status" busy={busy} disabled={busy} onClick={() => void clear()}>Clear</Button>
+            {mine ? (
+              <>
+                <Button size="sm" kind="ghost" label="Change your status" onClick={() => { if (mine.cover) { onClose(); openAway(); } else statusForm.value = true; }}>Change</Button>
+                <Button size="sm" kind="ghost" label="Clear your status" busy={busy} disabled={busy} onClick={() => void clear()}>Clear</Button>
+              </>
+            ) : <Button size="sm" kind="ghost" onClick={() => { statusForm.value = true; }}>Say how you are</Button>}
           </div>
         </div>
-      ) : <Button size="sm" kind="ghost" icon="user" onClick={() => { statusForm.value = true; }}>Say how you are</Button>}
+      )}
       {!open && <ErrorNote error={failed} />}
     </section>
   );

@@ -2,7 +2,7 @@
 // A press on a detail copies it. Edit puts the fields in the same place; there is no second screen for it.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Avatar, Button, Chip, ChipGroup, ErrorNote, formatShortcut, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, useSettle, SETTLE_SM } from "@mini/kit";
+import { Button, Chip, ChipGroup, ErrorNote, formatShortcut, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, useSettle, SETTLE_SM } from "@mini/kit";
 import { cleanDraft } from "../core/clean";
 import { coming, dayWords } from "../core/days";
 import { explain, isConflict } from "../client";
@@ -13,9 +13,11 @@ import { copyText, mailLink, safeLink } from "./device";
 import { howSoon } from "./days";
 import { dayProblem, type Form, formOf, PersonFields, tidyForm } from "./PersonFields";
 import { KeepInTouchSection, type KeepInTouchProps } from "./KeepInTouchSection";
+import { Face, PagePhoto, type PagePhotoProps, PhotoRows } from "./Photo";
 import { StarMark } from "./PeopleList";
 import { TheirTime } from "./TheirTime";
 import { TogetherSection } from "./TogetherSection";
+import { type AtCompany, WorkLine } from "./WorkLine";
 import { firstWord, shownName } from "./words";
 
 export interface PersonPageProps {
@@ -31,6 +33,7 @@ export interface PersonPageProps {
   onReload: () => Promise<void>;
   onRemove: () => void;
   onSaveFile: () => void;
+  photo: PagePhotoProps;
   /** A message with what can be done about it, for what is done in another app. */
   onSay: KeepInTouchProps["onSay"];
   /** This is the person's own card. `onMine` puts the mark on or takes it off. */
@@ -43,6 +46,8 @@ export interface PersonPageProps {
   onLost: (name: string, text: string) => void;
   /** Who they are connected to, and what can be done about it. */
   connected: Omit<ConnectedProps, "contact" | "mine">;
+  /** Everyone from their company, when there is more than one. */
+  company?: AtCompany;
   back?: ComponentChildren;
 }
 
@@ -54,6 +59,7 @@ export function PersonPage(p: PersonPageProps) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [picking, setPicking] = useState<At | null>(null);
   const page = useRef<HTMLDivElement>(null);
+  const picture = useRef<HTMLInputElement>(null);
   const editing = form !== null;
   useSettle(page, `${c.id}${editing}`, SETTLE_SM);
   // Edit hands focus to the first field, and Save or Cancel back to the button it came from.
@@ -72,7 +78,6 @@ export function PersonPage(p: PersonPageProps) {
     try { await onSave(next, said); } catch (e) { setError(isConflict(e) ? "This card changed somewhere else, so that was not saved. Here is how it is now; try again." : explain(e)); if (isConflict(e)) await p.onReload(); }
   };
   const name = shownName(c);
-  const work = [c.role, c.company].filter((s) => s && s !== name).join(", ");
 
   if (form) return <div class="pp-page" ref={page}><EditPerson {...p} form={form} /></div>;
   return (
@@ -86,10 +91,10 @@ export function PersonPage(p: PersonPageProps) {
         <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 220, y: r.bottom + 4 }); }} />
       </header>
       <div class="pp-who">
-        <Avatar name={name} size={72} />
+        <PagePhoto key={c.id} {...p.photo} contact={c} name={name} file={picture} />
         <div class="pp-who-text">
           <h1><bdi>{name}</bdi>{c.nickname && c.nickname !== name && <> <bdi class="pp-who-nick">{c.nickname}</bdi></>}{p.mine && <> <span class="pp-you"><Pill>You</Pill></span></>}</h1>
-          {work && <p><bdi>{work}</bdi></p>}
+          <WorkLine contact={c} company={p.company} />
           {c.zone && !p.mine && <TheirTime zone={c.zone} />}
         </div>
       </div>
@@ -104,6 +109,7 @@ export function PersonPage(p: PersonPageProps) {
       {menu && (
         <Popover x={menu.x} y={menu.y} width={220} label={`More for ${name}`} onClose={() => setMenu(null)}>
           {p.connected.list?.length === 0 && <MenuItem icon="users" onClick={() => { setMenu(null); setPicking(menu); }}>Connect someone…</MenuItem>}
+          <PhotoRows has={!!c.photo} choose={() => { setMenu(null); picture.current?.click(); }} onRemove={() => { setMenu(null); p.photo.onRemove(); }} />
           <MenuItem icon="qr" onClick={() => { setMenu(null); p.onShowCode(); }}>Show as a code…</MenuItem>
           <MenuItem icon="download" onClick={() => { setMenu(null); p.onSaveFile(); }}>Save as a file…</MenuItem>
           <MenuItem icon="user" check={p.mine} onClick={() => { setMenu(null); p.onMine(); }}>This is me</MenuItem>
@@ -198,11 +204,13 @@ function About({ contact: c, onSave, onError, onReload, onLost }: { contact: Con
   flush.current = keep;
   // Someone else was opened, or the pane was closed, while the caret was still in the box.
   useEffect(() => () => { void flush.current(true); }, []);
+  // An empty box is as tall as its hint, which wraps when the name is long.
+  const hint = `What you want to remember about ${firstWord(shownName(c))}`;
   return (
     <section class="pp-about">
       <h2 class="pp-h2">About</h2>
-      <div class="pp-grow-text" data-text={text}>
-        <textarea dir="auto" aria-label={`About ${shownName(c)}`} value={text} maxLength={LIMITS.about} placeholder={`What you want to remember about ${firstWord(shownName(c))}`} rows={1}
+      <div class="pp-grow-text" data-text={text || hint}>
+        <textarea dir="auto" aria-label={`About ${shownName(c)}`} value={text} maxLength={LIMITS.about} placeholder={hint} rows={1}
           onInput={(e) => setText(e.currentTarget.value)} onBlur={() => void keep()} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); e.currentTarget.blur(); } }} />
       </div>
     </section>
@@ -264,7 +272,7 @@ function EditPerson({ contact: c, form, onForm, onSave, onReload, tags, back }: 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape leaves the fields, from any of them
     <div class="pp-edit" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); if (asking) onFormFocus(e.currentTarget, () => setAsking(false)); else leave(); } }}>
-      <header class="pp-page-head">{back}<Avatar name={shownName(c)} size={28} /><h1 class="pp-edit-title"><bdi>{shownName(c)}</bdi></h1></header>
+      <header class="pp-page-head">{back}<Face name={shownName(c)} size={28} photo={c.photo} /><h1 class="pp-edit-title"><bdi>{shownName(c)}</bdi></h1></header>
       <PersonFields form={form} onForm={onForm} tags={tags} onSave={() => void save()} />
       <div class="pp-edit-foot">
         {error && <ErrorNote error={error} />}

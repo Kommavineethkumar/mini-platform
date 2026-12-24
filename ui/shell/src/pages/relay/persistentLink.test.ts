@@ -30,8 +30,8 @@ describe("Persistent link", () => {
   it("labels every state, including the wait for a tunnel", () => {
     expect(linkStatus({ state: "published" }, true)).toEqual({ label: "Live", kind: "ok" });
     expect(linkStatus({ state: "error" }, true).kind).toBe("danger");
-    expect(linkStatus({ state: "idle" }, true).label).toBe("Waiting for the tunnel");
-    expect(linkStatus({ state: "idle" }, false).label).toBe("Starts with Relay");
+    expect(linkStatus({ state: "idle" }, true).label).toBe("Waiting for an address");
+    expect(linkStatus({ state: "idle" }, false).label).toBe("Works while remote access is on");
     expect(linkStatus({ state: "off" }, true).label).toBe("Off");
   });
 
@@ -44,8 +44,19 @@ describe("Persistent link", () => {
   it("is off by default and shows no link", async () => {
     await mount();
     expect(root.textContent).toContain("Keep a persistent link for this computer");
+    expect(root.textContent).toContain("Anyone with this link can find this computer. Treat it like a password.");
     expect(root.textContent).not.toContain("#/k/");
     expect(button("Persistent link").getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("waits until remote access is on, and stays in sight once the link is set up", async () => {
+    await mount(false);
+    expect(root.textContent).toBe("");
+    act(() => render(null, root));
+    link = { enabled: true, link: LINK, state: "idle", error: null };
+    await mount(false);
+    expect(root.textContent).toContain(LINK);
+    expect(root.textContent).toContain("Works while remote access is on");
   });
 
   it("turns on, shows the link, copies it, and explains the encryption", async () => {

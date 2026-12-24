@@ -112,6 +112,25 @@ export async function* readEvents<T>(body: ReadableStream<Uint8Array>): AsyncGen
   } finally { void reader.cancel().catch(() => {}); }
 }
 
+/**
+ * The host stopped answering and may come back as a new process, which gives out a new shell token: a page that got its token
+ * from the host (a browser window on `mini serve --dev`) asks for it again, so the window reconnects by itself in place of being
+ * refused until it is reloaded. True when there is a new one. The desktop's token comes with its window and never changes.
+ */
+export async function renewSession(): Promise<boolean> {
+  if (PREVIEW || !base || (globalThis as { __MINI__?: { token?: string } }).__MINI__?.token) return false;
+  let next: unknown;
+  try {
+    const r = await fetch(`${base}/api/v1/dev/shell-token`);
+    next = r.ok ? ((await r.json()) as { token?: unknown }).token : undefined;
+  } catch { return false; }
+  if (typeof next !== "string" || !next || next === token) return false;
+  token = next;
+  relay?.dispose();
+  relay = new RelayRpc(base, token);
+  return true;
+}
+
 /** An older host answered `GET /api/v1/trust` with 404: the ledger builds its lines from the rules, so do not ask again. */
 let trustUnsupported = false;
 export const hostUrl = () => base;
@@ -191,6 +210,8 @@ export interface InstallReview {
   update?: UpdateInfo;
   /** Set when the package works in the background (AK11): what that means in plain words, and whether the person must turn it on. */
   background?: { lines: string[]; needsEnable: boolean };
+  /** What Mini fetches once for this app to run, each as "Python, 23 MB, from …" (docs/design/advanced-apps.md). */
+  downloads?: string[];
 }
 /** What the host says an update changes. `added` lists the permissions this version asks for that the installed one did not. */
 export interface UpdateInfo { from: string; to?: string; via?: string; added: AddedPermission[] }
@@ -219,6 +240,7 @@ export function normalizeReview(raw: any): InstallReview {
     ...(typeof raw?.warning === "string" && raw.warning ? { warning: raw.warning } : {}),
     ...(raw?.update && typeof raw.update === "object" ? { update: normalizeUpdate(raw.update) } : {}),
     ...(Array.isArray(raw?.background?.lines) && raw.background.lines.length ? { background: { lines: raw.background.lines.map(String), needsEnable: raw.background.needsEnable === true } } : {}),
+    ...(Array.isArray(raw?.downloads) && raw.downloads.length ? { downloads: raw.downloads.map(String) } : {}),
   };
 }
 export type UpdatePolicyValue = "click" | "auto-safe" | "off";
@@ -414,9 +436,38 @@ export interface DataProtectionStatus {
 export interface AutoLock { idleMinutes: number; onSleep: boolean; custom: boolean }
 /** What the header of a `.minibackup` says (readable without the secret). `wrap` is how it is sealed. */
 export interface BackupInfo { version: number; createdAt: number; wrap: "passphrase" | "recovery"; recoveryFingerprint?: string | null; producer: string }
-export interface BackupResult { file: string; bytes: number; counts: Record<string, number>; info: BackupInfo }
+/** `olderLeftOut`: the kinds that were too many for one file, so the oldest of them are not in it (`activity`, `requests`, `history`). */
+export interface BackupResult { file: string; bytes: number; counts: Record<string, number>; olderLeftOut?: string[]; info: BackupInfo }
 export type RestoreSection = { restored: number; skipped: number };
-export interface RestoreReport { kv?: RestoreSection; activity?: RestoreSection; requests?: RestoreSection; history?: RestoreSection; vault?: RestoreSection }
+export interface RestoreLeftOut { id: string; name: string; entries: number; reason: "updating" | "backup_newer" | "backup_older"; why: string }
+/** What a restore did. In `kv`: `added` and `replaced` make up `restored`; `kept` are the values here that differ and stayed. `undo` is the id of its way back. */
+export interface RestoreReport {
+  /** `names`: the workspaces that were added. */
+  workspaces?: RestoreSection & { names?: string[] };
+  kv?: RestoreSection & { added?: number; replaced?: number; same?: number; kept?: number; appsLeftOut?: { appId: string; name?: string; reason?: string; why: string }[] };
+  activity?: RestoreSection; requests?: RestoreSection; history?: RestoreSection; vault?: RestoreSection;
+  undo?: string | null;
+}
+/** One app's data in a backup, next to what is here. `id` is `core` for what Mini itself keeps. */
+export interface RestorePreviewApp { id: string; name: string; installed: boolean; add: number; same: number; differ: number; backupNewer: number; hereNewer: number }
+export interface RestorePreviewCount { add: number; here: number }
+/** What is inside a backup: counts only, nothing is written. `wayBack` says, for each answer to "what if something differs", whether the restore could be undone. */
+export interface RestorePreview {
+  madeAt: number | null;
+  apps: RestorePreviewApp[];
+  leftOut: RestoreLeftOut[];
+  /** `names`: the workspaces that would be added. */
+  workspaces: RestorePreviewCount & { names?: string[] }; activity: RestorePreviewCount; requests: RestorePreviewCount; history: RestorePreviewCount;
+  vault: RestorePreviewCount | { count: number; locked: true } | null;
+  wayBack: { keep: boolean; newer: boolean; days: number };
+}
+export type BackupSecret = { passphrase?: string; recoveryKey?: string };
+export type RestoreSectionName = "workspaces" | "kv" | "activity" | "requests" | "history" | "vault";
+/** Left out, a choice is the host's own default: everything, and what is here stays. */
+export interface RestoreChoice { apps?: string[]; sections?: RestoreSectionName[]; whenDifferent?: "keep" | "newer"; withoutWayBack?: boolean }
+export interface RestoreUndoInfo { id: string; at: number; until: number; added: number; replaced: number; madeAt?: number | null }
+export interface BackupStatus { lastAt: number | null; undo: RestoreUndoInfo | null }
+export interface RestoreUndone { removed: number; putBack: number; changed: number; workspacesKept: number }
 export type RetentionClass = "transcripts" | "audit" | "history";
 export interface RetentionInfo { days: number; personDays: number; default: number; source: "default" | "setting" | "org_max" | "org_hold"; orgMax: number | null; orgMin: number | null; locked: boolean }
 export interface RetentionView { classes: Record<RetentionClass, RetentionInfo>; preview: { count: number; answered: string | null }; lastSweep: number | null }
@@ -763,9 +814,9 @@ export const api = {
    * Call a capability *as an app*, with a token from `appToken`. Settings › Browser engine reads and edits the Browser's own site
    * rules this way (its `storage.kv`), so the list and the Browser's menus share one store; nothing else is reached.
    */
-  capAs: async <T>(appToken: string, capability: string, op: string, args: unknown): Promise<T> => {
+  capAs: async <T>(appToken: string, capability: string, op: string, args: unknown, signal?: AbortSignal): Promise<T> => {
     if (PREVIEW) throw new Error("a pack preview makes no request");
-    const r = await fetch(`${base}/api/v1/cap/${encodeURIComponent(capability)}/${encodeURIComponent(op)}`, { method: "POST", headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/json" }, body: JSON.stringify(args ?? {}) });
+    const r = await fetch(`${base}/api/v1/cap/${encodeURIComponent(capability)}/${encodeURIComponent(op)}`, { method: "POST", headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/json" }, body: JSON.stringify(args ?? {}), signal });
     const d = await r.json().catch(() => null);
     if (!r.ok) throw new HostError(r.status, d?.error ?? { code: "internal", message: r.statusText });
     return d as T;
@@ -879,7 +930,8 @@ export const api = {
   declineLeash: (lineId: string, body: Pick<LeashAnswerBody, "via">) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/leash/decline`, body),
   /** Forgive a rewind of a step the line approved: the red tick becomes a ring and counts as clean. It never widens anything. */
   forgiveLeash: (lineId: string, body: LeashForgiveBody) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/leash/forgive`, body),
-  requests: (status: "pending" | "all" = "pending") => req<ApprovalRequest[]>("GET", `/api/v1/requests${q({ status })}`),
+  /** `pending`: every one that waits (the host's most, 1,000), since the oldest are the first to run out. `all`: the host's newest 200. */
+  requests: (status: "pending" | "all" = "pending") => req<ApprovalRequest[]>("GET", `/api/v1/requests${q({ status, limit: status === "pending" ? 1000 : undefined })}`),
   /** `via`: the surface the person decided on when it was not the main window; the host keeps it as `detail.decidedVia`. */
   /** `seenSwaps`: how many Stain swaps the surface showed (`seenSwapsOf`); the host takes a yes on a swapped send only with it. */
   decide: (id: string, decision: Decision, limits?: unknown, note?: string, answer?: QuestionAnswer, via?: "menubar" | "island", seenSwaps?: number) =>
@@ -906,6 +958,8 @@ export const api = {
   policy: () => req<OrgPolicyInfo>("GET", "/api/v1/policy?context=current"),
   /** The host's copy of the policy in force in one workspace (the same `GET /api/v1/policy`, for a context other than the current one). */
   policyIn: (c: { account?: string; org?: string; workspace: string }) => req<OrgPolicyInfo>("GET", `/api/v1/policy${q({ account: c.account, org: c.org, workspace: c.workspace })}`),
+  /** The live entries that are up now (CONTRACT § 3.11 "What is up now"). Parsed by `parseKept` (state/islandKept.ts). */
+  liveActivities: () => req<unknown>("GET", "/api/v1/island/activities"),
   /** Top-bar alerts (AK18): each app's proactive activities, the person's switches and what was held back. Parsed by `overviewOf`. */
   proactive: () => req<unknown>("GET", "/api/v1/proactive"),
   refreshPolicy: () => req<OrgPolicyInfo>("POST", "/api/v1/policy/refresh"),
@@ -994,9 +1048,14 @@ export const api = {
   dpTouchId: (enabled: boolean) => req<DataProtectionStatus>("PUT", "/api/v1/data-protection/touch-id", { enabled }),
   dpAutoLock: (b: Partial<Pick<AutoLock, "idleMinutes" | "onSleep">>) => req<DataProtectionStatus>("PUT", "/api/v1/data-protection/auto-lock", b),
   /** An encrypted backup (DP8). Exactly one of `passphrase` / `recoveryKey`. `file` comes back as base64. */
-  dpBackup: (b: { passphrase?: string; recoveryKey?: string; includeVault?: boolean }) => req<BackupResult>("POST", "/api/v1/data/backup", b),
+  dpBackup: (b: BackupSecret & { includeVault?: boolean }) => req<BackupResult>("POST", "/api/v1/data/backup", b),
   dpBackupInspect: (file: string) => req<BackupInfo>("POST", "/api/v1/data/backup/inspect", { file }),
-  dpRestore: (file: string, secret: { passphrase?: string; recoveryKey?: string }) => req<{ restored: RestoreReport }>("POST", "/api/v1/data/restore", { file, ...secret }),
+  /** When a backup was last made and which restore can be undone. */
+  dpBackupStatus: () => req<BackupStatus>("GET", "/api/v1/data/backup"),
+  dpRestorePreview: (file: string, secret: BackupSecret) => req<RestorePreview>("POST", "/api/v1/data/restore/preview", { file, ...secret }),
+  dpRestore: (file: string, secret: BackupSecret, choice: RestoreChoice = {}) => req<{ restored: RestoreReport }>("POST", "/api/v1/data/restore", { file, ...secret, ...choice }),
+  /** Takes the last restore back; with its id, so a second press never undoes an earlier one. */
+  dpRestoreUndo: (id: string) => req<{ undone: RestoreUndone }>("POST", "/api/v1/data/restore/undo", { id }),
   dpExport: () => req<Record<string, unknown>>("POST", "/api/v1/data/export", {}),
   /** `GET /api/v1/history`: host-owned browsing history, newest first (the host caps `limit` at 1000). Read by the data receipt. */
   historyList: (f: { since?: number; before?: number; limit?: number } = {}) => req<{ entries: { id: string; visitedAt?: number }[] }>("GET", `/api/v1/history${q(f as any)}`),

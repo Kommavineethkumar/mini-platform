@@ -77,7 +77,7 @@ export function workFolder(command: string | null, cwd: string): string | null {
 }
 
 /** Cargo names files from the workspace's root: from `/w/crates/x`, `crates/x/src/a.rs` is `/w/crates/x/src/a.rs`. */
-function fromRoot(path: string, folder: string): string {
+export function fromRoot(path: string, folder: string): string {
   if (path.startsWith("/")) return folder;
   const parts = path.split("/"), here = folder.split("/");
   for (let n = Math.min(parts.length - 1, here.length - 1); n > 0; n--) {

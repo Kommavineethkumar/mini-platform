@@ -31,4 +31,12 @@ describe("a file or folder handed over to run a recipe on", () => {
       expect(withIntentThing({ intent: RUN_ON_INTENT, data: bad, recipeId: "sneaky" })).toEqual({});
     }
   });
+  it("opens as a routine when it names a recipe of Mini's that takes it, and only that thing goes in", () => {
+    const folder = { kind: "folder", path: `${ROOT}/Downloads`, title: "Downloads" };
+    const ask = (data: Record<string, unknown>) => withIntentThing({ intent: RUN_ON_INTENT, data: { ...folder, ...data } });
+    const routine = { onlyOne: true, label: "Tidy Downloads" };
+    expect(ask({ recipeId: "tidy-folder", inputs: { by: "Kind", folder: "/etc" }, routine })).toEqual({ recipeId: "tidy-folder", inputs: { by: "Kind", folder: "Downloads" }, routine });
+    // No recipe of Mini's, one that takes no folder, or no routine asked for: the person picks what to run on it, as before.
+    for (const other of [{ recipeId: "mine", routine }, { recipeId: "checklist-again", routine }, { recipeId: "tidy-folder" }, { routine }]) expect(ask(other)).toEqual({ forThing: folder });
+  });
 });

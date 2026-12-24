@@ -35,6 +35,7 @@ export interface Tags {
   /** The way in, for the notes list. */
   row: ComponentChildren;
   page: ComponentChildren;
+  close: () => void;
 }
 
 let Page: ComponentType<TagsPageProps> | undefined;
@@ -175,8 +176,10 @@ export function useTags(
         wrote: (n: Note, w) => {
           fresh.set(n.id, entryOf(n));
           const s = selRef.current;
-          if (s.kind === "note" && s.id === n.id && pending.current === null && draftRef.current === w.before) { draftRef.current = n.text; setDraft(n.text); }
+          const mine = s.kind === "note" && s.id === n.id, typed = mine && (pending.current !== null || draftRef.current !== w.before);
+          if (mine && !typed) { draftRef.current = n.text; setDraft(n.text); }
           if (notes?.some((l) => l.id === n.id)) upsert(n as NoteView, true);
+          return !typed;
         },
       }, (done) => {
         const now = Date.now();
@@ -211,9 +214,9 @@ export function useTags(
     other.close();
     setOpen({});
   };
-  if (!on) return { shown: false, row: null, page: null };
+  if (!on) return { shown: false, row: null, page: null, close: () => {} };
   return {
-    shown,
+    shown, close: () => setOpen(null),
     row: notes && (
       <div class="tags-way" data-mini-region="note-list/tidy-tags" data-mini-region-label="Tags">
         <button ref={row} type="button" class="rail-row" aria-pressed={shown} onClick={() => void toggle()}>

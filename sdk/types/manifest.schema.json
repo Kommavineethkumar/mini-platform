@@ -275,7 +275,8 @@
               "channels.send",
               "host.desktop",
               "skills.write",
-              "shell.launcher"
+              "shell.launcher",
+              "web.pdf"
             ]
           },
           "reason": {
@@ -331,7 +332,7 @@
       "type": "object"
     },
     "dataVersion": {
-      "description": "The shape of the stored data this version reads. Raising it makes the host call the worker's migrateData before the new version opens; a lower number than the installed one is refused.",
+      "description": "The shape of the stored data this version reads. Raising it makes the host call the worker's migrateData before the new version opens; a lower number than the installed one is refused. An app with its own confined server changes its data itself; the number tells Mini to give the earlier version the copy from before the update when the person goes back.",
       "minimum": 0,
       "type": "integer"
     },
@@ -364,6 +365,10 @@
       "properties": {
         "ui": {
           "description": "HTML entry of the views, for example ui/index.html.",
+          "type": "string"
+        },
+        "widgetWorker": {
+          "description": "A second, small ES module with only the actions the app's own widgets read, for example widget-worker.js: Mini then runs those there and does not load all of worker.js for them. worker.js has them too.",
           "type": "string"
         },
         "worker": {
@@ -632,7 +637,7 @@
       ]
     },
     "launcher": {
-      "description": "Commands this package adds to Mini's launcher (developer/launcher.md).",
+      "description": "What this package adds to Mini's launcher (developer/launcher.md).",
       "properties": {
         "commands": {
           "items": {
@@ -692,6 +697,10 @@
                 "description": "Shown from the start (default true).",
                 "type": "boolean"
               },
+              "fallback": {
+                "description": "Offered for anything typed. Needs a first argument that takes text, which gets what was typed.",
+                "type": "boolean"
+              },
               "icon": {
                 "description": "A kit icon name such as search. Default: the app's icon.",
                 "pattern": "^[a-z0-9-]{1,40}$",
@@ -747,6 +756,25 @@
           },
           "maxItems": 20,
           "type": "array"
+        },
+        "search": {
+          "description": "The package's own things among the launcher's results.",
+          "properties": {
+            "action": {
+              "description": "One of the package's own actions, with sideEffect none. It is asked {query} and answers a list screen.",
+              "type": "string"
+            },
+            "title": {
+              "description": "What the things are listed under. Default: the app's name.",
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
         }
       },
       "type": "object"
@@ -918,7 +946,8 @@
           "channels.send",
           "host.desktop",
           "skills.write",
-          "shell.launcher"
+          "shell.launcher",
+          "web.pdf"
         ]
       },
       "type": "array",
@@ -1450,6 +1479,75 @@
             "items": {
               "type": "string"
             },
+            "type": "array"
+          },
+          "options": {
+            "description": "What a person may choose about the widget where they put it. The answers are the input of its runs.",
+            "items": {
+              "properties": {
+                "choices": {
+                  "description": "A choice: what is always offered, first what the widget shows when nothing is chosen.",
+                  "items": {
+                    "properties": {
+                      "hint": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "label"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 100,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "default": {
+                  "description": "What counts when nothing is chosen. Required for a number."
+                },
+                "from": {
+                  "description": "A choice: one of the app's own actions with side effect none that answers more choices.",
+                  "type": "string"
+                },
+                "id": {
+                  "description": "The key in the widget's input.",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$",
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "choice",
+                    "number",
+                    "switch"
+                  ]
+                },
+                "label": {
+                  "maxLength": 40,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "max": {
+                  "type": "number"
+                },
+                "min": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "kind"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
             "type": "array"
           },
           "placements": {

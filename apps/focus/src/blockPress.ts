@@ -1,9 +1,7 @@
-// The buttons on the block's entry in the island (blockActivity.ts). A press comes to Focus as `activity.action {id, action}`
-// (Mini opens Focus for it when no Focus view is open) and runs the same action as the button in the app.
+// The buttons on the block's entry in the island (blockActivity.ts), on an older Mini that does not run their actions by itself: a
+// press comes to Focus as `activity.action {id, action}` (that Mini opens Focus for it when no Focus view is open) and runs the same.
 import type { mini } from "@mini/sdk";
-import { BLOCK_ACTIVITY, MORE, PAUSE, RESUME } from "./blockActivity";
-
-const RUNS: Record<string, string> = { [PAUSE]: "focus.session.pause.v1", [RESUME]: "focus.session.resume.v1", [MORE]: "focus.session.extend.v1" };
+import { BLOCK_ACTIVITY, RUNS } from "./blockActivity";
 
 /** Listens for presses. The handler returns at once, and a refusal ("A focus block can be at most 180 minutes long.") is said. */
 export function watchBlockPress(m: { activities: Pick<typeof mini.activities, "onAction"> }, run: (action: string) => Promise<unknown>, say: (text: string) => void): () => void {

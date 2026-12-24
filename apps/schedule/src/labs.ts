@@ -23,11 +23,27 @@ export interface Labs {
   fitTasks: boolean;
   /** "Repeat a week" (repeatWeek.ts). */
   repeatWeek: boolean;
+  /** "Dates from your apps" (appDates.ts). */
+  appDates: boolean;
+  /** "Time for your dates" (dateTime.ts): only with "Dates from your apps" on. */
+  dateTime: boolean;
+  /** "Tick off from Schedule" (`done` of a date, appDates.ts): only with "Dates from your apps" on. */
+  dateDone: boolean;
   /** "Where the week went" (weekWent.ts). */
   weekWent: boolean;
+  /** "Have things ready for a meeting" (bring.ts). */
+  bring: boolean;
+  /** "Get ready for what is next" (getReady.ts). */
+  getReady: boolean;
+  /** "Earlier times of a meeting" (earlier.ts). */
+  earlier: boolean;
+  /** "After a meeting" (followUp.ts). */
+  afterwards: boolean;
+  /** "While a meeting is on" (during.ts). */
+  during: boolean;
 }
 
-export const NO_LABS: Labs = { findTime: false, holdFocus: false, secondClock: false, typeEvent: false, dayLoad: false, endEarly: false, shareFree: false, everyonesDay: false, noteTodos: false, fitTasks: false, repeatWeek: false, weekWent: false };
+export const NO_LABS: Labs = { findTime: false, holdFocus: false, secondClock: false, typeEvent: false, dayLoad: false, endEarly: false, shareFree: false, everyonesDay: false, noteTodos: false, fitTasks: false, repeatWeek: false, appDates: false, dateTime: false, dateDone: false, weekWent: false, bring: false, getReady: false, earlier: false, afterwards: false, during: false };
 
 export function labsOf(settings: unknown): Labs {
   const s = typeof settings === "object" && settings !== null ? (settings as Record<string, unknown>) : {};
@@ -35,6 +51,6 @@ export function labsOf(settings: unknown): Labs {
     findTime: s.labsFindTime === true, holdFocus: s.labsHoldFocus === true, secondClock: s.labsSecondClock === true,
     typeEvent: s.labsTypeEvent === true, dayLoad: s.labsDayLoad === true, endEarly: s.labsEndEarly === true,
     shareFree: s.labsShareFree === true, everyonesDay: s.labsEveryonesDay === true, noteTodos: s.labsNoteTodos === true, fitTasks: s.labsFitTasks === true,
-    repeatWeek: s.labsRepeatWeek === true, weekWent: s.labsWeekWent === true,
+    repeatWeek: s.labsRepeatWeek === true, appDates: s.labsAppDates === true, dateTime: s.labsAppDates === true && s.labsDateTime === true, dateDone: s.labsAppDates === true && s.labsDateDone === true, weekWent: s.labsWeekWent === true, bring: s.labsBring === true, getReady: s.labsGetReady === true, earlier: s.labsEarlier === true, afterwards: s.labsAfterwards === true, during: s.labsDuring === true,
   };
 }

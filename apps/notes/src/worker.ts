@@ -2,10 +2,12 @@
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
 import type { DocumentFacet, DocumentOrder, WorkerActions, WorkerCtx } from "@mini/sdk/worker";
-import { APP_ID, KEY_PREFIX, LISTED, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, changedSince, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoRestore, undoText, undoTrash } from "./core";
+import { APP_ID, KEY_PREFIX, LISTED, LISTED_MOST, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, changedSince, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoRestore, undoText, undoTrash } from "./core";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
-import { sentKey } from "./board/send";
+import { backKey } from "./bringback/model";
+import { sentKey, wayKey } from "./board/send";
+import { decisionOrigin } from "./board/origin";
 import { ALL_NOTES_ROW, onlyOpenIds, withOpenRows } from "./openRow";
 import { LAUNCHER_NOTES, searchScreen } from "./launcherScreen";
 import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf, type SidebarEntry } from "@mini/types";
@@ -14,13 +16,17 @@ import { aboutLookup, aboutTerms } from "./about/match";
 import { aboutSource } from "./about/source";
 import { addToMeeting, findMeeting, startMeeting, undoAdd, type MeetingStore } from "./meeting/serve";
 import { dateOf, datedTodos, dayOf, todosIn, type DatedTodo, type Todo } from "./todos/model";
-import { TODO_NOTE_KEY, WIDGET_LINES_TEXT, WIDGET_NOTES, WIDGET_TEXT, newTodoNote, tickIn, todoWords, todosWidget, undoTick, withTodo } from "./todos/widget";
+import { rewordIn, undoReword } from "./todos/move";
+import { TODO_NOTE_KEY, WIDGET_LINES_TEXT, WIDGET_NOTES, WIDGET_TEXT, newTodoNote, noteChoices, tickIn, todoWords, todosWidget, undoTick, withTodo } from "./todos/widget";
 import { mayHoldTicked, tickedSince, type TickedTodo } from "./todos/ticked";
+import { aboutAnswer, aboutAsk, mayAskAbout, meetingDays, todosAbout, type AboutFound } from "./todos/about";
+import { MEETING_KEY } from "./meeting/record";
 import { openAnswer, openAsk, openTodos, type OpenTodo } from "./todos/list";
 import { appendAsk, appendText, foldName, foldedTitle, newRunningNote } from "./append";
 import { copiedText, copyAsk } from "./copyNote";
 import { type UnchangedNote, unchangedAnswer, unchangedAsk, unchangedIn } from "./unchanged";
 import { backupAsk, backupPage } from "./backup";
+import { exportAll, importAdd, importCheck, importUndo, type BringStore } from "./bring/serve";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
@@ -451,10 +457,13 @@ async function forgetSpot(ctx: WorkerCtx, id: string) {
   try { await ctx.cap("storage.kv", "delete", { key: placesKey(id) }); } catch (e) { ctx.log("places not removed", String((e as Error)?.message ?? e)); }
 }
 
-/** A note deleted for good takes with it the Agent's edits its pane was holding (Baton, labs) and what it sent to Board. */
+/** A note deleted for good takes with it the Agent's edits its pane was holding (Baton, labs) and what it sent to Board, where it came from and the day it was to come back on. */
 async function forgetHeld(ctx: WorkerCtx, id: string) {
-  try { await ctx.cap("storage.kv", "delete", { key: sentKey(id) }); } catch (e) { ctx.log("board record not removed", String((e as Error)?.message ?? e)); }
+  for (const key of [sentKey(id), wayKey(id)]) {
+    try { await ctx.cap("storage.kv", "delete", { key }); } catch (e) { ctx.log("board record or way back not removed", String((e as Error)?.message ?? e)); }
+  }
   try { await ctx.cap("storage.kv", "delete", { key: heldKey(id) }); } catch (e) { ctx.log("held edits not removed", String((e as Error)?.message ?? e)); }
+  try { await ctx.cap("storage.kv", "delete", { key: backKey(id) }); } catch (e) { ctx.log("day to come back not removed", String((e as Error)?.message ?? e)); }
 }
 
 /**
@@ -500,6 +509,20 @@ const meetingStore = (ctx: WorkerCtx): MeetingStore => ({
   publish: () => publishSidebar(ctx),
 });
 
+/** What bringing notes in and taking all of them out reads and writes through (bring/serve.ts). */
+const bringStore = (ctx: WorkerCtx): BringStore => ({
+  each: async (look) => eachWindow(manyReader(ctx), await opening(ctx), (rows) => look(rows.map((row) => row.value).filter(isNote))),
+  after: async (id, take) => {
+    const read = manyReader(ctx), keys = (await listKeys(ctx)).filter((key) => key > KEY_PREFIX + (id ?? "")).sort();
+    for (let i = 0; i < keys.length; i += SEARCH_WINDOW) {
+      const window = keys.slice(i, i + SEARCH_WINDOW), got = await read(window);
+      for (const n of liveIn(window.map((key) => ({ key, value: got.get(key) })))) if (!take(n)) return;
+    }
+  },
+  read: (keys) => readMany(ctx, keys),
+  publish: () => publishSidebar(ctx),
+});
+
 /** The most dated to-dos one answer holds. */
 const DATED_MOST = 500;
 /** The most ticked to-dos one answer holds. */
@@ -533,6 +556,13 @@ async function recentTodos(ctx: WorkerCtx, today: string): Promise<{ todos: Todo
     }
   }
   return { todos, more: seen < keys.length || (page?.total ?? all.length) > keys.length };
+}
+
+/** The note a widget was chosen to show, while it is there and not in Trash. */
+async function chosenNote(ctx: WorkerCtx, id: unknown): Promise<Note | null> {
+  if (typeof id !== "string" || !id || id.length > 200) return null;
+  const n = await kv.get(ctx, id);
+  return n && !isTrashed(n) && typeof n.text === "string" ? n : null;
 }
 
 /** The live notes among one window's rows. */
@@ -582,15 +612,21 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
   // endregion
 
   async "notes.list.v1"(input, ctx) {
-    const limit = clampLimit(input?.limit, LISTED, 500);
+    const limit = clampLimit(input?.limit, LISTED, LISTED_MOST);
     const by = ctx.settings?.sort === "title" ? "title" : "recent";
     const pinnedOnly = input?.pinned === true;
     const kind = optionalKind(input?.kind);
     // The index orders by recency only, so a title sort ranks the library itself. It can narrow to a kind, so that
     // `limit` counts the notes of that kind and not the newest notes of any kind; where it cannot (an older host),
     // `indexedLive` says so and the library is ranked here, to the same answer.
-    const indexed = by === "recent" ? await indexedLive(ctx, pinnedOnly ? "pinnedOnly" : "pinnedFirst", limit, true, kind) : undefined;
-    return { notes: (indexed?.notes ?? (await listNotes(ctx, by, limit, pinnedOnly, kind))).map(view) };
+    // The index answers at most 500 rows; a longer list is ranked here too.
+    const order = pinnedOnly ? "pinnedOnly" : "pinnedFirst";
+    const indexed = by === "recent" && limit <= 500 ? await indexedLive(ctx, order, limit, true, kind) : undefined;
+    const notes = indexed?.notes ?? (await listNotes(ctx, by, limit, pinnedOnly, kind));
+    if (input?.total !== true) return { notes: notes.map(view) };
+    // How many there are in all, so that a list can say it is not all of them.
+    const total = indexed?.total ?? (notes.length < limit ? notes.length : (await indexedLive(ctx, order, 1, false, kind))?.total ?? (kind ? undefined : (await newestLive(ctx, 1, pinnedOnly)).total));
+    return { notes: notes.map(view), ...(total === undefined ? {} : { total }) };
   },
 
   async "notes.search.v1"(input, ctx) {
@@ -626,6 +662,7 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
   "notes.meeting.start.v1": (input, ctx) => startMeeting(input, ctx, meetingStore(ctx)),
   "notes.meeting.add.v1": (input, ctx) => addToMeeting(input, ctx, meetingStore(ctx)),
   "notes.meeting.undo.v1": (input, ctx) => undoAdd(input, ctx, meetingStore(ctx)),
+  "notes.board.source.v1": (input, ctx) => decisionOrigin(input, ctx, manyReader(ctx)),
   /** To-dos ticked since a moment, as far as the notes' kept versions prove it (todos/ticked.ts), for Check-ins to offer. Read only. */
   async "notes.todos.ticked.v1"(input, ctx) {
     const since = input?.since;
@@ -654,6 +691,14 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
     const all: OpenTodo[] = [];
     await eachWindow(manyReader(ctx), await opening(ctx), (rows) => { all.push(...openTodos(liveIn(rows), ask, dayOf(new Date(now)))); });
     return openAnswer(all, ask.limit);
+  },
+  /** Open to-dos that name someone on an event, for the event's dialog in Schedule (todos/about.ts). The whole library, read only. */
+  async "notes.todos.about.v1"(input, ctx) {
+    if (!mayAskAbout(ctx.actor, ctx.task)) throw Object.assign(new Error("Only Schedule and you can ask what is open with someone. Use notes.todos.open.v1."), { code: "forbidden" });
+    const { people, limit } = aboutAsk(input), all: AboutFound[] = [];
+    const days = meetingDays((await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: MEETING_KEY }))?.value);
+    await eachWindow(manyReader(ctx), await opening(ctx), (rows) => { all.push(...todosAbout(liveIn(rows), people, days)); });
+    return aboutAnswer(all, limit);
   },
   /**
    * Text added to a running note (append.ts), by its id or its title. Saved by the update and create actions themselves, so
@@ -752,9 +797,19 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
 
   /** Open to-dos across the notes edited last: today's and overdue first, each with a box that ticks its line. */
   async "notes.widget.todos.v1"(input, ctx) {
-    const today = dayOf(new Date());
+    const today = dayOf(new Date()), limit = clampLimit(input?.limit, 8, 20);
+    const one = await chosenNote(ctx, input?.note);
+    if (one) return todosWidget(todosIn([one], today), today, { limit, note: { id: one.id, title: titleOf(one.text) } });
     const { todos, more } = await recentTodos(ctx, today);
-    return todosWidget(todos, today, { limit: clampLimit(input?.limit, 8, 20), more });
+    return todosWidget(todos, today, { limit, more, gone: !!input?.note });
+  },
+
+  /** What "Choose what it shows…" offers for that widget: the notes edited last that have open to-dos, and the one chosen now. */
+  async "notes.widget.todoNotes.v1"(input, ctx) {
+    const today = dayOf(new Date());
+    const [{ todos }, one] = [await recentTodos(ctx, today), await chosenNote(ctx, input?.note)];
+    const choices = noteChoices(todos);
+    return { choices: one && !choices.some((c) => c.value === one.id) ? [{ value: one.id, label: titleOf(one.text), hint: "0 open" }, ...choices.slice(0, 99)] : choices };
   },
 
   /** Tick (or untick) one line of a note, by its words: a note that no longer has them is left as it is. */
@@ -769,9 +824,29 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
     return { note, undo: undoTick(input, text) };
   },
 
+  /** Change the words of one open to-do, found by what it said: how the widget moves its date to another day, and moves it back. */
+  async "notes.todo.reword.v1"(input, ctx) {
+    const id = requireId(input?.id);
+    const cur = await kv.get(ctx, id, input.expectedWorkspace);
+    if (!cur) throw new Error("That note is no longer here.");
+    if (isTrashed(cur)) throw new Error(IN_TRASH);
+    const text = rewordIn(cur.text, input);
+    const { note } = await worker["notes.update.v1"]({ id, text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
+    return { note, undo: undoReword(input, text) };
+  },
+
   /** One more to-do in the note kept for them; that note is made on the first one, and again if it was put in Trash. */
   async "notes.todo.add.v1"(input, ctx) {
     const words = todoWords(input?.text);
+    // To a note that is named, as the widget does when it shows one note: only there, never in the To-dos note instead. The manifest does
+    // not list `id`: the command bar draws every listed field as a box, and nobody can type one.
+    if (input?.id !== undefined) {
+      const named = await kv.get(ctx, requireId(input.id), input.expectedWorkspace);
+      if (!named) throw new Error("That note is no longer here.");
+      if (isTrashed(named)) throw new Error(IN_TRASH);
+      const { note, undo } = await worker["notes.update.v1"]({ id: named.id, text: withTodo(named.text, words), expectedUpdatedAt: named.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
+      return undo ? { note, undo } : { note };
+    }
     const kept = (await ctx.cap<{ value?: { id?: unknown } | null }>("storage.kv", "get", { key: TODO_NOTE_KEY }))?.value?.id;
     const cur = typeof kept === "string" ? await kv.get(ctx, kept, input.expectedWorkspace) : null;
     if (cur && !isTrashed(cur)) {
@@ -922,6 +997,12 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
     }
     return page.answer();
   },
+
+  // Notes from other tools, read from their files by the window (bring/), and every note out in a form that comes back the same.
+  "notes.import.check.v1": (input, ctx) => importCheck(input, ctx, bringStore(ctx)),
+  "notes.import.add.v1": (input, ctx) => importAdd(input, ctx, bringStore(ctx)),
+  "notes.import.undo.v1": (input, ctx) => importUndo(input, ctx, bringStore(ctx)),
+  "notes.export.all.v1": (input, ctx) => exportAll(input, bringStore(ctx)),
 
   // `.md` files as new plain notes (portable.ts). Every file ends as a note or in `skipped` with a reason; no note is
   // ever written over. A file whose text is already a note here is skipped and named, unless `duplicates` is "keep".

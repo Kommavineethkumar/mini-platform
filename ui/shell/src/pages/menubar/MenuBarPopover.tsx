@@ -24,6 +24,7 @@ import { canRecord, wireTalkMic } from "./talkMic";
 import { CloseKept, isKept, KeepOpenItem, useHeadDrag } from "./tearOff";
 import { Face, WhoName } from "./Who";
 import { useMenubarUnfold } from "./unfold";
+import { foldWidget, forgetTyped } from "./WidgetUnfold";
 import "./menubar.css";
 
 /** How long Pause pauses background work: crates/mini-desktop/src/background.rs `PAUSE_MINUTES`, which the op runs. */
@@ -48,7 +49,7 @@ export const STARTERS: readonly { to: GlanceAskTo; text: string }[] = [
   { to: "builder", text: "A habit tracker with a weekly chart" },
 ];
 
-const FOCUSABLE = "button:not(:disabled):not([tabindex='-1']), textarea, a[href], [tabindex='0']";
+const FOCUSABLE = "button:not(:disabled):not([tabindex='-1']), textarea, input[type='text'], a[href], [tabindex='0']";
 
 const QUIET_LINE = "All quiet";
 
@@ -179,7 +180,7 @@ export function MenuBarPopover() {
   const model = glance.value && (!snap.locked || glance.value.audience === "locked") ? glance.value : null;
   const locked = snap.locked || model?.audience === "locked";
   // What was copied may be private: a lock puts it away, as it does what was asked.
-  useEffect(() => { if (locked) { setFiles([]); forgetPicture(); forgetPickedFiles(); } }, [locked]);
+  useEffect(() => { if (locked) { setFiles([]); forgetPicture(); forgetPickedFiles(); forgetTyped(); } }, [locked]);
   const chat = !locked ? model?.chat : undefined;
   const modes = (!locked && model?.ask) || [];
   // Who the conversation is with: Mini, or a bot. The one held may be with someone else than the one picked just now.
@@ -265,10 +266,10 @@ export function MenuBarPopover() {
     wireTalkMic();
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      // Escape goes one step back: a menu closes itself first, then the conversation or the panel, then the window.
+      // Escape goes one step back: a menu closes itself first, then the conversation, the panel or a widget's rows, then the window.
       if (e.key === "Escape") {
         e.preventDefault();
-        if (live.current.talking) endTalk(); else if (live.current.deep) live.current.back(); else if (!menubarSession.peek().kept) closeMenubarPopover();
+        if (live.current.talking) endTalk(); else if (live.current.deep) live.current.back(); else if (!foldWidget() && !menubarSession.peek().kept) closeMenubarPopover();
         return;
       }
       if (e.altKey || e.metaKey || e.ctrlKey || document.querySelector("[role='menu']")) return;

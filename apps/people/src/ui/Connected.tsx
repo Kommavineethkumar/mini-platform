@@ -1,12 +1,13 @@
 // Who belongs together with the person on the page: a chip each, with what they are to them. Pressing one opens that person;
 // someone who is only a name has a small menu instead, with the way to make a card of them. The person chooses everyone here.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, Button, Chip, ChipGroup, ErrorNote, Field, Icon, LinkButton, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { Button, Chip, ChipGroup, ErrorNote, Field, Icon, LinkButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { explain } from "../client";
 import { findPeople } from "../core/find";
 import { nameKey } from "../core/keys";
 import { type Connection, whoIsNamed, WORDS } from "../core/links";
 import { type Contact, LIMITS } from "../types";
+import { Face } from "./Photo";
 import { shownName, underName } from "./words";
 import "./connected.css";
 
@@ -43,12 +44,13 @@ export function Connected({ picking, onPick, ...p }: ConnectedProps & { picking:
   const list = p.list ?? [];
   const shown = all ? list : list.slice(0, SIGHT);
   const under = (e: MouseEvent): At => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: r.left, y: r.bottom + 4 }; };
-  const said = (c: Connection) => <><bdi>{c.name}</bdi>{c.word && <>, <bdi>{sayWord(c.word, p.mine)}</bdi></>}</>;
+  const said = (c: Connection) => <span class="pp-linked-said"><bdi>{c.name}</bdi>{c.word && <span>, <bdi>{sayWord(c.word, p.mine)}</bdi></span>}</span>;
   // Someone with exactly this name has a card by now. The person says whether it is them.
   const there = useMemo(() => {
     const id = menu && whoIsNamed(p.people)(menu.c.name, p.contact.id);
     return id ? p.people.find((c) => c.id === id) : undefined;
   }, [menu, p.people]);
+  const photos = useMemo(() => new Map(p.people.map((c) => [c.id, c.photo])), [p.people]);
   return (
     <>
       {list.length > 0 && (
@@ -56,7 +58,7 @@ export function Connected({ picking, onPick, ...p }: ConnectedProps & { picking:
           <h2 class="pp-label" id="pp-linked-heading">Connected</h2>
           <ChipGroup labelledBy="pp-linked-heading">
             {shown.map((c) => { const { id } = c; return id
-              ? <Chip key={c.link.id} size="sm" lead={<Avatar name={c.name} size={16} />} title={`Open ${c.name}`} onClick={() => p.onOpen(id)} removeLabel={`Take off ${c.name}`} onRemove={() => p.onDisconnect(c)}>{said(c)}</Chip>
+              ? <Chip key={c.link.id} size="sm" lead={<Face name={c.name} size={16} photo={photos.get(id)} />} title={`Open ${c.name}`} onClick={() => p.onOpen(id)} removeLabel={`Take off ${c.name}`} onRemove={() => p.onDisconnect(c)}>{said(c)}</Chip>
               : <Chip key={c.link.id} size="sm" haspopup="menu" expanded={menu?.c.link.id === c.link.id} onClick={(e) => setMenu({ ...under(e), c })}>{said(c)}</Chip>; })}
             {list.length > SIGHT && <Chip size="sm" expanded={all} onClick={() => setAll(!all)}>{all ? "Fewer" : `Show all ${list.length}`}</Chip>}
             <Button size="sm" kind="ghost" icon="plus" haspopup="dialog" label="Connect someone else" expanded={!!picking} onClick={(e) => onPick(under(e))}>Add</Button>
@@ -125,7 +127,7 @@ function ConnectForm({ contact, mine, people, list, onConnect, onDone }: Connect
         <ul class="pp-linked-rows">
           {found.map((c) => (
             <li key={c.id}><button type="button" onClick={() => choose({ to: c.id, name: shownName(c) })}>
-              <Avatar name={shownName(c)} size={24} />
+              <Face name={shownName(c)} size={24} photo={c.photo} />
               <span class="pp-row-text"><span class="pp-row-name"><bdi>{shownName(c)}</bdi></span><span class="pp-row-under"><bdi>{now.has(c.id) ? `Connected${now.get(c.id)?.word ? `, ${sayWord(now.get(c.id)?.word ?? "", mine)}` : ""}` : underName(c)}</bdi></span></span>
             </button></li>
           ))}

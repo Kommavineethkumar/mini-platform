@@ -6,7 +6,7 @@
 // by a remote shell paired through the relay, so closed tabs' titles and addresses go out only once the person turned it on.
 import { computed, effect } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
-import { buildEntries, CLOSE_GROUP_ACTION, closedEntries, COMPARE_ACTION, CommandError, groupNameLine, MAX_ENTRIES, PIN_GROUP_NOTICE, REOPEN_ACTION, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, planCommand, type Effect, type ReopenGroupOffer, type SentEntry, type SidebarEntry } from "./core/sidebar";
+import { buildEntries, CLOSE_GROUP_ACTION, closedEntries, COMPARE_ACTION, CommandError, groupNameLine, MAX_ENTRIES, PIN_GROUP_NOTICE, REOPEN_ACTION, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, OPEN_PAGES_ACTION, planCommand, type Effect, type ReopenGroupOffer, type SentEntry, type SidebarEntry } from "./core/sidebar";
 import { KV } from "./core/types";
 import { defaultFolderName, planTabBookmarks, undoTabBookmarks, type TabBookmarkPlan } from "./core/bookmarks";
 import { shareableTabs } from "./core/tabLinks";
@@ -32,6 +32,7 @@ import { closableGroups, closedList, closeGroupTabs, closeTab, copyAndToast, dup
 import { CLOSED_CAP, closedGroups, closedToday, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
 import { compareOn, openCompare } from "./compareOpen";
+import { parsePagesAsk } from "./core/projectTabs";
 import { saveGroupForLater, saveTabForLater } from "./readLater";
 import { isOfferAction, type OfferAnswer } from "./core/cardOffer";
 import { EDIT_CARD_ACTION, SITE_CARD_ACTION, type CardAnswer } from "./core/siteCards";
@@ -47,6 +48,7 @@ import { prompts } from "./live";
 import { startAutoTidy } from "./autoTidy";
 import { startBlankClear } from "./blankClear";
 import { isPlayerAction, playerAnswer, watchPlayerLab } from "./playerGate";
+import { offerTabsNote, tabsNoteOffer } from "./tabsNoteOffer";
 import { setSiteMute, siteMutedFor, siteMutes, startSiteMute, tabTakesSiteMute } from "./siteMute";
 
 export const SIDEBAR_COMMANDS = ["sidebar.activate", "sidebar.close", "sidebar.snooze", "sidebar.move", "sidebar.action"] as const;
@@ -384,6 +386,7 @@ export async function bookmarkOpenTabs(groupId?: string): Promise<void> {
     if (plan.alreadyHad > 0) words += ` ${plan.alreadyHad} ${plan.alreadyHad === 1 ? "was" : "were"} already bookmarked and stayed where ${plan.alreadyHad === 1 ? "it was" : "they were"}.`;
     if (plan.left > 0) words += ` ${pagesWord(plan.left)} ${plan.left === 1 ? "was" : "were"} left out: a folder holds up to 200.`;
     mini.ui.toast(words, BOOKMARK_UNDO);
+    if (!groupId) void offerTabsNote();
   } finally {
     bookmarking = false;
   }
@@ -394,6 +397,7 @@ async function removeSavedFolder(): Promise<void> {
   // Taken before any await: a second press finds nothing to remove.
   const save = lastBookmarkSave;
   lastBookmarkSave = null;
+  tabsNoteOffer.value = null;
   if (!save) return;
   if (save.workspace !== mini.context?.workspace) { mini.ui.toast("Those bookmarks were saved in another workspace, so nothing was removed."); return; }
   try {
@@ -572,6 +576,15 @@ async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: tru
     if (typeof a.id !== "string" || !siteCardsOn.value) return { ok: true, offer: null };
     const flow = await import("./cardOffer");
     return { ok: true, ...(await flow.offerWord(a.action, a.id, typeof a.ms === "number" ? a.ms : 0, a.may === true)) };
+  }
+  // Projects (Labs): the person opens closed pages of a project. It answers a failure rather than throwing, so the shell says it once.
+  if (name === "sidebar.action" && a.action === OPEN_PAGES_ACTION) {
+    const ask = parsePagesAsk(a);
+    if (!ask) throw new MiniApiError("invalid_input", "Those pages can't be opened.");
+    const { openPages } = await import("./projectReopen");
+    const done = await openPages(ask, { left: typeof a.left === "number" && a.left > 0 ? Math.floor(a.left) : 0 }).then(() => true, () => false);
+    schedulePublish(0);
+    return { ok: true, done };
   }
   // Dispatch activates optimistically. Even a locally known tab may have closed in another view.
   if (name === "sidebar.activate" && !isClosedId(a.id)) await refreshTabs();

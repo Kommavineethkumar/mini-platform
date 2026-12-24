@@ -24,7 +24,7 @@ const PAGE = 50, MOST = 500;
 
 const when = (at: number): string => {
   const d = new Date(at), year = d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" as const };
-  return at > 0 && !Number.isNaN(d.getTime()) ? d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", ...year }) : "";
+  return at > 0 && !Number.isNaN(d.getTime()) ? d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", ...year }) : "";
 };
 const subjectOf = (c: GitCommit): string => c.subject.trim() || "No message";
 

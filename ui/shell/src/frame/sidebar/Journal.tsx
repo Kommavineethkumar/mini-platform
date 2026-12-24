@@ -69,7 +69,7 @@ export function JournalList() {
       </div>
 
       {empty ? (
-        <p class="jr-empty" role="status">Nothing is kept yet. Drafts dissolve at midnight.</p>
+        <p class="jr-empty" role="status">Nothing is kept yet. Drafts are deleted at midnight.</p>
       ) : every ? (
         <Everything rows={everythingRows(s.entries)} now={now} />
       ) : (
@@ -102,7 +102,7 @@ export function JournalList() {
         <Popover x={menu.x} y={menu.y} width={250} onClose={() => setMenu(null)} label="Journal options">
           <MenuItem icon="gear" onClick={() => { setMenu(null); openCore("settings", "privacy"); }}>Journal settings…</MenuItem>
           <MenuSep />
-          <MenuItem icon="trash" danger onClick={() => { setMenu(null); forgetJournal(); }}>Forget the journal</MenuItem>
+          <MenuItem icon="trash" danger onClick={() => { setMenu(null); forgetJournal(); }}>Delete the journal</MenuItem>
         </Popover>
       )}
     </div>
@@ -158,7 +158,7 @@ function Entry({ e, now, lit, keepFor }: { e: JournalEntry; now: number; lit: bo
             </div>
           </div>
         )}
-        <span class="jr-k">{kept ? `Kept on ${deviceWord()} · ${daysWord(e.keepFor ?? keepFor)}` : "Draft · dissolves tonight unless kept"}</span>
+        <span class="jr-k">{kept ? `Kept on ${deviceWord()} · ${daysWord(e.keepFor ?? keepFor)}` : "Draft · deleted tonight unless kept"}</span>
       </div>
     </li>
   );

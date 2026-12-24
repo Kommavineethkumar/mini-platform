@@ -69,8 +69,9 @@
 .lic-hit:hover { background: var(--hover); }
 .lic-hit:active { background: var(--press); }
 
-/* Remote access: what a quick tunnel cannot do, once, under the cards; and Save, which stays in sight while something is unsaved. */
+/* Remote access: what a temporary address cannot do, once, under the cards; and Save, which stays in sight while something is unsaved. */
 .relay-kind-note { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--muted); }
+.relay-needs { margin: var(--sp-1) 0 0; padding-inline-start: var(--sp-5); font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink); }
 .relay-link-how { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) 0 var(--sp-3); }
 .relay-save { position: sticky; bottom: var(--sp-3); z-index: 2; /* style-ok: over the cards it passes, under dialogs */ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding: var(--sp-25) var(--sp-4); border-radius: var(--r-xl); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); }
 

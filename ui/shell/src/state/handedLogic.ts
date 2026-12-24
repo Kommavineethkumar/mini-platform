@@ -49,7 +49,7 @@ export function parseAnswered(raw: unknown): Answered {
 const cut = (s: string, max: number): string => { const c = [...s]; return c.length > max ? `${c.slice(0, max - 1).join("").trimEnd()}…` : s; };
 const by = (h: Handed): string => cut(teamLine(h.with.by.name, "A teammate"), 40);
 /** An agent that did it for them is named too, as the discussion does. */
-const from = (h: Handed): string => (h.with.via ? `${by(h)} via ${cut(h.with.via, 24)}` : by(h));
+export const handedBy = (h: Handed): string => (h.with.via ? `${by(h)} via ${cut(h.with.via, 24)}` : by(h));
 /** "Launch plan in Canvas". An app that is not here has no name to give. */
 const what = (h: Handed, app: string | undefined): string => (app ? `${cut(h.title, 80)} in ${app}` : cut(h.title, 80));
 
@@ -59,10 +59,10 @@ export function handedActivity(all: readonly [Handed, ...Handed[]], app: string 
   return {
     v: 1, op: "start", id: HANDED_ID,
     activity: {
-      id: HANDED_ID, kind: "generic", title: `${from(h)} handed this to you`, subtitle: `${what(h, app)}${more ? ` · ${more} more` : ""}`, icon: "users", priority: "normal",
+      id: HANDED_ID, kind: "generic", title: `${handedBy(h)} handed you ${cut(h.title, 80)}`, subtitle: [app && `In ${app}`, more && `${more} more`].filter(Boolean).join(" · ") || undefined, icon: "users", priority: "normal",
       actions: [{ id: OPEN, label: "Open" }, { id: NOT_NOW, label: "Not now" }],
     },
   };
 }
 /** The same for a screen reader. */
-export const handedSays = (h: Handed, app: string | undefined): string => `${from(h)} handed ${what(h, app)} to you.`;
+export const handedSays = (h: Handed, app: string | undefined): string => `${handedBy(h)} handed ${what(h, app)} to you.`;

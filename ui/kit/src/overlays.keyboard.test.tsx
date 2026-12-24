@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, type ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { Chip, Dialog, Listbox, MenuItem, Popover, Segmented, Sheet, Tabs, ToastStack, focusToast, rovingNext, useKeepFocus, type StackToast } from "./index";
+import { Chip, Dialog, IconButton, Listbox, MenuItem, Popover, Segmented, Sheet, Tabs, ToastStack, focusToast, rovingNext, useKeepFocus, type StackToast } from "./index";
 
 const present = <T,>(v: T): NonNullable<T> => { if (v === null || v === undefined) throw new Error("expected a value"); return v as NonNullable<T>; };
 let root: HTMLElement;
@@ -29,6 +29,23 @@ const el = <T extends HTMLElement = HTMLElement>(sel: string) => present(documen
 const at = () => document.activeElement as HTMLElement | null;
 const settle = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 const close = () => el('[aria-label="Close"]');
+
+describe("where a sheet starts", () => {
+  const sheet = (start?: "footer", footer: ComponentChildren = <><button type="button" id="settings">Settings</button><button type="button" class="btn primary" id="open">Open</button></>) =>
+    draw(<Sheet title="App" start={start} onClose={() => {}} footer={footer}><button type="button" id="far">Far down</button></Sheet>);
+
+  it("goes to its body's first control, or to the footer's main button when the sheet is one to read", () => {
+    sheet();
+    expect(at()?.id).toBe("far");
+    act(() => { render(null, root); });
+    sheet("footer");
+    expect(at()?.id).toBe("open");
+  });
+  it("still starts in the body when a sheet to read has nothing in its footer", () => {
+    sheet("footer", <span>Installed</span>);
+    expect(at()?.id).toBe("far");
+  });
+});
 
 describe("Tab inside a dialog", () => {
   it("wraps on Linux's unnamed Shift+Tab", () => {
@@ -399,5 +416,58 @@ describe("tabs and segments", () => {
     el('[role="tablist"]').style.direction = "rtl";
     press("ArrowLeft");
     expect(on).toHaveBeenLastCalledWith("c");
+  });
+});
+
+describe("a menu and what opened it", () => {
+  function Rows() {
+    const [moved, setMoved] = useState(false), [open, setOpen] = useState(false), [days, setDays] = useState(false);
+    const row = <li key="a"><button type="button" id="more" onClick={() => setOpen(true)}>More for a</button></li>;
+    return (
+      <>
+        <section>{!moved && <ul>{row}</ul>}</section>
+        <section><ul>{moved && row}<li key="b"><IconButton icon="more" label="More for b" haspopup="menu" onClick={() => setOpen(true)} /></li></ul></section>
+        <button type="button" id="open" onClick={() => setOpen(true)}>Open</button>
+        {open && <Popover x={0} y={0} onClose={() => setOpen(false)}>{days
+          ? <><MenuItem key="fri">Friday</MenuItem><MenuItem key="sat">Saturday</MenuItem></>
+          : <><MenuItem onClick={() => { setOpen(false); setMoved(true); }}>Later</MenuItem><MenuItem onClick={() => setDays(true)}>Another day…</MenuItem></>}</Popover>}
+      </>
+    );
+  }
+  const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+
+  it("keeps the keyboard when the row it was opened from goes to another group as the menu closes", async () => {
+    draw(<Rows />);
+    act(() => el("#more").focus());
+    act(() => el("#more").click());
+    await settle();
+    expect(at()?.textContent).toBe("Later");
+    act(() => items()[0]?.click());
+    await settle();
+    expect(at()?.textContent).toBe("More for a"); // the first button like it in the next group
+  });
+
+  it("keeps the keyboard when it shows other rows in place", async () => {
+    draw(<Rows />);
+    act(() => el("#open").focus());
+    act(() => el("#open").click());
+    await settle();
+    act(() => items()[1]?.focus());
+    act(() => items()[1]?.click());
+    await settle();
+    expect(at()?.textContent).toBe("Friday");
+  });
+
+  it("says on the opener whether it is open, for an app that does not", async () => {
+    draw(<Rows />);
+    const more = el('[aria-label="More for b"]');
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    act(() => { more.focus(); more.click(); });
+    await settle();
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    act(() => { press("Escape"); });
+    await settle();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(more.getAttribute("aria-expanded")).toBe("false");
   });
 });

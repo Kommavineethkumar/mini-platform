@@ -1,3 +1,4 @@
+import { wireJson } from "./wireJson";
 import { MiniApiError } from "./errors";
 import { isRecord } from "./protocol";
 
@@ -162,7 +163,7 @@ export class RelayRpc {
     let wire: string | undefined;
     try {
       // Serialize the body as fetch does, including toJSON's root key and omitted undefined fields.
-      const json = body === undefined ? undefined : JSON.stringify(body);
+      const json = body === undefined ? undefined : wireJson(body);
       if (body === undefined || json !== undefined) {
         // `path` is already validated by `rpcPath` (no quotes, backslashes, or control chars).
         const bodyPart = json === undefined ? "" : `,"body":${json}`;

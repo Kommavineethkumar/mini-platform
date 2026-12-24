@@ -19,11 +19,12 @@ export type GroupId = (typeof GROUPS)[number]["id"];
 /** The groups Mini's own recipes stand in. */
 type Chore = Exclude<GroupId, "yours">;
 
+/** Within a group, the recipes most people want come first: only the first few of it show at rest (galleryView.ts). */
 const CHORE_OF: ReadonlyMap<string, Chore> = new Map<string, Chore>([
   ["tidy-folder", "tidy"], ["big-old-files", "tidy"], ["backup-notes", "tidy"], ["old-notes", "tidy"],
   ["copy-folder-today", "tidy"], ["copy-file-today", "tidy"], ["folder-list", "tidy"], ["save-note-as-file", "tidy"],
   ["daily-standup", "back"], ["daily-log", "back"], ["weekly-wrap-up", "back"],
-  ["day-sheet", "plan"], ["open-todos", "plan"], ["forgotten-todos", "plan"], ["checklist-again", "plan"], ["carry-open-todos", "plan"], ["focus-and-log", "plan"], ["task-note", "plan"], ["task-focus", "plan"], ["task-next-week", "plan"], ["meeting-ready", "plan"], ["meeting-follow-up", "plan"], ["meeting-reminder", "plan"], ["board-update", "plan"], ["team-board-standup", "plan"],
+  ["day-sheet", "plan"], ["plan-tomorrow", "plan"], ["week-ahead", "plan"], ["open-todos", "plan"], ["forgotten-todos", "plan"], ["checklist-again", "plan"], ["carry-open-todos", "plan"], ["focus-and-log", "plan"], ["task-note", "plan"], ["task-focus", "plan"], ["task-next-week", "plan"], ["meeting-ready", "plan"], ["meeting-follow-up", "plan"], ["meeting-reminder", "plan"], ["board-update", "plan"], ["handed-todo", "plan"], ["handed-brief", "plan"], ["team-board-standup", "plan"],
   ["week-at-home", "home"], ["bills-next-week", "home"], ["shopping-for-week", "home"], ["chores-this-week", "home"], ["people-to-greet", "home"],
   ["return-or-claim", "home"], ["before-my-trip", "home"], ["money-this-month", "home"], ["habits-this-week", "home"],
   ["watch-page", "web"], ["summarise-page", "web"], ["read-later-digest", "web"], ["weekly-reading-digest", "web"],
@@ -45,27 +46,37 @@ const appName = (id: string): string => { const { name } = appInfo(id); return n
 /** What a recipe does, in its first sentence: the rest of the description is in its sheet. */
 export const promiseOf = (r: Pick<Recipe, "description">): string => /^.*?[.!?](?=\s+\S)/s.exec(r.description.trim())?.[0] ?? r.description.trim();
 
+/** The apps that are not here, by name: `all` of these are needed, and at least one of `oneOf`. */
+export interface Missing { all: string[]; oneOf: string[] }
 /**
- * The apps a recipe needs that are not here, by name. None while it is not known what is installed. Of the apps it goes on
- * without, one is enough: with none of them it would find nothing, so then they are named as a choice. Not when an app it needs
- * finds something too, as Trips does for a trip.
+ * None while it is not known what is installed. Of the apps it goes on without, one is enough: with none of them it would find
+ * nothing, so then they are named as a choice. Not when an app it needs finds something too, as Trips does for a trip.
  */
-export function missingApps(r: Pick<Recipe, "apps" | "prompt" | "steps">, installed: ReadonlySet<string>): string[] {
-  if (!installed.size) return [];
+export function missingNames(r: Pick<Recipe, "apps" | "prompt" | "steps">, installed: ReadonlySet<string>): Missing {
+  if (!installed.size) return { all: [], oneOf: [] };
   const optional = r.apps.filter((a) => doesWithout(r, a)), needed = r.apps.filter((a) => !optional.includes(a));
-  const missing = [...new Set(usesAgent(r) ? [...needed, AGENT_APP] : needed)].filter((a) => !installed.has(a)).map((a) => (a === AGENT_APP ? "the Agent" : appName(a)));
+  const all = [...new Set(usesAgent(r) ? [...needed, AGENT_APP] : needed)].filter((a) => !installed.has(a)).map((a) => (a === AGENT_APP ? "the Agent" : appName(a)));
   const last = r.steps.map((x) => optional.includes(appOf(x))).lastIndexOf(true), finds = r.steps.slice(0, Math.max(last, 0)).some((x) => needed.includes(appOf(x)));
-  if (!optional.length || finds || optional.some((a) => installed.has(a))) return missing;
-  const names = optional.map(appName), end = names.length > 3 ? `${names.length - 2} others` : names.at(-1);
-  return [...missing, names.length > 1 ? `${names.slice(0, names.length > 3 ? 2 : -1).join(", ")} or ${end}` : names[0] ?? ""];
+  return { all, oneOf: !optional.length || finds || optional.some((a) => installed.has(a)) ? [] : optional.map(appName) };
+}
+/** The same for a card: "Files", or "Board, Focus or 2 others" where one is enough. */
+export function missingApps(r: Pick<Recipe, "apps" | "prompt" | "steps">, installed: ReadonlySet<string>): string[] {
+  const { all, oneOf: names } = missingNames(r, installed);
+  if (!names.length) return all;
+  const end = names.length > 3 ? `${names.length - 2} others` : names.at(-1);
+  return [...all, names.length > 1 ? `${names.slice(0, names.length > 3 ? 2 : -1).join(", ")} or ${end}` : names[0] ?? ""];
 }
 
 export interface RecipeGroup { id: GroupId; label: string; recipes: Recipe[] }
 
+/** Ready-made recipes stand in the order `CHORE_OF` names them, the ones most people want first; the rest keep their own order. */
+const PLACE = new Map([...CHORE_OF.keys()].map((id, i) => [id, i]));
+const placeOf = (r: Recipe): number => (r.builtin ? PLACE.get(r.id) ?? PLACE.size : 0);
+
 /** Every recipe once, in its group. One that needs an app that is not here is last in it. Groups with nothing are left out. */
 export function groupRecipes(recipes: readonly Recipe[], installed: ReadonlySet<string>): RecipeGroup[] {
   return GROUPS.map(({ id, label }) => {
-    const own = recipes.filter((r) => groupOf(r) === id);
+    const own = recipes.filter((r) => groupOf(r) === id).sort((a, b) => placeOf(a) - placeOf(b));
     const needs = new Set(own.filter((r) => missingApps(r, installed).length));
     return { id, label, recipes: [...own.filter((r) => !needs.has(r)), ...needs] };
   }).filter((g) => g.recipes.length > 0);

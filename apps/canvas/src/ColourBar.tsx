@@ -4,7 +4,7 @@
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
-import type { Doc, DocOp, Rect, ShapeId } from "./model";
+import { isBox, type Doc, type DocOp, type Rect, type ShapeId } from "./model";
 import type { Viewport } from "./tools";
 import { FILL_LABEL } from "./review";
 import { ZOOM_EASE_MS } from "./motion";
@@ -12,6 +12,10 @@ import { onGlide } from "./glideSignal";
 import { FRAME_LABEL } from "./textLayout";
 import { rememberStickyColour } from "./stickyColour";
 import { BAR_FILLS, BAR_SIZE, BAR_TOUCH_SIZE, colourOps, colourable, currentColour, fingerSized, overAdd, placeBar, screenBounds, type BarFill, type ScreenRect } from "./recolour";
+
+/** How tall a frame's name is above the frame, with the space round it, and about how wide its words are, in screen pixels at any zoom. */
+const TITLE = FRAME_LABEL.size + 2 * FRAME_LABEL.gap;
+const nameWidth = (text: string | undefined): number => (text?.trim() || FRAME_LABEL.fallback).length * FRAME_LABEL.size * 0.6;
 
 /** How long after the last wheel tick the bar waits before it comes back. */
 const WHEEL_REST_MS = 250;
@@ -76,7 +80,8 @@ export function useBoardMoving(stageRef: RefObject<HTMLDivElement>, vp: Viewport
 
 /**
  * Whether a place for the bar (stage pixels) leaves the shapes beside the selection uncovered: no shape that is not
- * selected meets it, leaving out a frame the selection sits in (the bar is over its empty inside, not its content).
+ * selected meets it, leaving out a frame the selection sits in (the bar is over its empty inside, not its content). No
+ * frame's name is covered either, that one's included: it stands just above the frame's top left corner.
  */
 function clearOf(p: ColourBarProps, picked: readonly Rect[]): (r: ScreenRect) => boolean {
   const mine = new Set(p.selection);
@@ -84,9 +89,12 @@ function clearOf(p: ColourBarProps, picked: readonly Rect[]): (r: ScreenRect) =>
   return (r) => {
     const z = p.vp.zoom || 1;
     const b: Rect = { x: p.vp.x + r.x / z, y: p.vp.y + r.y / z, w: r.w / z, h: r.h / z };
-    for (const id of p.near?.(b) ?? []) {
+    const high = TITLE / z;
+    for (const id of p.near?.({ ...b, h: b.h + high }) ?? []) {
       if (mine.has(id)) continue;
       const o = p.bounds(id);
+      const at = p.doc.get(id);
+      if (o && isBox(at) && at.kind === "frame" && o.x <= b.x + b.w && o.x + Math.min(o.w, nameWidth(at.text) / z) >= b.x && o.y - high <= b.y + b.h && o.y >= b.y) return false;
       if (!o || o.x > b.x + b.w || o.x + o.w < b.x || o.y > b.y + b.h || o.y + o.h < b.y) continue;
       if (p.doc.get(id)?.kind === "frame" && within(o)) continue;
       return false;
@@ -103,7 +111,7 @@ export function ColourBar(p: ColourBarProps) {
   const rects = p.selection.map((id) => p.bounds(id)).filter((r): r is Rect => !!r);
   const box = screenBounds(rects, p.vp);
   // A frame's title sits just above it (the same size at any zoom): the bar keeps clear of it rather than covering it.
-  const title = p.selection.some((id) => p.doc.get(id)?.kind === "frame") ? FRAME_LABEL.size + 2 * FRAME_LABEL.gap : 0;
+  const title = p.selection.some((id) => p.doc.get(id)?.kind === "frame") ? TITLE : 0;
   const sel = box && title ? { ...box, y: box.y - title, h: box.h + title } : box;
   const stage = p.stageRef.current;
   if (!sel || !stage) return null;

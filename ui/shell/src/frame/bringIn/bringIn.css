@@ -1,0 +1,23 @@
+/* The "Bring something in" sheet: one drop area, then one row a file. */
+.bi { display: flex; flex-direction: column; border-radius: var(--r-xl); }
+.bi-zone { display: flex; flex-direction: column; align-items: center; gap: var(--sp-15); padding: var(--sp-8) var(--sp-5); border: 1.5px dashed var(--hair2); border-radius: var(--r-xl); text-align: center; color: var(--muted); }
+.bi-zone-t { font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.bi-zone-s { font-size: var(--fs-sm); max-width: 44ch; text-wrap: balance; }
+.bi[data-over] .bi-zone { border-color: var(--accent); background: var(--sel); }
+
+.bi-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.bi[data-over] .bi-list { background: var(--sel); border-radius: var(--r-lg); }
+.bi-row { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-3) 0; }
+.bi-row + .bi-row { border-top: var(--bw) solid var(--hair); }
+.bi-icon { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--r-md); background: var(--fill); color: var(--muted); }
+.bi-row[data-state="done"] .bi-icon { color: var(--ok-ink); }
+.bi-row[data-state="failed"] .bi-icon, .bi-row[data-kind="broken"] .bi-icon { color: var(--warn-ink); }
+.bi-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.bi-name { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; font-size: var(--fs-body); }
+.bi-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); }
+.bi-size { flex: none; font-size: var(--fs-meta); color: var(--muted); }
+.bi-will { font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); overflow-wrap: anywhere; }
+.bi-will b { font-weight: var(--fw-medium); color: var(--ink); }
+.bi-acts { display: flex; flex-wrap: wrap; gap: var(--sp-05) var(--sp-3); margin-top: var(--sp-05); }
+/* Adding to the list stands apart from deciding on it. */
+.mini-dialog .df .bi-more { margin-inline-end: auto; }

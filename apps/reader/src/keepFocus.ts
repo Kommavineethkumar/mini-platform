@@ -1,7 +1,7 @@
 // The keyboard is never dropped on the page: when the control that had it goes away (the PDF chosen on the start screen,
 // a closed sidebar, a removed Study card), it goes on to a place nearby that the caller names. Same rule as Creative's
 // keepFocus.ts. Focus that is somewhere, such as the find field, is left alone.
-import { useEffect, useRef, type MutableRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, type MutableRef } from "preact/hooks";
 
 /** `recover` gets the region (`data-mini-region`) the lost control was in, "" for a dialog or anything outside one. */
 export function useKeepFocus(scope: MutableRef<HTMLElement | null>, recover: (region: string) => void): void {
@@ -20,4 +20,23 @@ export function useKeepFocus(scope: MutableRef<HTMLElement | null>, recover: (re
     last.current = null;
     recover(was.region);
   });
+}
+
+/** Nothing has the keyboard, or what has it is turned off, and the browser takes it off that next. */
+export const focusLost = (): boolean => { const at = document.activeElement; return document.hasFocus() && (!at || at === document.body || at.matches(":disabled")); };
+
+/**
+ * A control that turns itself off while its work runs loses the keyboard. Once `busy` is over focus goes back to it. Focus
+ * that has moved on meanwhile is left alone.
+ */
+export function useFocusBack(busy: boolean): void {
+  const was = useRef(false);
+  const from = useRef<Element | null>(null);
+  // Read before this render turns the control off.
+  if (busy && !was.current) from.current = document.activeElement;
+  useLayoutEffect(() => {
+    const over = was.current && !busy;
+    was.current = busy;
+    if (over && from.current instanceof HTMLElement && from.current !== document.body && focusLost()) from.current.focus({ preventScroll: true });
+  }, [busy]);
 }

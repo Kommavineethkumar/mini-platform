@@ -54,6 +54,23 @@ it("waits for something that happens: picked in words, by app, with its page as 
   expect(t.toast).toHaveBeenLastCalledWith("Routine saved. It runs when a page is bookmarked");
 });
 
+it("starts with a message only when it needs the person, says so, and keeps a saved routine as it is", async () => {
+  const t = await sheet();
+  expect(root.textContent).not.toContain("You hear from it only when it needs you.");
+  await press("When something happens");
+  await press("A page is bookmarked");
+  expect(root.textContent).toContain("You hear from it only when it needs you.");
+  await press("Save");
+  expect(t.saved()).toMatchObject({ notify: "when-needed" });
+});
+
+it("leaves the “When done” of a saved event routine alone", async () => {
+  const t = await sheet({ schedule: { kind: "event" }, triggerOnEvent: "browser.bookmarked", eventInputs: { page: "url" } });
+  expect(root.textContent).not.toContain("You hear from it only when it needs you.");
+  await press("Save");
+  expect(t.saved()).toMatchObject({ notify: "toast" });
+});
+
 it("can use the same address every time instead", async () => {
   const t = await sheet({ schedule: { kind: "event" }, triggerOnEvent: "browser.bookmarked", eventInputs: { page: "url" } });
   expect(root.querySelector("details.rc-more")?.hasAttribute("open")).toBe(false);

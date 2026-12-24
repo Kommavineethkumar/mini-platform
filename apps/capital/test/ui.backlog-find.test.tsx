@@ -87,6 +87,16 @@ describe("Capital Backlog chip filters", () => {
   });
 });
 
+describe("Capital Backlog rows", () => {
+  it("says how long, how much energy and which category in words", async () => {
+    await act(() => render(view(), host));
+    const said = [...host.querySelectorAll("article .row-main p")].map(p => p.textContent);
+    expect(said).toHaveLength(3);
+    for (const line of said) expect(line).toMatch(/^(\d+ h ?)?(\d+ min)? · (Low|Medium|High) energy · \S/);
+    expect(host.querySelector('fieldset[aria-label="Energy filter"]')?.textContent).toMatch(/^Energy/);
+  });
+});
+
 describe("Capital Backlog New badge", () => {
   it("marks only rows added in the last day", async () => {
     const now = Date.parse("2026-01-03T12:00:00Z");
@@ -124,5 +134,18 @@ describe("Capital Backlog empty search", () => {
     await act(() => { clear?.click(); });
     expect(field()?.value).toBe("");
     expect(titles()).toHaveLength(3);
+  });
+
+  it("draws the first rows of a long backlog, and still finds and counts them all", () => {
+    const many: Row[] = Array.from({ length: 520 }, (_, i) => ({ id: `m${i}`, title: `Item ${i}`, minutes: 30, energy: "Low", category: categories[0], status: "open", createdAt: new Date(1.7e12 + i * 1000).toISOString() }));
+    act(() => { render(<BacklogView backlog={many} act={async () => true} category={categories[0]} setCategory={noop} energy="Medium" setEnergy={noop} expectedOutput="" setExpected={noop} setIntention={noop} setTab={noop} setPromotion={noop} />, host); });
+    expect(count()).toBe("520 open");
+    expect(titles().length).toBeLessThanOrEqual(60);
+    expect(titles()[0]).toBe("Item 519");
+    const find = (text: string) => act(() => { const f = field(); if (!f) throw new Error("no search"); f.value = text; f.dispatchEvent(new Event("input", { bubbles: true })); });
+    find("item 519");
+    expect(titles()).toEqual(["Item 519"]);
+    find("item 3 ");
+    expect(count()).toContain("178 of 520");
   });
 });

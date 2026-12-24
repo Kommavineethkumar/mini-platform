@@ -186,7 +186,7 @@ function named(it: PaletteItem, query: string): number {
 
 const LEADING: ReadonlySet<string> = new Set(["calc", "quicklink"]);
 /** Rows that are offered for any words. */
-const LAST: ReadonlySet<string> = new Set(["verb", "agent", "web"]);
+const LAST: ReadonlySet<string> = new Set(["typed", "verb", "agent", "web"]);
 
 /**
  * The settings under a heading of their own. Named by what was typed they come early, after an answer and after anything named

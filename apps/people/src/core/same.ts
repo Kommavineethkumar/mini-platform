@@ -159,7 +159,7 @@ type Gains = Map<string, number>;
 const GAIN_WORDS: Record<string, [string, string]> = {
   name: ["a name", ""], nickname: ["a nickname", ""], emails: ["an email", "emails"], phones: ["a phone number", "phone numbers"], codes: ["a country code", "country codes"],
   links: ["a link", "links"], addresses: ["an address", "addresses"], company: ["a company", ""], role: ["a role", ""], birthday: ["a birthday", ""], year: ["a birth year", ""], zone: ["a time zone", ""],
-  dates: ["a day to remember", "days to remember"], tags: ["a tag", "tags"], about: ["a note", ""], starred: ["a star", ""], related: ["a connection", "connections"],
+  dates: ["a day to remember", "days to remember"], tags: ["a tag", "tags"], about: ["a note", ""], photo: ["a photo", ""], starred: ["a star", ""], related: ["a connection", "connections"],
 };
 const gainWords = (gains: Gains): string[] => [...Object.keys(GAIN_WORDS), ...SINGLE.map((f) => `other ${f}`)].flatMap((key) => {
   const n = gains.get(key) ?? 0;
@@ -211,6 +211,12 @@ function join(a: Draft, b: Draft, { choice = {}, word, bothLabels, worth = () =>
     for (const r of b.related) if (addRelated(next.related, r)) gain("related");
   }
   if (b.starred && !a.starred) { next.starred = true; gain("starred"); }
+  // The photo that is on the first card stays. A file's picture adds one only where there is none.
+  if (!a.photo && !a.picture) {
+    if (b.photo) next.photo = b.photo;
+    if (b.picture) next.picture = b.picture;
+    if (b.photo || b.picture) gain("photo");
+  }
   if (!a.from && b.from) next.from = b.from;
 
   let about = addText(a.about, b.about, "\n\n");

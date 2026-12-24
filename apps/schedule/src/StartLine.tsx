@@ -1,0 +1,49 @@
+// While a schedule has no events at all: three ways to put the first ones on it, where one sentence used to be. The typed line is
+// read by typeEvent.ts and only fills in the event form; nothing is saved from here.
+import { useMemo, useState } from "preact/hooks";
+import { Button, Field, Icon } from "@mini/kit";
+import type { Draft } from "./form";
+import type { WeekStart } from "./model";
+import { NOTHING_FOUND, opensAs, readLine, repeatSaid, typedDraft, understood } from "./typeEvent";
+
+export interface StartLineProps {
+  /** The line to type in; left out where the person does not read English, the one language it reads. */
+  typed?: { base: (now: number) => Draft; names: string[]; now: number; weekStart: WeekStart; hour12: boolean; onOpen: (draft: Draft, exact: boolean) => void };
+  onBlocks?: () => void;
+  onImport?: () => void;
+}
+
+/** The line reads English only (typeEvent.ts). */
+export const readsEnglish = (language: string | undefined): boolean => /^en\b/i.test(language ?? "");
+
+function TypedStart({ base, names, now, weekStart, hour12, onOpen }: NonNullable<StartLineProps["typed"]>) {
+  const [line, setLine] = useState("");
+  const read = useMemo(() => readLine(line, { now, weekStart, names }), [line, now, weekStart, names]);
+  const often = repeatSaid(read, now);
+  const open = () => {
+    if (!line.trim()) return;
+    // The clock may have moved on since the line was last drawn: "in 20 min" counts from the press.
+    const at = Date.now(), t = readLine(line, { now: at, weekStart, names });
+    onOpen(typedDraft(base(at), t), t.length !== null);
+  };
+  return (
+    <div class="start-typed">
+      <Field ariaLabel="Type an event" value={line} onInput={setLine} onEnter={open} icon="edit" width="100%" placeholder="Type an event: lunch with Sam Friday 1pm"
+        trailing={line.trim() ? <Button size="sm" kind="primary" onClick={open}>Fill in the event</Button> : undefined} />
+      <p class="start-said" role="status">{line.trim() === "" ? "" : understood(read)
+        ? <><Icon name="check" size={12} /><span>{opensAs(typedDraft(base(now), read), now, hour12)}{often && ` ${often}.`}</span></> : <span>{NOTHING_FOUND}</span>}</p>
+    </div>
+  );
+}
+
+export function StartLine({ typed, onBlocks, onImport }: StartLineProps) {
+  return (
+    <section class="start-line" aria-label="Start your schedule">
+      {typed && <TypedStart {...typed} />}
+      <div class="start-acts">
+        {onBlocks && <Button size="sm" icon="cal" onClick={onBlocks}>Block out my week</Button>}
+        {onImport && <Button size="sm" kind="ghost" icon="upload" onClick={onImport}>Bring in a calendar file</Button>}
+      </div>
+    </section>
+  );
+}

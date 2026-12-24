@@ -3,6 +3,7 @@ import { handoverBody } from "@mini/briefs/handover";
 import type { MailItem, Message, OrgNotification } from "@mini/types";
 import { discussionTitle } from "@mini/types/itemDiscussion";
 import { handoverBody as itemHandover } from "./itemThreadLogic";
+import { itemLine } from "@mini/sdk/conversations";
 import { answerBody, answersFor, arrived, commentTarget, givenTarget, handedOver, haveBody, linesOfTalk, linesOfTask, messageTarget, plainWords, saidIn } from "./inboxAnswerLogic";
 
 const base = { id: "n1", sender: "Ana", title: "Plan", workspaceId: "ws_1", projectId: null, createdAt: 100, readAt: null };
@@ -18,6 +19,9 @@ const comment = (id: string, by: string, body: string, o: { createdAt?: number; 
 it("shows names, never ids", () => {
   expect(plainWords("@{user:me} ask @{bot:x} or\n@{zed}", "me")).toBe("@you ask @bot or @teammate");
   expect(plainWords("@{user:zed} hi", "me", () => "Zed")).toBe("@Zed hi");
+  const card = itemLine({ kind: "task", id: "tsk_1" });
+  expect(plainWords(`@{user:me}\n${card}`, "me")).toBe("@you Shared a task");
+  expect(plainWords(`@{user:me} can you look?\n${card}`, "me")).toBe("@you can you look?");
 });
 
 it("knows an item handed over in its discussion, and only when it is for the reader", () => {
@@ -37,11 +41,18 @@ it("knows a task handed over with a note", () => {
 });
 
 it("offers a reply to words and I have this for what was given", () => {
-  expect(answersFor(msg("hi"), "me")).toEqual({ reply: true, take: false });
-  expect(answersFor(given, "me")).toEqual({ reply: true, take: true });
-  expect(answersFor(given, "zed")).toEqual({ reply: false, take: false });
-  expect(answersFor({ ...given, kind: "review_requested" } as OrgNotification, "me")).toEqual({ reply: false, take: false });
+  expect(answersFor(msg("hi"), "me")).toEqual({ reply: true, take: false, back: false, nod: "Got it" });
+  expect(answersFor(given, "me")).toEqual({ reply: true, take: true, back: false });
+  expect(answersFor(given, "zed")).toEqual({ reply: false, take: false, back: false });
+  expect(answersFor({ ...given, kind: "review_requested" } as OrgNotification, "me")).toEqual({ reply: false, take: false, back: false });
   expect(answersFor(msg("hi"), undefined).reply).toBe(false);
+  expect(answersFor(task("Can I have this back? @{me}"), "me")).toEqual({ reply: true, take: true, back: true });
+  expect(answersFor(task("Can I have this back? @{zed}"), "me").back).toBe(false);
+  const nod = (body: string) => answersFor(task(body), "me").nod;
+  expect([nod("@{me} the room is booked"), nod("Finished. @{me}\nIt is printed")]).toEqual(["Got it", "Thanks"]);
+  for (const asks of ["Can I have this back? @{me}", "Ready for review. @{me}", "Handed over to @{me}.", "I have this. @{me}", "Giving this back. @{me}"]) expect(nod(asks), asks).toBeUndefined();
+  expect(nod("@{me} is it booked?")).toBeUndefined();
+  expect([msg("hi"), msg("Is 3 fine? "), msg("hi", "canvas:r1"), msg("hi", "comments:dev.mini.canvas:c1")].map((n) => answersFor(n, "me").nod)).toEqual(["Got it", undefined, undefined, undefined]);
 });
 
 it("names the writer in a channel, not in a direct message, and says who can read it", () => {
@@ -68,6 +79,14 @@ it("answers a comment under it, and says so when the comment is gone", () => {
   expect(t).toMatchObject({ to: { id: "ana", name: "Ana Diaz" }, parentId: "c_1", taken: false });
   expect(answerBody(n, t, "On it")).toBe("@{ana} On it");
   expect(commentTarget(n, [], "me").closed).toBe("This comment is no longer on the task.");
+});
+
+it("I have this answers a request for the task back only when it was said after it", () => {
+  const n = task("Can I have this back? @{me}"), asked = { ...comment("c_1", "ana", n.body), createdAt: 5 };
+  const have = (at: number) => ({ ...comment("c_2", "me", "I have this. @{ana}"), createdAt: at });
+  expect(commentTarget(n, [have(1), asked], "me").taken).toBe(false);
+  expect(commentTarget(n, [asked, have(9)], "me").taken).toBe(true);
+  expect(haveBody(n, commentTarget(n, [asked], "me"))).toBe("I have this. @{ana}");
 });
 
 it("takes a task only while it is still the reader's", () => {

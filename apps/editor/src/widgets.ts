@@ -87,7 +87,7 @@ export function projectWidget(o: { name?: string | null; files: Changed[]; trunc
   const head = today ? { value: today, subtitle: more ? "or more today" : "changed today" } : week ? { value: week, subtitle: more ? "or more this week" : "this week" } : { value: files.length, subtitle: files.length === 1 ? "file" : "files" };
   return {
     kind: "list" as const, title: name, ...head, updatedAt: now, items,
-    footer: { text: o.truncated ? "Large folder, so only part of it was looked at" : `${files.length} ${files.length === 1 ? "file" : "files"}`, open: { app: APP_ID, view: "main" } },
+    footer: { text: o.truncated ? "Large folder, so only part of it was looked at" : "Open the Editor", open: { app: APP_ID, view: "main" } },
     glance: { text: clip(today ? `${today}${more} changed today` : week ? `${week}${more} changed this week` : "No changes this week", 24), icon: "code" },
   };
 }
@@ -108,7 +108,7 @@ export function recentWidget(o: { stored: unknown; now?: number }) {
   });
   const more = files.length - items.length;
   return {
-    kind: "list" as const, title: "Recent files", value: files.length, subtitle: files.length === 1 ? "recent file" : "recent files", updatedAt: now, items,
+    kind: "list" as const, title: "Recent files", value: files.length, subtitle: files.length === 1 ? "file" : "files", updatedAt: now, items,
     footer: { text: more > 0 ? `${more} more in the Editor` : "Open the Editor", open: { app: APP_ID, view: "main" } },
     glance: { text: `${files.length} recent ${files.length === 1 ? "file" : "files"}`, icon: "code" },
   };

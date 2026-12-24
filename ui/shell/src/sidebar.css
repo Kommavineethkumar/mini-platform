@@ -123,7 +123,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
   display: flex; overflow-x: auto; align-items: center; padding: var(--sp-1) var(--sp-05);
   scroll-snap-type: x proximity;
 }
-.sidebar.l-browser .sb-pins > :where(.sb-pin, .sb-pinw, .app-wrap) {
+.sidebar.l-browser .sb-pins > :where(.sb-pin, .sb-pinw, .app-wrap, .sb-allapps-tile) {
   flex: 0 0 max(36px, var(--hit, 28px)); scroll-snap-align: start;
 }
 /* In Classic the tiles keep one place whichever app is in front. More than two lines of them scroll when the list is for tabs. */

@@ -63,7 +63,10 @@ html, body, #app { height: 100%; margin: 0; }
 .menu-head { padding: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
 
 /* ------------------------------------------------------------ first run, and the rest */
-.first { position: relative; }
+/* Nothing here yet: the invitation and its starters sit in the middle of the page, like the first screens of the other lists. */
+.column:has(> .first) { position: relative; min-height: 100%; }
+.first { margin-top: auto; }
+.column:has(> .first) > :last-child { margin-bottom: auto; }
 .first-more { position: absolute; top: 0; right: 0; }
 .starters { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); text-align: center; padding-top: var(--sp-2); font-size: var(--fs-sm); }
 .starters .mini-chips { justify-content: center; }
@@ -102,6 +105,8 @@ button.cell:is([data-state="off"], [data-state="open"], [data-state="notdone"]):
 /* ------------------------------------------------------------ the form */
 .form, .more-fields { display: flex; flex-direction: column; gap: var(--sp-4); margin: 0; }
 .form p { margin: 0; }
+/* The fold's own padding goes outside, so it and its fields line up with the others. */
+.form > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 .often { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); border: 0; margin: 0; padding: 0; min-width: 0; }
 .often .lbl { padding: 0; }
 .often-more { padding-inline-start: var(--sp-6); }
@@ -124,6 +129,9 @@ button.cell:is([data-state="off"], [data-state="open"], [data-state="notdone"]):
 .with-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .with-said { display: block; color: var(--muted); }
 .with-mine { display: flex; align-items: center; gap: var(--sp-2); }
+.with-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.with-end { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.with-end .with-who { flex: 1 1 16em; }
 .with-days { display: flex; flex-direction: column; gap: var(--sp-2); }
 .with-count { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); }
 .with-dots { list-style: none; margin: 0; padding: 0; display: flex; max-width: 320px; }

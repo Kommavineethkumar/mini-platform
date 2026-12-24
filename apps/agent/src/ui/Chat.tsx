@@ -2,7 +2,7 @@
 import { tidyPath } from "@mini/kit/src/nativePath";
 import { AgentBarDryRun } from "./BarDryRun";
 import { CheckAgain, SeeChanges, latestChange } from "./afterChanges";
-import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useListMotion, useScrollEdges, textPx, Waiting } from "@mini/kit";
+import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useAutoChunk, useListMotion, useScrollEdges, textPx, Waiting } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { sourceLabel, sourceOpenLabel, sourceView } from "@mini/sdk";
@@ -28,6 +28,7 @@ import { UndoNote } from "./UndoNote";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
 import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
 import { useAskAbout } from "./AskAbout";
+import { AnswerNext } from "./AnswerNext";
 import { MessageMenu } from "./MessageMenu";
 import { makeRoutine } from "./routineFromChat";
 import { justSent, useSentMotion, useThreadSettle } from "./motion";
@@ -40,9 +41,10 @@ import { SideChat } from "./SideChat";
 import { imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
+import { LATEST, mountedOf, withBetween, withEarlier, withItem, type ThreadWindow } from "./threadWindow";
 import { JumpToLatest } from "./JumpToLatest";
 import { RunPreview } from "./Porthole";
-import { FindInChat } from "./FindInChat";
+import { FindInChat, threadTexts } from "./FindInChat";
 import { keptWords } from "./keptWords";
 import { LongText } from "./LongText";
 import { SentAt } from "./SentAt";
@@ -64,8 +66,11 @@ import { turnBranches, type TurnBranches } from "./run/branches";
 import { compareChoices } from "./run/compare";
 import { WorktreeDoneCard, showsWorktreeDone } from "./WorktreeDoneCard";
 import { copyChatLink, exportChatFromList } from "./export";
+import { SEND_TO } from "@mini/sdk/sendTo";
+import { sendChat } from "./sendTo";
 import { NOTES_FROM_CHAT_LABEL, openNotesFromChat } from "./notesFromChat";
-import { TeamDoor, useShares, useTeamDoor } from "./team/door";
+import { TeamDoor, useChatShown, useShares, useTeamDoor } from "./team/door";
+import { guideCovers } from "../core/team/guide";
 import { kindRefusal } from "../core/team/shared";
 
 // The bot pages, sheets and header carry the bot catalog, pack and test code; a plain chat never needs them.
@@ -84,13 +89,17 @@ const LazyInspector = lazyModule(() => import("./Inspector").then((m) => m.Inspe
 const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.MemorySheet));
 const LazySkillsSheet = lazyModule(() => import("./SkillsSheet").then((m) => m.SkillsSheet));
 const LazySetupsSheet = lazyModule(() => import("./Setups").then((m) => m.SetupsSheet));
+const LazyHooksSheet = lazyModule(() => import("./Hooks").then((m) => m.HooksSheet));
 const LazyModelCheck = lazyModule(() => import("./ModelCheck").then((m) => m.ModelCheckSheet));
 const LazyDiagnose = lazyModule(() => import("./Diagnose").then((m) => m.DiagnoseSheet));
 const LazyPlaybooksPage = lazyModule(() => import("./Playbooks").then((m) => m.PlaybooksPage));
 const LazyTasks = lazyModule(() => import("./Tasks").then((m) => m.Tasks));
 const LazyMailView = lazyModule(() => import("./MailView").then((m) => m.MailView));
 const LazyBeacon = lazyModule(() => import("./team/Beacon").then((m) => m.Beacon));
+const LazyAnswerLine = lazyModule(() => import("./team/AnswerLine").then((m) => m.AnswerLine));
 const LazyTipLine = lazyModule(() => import("./team/TipLine").then((m) => m.TipLine));
+const LazyTeamGuide = lazyModule(() => import("./team/TeamGuide").then((m) => m.TeamGuide));
+const LazyGuideLine = lazyModule(() => import("./team/GuideLine").then((m) => m.GuideLine));
 const LazyTeamPrompts = lazyModule(() => import("./team/TeamPrompts").then((m) => m.TeamPrompts));
 const LazyTeamChats = lazyModule(() => import("./team/TeamChats").then((m) => m.TeamChats));
 const LazyWorkView = lazyModule(() => import("./WorkView").then((m) => m.WorkView));
@@ -390,6 +399,14 @@ function useStickToBottom(dep: unknown, chatId: string | undefined, sent: number
       mo?.disconnect();
     };
   }, []);
+  // Another chat opens at its end from the first frame, wherever the one before it was scrolled to: drawn at its top first, it
+  // showed old messages for a moment and mounted still earlier ones.
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!node || chatId === undefined) return;
+    pinned.current = true;
+    node.scrollTop = node.scrollHeight;
+  }, [chatId]);
   const said = useRef({ chatId, sent });
   useEffect(() => {
     if (said.current.chatId === chatId && sent === said.current.sent + 1) pinned.current = true;
@@ -446,6 +463,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, onArchived, running, anchor 
             {door?.scope.capabilities.canWrite && !kindRefusal(cv) && <button type="button" role="menuitem" class="mrow" onClick={done(() => door.share(cv.id))}><span class="l"><Icon name="users" size={13} />Share with {door.team}…</span></button>}
             <button type="button" role="menuitem" class="mrow" onClick={done(() => copyChatLink(c, cv.id))}><span class="l"><Icon name="link" size={13} />Copy link</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={done(() => exportChatFromList(c, cv))}><span class="l"><Icon name="download" size={13} />Export as Markdown</span></button>
+            <button type="button" role="menuitem" class="mrow" onClick={done(() => sendChat(c, cv))}><span class="l"><Icon name="send" size={13} />{SEND_TO}</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={() => onKind("project")}><span class="l"><Icon name="folder" size={13} />{cv.project ? `Project: ${cv.project}` : "Move to project…"}</span></button>
             <button type="button" role="menuitem" class="mrow" aria-checked={!cv.memoryOff} onClick={done(() => c.setMemoryOff(cv.id, !cv.memoryOff))}><span class="l"><Icon name="note" size={13} />{cv.memoryOff ? "Memory is off here: turn on" : "Don't remember in this chat"}</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={done(archive)}><span class="l"><Icon name="box" size={13} />{cv.archived ? "Unarchive" : "Archive"}</span></button>
@@ -671,6 +689,9 @@ export function matchesFilter(s: Pick<UiState, "sessions" | "conv"> & LiveView, 
   return true;
 }
 
+/** How many rows the chat list draws at a time (more than fit a tall window), and how near the last of them the keyboard brings more. */
+const LIST_ROWS = 60, LIST_AHEAD = 8;
+
 export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWorktree }: { c: Controller; s: UiState; onTasks?: () => void; tasksOpen?: boolean; onNewBot?: () => void; onPicked?: () => void; onNewWorktree?: () => void }) {
   const [q, setQ] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
@@ -795,9 +816,21 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
     void c.runSearch(query, eligible);
   };
   // A chat pinned, archived or deleted: its row travels or goes, and the rest close up. Another filter is another list.
+  // A long list draws its first rows, and more as it is scrolled or walked to.
   const listed = query || composing || listRead || missingProject ? [] : [...bots, ...pinned, ...groups.flatMap((g) => g.list), ...(s.showArchived ? archived : [])];
   useListMotion(chatRows, listed.map((x) => x.id), { view: `${filter}|${project}|${query}` });
-  const section = (title: string, list: ConversationSummary[]) =>
+  const [listBox, setListBox] = useState<HTMLElement | null>(null);
+  useEffect(() => setListBox(chatRows.current), []);
+  const chunk = useAutoChunk(listed.length, { initial: LIST_ROWS, step: LIST_ROWS, root: listBox, resetKey: `${filter}|${project}` });
+  const order = new Map(listed.map((x, i) => [x.id, i]));
+  const drawn = (list: ConversationSummary[]) => list.filter((x) => (order.get(x.id) ?? 0) < chunk.shown);
+  /** The keyboard brings the next rows before it reaches the last one drawn. */
+  const walked = (e: FocusEvent) => {
+    const id = chunk.shown < listed.length && (e.target as Element | null)?.closest<HTMLElement>("[data-flip-key]")?.dataset.flipKey;
+    if (id && (order.get(id) ?? -1) >= chunk.shown - LIST_AHEAD) chunk.loadMore();
+  };
+  const more = chunk.shown < listed.length && <div key={`more-${chunk.shown}`} ref={chunk.sentinelRef} aria-hidden="true" style={{ flex: "none", height: 1 }} />;
+  const section = (title: string, all: ConversationSummary[], list = drawn(all)) =>
     list.length > 0 && (
       <>
         <div class="list-head" data-flip-key={`head:${title}`}>{title}</div>
@@ -839,7 +872,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           </div>
         )}
       </div>
-      <div ref={chatRows} onKeyDownCapture={backToSearch} style={{ flex: 1, overflow: "auto", display: "flex", flexDirection: "column", gap: 1, paddingBottom: "var(--sp-2)" }}>
+      <div ref={chatRows} onKeyDownCapture={backToSearch} onFocusCapture={walked} style={{ flex: 1, overflow: "auto", display: "flex", flexDirection: "column", gap: 1, paddingBottom: "var(--sp-2)" }}>
         {listRead ? (
           <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-1)", padding: "var(--sp-15) var(--sp-35)" }}>
             {listRead.phase === "checking" ? <span role="status">Reading saved chats…</span> : <>
@@ -884,12 +917,14 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
             {section("Pinned", pinned)}
             {section("Bots", bots)}
             {groups.map((g) => section(g.list[0]?.project || g.list[0]?.projectId || "Chats", g.list))}
+            {!s.showArchived && more}
             {archived.length > 0 && (
               <button type="button" data-flip-key="head:archived" class="list-head toggle" aria-expanded={s.showArchived} onClick={() => c.setShowArchived(!s.showArchived)}>
                 <Icon name={s.showArchived ? "down" : "right"} size={10} />Archived ({archived.length})
               </button>
             )}
-            {s.showArchived && archived.map((cv) => <ConvRow key={cv.id} c={c} s={s} cv={cv} onPicked={onPicked} onArchived={setArchivedNow} />)}
+            {s.showArchived && drawn(archived).map((cv) => <ConvRow key={cv.id} c={c} s={s} cv={cv} onPicked={onPicked} onArchived={setArchivedNow} />)}
+            {s.showArchived && more}
           </>
         )}
       </div>
@@ -903,7 +938,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
 }
 
 /**
- * The prompts offered under the hero card, for what the installed apps let the agent do. One ending in a space is for the
+ * The prompts offered under the hero card, for what the installed apps let the agent do, what most people need first. One ending in a space is for the
  * person to finish. Starters for the page being viewed (`page`) come first and take the place of the general "Sum up this
  * web page".
  */
@@ -914,12 +949,13 @@ function heroStarters(s: UiState, page: readonly PageStarter[] = []): HeroStarte
   if (has(/^notes\.(list|search)$/)) out.push({ slug: "summarize-notes", label: "Sum up my notes", prompt: "Summarize what's in my notes" });
   if (has(/^notes\.create$/)) out.push({ slug: "quick-note", label: "Make a note", prompt: "Make a note: " });
   if (has(/^browser\./) && !page.length) out.push({ slug: "summarize-page", label: "Sum up this web page", prompt: "Summarize the page I'm viewing in Browser" });
-  // A chore that repeats: the Agent finds the ready-made recipe. It takes the place of the terminal starter, which stays one "/" away as a skill.
+  // A chore that repeats: the Agent finds the ready-made recipe.
   if (has(/^recipes\.offer$/)) out.push({ slug: "weekly-chore", label: "Put my week in one note every Friday", prompt: "Every Friday, put my week in one note" });
-  else if (has(/^terminal\./)) out.push({ slug: "explain-error", label: "Explain the last error", prompt: "Explain the last terminal error and suggest a fix" });
   if (has(/(^|\.)tasks?\./)) out.push({ slug: "triage-tasks", label: "Sort my tasks", prompt: "Review open tasks and suggest priorities" });
-  out.push({ slug: "workspace-brief", label: "What's going on here?", prompt: "Give me a brief of this workspace and open apps" });
   out.push({ slug: "draft-plan", label: "Make a plan", prompt: "Draft a step-by-step plan for " });
+  out.push({ slug: "workspace-brief", label: "What's going on here?", prompt: "Give me a brief of this workspace and open apps" });
+  // Last, so it never takes a place from what most people came for. It stays one "/" away as a skill.
+  if (has(/^terminal\./)) out.push({ slug: "explain-error", label: "Explain the last error", prompt: "Explain the last terminal error and suggest a fix" });
   return out;
 }
 
@@ -997,28 +1033,29 @@ export function BranchBar({ c, s, conv, onCompare }: { c: Controller; s: UiState
   );
 }
 
-/** A chat longer than this mounts only its latest `THREAD_WINDOW` items, with a button for the earlier ones. */
-const THREAD_WINDOW_AT = 40;
-const THREAD_WINDOW = 30;
-
 export function Chat({ c }: { c: Controller }) {
   const s = useCtl(c);
   // A long chat mounts its latest turns only; "Show earlier messages" mounts more, and the count resets with the chat.
-  const [earlier, setEarlier] = useState<{ id?: string; n: number; reveal?: string }>({ n: 0 });
+  const [earlier, setEarlier] = useState<{ id?: string; at: ThreadWindow; reveal?: string }>({ at: LATEST });
   const items = s.conv?.items;
-  const extra = earlier.id === s.conv?.id ? earlier.n : 0;
-  const start = items && items.length > THREAD_WINDOW_AT ? Math.max(0, items.length - THREAD_WINDOW - extra) : 0;
+  const count = items?.length ?? 0;
+  // Away and back again starts at the latest turns, however far back was read before.
+  useEffect(() => setEarlier((x) => (x.id !== undefined && x.id !== s.conv?.id ? { at: LATEST } : x)), [s.conv?.id]);
+  const mounted = mountedOf(count, earlier.id === s.conv?.id ? earlier.at : LATEST);
+  /** Changes with what is mounted. */
+  const mountKey = `${mounted.first}:${mounted.gap?.from ?? ""}:${mounted.gap?.to ?? ""}`;
   useEffect(() => {
     const on = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
       const at = items?.findIndex((x) => x.id === id) ?? -1;
-      if (!items || !s.conv || at < 0 || at >= start) return;
+      if (!items || !s.conv || at < 0 || mounted.has(at)) return;
       e.preventDefault();
-      setEarlier({ id: s.conv.id, n: items.length - THREAD_WINDOW - at, reveal: id });
+      const conv = s.conv;
+      setEarlier((x) => ({ id: conv.id, at: withItem(items.length, x.id === conv.id ? x.at : LATEST, at), reveal: id }));
     };
     document.addEventListener(REVEAL_ITEM, on);
     return () => document.removeEventListener(REVEAL_ITEM, on);
-  }, [items, start, s.conv]);
+  }, [items, mountKey, s.conv]);
   useEffect(() => {
     if (!earlier.reveal) return;
     scrollToItem(earlier.reveal);
@@ -1063,7 +1100,7 @@ export function Chat({ c }: { c: Controller }) {
   const closeCompare = useCallback(() => setCompare(null), []);
   const convId = s.conv?.id;
   const shares = useShares(c, team, convId);
-  useEffect(() => setPage("chat"), [convId]);
+  useChatShown(c, team, convId, () => setPage("chat"));
   // The two panels off the top bar share one corner: another chat starts with neither open. A side question typed and not
   // asked is there again when its own chat is.
   useEffect(() => { setLookOpen(false); setAsideOpen(false); }, [convId]);
@@ -1104,7 +1141,18 @@ export function Chat({ c }: { c: Controller }) {
     const convId = s.conv.id;
     const el = scroll.current;
     if (el) earlierAnchor.current = { h: el.scrollHeight, top: el.scrollTop };
-    setEarlier((prev) => ({ id: convId, n: (prev.id === convId ? prev.n : 0) + THREAD_WINDOW }));
+    setEarlier((prev) => ({ id: convId, at: withEarlier(count, prev.id === convId ? prev.at : LATEST) }));
+  }, [s.conv, scroll]);
+  /** The messages between an earlier part and the latest, from the side the person comes to them: up from below keeps the view where it is. */
+  const gapEl = useRef<HTMLDivElement>(null);
+  const loadBetween = useCallback(() => {
+    const el = scroll.current;
+    if (!s.conv || !el) return;
+    const convId = s.conv.id;
+    const view = el.getBoundingClientRect();
+    const fromAbove = (gapEl.current?.getBoundingClientRect().top ?? view.bottom) > view.top + view.height / 2;
+    if (!fromAbove) earlierAnchor.current = { h: el.scrollHeight, top: el.scrollTop };
+    setEarlier((prev) => (prev.id === convId ? { id: convId, at: withBetween(count, prev.at, fromAbove) } : prev));
   }, [s.conv, scroll]);
   useLayoutEffect(() => {
     const a = earlierAnchor.current;
@@ -1113,7 +1161,7 @@ export function Chat({ c }: { c: Controller }) {
     earlierAnchor.current = null;
     const delta = el.scrollHeight - a.h;
     if (delta > 0) el.scrollTop = a.top + delta;
-  }, [start, scroll]);
+  }, [mountKey, scroll]);
   useScrollEdges(scroll, tick);
   useThreadSettle(scroll, page === "chat" ? convId : page, () => !!items?.some((x) => x.kind === "user" && justSent(x.at)));
   // The turn rail sits in the gutter beside the 760px thread: it needs the pane itself (not the window) to be wide enough to leave that gutter.
@@ -1189,8 +1237,8 @@ export function Chat({ c }: { c: Controller }) {
   // Pins as places: a pinned chat keeps the message the person was reading; going back puts the view there (only the view).
   const itemIds = useMemo(() => items?.map((x) => x.id), [items]);
   const placeNote = useThreadPlace({
-    convId, itemIds, start, active: page === "chat", tick, scroller,
-    mountFrom: (at) => { if (items && convId) setEarlier({ id: convId, n: Math.max(0, items.length - THREAD_WINDOW - at) }); },
+    convId, itemIds, start: mounted.first, mounted: mounted.has, active: page === "chat", tick, scroller,
+    mountFrom: (at) => { if (items && convId) setEarlier((x) => ({ id: convId, at: withItem(items.length, x.id === convId ? x.at : LATEST, at) })); },
     showThread: () => setPage("chat"),
   });
   const laterIdx = scrubbing?.laterFrom && conv ? conv.items.findIndex((x) => x.id === scrubbing.laterFrom) : -1;
@@ -1205,16 +1253,21 @@ export function Chat({ c }: { c: Controller }) {
   const runningChats = Object.values(s.sessions).filter((x) => x.running).length;
   const moreAttention = !listOpen && runningChats > 1 ? `${runningChats} tasks running` : undefined;
   const pause = page === "chat" ? runPauseState(s) : undefined;
+  // Playbooks are saved in a project: outside one they can only be read about, so they wait with the rarer rows.
+  const inProject = !!c.mini.context?.project || !!team.door?.scope.projectId;
+  const playbooks: BarItem = { icon: "book", label: "Playbooks", on: page === "playbooks", onPick: () => togglePage("playbooks") };
   const moreItems: BarItem[] = [
     ...(pause ? [{ icon: runPauseWords[pause.kind].icon, label: runPauseWords[pause.kind].label, onPick: () => pickRunPause(c, pause) }] : []),
     ...(!listOpen ? [{ icon: "list", label: "Tasks", on: page === "tasks", onPick: () => togglePage("tasks") }] : []),
     ...(team.door?.scope.capabilities.canWrite && page === "chat" && conv?.items.length && !kindRefusal(conv) ? [{ icon: "users", label: `Share with ${team.door.team}…`, onPick: () => team.door?.share(conv.id) }] : []),
-    ...(team.door ? [{ icon: "chat", label: "Shared chats", on: page === "shared", onPick: () => togglePage("shared") }, { icon: "pin", label: "Team prompts", onPick: () => team.door?.prompts() }] : []),
-    { icon: "book", label: "Playbooks", on: page === "playbooks", onPick: () => togglePage("playbooks") },
+    ...(team.door ? [{ icon: "chat", label: "Shared chats", on: page === "shared", onPick: () => togglePage("shared") }, { icon: "pin", label: "Team prompts", onPick: () => team.door?.prompts() }, { icon: "doc", label: "Team guidelines", onPick: () => team.door?.guide() }] : []),
+    ...(inProject ? [playbooks] : []),
     { icon: "agent", label: "Bots", on: page === "bots", onPick: () => togglePage("bots") },
     { icon: "note", label: "Memory", on: s.memory.open, onPick: () => void c.openMemory() },
+    ...(c.hooks ? [{ icon: "shield", label: "Automatic checks", on: !!s.hooksOpen, onPick: () => c.hooks.open() }] : []),
     ...(page === "chat" && conv ? [{ icon: "beside", label: "Side question", on: asideOpen, onPick: () => { setLookOpen(false); setAsideOpen((v) => !v); } }] : []),
     ...(replay !== undefined && page === "chat" && conv ? [{ icon: "history", label: "Replay", on: !!scrubbing, disabled: replay, onPick: () => setScrub(scrubbing ? null : { convId: conv.id }) }] : []),
+    ...(inProject ? [] : [{ ...playbooks, extra: true }]),
     { icon: "mail", label: "Bot mail", on: page === "mail", extra: true, onPick: () => togglePage("mail") },
     { icon: "kanban", label: "Bot work", on: page === "work", extra: true, onPick: () => togglePage("work") },
     ...(page === "chat" && conv && checkpoints ? [{ icon: "flag", label: "Checkpoints", on: !!s.checkpointsOpen, extra: true, onPick: () => c.toggleCheckpoints() }] : []),
@@ -1284,6 +1337,7 @@ export function Chat({ c }: { c: Controller }) {
           <HeaderMore items={moreItems} color={onArt} attention={moreAttention} />
           {!hero && <IconButton icon="edit" label="New chat" shortcut="Mod+Shift+O" color={onArt} onClick={() => { c.newChat(); setPage("chat"); }} />}
         </header>
+        {team.door && team.guiding && <LazyTeamGuide key={team.door.scope.key} c={c} scope={team.door.scope} kept={team.door.kept} onKept={team.noted} onClose={team.closeGuide} />}
         {team.door && team.prompting && <LazyTeamPrompts key={team.door.scope.key} c={c} scope={team.door.scope} start={team.prompting.words} onClose={team.closePrompts} onUse={(text) => { team.closePrompts(); setPage("chat"); c.usePrompt(text); }} />}
         {(page === "shared" || team.sharing) && <LazyTeamChats c={c} door={team} page={page === "shared"} onOpenChat={(id) => { setPage("chat"); if (id && id !== convId) void c.open(id).catch(fail); }} />}
         {page === "shared" ? null : page === "tasks" ? <LazyTasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <LazyPlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <LazyMailView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} /> : page === "work" ? <LazyWorkView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} />
@@ -1316,13 +1370,18 @@ export function Chat({ c }: { c: Controller }) {
                 <div class="ag-zoom-bar"><ZoomControl level={zoom.level} onLevel={zoom.setLevel} label="Reply length" /></div>
               )}
               {conv.bot && !conv.items.length && <BotWelcome s={s} conv={conv} locked={noModels || !!s.failedSend} onSend={(text) => void c.send(text).catch(fail)} onProfile={() => c.openBotProfile(conv.id)} />}
-              {start > 0 && (
+              {mounted.first > 0 && (
                 <div class="ag-earlier">
-                  <AutoChunkSentinel enabled={start > 0} root={scroll.current} rootMargin="320px 0px" onReach={loadEarlier} />
-                  <Button size="sm" kind="ghost" onClick={loadEarlier}>Show earlier messages ({start})</Button>
+                  <AutoChunkSentinel key={mounted.first} enabled root={scroll.current} rootMargin="320px 0px" onReach={loadEarlier} />
+                  <Button size="sm" kind="ghost" onClick={loadEarlier}>Show earlier messages ({mounted.first})</Button>
                 </div>
               )}
-              {conv.items.map((it, i) => i < start ? null :
+              {conv.items.map((it, i) => !mounted.has(i) ? (mounted.gap?.from !== i ? null : (
+                <div class="ag-earlier" key="between" ref={gapEl}>
+                  <AutoChunkSentinel key={mountKey} enabled root={scroll.current} rootMargin="320px 0px" onReach={loadBetween} />
+                  <Button size="sm" kind="ghost" onClick={loadBetween}>{mounted.gap.to - mounted.gap.from === 1 ? "Show the message in between" : `Show the ${mounted.gap.to - mounted.gap.from} messages in between`}</Button>
+                </div>
+                )) :
                 it.kind === "user" ? (
                   <div key={it.id} data-item={it.id} {...later(i)}><h2 class="visually-hidden">You said</h2><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} {...(replay !== undefined ? { replay } : {})} menu={v2} {...(v2 && forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} /></div>
                 ) : it.kind === "note" ? (
@@ -1330,12 +1389,13 @@ export function Chat({ c }: { c: Controller }) {
                 ) : s.runs[it.runId] ? (
                   <div key={it.id} data-item={it.id} {...later(i)}>
                     <h2 class="visually-hidden">{actor?.name ?? "The agent"} answered</h2>
-                    {actor && (i === start || conv.items[i - 1]?.kind !== "run") && <BotTurn s={s} conv={conv} onProfile={() => c.openBotProfile(conv.id)} />}
+                    {actor && (!mounted.has(i - 1) || conv.items[i - 1]?.kind !== "run") && <BotTurn s={s} conv={conv} onProfile={() => c.openBotProfile(conv.id)} />}
                     <LiveRunBody runId={it.runId} c={c} by={actor} shareAnswer={!conv.bot && !conv.mailOf && !replay && !scrubbing}
                     {...(v2 && it.runId === conv.lastRunId && !s.session.running ? {
                       onApprovePlan: (r, mode) => r.plan ? c.approvePlan(conv.id, r.plan, mode).catch(e => { fail(e); return false; }) : false,
                       onRevisePlan: (r, feedback) => r.plan ? c.revisePlan(conv.id, r.plan, feedback).catch(e => { fail(e); return false; }) : false,
                       onApplyFix: (_r, prompt) => c.applyReviewFix(prompt),
+                      ...(i === conv.items.length - 1 && !conv.mailOf && !scrubbing ? { next: (r: Run, reply: string) => <AnswerNext c={c} run={r} reply={reply} chat={conv} itemId={it.id} sources={keptSources(r, runWasPrivate)} /> } : {}),
                     } : {})}
                     {...(v2 ? { menu: (r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" run={r} onRoutine={makeRoutine(c, conv, r)} notes={{ id: conv.id, title: conv.title }} sources={keptSources(r, runWasPrivate)} board={runMayShare(r)} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
                       {...(i === conv.items.length - 1 && typeof c.canRegenerate === "function" && c.canRegenerate(it.runId) ? { onRegenerate: () => void c.regenerateAnswer(it.runId).catch(fail) } : {})} /> } : {})} />
@@ -1361,12 +1421,14 @@ export function Chat({ c }: { c: Controller }) {
           )}
         </div>
         {conv && page === "chat" && <JumpToLatest target={scroller} watch={conv.id} count={conv.items.length} />}
-        {conv && page === "chat" && <FindInChat target={scroller} chatId={conv.id} />}
+        {conv && page === "chat" && <FindInChat target={scroller} chatId={conv.id} rest={mounted.first > 0 || mounted.gap ? { key: mountKey, ids: () => conv.items.map((it) => it.id), texts: () => threadTexts(conv.items.filter((_, i) => !mounted.has(i)), s.runs) } : undefined} />}
         </div>
         {conv?.bot && <LazyQuietChecks conv={conv} />}
         {s.customsLab && page === "chat" && carryingRun && <CustomsCarryingLine run={carryingRun} onOpen={() => openRun(c, carryingRun.id)} />}
         {s.customsLab && page === "chat" && !conv && s.customsArrival && <CustomsArrivalLine arrival={s.customsArrival} />}
         {page === "chat" && conv && c.mini.git && <FolderCollisionNote conv={conv} s={s} onWorktree={() => setWorktreeOpen(true)} onMove={() => void c.moveToWorktree()} />}
+        {team.door && Object.keys(team.door.asks).length > 0 && <LazyAnswerLine key={`ask-${team.door.scope.key}`} c={c} s={s} door={team.door} chatId={convId} />}
+        {page === "chat" && team.door?.kept && !team.guiding && guideCovers(conv, { project: team.door.scope.projectId }) && <LazyGuideLine key={`guide-${team.door.scope.key}`} c={c} scope={team.door.scope} kept={team.door.kept} onSee={team.door.guide} />}
         {page === "chat" && conv && team.door && shares.here.length > 0 && <LazyTipLine key={`tip-${conv.id}`} c={c} scope={team.door.scope} chatId={conv.id} shares={shares.here} onSee={team.see} />}
         {page === "chat" && conv && <AgentsStrip c={c} s={s} run={carryingRun} />}
         <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s, heroPage), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
@@ -1374,6 +1436,7 @@ export function Chat({ c }: { c: Controller }) {
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}
         {s.skillsSheet.open && <LazySkillsSheet c={c} s={s} />}
         {s.setupsSheet?.open && <LazySetupsSheet c={c} s={s} />}
+        {s.hooksOpen && <LazyHooksSheet c={c} s={s} />}
         {s.modelCheck && <LazyModelCheck c={c} s={s} />}
         {s.diagnose && <LazyDiagnose c={c} s={s} composer />}
         {(replay !== undefined || checkpoints) && page === "chat" && <ReplayUndoToast c={c} s={s} lab={replay !== undefined} />}

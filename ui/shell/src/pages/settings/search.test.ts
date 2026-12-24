@@ -15,13 +15,22 @@ const SECTIONS = [
 ];
 
 describe("searchSettings", () => {
+  it("opens the setting itself, not a button or an experiment that shares its word", () => {
+    const all = [...SECTIONS, { value: "relay", label: "Use Mini remotely", icon: "link" }, { value: "labs", label: "Labs", icon: "zap" }];
+    expect(searchSettings(all, "remote access")[0]).toMatchObject({ value: "relay", row: "relay-status" });
+    expect(searchSettings(all, "remote access button")[0]).toMatchObject({ value: "appearance", row: "topbar-relay" });
+    expect(searchSettings(all, "pair")[0]).toMatchObject({ value: "relay", row: "relay-pair-link" });
+    expect(searchSettings(all, "pair").map((h) => h.value)).toContain("labs");
+  });
   it("finds what round 1 renamed by its old words, on the row it is now", () => {
     const all = [...SECTIONS, { value: "accounts", label: "Accounts and organisations", icon: "org" }, { value: "engine", label: "Browser engine", icon: "cpu" }, { value: "diagnostics", label: "Diagnostics", icon: "cpu" }];
     for (const old of ["Thread + Lens", "Tab Zero", "Classic layout", "To do layout"]) expect(searchSettings(all, old)[0], old).toMatchObject({ value: "appearance", row: "sidebar-layout" });
     expect(searchSettings(all, "lens").map((h) => h.value)).toContain("appearance");
     expect(searchSettings(all, "relay running")[0]).toMatchObject({ value: "appearance", row: "topbar-relay" });
+    expect(searchSettings(all, "remote access button")[0]).toMatchObject({ value: "appearance", row: "topbar-relay" });
     expect(searchSettings(all, "account settings")[0]).toMatchObject({ value: "accounts", row: "account" });
-    expect(searchSettings(all, "join an organisation")[0]).toMatchObject({ value: "accounts", row: "account" });
+    for (const w of ["join an organisation", "join an organization"]) expect(searchSettings(all, w)[0], w).toMatchObject({ value: "accounts", row: "connect-portal" });
+    expect(searchSettings(all, "connect a portal")[0]).toMatchObject({ value: "accounts", row: "connect-portal", match: "Join an organisation" });
     expect(searchSettings(all, "engine options")[0]).toMatchObject({ value: "engine", row: "engines-list" });
     expect(searchSettings(all, "how mini browses")[0]).toMatchObject({ value: "engine", row: "engines-list" });
     for (const w of ["Clear caches", "Open cache folder", "Show as table", "Measure disk", "Technical details", "Event loop lag"]) expect(searchSettings(all, w)[0], w).toMatchObject({ value: "diagnostics", row: "system-monitor" });
@@ -77,7 +86,8 @@ describe("searchSettings", () => {
   });
   it("jumps to the global Trust ledger in Agent access", () => {
     const agent = [{ value: "agent", label: "Agent › Access", icon: "agent" }];
-    expect(searchSettings(agent, "trust ledger")[0]).toMatchObject({ value: "agent", row: "trust" });
+    expect(searchSettings(agent, "trust ledger")[0]).toMatchObject({ value: "agent", row: "trust", match: "What you've allowed" });
+    for (const w of ["what you've allowed", "strike a yes", "remove a permission", "add a line", "blocks"]) expect(searchSettings(agent, w)[0], w).toMatchObject({ value: "agent", row: "trust" });
   });
   it("only names rows that exist: every ROW_IDS key is one of its section's keywords", () => {
     for (const [section, rows] of Object.entries(ROW_IDS)) for (const k of Object.keys(rows)) expect(SECTION_KEYWORDS[section]!.map((x) => x.toLowerCase()), `${section}: ${k}`).toContain(k);
@@ -125,10 +135,10 @@ describe("searchSettings", () => {
 // Every section's rows are indexed: each literal row id in a section's files is reachable from search, and every id search names
 // exists in those files. Rows whose ids are built from data (`release-${key}`) are listed by hand.
 const FILES: Record<string, string[]> = {
-  appearance: ["Appearance", "AccessibilityPreview", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass", "ThemePacks"], general: ["General", "Background", "PalettePins", "YourLauncher", "LinkApps"], shortcuts: ["Shortcuts", "Gestures"], notifications: ["Notifications", "TopbarAlerts", "AgentSound"], voice: ["Voice"], tabs: ["Tabs"], menubar: ["MenuBar", "../../frame/MenubarCustomize"], lasso: ["Lasso"], handoff: ["Handoff"], relay: ["../relay/index", "../relay/Pairing", "../relay/PersistentLink", "../relay/FollowHostApps", "../relay/Devices"],
+  appearance: ["Appearance", "AccessibilityPreview", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass", "ThemePacks"], general: ["General", "ChangedSettings", "Background", "PalettePins", "YourLauncher", "LinkApps", "TipsSoFar"], shortcuts: ["Shortcuts", "Gestures"], notifications: ["Notifications", "TopbarAlerts", "InboxBell", "AgentSound"], voice: ["Voice"], tabs: ["Tabs"], menubar: ["MenuBar", "../../frame/MenubarCustomize"], lasso: ["Lasso"], handoff: ["Handoff"], relay: ["../relay/index", "../relay/Pairing", "../relay/PersistentLink", "../relay/FollowHostApps", "../relay/Devices"],
   workspaces: ["Workspaces"], engine: ["engine"], diagnostics: ["Diagnostics", "DiagnosticsSummary", "SlowMomentRow", "LogActions"], running: ["Running"], about: ["About", "AboutData"], agent: ["AgentAccess", "TrustLedger"],
   models: ["Models", "AgentHarness"], agents: ["Agents", "PlatformTools"], "mcp-servers": ["McpServers", "AgentIds"], vault: ["Vault"], accounts: ["Accounts"], developer: ["Developer"],
-  privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup", "PrivacyJournal", "PrivacyReceipt", "PrivacyTape", "PrivacyGlance", "PrivacyClipboard", "PrivacyRecall", "PrivacyTeam"],
+  privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup", "PrivacyJournal", "PrivacyReceipt", "PrivacyTape", "PrivacyGlance", "PrivacyClipboard", "PrivacyRecall", "PrivacyTeam", "PrivacyTouch"],
 };
 const BUILT: Record<string, string[]> = {
   agent: ["trust"], // Only the global TrustLedger sets this id; trustLedgerForApp.ui.test.ts checks both variants.
@@ -154,6 +164,7 @@ describe("the row index matches the section files", () => {
 });
 // Rows a person reaches through their section's other rows (a toggle's pair, a repeated row), not by a keyword of their own.
 const ROW_ALIASES: Record<string, string[]> = {
+  privacy: ["backup-undo"], // shown under Restore only while a restore can be undone; "undo a restore" finds Restore
   voice: ["voice-install", "voice-wake", "voice-after"],
   // The Liquid Glass rows exist only once Liquid Glass is picked, so their words lead to the Look row that picks it.
   appearance: ["glass-wallpaper", "glass-style", "glass-clarity", "glass-fog", "glass-contrast", "glass-tint", "glass-tint-strength", "glass-motion", "glass-reflection", "glass-rim", "glass-sheen", "glass-bloom", "glass-angle", "glass-follow"],
@@ -190,6 +201,10 @@ describe("the Tidy line setting", () => {
 });
 
 describe("the tips switch covers the first-week steps", () => {
+  it("finds the list of tips that have shown", () => {
+    for (const q of ["tips so far", "past tips"]) expect(searchSettings([...SECTIONS], q)[0], q).toMatchObject({ value: "general", row: "tips-so-far" });
+    expect(searchSettings([...SECTIONS], "show tips")[0]).toMatchObject({ value: "general", row: "tips" });
+  });
   it("is found by the words for the command bar's suggestions", () => {
     const all = [...SECTIONS];
     for (const q of ["first week", "suggested steps", "command bar suggestions"]) {

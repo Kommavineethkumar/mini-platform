@@ -13,6 +13,7 @@ import { TALLY_BAR, TALLY_GAP, TALLY_SIZE, type ShownTally } from "./tallies";
 import { SPROUT_R, type SproutButton, type SproutGhost } from "./sprout";
 import { VOTE_DOTS_SHOWN, type VoteMark } from "./vote";
 import type { Dir } from "./connectorOps";
+import { GROUP_PAD, groupOutline } from "./groupResize";
 import { isBox, isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
 import { dirOfRoot, mindForest, subtreeOf } from "./mindTree";
 import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
@@ -58,6 +59,8 @@ export interface Scene {
   /** The text shape under the text field: the field draws its text. */
   editing: ShapeId | null;
   handles: boolean;
+  /** Several shapes selected that can be resized together: the box round them has a handle on each corner and side (groupResize.ts). */
+  groupHandles?: boolean;
   /** The shape under the pointer, which a press would select: outlined faintly unless it is selected already. */
   under?: ShapeId | null;
   /** Snap guides for the drag or resize in progress (snap.ts), in canvas coordinates. */
@@ -479,6 +482,8 @@ function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palett
   drawNotInApp(g, s, m, pal, zoom);
 }
 
+/** The outline of the shape a line in hand joins when let go, in screen pixels. */
+const JOIN_LINE = 3;
 /** How strongly the outline of the shape under the pointer is drawn. */
 const UNDER_ALPHA = 0.35;
 /** How strongly a part no longer in the app is drawn, and the words it shows. */
@@ -817,7 +822,7 @@ function drawPlaceholder(g: CanvasRenderingContext2D, kind: string, w: number, h
 function outline(g: CanvasRenderingContext2D, r: Rect, color: string, zoom: number, dashed: boolean, dpr = 1, turned = false, css = 2) {
   g.save();
   g.strokeStyle = color;
-  const width = turned ? hairline(css, zoom, dpr) : crispWidth(hairline(css, zoom, dpr)), pad = (dashed ? 4 : 0) / zoom;
+  const width = turned ? hairline(css, zoom, dpr) : crispWidth(hairline(css, zoom, dpr)), pad = (dashed ? GROUP_PAD : 0) / zoom;
   g.lineWidth = width;
   if (dashed) g.setLineDash([3 / zoom, 3 / zoom]);
   const at = { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 }, b = turned ? at : crispRect(at, width);
@@ -1336,6 +1341,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   // Several shapes selected: one dashed box around them all, so they read as one selection.
   const group = scene.selection.length > 1 ? scene.groupBox ?? selectionBounds(layout, moved, scene.selection) : null;
   if (group) outline(g, group, pal.accent, zoom, true, dpr);
+  if (group && scene.handles && scene.groupHandles) handles(g, groupOutline(group, zoom), pal, zoom, scene.handleLook, dpr);
   if (scene.guides?.length) {
     g.save();
     if (scene.guideAlpha !== undefined) g.globalAlpha = scene.guideAlpha;
@@ -1365,7 +1371,16 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   }
   if (scene.link) {
     const over = scene.link.over ? boundsOf(scene.link.over) : undefined, line = scene.link.path;
-    if (over) outline(g, over, pal.accent, zoom, true, dpr);
+    // The shape this end joins when let go: a full line in its own outline, turned with it. The dashed box is a selection's.
+    const joins = scene.link.over ? doc.get(scene.link.over) : undefined, own = boxed(joins), turned = scene.link.over ? layout.transform(scene.link.over) : undefined;
+    if (over && own && turned) {
+      g.save();
+      g.strokeStyle = pal.accent; g.lineWidth = JOIN_LINE / zoom; g.lineJoin = "round";
+      g.transform(turned[0], turned[1], turned[2], turned[3], turned[4], turned[5]);
+      path(g, joins && !isConnector(joins) && !isOpaque(joins) ? joins.kind : "rect", ownBox(own));
+      g.stroke();
+      g.restore();
+    } else if (over) outline(g, over, pal.accent, zoom, true, dpr);
     if (line) {
       g.save(); g.setLineDash([4 / zoom, 4 / zoom]);
       if (scene.link.alpha !== undefined) g.globalAlpha = Math.max(0, Math.min(1, scene.link.alpha));

@@ -95,7 +95,7 @@ describe("generator", () => {
 it("declares a valid manifest with supported capability and view", () => {
   expect(checkManifest(manifest)).toEqual([]);
   expect(manifest).toMatchObject({ id: "dev.mini.vault", category: "productivity", entry: { ui: "ui/index.html" } });
-  expect(manifest.capabilities.map(c => c.id)).toEqual(["vault"]);
+  expect(manifest.capabilities.map(c => c.id)).toEqual(["vault", "storage.kv"]);
 });
 
 describe("noMatchTitle", () => {

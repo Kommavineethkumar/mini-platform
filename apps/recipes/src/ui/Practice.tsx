@@ -3,14 +3,15 @@
 // for whoever turned it off. This file holds the preview's state and draws it; its words are ../previewWords.ts.
 import { Button, Icon, IconButton, Spinner } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type Recipe, deviceTzOffset, resolveInputs } from "../core";
-import { type PracticeFate, type PracticeResult, type PracticeStep, practise, sameInputs } from "../practice";
+import { type PracticeDeps, type PracticeFate, type PracticeResult, type PracticeStep, practise, sameInputs } from "../practice";
 import { previewLine, whatFound, wouldWrite } from "../previewWords";
 import { Mixed } from "../readable";
 import { afterError } from "../stepFail";
+import { type Answering, type Happened, eventAnswers } from "../whenFire";
 import { type ActionInfo, api, explain } from "./api";
-import { bringIntoView } from "./focus";
+import { bringIntoView, focusFell } from "./focus";
 import { ReadableValue } from "./Readable";
 import { useLab } from "./useLab";
 
@@ -38,9 +39,12 @@ export interface PracticeApi {
   clear: () => void;
 }
 
-/** `read` gives the inputs as typed right now; `blocked` says when a press must do nothing (a run going, a word being composed). */
-export function usePractice(recipe: Recipe, values: Record<string, string>, read: () => Record<string, string>, blocked: () => boolean): PracticeApi {
-  const on = useLab("labsPractice");
+/**
+ * `read` gives the inputs as typed right now; `blocked` says when a press must do nothing (a run going, a word being composed).
+ * `started`: the routine it is for and what starts it (WhenTry.tsx). That is there with the Preview button turned off too.
+ */
+export function usePractice(recipe: Recipe, values: Record<string, string>, read: () => Record<string, string>, blocked: () => boolean, started?: { allow: string[]; routine: Answering; event: Happened }): PracticeApi {
+  const on = useLab("labsPractice") || !!started;
   const failRules = useLab("labsStepRetry");
   const [practice, setPractice] = useState<Practice | null>(null);
   const [running, setRunning] = useState(false);
@@ -76,14 +80,20 @@ export function usePractice(recipe: Recipe, values: Record<string, string>, read
     const inputs = { ...read() };
     const as = { inputs, recipe: JSON.stringify(recipe), actions: [] as ActionInfo[] };
     let given: Record<string, string>;
-    try { given = resolveInputs(recipe, inputs); } catch (e) { setPractice({ ...as, steps: [], result: null, error: (e as Error).message }); return; }
+    let routine: PracticeDeps["routine"];
+    try {
+      if (started) {
+        const answers = eventAnswers(recipe, { ...started.routine, inputs }, started.event);
+        given = answers.values; routine = { allow: started.allow, event: started.event, answers };
+      } else given = resolveInputs(recipe, inputs);
+    } catch (e) { setPractice({ ...as, steps: [], result: null, error: (e as Error).message }); return; }
     const c = new AbortController();
     going.current = c;
     setRunning(true);
     setPractice({ ...as, steps: [], result: null, error: null });
     const mine = () => going.current === c;
     practise(recipe, given, {
-      now: Date.now(), tz: deviceTzOffset(), signal: c.signal, explain, failRules: (onFail, e) => afterError(onFail, e, failRules),
+      now: Date.now(), tz: deviceTzOffset(), signal: c.signal, explain, failRules: (onFail, e) => afterError(onFail, e, failRules), ...(routine ? { routine } : {}),
       list: async () => { as.actions = await api.actions(); return as.actions; },
       // As this app, through the host's own checks: the same call the worker makes for this step in a real run.
       call: (action, input, signal) => mini.call(action, input, { signal }),
@@ -100,12 +110,19 @@ export function usePractice(recipe: Recipe, values: Record<string, string>, read
 }
 
 export function PracticeButton({ p, disabled }: { p: PracticeApi; disabled: boolean }) {
+  // Closing the preview takes its Close button away: the keyboard comes back here, where the preview was started.
+  const box = useRef<HTMLSpanElement>(null);
+  const shown = p.practice !== null, was = useRef(shown);
+  useLayoutEffect(() => {
+    if (was.current && !shown && focusFell()) box.current?.querySelector("button")?.focus({ preventScroll: true });
+    was.current = shown;
+  }, [shown]);
   // One button for both, so the keyboard stays where it is when the preview starts and ends.
   return (
-    <Button icon={p.running ? "stop" : "eye"} onClick={p.running ? p.stop : p.start} disabled={!p.running && disabled}
+    <span ref={box} style={{ display: "contents" }}><Button icon={p.running ? "stop" : "eye"} onClick={p.running ? p.stop : p.start} disabled={!p.running && disabled}
       title={p.running ? "Stop the preview" : "See what each step would do. It only reads, and changes nothing"}>
       {p.running ? "Stop" : "Preview"}
-    </Button>
+    </Button></span>
   );
 }
 
@@ -185,13 +202,13 @@ function StepRow({ s, n, names, fold }: { s: PracticeStep; n: number; fold: bool
 
 const list = (n: number[]) => (n.length === 1 ? `step ${n[0]}` : `steps ${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`);
 
-/** The preview as it goes and as it ended. `names`: what a value that only a computer reads is called (a note's id). */
-export function PracticePanel({ p, names }: { p: PracticeApi; names?: Readonly<Record<string, string>> }) {
+/** The preview as it goes and as it ended. `names`: what a value that only a computer reads is called (a note's id). `stays`: it is all there is on its page, so it has no Close and leaves the scrolling alone. */
+export function PracticePanel({ p, names, stays }: { p: PracticeApi; names?: Readonly<Record<string, string>>; stays?: boolean }) {
   const box = useRef<HTMLElement>(null);
   const started = p.practice !== null;
   const done = !!p.practice?.result;
   // Its first line says what a run would do, so that is what comes into view, at the start and again once the steps are there.
-  useEffect(() => { if (started) bringIntoView(box.current); }, [started, done]);
+  useEffect(() => { if (started && !stays) bringIntoView(box.current); }, [started, done]);
   if (!p.on || !p.practice) return null;
   const { steps, result, error } = p.practice;
   if (error) return <div class="rc-err" role="alert">{error}</div>;
@@ -201,7 +218,7 @@ export function PracticePanel({ p, names }: { p: PracticeApi; names?: Readonly<R
     <section ref={box} class={`rc-group pr${p.stale ? " stale" : ""}`} aria-label="Preview">
       <div class="pv-top">
         <div class="pr-line" role="status">{result ? previewLine(steps, result.agent, result.stopped, p.practice.actions) : at >= 0 ? `Reading step ${at + 1} of ${steps.length}…` : "Checking the steps…"}</div>
-        {!p.running && <IconButton icon="x" size={13} label="Close the preview" onClick={p.clear} />}
+        {!p.running && !stays && <IconButton icon="x" size={13} label="Close the preview" onClick={p.clear} />}
       </div>
       {p.stale && <div class="pr-stale" role="status">Something changed since this preview started, so it is out of date. {p.running ? "Stop it, then press Preview again." : "Press Preview to see how it goes now."}</div>}
       {steps.length > 0 && <ol class="pr-steps">{steps.map((s, i) => <StepRow key={i} s={s} n={i + 1} names={names} fold={steps.filter((x) => x.fate === "read").length > 2} />)}</ol>}

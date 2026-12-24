@@ -1,9 +1,9 @@
 // The page when no one is open: the days that come next, in the order they come. It is what an address book never tells.
 import type { ComponentChildren } from "preact";
-import { Avatar } from "@mini/kit";
 import { dayWords } from "../core/days";
 import type { Coming } from "../types";
 import { howSoon } from "./days";
+import { Face } from "./Photo";
 
 export const COMING_DAYS = 30;
 const MOST = 12;
@@ -11,14 +11,15 @@ const capital = (s: string) => s.charAt(0).toLocaleUpperCase() + s.slice(1);
 export const dayShown = (c: Coming): string => { const [, month, day] = c.day.split("-").map(Number) as [number, number, number]; return dayWords({ month, day }); };
 
 /** "Asha Rao, birthday tomorrow": the first of what comes, for the row in the list. */
-export function soonSaid(list: Coming[]): string {
+export function SoonSaid({ list }: { list: Coming[] }) {
   const c = list[0];
-  if (!c) return "";
+  if (!c) return null;
   const more = list.length - 1;
-  return `${c.name}: ${c.label.charAt(0).toLocaleLowerCase()}${c.label.slice(1)} ${howSoon(c.inDays)}${more ? `, and ${more} more` : ""}`;
+  // The sentence keeps its own direction, so a name from another script stands in it and does not turn it round.
+  return <span dir="ltr"><bdi>{c.name}</bdi>: <bdi>{`${c.label.charAt(0).toLocaleLowerCase()}${c.label.slice(1)}`}</bdi>{` ${howSoon(c.inDays)}${more ? `, and ${more} more` : ""}`}</span>;
 }
 
-export function ComingUp({ list, onOpen, back }: { list: Coming[]; onOpen: (id: string) => void; back?: ComponentChildren }) {
+export function ComingUp({ list, photoOf, onOpen, back }: { list: Coming[]; photoOf: (id: string) => string | undefined; onOpen: (id: string) => void; back?: ComponentChildren }) {
   return (
     <div class="pp-page pp-coming">
       <header class="pp-page-head">{back}<h1>Coming up</h1></header>
@@ -29,8 +30,8 @@ export function ComingUp({ list, onOpen, back }: { list: Coming[]; onOpen: (id: 
             {list.slice(0, MOST).map((c) => (
               <li key={`${c.id}-${c.kind}-${c.label}`}>
                 <button type="button" class="pp-soon-row" onClick={() => onOpen(c.id)}>
-                  <Avatar name={c.name} size={36} />
-                  <span class="pp-soon-text"><bdi class="pp-row-name">{c.name}</bdi><span class="pp-row-under"><bdi>{c.label}</bdi></span></span>
+                  <Face name={c.name} size={36} photo={photoOf(c.id)} />
+                  <span class="pp-soon-text"><span class="pp-row-name"><bdi>{c.name}</bdi></span><span class="pp-row-under"><bdi>{c.label}</bdi></span></span>
                   <span class="pp-soon-when"><span data-near={c.inDays <= 1 ? "" : undefined}>{capital(howSoon(c.inDays))}</span><span class="pp-quiet">{dayShown(c)}</span></span>
                 </button>
               </li>

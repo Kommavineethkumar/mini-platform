@@ -111,7 +111,7 @@ function ListingVersionChanges({ listing, load = api.packageVersions }: ChangesC
               state.connections && <>
                 <div class="cap">Declared app connections</div>
                 <ChangesTable rows={state.connections} label="Declared app connections" />
-                <div class="muted pt-facts-small">These are manifest declarations, not a permission or a check that a connection works.</div>
+                <div class="muted pt-facts-small">This is what the app says it connects to. It gives no permission, and nobody has checked that a connection works.</div>
               </>
             }
             {state.sizeDelta !== null && <div class="muted pt-facts-small">Package {sizeWords(state.sizeDelta)} since {state.from}.</div>}

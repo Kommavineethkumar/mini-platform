@@ -37,11 +37,13 @@ function warrantiesText(days: readonly string[], today: string): string {
 
 /** The team's part, for the workspace and its projects together. */
 function teamTexts(teams: readonly TeamMorning[]): string[] {
-  const sum = (of: keyof TeamMorning) => teams.reduce((n, t) => n + t[of], 0), back = sum("back"), mine = sum("mine"), wanted = sum("wanted");
+  const sum = (of: keyof TeamMorning) => teams.reduce((n, t) => n + t[of], 0), back = sum("back"), mine = sum("mine"), wanted = sum("wanted"), broken = sum("broken"), look = sum("look");
   return [
     back ? `${some(back, "something you borrowed is", "things you borrowed are")} due back today` : "",
     mine ? `${some(mine, "something you booked is", "things you booked are")} yours from today` : "",
     wanted ? `${some(wanted, "something you have is", "things you have are")} booked by someone else from tomorrow` : "",
+    broken ? `${some(broken, "something you look after for the team does", "things you look after for the team do")} not work` : "",
+    look ? `your team asks where ${some(look, "something is", "things are")}` : "",
   ];
 }
 

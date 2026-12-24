@@ -44,6 +44,8 @@ export interface DocState {
   outlineRead?: "pending" | "unavailable";
   error: string;
   passwordRetry: boolean;
+  /** The document that comes with the Reader (sample/): no file of the person's, so no path. */
+  sample?: boolean;
   /** Bumps on every new document so views can drop stale work. */
   generation: number;
 }
@@ -76,7 +78,7 @@ interface FindMemo { generation: number; query: string; matchCase: boolean; whol
 const NOT_A_PDF = "This file could not be opened as a PDF. It may be damaged or not a PDF.";
 /** The longest a new document waits for an old one to close (or an old load to end) before going ahead and saying so. */
 const CLOSE_WAIT_MS = 4000;
-const EMPTY: DocState = { status: "idle", path: "", name: "", title: "", author: "", pages: 0, page: 1, rotation: 0, model: null, preview: null, transfer: "whole", extracted: 0, textless: false, textFailed: false, outline: [], error: "", passwordRetry: false, generation: 0 };
+const EMPTY: DocState = { sample: false, status: "idle", path: "", name: "", title: "", author: "", pages: 0, page: 1, rotation: 0, model: null, preview: null, transfer: "whole", extracted: 0, textless: false, textFailed: false, outline: [], error: "", passwordRetry: false, generation: 0 };
 
 const openPage = (page: number | undefined): number | undefined =>
   typeof page === "number" && Number.isFinite(page) && page >= 1 ? Math.floor(page) : undefined;
@@ -99,6 +101,8 @@ export class ReaderSession {
   /** The workspace PDF opened while the folder was taken: nothing was read for it. Cleared once the folder is back. */
   heldOpen: HeldOpen | null = null;
   doc: PdfDocument | null = null;
+  /** What opened a protected PDF, held in memory while it is open so a filled copy can be locked the same way (fill/save.ts). */
+  password = "";
   private whole: Uint8Array | null = null;
   /** Every document being destroyed, and the load before the current one: pdf.js refuses a new document while a worker is being destroyed. */
   private closing: Promise<void> = Promise.resolve();
@@ -298,6 +302,14 @@ export class ReaderSession {
     return this.load();
   }
 
+  /** Open the document that comes with the Reader, as any PDF with no path of its own. */
+  async openSample(bytes: Uint8Array, name: string): Promise<DocState> {
+    this.begin("", name);
+    this.set({ sample: true });
+    this.whole = bytes;
+    return this.load();
+  }
+
   /**
    * The open workspace file as it was when it was read (its size and modified time, 0 when the host gives none), for a pinned
    * PDF's place (place.ts) to tell a changed document. Null for a file from the computer or a review, which are not places,
@@ -427,6 +439,7 @@ export class ReaderSession {
   async submitPassword(password: string): Promise<DocState> {
     if (this.state.status !== "password" || (!this.whole && !this.source)) return this.state;
     this.set({ status: "loading", error: "" });
+    this.password = password;
     return this.load(password);
   }
 
@@ -438,7 +451,7 @@ export class ReaderSession {
     this.saveTo = null;
     this.filePlace = null; this.bytesId = null;
     this.release(this.doc);
-    this.doc = null; this.whole = null; this.source = null;
+    this.doc = null; this.whole = null; this.source = null; this.password = "";
     this.pageItems = new Map(); this.findMemo = null; this.stamp = null;
     this.flushModelWaiters(null);
     this.set({ ...EMPTY, status: "loading", path, name, title: name.replace(/\.pdf$/i, ""), generation: this.state.generation + 1 });
@@ -590,8 +603,13 @@ export class ReaderSession {
    * the path at each read, so the same one would then be another file.
    */
   async readAside(from: { path: string } | { file: File }, opts: { isCancelled?: () => boolean; onProgress?: (done: number, total: number) => void } = {}): Promise<ReadingModel | null> {
+    const model = await this.aside(from, (doc, stale) => extractModel(doc, { isCancelled: stale, onProgress: opts.onProgress }), opts.isCancelled);
+    return model && model.textLength >= 20 ? model : null;
+  }
+  /** What `use` makes of another PDF, opened and closed again as `readAside` says. `use` stops when `stale` says so; what it made then is not given. */
+  async aside<T>(from: { path: string } | { file: File }, use: (doc: PdfDocument, stale: () => boolean) => Promise<T>, isCancelled?: () => boolean): Promise<T> {
     const ask = this.askedOf(), context = activeContext();
-    const stale = () => { try { ask.check(); } catch { return true; } return ("path" in from && !sameWorkspace(context, activeContext())) || opts.isCancelled?.() === true; };
+    const stale = () => { try { ask.check(); } catch { return true; } return ("path" in from && !sameWorkspace(context, activeContext())) || isCancelled?.() === true; };
     const check = () => { if (stale()) throw Object.assign(new Error("The PDF was put away."), { name: "AbortError" }); };
     let input: Uint8Array | RangeSource;
     if ("file" in from) input = new Uint8Array(await from.file.arrayBuffer());
@@ -615,9 +633,9 @@ export class ReaderSession {
       catch (e) { throw e instanceof PdfPasswordError ? e : new Error(NOT_A_PDF); }
       try {
         check();
-        const model = await extractModel(doc, { isCancelled: stale, onProgress: opts.onProgress });
+        const made = await use(doc, stale);
         check();
-        return model && model.textLength >= 20 ? model : null;
+        return made;
       } finally {
         this.release(doc);
         await this.within(this.closing, "close");

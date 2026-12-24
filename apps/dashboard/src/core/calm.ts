@@ -6,7 +6,7 @@
 // the widget itself was read, and words that move on their own: "5 min ago" anywhere, and "in 5 min" only in a row that also
 // carries its real time, which is compared instead. What is kept is the digest, never the words.
 import { buildBriefing, type BriefingInput } from "./briefing";
-import { dayOf } from "./wrapup";
+import { dayOf } from "./days";
 import type { WidgetData, WidgetRef } from "./types";
 
 export const CALM_KEY = "calm.v1";

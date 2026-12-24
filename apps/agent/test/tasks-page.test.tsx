@@ -216,12 +216,30 @@ describe("a week with no runs", () => {
     await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
     await until(() => expect(c.state.tasks.loaded).toBe(true));
     const week = () => need(root.querySelector('[aria-labelledby="tasks-last-7"]'), "week");
-    expect(week().textContent).toContain("No runs in this time.");
+    expect(week().textContent).toContain("Nothing ran in this time.");
     expect(week().querySelector(".tasks-days")).toBeNull();
     await c.store.saveRun(run("r1"));
     await act(() => c.refreshTasks());
     await until(() => expect(week().querySelector(".tasks-days")).not.toBeNull());
     expect(week().textContent).toContain("1 run");
+  });
+});
+
+describe("Tasks with nothing going on", () => {
+  it("says what a task is and offers one New chat, which opens it", async () => {
+    const { c } = await setup();
+    const open = vi.fn(), fresh = vi.spyOn(c, "newChat");
+    await act(() => render(<Tasks c={c} onOpenChat={open} />, root));
+    const news = () => [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent === "New chat");
+    await until(() => expect(root.querySelector(".mini-empty")?.textContent).toContain("A task is something you ask the agent to do in a chat."));
+    expect(news()).toHaveLength(1);
+    await act(() => news()[0]?.click());
+    expect(fresh).toHaveBeenCalledOnce();
+    expect(open).toHaveBeenCalledOnce();
+    await act(() => c.set({ tasks: { ...c.state.tasks, runs: [runSummary(run("going", { status: "running", endedAt: undefined }))] } }));
+    expect(root.querySelector(".mini-empty")).toBeNull();
+    expect(root.querySelector(".tasks-head")?.textContent).toContain("New chat");
+    expect(news()).toHaveLength(1);
   });
 });
 
@@ -272,7 +290,7 @@ describe("Tasks count read evidence", () => {
         expect(slots.running).toBe(0);
         expect(progress()?.textContent).not.toContain("A local run slot is in use");
         if (scenario === "no active run listed") {
-          expect(head()).toBe("TasksNew chat");
+          expect(head()).toBe("Tasks");
           expect(progress()?.textContent).toContain("Nothing is running");
         }
         if (scenario === "shared queue unavailable") expect(progress()?.textContent).toContain("The shared queue couldn’t be checked.");
@@ -304,7 +322,7 @@ describe("Tasks count read evidence", () => {
       expect(usage()).toBeNull();
       await act(async () => { complete([]); await pending; });
       await until(() => expect(c.state.tasks.loaded).toBe(true));
-      expect(head()).toBe("TasksNew chat");
+      expect(head()).toBe("Tasks");
       expect(root.textContent).toContain("Nothing is running");
       expect(read).toHaveBeenCalledTimes(1);
       expect(invoked).not.toHaveBeenCalled();
@@ -335,7 +353,7 @@ describe("Tasks count read evidence", () => {
       expectNoCurrentTotals();
     } finally { await act(async () => { finish([]); await pending; }); }
     await until(() => expect(c.state.tasks.loaded).toBe(true));
-    expect(head()).toBe("TasksNew chat");
+    expect(head()).toBe("Tasks");
     expect(root.textContent).toContain("Nothing is running");
     expect(root.textContent).not.toContain("Couldn’t load tasks");
     expect(read).toHaveBeenCalledTimes(2);
@@ -370,7 +388,7 @@ describe("Tasks count read evidence", () => {
     await click(btn("Retry", root));
     await until(() => expect(root.textContent).not.toContain(saved.title));
     expect(usage()?.querySelector("h2")?.textContent).toBe("Last 7 days");
-    expect(head()).toBe("TasksNew chat");
+    expect(head()).toBe("Tasks");
     expect(root.textContent).toContain("Nothing is running");
     expect(read).toHaveBeenCalledTimes(3);
     expect(invoked).not.toHaveBeenCalled();
@@ -462,10 +480,10 @@ describe("reading the shared Tasks queue", () => {
       expect(root.textContent).toContain("Last confirmed peer run");
       expect(root.textContent).toContain("Showing its last loaded entries.");
       expect(root.textContent).not.toContain("Nothing is running");
-      expect(root.querySelector(".tasks-head")?.textContent).not.toBe("TasksNew chat");
+      expect(root.querySelector(".tasks-head")?.textContent).not.toBe("Tasks");
     } finally { await act(async () => { finish(); await pending; }); }
     await until(() => expect(root.textContent).not.toContain("Last confirmed peer run"));
-    expect(root.querySelector(".tasks-head")?.textContent).toBe("TasksNew chat");
+    expect(root.querySelector(".tasks-head")?.textContent).toBe("Tasks");
     expect(root.textContent).not.toContain("Couldn’t read the shared queue.");
     expect(await get(K.queued)).toBeUndefined();
     expect(streams()).toBe(0);
