@@ -1,6 +1,7 @@
 // "Use a recipe" (A6 card → M4 set-up): what it does, which apps it needs, its inputs, then Run or make it a routine.
 import { Button, Checkbox, Field, Icon, IconButton, MenuItem, Popover, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import { type ComponentChildren, Fragment } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Mode, type Recipe, type RunOutput, type RunRecord, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs, runFailed, stepName } from "../core";
 import { isTeamWorkspace } from "@mini/types/workspace";
@@ -16,7 +17,9 @@ import { ThenLines } from "./After";
 import { EarlierRuns } from "./EarlierRuns";
 import { useHeld } from "./drafts";
 import { useLastAnswers, workspaceNow } from "./LastAnswers";
-import { RunListEntry, RunListFooter, RunListPanel, useRunList } from "./RunList";
+import { LastListLine, RunListEntry, RunListFooter, RunListPanel, useRunList } from "./RunList";
+import { PickedList, useTicks } from "./PickedList";
+import { type Picked, linesOf, wayFor } from "../forThings";
 import { watchesPage } from "../watchPage";
 import { bringIntoView, focusFell } from "./focus";
 import { Question } from "./Question";
@@ -43,7 +46,8 @@ export function initialValues(recipe: Recipe, given?: Record<string, string>): R
   return Object.fromEntries(recipe.inputs.map((i) => [i.name, given?.[i.name] ?? i.default ?? ""]));
 }
 
-export function InputsForm({ recipe, values, onChange, onComposition, names }: {
+export function InputsForm({ recipe, values, onChange, onComposition, names, own }: {
+  /** Inputs drawn another way, by name. */ own?: Readonly<Record<string, ComponentChildren>>;
   recipe: Recipe; /** What a thing handed over by another app is called, by its value. */ names?: Readonly<Record<string, string>>; values: Record<string, string>; onChange: (v: Record<string, string>) => void;
   onComposition?: (name: string, composing: boolean) => void;
 }) {
@@ -53,6 +57,7 @@ export function InputsForm({ recipe, values, onChange, onComposition, names }: {
   return (
     <>
       {recipe.inputs.map((i) => {
+        if (own?.[i.name]) return <Fragment key={i.name}>{own[i.name]}</Fragment>;
         const set = (v: string) => { draft.current = { ...draft.current, [i.name]: v }; onChange(draft.current); };
         const label = `${i.label}${i.required ? "" : " (optional)"}`;
         if (i.type === "choice") return <Select key={i.name} label={label} value={values[i.name] ?? ""} options={[...(i.required ? [] : [{ value: "", label: "—" }]), ...(i.options ?? []).map((o) => ({ value: o, label: o }))]} onChange={set} />;
@@ -65,7 +70,7 @@ export function InputsForm({ recipe, values, onChange, onComposition, names }: {
         if (i.multiline) return (
           <div key={i.name} class="rc-lines" onCompositionStart={onComposition && (() => onComposition(i.name, true))}
             onCompositionEnd={onComposition && ((e) => { if (e.target instanceof HTMLTextAreaElement) set(e.target.value); onComposition(i.name, false); })}>
-            <TextArea label={label} value={values[i.name] ?? ""} onInput={set} rows={5} placeholder={i.placeholder} required={i.required} />
+            <TextArea label={label} value={values[i.name] ?? ""} onInput={set} rows={5} mono={i.type === "path"} placeholder={i.placeholder ?? (i.type === "url" ? "https://example.com" : undefined)} required={i.required} hint={i.type === "text" ? undefined : "One on each line."} />
           </div>
         );
         return (
@@ -102,9 +107,13 @@ type BoardUpdate = { scope: string; attempt: number; recipe: Recipe; text: strin
 
 const NO_ROUTINES: RoutineRow[] = [];
 const NO_ACTIONS: ActionInfo[] = [];
+const NO_THINGS: Picked["things"] = [];
 
-export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, allRoutines = NO_ROUTINES, onThen, onOpenRoutine, actions = NO_ACTIONS, model = null, onRunsChanged, installed, catalogue = "pending", team, onShared, onShareResult, onClose, onEdit, onOwn, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; /** What a preset note or folder is called, by its value. */ names?: Readonly<Record<string, string>>; /** The routines that run this recipe, for what their runs gave. */ routines?: RoutineRow[]; /** Every routine, for what runs after this recipe. */ allRoutines?: RoutineRow[]; /** "Then do…": choose what runs after it. */ onThen?: () => void; onOpenRoutine?: (r: RoutineRow) => void; /** The host's list, for what a run changed. */ actions?: ActionInfo[]; /** Is there a model for the agent? Null: not known. */ model?: boolean | null; /** A kept run was undone. */ onRunsChanged?: () => unknown; installed: Set<string>; catalogue?: CatalogueStatus; /** The team's shared recipes, in a team's workspace. */ team?: Team | null; /** Look at the shared recipe that this one is, or came from. */ onShared?: (key: string, suggest?: boolean) => void; /** Look over what a run made before it goes to the team. */ onShareResult?: (recipe: Recipe, run: RunRecord) => void; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; /** "Make it my own": a copy to change. */ onOwn?: () => void; onRoutine: (values: Record<string, string>) => void }) {
-  const [values, setValues] = useState(() => initialValues(recipe, presetInputs));
+export function Detail({ recipe, presetInputs, picked, onOther, names, routines = NO_ROUTINES, allRoutines = NO_ROUTINES, onThen, onOpenRoutine, actions = NO_ACTIONS, model = null, onRunsChanged, installed, catalogue = "pending", team, onShared, onShareResult, onClose, onEdit, onOwn, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; /** What another app handed over to run it on (../forThings.ts). */ picked?: Picked; /** Choose another recipe for them. */ onOther?: () => void; /** What a preset note or folder is called, by its value. */ names?: Readonly<Record<string, string>>; /** The routines that run this recipe, for what their runs gave. */ routines?: RoutineRow[]; /** Every routine, for what runs after this recipe. */ allRoutines?: RoutineRow[]; /** "Then do…": choose what runs after it. */ onThen?: () => void; onOpenRoutine?: (r: RoutineRow) => void; /** The host's list, for what a run changed. */ actions?: ActionInfo[]; /** Is there a model for the agent? Null: not known. */ model?: boolean | null; /** A kept run was undone. */ onRunsChanged?: () => unknown; installed: Set<string>; catalogue?: CatalogueStatus; /** The team's shared recipes, in a team's workspace. */ team?: Team | null; /** Look at the shared recipe that this one is, or came from. */ onShared?: (key: string, suggest?: boolean) => void; /** Look over what a run made before it goes to the team. */ onShareResult?: (recipe: Recipe, run: RunRecord) => void; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; /** "Make it my own": a copy to change. */ onOwn?: () => void; onRoutine: (values: Record<string, string>) => void }) {
+  // Several things handed over: a recipe with an input for several takes the ticked ones in one run, any other runs once for each.
+  const way = picked ? wayFor(recipe, picked.things) : null, ticks = useTicks(picked?.things ?? NO_THINGS);
+  const together = picked && way?.how === "together" ? way.input : undefined;
+  const [values, setValues] = useState(() => initialValues(recipe, together ? { ...presetInputs, [together.name]: linesOf(ticks.ticked) } : presetInputs));
   const draft = useRef(values);
   const editValues = (next: Record<string, string>) => { draft.current = next; setValues(next); };
   // The inputs as they were given, to tell what the person typed.
@@ -139,7 +148,8 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
   const [result, setResult] = useState<RunOutput | null>(null);
   const last = useLastAnswers(recipe, values, editValues, busy !== null || inputComposing, place);
   // "Run for a list": the same recipe once for each pasted value, in place of the single run while it is open.
-  const list = useRunList(recipe, () => draft.current, () => !visible.current || composing.current.size > 0 || running.current || activeReview.current !== null || practiceNow.current);
+  const list = useRunList(recipe, () => draft.current, () => !visible.current || composing.current.size > 0 || running.current || activeReview.current !== null || practiceNow.current,
+    actions, picked && way?.how === "each" ? { ticks, left: picked.left, onOther } : undefined);
   // A run going on is lost with this panel as typed inputs are, and an answer being read should not be swapped for something else.
   useHeld(busy !== null || list.held || !!result?.text || recipe.inputs.some((i) => (values[i.name] ?? "") !== (given.current[i.name] ?? "")), onHeld);
   const [background, setBackground] = useState(false);
@@ -276,6 +286,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
       <Popover x={menu.x} y={menu.y} up width={MENU_WIDTH} label="More for this recipe" onClose={() => setMenu(null)}>
         <MenuItem icon="edit" onClick={pick(() => { retireBoardUpdate(); onEdit(); })}>Edit</MenuItem>
         {onOwn && !recipe.builtin && <MenuItem icon="copy" onClick={pick(() => { retireBoardUpdate(); onOwn(); })}>Make a copy</MenuItem>}
+        {picked && onOther && <MenuItem icon="left" onClick={pick(onOther)}>Other recipes for these</MenuItem>}
         {onThen && <MenuItem icon="plus" onClick={pick(onThen)}>Then do…</MenuItem>}
         {sharing.rows?.(() => setMenu(null))}
         {notesThere && <MenuItem icon="note" onClick={pick(() => void keep())} disabled={keeping}>Keep in Notes</MenuItem>}
@@ -337,11 +348,13 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
       </div>}
 
       {!list.rows && onOpenRoutine && <ThenLines recipe={recipe} routines={allRoutines} onOpen={onOpenRoutine} />}
-      {list.on ? <RunListPanel list={list} recipe={recipe} values={values} onChange={editValues} onComposition={compose} onClose={close} /> : <>
-        {last.row}
-        {recipe.inputs.length > 0 && <InputsForm recipe={recipe} values={values} names={names} onChange={editValues} onComposition={compose} />}
+      {list.on ? <RunListPanel list={list} recipe={recipe} values={values} actions={actions} onChange={editValues} onComposition={compose} onClose={close} /> : <>
+        {!picked && last.row}
+        {recipe.inputs.length > 0 && <InputsForm recipe={recipe} values={values} names={names} onChange={editValues} onComposition={compose}
+          own={together && picked && { [together.name]: <PickedList ticks={ticks} left={picked.left} disabled={busy !== null || practice.running} onChange={(on) => editValues({ ...draft.current, [together.name]: linesOf(on) })} /> }} />}
       </>}
-      <RunListEntry list={list} disabled={busy !== null || review !== null || practice.running || inputComposing} />
+      {!picked && <RunListEntry list={list} disabled={busy !== null || review !== null || practice.running || inputComposing} />}
+      <LastListLine list={list} recipeId={recipe.id} place={place} />
 
       {preview && (
         <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>

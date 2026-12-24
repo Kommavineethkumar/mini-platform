@@ -30,6 +30,8 @@ import { type StepWhen, checkEachAsks, stepExtras, wholePath } from "./stepEach"
 export type InputType = "text" | "url" | "choice" | "path" | "note" | "folder" | "task" | "event";
 /** The ones that hold the id of something of the person's own, which means nothing to anyone else. */
 export const OWN_THINGS: ReadonlySet<InputType> = new Set(["note", "task", "event"]);
+/** The ones that can hold several, one on each line. */
+export const SEVERAL_TYPES: ReadonlySet<InputType> = new Set(["text", "url", "path"]);
 export type Mode = "ask" | "full" | "read";
 export type Category = "notes" | "browser" | "developer" | "team" | "other";
 export type SideEffect = "none" | "local" | "external" | "destructive";
@@ -42,7 +44,7 @@ export interface RecipeInput {
   default?: string;
   options?: string[];
   placeholder?: string;
-  /** A text of several lines, such as a list of addresses. */
+  /** Several lines: a text, or several addresses or files of one kind, one on each line (forThings.ts). */
   multiline?: true;
 }
 
@@ -219,6 +221,9 @@ export interface StepResult {
   ms: number;
 }
 
+/** One thing of a list: the list, its place in it (from 0) and what it is called. */
+export interface ListPart { id: string; n: number; name: string }
+
 export interface RunRecord {
   id: string;
   recipeId: string;
@@ -253,6 +258,8 @@ export interface RunRecord {
   again?: RunAgain;
   /** Not a run: something that fits happened and did not start it, on purpose, so many times (whenAgain.ts). */
   missed?: Missed;
+  /** The list it was one of ("Run for a list", listRuns.ts), and which of its things it ran on. */
+  list?: ListPart;
 }
 /** The last run, past the lines that say one was not started. */
 export const lastRan = <T extends Pick<RunRecord, "missed">>(history: readonly T[] | undefined): T | undefined => history?.find((h) => !h.missed);
@@ -284,7 +291,7 @@ export const SKIPPED_NOTE = "Skipped, as you asked";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", team: "team:", teamRuns: "team-runs:" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", listRuns: "list-runs:", team: "team:", teamRuns: "team-runs:" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },
@@ -569,7 +576,7 @@ export function validateRecipe(raw: unknown, side?: (action: string) => SideEffe
       ...(typeof i.default === "string" && i.default ? { default: i.default.slice(0, 2000) } : {}),
       ...(options ? { options } : {}),
       ...(typeof i.placeholder === "string" && i.placeholder ? { placeholder: i.placeholder.slice(0, 120) } : {}),
-      ...(type === "text" && i.multiline === true ? { multiline: true as const } : {}),
+      ...(SEVERAL_TYPES.has(type) && i.multiline === true ? { multiline: true as const } : {}),
     });
   }
   if (inputs.length > 8) throw new Error("A recipe can have at most 8 inputs.");
@@ -637,7 +644,8 @@ export function resolveInputs(recipe: Recipe, given: Record<string, unknown> = {
     let v = typeof raw === "string" ? raw.trim() : raw === undefined || raw === null ? "" : String(raw);
     if (!v && i.default) v = i.default;
     if (!v && i.required) throw new Error(`${i.label} is required.`);
-    if (v && i.type === "url" && !/^https?:\/\/\S+$/i.test(v)) throw new Error(`${i.label} must be a web address (https://…).`);
+    if (v && i.multiline && i.type !== "text") for (const line of v.split(/\r\n?|\n/)) if (line.trim()) resolveInputs({ inputs: [{ ...i, multiline: undefined }] } as unknown as Recipe, { [i.name]: line });
+    if (v && i.type === "url" && !i.multiline && !/^https?:\/\/\S+$/i.test(v)) throw new Error(`${i.label} must be a web address (https://…).`);
     if (v && i.type === "choice" && i.options && !i.options.includes(v)) throw new Error(`${i.label} must be one of: ${i.options.join(", ")}.`);
     if (v && i.type === "path" && (v.includes("\0") || v.split("/").includes(".."))) throw new Error(`${i.label} must be a path inside the workspace.`);
     if (v && i.type === "note" && !NOTE_ID.test(v)) throw new Error(`${i.label} must be one of your notes. Choose it from the list.`);
@@ -1208,6 +1216,8 @@ export interface RunInput {
    * person or from Recipes itself; from anyone else it is ignored, so those steps are skipped.
    */
   confirmed?: number[];
+  /** The list this run is one of, from Recipes' own view (listRuns.ts). */
+  list?: ListPart;
   /** Set on a run that a recipe's own step asked for: what waits for this recipe is not started (chain.ts). */
   alone?: boolean;
 }

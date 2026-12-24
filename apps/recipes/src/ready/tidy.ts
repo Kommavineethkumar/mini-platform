@@ -5,7 +5,7 @@
 // is in the note's history, and "Undo this run" brings it back.
 import type { Recipe, RecipeStep } from "../core";
 
-const FILES = "dev.mini.files", NOTES = "dev.mini.notes";
+const FILES = "dev.mini.files", NOTES = "dev.mini.notes", BROWSER = "dev.mini.browser";
 /** Only when step 1 found something, by its count. */
 export const IF_ANY: Pick<RecipeStep, "when"> = { when: { value: "{{steps.0.output.count}}", is: "some" } };
 /** A list in a note of its own, written again each time. */
@@ -179,6 +179,52 @@ export const TIDY: Recipe[] = [
     inputs: [{ name: "file", label: "File", type: "path", required: true, placeholder: "docs/plan.md" }],
     steps: [{ label: "Copy the file", action: "files.copy.v1", input: { path: "{{file}}", addToName: "{{today}}" } }],
     apps: [FILES],
+  }),
+  // The next three take several things at once (an input for several), so one run does it and one Undo takes it back.
+  ready({
+    id: "files-to-folder",
+    title: "Copy these files into a new folder",
+    description: "Makes a folder with today’s date in its name and copies the files you pick into it. The files themselves stay where they are.",
+    icon: "folder",
+    category: "other",
+    inputs: [
+      { name: "files", label: "Files", type: "path", multiline: true, required: true, placeholder: "docs/plan.md" },
+      { name: "name", label: "Name of the folder", type: "text", required: true, default: "Copies" },
+    ],
+    steps: [
+      { label: "Read your list", action: "recipes.text.lines.v1", input: { text: "{{files}}" } },
+      { label: "Make the folder", action: "files.folder.create.v1", input: { path: "{{name}} {{today}}", ifTaken: "number" }, ...IF_ANY },
+      { label: "Copy the files", action: "files.copy.v1", input: { path: "{{item}}", to: "{{steps.1.output.path}}" }, each: "{{steps.0.output.items}}", onFail: "carry" },
+    ],
+    apps: [FILES],
+  }),
+  ready({
+    id: "files-list-note",
+    title: "List these files in a note",
+    description: "Writes a new note with the place of each file you pick, one on each line, to tick off or to share.",
+    icon: "list",
+    category: "other",
+    inputs: [{ name: "files", label: "Files", type: "path", multiline: true, required: true, placeholder: "docs/plan.md" }],
+    steps: [
+      { label: "Read your list", action: "recipes.text.lines.v1", input: { text: "{{files}}" } },
+      { label: "Put it in words", action: "recipes.text.list.v1", input: { items: "{{steps.0.output.items}}", line: "- [ ] {{item}}", limit: 50 } },
+      { label: "Write the note", action: "notes.create.v1", input: { text: "Files, {{now}}\n\n{{steps.1.output.text}}" }, ...IF_ANY },
+    ],
+    apps: [NOTES],
+  }),
+  ready({
+    id: "bookmarks-to-note",
+    title: "Make a reading list of these bookmarks",
+    description: "Writes the bookmarks you pick as links in one new note, by folder.",
+    icon: "bookmark",
+    category: "browser",
+    inputs: [{ name: "pages", label: "Bookmarked pages", type: "url", multiline: true, required: true }],
+    steps: [
+      { label: "Read your list", action: "recipes.text.lines.v1", input: { text: "{{pages}}", kind: "web address" } },
+      { label: "Find those bookmarks", action: "browser.bookmarks.list.v1", input: { urls: "{{steps.0.output.items}}" } },
+      { label: "Write the note", action: "notes.create.v1", input: { text: "Reading list, {{today}}\n\n{{steps.1.output.text}}" }, when: { value: "{{steps.1.output.count}}", is: "some" } },
+    ],
+    apps: [BROWSER, NOTES],
   }),
   ready({
     id: "folder-list",

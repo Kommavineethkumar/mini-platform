@@ -2489,7 +2489,7 @@
     {
       "id": "browser.bookmarks.list.v1",
       "title": "List bookmarks",
-      "description": "Lists bookmarks and their folders, all of them or only the newest, those added since a time or those in one folder. `text` is the same list as Markdown links by folder. A bookmark made in a private tab is listed only to the person, never to an agent or another app.",
+      "description": "Lists bookmarks and their folders, all of them or only the newest, those added since a time, those in one folder or those with given addresses. `text` is the same list as Markdown links by folder. A bookmark made in a private tab is listed only to the person, never to an agent or another app.",
       "input": {
         "type": "object",
         "properties": {
@@ -2500,6 +2500,14 @@
           "folder": {
             "type": "string",
             "description": "Only bookmarks in the folder with this name."
+          },
+          "urls": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string"
+            },
+            "description": "Only the bookmarks with exactly these addresses."
           },
           "limit": {
             "type": "integer",

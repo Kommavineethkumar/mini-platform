@@ -470,6 +470,18 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .pk-t { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .pk-d { color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+.pk-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
+.pk-one { margin: 0; padding: var(--sp-1) 0 0 var(--sp-4); overflow-wrap: anywhere; }
+.pk-one b { font-weight: var(--fw-medium); color: var(--ink2); }
+/* What another app handed over (ui/PickedList.tsx): a tick and a name each; a long list scrolls in place, so what is under it stays near. */
+.pkl { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; }
+.pkl-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
+.pkl-head .lbl { margin: 0; }
+.pkl-rows { margin: 0; padding: var(--sp-1) var(--sp-3); list-style: none; max-height: 260px; overflow-y: auto; border-radius: var(--c-card-r, var(--r-md)); background: var(--raised); box-shadow: var(--c-card-sh, 0 0 0 var(--bw) var(--hair)); }
+.pkl-rows > li { padding: var(--sp-15) 0; min-width: 0; }
+.pkl-rows > li + li { border-top: var(--bw) solid var(--hair); }
+.pkl-rows .mini-check > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+
 /* Recipes that suit a schedule, where there is no routine yet (ui/RoutineOffers.tsx). */
 .rc-offers { width: 380px; max-width: 100%; display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); margin-top: var(--sp-2); }
 .rc-offers > .pk { width: 100%; }
@@ -612,6 +624,7 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rlist-what { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .rlist-why { color: var(--muted); }
 .rlist-word { flex: none; color: var(--ink2); }
+.rlist-last { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); }
 .rlist-rows > li:is([data-state="waiting"], [data-state="left"]) .rlist-value { color: var(--muted); }
 .rlist-rows > [data-state="done"] :is(.rlist-mark, .rlist-word) { color: var(--ok-ink); }
 .rlist-rows > [data-state="partly"] :is(.rlist-mark, .rlist-word) { color: var(--warn-ink); }

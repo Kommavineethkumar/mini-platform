@@ -179,6 +179,10 @@
       "types": "./src/recipeOffer.ts",
       "default": "./src/recipeOffer.ts"
     },
+    "./run-on-several": {
+      "types": "./src/runOnSeveral.ts",
+      "default": "./src/runOnSeveral.ts"
+    },
     "./portal-refresh": {
       "types": "./src/portalRefresh.ts",
       "default": "./src/portalRefresh.ts"

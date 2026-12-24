@@ -32,7 +32,7 @@ import { MoreMenu, roomFor, type MoreRow } from "./MoreMenu";
 import { lineInView } from "./handoff/lineInView";
 import { askRow, contactsRow, editorRow, terminalRow } from "./handoff/rows";
 import { useRowMenu } from "./handoff/useRowMenu";
-import { runOnRows } from "./runOn";
+import { runOnPicked, runOnRows } from "./runOn";
 import { toTaskRows } from "./toTask";
 import { focusFell } from "./focus";
 import { tablesRow } from "./openInTables";
@@ -1845,6 +1845,7 @@ export function App() {
     showRow(shownPaths.indexOf(made));
   }, [shownPaths]);
   const pickRows = useMemo(() => shown.map(asPick), [shown]);
+  const runOnHost = { send: (req: Parameters<typeof mini.intents.send>[0]) => mini.intents.send(req), failed: (text: string) => mini.ui.toastError(text) };
   const picking = usePicking({
     folder: path, workspace: itemWorkspace, view: JSON.stringify([filter, query]), shown: pickRows,
     available: itemsAvailable, run: runItem, holdsDraft, guard, refuse: setError, copy: copyText,
@@ -1852,9 +1853,8 @@ export function App() {
     follow: (from, to) => followItem(from, to, true),
     // The open folder may have gone with the job (an Undo takes back the folder it made): then the one the view is on its way to is read.
     finished: () => { void loadFolder(leavingFor.current ?? pathRef.current, true, leavingFor.current === undefined); void loadBookmarks(true); if (searching) setSearchAttempt((n) => n + 1); },
-    focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair, ready: sendReady.picked, share: shelf.many, papers: papers.fromPicks, pages: pdfPages.fromPicks,
+    focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair, ready: sendReady.picked, share: shelf.many, papers: papers.fromPicks, pages: pdfPages.fromPicks, runOn: (rows) => runOnPicked(rows, runOnHost),
   });
-  const runOnHost = { send: (req: Parameters<typeof mini.intents.send>[0]) => mini.intents.send(req), failed: (text: string) => mini.ui.toastError(text) };
   const zips = useZip({ // Look inside a zip (Labs: zip/)
     folder: path, workspace: itemWorkspace, entries, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard, copy: copyText, trash: trashItem, covered: narrow && !showPreview,
     open: (to, kind) => guard(() => { setShowPreview(false); if (kind === "folder") void enterFolder(to); else { setAutoFile(null); void loadFolder(parent(to), true); void openFile(to, true); } }),

@@ -3,7 +3,7 @@
 import { Button, Checkbox, Dialog, Field, Icon, IconButton, Segmented, Select, Sheet, TextArea, rovingNext, useKeepFocus, useListMotion } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Category, type InputType, type Mode, type OnFail, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, STEP_EVENT, allowed, appInfo, mayRun, setAllowedAction, validateRecipe } from "../core";
+import { type Category, type InputType, type Mode, type OnFail, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, SEVERAL_TYPES, STEP_EVENT, allowed, appInfo, mayRun, setAllowedAction, validateRecipe } from "../core";
 import { followersOf, goneWords, renamedWords } from "../chain";
 import { EarlierVersions } from "./EarlierVersions";
 import { UNDO } from "../recentlyDeleted";
@@ -408,7 +408,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
               </div>
               {i.type === "choice" && <Field label="Options (comma separated)" value={i.optionsText ?? ""} onInput={(v) => setInput(n, { optionsText: v })} />}
               <Checkbox checked={!!i.required} onChange={(v) => setInput(n, { required: v })} label="Required" />
-              {i.type === "text" && <Checkbox checked={!!i.multiline} onChange={(v) => setInput(n, { multiline: v ? true : undefined })} label="Several lines" />}
+              {SEVERAL_TYPES.has(i.type) && <Checkbox checked={!!i.multiline} onChange={(v) => setInput(n, { multiline: v ? true : undefined })} label={i.type === "text" ? "Several lines" : "Several, one on each line"} />}
             </div>
           ))}
         </div>

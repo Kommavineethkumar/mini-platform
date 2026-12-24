@@ -5,7 +5,8 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { WORKSPACE } from "../src/policy";
-import { RUN_ON_LABEL, runOn, runOnRows } from "../src/runOn";
+import { PickBar } from "../src/pick/PickFoot";
+import { RUN_ON_LABEL, runOn, runOnPicked, runOnRows } from "../src/runOn";
 import { closeMore, menuItem, moreButton, openMore, press } from "./menus";
 
 const entry = (path: string, kind: "file" | "dir") => ({ path, name: path.split("/").at(-1) ?? path, kind, size: 9, mtime: 1, hidden: false, blocked: false });
@@ -80,5 +81,30 @@ describe("Run a recipe on this…", () => {
     sdk.send.mockRejectedValueOnce(new Error("gone"));
     runOnRows("file", "a.md", { send: sdk.send, failed })[0]?.onSelect();
     await vi.waitFor(() => expect(failed).toHaveBeenCalledWith("Files could not hand this over. Try again."));
+  });
+});
+
+describe("Run a recipe on these…", () => {
+  const picked = (path: string, kind = "file") => ({ path, kind, size: 1 });
+  const rows = (list: ReturnType<typeof picked>[]) => { const send = vi.fn(async () => null); return { send, rows: runOnPicked(list, { send, failed: () => {} }) }; };
+  it("hands over each picked file and folder by its place and name, and counts the ones Files keeps closed", async () => {
+    const r = rows([picked("a.md"), picked("docs/b.csv"), picked("docs", "dir"), picked(".env"), picked("link", "symlink")]);
+    expect(r.rows.map((x) => x.label)).toEqual(["Run a recipe on these 3…"]);
+    r.rows[0]?.onSelect();
+    expect(r.send).toHaveBeenCalledExactlyOnceWith({ intent: "recipe.run", data: {
+      kind: "several", title: "2 files and 1 folder", things: [runOn("file", "a.md"), runOn("file", "docs/b.csv"), runOn("folder", "docs")], left: [{ why: "closed", n: 1 }, { why: "elsewhere", n: 1 }],
+    } });
+    expect(rows([picked(".env")]).rows).toEqual([]);
+    expect(rows([picked("a.md")]).rows[0]?.label).toBe("Run a recipe on this…");
+  });
+  it("says it takes the first 50 of more, and stands in the picked rows' menu within its budget", async () => {
+    const r = rows(Array.from({ length: 60 }, (_, i) => picked(`${i}.md`)));
+    expect(r.rows[0]?.label).toBe("Run a recipe on the first 50…");
+    const picks = { picked: [picked("a.md")], note: "", all: () => {} } as never, no = () => {};
+    await act(() => render(<PickBar picks={picks} busy={false} onMove={no} onCopy={no} onRename={no} onTrash={no} onCopyNames={no} onSend={no} onClear={no} onZip={no} runOn={r.rows} />, root));
+    await press(root.querySelector<HTMLElement>('[aria-label="More for picked items"]'));
+    expect(rowCount()).toBe(5);
+    await press(menuItem("Run a recipe on the first 50…"));
+    expect(r.send).toHaveBeenCalledTimes(1);
   });
 });

@@ -30,7 +30,7 @@ export interface RunUndoInput {
 export interface RunUndoOutput { undone: number[]; left: LeftStep[]; text: string }
 
 export interface RunUndoDeps {
-  /** The storage keys that hold the run: the first must, the others are marked where they have it too. */
+  /** The storage keys that may hold the run: one of them must, and it is marked wherever it is. */
   keys: readonly string[];
   get<T>(key: string): Promise<T | null>;
   set(key: string, value: unknown): Promise<unknown>;
@@ -117,14 +117,18 @@ export async function undoRun(input: RunUndoInput, ctx: WorkerCtx, d: RunUndoDep
   const target = undoTarget(input);
   const only = indexes(input.steps, "steps");
   const yes = indexes(input.confirmed, "confirmed") ?? new Set<number>();
-  const home = d.keys[0] ?? "";
+  /** The run as it is kept now, from the first place that has it. */
+  const kept = async (): Promise<RunRecord | undefined> => {
+    for (const key of d.keys) { const run = find(await d.get<RunRecord[]>(key), target); if (run) return run; }
+    return undefined;
+  };
   const started = Date.now();
-  if (!find(await d.get<RunRecord[]>(home), target)) throw fail("not_found", "This run is no longer kept, so it can't be undone.");
+  if (!(await kept())) throw fail("not_found", "This run is no longer kept, so it can't be undone.");
   const lock = CLAIM + target.runId;
   if (!(await claim(ctx, d, lock, started))) throw fail("conflict", "This run is being undone already.");
   try {
     // Read once more, now that no other undo of it can be going.
-    let run = find(await d.get<RunRecord[]>(home), target);
+    let run = await kept();
     if (!run) throw fail("not_found", "This run is no longer kept, so it can't be undone.");
     if (tooOldToUndo(run, started)) throw fail("conflict", "This run is more than 30 days old, so it can't be undone any more.");
     /** Mark it wherever it is kept, on the list as it is now: a run that ended meanwhile stays. */

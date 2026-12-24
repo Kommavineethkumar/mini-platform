@@ -37,10 +37,11 @@ export function listOffer(recipe: Recipe): { offered: boolean; why?: string } {
   // The Browser keeps one page per watch ID and refuses a second one, so every run after the first would fail. With no ID it
   // goes by the page's address.
   if (recipe.steps.some((s) => s.action === "browser.page.compare.v1" && s.input?.watchId)) return { offered: false, why: "It can’t run for a list: each page needs a short name of its own." };
+  if (recipe.steps.some((s) => s.action === "focus.session.start.v1")) return { offered: false, why: "It can’t run for a list: only one focus block runs at a time." };
   return { offered: true };
 }
 
-export interface ListItem { value: string; inputs: Record<string, string> }
+export interface ListItem { value: string; /** What to call it, for a thing another app handed over; else its value says it. */ name?: string; inputs: Record<string, string> }
 export interface ListPlan {
   items: ListItem[];
   blank: number;
@@ -135,7 +136,7 @@ export const ROW_WORD: Record<RowState, string> = { waiting: "Waiting", running:
 /** A row after its run. Partly done: a step was left out on purpose (the recipe's mode, say), so trying again changes nothing. */
 export function rowAfter(row: ListItem, run: RunRecord): ListRow {
   const state: RowState = runFailed(run) ? "failed" : run.status === "partial" ? "partly" : "done";
-  return { value: row.value, inputs: row.inputs, state, run, ...(state === "done" ? {} : { why: run.summary.replace(/^Failed: /, "") }) };
+  return { value: row.value, ...(row.name ? { name: row.name } : {}), inputs: row.inputs, state, run, ...(state === "done" ? {} : { why: run.summary.replace(/^Failed: /, "") }) };
 }
 
 export const rowsIn = (rows: readonly ListRow[], ...states: RowState[]): number => rows.filter((r) => states.includes(r.state)).length;
@@ -172,7 +173,7 @@ const cell = (s: string): string => {
 
 /** The results for a spreadsheet: columns by tabs, a row on each line. */
 export function resultsTable(label: string, rows: readonly ListRow[]): string {
-  const body = rows.map((r) => [r.value, ROW_WORD[r.state], r.why ?? "", gave(r.run)]);
+  const body = rows.map((r) => [r.name ?? r.value, ROW_WORD[r.state], r.why ?? "", gave(r.run)]);
   const head = [label, "Result", "What happened", "What it gave"];
   const used = head.map((_, c) => c < 2 || body.some((r) => r[c]));
   return [head, ...body].map((r) => r.filter((_, c) => used[c]).map(cell).join("\t")).join("\n");

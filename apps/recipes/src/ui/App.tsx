@@ -14,6 +14,8 @@ import { newDraftKey, openAnother, useDrafts } from "./drafts";
 import { Editor, type RecipeForm } from "./Editor";
 import { type ForThing, inputsWith, readForThing, starterFor, starterFromWords } from "../forThing";
 import { PickRecipe } from "./PickRecipe";
+import { PickForSeveral } from "./PickForSeveral";
+import { type Picked, readForThings, starterForAll, wayFor } from "../forThings";
 import { ChooseRecipe } from "./ChooseRecipe";
 import { HeartbeatSheet } from "./Heartbeat";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
@@ -60,9 +62,11 @@ const TAB_TITLE: Record<Tab, string> = { recipes: "Recipes", routines: "Routines
 export { UNDO };
 type Panel =
   | { kind: "none" }
-  | { kind: "detail"; id: string; inputs?: Record<string, string>; names?: Record<string, string> }
+  | { kind: "detail"; id: string; inputs?: Record<string, string>; names?: Record<string, string>; /** Several things to run it on. */ picked?: Picked }
   /** "Run a recipe on this": what another app has on screen, waiting for a recipe. */
   | { kind: "pick"; thing: ForThing }
+  /** "Run a recipe on these": several picked things. */
+  | { kind: "several"; picked: Picked }
   /** A recipe the team shares. */
   | { kind: "shared"; key: string; /** To suggest the changes made to a copy of it. */ suggest?: boolean }
   /** What a teammate's run made. */
@@ -70,7 +74,7 @@ type Panel =
   /** "New routine": which recipe should run by itself. */
   | { kind: "choose"; /** "Then do…": the recipe it will run after. */ after?: string }
   /** `key` names the draft (drafts.ts): the recipe's id, or one of its own for a new recipe. */
-  | { kind: "edit"; id?: string; key: string; draft?: RecipeForm; idea?: IdeaNote; /** "Make it my own": the recipe it starts as. */ copyOf?: string; /** Made to run on this: it is filled in once the recipe is saved. */ thing?: ForThing; /** `draft` is only a start, not kept until it is changed. */ starter?: boolean }
+  | { kind: "edit"; id?: string; key: string; draft?: RecipeForm; idea?: IdeaNote; /** "Make it my own": the recipe it starts as. */ copyOf?: string; /** Made to run on this: it is filled in once the recipe is saved. */ thing?: ForThing; /** The same for several. */ picked?: Picked; /** `draft` is only a start, not kept until it is changed. */ starter?: boolean }
   /** `start`: what a link filled in (../offer.ts); `at` tells one such link from the next. */
   | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string>; start?: RoutineStart; at?: number }
   /** A ready-made automation, not saved yet (../ready/starts.ts). */
@@ -78,7 +82,7 @@ type Panel =
   | { kind: "heartbeat"; routineId?: string; chat?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
 
 /** What another app (Bot Studio, the Portal, the Agent's run view) hands over when it opens Recipes. */
-type Params = { inputs?: Record<string, string>; recipeId?: string; /** With `recipeId`: its new-routine sheet, filled in (../offer.ts). Nothing is saved until the person presses Save. */ routine?: unknown; tab?: Tab; routineId?: string; /** The run to show in that routine's history (a finished routine's message). */ runId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: unknown; /** From this app's own views: a kept draft to go on with, or a new recipe. */ draft?: string; edit?: "new"; /** "Run a recipe on this" (../forThing.ts): the thing on screen in another app. */ forThing?: unknown };
+type Params = { inputs?: Record<string, string>; recipeId?: string; /** With `recipeId`: its new-routine sheet, filled in (../offer.ts). Nothing is saved until the person presses Save. */ routine?: unknown; tab?: Tab; routineId?: string; /** The run to show in that routine's history (a finished routine's message). */ runId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: unknown; /** From this app's own views: a kept draft to go on with, or a new recipe. */ draft?: string; edit?: "new"; /** "Run a recipe on this" (../forThing.ts): the thing on screen in another app. */ forThing?: unknown; /** "Run a recipe on these" (../forThings.ts): what was picked in another app. */ forThings?: unknown };
 type BotPreset = { chat: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
 const botPreset = (p: Params & { conversationId: string }): BotPreset => ({
   chat: p.conversationId, bot: p.bot, label: p.label, prompt: p.prompt, schedule: p.schedule,
@@ -438,7 +442,7 @@ export function App() {
       {dryRun && <BarDryRunView run={dryRun.run} />}
       {pendingBot && <div class="rc-wait" role="status">A bot schedule is waiting. Close the current panel to open it.</div>}
       {panel.kind === "detail" && find(panel.id) && (
-        <Detail key={panel.id} recipe={find(panel.id)!} presetInputs={panel.inputs} names={panel.names} routines={routinesByRecipe.get(panel.id)} allRoutines={d.routines ?? undefined} onThen={() => setPanel({ kind: "choose", after: panel.id })} onOpenRoutine={(r) => setPanel({ kind: "routine", recipeId: r.recipeId, routineId: r.id })} actions={d.actions} model={model} onRunsChanged={d.refresh} installed={d.installed} catalogue={d.catalogue} onClose={close} onHeld={onHeld}
+        <Detail key={`${panel.id}${panel.picked ? " several" : ""}`} recipe={find(panel.id)!} presetInputs={panel.inputs} picked={panel.picked} onOther={panel.picked && (() => { if (panel.picked) setPanel({ kind: "several", picked: panel.picked }); })} names={panel.names} routines={routinesByRecipe.get(panel.id)} allRoutines={d.routines ?? undefined} onThen={() => setPanel({ kind: "choose", after: panel.id })} onOpenRoutine={(r) => setPanel({ kind: "routine", recipeId: r.recipeId, routineId: r.id })} actions={d.actions} model={model} onRunsChanged={d.refresh} installed={d.installed} catalogue={d.catalogue} onClose={close} onHeld={onHeld}
           team={team} onShared={(key, suggest) => setPanel({ kind: "shared", key, suggest })}
           onShareResult={shareResult} onEdit={() => editRecipe(panel.id)} onOwn={() => { setAsking(false); setPanel({ kind: "edit", key: newDraftKey(), copyOf: panel.id }); }}
           onRoutine={(inputs) => setPanel({ kind: "routine", recipeId: panel.id, inputs })} />
@@ -451,6 +455,12 @@ export function App() {
         <PickRecipe thing={panel.thing} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} onClose={close}
           onPick={(r) => setPanel(onThing(r, panel.thing))}
           onMake={() => setPanel({ kind: "edit", key: newDraftKey(), draft: starterFor(panel.thing), thing: panel.thing })} />
+      )}
+      {panel.kind === "several" && (
+        <PickForSeveral picked={panel.picked} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} onClose={close}
+          onPick={(r) => setPanel({ kind: "detail", id: r.id, picked: panel.picked })}
+          onOnly={(things) => setPanel({ kind: "several", picked: { ...panel.picked, things } })}
+          onMake={() => setPanel({ kind: "edit", key: newDraftKey(), draft: starterForAll(panel.picked.things), picked: panel.picked })} />
       )}
       {panel.kind === "shared" && team && d.recipes && (
         <TeamSheet key={`${team.id} ${panel.key}`} itemKey={panel.key} suggest={panel.suggest} team={team} discuss={discuss} recipes={d.recipes} routines={d.routineError ? null : d.routines} onClose={close} onOpen={(id) => setPanel({ kind: "detail", id })} onResult={openShared}
@@ -465,12 +475,12 @@ export function App() {
       )}
       {panel.kind === "result" && team && <ResultSheet key={`${team.id} ${panel.key}`} itemKey={panel.key} team={team} discuss={discuss} onOpen={openShared} onClose={close} />}
       {panel.kind === "edit" && ((!panel.id && !panel.copyOf) || d.recipes) && (
-        <Editor key={`${panel.key}${panel.draft ? " kept" : ""}`} recipe={panel.id ? find(panel.id) : undefined} copyOf={panel.copyOf ? find(panel.copyOf) : undefined} draft={panel.draft} idea={panel.idea} starter={!!panel.thing || panel.starter} actions={d.actions} routines={d.routines ?? []}
+        <Editor key={`${panel.key}${panel.draft ? " kept" : ""}`} recipe={panel.id ? find(panel.id) : undefined} copyOf={panel.copyOf ? find(panel.copyOf) : undefined} draft={panel.draft} idea={panel.idea} starter={!!panel.thing || !!panel.picked || panel.starter} actions={d.actions} routines={d.routines ?? []}
           onHeld={onHeld} asking={asking} onKeep={() => setAsking(false)}
           onDraft={(form) => drafts.changed(panel.key, form && { recipeId: panel.id, ...(panel.copyOf ? { copyOf: panel.copyOf } : {}), form, title: form.title.trim() || (panel.id && find(panel.id)?.title) || "New recipe" })}
           onClose={() => { drafts.drop(panel.key); setAsking(false); close(); }}
           onDeleted={() => { const { id } = panel; if (id) undo.current = () => putBack("recipe", id); drafts.drop(panel.key); void d.refresh(); setPanel(current => current === panel ? { kind: "none" } : current); }}
-          onSaved={(r) => { drafts.drop(panel.key); void d.refresh(); setPanel(current => current === panel ? (panel.thing ? onThing(r, panel.thing) : { kind: "detail", id: r.id }) : current); }} />
+          onSaved={(r) => { drafts.drop(panel.key); void d.refresh(); setPanel(current => current === panel ? (panel.thing ? onThing(r, panel.thing) : panel.picked ? onSeveral(r, panel.picked) : { kind: "detail", id: r.id }) : current); }} />
       )}
       {panel.kind === "heartbeat" && (
         <HeartbeatSheet key={panel.routineId ?? panel.chat ?? "new"} routine={d.routines?.find((x) => x.id === panel.routineId)} presetChat={panel.chat} bot={panel.bot === true} initialLabel={panel.label} initialPrompt={panel.prompt} initialSchedule={panel.schedule} initialMode={panel.mode}
@@ -492,11 +502,16 @@ export function App() {
 
 /** The picker for what another app handed over, or null when nothing (or nothing known) was. */
 function pickFor(p: Params): Panel | null {
+  const picked = readForThings(p.forThings);
+  if (picked) return { kind: "several", picked };
   const thing = readForThing(p.forThing);
   return thing && { kind: "pick", thing };
 }
 /** A recipe's sheet with the thing in the input that takes it. */
 const onThing = (r: Recipe, thing: ForThing): Panel => ({ kind: "detail", id: r.id, inputs: inputsWith(r, thing), names: { [thing.value]: thing.title } });
+
+/** A recipe just made for several things, on them; one that takes only one at a time goes back to the choice, which says why. */
+const onSeveral = (r: Recipe, picked: Picked): Panel => (["together", "each"].includes(wayFor(r, picked.things)?.how ?? "") ? { kind: "detail", id: r.id, picked } : { kind: "several", picked });
 
 /** What a link to a recipe opens: its new-routine sheet when it says when, else the recipe. Filled in with what fits, and no more than that. */
 function opened(recipeId: string, p: Params): Panel {

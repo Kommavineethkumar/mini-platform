@@ -3,11 +3,14 @@
 // what a teammate did meanwhile is left alone and named.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
+import { mini } from "@mini/sdk";
+import { SEVERAL_MAX } from "@mini/sdk/run-on-several";
 import { Button, Field, Icon, IconButton, MenuItem, Popover } from "@mini/kit";
 import { byName, namesById } from "./boardPeople";
 import { assigneeValue } from "./core";
 import type { Board, BoardData, Task } from "./core";
 import { isDay } from "./plan";
+import { recipesForTasks, useRecipesHere } from "./recipeThis";
 import { before, changeBack, failure, mayHaveSaved, progressWords, rangeOf, resultWords, selectedWords, undoneWords, partOf, whyNot, whyNotBack, withSaved } from "./severalTasks";
 import type { Change, Changed } from "./severalTasks";
 
@@ -262,6 +265,7 @@ export function SelectBar({ several: s, board, people, meId, personal }: { sever
           {opener("move", "Move to…", "kanban")}
           {!personal && opener("hand", "Hand to…", "user")}
           {opener("due", "Due date…", "cal")}
+          <RunRecipe tasks={s.selected} personal={personal} />
         </>}
         <Button size="sm" kind="ghost" onClick={() => s.clear(true)}>{n > 0 ? "Clear" : "Cancel"}</Button>
       </div>}
@@ -279,6 +283,12 @@ export function SelectBar({ several: s, board, people, meId, personal }: { sever
       </Popover>}
     </section>
   );
+}
+
+/** Hands the selected tasks to Recipes, while it is here (recipeThis.ts). The bar says how many beside it; past 50, the button does. */
+function RunRecipe({ tasks, personal }: { tasks: Task[]; personal: boolean }) {
+  const here = useRecipesHere(), go = here ? recipesForTasks(tasks, personal, mini.context?.project) : null;
+  return go && <Button size="sm" icon="play" title={go.label} onClick={go.run}>{tasks.length > SEVERAL_MAX ? go.label : "Run a recipe…"}</Button>;
 }
 
 function DueForm({ n, start, dated, onSet }: { n: number; start: string; dated: boolean; onSet: (day: string | null) => void }) {

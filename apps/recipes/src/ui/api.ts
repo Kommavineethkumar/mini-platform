@@ -22,6 +22,7 @@ import {
   type SideEffect,
   deviceTzOffset,
   defaultCatchUp,
+  type ListPart,
 } from "../core";
 
 import { chainProblem, mayOf } from "../chain";
@@ -111,9 +112,12 @@ export const api = {
     return { recipe: saved, ...(undo ? { back: () => mini.call(undo.action, undo.input) } : {}) };
   },
   remove: (id: string) => recipes.call("recipes.delete.v1", { id }),
-  /** `confirmed`: the steps that ask first which the person said yes to for this run. */
-  run: (id: string, inputs: Record<string, string>, headless = false, confirmed: number[] = []): Promise<RunOutput> =>
-    recipes.call("recipes.run.v1", { id, inputs, headless, tzOffsetMinutes: deviceTzOffset(), ...(confirmed.length ? { confirmed } : {}) }),
+  /** `confirmed`: the steps that ask first which the person said yes to for this run. `list`: the list it is one of (../listRuns.ts). */
+  run: (id: string, inputs: Record<string, string>, headless = false, confirmed: number[] = [], list?: ListPart): Promise<RunOutput> =>
+    recipes.call("recipes.run.v1", { id, inputs, headless, tzOffsetMinutes: deviceTzOffset(), ...(confirmed.length ? { confirmed } : {}), ...(list ? { list } : {}) }),
+  /** The kept runs of a recipe's last list (../listRuns.ts), as storage has them now: `kv.get` may answer from a moment ago, before an undo. */
+  listRuns: async (id: string): Promise<unknown> => mini.kv.getPrefix
+    ? (await mini.kv.getPrefix<unknown>(KEY.listRuns + id, 20)).find((e) => e.key === KEY.listRuns + id)?.value : mini.kv.get<unknown>(KEY.listRuns + id),
   /** Stop a run that is going, from its entry in the island: the step under way still ends. */
   stopRun: (runId: string) => recipes.call("recipes.run.stop.v1", { runId }),
   /** "Undo this run" (../runUndo.ts), on the person's press. `confirmed`: the steps whose undo deletes something, said yes to. */

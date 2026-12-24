@@ -46,6 +46,9 @@ import { lookAgainOn, snapshots } from "../lookAgain";
 import { historyChipText, historyOpensAtChange, historyRowTitle } from "../core/lookAgainHistory";
 import { historyChangeFor, lookUpHistoryChanges, resetHistoryChanges, type HistoryViewer } from "../lookAgainHistory";
 import { lookUpTileChanges, resetTileChanges, tileChangeFor, type TileViewer } from "../lookAgainTiles";
+import { recipesHere } from "@mini/sdk/recipe-offer";
+import { SEVERAL_MAX } from "@mini/sdk/run-on-several";
+import { forBookmarks } from "../recipeThis";
 
 // ---------------------------------------------------------------- start page
 
@@ -1822,6 +1825,10 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
       <Button size="sm" kind="ghost" onClick={undo}>Undo</Button>
     </p>
   );
+  // "Run a recipe on these…": asked once Select is on, so the button is there when the first bookmark is ticked.
+  const [recipes, setRecipes] = useState(false);
+  useEffect(() => { let live = true; if (selecting) void recipesHere(mini).then((here) => { if (live) setRecipes(here); }); return () => { live = false; }; }, [selecting]);
+  const recipe = recipes && tickedItems.length ? forBookmarks(tickedItems) : null;
   const now = Date.now();
   return (
     <div class="int"><div class="int-in bm-manager" style={{ maxWidth: 960 }}>
@@ -1883,6 +1890,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
               {b.folders.length > 0 && <div class="bm-picked-move"><Select ariaLabel="Move the selected bookmarks to a folder" value="" onChange={(v) => { if (v) void fileTicked(v === "none" ? null : v); }}
                 options={[{ value: "", label: "Move to…" }, { value: "none", label: "Unfiled" }, ...b.folders.map((f) => ({ value: f.id, label: f.name }))]} /></div>}
               {onOpenBackground && <Button size="sm" disabled={opening} onClick={() => void openTicked()}>{tickedItems.length > OPEN_ALL_CAP ? `Open the first ${OPEN_ALL_CAP}` : "Open"}</Button>}
+              {recipe && <Button size="sm" title={recipe.label} onClick={() => mini.ui.openView(recipe.view)}>{tickedItems.length > SEVERAL_MAX ? recipe.label : "Run a recipe…"}</Button>}
               <Button size="sm" icon="trash" onClick={() => void removeTicked()}>Remove</Button>
             </>}
             <span class="bm-picked-end">

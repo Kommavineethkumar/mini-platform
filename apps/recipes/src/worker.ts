@@ -134,6 +134,7 @@ import { whenHost } from "./whenHost";
 import { definitionDigest } from "@mini/sdk/runs";
 import { setRest } from "@mini/sdk/openItems";
 import { withWholeText } from "@mini/sdk/wholeText";
+import { LIST_OUTPUT_MAX, keepListRuns, readListPart } from "./listRuns";
 import type { SidebarEntry } from "@mini/types";
 
 const kv = {
@@ -1378,13 +1379,13 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
 }
 
 /** Keep a run record: last MAX_HISTORY per key. Step outputs are trimmed so kv stays small. */
-async function remember(ctx: WorkerCtx, key: string, rec: RunRecord) {
+async function remember(ctx: WorkerCtx, key: string, rec: RunRecord, outputMax?: number) {
   const { handoff: _h, ...plain } = rec as RunOutput;
   const safe = safeWords<RunRecord>(plain);
-  const slim: RunRecord = { ...safe, steps: safe.steps.map((s) => (s.output === undefined ? s : { ...s, output: slimOutput(safeOutput(withoutHint(s.output))) })) };
+  const slim: RunRecord = { ...safe, steps: safe.steps.map((s) => (s.output === undefined ? s : { ...s, output: slimOutput(safeOutput(withoutHint(s.output)), outputMax) })) };
   await changeKv<RunRecord[]>(ctx, key, (list) => {
     const runs = [slim, ...(list ?? [])];
-    return lettingGo(key === KEY.recent ? keepRuns(runs) : runs.slice(0, MAX_HISTORY), Date.now());
+    return lettingGo(key === KEY.recent ? keepRuns(runs) : key.startsWith(KEY.listRuns) ? keepListRuns(runs) : runs.slice(0, MAX_HISTORY), Date.now());
   });
 }
 
@@ -1477,6 +1478,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     const undo = keptAt !== undefined ? undoRecipeDeleted({ id, title: stored?.title ?? builtin?.title }, keptAt) : undefined;
     if (existed) await kv.del(ctx, KEY.recipe + id);
     await dropAnswers(ctx, id);
+    await kv.del(ctx, KEY.listRuns + id).catch((e) => ctx.log("list runs not dropped", errText(e)));
     if (builtin) {
       if (!hidden.includes(id)) await kv.set(ctx, KEY.hidden, [...hidden, id]);
       await publishSidebar(ctx);
@@ -1536,7 +1538,11 @@ export default withWholeText(defineWorker<RecipesActions>({
       const out = await execute(ctx, recipe, values, { headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", ...(confirmed ? { confirmed } : {}) });
       const started = callerOf(ctx) === "you" && !ctx.task && input?.alone !== true ? await startNext(nextDeps(ctx), out, recipe, values, { by: "you" }) : [];
       if (started.length) out.started = started;
+      const part = mayConfirm ? readListPart(input?.list) : undefined;
+      if (part) out.list = part;
       await remember(ctx, KEY.recent, out);
+      // Up to a hundred of them under one key: what each step gave is kept short. The run itself is over, so this never fails it.
+      if (part) await remember(ctx, KEY.listRuns + recipe.id, out, LIST_OUTPUT_MAX).catch((e) => ctx.log("list run not kept", errText(e)));
       return out;
     } finally {
       // The run's row stops saying Running, and shows how it went once it is remembered.
@@ -1547,11 +1553,11 @@ export default withWholeText(defineWorker<RecipesActions>({
   /** Take back what a run changed, step by step, newest first (runUndo.ts): only for the person, only what the run's own steps said how to undo. */
   async "recipes.run.undo.v1"(input, ctx) {
     checkUndoCaller(ctx.actor, ctx.task);
-    const { routineId } = undoTarget(input);
+    const { routineId, recipeId } = undoTarget(input);
     // A note routine's run is kept under its note too, so it is marked in both places.
     const note = routineId ? (await kv.get<Routine>(ctx, KEY.routine + routineId))?.note : undefined;
     return undoRun(input, ctx, {
-      keys: [routineId ? KEY.history + routineId : KEY.recent, ...(note ? [KEY.noteRuns + note.noteId] : [])],
+      keys: [routineId ? KEY.history + routineId : KEY.recent, ...(note ? [KEY.noteRuns + note.noteId] : []), ...(recipeId ? [KEY.listRuns + recipeId] : [])],
       get: (key) => kv.get(ctx, key), set: (key, value) => kv.set(ctx, key, value), del: (key) => kv.del(ctx, key),
       actions: () => hostActions(ctx),
     });

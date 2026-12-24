@@ -13,7 +13,7 @@ const at = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>, collab: undefined as unknown,
   settingsCbs: new Set<(s: Record<string, unknown>) => void>(),
   gate: undefined as Promise<void> | undefined,
-  toast: vi.fn(), toastError: vi.fn(),
+  toast: vi.fn(), toastError: vi.fn(), openView: vi.fn(), cap: vi.fn(),
 }));
 vi.mock("../src/api", () => {
   const ctx = () => at.fake.ctx;
@@ -37,10 +37,11 @@ vi.mock("@mini/sdk", async (actual) => ({
     context: { workspace: "local:ws_1", account: "acc_1", org: "org_1" }, get settings() { return at.settings; }, get collab() { return at.collab; }, view: { params: {}, slot: "pane" },
     kv: { get: async (key: string) => at.fake.store.get(key) ?? null, set: async (key: string, value: unknown) => { at.fake.store.set(key, value); }, list: async () => [] },
     on: (name: string, cb: (s: Record<string, unknown>) => void) => { if (name !== "settings") return () => {}; at.settingsCbs.add(cb); return () => at.settingsCbs.delete(cb); },
-    handle: () => () => {}, sidebar: { on: () => () => {} }, ui: { setTitle: vi.fn(), toast: at.toast, toastError: at.toastError, openView: vi.fn() }, updateSettings: vi.fn(),
+    handle: () => () => {}, sidebar: { on: () => () => {} }, ui: { setTitle: vi.fn(), toast: at.toast, toastError: at.toastError, openView: at.openView }, cap: at.cap, updateSettings: vi.fn(),
   },
 }));
 import { createCollabRoom, type CollabHost } from "@mini/sdk";
+import { RUN_ACTIONS } from "@mini/sdk/runs";
 import { App } from "../src/App";
 
 globalThis.ResizeObserver ??= class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
@@ -60,6 +61,7 @@ const CTRL = { ctrlKey: true };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  at.cap.mockResolvedValue({ actions: [{ id: RUN_ACTIONS.recipe.run, appId: RUN_ACTIONS.recipe.app }] });
   at.fake = fakeCtx(); at.collab = undefined; at.gate = undefined;
   put("n_a", "Tiles #kitchen\nBlue", 50); put("n_b", "Shelves\nOak", 40); put("n_c", "Paint\nClay", 30); put("n_d", "Books\nGardens", 20);
 });
@@ -211,4 +213,28 @@ it("a shared space offers files and nothing else, and says so", async () => {
   expect(bar?.textContent).toContain("These notes are shared with others. Here, picked notes can only be saved as files.");
   expect([...(bar?.querySelectorAll(".pick-acts button") ?? [])].map((b) => b.textContent)).toEqual(["Save as Markdown files"]);
   for (const r of rooms) r.close();
+});
+
+describe("Run a recipe on these…", () => {
+  const more = async () => { await press(button("More for picked notes")); return [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')]; };
+  const row1 = (rows: HTMLElement[]) => rows.find((r) => r.textContent?.startsWith("Run a recipe on"));
+  it("opens Recipes with the picked notes' ids and titles, none of their words, and counts a recipe note as left out", async () => {
+    put("n_r", "Weekly\n\n1. Say hello", 60, { kind: "recipe" });
+    await start();
+    for (const id of ["n_r", "n_a", "n_b"]) await press(row(id), CTRL);
+    const it1 = row1(await more());
+    expect(it1?.textContent).toBe("Run a recipe on these 2…");
+    await press(it1);
+    expect(at.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.recipes", view: "main", params: { forThings: {
+      things: [{ kind: "note", id: "n_a", title: stored("n_a").text.split("\n")[0] }, { kind: "note", id: "n_b", title: "Shelves" }], left: [{ why: "runs", n: 1 }],
+    } } });
+    expect(JSON.stringify(at.openView.mock.calls)).not.toMatch(/Oak|Blue|hello/);
+    expect(picked()).toEqual(["n_r", "n_a", "n_b"]);
+  });
+  it("is not there without Recipes", async () => {
+    at.cap.mockResolvedValue({ actions: [] });
+    await start();
+    await press(row("n_a"), CTRL);
+    expect(row1(await more())).toBeUndefined();
+  });
 });

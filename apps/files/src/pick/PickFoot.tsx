@@ -2,7 +2,7 @@
 // runs, how far it is; once it ends, one line about it with one Undo.
 import { Button, Icon, IconButton, ProgressLine, RollingTally } from "@mini/kit";
 import { SEND_TO } from "@mini/sdk/sendTo";
-import { MoreMenu } from "../MoreMenu";
+import { MoreMenu, type MoreRow } from "../MoreMenu";
 import { formatBytes } from "../core";
 import { failedWords, progressWords, resultWords, type JobKind, type JobResult } from "./job";
 import { leafName, type Picks } from "./usePicks";
@@ -16,8 +16,8 @@ export const pickedWords = (rows: readonly { kind: string; size: number }[]) => 
   return { count: `${rows.length} picked`, size: files.length ? formatBytes(bytes) : "" };
 };
 
-export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopyNames, onSend, onClear, onCompare, onReady, onZip, onPapers, pages, share }: {
-  picks: Picks; busy: boolean; onMove: () => void; onCopy: () => void; onRename: () => void; onTrash: () => void; onCopyNames: () => void; onSend: () => void; onClear: () => void; onCompare?: () => void; onReady?: () => void; onZip?: () => void; onPapers?: () => void; /** Their pages in one PDF (pdfpages/). */ pages?: { label: string; open: () => void }; share?: { label: string; open: () => void };
+export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopyNames, onSend, onClear, onCompare, onReady, onZip, onPapers, pages, share, runOn = [] }: {
+  picks: Picks; busy: boolean; onMove: () => void; onCopy: () => void; onRename: () => void; onTrash: () => void; onCopyNames: () => void; onSend: () => void; onClear: () => void; onCompare?: () => void; onReady?: () => void; onZip?: () => void; onPapers?: () => void; /** Their pages in one PDF (pdfpages/). */ pages?: { label: string; open: () => void }; share?: { label: string; open: () => void }; /** "Run a recipe on these…" */ runOn?: MoreRow[];
 }) {
   const { count, size } = pickedWords(picks.picked);
   return <fieldset class="pick-bar" aria-label="Picked items" data-mini-region="file-column/picked" data-mini-region-label="Picked items"
@@ -31,6 +31,7 @@ export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopy
         ...(pages ? [{ key: "pdf-pages", label: pages.label, icon: "layers", disabled: busy, onSelect: pages.open }] : []),
         { key: "send-names", label: SEND_TO, sub: "Their names, as a list", icon: "send", onSelect: onSend },
         ...(onZip ? [{ key: "zip", label: "Make a zip", icon: "box", disabled: busy, onSelect: onZip }] : []),
+        ...runOn,
         { key: "pick-all", label: "Pick all shown", icon: "list", onSelect: picks.all },
       ]]} />
       <IconButton icon="x" label="Let go of picked items" onClick={onClear} />
