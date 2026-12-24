@@ -292,8 +292,24 @@ export interface SkillsSheetState {
   edit?: SkillEditState;
   /** A starter skill's copy being put back: asked first, then `working`. */
   reset?: { name: string; phase: "confirm" | "working" };
-  /** What the last Save or Reset did, in a line. */
+  /** A skill being added from a file: read, then shown for review (`controllerSkillAdd.ts`). */
+  add?: SkillAddState;
+  /** The skill a file just added, listed first so it can be tried at once. */
+  added?: string;
+  /** What the last Save, Reset or Add did, in a line. */
   notice?: string;
+}
+
+/** A skill read from a file and not saved yet. `clash` is a name of the person's own skill that Save would write over. */
+export interface SkillAddState {
+  phase: "reading" | "preview" | "saving";
+  draft?: SkillDraft;
+  /** Header lines the file had that Mini does not use. */
+  ignored?: string[];
+  /** Its folder held other files: only the instructions are taken. */
+  others?: boolean;
+  clash?: string | undefined;
+  error?: string | undefined;
 }
 
 /** The editor of one skill in the Skills sheet: `loading` while its steps are read, `saving` while the host writes. */
@@ -303,6 +319,8 @@ export interface SkillEditState {
   phase: "loading" | "editing" | "saving";
   description: string;
   steps: string;
+  /** The most characters Save takes, for a skill that was already longer than one written here may be. */
+  max?: number;
   error?: string;
 }
 

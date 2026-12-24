@@ -90,6 +90,7 @@ import { createMailPort, type BotMailPort } from "../platform/mail";
 import type { ControllerMail } from "./controllerMail";
 import type { ControllerWork } from "./controllerWork";
 import { HealthActions, type NoticeRead } from "./controllerHealth";
+import { SkillAddActions } from "./controllerSkillAdd";
 import { SkillEditActions } from "./controllerSkillEdit";
 import type { BackgroundActions } from "./controllerBackground";
 import type { IssueChange } from "../core/run-health-issues";
@@ -489,6 +490,8 @@ export class Controller {
   private readonly health: HealthActions;
   /** Changing a skill from the Skills sheet (`controllerSkillEdit.ts`). */
   private readonly skillEdit: SkillEditActions;
+  /** Adding a skill from a file (`controllerSkillAdd.ts`). */
+  private readonly skillAdd: SkillAddActions;
   private disposed = false;
   private memoryRead?: symbol;
   private switching = false;
@@ -753,13 +756,15 @@ export class Controller {
       on: () => readSettings(this.mini.settings).runHealth,
       isDisposed: () => this.disposed,
     });
-    this.skillEdit = new SkillEditActions({
+    const skillHost = {
       platform,
-      getState: () => this.state, set: (patch) => this.set(patch),
+      getState: () => this.state, set: (patch: Partial<UiState>) => this.set(patch),
       isDisposed: () => this.disposed,
       context: () => this.composerSkillContext(this.state.conv),
       loadSkills: () => this.loadSkills(),
-    });
+    };
+    this.skillEdit = new SkillEditActions(skillHost);
+    this.skillAdd = new SkillAddActions({ ...skillHost, openSkills: () => this.openSkills(), inOrg: () => !!this.mini.context?.org });
   }
 
   /**
@@ -2188,7 +2193,13 @@ export class Controller {
   cancelResetSkill(): void { this.skillEdit.cancelReset(); }
   confirmResetSkill(): Promise<void> { return this.skillEdit.confirmReset(); }
 
+  /** Add a skill from a file: shown in the Skills sheet to read first, saved on the person's press (see `SkillAddActions`). */
+  addSkillFile(found: Parameters<SkillAddActions["open"]>[0]): Promise<void> { return this.skillAdd.open(found); }
+  cancelSkillAdd(): void { this.skillAdd.cancel(); }
+  saveSkillAdd(name: string, steps: string, replace?: boolean): Promise<void> { return this.skillAdd.save(name, steps, replace); }
+
   closeSkills() {
+    this.skillAdd.closed();
     this.set({ skillsSheet: { open: false, loading: false, usePage: true } });
   }
 
