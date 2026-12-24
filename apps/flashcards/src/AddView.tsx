@@ -99,6 +99,8 @@ function OneByOne({ d, set, form, first, busy, add, refresh }: {
   const [recent, setRecent] = useState<JustAdded[]>([]);
   const [count, setCount] = useState(0);
   const [said, setSaid] = useState("");
+  /** For a screen reader only: a card added is seen in the list below. */
+  const [justAdded, setAdded] = useState("");
   /** Goes up with every card added: the front, by then the first field, is ready for the next one. */
   const [turn, setTurn] = useState(0);
   const added = useRef<HTMLDivElement>(null);
@@ -118,6 +120,7 @@ function OneByOne({ d, set, form, first, busy, add, refresh }: {
     await add([pair], (r) => {
       set({ front: "", back: "", sent: undefined });
       if (r.added) { setRecent((list) => [{ ...pair, undo: r.undo }, ...list].slice(0, 5)); setCount((n) => n + r.added); }
+      setAdded(r.added ? `Added: ${pair.front}` : "");
       setSaid(r.added ? "" : `${r.deck.name} already has this card, so it was not added again.`);
       setTurn((n) => n + 1);
     });
@@ -138,11 +141,13 @@ function OneByOne({ d, set, form, first, busy, add, refresh }: {
         <BusyButton kind="primary" busy={busy} onClick={save}>Add card</BusyButton>
         <span class="muted hint-keys">Enter goes on, Shift and Enter starts a new line.</span>
       </div>
-      <p class="said" role="status">{said}</p>
+      <p class="sr-only" role="status">{said || justAdded}</p>
+      <p class="said">{said}</p>
       <div ref={added} class="added">{recent.length > 0 && (
         <div class="block">
           <h2><Counted text={`Added just now: ${counted(count, "card")}`} /></h2>
-          <ul class="pairs">
+          {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+          <ul role="list" class="pairs">
             {recent.map((c) => (
               <li key={pairKey(c)} data-flip-key={pairKey(c)}><Words lines>{c.front}</Words><Words lines class="muted">{c.back}</Words><IconButton icon="x" size={14} label={`Take ${c.front} back out`} onClick={() => undo(c)} /></li>
             ))}
@@ -188,7 +193,8 @@ function PasteList({ d, set, deck, stamp, busy, onAdd }: { d: Draft; set: (p: Pa
           {list.bad.length > 0 && (
             <div class="unread">
               <h2>Lines that could not be read</h2>
-              <ul>{list.bad.slice(0, SHOWN_BAD).map((b) => <li key={b.line}><span class="muted num">{`Line ${b.line}`}</span><Words lines>{b.text}</Words>{b.why !== NO_SIDES && <span class="muted">{b.why}</span>}</li>)}</ul>
+              {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+              <ul role="list">{list.bad.slice(0, SHOWN_BAD).map((b) => <li key={b.line}><span class="muted num">{`Line ${b.line}`}</span><Words lines>{b.text}</Words>{b.why !== NO_SIDES && <span class="muted">{b.why}</span>}</li>)}</ul>
               {list.bad.length > SHOWN_BAD && <p class="muted">{`And ${grouped(list.bad.length - SHOWN_BAD)} more.`}</p>}
             </div>
           )}

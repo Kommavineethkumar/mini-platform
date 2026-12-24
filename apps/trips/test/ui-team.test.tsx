@@ -260,6 +260,7 @@ describe("a teammate", () => {
     await press("I’ll bring it: First-aid kit");
     await says("You bring it");
     await says("All taken care of");
+    expect(document.querySelector("ul")?.getAttribute("role")).toBe("list");
     await says("0 of 1 packed");
     const box = await until("its box", () => document.querySelector<HTMLInputElement>('.tr-pack input[type="checkbox"]'));
     await act(async () => { box.click(); });

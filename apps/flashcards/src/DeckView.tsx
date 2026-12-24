@@ -34,6 +34,8 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<Open>(null);
+  /** For a screen reader only: a card saved here is seen in its row. */
+  const [saved, setSaved] = useState("");
   /** Only the cards that others added or changed. */
   const [onlyNews, setOnlyNews] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -136,8 +138,11 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
             <h2><Counted text={query.trim() ? `${counted(found.length, "card")} found` : only ? `${counted(found.length, "card")} of ${cards.length}` : counted(cards.length, "card")} /></h2>
             {cards.length >= SEARCH_FROM && <Field icon="search" type="search" ariaLabel="Search this deck" placeholder="Search this deck" value={query} onInput={setQuery} />}
           </div>
+          {/* Nothing found is said by the panel below. */}
+          <p class="sr-only" role="status">{query.trim() && found.length ? `${counted(found.length, "card")} found` : only ? `${counted(found.length, "card")} of ${cards.length}` : saved}</p>
           {found.length === 0 && <EmptyPanel size="compact" announce title="No card has those words" secondary={{ label: "Clear search", onClick: () => { setQuery(""); search.current?.querySelector("input")?.focus(); } }} />}
-          <ul class="rows cards" onKeyDown={moveRows} aria-label={`Cards in ${deck.name}`}>
+          {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+          <ul role="list" class="rows cards" onKeyDown={moveRows} aria-label={`Cards in ${deck.name}`}>
             {found.slice(0, chunk.shown).map((c) => (
               <li key={c.id} data-flip-key={c.id}>
                 <ListRow size="lg" data-col="open" title={<Words>{c.front}</Words>} sub={<Words>{c.back}</Words>} tip={`${c.front}\n${c.back}`} meta={only ? newsMeta(news?.of(c), standing?.who(c.shared?.id ?? "")) : c.paused ? "Paused" : capital(comesBack(c.plan, now))}
@@ -158,6 +163,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
       {open?.kind === "edit" && <EditCard card={open.card} sub={forAll ? editNote(where, open.card.shared && standing?.who(open.card.shared.id)) : undefined} onClose={() => setOpen(null)} onSave={async (sides) => {
         await call("flashcards.cards.update.v1", { deck: id, card: open.card.id, ...sides });
         setOpen(null);
+        setSaved(`Saved: ${sides.front}`);
         await refresh();
       }} />}
       {open?.kind === "way" && ways && open.card.shared && <LeaveWay card={open.card.shared.id} front={open.card.front} ways={ways} onClose={() => setOpen(null)} onLeft={(text, before) => {

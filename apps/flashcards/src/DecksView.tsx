@@ -7,11 +7,11 @@ import { capital, counted, dayOf, grouped } from "./days";
 import type { DeckRow } from "./decks";
 import { dayWords } from "./KnowBy";
 import { useChanged } from "./motion";
-import { More, Words } from "./parts";
+import { Dots, More, Words } from "./parts";
 import { moveRows, useRowStops } from "./rowStops";
 import type { KnowBy } from "./team";
 
-const about = (d: DeckRow, by: KnowBy | undefined) => [counted(d.cards, "card"), d.paused ? `${grouped(d.paused)} paused` : "", d.team ? `With ${d.team.where}` : "", by ? `Know it by ${dayWords(by.day, dayOf(Date.now()))}` : "", d.team?.news ? `${[d.team.news.added && `${grouped(d.team.news.added)} added`, d.team.news.changed && `${grouped(d.team.news.changed)} changed`].filter(Boolean).join(", ")} since you looked` : ""].filter(Boolean).join(" · ");
+const about = (d: DeckRow, by: KnowBy | undefined) => [counted(d.cards, "card"), d.paused ? `${grouped(d.paused)} paused` : "", d.team ? `With ${d.team.where}` : "", by ? `Know it by ${dayWords(by.day, dayOf(Date.now()))}` : "", d.team?.news ? `${[d.team.news.added && `${grouped(d.team.news.added)} added`, d.team.news.changed && `${grouped(d.team.news.changed)} changed`].filter(Boolean).join(", ")} since you looked` : ""].filter(Boolean);
 
 /** The first screen: what is ready, and every deck. */
 export function DecksView({ library, focusDeck, limit, dayFor, tell, onReview, onOpen, onAdd, onNewDeck, onSample, onLimit, live, children }: {
@@ -74,10 +74,11 @@ export function DecksView({ library, focusDeck, limit, dayFor, tell, onReview, o
         {!nothing && <Button kind="primary" size="lg" onClick={() => onReview()}>{`Review ${counted(library.ready, "card")}`}</Button>}
       </section>
       {live}
-      <ul class="rows decks" ref={list} onKeyDown={moveRows} aria-label="Decks">
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+      <ul role="list" class="rows decks" ref={list} onKeyDown={moveRows} aria-label="Decks">
         {library.decks.map((d) => (
           <li key={d.id} data-flip-key={d.id}>
-            <ListRow size="lg" wrap title={<Words>{d.name}</Words>} tip={d.name} sub={<>{about(d, d.team && dayFor?.(d.team.id))}{!d.ready && d.next && <span class="narrow">{`. Next: ${d.next}`}</span>}</>} data-deck={d.id} data-col="open" onClick={() => onOpen(d.id)}
+            <ListRow size="lg" wrap title={<Words>{d.name}</Words>} tip={d.name} sub={<><Dots facts={about(d, d.team && dayFor?.(d.team.id))} />{!d.ready && d.next && <span class="narrow">{`. Next: ${d.next}`}</span>}</>} data-deck={d.id} data-col="open" onClick={() => onOpen(d.id)}
               meta={d.ready ? undefined : d.next ? capital(d.next) : undefined}
               actions={d.ready ? <span data-col="act"><Button size="sm" label={`Review ${counted(d.ready, "card")} in ${d.name}`} onClick={() => onReview(d.id)}>{`Review ${grouped(d.ready)}`}</Button></span> : undefined} />
           </li>
