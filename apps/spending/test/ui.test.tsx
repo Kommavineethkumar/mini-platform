@@ -534,3 +534,29 @@ describe("to a screen reader (a11y)", () => {
     expect(document.querySelector(".found [role=status], .found[role=status]")).toBeNull();
   });
 });
+
+describe("a shop in the wrong category", () => {
+  const statement = "Date,Description,Amount\n2026-12-01,PRET A MANGER 22,-4.00\n2026-12-02,Pret a Manger 9,-5.00\n2026-11-03,PRET A MANGER 22,-6.00\n2026-12-04,PRET A LUNCH,-7.00\n2026-12-05,ODD SHOP,-8.00\n";
+  const cats = async (): Promise<string[]> => ((await run("spending.search.v1", { query: "pret" })) as { entries: { what: string; category: string }[] }).entries.map((e) => `${e.what}: ${e.category}`).sort();
+  it("offers to move its other entries too once one is moved, and Undo puts those back", async () => {
+    await run("spending.import.v1", { text: statement, name: "bank.csv" });
+    await open();
+    await press(/^PRET A MANGER 22/, "button");
+    await type("Category", "Transport");
+    await press("Save");
+    expect(told()).toContain("Entry saved. 2 more like it are in Other.");
+    await press("Move them to Transport");
+    expect(told()).toContain("Moved 2 entries to Transport.");
+    expect(await cats()).toEqual(["PRET A LUNCH: Food", "PRET A MANGER 22: Transport", "PRET A MANGER 22: Transport", "Pret a Manger 9: Transport"]);
+    await press("Undo");
+    expect(await cats()).toEqual(["PRET A LUNCH: Food", "PRET A MANGER 22: Other", "PRET A MANGER 22: Transport", "Pret a Manger 9: Other"]);
+  });
+  it("says no more than that it is saved when there are no others, or the category stayed", async () => {
+    await run("spending.import.v1", { text: statement, name: "bank.csv" });
+    await open();
+    await press(/^ODD SHOP/, "button"); await type("Category", "Fun"); await press("Save");
+    expect(told()).toContain("Entry saved."); expect(told()).not.toContain("more like it");
+    await press(/^PRET A MANGER 22/, "button"); await type("Amount (₹)", "4.50"); await press("Save");
+    expect(told()).not.toContain("more like it");
+  });
+});
