@@ -193,7 +193,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.32.0",
+    "version": "0.33.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -301,7 +301,7 @@
     }
   },
   "dev.mini.habits": {
-    "version": "0.11.0",
+    "version": "0.12.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -458,7 +458,7 @@
     }
   },
   "dev.mini.portal": {
-    "version": "0.21.0",
+    "version": "0.22.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
