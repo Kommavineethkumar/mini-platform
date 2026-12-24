@@ -9,6 +9,7 @@ import { HabitForm } from "./HabitForm";
 import type { Command, OnCommand } from "./HabitMenu";
 import { HabitPage } from "./HabitPage";
 import { useDayDone, useFolding } from "./motion";
+import { useRowStops } from "./rowStops";
 import type { OnTick } from "./Tick";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { restShows, TodayPage } from "./TodayPage";
@@ -31,6 +32,7 @@ export function App() {
   const [restOpen, setRestOpen] = useState(false), [starting, setStarting] = useState(false);
   const root = useRef<HTMLDivElement>(null), focus = useRef<Focus | null>(null), nextToast = useRef(0);
   useKeepFocus(root);
+  useRowStops(root);
 
   const today = parseDate(lists?.date) ?? localDay(), all = lists ? [...lists.habits, ...lists.stopped] : [];
   const open = page.at === "habit" ? all.find((h) => h.id === page.id) : undefined;

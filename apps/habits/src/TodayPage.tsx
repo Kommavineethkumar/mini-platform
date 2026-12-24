@@ -6,6 +6,7 @@ import { longDate, parseDate, shortWeekday, weekdayOf } from "./days";
 import { type OnDay, WeekStrip } from "./DayMarks";
 import { HabitMenu, type OnCommand } from "./HabitMenu";
 import { Counted } from "./motion";
+import { moveRows } from "./rowStops";
 import { type OnTick, Tick } from "./Tick";
 import { type Group, noteWith } from "./together";
 import { TogetherList } from "./TogetherView";
@@ -22,16 +23,16 @@ function Rows({ habits, label, folded, today, together, onTick, onDay, onCommand
   const withOthers = (h: HabitView) => { const group = together?.of.get(h.id)?.group, note = group && noteWith(group, today); return note ? <> · {note}</> : null; };
   return (
     // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-    <ul class="rows" role="list" aria-label={label}>
+    <ul class="rows" role="list" aria-label={label} onKeyDown={moveRows}>
       {habits.map((h, i) => (
         <li key={h.id} class="habit" data-habit={h.id} data-flip-key={folded ? undefined : h.id} data-state={h.today.state}>
-          <button type="button" class="habit-open" onClick={() => onOpen(h)} title={`Open ${h.name}`}>
+          <button type="button" class="habit-open" data-col="open" onClick={() => onOpen(h)} title={`Open ${h.name}`}>
             <span class="habit-name">{h.name}</span><span class="sr-only">, </span>
             <span class="habit-note num"><Counted text={h.note} />{withOthers(h)}</span>
           </button>
           <WeekStrip habit={h} onDay={onDay} />
           {h.status === "active" ? <Tick habit={h} onTick={onTick} /> : <span class="tick-box" />}
-          <HabitMenu habit={h} onCommand={onCommand} up={i > 0} down={i < habits.length - 1} together={together?.of.has(h.id) ? "is" : together?.mayKeep ? "can" : undefined} />
+          <span class="in-row" data-col="menu"><HabitMenu habit={h} onCommand={onCommand} up={i > 0} down={i < habits.length - 1} together={together?.of.has(h.id) ? "is" : together?.mayKeep ? "can" : undefined} /></span>
         </li>
       ))}
     </ul>
