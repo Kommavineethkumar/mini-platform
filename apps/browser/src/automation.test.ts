@@ -153,7 +153,7 @@ it("fixture_c_ac1_h7_injection_guard", async () => {
   const content = platform.requests[1].messages.at(-1)?.content;
   const result = Array.isArray(content) ? content.find(b => b.type === "tool_result") : undefined;
   expect(result?.content).toContain('<untrusted source="news.example" action="browser.read.v1" flagged="true">');
-  expect(result?.content).toContain(`"text": "${pageText}"`);
+  expect(result?.content).toContain(`"text":"${pageText}"`);
   expect(result?.content).toContain("</untrusted>");
   expect(results.get(snapshot)).toMatchObject({ url: cartUrl, injection: { flagged: false } });
   expect(platform.modes).toEqual(["full", "ask", "ask", "ask"]);

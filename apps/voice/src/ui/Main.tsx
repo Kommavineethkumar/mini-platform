@@ -128,11 +128,11 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   const [typed, setTyped] = useState<TypedDraft>({ text: "", last: "ask" });
   /** The voice message somebody asked to see: the way back from an app one was sent to. */
   const [showMessage, setShowMessage] = useState<{ id: string } | null>(null);
-  /** Something kept while listening led back to a text that is gone. */
   const theReader = useRef(reader);
   theReader.current = reader;
+  /** Something kept while listening led back to a text that is gone. */
   const [lost, setLost] = useState<Listen | null>(null);
-  const handoffs = useHandoffs(), messages = useSaid(v, host, reader);
+  const handoffs = useHandoffs(), messages = useSaid(v, host, reader, handoffs);
   const { bots, target, setTarget, pictures } = useBots(host.platform, shellShown);
   const [agentOk, setAgentOk] = useState<boolean | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);

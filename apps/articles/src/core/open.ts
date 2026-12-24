@@ -2,7 +2,7 @@
 // the ones that open the view and the view itself agree. Pure.
 
 export interface ArticlesParams {
-  /** Open this post of this site. */
+  /** Open this post of this site; without a post, the site's own list. */
   site?: string;
   post?: string;
   /** Open this saved page. */
@@ -23,3 +23,4 @@ export interface ArticlesParams {
 
 export const openPost = (site: string, post: string) => ({ site, post });
 export const openSaved = (saved: string, find?: string) => ({ saved, ...(find ? { find } : {}) });
+export const openSite = (site: string) => ({ tab: "sites" as const, site });
