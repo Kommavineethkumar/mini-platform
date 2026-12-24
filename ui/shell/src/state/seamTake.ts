@@ -49,7 +49,7 @@ const pending = new Set<string>();
  * swapped it (the crossing is then no longer marked changed), or `{ ok: false, note }` with words for the ledger.
  */
 export async function takeChange(row: TakeRow, names: { from: string; to: string }, deps: SeamTakeDeps = seamTakeDeps): Promise<{ ok: true } | { ok: false; note: string }> {
-  if (!labSeams.peek()) return { ok: false, note: "Living seams is off." };
+  if (!labSeams.peek()) return { ok: false, note: "“Remember what moved between panes” is off." };
   const key = `${row.target}|${row.landing}`;
   if (pending.has(key)) return { ok: false, note: `Still waiting for ${names.to}.` };
   pending.add(key);
@@ -61,7 +61,7 @@ export async function takeChange(row: TakeRow, names: { from: string; to: string
     const o = got.output;
     if (!isRecord(o) || o.ok !== true || typeof o.text !== "string") return { ok: false, note: reasonOf(o) || `${names.from} could not give the change.` };
     if (o.text.length > SEAM_TAKE_MAX) return { ok: false, note: "That passage is too long to carry." };
-    if (!labSeams.peek()) return { ok: false, note: "Living seams is off." };
+    if (!labSeams.peek()) return { ok: false, note: "“Remember what moved between panes” is off." };
     const put = await deps.call(row.target, row.targetApp, SEAM_UPDATE, { landing: row.landing, text: o.text });
     if (put.error?.code === "gone") return { ok: false, note: `${names.to} is no longer open in that pane.` };
     if (put.error?.code === "timeout") return { ok: false, note: `${names.to} did not answer in time.` };

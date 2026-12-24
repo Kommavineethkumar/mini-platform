@@ -11,6 +11,7 @@ import type { Work } from "./work";
 import { type Attrs, cellText, inside, type Range, rangeOf, tags } from "./xml";
 import { Cells, ERROR, NONE, NUMBER, OWN, peekCell, SHARED, type Styles, UNKNOWN, XlsxCells, YESNO } from "./xlsxCells";
 import { saveBook } from "./xlsxSave";
+import { reshape } from "./xlsxShape";
 import { Zip } from "./zip";
 
 /** Unpacked. A sheet is read as it is unpacked and not kept, the shared words are. */
@@ -47,7 +48,7 @@ export interface SheetPart { name: string; part: string; /** Its place among all
 export interface TablePart { part: string; ref: Range; heading: boolean; totals: boolean }
 
 /** A sheet as read, with what a save needs to know. */
-export interface BookSheet { sheet: OpenSheet; cells: XlsxCells; tables: readonly TablePart[]; more: boolean; protected: boolean }
+export interface BookSheet { sheet: OpenSheet; cells: XlsxCells; tables: readonly TablePart[]; more: boolean; /** Cells past the last column that is opened. */ wider: boolean; protected: boolean }
 
 export class Book {
   readonly sheets: SheetPart[] = [];
@@ -63,6 +64,9 @@ export class Book {
   readonly loose: boolean;
 
   constructor(readonly zip: Zip, private readonly work: Work, private readonly dayFirst: boolean) { this.loose = !zip.has("xl/calcChain.xml"); }
+
+  /** The same workbook from other bytes: part of what was changed is in them already. */
+  async again(bytes: Uint8Array): Promise<Book> { const book = new Book(new Zip(bytes), this.work.quiet(), this.dayFirst); await book.open(); return book; }
 
   async open(): Promise<void> {
     const { zip } = this;
@@ -231,7 +235,7 @@ export class Book {
     work.part(0.85, 1);
     const sheet = await openSheet(source, at.name, work, this.dayFirst, notes, !over && !wider);
     work.say(1);
-    return { sheet, cells: source, tables, more: over, protected: isProtected };
+    return { sheet, cells: source, tables, more: over, wider, protected: isProtected };
   }
 
   /** A table or a filter of the file says itself where its names are. Otherwise they are found as in any other file. */
@@ -293,6 +297,10 @@ export async function openXlsx(bytes: Uint8Array, work: Work, dayFirst: boolean)
     kind: "xlsx",
     sheets: book.sheets.map((s) => ({ name: s.name })),
     sheet: async (index): Promise<FileSheet> => (await book.sheet(index)).sheet,
+    refuses: async (change) => {
+      if (!book.sheets[change.sheet]) return "This file has no such sheet.";
+      try { await reshape(book, change, work.quiet(), true); return null; } catch (e) { if (e instanceof TableError && e.code === "cannot-save") return e.message; throw e; }
+    },
     save: (changes) => {
       if (changes.some((c) => !book.sheets[c.sheet])) return Promise.reject(cannotSave("This file has no such sheet."));
       return saveBook(book, changes, work.quiet());

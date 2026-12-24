@@ -1,0 +1,8 @@
+--- FAIL: TestAddsUp (0.00s)
+    cart_test.go:7: total = 6, want 5
+--- FAIL: TestCoupon (0.00s)
+    --- FAIL: TestCoupon/ten_off_(it's_$5) (0.00s)
+        cart_test.go:13: no coupon: $(id)
+FAIL
+FAIL	shop	0.004s
+FAIL

@@ -1,6 +1,7 @@
 // "Asked for in <team>" on Start (docs/design/builder-team-apps.md, "Asking for an app"): what someone needs an app for, who wants it
 // too, and who is making it. Someone who makes it gets the words in the box above, to read and change first.
 import { ago, Avatar, Banner, Button, TextArea } from "@mini/kit";
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { TeamApp } from "../core/teamApps";
 import { askLine, made, makingLine, MAX_ASK, type TeamAsk, type TeamAsks as Asks } from "../core/teamAsks";
@@ -17,10 +18,12 @@ export interface TeamAsksProps {
   /** Puts the words in Start's box, as the start of an app for this ask. */
   onMake: (a: TeamAsk) => void;
   onOpen: (app: TeamApp) => void;
+  /** What the team already has that is like the words of an ask being written (ui/TeamSame.tsx). `done`: that settles it, so the box closes. */
+  same?: (text: string, done: () => void) => ComponentChildren;
 }
 
 /** Re-rendered by its owner whenever the team's room changes. */
-export function TeamAsks({ team, asks, canWrite, onMake, onOpen }: TeamAsksProps) {
+export function TeamAsks({ team, asks, canWrite, onMake, onOpen, same }: TeamAsksProps) {
   const all = asks.asks();
   const [open, setOpen] = useState(false), [more, setMore] = useState(false), [error, setError] = useState<string>();
   const head = useRef<HTMLDivElement>(null), list = useRef<HTMLUListElement>(null);
@@ -40,7 +43,7 @@ export function TeamAsks({ team, asks, canWrite, onMake, onOpen }: TeamAsksProps
         {canWrite && <Button size="sm" kind="ghost" expanded={open} onClick={() => (open ? close() : setOpen(true))}>Ask for an app</Button>}
       </div>
       {error && <Banner tone="warn" role="alert" title={error} onDismiss={() => setError(undefined)} />}
-      {open && <AskBox team={team} onSend={(text) => run(() => asks.ask(text))} onClose={close} />}
+      {open && <AskBox team={team} onSend={(text) => run(() => asks.ask(text))} onClose={close} same={same} />}
       {!all.length && !open && <p class="muted small">Say what you need an app for. Anyone in {team} can make it.</p>}
       {all.length > 0 && (
         <ul class="bd-says" ref={list} aria-label={`Apps asked for in ${team}`}>
@@ -72,7 +75,7 @@ export function TeamAsks({ team, asks, canWrite, onMake, onOpen }: TeamAsksProps
 }
 
 /** Enter sends, as in the box for a comment. What was typed stays when it could not be sent. */
-function AskBox({ team, onSend, onClose }: { team: string; onSend: (text: string) => Promise<boolean>; onClose: () => void }) {
+function AskBox({ team, onSend, onClose, same }: { team: string; onSend: (text: string) => Promise<boolean>; onClose: () => void; same?: TeamAsksProps["same"] }) {
   const [text, setText] = useState(""), [busy, setBusy] = useState(false);
   const send = () => {
     if (!text.trim() || busy) return;
@@ -85,6 +88,7 @@ function AskBox({ team, onSend, onClose }: { team: string; onSend: (text: string
   return (
     <div class="bd-say-reply" ref={box}>
       <TextArea label="What should the app do?" rows={2} maxLength={MAX_ASK} value={text} onInput={setText} placeholder="For example: a list of who has which key, that everyone can change" hint={`Everyone in ${team} can read this.`} />
+      {same?.(text, onClose)}
       <div class="bd-say-acts">
         <Button size="sm" kind="primary" disabled={busy || !text.trim()} onClick={send}>Ask the team</Button>
         <Button size="sm" kind="ghost" onClick={onClose}>Cancel</Button>

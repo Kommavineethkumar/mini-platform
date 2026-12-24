@@ -149,9 +149,9 @@ try {
   await check("lookagain: a page seen before says what changed, in a chip by the address; off, Reload is plain again", async () => {
     await set("labsLookAgain", true);
     await go(`${site}/article`);
-    await page.getByRole("button", { name: /^Reload|^Look again/ }).first().click(); await frame.waitForTimeout(5000);
+    await page.getByRole("button", { name: /^Reload/ }).first().click(); await frame.waitForTimeout(5000);
     version = 2;
-    await page.getByRole("button", { name: /^Look again/ }).first().click();
+    await page.getByRole("button", { name: /^Reload and show what changed/ }).first().click();
     await until("the change chip", async () => (await tid("band-changes").count()) === 1, 15000);
     assert.match((await tid("band-changes").getAttribute("aria-label")) ?? "", /Changed since/);
     await tid("band-changes").click();
@@ -159,7 +159,7 @@ try {
     await shot("lookagain");
     await set("labsLookAgain", false);
     assert.equal(await tid("band-changes").count(), 0, "the chip goes with the switch");
-    assert.equal(await page.getByRole("button", { name: /^Look again/ }).count(), 0, "Reload is not Look again any more");
+    assert.equal(await page.getByRole("button", { name: /^Reload and show what changed/ }).count(), 0, "Reload is not Look again any more");
   });
 
   let paraBox;

@@ -120,7 +120,7 @@ function Bars({ list, plain, level, view, chosen, onChoose, most, name }: { list
   const all = list.flatMap((x) => { const v = size(x.g); return v === null ? [] : [v]; }), low = Math.min(0, ...all), high = Math.max(0, ...all);
   // Bars run to the longest one, not to a round number: there is no axis to be round for. Shares run to the whole.
   const span = { ...scaleOf(all), low, high: parts ? 1 : high === low ? low + 1 : high }, zero = share(0, span);
-  const wide = Math.min(26, Math.max(6, ...shown.map((x) => x.g.label.length))), digits = Math.max(3, ...shown.map((x) => x.g.shown.length));
+  const wide = Math.min(26, Math.max(6, ...shown.map((x) => x.g.label.length + 1))), digits = Math.max(3, ...shown.map((x) => x.g.shown.length));
   const focusAt = at >= 0 ? shown.findIndex((x) => x.i === chosen) : Math.min(stop, shown.length - 1);
   const keys = (e: KeyboardEvent): void => { const next = stepped(e, root.current, ".tb-bar"); if (next !== null) setStop(next); };
   return (

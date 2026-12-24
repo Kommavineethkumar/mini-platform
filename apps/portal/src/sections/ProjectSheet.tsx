@@ -96,7 +96,7 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
       {isProject && <Tabs<Tab> label="Project" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, { value: "reviews", label: "Reviews" }, ...(visibleTab === "access" ? [{ value: "access" as const, label: "Access" }] : [])]} />}
       <Panel shows={visibleTab}>
       {!isProject || visibleTab === "overview" ? <Overview row={row} tasks={tasks} today={today} />
-        : visibleTab === "home" ? <ProjectHome row={row} tasks={tasks} today={today} />
+        : visibleTab === "home" ? <ProjectHome row={row} tasks={tasks} today={today} onTab={setTab} />
         : visibleTab === "search" ? <ProjectSearch projectId={row.projectId!} projectName={row.name} />
         : visibleTab === "reviews" && row.projectId ? <ExternalReviews projectId={row.projectId} projectName={row.name} manages={row.manages} />
         : visibleTab === "updates" ? <CheckIns row={row} tasks={tasks} today={today} onChanged={onChanged} />
