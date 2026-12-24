@@ -26,7 +26,7 @@ beforeEach(() => { document.body.append(host); sdk.store.clear(); sdk.context = 
 afterEach(async () => { await act(async () => { render(null, host); }); host.remove(); });
 
 describe("publishing a note", () => {
-  it("says who will read it, sends nothing until Publish, then closes and says so", async () => {
+  it("says who will read it, sends nothing until Publish, then says it is a page and offers to open it", async () => {
     sdk.invokeOrWait.mockResolvedValue({ status: "ok", output: { pageId: "snap_1", revision: 1 }, invocation: "i" });
     await show();
     expect(document.body.textContent).toContain("Everyone in your organisation will be able to read it.");
@@ -34,7 +34,10 @@ describe("publishing a note", () => {
     await press("Publish");
     expect(sdk.invokeOrWait).toHaveBeenCalledWith("portal.page.publish.v1", { title: "Time off", content: "Ask your lead." }, expect.anything());
     expect(announce).toHaveBeenCalledWith("Published to your organisation.");
-    expect(onClose).toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Published just now. The page says what this note says.");
+    await press("Open the page");
+    expect(sdk.openView).toHaveBeenCalledWith({ app: "dev.mini.portal", view: "main", params: { section: "shared", page: "snap_1" } });
   });
   it("stays open with the reason when it did not work", async () => {
     sdk.invokeOrWait.mockResolvedValue({ status: "denied", error: { code: "invalid_input", message: "This note has what looks like a password or key in it." }, invocation: "i" });

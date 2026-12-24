@@ -16,18 +16,9 @@
 .sharepre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .shareleft { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-sm); }
 .sharehint { flex: 1 1 calc(var(--sp-12) * 3); min-width: 0; color: var(--muted); font-size: var(--fs-sm); text-align: end; }
-.sharereplies { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0 0 var(--sp-3); padding: 0; list-style: none; }
-.sharereplies .who { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-sm); font-size: var(--fs-sm); }
-.sharereplies .who b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
-.sharereplies .who span { flex: none; color: var(--muted); }
-.sharereplies .who .ib { margin-inline-start: auto; }
-.sharereplies p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.sharereply { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); }
-.sharereply > .btn { align-self: flex-end; }
 
 .term .sharebar { flex-wrap: nowrap; color: var(--muted); font-size: var(--fs-sm); }
 .term .sharebar svg { flex: none; }
-.term .sharecount { display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .term .sharenew { flex: none; margin-inline-start: var(--sp-15); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 
 .term .teambtn { position: relative; display: inline-flex; }
