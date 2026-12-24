@@ -28,7 +28,7 @@ const theme = EditorView.theme({
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--ink)" },
   ".cm-gutters": { backgroundColor: "transparent", color: "var(--faint)", border: "none" },
   // Code scrolled sideways goes under the numbers; they had no ground of their own, so the two were drawn over each other.
-  ".cm-side-scrolled > .cm-gutters": { backgroundColor: "var(--ed-surface, var(--ground-solid))", boxShadow: "var(--bw) 0 0 var(--hair)" },
+  ".cm-side-scrolled > .cm-gutters": { backgroundColor: "var(--ed-surface, var(--cover))", boxShadow: "var(--bw) 0 0 var(--hair)" },
   // Wrapped words stop short of the scrollbar.
   ".cm-lineWrapping .cm-line": { paddingRight: "var(--sp-4)" },
   ".cm-lineNumbers .cm-gutterElement": { padding: "0 var(--sp-1) 0 var(--sp-25)", minWidth: "36px" },

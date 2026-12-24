@@ -418,15 +418,15 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .diff { min-width: max-content; padding: var(--sp-15) 0; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.55; outline-offset: -2px; }
 .ed .diff .dr { display: flex; white-space: pre; }
 /* Numbers and sign stay in place while a long line scrolls. Solid, with the row's own tint over it. */
-.ed .diff .gut { position: sticky; left: 0; flex: none; display: flex; padding-left: var(--sp-1); background: var(--ground-solid); }
+.ed .diff .gut { position: sticky; left: 0; flex: none; display: flex; padding-left: var(--sp-1); background: var(--cover); }
 .ed .diff .ln { flex: none; width: calc(var(--digits, 4) * 1ch + var(--sp-25)); padding-right: var(--sp-15); text-align: right; color: var(--muted); user-select: none; font-variant-numeric: tabular-nums; }
 .ed .diff .sg { flex: none; width: 20px; text-align: center; user-select: none; }
 .ed .diff .tx { padding-right: var(--sp-4); }
 .ed .diff .add { background: var(--ok-wash); }
-.ed .diff .add .gut { background: linear-gradient(var(--ok-wash), var(--ok-wash)), var(--ground-solid); }
+.ed .diff .add .gut { background: linear-gradient(var(--ok-wash), var(--ok-wash)), var(--cover); }
 .ed .diff .add .sg { color: var(--ok-ink); }
 .ed .diff .del { background: var(--danger-wash); }
-.ed .diff .del .gut { background: linear-gradient(var(--danger-wash), var(--danger-wash)), var(--ground-solid); }
+.ed .diff .del .gut { background: linear-gradient(var(--danger-wash), var(--danger-wash)), var(--cover); }
 /* The words that changed inside a changed line. */
 .ed .diff .ch { border-radius: var(--r-2xs); }
 .ed .diff .add .ch { background: color-mix(in srgb, var(--ok) 24%, transparent); }
