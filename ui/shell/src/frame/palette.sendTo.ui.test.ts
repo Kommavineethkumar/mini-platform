@@ -124,6 +124,7 @@ describe("Send to… in the launcher", () => {
       expect(intentAsk.value).toBeNull();
       expect(invoke.mock.calls.map((c) => c[0].action)).not.toContain("notes.get.v1");
       const { handlePaletteDispatch } = await import("./commands");
+      paletteOpen.value = false; // It is open in its own window, not in this one.
       handlePaletteDispatch(must(sent()[0]));
       await chooserUp();
       expect(chooser.textContent).toContain("The whole note");

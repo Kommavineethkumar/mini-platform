@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.50.0",
+  "version": "1.55.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2677,6 +2677,69 @@
       "handler": "worker"
     },
     {
+      "id": "browser.tabs.receive.v1",
+      "title": "Add tabs from another workspace",
+      "description": "Adds tabs the person moves here from another of their workspaces, in the background. Only the person can do this, in Mini's own window.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "tabs": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "description": "The tabs to add, in order",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": { "type": "string", "maxLength": 2048, "description": "A web address with no sign-in details in it" },
+                "title": { "type": "string" },
+                "name": { "type": "string", "description": "The person's own name for the tab" },
+                "group": { "type": "object", "properties": { "name": { "type": "string" }, "color": { "type": "string" } }, "required": ["name", "color"] },
+                "profile": { "type": "object", "properties": { "key": { "type": "string" }, "projectId": { "type": "string" } }, "required": ["key", "projectId"] }
+              },
+              "required": ["url", "title"]
+            }
+          }
+        },
+        "required": ["tabs"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "added": { "type": "array", "description": "The tabs that were added, for Undo", "items": { "type": "object" } },
+          "stays": { "type": "array", "description": "The ones that were not, by their place in the request", "items": { "type": "object" } },
+          "groups": { "type": "array", "description": "Groups made for them", "items": { "type": "string" } }
+        }
+      },
+      "preview": { "kind": "text", "template": "Adds tabs from another workspace" },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "browser.tabs.receive.undo.v1",
+      "title": "Take moved tabs back out",
+      "description": "Undoes adding tabs from another workspace: the same tabs go, but for any that were used since. Only the person can do this, in Mini's own window.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "added": { "type": "array", "maxItems": 20, "description": "The added list of the answer to undo", "items": { "type": "object" } },
+          "groups": { "type": "array", "maxItems": 20, "description": "The groups list of the answer to undo", "items": { "type": "string" } }
+        },
+        "required": ["added", "groups"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": { "type": "array", "items": { "type": "number" } },
+          "kept": { "type": "array", "items": { "type": "number" } },
+          "gone": { "type": "array", "items": { "type": "number" } }
+        }
+      },
+      "preview": { "kind": "text", "template": "Takes the moved tabs back out" },
+      "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
       "id": "browser.snooze.wake.v1",
       "title": "Bring snoozed tabs back",
       "description": "Brings back tabs whose snooze time has come. Runs by itself every minute while a tab is snoozed.",
@@ -2786,6 +2849,17 @@
       "sideEffect": "none",
       "reads": "sealed",
       "handler": "worker"
+    },
+    {
+      "id": "browser.prices.read.v1",
+      "title": "Read the prices on a page",
+      "description": "Looks at a public page once and answers every price on it that is paid again and again, with its plan and how often it is paid. For an app that follows a price page. The page is read signed in nowhere, and nothing is kept.",
+      "input": {"type": "object", "properties": {"url": {"type": "string", "description": "The page's address, on the public web"}}, "required": ["url"]},
+      "output": {"type": "object", "properties": {"title": {"type": "string", "description": "The page's name, its own words, untrusted"}, "prices": {"type": "array", "description": "In the page's order; empty when it shows none", "items": {"type": "object", "description": "plan (the name above it, the page's own words, untrusted), amount in the currency's smallest unit (17900 is ₹179.00), currency, guessed (the page shows only a sign many countries share), every and unit (1 month), intro (only at the start), tax and each (for each person)"}}}},
+      "preview": {"kind": "text", "template": "Looks at the prices on {url} once"},
+      "sideEffect": "external",
+      "handler": "worker",
+      "timeoutMs": 120000
     },
     {
       "id": "browser.watch.tick.v1",
@@ -4078,7 +4152,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, fill in a request in Tests when you press Open in Tests, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, say on a task in Board that a page check passes again when you press Say so on the task, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
+      "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, fill in a request in Tests when you press Open in Tests, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, say on a task in Board that a page check passes again when you press Say so on the task, add what a page you watch says to a table in Tables or a note in Notes when you start a log for it, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
     },
     {
       "id": "host.webview",

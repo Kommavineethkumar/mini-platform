@@ -1,5 +1,6 @@
 // One shared file: what it is, what changed in it, and what this person can do with it.
 import { Banner, Button, Dialog, EmptyPanel, Icon, IconButton, ProgressLine, Spinner } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { formatBytes, relativeTime } from "../core";
 import { focusFell, useFocusBack } from "../focus";
@@ -100,7 +101,8 @@ export function Detail({ host, file, groups, told, now, back }: { host: ShelfHos
     setError("");
     setNote("");
     try { await work(); }
-    catch (e) { if (alive.current) setError(host.words(e)); }
+    // Shared files may be closed by now, or show another file. That it is still shared, say, has to reach the person all the same.
+    catch (e) { if (alive.current) setError(host.words(e)); else mini.ui.toastError(`${file.name}: ${host.words(e)}`); }
     finally { if (alive.current) setBusy(undefined); }
   };
   const put = (next: Done) => { if (alive.current) { setKept(undefined); setDone(next); } };

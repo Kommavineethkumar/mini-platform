@@ -5,6 +5,7 @@ import { activeContext, appById, claimInstallReview, eventTaps, toast } from "./
 import { notUpdatedLine, parseOffers, rolledBackLine, updatedLine, type RecentUpdate, type UpdateOffer } from "./updatesModel";
 import { visibleInterval } from "./visibleInterval";
 import { wireAppUpdate } from "./appUpdate";
+import { wireBackupNotice } from "./backupNotice";
 import { parseProbation, probation } from "./probation";
 import { moltForUpdate } from "./moltShell";
 
@@ -75,6 +76,7 @@ export function wireUpdates() {
   if (wired) return;
   wired = true;
   wireAppUpdate();
+  wireBackupNotice();
   void refreshUpdates();
   eventTaps.add((ev) => { if (ev.type === "apps.changed" || ev.type === "catalog.changed" || ev.type === "portal.status" || ev.type === "contexts.changed" || ev.type === "app.update.failed") later(); });
   if (typeof window !== "undefined") {
