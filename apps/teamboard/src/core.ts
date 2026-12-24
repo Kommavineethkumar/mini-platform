@@ -418,13 +418,14 @@ function dayNumber(s: string): number {
 }
 
 export type DueTone = "overdue" | "today" | "soon" | "later";
-/** "Due today", "Due tomorrow", "Overdue 2 d" (then wk, mo), "Due Fri", "Due Dec 3". `today` is the local `YYYY-MM-DD`. */
+/** "Due today", "Due tomorrow", "Overdue 2 days" (then weeks, months), "Due Fri", "Due Dec 3". `today` is the local `YYYY-MM-DD`. */
 export function dueInfo(due: string | null | undefined, today: string): { label: string; tone: DueTone } | null {
   if (!due || !/^\d{4}-\d{2}-\d{2}$/.test(due)) return null;
   const diff = dayNumber(due) - dayNumber(today);
   if (diff < 0) {
     const n = -diff;
-    return { label: n < 14 ? `Overdue ${n} d` : n < 90 ? `Overdue ${Math.round(n / 7)} wk` : `Overdue ${Math.round(n / 30)} mo`, tone: "overdue" };
+    const [many, unit] = n < 14 ? [n, "day"] : n < 90 ? [Math.round(n / 7), "week"] : [Math.round(n / 30), "month"];
+    return { label: `Overdue ${many} ${unit}${many === 1 ? "" : "s"}`, tone: "overdue" };
   }
   if (diff === 0) return { label: "Due today", tone: "today" };
   if (diff === 1) return { label: "Due tomorrow", tone: "soon" };

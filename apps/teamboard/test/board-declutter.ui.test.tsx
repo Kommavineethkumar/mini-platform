@@ -95,3 +95,19 @@ it("toggles the filters with F and lists it among the shortcuts", () => {
   expect(keyIntent({ key: "f" }, { tagName: "INPUT" }, { canWrite: true, canUndo: false })).toBeNull();
   expect(SHORTCUTS.some((s) => s.keys.includes("F"))).toBe(true);
 });
+
+it("offers only the filters the board has something for, and keeps one that is on", async () => {
+  const names = (label: string) => [...root.querySelectorAll(`[aria-label="${label}"] :is(button, [role="radio"])`)].map((b) => b.textContent);
+  await mount([task(0), task(1)]);
+  expect([names("Quick filters"), names("Show tasks or decisions")]).toEqual([[], []]);
+  await act(() => render(null, root));
+  await mount([{ ...task(0), labels: ["Blocked"] }, { ...task(1), labels: ["Decision"] }]);
+  expect([names("Quick filters"), names("Show tasks or decisions")]).toEqual([["Blocked1"], ["All", "Tasks", "Decisions"]]);
+  const chip = root.querySelector<HTMLButtonElement>('[aria-label="Quick filters"] button');
+  await act(() => { chip?.click(); });
+  // It stays while a search leaves it nothing to count.
+  const search = root.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]');
+  if (!search) throw new Error("no search");
+  await act(async () => { search.value = "Task 1"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(names("Quick filters")).toHaveLength(1);
+});

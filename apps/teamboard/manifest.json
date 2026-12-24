@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1032,7 +1032,7 @@
           {
             "id": "tsk_1",
             "title": "Send the invoice",
-            "subtitle": "Overdue 1 d · To do",
+            "subtitle": "Overdue 1 day · To do",
             "tint": "danger",
             "icon": "kanban",
             "action": { "id": "teamboard.task.update.v1", "label": "Mark done", "icon": "check", "input": { "id": "tsk_1", "column": "done" }, "done": "Marked done", "undo": { "id": "teamboard.task.update.v1", "input": { "id": "tsk_1", "column": "todo" } } }
@@ -1107,7 +1107,7 @@
           {
             "id": "tsk_4",
             "title": "Fix the login bug",
-            "subtitle": "Overdue 2 d · To do",
+            "subtitle": "Overdue 2 days · To do",
             "tint": "danger",
             "icon": "kanban",
             "action": { "id": "teamboard.task.update.v1", "label": "Mark done", "icon": "check", "input": { "id": "tsk_4", "column": "done" }, "done": "Marked done", "undo": { "id": "teamboard.task.update.v1", "input": { "id": "tsk_4", "column": "todo" } } }
@@ -1365,7 +1365,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, and, with its Labs switch on, read when your Schedule is busy to say what fits today"
+      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, list your next meetings and put a task on the list of the one you pick, and, with its Labs switch on, read when your Schedule is busy to say what fits today"
     },
     {
       "id": "portal.api",
