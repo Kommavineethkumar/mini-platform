@@ -326,6 +326,7 @@ mini.shared.did(tasks.length === 1 ? "added a task" : `added ${tasks.length} tas
 
 - Say what was done, never what is in it: everyone in the workspace or project reads the words. No names of people, no text of a note, no amounts.
 - Call it for what this person did by hand here. Not for a teammate's change that arrived, a sync, an agent's work, or each key typed (once an edit is finished, or without words).
+- A change made on a row, with the item not open, names it: `mini.shared.did("took it", { key, title })`. Only an item the rest of the workspace can open too, as with `show`.
 - Calling it often is fine. Mini gathers calls for 2 s, then writes at most once a minute for each item. An older Mini ignores it.
 - Mini tells of its own: kept on the team shelf, handed over, a discussion resolved. Comments are not in the list; discussions have their own.
 
