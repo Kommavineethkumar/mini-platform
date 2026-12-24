@@ -28,6 +28,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .shape-pick .tool-ico, .canvas-app .layers .tool-ico { color: var(--muted); }
 .canvas-app .bar[data-narrow] .tool-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .canvas-app .cap-note { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--warn-wash); color: var(--ink2); font-size: var(--fs-sm); }
+/* A note with an answer to give: its words on the left, its button on the right, what it is about below. */
+.canvas-app div.cap-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-3); }
+.canvas-app div.cap-note > span { flex: 1 1 20em; }
+.canvas-app div.cap-note > details { flex-basis: 100%; }
+.canvas-app .cap-note > details.set-disc > summary { color: var(--ink2); }
+.canvas-app .cap-note > p { margin: 0 0 var(--sp-15); }
+.canvas-app .cap-note > textarea.inp { display: block; height: auto; min-height: 0; max-width: 60em; padding-block: var(--sp-15); line-height: 1.4; resize: none; }
+.canvas-app .cap-note > textarea.inp + .btn { margin: var(--sp-1) 0 0 calc(-1 * var(--sp-2)); }
 /* The notes under the toolbar share one slot; the rest wait behind a quiet "Show N more notes". */
 /* Offline is a calm line, not a warning: the board keeps working and sends the changes later. */
 .canvas-app .board-offline { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--side); color: var(--muted); font-size: var(--fs-sm); }
@@ -42,7 +50,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .canvas-app .board-skeleton, :root[data-motion="reduced"] .canvas-app .board-skeleton span { animation: none; }
 @media (prefers-reduced-motion: reduce) { .canvas-app .board-skeleton, .canvas-app .board-skeleton span { animation: none; } }
 .canvas-app .canvas-notes { flex: none; display: flex; flex-direction: column; min-height: 0; }
-.canvas-app .canvas-notes .note-more { align-self: flex-start; margin: var(--sp-05) var(--sp-3); color: var(--muted); }
+.canvas-app .canvas-notes:has(> .note-more) { border-bottom: 1px solid var(--hair); background: var(--side); }
+.canvas-app .canvas-notes .note-more { flex: none; align-self: flex-start; margin: var(--sp-05) var(--sp-1); color: var(--muted); }
 /* A quiet fold for options most people skip (chat draft options, workshop decision options). */
 .canvas-app :is(details.set-disc, details.chat-note) > summary { display: flex; align-items: center; min-height: var(--row); cursor: pointer; color: var(--muted); font-size: var(--fs-sm); }
 .canvas-app :is(details.set-disc, details.chat-note) > summary::-webkit-details-marker { display: none; }
