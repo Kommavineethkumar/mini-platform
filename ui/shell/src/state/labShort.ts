@@ -83,6 +83,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   tidyup: "Arrange a loose selection into a neat grid.",
   boardfind: "Search the notes on a board and move between the matches.",
   listnotes: "Paste a list and each line becomes a sticky note.",
+  outandback: "Keep a board as a note, a table, a picture or slides, and bring both up to date later.",
   speakernotes: "Write notes for each slide and read them while you present.",
   boardthings: "Tasks, notes, events and files on a board, as they are now.",
   boardtime: "Plan time, team events and timelines on a board, and open one for a meeting.",

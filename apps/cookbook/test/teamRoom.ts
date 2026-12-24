@@ -35,8 +35,10 @@ export function createTeam() {
           if (state.refuse) throw state.refuse;
           for (const op of ops) { const bad = op.op === "set" && opts.validate(op.id, op.value); if (bad) throw new Error(`refused ${op.id}: ${bad}`); }
           const first = state.first; state.first = undefined; first?.();
-          for (const op of ops) if (op.ifSeq !== undefined && (at(key).get(op.id)?.seq ?? 0) !== op.ifSeq) throw Object.assign(new Error("conflict"), { collabCode: "collab_conflict" });
-          for (const op of ops) apply(key, op, scope.self?.id ?? "", me);
+          // As the Portal does: what is out of date is refused on its own, and the rest of the batch is kept.
+          const stale = ops.filter((op) => op.ifSeq !== undefined && (at(key).get(op.id)?.seq ?? 0) !== op.ifSeq);
+          for (const op of ops) if (!stale.includes(op)) apply(key, op, scope.self?.id ?? "", me);
+          if (stale.length) throw Object.assign(new Error("conflict"), { collabCode: "collab_conflict" });
           await state.answer;
         },
         subscribe: (type: string, cb: (e: unknown) => void) => { const s = subs.get(type) ?? new Set(); subs.set(type, s.add(cb)); return () => { s.delete(cb); }; },
