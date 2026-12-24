@@ -38,8 +38,12 @@ export async function tellMissing(scope: CollabScope, text: string): Promise<() 
     if (seq === undefined) throw new NotKept("It was not kept. Try again.");
     void lookSteps(true);
     return async () => {
-      try { await writeCoreRoom(scope, "starters", session, [{ op: "del", id, ifSeq: seq }]); toast("Taken back"); void lookSteps(true); }
-      catch (e) { toast(whyNotKept(e, scope).message, { icon: "warn" }); }
+      try {
+        const seen = seenIn((await readCoreRoom(scope, "starters"))?.entries ?? []).ids.includes(id);
+        const gone = !seen && !!(await writeCoreRoom(scope, "starters", session, [{ op: "del", id, ifSeq: seq }]))?.applied.length;
+        if (gone) toast("Taken back"); else toast(`It was ${seen ? "looked at already" : "changed since"}, so it was not taken back`, { icon: "info" });
+        void lookSteps(true);
+      } catch (e) { toast(whyNotKept(e, scope).message, { icon: "warn" }); }
     };
   } catch (e) { throw whyNotKept(e, scope); }
 }
