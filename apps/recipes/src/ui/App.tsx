@@ -60,6 +60,7 @@ import { canUndo } from "../runDid";
 import { RoutineOffers, StartsFold } from "./RoutineOffers";
 import { Away, useAway } from "./Away";
 import { SkipRuns } from "./SkipRuns";
+import { PausedLine, usePauseAll } from "./PauseAll";
 import { SetUpRow, SetUpWeek } from "./SetUpWeek";
 import { SET_UP_TITLE, typesForWeek } from "../setUpWeek";
 import { type RoutineStart, readInputs, readRoutineStart } from "../offer";
@@ -136,6 +137,7 @@ export function App() {
   const held = useRef((): boolean => false);
   held.current = () => panelHeld.current || !!sharingNow;
   const shareResult = (recipe: Recipe, run: RunRecord) => { if (team) setSharing({ team: team.id, recipe, run }); };
+  const pauseAll = usePauseAll(d.routines, d.refresh);
   const ready = useReady(team, d.recipes, d.routineError ? null : d.routines);
   const [asking, setAsking] = useState(false);
   const onShow = panel.kind === "shared" ? team?.items.find((t) => t.key === panel.key) : panel.kind === "detail" ? team?.own(panel.id) : undefined;
@@ -415,6 +417,7 @@ export function App() {
             <Popover x={headMenu.x} y={headMenu.y} width={HEAD_MENU_WIDTH} label="More" onClose={() => setHeadMenu(null)}>
               <MenuItem icon="agent" onClick={() => { setHeadMenu(null); setPanel({ kind: "heartbeat" }); }}>Continue a chat on a schedule…</MenuItem>
               {tab === "routines" && <MenuItem icon="cal" onClick={() => { setHeadMenu(null); setPanel({ kind: "week" }); }}>{SET_UP_TITLE}…</MenuItem>}
+              {tab === "routines" && !pauseAll.paused && d.routines?.some((r) => r.enabled) && <MenuItem icon="pause" disabled={pauseAll.busy} onClick={() => { setHeadMenu(null); void pauseAll.pause(); }}>Pause all routines</MenuItem>}
               {anyDeleted && <MenuItem icon="trash" onClick={() => { setHeadMenu(null); setShowDeleted(true); }}>Recently deleted…</MenuItem>}
               {files.on && <MenuItem icon="upload" onClick={() => { setHeadMenu(null); files.choose(); }}>Open a recipe file…</MenuItem>}
             </Popover>
@@ -442,6 +445,7 @@ export function App() {
               ) : cards(shown)}
             </>
           ) : (<>
+            {d.routines && <PausedLine p={pauseAll} rows={d.routines} />}
             {team?.phase === "open" && d.recipes && d.routines && !d.routineError && <RunsToTell team={team} recipes={d.recipes} routines={d.routines} />}
             {week.on && !!d.routines?.length && <RoutineViewSwitch week={week} />}
             {week.view === "week" && d.routines?.length ? (<>
@@ -694,7 +698,8 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
         const note = r.note;
         const { recipe, editable, failed, fix, on, waits, doFix } = aboutRow(r);
         const paused = !r.enabled ? (r.pausedReason ?? r.host?.pausedReason ?? null) : null;
-        const skipped = skipping(r, Date.now());
+        const heldNow = !!r.held && r.enabled && (r.held.until === undefined || r.held.until > Date.now());
+        const skipped = heldNow ? undefined : skipping(r, Date.now());
         const next = nextRunOf(r, Date.now());
         const expanded = open === r.id;
         const last = lastRan(r.history);
@@ -718,7 +723,7 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
                   <span class="t">{r.label}</span>
                   <span class="s" id={`routine-${r.id}-when`}>
                     <span title={r.when ? undefined : r.host?.describe ?? undefined}><Icon name="clock" size={12} />{r.after?.gone ? <span class="rc-err">{startWords(r)}</span> : startWords(r)}</span>
-                    {(r.schedule.kind !== "event" || !r.enabled) && <span>{skipped !== undefined ? `Skipping runs until ${midLine(formatWhen(next ?? skipped, tz, Date.now(), r.schedule.timeZone))}` : r.enabled ? (isOnce(r) && next ? "" : next ? `Next run ${inWords(next, tz, Date.now(), r.schedule.timeZone)}` : "Not scheduled") : onceLine(r) ?? (paused ? <span class="rc-err">{/^(paused|waiting|missed)\b/i.test(paused) ? paused : `Paused: ${paused}`}</span> : "Paused")}</span>}
+                    {(r.schedule.kind !== "event" || !r.enabled) && <span>{skipped !== undefined ? `Skipping runs until ${midLine(formatWhen(next ?? skipped, tz, Date.now(), r.schedule.timeZone))}` : heldNow && next === undefined ? (isOnce(r) ? (r.held?.until === undefined ? "Will not run if its day comes during the pause" : "Its day comes during the pause, so it will not run") : "Waits until routines are back on") : r.enabled ? (isOnce(r) && next ? "" : next ? `Next run ${inWords(next, tz, Date.now(), r.schedule.timeZone)}` : "Not scheduled") : onceLine(r) ?? (paused ? <span class="rc-err">{/^(paused|waiting|missed)\b/i.test(paused) ? paused : `Paused: ${paused}`}</span> : "Paused")}</span>}
                     {hb ? <span title={r.heartbeat?.prompt}><Icon name="agent" size={12} /><span title={r.heartbeat?.chatTitle ? undefined : r.heartbeat?.conversationId}>{r.heartbeat?.chatTitle ?? "A chat"}</span>: {clip(r.heartbeat?.prompt ?? "", 60)}</span>
                       : note ? <span title="Runs a copy of the note, taken when it was scheduled in Notes"><Icon name="note" size={12} />A recipe note in Notes</span>
                       : recipe ? recipe.title !== r.label && <span>{recipe.title}</span> : <span class="rc-err">Recipe deleted</span>}

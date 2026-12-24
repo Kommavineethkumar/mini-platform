@@ -88,8 +88,8 @@ export function untilWords(until: number, c: Clock, now: number): string {
 export const pausedLine = (p: Pick<PauseAll, "until">, c: Clock, now: number): string => `All routines are paused${p.until === undefined ? "" : ` until ${untilWords(p.until, c, now)}`}`;
 
 /** What a routine made or changed now waits for, in a sentence of its own. */
-export const waitsToo = (p: Pick<PauseAll, "until">, c: Clock, now: number): string =>
-  `All routines are paused, so this one starts ${p.until === undefined ? "when you turn them back on" : `from ${untilWords(p.until, c, now)}`}.`;
+export const waitsToo = (p: Pick<PauseAll, "until">, c: Clock, now: number, who = "this one starts"): string =>
+  `All routines are paused, so ${who} ${p.until === undefined ? "when you turn them back on" : `from ${untilWords(p.until, c, now)}`}.`;
 
 // ---------------------------------------------------------------- one-time routines
 

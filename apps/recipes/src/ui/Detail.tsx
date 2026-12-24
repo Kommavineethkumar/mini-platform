@@ -19,6 +19,7 @@ import { AppTiles, type CatalogueStatus, RunNext, RunResult, StepsPreview, copyT
 import { fromTeamIn, teamNote } from "../teamAsks";
 import { useAsking } from "./Asks";
 import { BoardUpdateDraft } from "./BoardUpdateDraft";
+import { MayDo } from "./MayDo";
 import { ThenLines, WhenLines } from "./After";
 import { EarlierRuns } from "./EarlierRuns";
 import { useHeld } from "./drafts";
@@ -332,6 +333,7 @@ export function Detail({ recipe, note, presetInputs, picked, onOther, names, rou
     <Leaves recipe={recipe} actions={actions} />
     <div class="rc-sub rc-mode"><span title={`${MODE_INFO[recipe.mode].label} mode`}>{recipe.mode === "full" && <Icon name="shield" size={12} />}{MODE_WORDS[recipe.mode]}</span>{catalogue === "pending" ? " Checking the action list…" : catalogue === "unavailable" ? " Couldn’t check the action list." :
       installed.size === 0 ? " No actions are listed here." : ""}</div>
+    <MayDo recipe={recipe} actions={actions} values={values} />
     {onOwn && recipe.builtin && <div class="rc-own"><Button size="sm" icon="edit" title="Opens a copy you can change. This one stays as it is" disabled={busy !== null || review !== null} onClick={() => { retireBoardUpdate(); onOwn(); }}>Make it my own</Button></div>}
     {byHand && <div class="rc-sub rc-mode">Press Run when you want to check the page. Checking it by itself, at set times, is still being tried out: turn on “Check a web page by itself” in Settings › Labs.</div>}
   </>;

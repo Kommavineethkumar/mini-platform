@@ -780,6 +780,12 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 
 /* In a recipe's sheet: a need with a second line, and what a run leaves behind. */
 .rc-before .grow > .rc-sub { display: block; }
+/* What it may do (ui/MayDo.tsx). */
+.rc-may { margin: 0; display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); }
+.rc-may dt { color: var(--muted); }
+.rc-may dd { margin: 0; overflow-wrap: anywhere; }
+.rc-may-risk { color: var(--muted); font-weight: var(--fw-regular); }
+.rc-does > .rc-more { margin-top: var(--sp-1); }
 .rc-leaves { margin-top: var(--sp-25); font-size: var(--fs-sm); color: var(--ink2); }
 /* What a run made, shared with the team (ui/Results.tsx). */
 .rs-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
@@ -800,6 +806,14 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rc-result-h > .rc-sub { flex: none; }
 /* In a narrow window the words have a line to themselves, under the state and the time. */
 @media (max-width: 480px) { .rc-result-h { flex-wrap: wrap; } .rc-result-h > .rc-sub { margin-left: auto; } .rc-result-h > .sum { order: 1; flex-basis: 100%; } }
+/* All routines are paused, on top of the tab (ui/PauseAll.tsx): one calm line, not a warning. */
+.rc-paused { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-35); border-radius: var(--r-lg); background: var(--fill); }
+.rc-paused > svg { flex: none; color: var(--ink2); }
+.rc-paused-say { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; font-weight: var(--fw-medium); }
+.rc-paused-say > .rc-sub { font-weight: var(--fw-regular); }
+.rc-paused-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
+@media (forced-colors: active) { .rc-paused { border: 1px solid CanvasText; } }
+
 /* What ran by itself since the person last looked, on top of Routines (ui/Away.tsx). */
 .rc-away { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-2) var(--sp-1) var(--sp-35); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, var(--card-shadow)); background: var(--c-card-c, var(--raised)); }
 .wk-switch + .rc-away { margin-bottom: var(--sp-3); }
