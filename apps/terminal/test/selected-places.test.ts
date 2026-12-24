@@ -8,7 +8,7 @@ it("two or more places in a selection go to the Editor as a list, with the folde
   expect(await selectedPlaces(TWO, "/w/shop")).toEqual({ label: "Open the places in this selection", sub: "2 lines in files, as a list in the Editor", send: { intent: "open.places", data: { text: TWO, cwd: "/w/shop" } } });
   const long = await selectedPlaces(`${TWO}\n${"x".repeat(MAX_SENT)}`, "");
   expect(long?.send.data).toEqual({ text: expect.stringMatching(/^src/) });
-  expect((long?.send.data.text as string).length).toBe(MAX_SENT);
+  expect(String(long?.send.data.text)).toHaveLength(MAX_SENT);
 });
 it("one place opens that file at its line", async () => {
   expect(await selectedPlaces("  at total (src/cart.ts:11:9)", "/w/shop")).toEqual({ label: "Open cart.ts, line 11", send: { intent: "open.file", data: { path: "/w/shop/src/cart.ts", mime: "text/plain", page: { line: 11, column: 9 } } } });

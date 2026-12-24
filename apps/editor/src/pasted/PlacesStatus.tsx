@@ -9,7 +9,7 @@ export function PlacesStatus({ places }: { places: Places }) {
   if (!n) return null;
   const f8 = places.hasKey ? "F8" : "Alt+F8", back = places.hasKey ? "Shift+F8" : "Shift+Alt+F8", p = at === null ? undefined : here?.list[at];
   return (
-    <span class="sb ed-lastrun ed-places" role="group" aria-label={`Places from ${source}`}>
+    <span class="sb ed-lastrun ed-places">
       <button type="button" class="ed-lastrun-next" title={p?.words ? `${p.words}\nShow the list` : "Show the list"} aria-haspopup="dialog" onClick={places.show}><Icon name="list" size={11} /><span>{at === null ? `${n} ${n === 1 ? "place" : "places"} from ${source}` : `${at + 1} of ${n}${p?.words ? `: ${p.words}` : ` from ${source}`}`}</span></button>
       {n > 1 && <>
         <button type="button" class="ed-lastrun-more" aria-label="Previous place" title={`Previous place (${formatShortcut(back)})`} onClick={() => places.step(-1)}><Icon name="up" size={11} /></button>

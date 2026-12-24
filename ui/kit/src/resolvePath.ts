@@ -31,5 +31,5 @@ function normalize(p: string): string {
     if (!s || s === ".") continue;
     if (s === "..") parts.pop(); else parts.push(s);
   }
-  return "/" + parts.join("/");
+  return `/${parts.join("/")}`;
 }

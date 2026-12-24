@@ -55,7 +55,6 @@ export function PlacesPanel({ places, error, onRetry, held, onLibrary, onClose }
             : !here ? <p class="pasted-wait" role="status"><Spinner size={14} color="var(--muted)" />Looking for the files it names…</p>
               : !has ? <EmptyPanel size="compact" icon="file" title={noneWords(here)} action={{ label: "Paste something else", onClick: places.ask }} />
                 : (
-                  // biome-ignore lint/a11y/noNoninteractiveTabindex: the listbox has the keyboard, with the row it is on in aria-activedescendant
                   <div ref={rows} class="qo-list" role="listbox" tabIndex={0} aria-label={title} aria-activedescendant={`${id}-${i}`}>
                     {list.map((p, n) => {
                       const more = here.others.get(p.file);
