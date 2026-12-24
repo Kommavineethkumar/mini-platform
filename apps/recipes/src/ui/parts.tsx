@@ -9,6 +9,7 @@ import { resultLine, stepsToSay } from "../resultWords";
 import { extrasLine } from "../stepEach";
 import { focusFell } from "./focus";
 import type { Discuss } from "./sharedItem";
+import { namesOf } from "../runDid";
 import { RunDid } from "./RunDid";
 
 /** What the existing action lookup established for display, not whether an app is installed or allowed to run. */
@@ -228,6 +229,7 @@ export function RunResult({ run, actions = [], onUndone, share }: { run: RunReco
         <span class="rc-sub">{formatWhen(run.at, deviceTzOffset(), Date.now())}</span>
       </div>
       {(did ? stepsToSay(run) : run.steps).map((s, i) => (did && s.status === "ok" ? null : <div key={i}>{stepLine(s)}</div>))}
+      {run.started?.length ? <div class="rc-sub">Started {namesOf(run.started.map((t) => `“${t.label}”`))}, which {run.started.length === 1 ? "runs" : "run"} after this.</div> : null}
       {run.text && <div style={{ whiteSpace: "pre-wrap" }}>{run.text}</div>}
       {(run.text?.trim() || share) && <div class="rs-acts">{run.text?.trim() && <Button size="sm" icon="copy" onClick={() => copyText(run.text ?? "", "Answer copied")}>Copy answer</Button>}{share}</div>}
       {run.status === "handoff" && run.prompt && (
