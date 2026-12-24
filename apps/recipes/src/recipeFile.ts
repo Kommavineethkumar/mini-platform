@@ -53,7 +53,9 @@ export function recipeFileName(title: string): string {
   return `${[...base].slice(0, 60).join("").trim() || "Recipe"}${FILE_ENDING}`;
 }
 
-export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean }): RecipeFile {
+/** `reader`: what the person at the other end does with it, for what is said of the things left out. */
+export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean; reader?: string }): RecipeFile {
+  const reader = o.reader ?? "opens the file";
   const left: string[] = [];
   const say = (s: string) => { if (!left.includes(s)) left.push(s); };
   const words = (text: string, where: string): string => {
@@ -78,8 +80,8 @@ export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean }): Recipe
       if (key && set && !(typeof v === "string" && WHOLE_TEMPLATE.test(v))) {
         const id = OWN_ID.test(keyWords(key).join(""));
         if (id) {
-          if (s.action === BOT_TRIGGER) say(`The Bot that ${at} starts. Whoever opens the file picks one of theirs.`);
-          else say(`“${keyLabel(key)}” in ${at}, which is yours alone. Whoever opens the file fills in their own.`);
+          if (s.action === BOT_TRIGGER) say(`The Bot that ${at} starts. Whoever ${reader} picks one of theirs.`);
+          else say(`“${keyLabel(key)}” in ${at}, which is yours alone. Whoever ${reader} fills in their own.`);
           return Array.isArray(v) ? [] : "";
         }
         if (secretKey(key) && hidesValue(key, v)) { say(`“${keyLabel(key)}” in ${at}, which looks like a password or key.`); return Array.isArray(v) ? [] : isRecord(v) ? {} : ""; }
@@ -124,7 +126,7 @@ const shows = (c: string | undefined): boolean => !!c && !/\s/.test(c) && !ONE_U
  * The two joiners stay between two characters that show, because several languages and emoji are written with them, and so
  * does the mark for how an emoji or a Mongolian letter is drawn. More than one in a row can only be hiding something.
  */
-function seen(text: string): string {
+export function seen(text: string): string {
   return text.replace(UNSEEN, (c: string, at: number) => {
     if (DRAWN.test(c)) return c;
     const before = text.slice(Math.max(0, at - 2), at);
