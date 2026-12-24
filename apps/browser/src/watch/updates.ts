@@ -79,7 +79,7 @@ const says = (n: News): string => n.last.answer ? `${eachTime(n) ? `${n.last.at}
 const was = (n: News): string => n.first.answer ? (n.first.was && !eachTime(n) ? answerWords(n.first.was) : "") : n.first.gone?.join("\n") || "";
 
 /** The part's name first, where only a part of the page is watched. */
-const nameOf = (w: Watch, e: WatchEvent): string => { const page = w.title || e.watch.title; return w.part ? `${w.part.name}, ${page}` : page; };
+const nameOf = (w: Watch, e: WatchEvent): string => { const page = w.title || e.watch.title; const part = w.part ?? w.table; return part?.name ? `${part.name}, ${page}` : page; };
 const updateOf = ({ watch: w, last: e, times, seenAt }: News): PageUpdate => ({
   id: w.id, url: e.posts ? opensAt(e.posts, w).url : w.url, title: nameOf(w, e), ask: w.ask, at: e.at, seenAt, times, rightAway: w.tell === "notice", goesOn: w.status === "on" || w.status === "paused",
   ...(e.quote ? { quote: e.quote } : {}), ...(w.rule.kind === "stock" ? { now: "It can be bought now" } : w.rule.kind === "price" && e.price ? { now: `It costs ${priceWords(e.price)} now` } : e.posts ? { now: foundWords(e.posts, w.ask), posts: e.posts } : {}), ...(e.added ? { added: e.added } : {}), ...(e.gone ? { gone: e.gone } : {}), ...(w.owner.appId ? { appId: w.owner.appId } : {}),
@@ -203,10 +203,10 @@ export async function tellBack(ctx: UpdatesCtx, tabOf: (id: string) => Promise<T
  * One entry of the host's schedule. It names a minute and no day: when that minute was missed for so long that the host skips it, it
  * still comes the next day, not the next year.
  */
-async function wakeAt(ctx: UpdatesCtx, at: number | null): Promise<void> {
-  const held = ((await ctx.cap("schedule", "list", {}))?.schedules as { id?: string; enabled?: boolean; spec?: { expr?: string } }[] | undefined)?.find((s) => s.id === UPDATES_ID);
-  if (at === null) { if (held) await ctx.cap("schedule", "remove", { id: UPDATES_ID }); return; }
+export async function wakeAt(ctx: TellCtx, at: number | null, entry: { id: string; action: string; label: string } = { id: UPDATES_ID, action: UPDATES_ACTION, label: "Tell you about the pages you watch" }): Promise<void> {
+  const held = ((await ctx.cap("schedule", "list", {}))?.schedules as { id?: string; enabled?: boolean; spec?: { expr?: string } }[] | undefined)?.find((s) => s.id === entry.id);
+  if (at === null) { if (held) await ctx.cap("schedule", "remove", { id: entry.id }); return; }
   const d = new Date(Math.ceil(at / MINUTE) * MINUTE), cron = `${d.getUTCMinutes()} ${d.getUTCHours()} * * *`;
   if (held?.enabled !== false && held?.spec?.expr === cron) return;
-  await ctx.cap("schedule", "set", { id: UPDATES_ID, action: UPDATES_ACTION, cron, tzOffsetMinutes: 0, catchUp: true, enabled: true, label: "Tell you about the pages you watch" });
+  await ctx.cap("schedule", "set", { ...entry, cron, tzOffsetMinutes: 0, catchUp: true, enabled: true });
 }

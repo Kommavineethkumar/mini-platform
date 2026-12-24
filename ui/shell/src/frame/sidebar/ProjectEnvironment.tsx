@@ -1,6 +1,7 @@
 // A project's environment (labs.projects; docs/design/projects.md): the question asked once in a new project, the line that says what it
 // has, and the sheet where the person reads and saves it. The Agent can fill the sheet in, never save it: a proposal the person pressed on
 // opens here (frame/projectEnvFrames.ts). Setup commands run only on the press of a button beside them, in a Terminal the person sees.
+import * as MINI from "@mini/types/appIds";
 import { useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon, Segmented, TextArea } from "@mini/kit";
 import { ENV_KINDS, type EnvKind, envCommandProblem, parseCommands, parseVars, type ProjectEnv, varsText } from "@mini/types/projectEnv";
@@ -12,7 +13,7 @@ import { sidebarCreate } from "./commands";
 import { canAskAboutProject, askAgentForEnvironment, startChat } from "./projectAsk";
 import { canRunSetup, canStartTerminal, runSetup, startTerminal } from "./projectSetup";
 
-const NOTES = "dev.mini.notes";
+const NOTES = MINI.notes;
 /** Work started here has the environment without being told: a chat with the project attached, a terminal in its folder, a note in it. */
 function StartHere({ p, env }: { p: Project; env: ProjectEnv }) {
   const code = env.kind === "development" || !!env.folder || env.vars.length > 0;

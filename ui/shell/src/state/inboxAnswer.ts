@@ -4,13 +4,14 @@
 // Nothing is delivered twice: a message carries one `clientId` for the same words however often it is tried, and a task's comment
 // whose answer was lost is looked for on the task before it goes out again.
 import { signal } from "@preact/signals";
+import { mayWriteIn } from "@mini/briefs/answer";
 import type { HandoverComment } from "@mini/briefs/handover";
 import { parseConversation, parseMessage, type CollabScope, type Message, type OrgNotification } from "@mini/types";
 import { HostError, api, explain } from "../api/client";
 import { announce } from "./announce";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { inboxItems, markInboxRead } from "./inbox";
-import { COMMENT_LIMIT, NOD, answerBody, answersFor, arrived, backBody, commentIn, commentTarget, givenTarget, goodBody, handedOver, howBody, haveBody, heldTarget, holderOf, linesOfTalk, linesOfTask, lookTarget, messageTarget, movedOn, pickable, placeOf, plainWords, type Line, type Target, type TaskNow } from "./inboxAnswerLogic";
+import { COMMENT_LIMIT, NOD, READ_ONLY, answerBody, answersFor, arrived, backBody, commentIn, commentTarget, givenTarget, goodBody, handedOver, howBody, haveBody, heldTarget, holderOf, linesOfTalk, linesOfTask, lookTarget, messageTarget, movedOn, pickable, placeOf, plainWords, type Line, type Target, type TaskNow } from "./inboxAnswerLogic";
 import { inboxGiven, refreshGiven } from "./inboxGiven";
 import { ASK, ASK_LOOK, lookedAt } from "./inboxGivenLogic";
 import { bare, type InboxItem } from "./inboxLogic";
@@ -18,6 +19,7 @@ import { noteSaid, teamOfRow, withNow } from "./itemDiscussions";
 import { parsePickSlot, parseQuestion, pickId, pickValue, resultWords, tallyOf, withoutPeople, type Question } from "./itemQuestionLogic";
 import { selfWindowId } from "./runtimeBus";
 import { contexts } from "./store";
+import { rolesIn } from "./teamWrites";
 
 export interface Answer {
   open: boolean;
@@ -78,7 +80,10 @@ async function look(it: InboxItem & { note: Note }, me: string): Promise<{ targe
     if (!conv) throw new Error("The Portal did not answer properly.");
     const said = (Array.isArray(page?.messages) ? page.messages : []).map(parseMessage).filter((m): m is Message => m !== null);
     const moved = handedOver(n, me) ? movedOn(personWith(await withNow(it)), me) : undefined;
-    return { target: { ...messageTarget(n, conv, said, me), moved }, known: [], lines: linesOfTalk(n, conv, said, me) };
+    const target = messageTarget(n, conv, said, me), roles = rolesIn(it.account, it.org);
+    // A viewer of the workspace or project a channel belongs to is in it and only reads.
+    if (roles && !mayWriteIn(roles, conv.scope)) target.closed ??= READ_ONLY;
+    return { target: { ...target, moved }, known: [], lines: linesOfTalk(n, conv, said, me) };
   }
   if (n.kind === "task") {
     const can = answersFor(n, me), given = can.take || can.how;

@@ -6,6 +6,7 @@
 // gets the text directly. An app's pane is a sandboxed frame the shell cannot reach into, so its app is asked
 // (`command text.insert {text}`, sdk/types/textInsert.ts); it answers whether a field there took it. Nothing leaves the
 // device: the text goes into Mini's own field, or the clipboard. The floating palette has no such place and copies.
+import * as MINI from "@mini/types/appIds";
 import { TEXT_INSERT, insertAtCaret, isEditableRegion, isTextBox, parseTextInsertAnswer, type SavedCaret, type TextInsertKeep } from "@mini/types/textInsert";
 import { callFrame, frameById } from "../bridge";
 
@@ -41,7 +42,7 @@ export function caretSpot(el: Element | null): CaretSpot | null {
 }
 
 /** Apps where a line break typed at the caret runs the line. */
-const RUNS_LINES: ReadonlySet<string> = new Set(["dev.mini.terminal"]);
+const RUNS_LINES: ReadonlySet<string> = new Set([MINI.terminal]);
 /** Where text an app wrote may be typed: `spot`, but not several lines into a terminal, which would run them unread. Then it is copied. */
 export function spotForAppText(spot: CaretSpot | null, text: string, appOf: (itemId: string) => string | undefined): CaretSpot | null {
   return spot?.kind === "pane" && /[\r\n]/.test(text) && RUNS_LINES.has(appOf(spot.itemId) ?? "") ? null : spot;

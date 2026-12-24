@@ -21,6 +21,7 @@
 //     join (`unjoin`). Anything else overtakes it: the edit shows, and the text it overtook is
 //     kept (`others`) until the person chooses (`choose`). An object with a choice waiting is kept even with one place left.
 //   - A place follows its workspace (`followWorkspaces`): a renamed one renames its canvas, a deleted one takes its places away.
+import * as MINI from "@mini/types/appIds";
 import { SURFACE_OTHERS_MAX, SURFACE_TEXT_MAX, boardWhere, isSurfaceApp, isSurfaceId, parseSurfaceParams, surfaceWhere, type SurfaceParams, type SurfacePlaceIn, type SurfaceView } from "@mini/types/oneSurface";
 import { joinTexts } from "@mini/types/textMerge";
 
@@ -271,7 +272,7 @@ export function sameJoin(before: SurfaceBook, id: string, was: Joined | undefine
 }
 
 /** What a linked item is in each app, in Mini's words. */
-const ITEM_WORDS: Readonly<Record<string, string>> = { "dev.mini.notes": "note", "dev.mini.canvas": "sticky", "dev.mini.teamboard": "card" };
+const ITEM_WORDS: Readonly<Record<string, string>> = { [MINI.notes]: "note", [MINI.canvas]: "sticky", [MINI.teamboard]: "card" };
 /** "Your note and its sticky both changed, so Mini joined them.": the one line a join says, the note first. */
 export function joinWords(j: Joined): string {
   const [a, b] = Object.keys(ITEM_WORDS).filter((app) => j.versions.some((v) => v.app === app)).map((app) => ITEM_WORDS[app]);
