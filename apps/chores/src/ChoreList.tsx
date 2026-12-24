@@ -10,11 +10,14 @@ import { useFolding } from "./motion";
 /** Rows marked done a moment ago, as they were before: they keep their place, so nothing moves under a second press. */
 export type Held = ReadonlyMap<string, ChoreRow>;
 
-interface RowActions { onOpen: (row: ChoreRow) => void; onDone: (row: ChoreRow) => void; onResume: (row: ChoreRow) => void; onMenu: (at: MenuAt) => void }
+/** What a shared chore says beside its dates, and who did it last. */
+export interface ListedChore extends ChoreRow { turn?: string; yours?: boolean; thanked?: string }
+
+export interface RowActions { /** For someone who may only look. */ look?: boolean; onOpen: (row: ChoreRow) => void; onDone: (row: ChoreRow) => void; onResume: (row: ChoreRow) => void; onMenu: (at: MenuAt) => void }
 
 /** `folded`: the row is not on screen, so nothing travels to it. */
-function Row({ row, held, open, showPlace, folded, onOpen, onDone, onResume, onMenu }: RowActions & { row: ChoreRow; held: boolean; open: boolean; showPlace: boolean; folded: boolean }) {
-  const facts = [<span key="when" class="ch-when" data-status={row.status}>{capital(row.when)}</span>, row.rhythm, row.last, showPlace && row.place].filter(Boolean);
+function Row({ row, held, open, showPlace, folded, look, onOpen, onDone, onResume, onMenu }: RowActions & { row: ListedChore; held: boolean; open: boolean; showPlace: boolean; folded: boolean }) {
+  const facts = [<span key="when" class="ch-when" data-status={row.status}>{capital(row.when)}</span>, row.turn && <span key="turn" class="ch-turn" data-yours={row.yours ? "" : undefined}>{row.turn}</span>, row.rhythm, row.last, showPlace && row.place, row.thanked].filter(Boolean);
   const action = row.status === "paused" ? <Button size="sm" label={`Turn on ${row.name} again`} onClick={() => onResume(row)}>Turn on</Button>
     // Just pressed: it stays a button, so the keyboard stays on it and a second press of a double click does nothing.
     : held ? <Button size="sm" class="ch-did" icon="check" label={`${row.name}, marked done`} pressed>Done</Button>
@@ -24,7 +27,7 @@ function Row({ row, held, open, showPlace, folded, onOpen, onDone, onResume, onM
     <li data-id={row.id} data-flip-key={folded ? undefined : row.id}>
       <ListRow size="lg" wrap selected={open} title={row.name} data-col="open" onClick={() => onOpen(row)}
         sub={facts.map((f, i) => <Fragment key={i}><span class="ch-fact">{f}{i < facts.length - 1 && " ·"}</span> </Fragment>)}
-        actions={<><span data-col="act">{action}</span><span data-col="menu"><IconButton icon="more" label={`More for ${row.name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} /></span></>} />
+        actions={look ? undefined : <><span data-col="act">{action}</span><span data-col="menu"><IconButton icon="more" label={`More for ${row.name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} /></span></>} />
     </li>
   );
 }
@@ -45,7 +48,7 @@ function moveRows(e: KeyboardEvent): void {
 }
 
 /** `view`: the place it shows. `above`: words over the list, which push it when they come or go. */
-export function ChoreList({ rows, view, above, held, openId, showPlace, ...on }: RowActions & { view: string; above: string; rows: readonly ChoreRow[]; held: Held; openId: string | null; showPlace: boolean }) {
+export function ChoreList({ rows, view, above, held, openId, showPlace, ...on }: RowActions & { view: string; above: string; rows: readonly ListedChore[]; held: Held; openId: string | null; showPlace: boolean }) {
   const list = useRef<HTMLDivElement>(null);
   useKeepFocus(list);
   const [pausedOpen, setPausedOpen] = useState(false);

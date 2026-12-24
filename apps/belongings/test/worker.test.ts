@@ -1,4 +1,5 @@
 import { checkWidgetData } from "@mini/sdk";
+import { parseKeptList } from "@mini/sdk/kept";
 import { createTestHost } from "@mini/sdk/testing";
 import { checkActionPreview } from "@mini/types/actionPreview";
 import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherAction, type LauncherItem } from "@mini/types/launcher";
@@ -11,7 +12,9 @@ import { misfit, type Schema } from "./schema";
 
 const NOW = new Date(2026, 11, 24, 10, 0), TODAY = "2026-12-24";
 let host: ReturnType<typeof createTestHost>, restore: () => void;
-beforeEach(() => { host = createTestHost({ manifest, now: NOW, kv: { money: { v: 1, currency: "EUR" } } }); restore = host.clock.install(); });
+let muted = false;
+const notify = () => { if (muted) throw new Error("not now"); return {}; };
+beforeEach(() => { muted = false; host = createTestHost({ manifest, now: NOW, kv: { money: { v: 1, currency: "EUR" } }, caps: { notify } }); restore = host.clock.install(); });
 afterEach(() => restore());
 
 /** Runs an action as the host does and holds its answer to the manifest. No answer may hold a picture. */
@@ -245,6 +248,10 @@ describe("the widget and the launcher", () => {
     const action = w.items?.[1]?.action;
     await host.run(worker, action?.id ?? "", action?.input);
     expect((await get(drill.id)).lent).toBeUndefined();
+    expect([action?.icon, action?.done]).toEqual(["check", "Marked as back"]);
+    await host.run(worker, action?.undo?.id ?? "", action?.undo?.input);
+    expect(await widget()).toEqual(w);
+    await host.run(worker, action?.id ?? "", action?.input);
   });
   it("says one thing once, and how many more there are", async () => {
     const drill = await add("Drill");
@@ -265,5 +272,68 @@ describe("the widget and the launcher", () => {
     const found = await run("belongings.launcher.find.v1", { query: "9907" }) as { items: LauncherItem[] };
     expect(found.items).toMatchObject([{ title: "Washing machine", subtitle: "Warranty until Mar 2028", actions: [{ do: "open" }, { do: "copy", text: "FD 9907" }] }]);
     expect(found.items[0]?.detail?.facts).toEqual(expect.arrayContaining([{ label: "Warranty", value: "Until 10 March 2028" }, { label: "Serial number", value: "FD 9907" }, { label: "Price", value: "€449" }]));
+  });
+});
+
+describe("on Notes' shelf", () => {
+  const NOTES = { actor: { kind: "app" as const, appId: "dev.mini.notes" } };
+  const shelf = async (input = {}) => {
+    const r = await host.run<Actions["belongings.kept.list.v1"]["output"]>(worker, "belongings.kept.list.v1", input, NOTES);
+    expect(misfit(r, (manifest.actions.find((a) => a.id === "belongings.kept.list.v1")?.output ?? {}) as Schema)).toBeNull();
+    expect(parseKeptList(JSON.parse(JSON.stringify(r)))).toEqual(r);
+    return r;
+  };
+  it("lists the name, place and warranty, and never a serial number, a price or who has it", async () => {
+    const w = await add("Washing machine", { place: "Kitchen", serial: "FD 9907", price: 449, bought: "2026-03-10", warrantyMonths: 24 });
+    const drill = await add("Drill"); await run("belongings.lend.v1", { id: drill.id, to: "Ana" });
+    const ring = await add("Ring"); await run("belongings.gone.v1", { id: ring.id });
+    const r = await shelf();
+    expect(r).toEqual({ sources: [{ id: "belongings", label: "Belongings", icon: "box", count: 2, private: true }], total: 2, items: [
+      { id: drill.id, source: "belongings", title: "Drill", open: { view: "main", params: { thing: drill.id } } },
+      { id: w.id, source: "belongings", title: "Washing machine", snippet: "Kitchen · Warranty until Mar 2028", open: { view: "main", params: { thing: w.id } } },
+    ] });
+    expect(JSON.stringify(r)).not.toMatch(/9907|449|Ana/);
+    expect((await shelf({ query: "kitchen" })).items.map((i) => i.title)).toEqual(["Washing machine"]);
+    expect(await shelf({ limit: 1 })).toMatchObject({ total: 2, nextCursor: "1" });
+    await expect(shelf({ limit: "x" })).rejects.toThrow("limit must be");
+  });
+  it("answers nobody but Notes acting for the person", async () => {
+    await add("Ring");
+    const others: Parameters<typeof host.run>[3][] = [{ actor: { kind: "user" } }, { actor: { kind: "agent", runId: "r", appId: "dev.mini.agent" } }, { actor: { kind: "app", appId: "dev.other" } }, { ...NOTES, task: "run_1" }];
+    for (const caller of others) {
+      expect(await host.run(worker, "belongings.kept.list.v1", {}, caller)).toEqual({ sources: [], items: [], total: 0 });
+    }
+  });
+});
+
+describe("the morning reminder", () => {
+  const SELF = { actor: { kind: "app" as const, appId: "dev.mini.belongings" }, settings: { remind: true, remindAt: "09:00" } };
+  type Caller = Parameters<typeof host.run>[3];
+  const remind = (caller: Caller = SELF) => host.run<{ sent: boolean; text?: string }>(worker, "belongings.remind.v1", {}, caller);
+  const said = () => host.calls.filter((c) => c.capability === "notify").map((c) => c.args);
+  it("says one thing a day, opens the app when pressed, and says nothing on a day with nothing due", async () => {
+    expect(await remind()).toEqual({ sent: false });
+    const boots = await add("Boots", { returnUntil: "2026-12-26" });
+    expect(await remind()).toEqual({ sent: true, text: "Something can be returned until Saturday" });
+    expect(await remind()).toEqual({ sent: false });
+    expect(said()).toEqual([{ text: "Something can be returned until Saturday", deliver: true, view: { viewId: "main" } }]);
+    host.clock.advance(86_400_000);
+    expect(await remind()).toMatchObject({ text: "Something can be returned until tomorrow" });
+    await run("belongings.gone.v1", { id: boots.id }); host.clock.advance(86_400_000);
+    expect(await remind()).toEqual({ sent: false });
+  });
+  it("runs only for the app itself, and only while it is on", async () => {
+    await add("Boots", { returnUntil: "2026-12-26" });
+    const others: Caller[] = [{ ...SELF, actor: { kind: "user" } }, { ...SELF, actor: { kind: "agent", runId: "r", appId: "dev.mini.agent" } }, { ...SELF, actor: { kind: "app", appId: "dev.other" } }, { ...SELF, task: "run_1" }];
+    for (const caller of others) await expect(remind(caller)).rejects.toThrow("Only Belongings itself");
+    expect(await remind({ ...SELF, settings: {} })).toEqual({ sent: false });
+    expect(said()).toEqual([]);
+  });
+  it("may be said again when it could not be shown", async () => {
+    await add("Boots", { returnUntil: "2026-12-26" });
+    muted = true;
+    await expect(remind()).rejects.toThrow("not now");
+    muted = false;
+    expect(await remind()).toMatchObject({ sent: true });
   });
 });

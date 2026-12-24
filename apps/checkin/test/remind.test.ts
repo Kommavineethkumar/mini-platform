@@ -1,10 +1,13 @@
 // "Remind me to check in": the words, the times and when it stays quiet, against a stand-in for the host, the Board and the portal.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Task, Update } from "../src/core";
 import { ACTIVITY_VERSION, parseActivityCall } from "../../../sdk/js/src/activities";
 import { buttonId, cardWords, daysWords, hostEntry, nextDue, offsetFor, readBook, readButton, readWhen, whenInside, whenWords, type Reminder } from "../src/remind";
 import { answerReminder, bookKey, loadBook, removeReminder, runReminder, setReminder, type RemindEnv } from "../src/remindRun";
 import { key, type Client } from "../src/service";
+import { oneReminder } from "../src/oneReminder";
+import type { CheckinDays } from "../src/useCheckinDays";
+import type { Remind } from "../src/useRemind";
 
 const MIN = 60_000, HOUR = 60 * MIN;
 /** Thursday 24 December 2026, 17:30 where the test runs. */
@@ -105,6 +108,22 @@ describe("when", () => {
   });
 });
 
+describe("one reminder for a project", () => {
+  const own = (set: boolean) => ({ reminder: set ? { days: [1], time: "17:30" } as Reminder : null, offer: true, set: vi.fn(async () => {}), off: vi.fn(async () => {}) }) as unknown as Remind;
+  const days = (on: boolean | null) => ({ reminder: on, plan: { days: [1, 3], time: "11:00", zone: "UTC" }, zone: "UTC", now: at(24), remind: vi.fn(async () => null) }) as unknown as CheckinDays;
+  it("the picked time takes the place of the one before check-in days, and the other way round", async () => {
+    const r = own(false), d = days(true), one = oneReminder(r, d);
+    expect([one.replaces, one.remind.offer, one.start]).toEqual([true, false, { days: [1, 3], time: "10:30" }]);
+    await one.remind.set({ days: [1], time: "17:30" });
+    expect(d.remind).toHaveBeenCalledWith(false);
+    const r2 = own(true), other = oneReminder(r2, days(false));
+    await other.days.remind(true);
+    expect(r2.off).toHaveBeenCalledWith(expect.stringMatching(/^This takes the place of your reminder on Mondays at /));
+    await other.days.remind(false);
+    expect(r2.off).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the reminder", () => {
   it("shows one card without a task's title, and says how much is new", async () => {
     const { w, fire, set } = world(TEAM);
@@ -125,6 +144,13 @@ describe("the reminder", () => {
     expect(await fire()).toEqual({ shown: false, why: "checked_in" });
     w.feed = [checkin(at(24, 9), "usr_other")];
     expect(await fire()).toMatchObject({ shown: true });
+  });
+  it("is silent for someone who said Not today", async () => {
+    const { w, env, fire, set } = world(TEAM);
+    w.tasks = [task("a", "done", at(24, 8))];
+    await set();
+    env.away = async (c, me) => c.project === "prj_web" && me === "usr_me";
+    expect(await fire()).toEqual({ shown: false, why: "away" });
   });
   it("is silent when nothing happened since the last one, and speaks up when the Board cannot say", async () => {
     const { w, env, fire, set } = world(OWN);

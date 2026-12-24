@@ -3,9 +3,12 @@
 // signed-in person, so the portal's permissions apply: guests can read but not change, and so on.
 import { defineWorker } from "@mini/sdk/worker";
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
-import { assignedTo, assigneeUserId, bare, boardDoneColumn, dayString, findField, inOrganisation, isBotAssignee, isBotTask, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
+import { tellRoutines } from "@mini/sdk/routineEvents";
+import { eventsOf } from "./tellRoutines";
+import { assigneeUserId, bare, boardDoneColumn, dayString, findField, inOrganisation, isBotAssignee, isBotTask, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
 import type { BoardData, Comment, Ctx, FieldDef, Person, SlimTask, Task } from "./core";
-import { NoBoardError, boardApi, workspaceProjects } from "./portal";
+import { WORK_ROOM } from "./linkedWork";
+import { APP_ID, NoBoardError, boardApi, workspaceProjects } from "./portal";
 import { portfolioApi } from "./portfolio-model";
 import { readPortfolioSchedule, type PortfolioScheduleInput, type PortfolioScheduleView } from "./portfolio-schedule";
 import { installedGuard } from "./installedGuard";
@@ -17,6 +20,7 @@ import { dueSoonWidget, myOpenWidget, todayWidget, notInOrganisation, personalUn
 import type { TaskWidget } from "./widgets";
 import { tasksScreen } from "./launcherScreen";
 import { boardReport, type BoardReport } from "./report";
+import { roomEntries, tasksOfWork, workAsked, type WorkTasks } from "./workTasks";
 import type { LauncherAnswer } from "@mini/types";
 import type { BoardApi, PortalClient } from "./portal";
 import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, personalKey } from "./personal";
@@ -31,6 +35,7 @@ export type Actions = {
     output: { board: { workspace: string | null; project: string | null; columns: { id: string; name: string }[]; doneColumn?: string; readOnly?: true }; tasks: SlimTask[] };
   };
   "teamboard.report.v1": { input: { days?: number; project?: string; assignee?: string } | undefined; output: BoardReport };
+  "teamboard.work.tasks.v1": { input: { from: string; back: Record<string, unknown> }; output: WorkTasks };
   "teamboard.portfolio.schedule.v1": { input: PortfolioScheduleInput; output: PortfolioScheduleView };
   "teamboard.fields.list.v1": {
     input: Record<string, never>;
@@ -170,6 +175,11 @@ export const workerStop = (ctx: Pick<WorkerCtx, "invoke">): StopPersonal => asyn
 /** Outside an organisation (a local workspace) there is no portal: the board is the personal one on this device. */
 export const isPersonal = (ctx: Pick<WorkerCtx, "context">): boolean => !inOrganisation(ctx.context as Ctx);
 
+/** Tell Recipes what changed. Waited for (the host drops what a worker leaves behind), and never the change's failure. */
+const tell = async (ctx: WorkerCtx, events: ReturnType<typeof eventsOf>): Promise<void> => {
+  for (const [event, payload] of events) await tellRoutines(ctx, "dev.mini.teamboard", event, payload);
+};
+
 const need = (ctx: WorkerCtx): BoardApi => (isPersonal(ctx) ? personalApi(workerStore(ctx), ctx.context as Ctx, Date.now, writerOf(ctx.actor)) : boardApi(capClient(ctx), ctx.context as Ctx));
 
 /** The board of a project the caller names (an id from `teamboard.projects.list.v1`); the current board when none is named. Only organisations have projects. */
@@ -191,6 +201,21 @@ async function readOnly(ctx: WorkerCtx, project: unknown): Promise<BoardApi | nu
   if (!(await store.get(personalKey(ctx.context.workspace)))) return null;
   const refuse = async () => { throw new Error("Your board can't be read right now. Open Board, then try again."); };
   return personalApi({ get: store.get, set: refuse }, ctx.context as Ctx);
+}
+
+/** Where linked work is kept: the board's room on the portal, or the same room on this device (the SDK's `personalDriver`). */
+const PERSONAL_WORK = `collab/v1/p/${WORK_ROOM}/e/`;
+async function workRoom(ctx: WorkerCtx): Promise<(readonly [string, unknown])[]> {
+  if (isPersonal(ctx)) {
+    const r = await ctx.cap<{ entries?: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix: PERSONAL_WORK, limit: 2000 });
+    return (r?.entries ?? []).map((e) => [e.key.slice(PERSONAL_WORK.length), e.value] as const);
+  }
+  const r = await capClient(ctx).request<{ entries?: Record<string, unknown> }>("GET", workRoomPath(ctx.context as Ctx));
+  return Object.entries(r?.entries ?? {});
+}
+function workRoomPath(ctx: Ctx): string {
+  const [org, project] = [ctx.org, ctx.project].map((id) => encodeURIComponent(bare(id)));
+  return `/orgs/${org}/collab/${project ? `project/${project}` : `workspace/${encodeURIComponent(bare(ctx.workspace))}`}/${APP_ID}/${WORK_ROOM}`;
 }
 
 /** Per-action memoized lookup for the caller's own portal user id, fetched at most once when "me" is referenced. */
@@ -326,14 +351,22 @@ export default defineWorker<Actions>({
   async "teamboard.report.v1"(input, ctx) {
     const api = await readOnly(ctx, input?.project || undefined);
     const who = typeof input?.assignee === "string" ? input.assignee.trim() : "";
-    const direct = serverAssignee(who);
+    // A personal board has one person, and its tasks seldom name them: all of them are theirs.
+    const mine = isPersonal(ctx) && serverAssignee(who) === "me";
+    const direct = mine ? undefined : serverAssignee(who);
     let data = api ? await api.board({ assignee: direct }) : null;
-    if (api && data && who && direct === undefined) {
+    if (api && data && who && !mine && direct === undefined) {
       const found = assigneeUserId(resolveAssignee(who, data.people, ""));
       if (found) data = await api.board({ assignee: `user:${found}` });
     }
     // One person's report does not repeat their name, and a personal board has only one person.
     return boardReport(data, input, Date.now(), !isPersonal(ctx) && (!who || direct === "bots" || direct === "mybots"));
+  },
+
+  /** The tasks a note, a canvas or a session is linked to (workTasks.ts). Only reads, as the person: their board, their room. */
+  async "teamboard.work.tasks.v1"(input, ctx) {
+    const work = workAsked(input);
+    return tasksOfWork(work, roomEntries(await workRoom(ctx)), async () => (await (await readOnly(ctx, undefined))?.board()) ?? null);
   },
 
   async "teamboard.portfolio.schedule.v1"(input, ctx) {
@@ -379,12 +412,7 @@ export default defineWorker<Actions>({
       ...(viaAppOf(ctx.actor) ? { viaApp: viaAppOf(ctx.actor) } : {}),
     });
     ctx.log("created task", task.id);
-    if (ctx.actor.kind === "user" && isBotTask(task)) {
-      void Promise.resolve().then(() => installedGuard(() => ctx.cap("actions.invoke", "list", {}))("recipes.trigger.event.v1").then(() => ctx.invoke("recipes.trigger.event.v1", {
-        event: "teamboard.task.assigned",
-        payload: { taskId: task.id, title: task.title, assignee: assignedTo(task) },
-      }))).catch(() => {});
-    }
+    await tell(ctx, eventsOf(null, task, undefined));
     const after = data ?? (await api.board());
     return { task: slimTask(task, after.board.columns, 600, after.board.fields ?? [], after.people) };
   },
@@ -407,16 +435,13 @@ export default defineWorker<Actions>({
       fields,
     };
     if (Object.values(patch).every((v) => v === undefined)) throw new Error("Nothing to change: pass title, notes, column, assignee, due, labels or fields.");
+    const before = data.tasks.find((t) => t.id === id);
+    const was = before && { ...before };
     const via = viaOf(ctx.actor);
     const viaApp = viaAppOf(ctx.actor);
     const task = await api.updateTask(id, { ...patch, ...(column && data.board.reviewWorkflow ? { workflowRevision: data.board.reviewWorkflow.revision } : {}), ...(via ? { via } : {}), ...(via && viaApp ? { viaApp } : {}) });
     ctx.log("updated task", id);
-    if (ctx.actor.kind === "user" && isBotAssignee(patch.assignee) && isBotTask(task)) {
-      void Promise.resolve().then(() => installedGuard(() => ctx.cap("actions.invoke", "list", {}))("recipes.trigger.event.v1").then(() => ctx.invoke("recipes.trigger.event.v1", {
-        event: "teamboard.task.assigned",
-        payload: { taskId: task.id, title: task.title, assignee: assignedTo(task) },
-      }))).catch(() => {});
-    }
+    if (was) await tell(ctx, eventsOf(was, task, data.board));
     return { task: slimTask(task, data.board.columns, 600, data.board.fields ?? [], data.people) };
   },
 

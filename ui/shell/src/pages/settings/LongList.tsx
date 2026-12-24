@@ -21,11 +21,13 @@ export interface LongListProps<T> {
   filters?: readonly ListFilter<T>[];
   /** What can be done to all the rows a search or a chip keeps (those behind "Show all" too), while there is more than one. */
   bulk?: (kept: readonly T[]) => ComponentChildren;
+  /** Offer `bulk` for the whole list too, also a short one, not only for what a search or a chip keeps. */
+  bulkAll?: boolean;
   /** One row: exactly one element, so the rows sit in the card as they would without the list. */
   children: (row: T) => ComponentChildren;
 }
 
-export function LongList<T>({ rows, idOf, words, noun, stays, busy, filters = [], bulk, children }: LongListProps<T>) {
+export function LongList<T>({ rows, idOf, words, noun, stays, busy, filters = [], bulk, bulkAll, children }: LongListProps<T>) {
   const [query, setQuery] = useState("");
   const [all, setAll] = useState(false);
   const [only, setOnly] = useState<string | undefined>();
@@ -81,9 +83,10 @@ export function LongList<T>({ rows, idOf, words, noun, stays, busy, filters = []
             </ChipGroup>
           )}
           <span class="muted set-long-n" role="status">{find.trim() ? countLine(kept.length, rows.length, noun) : ""}</span>
-          {bulk && narrowed && kept.length > 1 && <div class="set-long-bulk">{bulk(kept)}</div>}
+          {bulk && (narrowed || bulkAll) && kept.length > 1 && <div class="set-long-bulk">{bulk(kept)}</div>}
         </div>
       )}
+      {!many && bulkAll && bulk && rows.length > 1 && <div class="set-long"><div class="set-long-bulk">{bulk(rows)}</div></div>}
       <div ref={list} class="set-long-rows">
         {shown.map((r) => <Fragment key={idOf(r)}>{children(r)}</Fragment>)}
       </div>

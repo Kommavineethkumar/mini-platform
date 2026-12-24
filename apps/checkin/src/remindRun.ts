@@ -14,6 +14,8 @@ export interface RemindEnv {
   client: Client; now(): number;
   schedule(op: "set" | "remove", args: Record<string, unknown>): Promise<unknown>;
   notify(op: string, args: Record<string, unknown>): Promise<unknown>;
+  /** Whether they said "Not today" for a check-in day of the project (useCheckinDays.ts). */
+  away?(c: Context, me: string): Promise<boolean>;
 }
 
 /** The list all windows of a workspace share. It is the person's own: the app's storage on this device. */
@@ -82,7 +84,7 @@ async function newsSince(client: Client, c: Context, last: ReturnType<typeof las
   } catch { return { news: null }; }
 }
 
-export type RunOutput = { shown: boolean; why?: "gone" | "missed" | "waits" | "checked_in" | "nothing_new" | "unread" | "refused"; card?: Card };
+export type RunOutput = { shown: boolean; why?: "gone" | "missed" | "waits" | "checked_in" | "away" | "nothing_new" | "unread" | "refused"; card?: Card };
 /** The host's wake. `again`: an extra one for later the same day (Later, a focus block, another card). */
 export async function runReminder(env: RemindEnv, c: Context, input: { id?: unknown; again?: unknown; scheduledFor?: unknown; tries?: unknown }): Promise<RunOutput> {
   const now = env.now(), { client } = env, book = await loadBook(client, c), r = book.list.find(x => x.id === input.id), again = input.again === true;
@@ -116,6 +118,7 @@ export async function runReminder(env: RemindEnv, c: Context, input: { id?: unkn
     return { shown: false, why: "unread" };
   }
   if (checkedInToday(feed, me, now)) return { shown: false, why: "checked_in" };
+  if (me !== "only-me" && await env.away?.(r.place, me).catch(() => false)) return { shown: false, why: "away" };
   const last = lastOwn(feed, me), { news, name } = await newsSince(client, r.place, last, now);
   if (news && !news.finished && !news.changed) return { shown: false, why: "nothing_new" };
 

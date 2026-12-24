@@ -2,16 +2,17 @@
 import { useId, useState } from "preact/hooks";
 import { Button, Chip, Dialog, ErrorNote, IconButton, LinkButton, Segmented, TimeField } from "@mini/kit";
 import { explain } from "./core";
-import { dayLong, dayShort, EVERY_DAY, readWhen, sameDays, WEEK, WEEKDAYS, whenWords } from "./remind";
+import { dayLong, dayShort, EVERY_DAY, readWhen, sameDays, WEEK, WEEKDAYS, whenWords, type Reminder } from "./remind";
 import type { Remind } from "./useRemind";
 
 type Days = "weekdays" | "every" | "pick";
 const DAYS: { value: Days; label: string }[] = [{ value: "weekdays", label: "Weekdays" }, { value: "every", label: "Every day" }, { value: "pick", label: "Pick days" }];
 const kindOf = (days: readonly number[]): Days => (sameDays(days, WEEKDAYS) ? "weekdays" : sameDays(days, EVERY_DAY) ? "every" : "pick");
 
-export function RemindDialog({ remind, onClose }: { remind: Remind; onClose(): void }) {
-  const was = remind.reminder, label = useId();
-  const [kind, setKind] = useState<Days>(was ? kindOf(was.days) : "weekdays"), [picked, setPicked] = useState<number[]>(was?.days ?? WEEKDAYS), [time, setTime] = useState(was?.time ?? "17:30");
+/** `start`: what to begin with when none is set. `replaces`: the reminder before check-in days is on, and this one takes its place. */
+export function RemindDialog({ remind, start, replaces, onClose }: { remind: Remind; start?: Pick<Reminder, "days" | "time">; replaces?: boolean; onClose(): void }) {
+  const was = remind.reminder, from = was ?? start, label = useId();
+  const [kind, setKind] = useState<Days>(from ? kindOf(from.days) : "weekdays"), [picked, setPicked] = useState<number[]>(from?.days ?? WEEKDAYS), [time, setTime] = useState(from?.time ?? "17:30");
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   const when = readWhen(kind === "every" ? EVERY_DAY : kind === "weekdays" ? WEEKDAYS : picked, time);
   const run = async (go: () => Promise<void>) => {
@@ -20,7 +21,7 @@ export function RemindDialog({ remind, onClose }: { remind: Remind; onClose(): v
   };
   const save = () => { if (typeof when !== "string" && !busy) void run(() => remind.set(when)); };
   return <Dialog title="Remind me to check in" width={440} onClose={onClose} footer={<>
-    {was && <Button kind="ghost" class="remind-off" disabled={busy} onClick={() => void run(remind.off)}>Turn off</Button>}
+    {was && <Button kind="ghost" class="remind-off" disabled={busy} onClick={() => void run(() => remind.off())}>Turn off</Button>}
     <Button onClick={onClose}>Cancel</Button>
     <Button kind="primary" busy={busy} disabled={typeof when === "string"} onClick={save}>{was ? "Save reminder" : "Set reminder"}</Button>
   </>}>
@@ -32,7 +33,7 @@ export function RemindDialog({ remind, onClose }: { remind: Remind; onClose(): v
       <TimeField label="Time" value={time} onInput={setTime} width={150} />
       <div class="remind-says" role="status">
         <strong>{typeof when === "string" ? when : whenWords(when)}</strong>
-        <span class="muted">A card at the top of Mini asks, even when Check-ins is closed. It stays quiet when you have checked in that day or nothing is new, and waits while a focus block runs.</span>
+        <span class="muted">A card at the top of Mini asks, even when Check-ins is closed. It stays quiet when you have checked in that day or nothing is new, and waits while a focus block runs.{replaces && " It takes the place of your reminder before check-in days."}</span>
       </div>
       <ErrorNote error={error} />
     </div>

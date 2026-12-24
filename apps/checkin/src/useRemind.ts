@@ -29,7 +29,7 @@ export interface Remind {
   said: Said | null;
   offer: boolean;
   set(when: Pick<Reminder, "days" | "time">): Promise<void>;
-  off(): Promise<void>;
+  off(text?: string): Promise<void>;
   /** A check-in was posted here; `count` is how many this person has written, with it. */
   posted(count: number): void;
   decline(): void;
@@ -90,9 +90,9 @@ export function useRemind(o: { ctx: Context; client: Client; onWrite(): void }):
       const { problem } = (await mini.call(SET, { days, time })) as SetOutput;
       return { text: `Reminder set ${whenInside({ days, time })}.${problem ? ` ${problem}` : ""}` };
     }),
-    off: () => change(async () => {
+    off: (text = "Reminder turned off.") => change(async () => {
       await mini.call(OFF, {});
-      return { text: "Reminder turned off.", ...(reminder ? { back: reminder } : {}) };
+      return { text, ...(reminder ? { back: reminder } : {}) };
     }),
     posted: count => {
       setSaid(null);

@@ -40,7 +40,7 @@ https http html`.split(/\s+/));
 const WORD = /\p{L}[\p{L}\p{M}\p{N}]*(?:[-'’]\p{L}[\p{L}\p{M}\p{N}]*)*/gu;
 
 /** One word for "supplier", "Suppliers" and "supplier's". */
-function rootOf(word: string): string {
+export function rootOf(word: string): string {
   const w = word.normalize("NFC").toLowerCase().replace(/['’]s?$/, "").replace(/['’]/g, "'");
   if (w.length > 5 && w.endsWith("ies")) return `${w.slice(0, -3)}y`;
   return w.length > 4 && w.endsWith("s") && !/(ss|us|is)$/.test(w) ? w.slice(0, -1) : w;
