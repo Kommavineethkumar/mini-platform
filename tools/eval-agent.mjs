@@ -37,6 +37,8 @@ export function kept(score) {
     modelCalls: sum(tasks, "modelCalls"),
     toolCalls: sum(tasks, "toolCalls"),
     usd: Number(sum(tasks, "usd").toFixed(4)),
+    failed: sum(tasks, "failed"),
+    repeated: sum(tasks, "repeated"),
     tasks: Object.fromEntries(tasks.map((t) => [t.id, { passed: t.passed, modelCalls: t.modelCalls, toolCalls: t.toolCalls, usd: Number(t.usd.toFixed(4)) }])),
   };
 }
@@ -61,6 +63,7 @@ export function render(score, was, wasName) {
   const { tasks } = score, now = kept(score), lines = [];
   lines.push(`**${now.passed} of ${tasks.length} tasks passed**, ${now.modelCalls} model calls, ${now.toolCalls} tool calls, ${usd(now.usd)}.`);
   if (was) lines.push(`${wasName}: ${was.passed} of ${Object.keys(was.tasks).length} passed, ${was.modelCalls} model calls (${change(now.modelCalls, was.modelCalls)}), ${was.toolCalls} tool calls (${change(now.toolCalls, was.toolCalls)}), ${usd(was.usd)} (${change(now.usd, was.usd)}).`);
+  if (Number.isFinite(now.failed)) lines.push(`${now.failed} steps failed${Number.isFinite(was?.failed) ? ` (was ${was.failed})` : ""}, ${now.repeated} were made again unchanged after they had${Number.isFinite(was?.repeated) ? ` (was ${was.repeated})` : ""}.`);
   lines.push("", "| Task | Result | Model calls | Tool calls | Cost | Change in cost |", "| --- | --- | ---: | ---: | ---: | ---: |");
   let group = "";
   for (const t of tasks) {

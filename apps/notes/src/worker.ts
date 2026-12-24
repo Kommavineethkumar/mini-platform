@@ -294,7 +294,7 @@ async function listNotes(ctx: WorkerCtx, listing: Listing, limit: number, pinned
       if (shown(n) && !(order(rank(p.key, p.at, n), p) > 0)) notes.push(n);
     }
     if (notes.length === picks.length) return sorted(notes);
-    if (attempt === SEARCH_ATTEMPTS) throw new Error("Notes changed while they were being listed. List them again.");
+    if (attempt === SEARCH_ATTEMPTS) throw Object.assign(new Error("Notes changed while they were being listed. List them again."), { code: "conflict" });
   }
 }
 
@@ -353,7 +353,7 @@ async function search(ctx: WorkerCtx, query: string, limit: number, kind?: NoteK
       }
     }
     if (!changed) return hits;
-    if (attempt === SEARCH_ATTEMPTS) throw new Error("Notes changed while they were being searched. Search again.");
+    if (attempt === SEARCH_ATTEMPTS) throw Object.assign(new Error("Notes changed while they were being searched. Search again."), { code: "conflict" });
     keys = await listKeys(ctx);
   }
 }
@@ -445,14 +445,14 @@ const IN_TRASH = "That note is in Trash. Restore it to change it.";
 
 /** Before any change to a stored note: one the person marked read-only for agents is changed by the person alone (D91). */
 function mayChange(note: Note, ctx: WorkerCtx): void {
-  if (agentsOnlyRead(note) && !fromPerson(ctx.actor)) throw new Error(AGENTS_ONLY_READ);
+  if (agentsOnlyRead(note) && !fromPerson(ctx.actor)) throw Object.assign(new Error(AGENTS_ONLY_READ), { code: "forbidden" });
 }
 
 /** The `agentAccess` an update asks for, or undefined for none. Only the person may ask; anyone else is told so, not ignored. */
 function askedAccess(raw: unknown, ctx: WorkerCtx): AgentAccess | undefined {
   if (raw === undefined) return undefined;
-  if (!fromPerson(ctx.actor)) throw new Error("Only the person can say what agents may do with a note.");
-  if (raw !== "read" && raw !== "change") throw new Error('"agentAccess" must be read or change');
+  if (!fromPerson(ctx.actor)) throw Object.assign(new Error("Only the person can say what agents may do with a note."), { code: "forbidden" });
+  if (raw !== "read" && raw !== "change") throw Object.assign(new Error('"agentAccess" must be read or change'), { code: "invalid_input" });
   return raw;
 }
 
@@ -594,7 +594,7 @@ async function noteTitled(ctx: WorkerCtx, title: string): Promise<Note | undefin
 const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActions>({
   // region create
   async "notes.create.v1"(input, ctx) {
-    if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
+    if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
     // A capture (an intent with a source) keeps where it came from as a citation footer.
     const text = requireText(captureText(requireText(input?.text), { url: input.url, title: input.sourceTitle, app: input.app }));
     const asked = optionalKind(input?.kind);
@@ -639,23 +639,23 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
   },
 
   async "notes.search.v1"(input, ctx) {
-    if (typeof input?.query !== "string") throw new Error('"query" must be a string');
+    if (typeof input?.query !== "string") throw Object.assign(new Error('"query" must be a string'), { code: "invalid_input" });
     return { notes: await search(ctx, input.query, clampLimit(input.limit, 50, 200), optionalKind(input.kind)) };
   },
 
   /** One note by id, for the Agent's chip of the note beside its chat. Read only; a note in Trash is not reached. */
   async "notes.get.v1"(input, ctx) {
-    if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to read.");
+    if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to read."), { code: "conflict" });
     const id = requireId(input?.id);
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
-    if (!cur) throw new Error(`No note with id ${id}`);
-    if (isTrashed(cur)) throw new Error("That note is in Trash, so it can't be read. Restore it first.");
+    if (!cur) throw Object.assign(new Error(`No note with id ${id}`), { code: "not_found" });
+    if (isTrashed(cur)) throw Object.assign(new Error("That note is in Trash, so it can't be read. Restore it first."), { code: "conflict" });
     return { note: view(cur) };
   },
   /** Open to-dos that name a date, for Schedule to show on their day. The whole library, a window at a time; read only. */
   async "notes.todos.dated.v1"(input, ctx) {
     const day = (v: unknown, what: string): string => {
-      if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v) || dayOf(dateOf(v)) !== v) throw new Error(`"${what}" must be a day, like 2026-12-31`);
+      if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v) || dayOf(dateOf(v)) !== v) throw Object.assign(new Error(`"${what}" must be a day, like 2026-12-31`), { code: "invalid_input" });
       return v;
     };
     const from = day(input?.from, "from"), to = day(input?.to, "to");
@@ -675,7 +675,7 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
   /** To-dos ticked since a moment, as far as the notes' kept versions prove it (todos/ticked.ts), for Check-ins to offer. Read only. */
   async "notes.todos.ticked.v1"(input, ctx) {
     const since = input?.since;
-    if (typeof since !== "number" || !Number.isFinite(since) || since < 0) throw new Error('"since" must be a time in milliseconds');
+    if (typeof since !== "number" || !Number.isFinite(since) || since < 0) throw Object.assign(new Error('"since" must be a time in milliseconds'), { code: "invalid_input" });
     const today = dayOf(new Date()), read = manyReader(ctx);
     const all: TickedTodo[] = [];
     // Only the notes that can hold one are kept while the library is read, newest first; then their versions are read.
@@ -715,7 +715,7 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
    * when someone else saved in between, the note is read again and the text added to what it says now.
    */
   async "notes.append.v1"(input, ctx) {
-    if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
+    if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
     const ask = appendAsk(input);
     const guard = input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace };
     const id = ask.title === undefined ? requireId(ask.id) : (await noteTitled(ctx, ask.title))?.id;
@@ -726,7 +726,7 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     }
     for (let attempt = 1; ; attempt++) {
       const cur = await kv.get(ctx, id, input.expectedWorkspace);
-      if (!cur) throw new Error(`No note with id ${id}`);
+      if (!cur) throw Object.assign(new Error(`No note with id ${id}`), { code: "not_found" });
       try {
         const put = appendPut(cur.text, ask), lines = linesHint(cur.text, put);
         const saved = await worker["notes.update.v1"]({ id, text: put.text, expectedUpdatedAt: cur.updatedAt, ...guard, ...(ask.replace ? { keepVersion: true } : {}) }, ctx);
@@ -739,13 +739,13 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
   },
   /** Takes the lines one append added out again (appendUndo.ts), and leaves the rest. Saved by the update action, with its rules. */
   async "notes.append.undo.v1"(input, ctx) {
-    if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
+    if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
     const id = requireId(input?.id), added = addedLines(input);
     for (let attempt = 1; ; attempt++) {
       const cur = await kv.get(ctx, id, input.expectedWorkspace);
       if (!cur) throw Object.assign(new Error(NOTE_GONE), { code: "not_found" });
-      if (isTrashed(cur)) throw new Error("That note is in Trash, so it was left as it is.");
-      if (agentsOnlyRead(cur) && !fromPerson(ctx.actor)) throw new Error(ONLY_READ);
+      if (isTrashed(cur)) throw Object.assign(new Error("That note is in Trash, so it was left as it is."), { code: "conflict" });
+      if (agentsOnlyRead(cur) && !fromPerson(ctx.actor)) throw Object.assign(new Error(ONLY_READ), { code: "forbidden" });
       const left = takeOut(cur.text, added, cur.updatedAt === added.updatedAt);
       if ("why" in left) throw Object.assign(new Error(left.why), { code: "conflict" });
       try {
@@ -758,11 +758,11 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
   },
   /** A new note from one that is there (copyNote.ts), saved by the create action itself, so its undo is that one's. */
   async "notes.copy.v1"(input, ctx) {
-    if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
+    if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
     const ask = copyAsk(input);
     const cur = await kv.get(ctx, requireId(input?.id), input.expectedWorkspace);
-    if (!cur) throw new Error(`No note with id ${input.id}`);
-    if (isTrashed(cur)) throw new Error("That note is in Trash, so it can't be copied. Restore it first.");
+    if (!cur) throw Object.assign(new Error(`No note with id ${input.id}`), { code: "not_found" });
+    if (isTrashed(cur)) throw Object.assign(new Error("That note is in Trash, so it can't be copied. Restore it first."), { code: "conflict" });
     return worker["notes.create.v1"]({ text: copiedText(cur.text, ask), kind: kindOf(cur), ...(input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace }) }, ctx);
   },
   /** The notes nobody has changed for a while, the longest first (unchanged.ts). The whole library, a window at a time; read only. */
@@ -773,14 +773,14 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     return unchangedAnswer(all, ask);
   },
   async "notes.update.v1"(input, ctx) {
-    if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
+    if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
     const id = requireId(input?.id);
     const kind = optionalKind(input?.kind);
     const access = askedAccess(input?.agentAccess, ctx);
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
-    if (!cur) throw new Error(`No note with id ${id}`);
+    if (!cur) throw Object.assign(new Error(`No note with id ${id}`), { code: "not_found" });
     mayChange(cur, ctx);
-    if (isTrashed(cur)) throw new Error(IN_TRASH);
+    if (isTrashed(cur)) throw Object.assign(new Error(IN_TRASH), { code: "conflict" });
     // A guarded write (Stain's swap in a note, its undo): leave the note alone if anyone changed it after it was read.
     if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt) throw changedSince();
     let next: Note = { ...cur };
@@ -860,10 +860,10 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
   /** Add a line at the end of one note, written as the line it follows (a to-do after to-dos). Saved by the append, which answers with the way back. */
   async "notes.line.add.v1"(input, ctx) {
     const words = typeof input?.text === "string" ? input.text.replace(/\s+/g, " ").trim() : "";
-    if (!words) throw new Error("Write something to add.");
+    if (!words) throw Object.assign(new Error("Write something to add."), { code: "invalid_input" });
     const cur = await kv.get(ctx, requireId(input?.id), input.expectedWorkspace);
-    if (!cur) throw new Error("That note is no longer here.");
-    if (isTrashed(cur)) throw new Error(IN_TRASH);
+    if (!cur) throw Object.assign(new Error("That note is no longer here."), { code: "not_found" });
+    if (isTrashed(cur)) throw Object.assign(new Error(IN_TRASH), { code: "conflict" });
     return worker["notes.append.v1"]({ id: cur.id, text: lineLike(cur.text, words), ...(input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace }) }, ctx);
   },
 
@@ -871,8 +871,8 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
   async "notes.todo.set.v1"(input, ctx) {
     const id = requireId(input?.id);
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
-    if (!cur) throw new Error("That note is no longer here.");
-    if (isTrashed(cur)) throw new Error(IN_TRASH);
+    if (!cur) throw Object.assign(new Error("That note is no longer here."), { code: "not_found" });
+    if (isTrashed(cur)) throw Object.assign(new Error(IN_TRASH), { code: "conflict" });
     const text = tickIn(cur.text, input);
     // The note's own update keeps the version before, says who wrote it and refuses a note that changed since this read.
     const { note } = await worker["notes.update.v1"]({ id, text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
@@ -883,8 +883,8 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
   async "notes.todo.reword.v1"(input, ctx) {
     const id = requireId(input?.id);
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
-    if (!cur) throw new Error("That note is no longer here.");
-    if (isTrashed(cur)) throw new Error(IN_TRASH);
+    if (!cur) throw Object.assign(new Error("That note is no longer here."), { code: "not_found" });
+    if (isTrashed(cur)) throw Object.assign(new Error(IN_TRASH), { code: "conflict" });
     const text = rewordIn(cur.text, input);
     const { note } = await worker["notes.update.v1"]({ id, text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
     return { note, undo: undoReword(input, text) };
@@ -894,14 +894,14 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
   async "notes.todo.add.v1"(input, ctx) {
     const today = dayOf(new Date());
     // The widget's box sends the day apart from the words. Like `id` it is not in the manifest: a person writes it in the words.
-    if (input?.day !== undefined && (typeof input.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(input.day) || dayOf(dateOf(input.day)) !== input.day)) throw new Error('"day" must be a date like 2026-12-25');
+    if (input?.day !== undefined && (typeof input.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(input.day) || dayOf(dateOf(input.day)) !== input.day)) throw Object.assign(new Error('"day" must be a date like 2026-12-25'), { code: "invalid_input" });
     const words = input?.day === undefined ? todoWords(input?.text) : wordsWithDay(todoWords(input.text), input.day, today);
     // To a note that is named, as the widget does when it shows one note: only there, never in the To-dos note instead. The manifest does
     // not list `id`: the command bar draws every listed field as a box, and nobody can type one.
     if (input?.id !== undefined) {
       const named = await kv.get(ctx, requireId(input.id), input.expectedWorkspace);
-      if (!named) throw new Error("That note is no longer here.");
-      if (isTrashed(named)) throw new Error(IN_TRASH);
+      if (!named) throw Object.assign(new Error("That note is no longer here."), { code: "not_found" });
+      if (isTrashed(named)) throw Object.assign(new Error(IN_TRASH), { code: "conflict" });
       const { note } = await worker["notes.update.v1"]({ id: named.id, text: withTodo(named.text, words), expectedUpdatedAt: named.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
       return { note, undo: undoTodo(note, words) };
     }
@@ -920,8 +920,8 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
   async "notes.todo.remove.v1"(input, ctx) {
     const id = requireId(input?.id);
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
-    if (!cur) throw new Error("That note is no longer here.");
-    if (isTrashed(cur)) throw new Error(IN_TRASH);
+    if (!cur) throw Object.assign(new Error("That note is no longer here."), { code: "not_found" });
+    if (isTrashed(cur)) throw Object.assign(new Error(IN_TRASH), { code: "conflict" });
     const left = withoutTodo(cur.text, input);
     if (left.bare) await worker["notes.delete.v1"]({ id, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
     else await worker["notes.update.v1"]({ id, text: left.text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
@@ -936,21 +936,21 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
 
   async "notes.revisions.list.v1"(input, ctx) {
     const id = requireId(input?.id);
-    if (!await kv.get(ctx, id)) throw new Error(`No note with id ${id}`);
+    if (!await kv.get(ctx, id)) throw Object.assign(new Error(`No note with id ${id}`), { code: "not_found" });
     return { revisions: (await revs.get(ctx, id)).slice().reverse().map(revisionView) };
   },
 
   async "notes.revisions.restore.v1"(input, ctx) {
-    if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
+    if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
     const id = requireId(input?.id);
     const revisionId = requireRevisionId(input?.revisionId);
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
-    if (!cur) throw new Error(`No note with id ${id}`);
+    if (!cur) throw Object.assign(new Error(`No note with id ${id}`), { code: "not_found" });
     mayChange(cur, ctx);
-    if (isTrashed(cur)) throw new Error(IN_TRASH);
+    if (isTrashed(cur)) throw Object.assign(new Error(IN_TRASH), { code: "conflict" });
     if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt) throw changedSince();
     const rev = (await revs.get(ctx, id, input.expectedWorkspace)).find((r) => r.id === revisionId);
-    if (!rev) throw new Error("That revision is no longer kept. Notes keeps the last 10 versions of each note.");
+    if (!rev) throw Object.assign(new Error("That revision is no longer kept. Notes keeps the last 10 versions of each note."), { code: "not_found" });
     if (rev.text === cur.text) return { note: view(cur), restored: false };
     // the text being replaced becomes a revision too, so a restore can itself be undone
     const kept = await revs.keep(ctx, cur, rev.text, input.expectedWorkspace, true);
@@ -963,7 +963,7 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
   },
 
   async "notes.delete.v1"(input, ctx) {
-    if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
+    if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
     const id = requireId(input?.id);
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
     if (!cur) return { deleted: false };
@@ -973,7 +973,7 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt && (cur.pinned || input.permanent === true || typeof input.expectedMark !== "string" || markOf(cur.text) !== input.expectedMark)) throw changedSince();
     if (input.expectedTrashedAt !== undefined) {
       const expected = input.expectedTrashedAt;
-      if (input.permanent !== true || !Number.isSafeInteger(expected) || expected < 0) throw new Error("A reviewed deletion needs its original Trash timestamp.");
+      if (input.permanent !== true || !Number.isSafeInteger(expected) || expected < 0) throw Object.assign(new Error("A reviewed deletion needs its original Trash timestamp."), { code: "invalid_input" });
       if (cur.trashedAt !== expected) return { deleted: false };
       const key = KEY_PREFIX + id;
       const result = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", {
@@ -1007,10 +1007,10 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
   },
 
   async "notes.restore.v1"(input, ctx) {
-    if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
+    if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
     const id = requireId(input?.id);
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
-    if (!cur) throw new Error(`No note with id ${id}. It may have been deleted permanently.`);
+    if (!cur) throw Object.assign(new Error(`No note with id ${id}. It may have been deleted permanently.`), { code: "not_found" });
     if (!isTrashed(cur)) return { note: view(cur), restored: false };
     mayChange(cur, ctx);
     // Everything else comes back as it was: text, pin, history and the time it was last edited.
@@ -1025,7 +1025,7 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
         checks: { [key]: { present: true, value: cur } },
         entries: { [key]: next },
       }).catch(e => {
-        if (unsupported(e)) throw new Error("Update Mini to use Undo here, or review the note in Trash and restore it manually.");
+        if (unsupported(e)) throw Object.assign(new Error("Update Mini to use Undo here, or review the note in Trash and restore it manually."), { code: "conflict" });
         throw e;
       });
       if (result?.swapped !== true) throw changed();
@@ -1047,8 +1047,8 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     const id = requireId(input?.id);
     const format = exportFormat(input?.format);
     const note = await kv.get(ctx, id);
-    if (!note) throw new Error(`No note with id ${id}`);
-    if (isTrashed(note)) throw new Error("That note is in Trash, so it can't be saved as a file. Restore it first.");
+    if (!note) throw Object.assign(new Error(`No note with id ${id}`), { code: "not_found" });
+    if (isTrashed(note)) throw Object.assign(new Error("That note is in Trash, so it can't be saved as a file. Restore it first."), { code: "conflict" });
     return exportNote(note, format);
   },
 
@@ -1079,11 +1079,11 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
   // `.md` files as new plain notes (portable.ts). Every file ends as a note or in `skipped` with a reason; no note is
   // ever written over. A file whose text is already a note here is skipped and named, unless `duplicates` is "keep".
   async "notes.import.v1"(input, ctx) {
-    if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
+    if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
     const files: unknown = input?.files;
-    if (!Array.isArray(files) || !files.length) throw new Error('"files" must be a list of files, each with its name and its text');
-    if (files.length > IMPORT_MAX_FILES) throw new Error(`"files" holds more than ${IMPORT_MAX_FILES} files. Import them ${IMPORT_MAX_FILES} at a time.`);
-    if (input.duplicates !== undefined && input.duplicates !== "skip" && input.duplicates !== "keep") throw new Error('"duplicates" must be skip or keep');
+    if (!Array.isArray(files) || !files.length) throw Object.assign(new Error('"files" must be a list of files, each with its name and its text'), { code: "invalid_input" });
+    if (files.length > IMPORT_MAX_FILES) throw Object.assign(new Error(`"files" holds more than ${IMPORT_MAX_FILES} files. Import them ${IMPORT_MAX_FILES} at a time.`), { code: "invalid_input" });
+    if (input.duplicates !== undefined && input.duplicates !== "skip" && input.duplicates !== "keep") throw Object.assign(new Error('"duplicates" must be skip or keep'), { code: "invalid_input" });
     const keep = input.duplicates === "keep";
     const report: ImportReport = { imported: [], skipped: [] };
     const read = files.map((file) => readMarkdownFile(file));

@@ -16,6 +16,9 @@ export interface Score {
   missed: Check[];
   modelCalls: number;
   toolCalls: number;
+  /** Tool calls that came back as an error, and those made again as they were after they had failed. */
+  failed: number;
+  repeated: number;
   /** Input tokens in full-price tokens (cost-model.ts), and what the player wrote. */
   input: number;
   output: number;
@@ -33,6 +36,22 @@ const USAGE = ["inputTokens", "outputTokens", "cachedInputTokens", "cacheWriteIn
 
 /** A real model in the player's place (live.ts). */
 export interface LiveModel { model: string; complete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk>; tokenBudget: number }
+
+/** The calls that failed, and the ones made again unchanged after they had, over every request the model was sent. */
+function stumbles(requests: readonly CompleteRequest[]): { failed: number; repeated: number } {
+  const calls = new Map<string, string>(), error = new Map<string, boolean>();
+  for (const m of requests.flatMap((r) => r.messages)) for (const b of typeof m.content === "string" ? [] : m.content) {
+    if (b.type === "tool_use" && !calls.has(b.id)) calls.set(b.id, JSON.stringify([b.name, b.input]));
+    if (b.type === "tool_result" && !error.has(b.toolUseId)) error.set(b.toolUseId, b.isError === true);
+  }
+  const bad = new Set<string>();
+  let failed = 0, repeated = 0;
+  for (const [id, call] of calls) {
+    if (bad.has(call)) repeated++;
+    if (error.get(id)) { failed++; bad.add(call); }
+  }
+  return { failed, repeated };
+}
 
 export async function runTask(task: EvalTask, o: { play?: (m: Moves) => Turn; live?: LiveModel } = {}): Promise<Score> {
   const w = new World(task.home, task.person, task.mode);
@@ -93,7 +112,7 @@ export async function runTask(task: EvalTask, o: { play?: (m: Moves) => Turn; li
   const input = Math.round((usage.cachedInputTokens ?? 0) * READ + (usage.cacheWriteInputTokens ?? 0) * WRITE + fresh);
   return {
     id: task.id, group: task.group, passed: checks.every((c) => c.ok), missed: checks.filter((c) => !c.ok),
-    modelCalls: w.requests.length, toolCalls,
+    modelCalls: w.requests.length, toolCalls, ...stumbles(w.requests),
     input, output: usage.outputTokens, sent: usage.inputTokens,
     usd: o.live ? usageCost(o.live.model, usage).usd : (input * YARDSTICK.input + usage.outputTokens * YARDSTICK.output) / 1e6, ms: Math.round(performance.now() - started),
   };

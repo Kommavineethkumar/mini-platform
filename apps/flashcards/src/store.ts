@@ -21,7 +21,7 @@ export async function loadDecks(ctx: WorkerCtx): Promise<Deck[]> {
 async function readRecord(ctx: WorkerCtx, id: string): Promise<{ raw: unknown; deck: Deck }> {
   const { value: raw } = await ctx.cap<{ value: unknown }>("storage.kv", "get", { key: DECK + id });
   const deck = cleanDeck(raw);
-  if (!deck) throw new Refusal(DECK_GONE, "gone");
+  if (!deck) throw new Refusal(DECK_GONE, "not_found");
   return { raw, deck };
 }
 

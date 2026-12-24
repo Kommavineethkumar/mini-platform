@@ -204,7 +204,10 @@ describe("a run that ends after a change did not happen", () => {
     const p = new FakePlatform({
       actions: [action("files.remove.v1", "local")],
       script: [[tool("t1", "files__remove__v1", { text: "/x" }), done("tool_use")], [tool("t2", "files__remove__v1", { text: "/x" }), done("tool_use")], [text("Deleted."), done()]],
-      invoke: (a, _input, n) => (n === 1 ? denied() : { status: "ok", output: { ok: true, action: a }, invocation: "inv" }),
+      invoke: (a, _input, n) => {
+        if (n === 1) throw Object.assign(new Error("Files is saving something else."), { code: "busy" });
+        return { status: "ok", output: { ok: true, action: a }, invocation: "inv" };
+      },
     });
     const r = await runTurn(p, { text: "Delete /x", options: opts() });
     expect(r.run.unresolved).toBeUndefined();

@@ -169,6 +169,9 @@ export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 
 // ---------------------------------------------------------------- loop detection
 
+/** Failing calls whose repeats are counted at once. */
+const MAX_REPEATS_KEPT = 50;
+
 export interface NoProgressOptions {
   /** Identical failing tool calls in a row that count as stuck (default 4). */
   maxRepeatedFailures?: number;
@@ -189,7 +192,7 @@ export function stableKey(action: string, input: unknown): string {
 
 /**
  * Notices a run that is going in circles: the same failing tool call over and over. A success or a different call
- * resets the failure count. Successful outcomes also feed the stall detector; checkStall gives one correction before
+ * resets the count of failures in a row; one that comes back after other calls is counted until the run gets on. Successful outcomes also feed the stall detector; checkStall gives one correction before
  * stopping. `stuck` stays set once reached, with the reason in words. Replies without tool use need no check here:
  * every path that asks the model to go on after one is bounded (one verify nudge, the stop hook's retry limit, and a
  * goal that stops as `stalled` when the same final reply comes back).
@@ -211,6 +214,10 @@ export class NoProgressDetector {
   /** Tool batches that held a failure since `failureNote` was given: stopping needs the model to have had a turn. */
   private failedBatchesSinceNote = 0;
   private batchFailed = false;
+  /** The same failing call with other calls in between: how often each failed since the run last got on. */
+  private repeats = new Map<string, number>();
+  private repeatsAt = 0;
+  repeatNote: string | undefined;
   reason: string | undefined;
 
   constructor(o: NoProgressOptions = {}) {
@@ -221,7 +228,7 @@ export class NoProgressDetector {
 
   /** What the model is told on its next turn: every correction in force. */
   get guidance(): string | undefined {
-    return [this.correctiveNote, this.failureNote].filter(Boolean).join("\n\n") || undefined;
+    return [this.correctiveNote, this.failureNote, this.repeatNote].filter(Boolean).join("\n\n") || undefined;
   }
 
   get stuck(): boolean {
@@ -241,6 +248,7 @@ export class NoProgressDetector {
       if (outcome) this.stall.noteToolCall(action, input, outcome.result, outcome.info);
       this.failKey = undefined;
       this.failCount = 0;
+      this.repeats.delete(stableKey(action, input));
       return this.stuck;
     }
     const key = stableKey(action, input);
@@ -250,12 +258,32 @@ export class NoProgressDetector {
       this.failCount = 1;
     }
     if (this.failCount >= this.maxFailures && !this.reason) this.reason = `The same call to ${action} failed ${this.failCount} times in a row.`;
+    this.noteRepeat(key, action);
     return this.stuck;
+  }
+
+  /** A success in between hides the row above, so a call that fails, is left for another and comes back is counted here. */
+  private noteRepeat(key: string, action: string): void {
+    this.dropOldRepeats();
+    const times = (this.repeats.get(key) ?? 0) + 1;
+    this.repeats.set(key, times);
+    if (this.repeats.size > MAX_REPEATS_KEPT) this.repeats.delete(this.repeats.keys().next().value!);
+    if (times >= this.maxFailures + 1) this.reason ??= `The same call to ${action} failed ${times} times and nothing changed in between.`;
+    else if (times >= 3) this.repeatNote = `The same call to ${action} has failed ${times} times and nothing has changed in between. Do not make it again. Find another way, or give your answer and say what did not work.`;
+  }
+
+  /** What the run changed, or saw change, may have mended the call. */
+  private dropOldRepeats(): void {
+    if (this.repeatsAt === this.stall.stateChanges) return;
+    this.repeatsAt = this.stall.stateChanges;
+    this.repeats.clear();
+    this.repeatNote = undefined;
   }
 
   /** Consult once per tool batch, so the model gets a turn to act on the correction. */
   checkStall(): void {
     this.checkFailures();
+    this.dropOldRepeats();
     // Progress since the correction ends that episode; a later, unrelated loop gets its own warning.
     if (this.correctiveNote && this.stall.stateChanges > this.noteAt) this.correctiveNote = undefined;
     if (!this.stall.isStalled()) return;
@@ -295,6 +323,8 @@ export class NoProgressDetector {
 
   reset(): void {
     this.stall.reset();
+    this.repeats.clear();
+    this.repeatNote = undefined;
     this.failureNote = undefined;
     this.recent = [];
     this.failedBatchesSinceNote = 0;

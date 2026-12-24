@@ -922,11 +922,13 @@ describe("loop: settling, retries, fallback and loop detection", () => {
 
   it("stops a run that repeats the same failing call", async () => {
     const same = () => [tool(`t${Math.random()}`, "notes__get__v1", { text: "x" }), done("tool_use")];
-    const p = new FakePlatform({ actions: [action("notes.get.v1")], invoke: () => ({ status: "denied", invocation: "i", error: { code: "not_found", message: "No such note" } }), script: [same, same, same, same, [text("never"), done()]] });
+    const p = new FakePlatform({ actions: [action("notes.get.v1")], invoke: () => ({ status: "denied", invocation: "i", error: { code: "not_found", message: "No such note" } }), script: [same, same, same, same, [text("There is no such note."), done()]] });
     const r = await runTurn(p, { text: "x", options: opts() });
     expect(r.run).toMatchObject({ status: "stopped", reason: "no_progress" });
-    expect(p.requests).toHaveLength(4);
-    expect(r.text).toContain("failed 4 times in a row");
+    // The second to fourth are answered without the app, then the model has one reply without tools.
+    expect(p.invocations).toHaveLength(1);
+    expect(p.requests).toHaveLength(5);
+    expect(r.text).toMatch(/There is no such note\.\s+Stopped: The same step \(notes\.get\.v1\) failed 4 times in a row/);
   });
 });
 

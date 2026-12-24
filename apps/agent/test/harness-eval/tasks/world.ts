@@ -50,7 +50,7 @@ export interface Home {
 /** What the person does when asked: about an action the host holds, or a question the agent puts to them. */
 export type Person = (about: { action: string; input: Obj } | { question: string }) => "allow" | "deny";
 
-export const refuse = (code: string, message: string): never => { throw Object.assign(new Error(message), { code }); };
+export const refuse = (code: string, message: string, detail?: unknown): never => { throw Object.assign(new Error(message), { code, ...(detail ? { detail } : {}) }); };
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const plusMinutes = (at: string, minutes: number) => new Date(Date.parse(`${at}:00Z`) + minutes * 60_000).toISOString().slice(0, 16);
 const matches = (hay: string, query: string) => query.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.toLowerCase().includes(w));

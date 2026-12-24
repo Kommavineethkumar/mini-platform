@@ -38,7 +38,7 @@ export type Actions = {
 export default defineWorker<Actions>({
   async "dashboard.widget.add.v1"(input, ctx) {
     const r = queueSpec([], input);
-    if (r.error || !r.entry) throw new Error(r.error ?? "That widget spec is not valid.");
+    if (r.error || !r.entry) throw Object.assign(new Error(r.error ?? "That widget spec is not valid."), { code: "invalid_input" });
     await ctx.cap("storage.kv", "set", { key: INBOX_PREFIX + r.entry.id, value: r.entry });
     ctx.log("widget queued", String((r.entry as { id?: string }).id));
     return { queued: true, id: (r.entry as { id?: string }).id, note: "It appears on the Dashboard the next time it is open." };
@@ -47,7 +47,7 @@ export default defineWorker<Actions>({
   // The Widget Gallery (shell) puts an app's widget, or a pinned action, on the Dashboard even when the Dashboard is closed.
   async "dashboard.tile.add.v1"(input, ctx) {
     const r = queueTile([], input);
-    if (r.error || !r.entry) throw new Error(r.error ?? "That tile is not valid.");
+    if (r.error || !r.entry) throw Object.assign(new Error(r.error ?? "That tile is not valid."), { code: "invalid_input" });
     await ctx.cap("storage.kv", "set", { key: INBOX_PREFIX + r.entry.id, value: r.entry });
     return { queued: true, id: (r.entry as { id?: string }).id, note: "It appears on the Dashboard the next time it is open." };
   },
@@ -55,7 +55,7 @@ export default defineWorker<Actions>({
   // The way back from the add above. Queued like it, because the open Dashboard is the only writer of its own layout.
   async "dashboard.tile.remove.v1"(input, ctx) {
     const r = queueTileRemoval(input);
-    if (r.error || !r.entry) throw new Error(r.error ?? "Those tiles are not valid.");
+    if (r.error || !r.entry) throw Object.assign(new Error(r.error ?? "Those tiles are not valid."), { code: "invalid_input" });
     await ctx.cap("storage.kv", "set", { key: INBOX_PREFIX + r.entry.id, value: r.entry });
     return { queued: true, note: "They leave the Dashboard the next time it is open." };
   },
@@ -111,7 +111,7 @@ export default defineWorker<Actions>({
 
   async "dashboard.layout.apply.v1"(input, ctx) {
     const r = queueLayout(input);
-    if (r.error || !r.entry) throw new Error(r.error ?? "That layout is not valid.");
+    if (r.error || !r.entry) throw Object.assign(new Error(r.error ?? "That layout is not valid."), { code: "invalid_input" });
     await ctx.cap("storage.kv", "set", { key: INBOX_PREFIX + r.entry.id, value: r.entry });
     return { queued: true, id: (r.entry as { id?: string }).id, note: "The Dashboard shows it the next time it is open." };
   },

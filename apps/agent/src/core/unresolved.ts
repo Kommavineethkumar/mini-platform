@@ -164,6 +164,16 @@ export function lastWordsNote(maxSteps: number): string {
   return `You have used all ${maxSteps} tool calls of this run, so no tool will run any more. Write your final answer now: what is done, what you found, and what is still open. Do not say that you will do anything next.`;
 }
 
+/** What a model is told once Mini has stopped a run that was going in circles: one reply, no more tools. */
+export function stuckWordsNote(reason: string): string {
+  return `${reason} Mini has stopped the work here, so no tool will run any more. Write your final answer now: what is done, what did not work and why, and what the person could do or decide. Do not say that you will do anything next.`;
+}
+
+/** What the person reads at the end of such a run. `title` puts an action's name in place of its id. */
+export function stuckNote(reason: string, title: (action: string) => string | undefined): string {
+  return `Stopped: ${reason.replace(/The same call to (\S+)/, (all, id: string) => { const t = title(id); return t ? `The same step (${t})` : all; })} Tell me how you want to proceed.`;
+}
+
 const INTENT = /^(?:ok(?:ay)?[,.]?\s+|sure[,.]?\s+|now\s+|first[,.]?\s+|next[,.]?\s+)*(?:let me|i['’]ll|i will|i am going to|i['’]m going to|i['’]m now going to|i need to|i['’]ll now)\b/i;
 const TO_THE_PERSON = /^(?:let me know|i['’]ll (?:be|wait|need)|i will (?:be|wait|need))\b/i;
 

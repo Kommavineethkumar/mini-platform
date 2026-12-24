@@ -19,9 +19,11 @@ describe("runTurn", () => {
     expect(r.run).toMatchObject({ status: "stopped", reason: "no_progress" });
     expect(r.text).toContain("kept repeating successful tool calls");
     expect(p.invocations).toHaveLength(6);
-    expect(p.requests).toHaveLength(6);
+    // Six calls, and one reply without tools to say where things stand.
+    expect(p.requests).toHaveLength(7);
+    expect(p.requests[6].tail).toContain("no tool will run any more");
     expect(p.requests[2].tail ?? "").not.toContain("You are repeating successful tool calls");
-    for (const req of p.requests.slice(3)) {
+    for (const req of p.requests.slice(3, 6)) {
       expect((req.tail ?? "").split("You are repeating successful tool calls")).toHaveLength(2);
       expect(req.tail).toContain("change approach or give a final answer");
     }

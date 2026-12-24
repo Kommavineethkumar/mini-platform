@@ -26,13 +26,13 @@ function recordOf(v: unknown): ImportRecord | null {
 }
 
 function sameWorkspace(input: { expectedWorkspace?: string } | undefined, ctx: WorkerCtx): void {
-  if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
+  if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
 }
 
 export async function importCheck(input: CheckInput | undefined, ctx: WorkerCtx, store: BringStore): Promise<CheckOutput> {
   sameWorkspace(input, ctx);
   const marks: unknown = input?.marks ?? [];
-  if (!Array.isArray(marks) || marks.length > CHECK_MARKS || !marks.every((m) => typeof m === "string" && MARK.test(m))) throw new Error(`"marks" must be a list of at most ${CHECK_MARKS} marks`);
+  if (!Array.isArray(marks) || marks.length > CHECK_MARKS || !marks.every((m) => typeof m === "string" && MARK.test(m))) throw Object.assign(new Error(`"marks" must be a list of at most ${CHECK_MARKS} marks`), { code: "invalid_input" });
   const last = recordOf((await store.read([LAST_KEY])).get(LAST_KEY));
   const here = new Set<string>();
   if (marks.length) {
@@ -55,10 +55,10 @@ export async function importCheck(input: CheckInput | undefined, ctx: WorkerCtx,
 
 /** One note from the window as it is stored, or the reason it cannot be. */
 function noteFrom(raw: unknown, now: number): { note: Omit<Note, "id">; mark: string } {
-  if (!isObject(raw) || typeof raw.text !== "string") throw new Error('each of "notes" needs its "text"');
+  if (!isObject(raw) || typeof raw.text !== "string") throw Object.assign(new Error('each of "notes" needs its "text"'), { code: "invalid_input" });
   const text = raw.text;
-  if (!text.trim()) throw new Error("A note with no words in it cannot be imported.");
-  if (text.length > MAX_TEXT) throw new Error(`A note is too long (at most ${MAX_TEXT} characters)`);
+  if (!text.trim()) throw Object.assign(new Error("A note with no words in it cannot be imported."), { code: "invalid_input" });
+  if (text.length > MAX_TEXT) throw Object.assign(new Error(`A note is too long (at most ${MAX_TEXT} characters)`), { code: "invalid_input" });
   const kind = optionalKind(raw.kind) ?? "note";
   const updatedAt = realTime(raw.updatedAt, now) ?? realTime(raw.createdAt, now) ?? now;
   const createdAt = Math.min(realTime(raw.createdAt, now) ?? updatedAt, updatedAt);
@@ -74,17 +74,17 @@ const ATTEMPTS = 4;
 export async function importAdd(input: AddInput, ctx: WorkerCtx, store: BringStore): Promise<AddOutput> {
   sameWorkspace(input, ctx);
   const raw: unknown = input?.notes;
-  if (!Array.isArray(raw) || !raw.length || raw.length > CALL_NOTES) throw new Error(`"notes" must be a list of 1 to ${CALL_NOTES} notes`);
-  if (!isTool(input.from)) throw new Error(`"from" must be one of: ${Object.keys(TOOLS).join(", ")}`);
-  if (input.duplicates !== undefined && input.duplicates !== "skip" && input.duplicates !== "keep") throw new Error('"duplicates" must be skip or keep');
-  if (input.import !== undefined && !/^i_[a-z0-9]{1,40}$/.test(String(input.import))) throw new Error('"import" must be the id the first call answered');
+  if (!Array.isArray(raw) || !raw.length || raw.length > CALL_NOTES) throw Object.assign(new Error(`"notes" must be a list of 1 to ${CALL_NOTES} notes`), { code: "invalid_input" });
+  if (!isTool(input.from)) throw Object.assign(new Error(`"from" must be one of: ${Object.keys(TOOLS).join(", ")}`), { code: "invalid_input" });
+  if (input.duplicates !== undefined && input.duplicates !== "skip" && input.duplicates !== "keep") throw Object.assign(new Error('"duplicates" must be skip or keep'), { code: "invalid_input" });
+  if (input.import !== undefined && !/^i_[a-z0-9]{1,40}$/.test(String(input.import))) throw Object.assign(new Error('"import" must be the id the first call answered'), { code: "invalid_input" });
   const now = Date.now(), keep = input.duplicates === "keep";
   const asked = raw.map((n) => noteFrom(n, now));
   const id = input.import ?? `i_${newId(now).slice(2)}`;
   for (let attempt = 1; ; attempt++) {
     const read = await store.read([LAST_KEY, ...asked.map((n) => KEY_PREFIX + noteIdOf(n.mark))]);
     const stored = read.get(LAST_KEY), before = recordOf(stored);
-    if (input.import !== undefined && before?.id !== input.import) throw new Error("Another import began, so this one stopped. The notes it added stay.");
+    if (input.import !== undefined && before?.id !== input.import) throw Object.assign(new Error("Another import began, so this one stopped. The notes it added stay."), { code: "conflict" });
     const record: ImportRecord = input.import !== undefined && before ? { ...before, notes: [...before.notes] } : { id, from: input.from, at: now, notes: [] };
     const checks: Record<string, { present: boolean; value?: unknown }> = {}, entries: Record<string, unknown> = {};
     let here = 0;
@@ -96,7 +96,7 @@ export async function importAdd(input: AddInput, ctx: WorkerCtx, store: BringSto
       // Its own place is taken: by a note that is still here (a copy was asked for), one that was edited before it went to Trash,
       // or a twin in this call. The copy gets a new id. A note taken back as it came is put back in its own place.
       if (entries[own] !== undefined || (there && (!isTrashed(there) || markOf(String(there.text)) !== mark))) key = KEY_PREFIX + newId(now + at) + at.toString(36);
-      if (record.notes.length >= IMPORT_NOTES) throw new Error(`One import adds at most ${IMPORT_NOTES} notes. Import the rest in another go.`);
+      if (record.notes.length >= IMPORT_NOTES) throw Object.assign(new Error(`One import adds at most ${IMPORT_NOTES} notes. Import the rest in another go.`), { code: "invalid_input" });
       const made: Note = { id: key.slice(KEY_PREFIX.length), ...note };
       checks[key] = key === own && there ? { present: true, value: there } : { present: false };
       entries[key] = made;
@@ -112,7 +112,7 @@ export async function importAdd(input: AddInput, ctx: WorkerCtx, store: BringSto
       await store.publish();
       return { import: id, added, here, undo: { action: "notes.import.undo.v1", input: { import: id }, title: `Take back ${notesWord(record.notes.length)} from ${TOOLS[record.from]}` } };
     }
-    if (attempt === ATTEMPTS) throw new Error("Notes changed while they were being added. Try again.");
+    if (attempt === ATTEMPTS) throw Object.assign(new Error("Notes changed while they were being added. Try again."), { code: "conflict" });
   }
 }
 
@@ -125,7 +125,7 @@ const TRASH_NOTES = 32;
 export async function importUndo(input: UndoInput, ctx: WorkerCtx, store: BringStore): Promise<UndoOutput> {
   sameWorkspace(input, ctx);
   const stored = (await store.read([LAST_KEY])).get(LAST_KEY), record = recordOf(stored);
-  if (!record || record.id !== input?.import) throw new Error("That import can no longer be taken back.");
+  if (!record || record.id !== input?.import) throw Object.assign(new Error("That import can no longer be taken back."), { code: "conflict" });
   const person = fromPerson(ctx.actor), now = Date.now();
   let removed = 0, stayed = 0;
   const trash = async (mine: ImportRecord["notes"]): Promise<void> => {
@@ -147,7 +147,7 @@ export async function importUndo(input: UndoInput, ctx: WorkerCtx, store: BringS
       const moved = Object.keys(entries).length;
       const done = !moved || (await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", { expectedWorkspace: ctx.context.workspace, checks, entries })).swapped === true;
       if (done) { removed += moved; stayed += staying; left = wait; attempt = 0; continue; }
-      if (attempt >= ATTEMPTS) throw new Error("Notes changed while they were being taken back. Try again.");
+      if (attempt >= ATTEMPTS) throw Object.assign(new Error("Notes changed while they were being taken back. Try again."), { code: "conflict" });
     }
   };
   for (let i = 0; i < record.notes.length; i += TRASH_NOTES) await trash(record.notes.slice(i, i + TRASH_NOTES));

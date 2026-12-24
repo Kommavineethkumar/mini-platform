@@ -23,14 +23,14 @@ function object(value: unknown): value is Record<string, unknown> {
 
 /** Validate the complete envelope before persisting anything; never silently drop malformed rows. */
 export function parseBackup(value: unknown): Backup {
-  if (!object(value) || value.version !== 1) throw new Error("Unsupported Capital backup version.");
+  if (!object(value) || value.version !== 1) throw Object.assign(new Error("Unsupported Capital backup version."), { code: "invalid_input" });
   for (const name of ["hours", "backlog", "tasks"] as const) {
     const rows = value[name];
     if (!Array.isArray(rows) || rows.some((row) => !object(row) || typeof row.id !== "string" || !row.id)) {
-      throw new Error(`Invalid ${name} in Capital backup.`);
+      throw Object.assign(new Error(`Invalid ${name} in Capital backup.`), { code: "invalid_input" });
     }
     const ids = rows.map((row: Row) => row.id);
-    if (new Set(ids).size !== ids.length) throw new Error(`Duplicate ${name} IDs in Capital backup.`);
+    if (new Set(ids).size !== ids.length) throw Object.assign(new Error(`Duplicate ${name} IDs in Capital backup.`), { code: "invalid_input" });
   }
   // The checks above validate the envelope and every row without altering unknown fields.
   return value as Backup;
@@ -51,9 +51,9 @@ export interface Weekly {
 
 /** Inclusive seven local calendar days, ending on `today` (YYYY-MM-DD). */
 export function weeklyAnalytics(hours: Row[], today: string): Weekly {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new Error("Expected a calendar date.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) throw Object.assign(new Error("Expected a calendar date."), { code: "invalid_input" });
   const date = new Date(`${today}T00:00:00Z`);
-  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== today) throw new Error("Expected a valid calendar date.");
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== today) throw Object.assign(new Error("Expected a valid calendar date."), { code: "invalid_input" });
   date.setUTCDate(date.getUTCDate() - 6);
   const cutoff = date.toISOString().slice(0, 10);
   const days: { date: string; hours: number; leverage: number }[] = new Array(7);

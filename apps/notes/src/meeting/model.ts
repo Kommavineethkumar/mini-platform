@@ -50,9 +50,9 @@ const oneLine = (v: unknown, most: number): string => {
 };
 
 export function meetingOf(input: { key?: unknown; series?: unknown } | null | undefined, start: unknown): Meeting {
-  if (!isMeetingKey(input?.key)) throw new Error('"key" must name the event');
-  if (input.series !== undefined && !isMeetingKey(input.series)) throw new Error('"series" must name the repeating event');
-  if (!isTime(start)) throw new Error("Say when the meeting starts, in ms");
+  if (!isMeetingKey(input?.key)) throw Object.assign(new Error('"key" must name the event'), { code: "invalid_input" });
+  if (input.series !== undefined && !isMeetingKey(input.series)) throw Object.assign(new Error('"series" must name the repeating event'), { code: "invalid_input" });
+  if (!isTime(start)) throw Object.assign(new Error("Say when the meeting starts, in ms"), { code: "invalid_input" });
   return { key: input.key, ...(input.series !== undefined ? { series: input.series } : {}), start };
 }
 
@@ -80,8 +80,8 @@ export function agendaLines(text: unknown): string[] {
 }
 
 export function meetingFacts(input: MeetingStartInput, m: Meeting): MeetingFacts {
-  if (typeof input.title !== "string") throw new Error('"title" must be the event\'s title');
-  if (!isTime(input.end) || input.end <= m.start) throw new Error('"end" must be a time after "start"');
+  if (typeof input.title !== "string") throw Object.assign(new Error('"title" must be the event\'s title'), { code: "invalid_input" });
+  if (!isTime(input.end) || input.end <= m.start) throw Object.assign(new Error('"end" must be a time after "start"'), { code: "invalid_input" });
   // A title written as a list line or a box would make the note's first line a to-do.
   const title = oneLine(input.title.replace(/^\s*(?:(?:#{1,6}|>|[-*+])\s+)*(?:\[[ xX]\]\s+)?/, ""), TITLE_MOST) || "Meeting";
   const people = (Array.isArray(input.people) ? input.people.slice(0, PEOPLE_MOST) : []).map((p) => oneLine(p, NAME_MOST)).filter(Boolean);

@@ -1044,7 +1044,7 @@ async function keepRecipe(ctx: WorkerCtx, k: Omit<KeptRecipe<Recipe>, "keptAt">)
 
 async function findRoutine(ctx: WorkerCtx, id: unknown): Promise<Routine> {
   const key = String(id ?? "");
-  if (!key) throw new Error('"id" is required');
+  if (!key) throw Object.assign(new Error('"id" is required'), { code: "invalid_input" });
   const r = await kv.get<Routine>(ctx, KEY.routine + key);
   if (!r) throw Object.assign(new Error(`There is no routine "${key}".`), { code: "not_found" });
   return r;
@@ -1597,7 +1597,7 @@ export default withWholeText(defineWorker<RecipesActions>({
 
   async "recipes.delete.v1"(input, ctx) {
     const id = String(input?.id ?? "");
-    if (!id) throw new Error('"id" is required');
+    if (!id) throw Object.assign(new Error('"id" is required'), { code: "invalid_input" });
     const stored = await kv.get<Recipe>(ctx, KEY.recipe + id);
     // An undo of a save names the recipe as saved: one changed since (or a built-in one) is left as it is.
     const changed = recipeChangedProblem(input?.expectedUpdatedAt, BUILTIN.some((b) => b.id === id) ? null : stored);
@@ -1629,7 +1629,7 @@ export default withWholeText(defineWorker<RecipesActions>({
    */
   async "recipes.restore.v1"(input, ctx) {
     const id = String(input?.id ?? "");
-    if (!id) throw new Error('"id" is required');
+    if (!id) throw Object.assign(new Error('"id" is required'), { code: "invalid_input" });
     const keptAt = input?.keptAt;
     const found = typeof keptAt === "number" ? await kv.get<KeptRecipe<Recipe>>(ctx, keptRecipeKey(id, keptAt)) : null;
     const kept = found?.id === id ? found : null;
@@ -1661,7 +1661,7 @@ export default withWholeText(defineWorker<RecipesActions>({
 
   async "recipes.run.v1"(input, ctx) {
     const recipe = await findRecipe(ctx, String(input?.id ?? ""));
-    if (!recipe) throw new Error(`There is no recipe "${input?.id}".`);
+    if (!recipe) throw Object.assign(new Error(`There is no recipe "${input?.id}".`), { code: "not_found" });
     const values = resolveInputs(recipe, input?.inputs ?? {});
     // An agent calling this gets the prompt back to follow itself (never a nested agent run).
     const agentic = ctx.actor.kind === "agent" || ctx.actor.kind === "external";
@@ -1673,7 +1673,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     if (goesOn && !next) throw Object.assign(new Error("That run is no longer kept, so it can’t go on from there. Run the recipe with only the ones that are left."), { code: "not_found" });
     const fromTeam = fromTeamIn(recipe, input?.fromTeam, values), command = runAsCommand(recipe, fromTeam.map((i) => i.name));
     // The form does not ask for such an input: the recipe changed after the answers went in.
-    if (command) throw new Error(`“${command.label}” goes into a command, so teammates’ answers can’t go in it. Write it yourself instead.`);
+    if (command) throw Object.assign(new Error(`“${command.label}” goes into a command, so teammates’ answers can’t go in it. Write it yourself instead.`), { code: "invalid_input" });
     const then: Then | undefined = callerOf(ctx) === "you" && !ctx.task && input?.alone !== true ? { by: "you" } : undefined;
     try {
       const out = await execute(ctx, recipe, values, { ...(next ? { next } : {}), headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", ...(confirmed ? { confirmed } : {}), ...(then ? { then } : {}), ...(fromTeam.length ? { fromTeam, untrusted: true } : {}) });
@@ -1873,7 +1873,7 @@ export default withWholeText(defineWorker<RecipesActions>({
    */
   async "recipes.trigger.event.v1"(input, ctx) {
     const event = typeof input?.event === "string" ? input.event.trim() : "";
-    if (!event) throw new Error("An event is required.");
+    if (!event) throw Object.assign(new Error("An event is required."), { code: "invalid_input" });
     // Mini itself says what a teammate did: the quote names them, and the run counts as an app's firing, not the person's press.
     const known = ctx.actor.kind === "user" ? knownEvent(event) : undefined;
     const from = known?.from ?? senderOf(ctx), by: Creator = known?.from ? `app:${known.appId}` : callerOf(ctx);
@@ -1987,8 +1987,8 @@ export default withWholeText(defineWorker<RecipesActions>({
     const by = createdBy(ctx);
     const chat = typeof input?.conversationId === "string" ? input.conversationId.trim() : "";
     const recipeId = typeof input?.recipeId === "string" ? input.recipeId.trim() : "";
-    if (chat && recipeId) throw new Error("Give either recipeId (a recipe routine) or conversationId with prompt (a heartbeat), not both.");
-    if (!chat && !recipeId) throw new Error("Give recipeId for a recipe routine, or conversationId and prompt to continue a chat.");
+    if (chat && recipeId) throw Object.assign(new Error("Give either recipeId (a recipe routine) or conversationId with prompt (a heartbeat), not both."), { code: "invalid_input" });
+    if (!chat && !recipeId) throw Object.assign(new Error("Give recipeId for a recipe routine, or conversationId and prompt to continue a chat."), { code: "invalid_input" });
     const trigger = typeof input.triggerOnEvent === "string" ? input.triggerOnEvent.trim() : "";
     // No times given with an event: it runs only when that happens.
     const form: ScheduleForm = trigger && !hasSchedule(input as unknown as Record<string, unknown>) ? { kind: "event" } : scheduleFromArgs(input as unknown as Record<string, unknown>);
@@ -2011,14 +2011,14 @@ export default withWholeText(defineWorker<RecipesActions>({
     }
     const notifyHow = tellAsked(input.notify, ctx.settings?.notify, !chat && form.kind === "event");
     const ref = trigger === FINISHED ? readAfter(input.after) : null;
-    if (trigger === FINISHED && (!ref || chat)) throw new Error(chat ? "Only a recipe can run after another one." : "after: give the recipeId or the routineId to run after.");
+    if (trigger === FINISHED && (!ref || chat)) throw Object.assign(new Error(chat ? "Only a recipe can run after another one." : "after: give the recipeId or the routineId to run after."), { code: "invalid_input" });
     const first = ref && (ref.recipeId ? (await findRecipe(ctx, ref.recipeId))?.title : (await kv.get<Routine>(ctx, KEY.routine + ref.routineId))?.label);
     if (ref && first === undefined) throw Object.assign(new Error("after: there is no such recipe or routine."), { code: "not_found" });
     let routine: Routine;
     if (chat) {
       const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
-      if (!prompt) throw new Error("prompt is required: what to send into the chat each time.");
-      if (prompt.length > 8000) throw new Error("prompt is longer than 8000 characters.");
+      if (!prompt) throw Object.assign(new Error("prompt is required: what to send into the chat each time."), { code: "invalid_input" });
+      if (prompt.length > 8000) throw Object.assign(new Error("prompt is longer than 8000 characters."), { code: "invalid_input" });
       routine = {
         id: newId("rt", now), kind: "heartbeat", recipeId: "", heartbeat: { conversationId: chat, prompt },
         mode: modeForCreator(input.mode, by), createdBy: by,
@@ -2032,7 +2032,7 @@ export default withWholeText(defineWorker<RecipesActions>({
       if (itself) throw new Error(itself);
       const fill = fillFor(trigger, recipe.inputs, input.eventInputs);
       const unfit = Object.keys(input.eventInputs ?? {}).find((n) => fill[n] === undefined);
-      if (unfit !== undefined) throw new Error(`eventInputs: "${unfit}" cannot be taken from ${trigger || "an event (give triggerOnEvent)"}.`);
+      if (unfit !== undefined) throw Object.assign(new Error(`eventInputs: "${unfit}" cannot be taken from ${trigger || "an event (give triggerOnEvent)"}.`), { code: "invalid_input" });
       const command = trigger === FINISHED ? intoCommand(recipe, fill) : null;
       if (command) throw new Error(command);
       const values = resolveInputs({ ...recipe, inputs: recipe.inputs.map((i) => (fill[i.name] ? { ...i, required: false } : i)) }, input.inputs ?? {});
@@ -2192,7 +2192,7 @@ export default withWholeText(defineWorker<RecipesActions>({
    */
   async "recipes.routine.restore.v1"(input, ctx) {
     const id = String(input?.id ?? "");
-    if (!id) throw new Error('"id" is required');
+    if (!id) throw Object.assign(new Error('"id" is required'), { code: "invalid_input" });
     const kept = await kv.get<KeptRoutine<Routine, RunRecord>>(ctx, KEY.kept + id);
     const existsNow = (await kv.get<Routine>(ctx, KEY.routine + id)) !== null;
     const problem = restoreProblem(kept, input?.keptAt, callerOf(ctx), existsNow, Date.now());

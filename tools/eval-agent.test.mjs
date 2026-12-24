@@ -4,12 +4,12 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { kept, render, worse } from "./eval-agent.mjs";
 
-const task = (id, o = {}) => ({ id, group: "Everyday", passed: true, missed: [], modelCalls: 4, toolCalls: 3, usd: 0.1, ...o });
+const task = (id, o = {}) => ({ id, group: "Everyday", passed: true, missed: [], modelCalls: 4, toolCalls: 3, usd: 0.1, failed: 1, repeated: 0, ...o });
 const score = (...tasks) => ({ tasks });
 
 test("a score is kept per task and in total", () => {
   assert.deepEqual(kept(score(task("a"), task("b", { passed: false, usd: 0.25 }))), {
-    passed: 1, modelCalls: 8, toolCalls: 6, usd: 0.35,
+    passed: 1, modelCalls: 8, toolCalls: 6, usd: 0.35, failed: 2, repeated: 0,
     tasks: { a: { passed: true, modelCalls: 4, toolCalls: 3, usd: 0.1 }, b: { passed: false, modelCalls: 4, toolCalls: 3, usd: 0.25 } },
   });
 });

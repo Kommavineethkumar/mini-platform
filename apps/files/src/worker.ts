@@ -139,7 +139,7 @@ async function allCheckpoints(ctx: WorkerCtx): Promise<Checkpoint[]> {
 
 async function getCheckpoint(ctx: WorkerCtx, id: string): Promise<Checkpoint> {
   const checkpoint = await kv.get<StoredCheckpoint>(ctx, CHECKPOINT_PREFIX + id);
-  if (!checkpoint || checkpoint.pending) throw new Error("That checkpoint has expired or was removed.");
+  if (!checkpoint || checkpoint.pending) throw Object.assign(new Error("That checkpoint has expired or was removed."), { code: "not_found" });
   return checkpoint;
 }
 
@@ -154,10 +154,10 @@ async function exchangePendingCheckpoint(ctx: WorkerCtx, pending: StoredCheckpoi
 
 async function makeCheckpoint(ctx: WorkerCtx, path: string, label: string) {
   const r = await stat(ctx, path);
-  if (!r.exists || r.kind !== "file") throw new Error(`${path} is not an existing file to checkpoint.`);
-  if ((r.size ?? 0) > MAX_KV_VALUE_BYTES) throw new Error(CHECKPOINT_SIZE_ERROR);
+  if (!r.exists || r.kind !== "file") throw Object.assign(new Error(`${path} is not an existing file to checkpoint.`), { code: "invalid_input" });
+  if ((r.size ?? 0) > MAX_KV_VALUE_BYTES) throw Object.assign(new Error(CHECKPOINT_SIZE_ERROR), { code: "invalid_input" });
   const { content } = await readWire(ctx, path);
-  if (encoder.encode(JSON.stringify(content)).byteLength > MAX_KV_VALUE_BYTES) throw new Error(CHECKPOINT_SIZE_ERROR);
+  if (encoder.encode(JSON.stringify(content)).byteLength > MAX_KV_VALUE_BYTES) throw Object.assign(new Error(CHECKPOINT_SIZE_ERROR), { code: "invalid_input" });
   const hash = contentHash(content);
   const existingRows = await checkpointRows(ctx);
   const records = committedCheckpoints(existingRows);
@@ -475,7 +475,7 @@ export default defineWorker<FilesActions>({
   async "files.search.v1"(input, ctx) {
     // With `since` or `until`, only files last changed in that time count, and no words are needed: all of them are listed.
     const since = changeTime(input?.since, "since"), until = changeTime(input?.until, "until"), timed = since !== undefined || until !== undefined;
-    if (typeof input?.query !== "string" || (!input.query.trim() && !timed)) throw new Error('Enter a file name or text to search for.');
+    if (typeof input?.query !== "string" || (!input.query.trim() && !timed)) throw Object.assign(new Error('Enter a file name or text to search for.'), { code: "invalid_input" });
     const query = foldSearchCase(input.query.trim());
     const start = requireSafePath(input.path ?? "");
     const depthLimit = limitNumber(input.maxDepth, 5, MAX_SEARCH_DEPTH);
@@ -566,7 +566,7 @@ export default defineWorker<FilesActions>({
     const maxBytes = limitNumber(input.maxBytes, MAX_PREVIEW_BYTES, MAX_FILE_BYTES);
     const meta = await stat(ctx, path);
     if (!meta.exists) throw coded("not_found", `${path} no longer exists.`);
-    if (meta.kind !== "file") throw new Error(`${path} is not a regular file.`);
+    if (meta.kind !== "file") throw Object.assign(new Error(`${path} is not a regular file.`), { code: "invalid_input" });
     const size = meta.size ?? 0;
     const recordRecent = () => input.trackRecent === false ? undefined : noteRecent(ctx, path, size, meta.mtime ?? Date.now());
     if (isPdf(path) || isImage(path)) { await recordRecent(); return { path, size, preview: previewOf(path, "", size) }; }
@@ -589,11 +589,11 @@ export default defineWorker<FilesActions>({
 
   async "files.write.v1"(input, ctx) {
     const path = requireOutsideTrash(input?.path);
-    if (typeof input?.content !== "string") throw new Error('"content" must be text.');
+    if (typeof input?.content !== "string") throw Object.assign(new Error('"content" must be text.'), { code: "invalid_input" });
     const bytes = encoder.encode(input.content).byteLength;
-    if (bytes > MAX_FILE_BYTES) throw new Error(`Writes are limited to ${formatBytes(MAX_FILE_BYTES)}.`);
+    if (bytes > MAX_FILE_BYTES) throw Object.assign(new Error(`Writes are limited to ${formatBytes(MAX_FILE_BYTES)}.`), { code: "invalid_input" });
     const before = await stat(ctx, path);
-    if (before.exists && before.kind !== "file") throw new Error(`${path} is not a regular file and cannot be written here.`);
+    if (before.exists && before.kind !== "file") throw Object.assign(new Error(`${path} is not a regular file and cannot be written here.`), { code: "invalid_input" });
     const expected = input.expectedRevision;
     // A guarded write's refusal carries `conflict`, so a caller (Mini's Agent, Stain's "Swap in the file too") can tell it
     // from any other failure; the words are as before.
@@ -620,15 +620,15 @@ export default defineWorker<FilesActions>({
     const path = requireOutsideTrash(input?.path);
     const name = requireLeafName(path.split("/").at(-1));
     const content = input.content ?? "";
-    if (typeof content !== "string") throw new Error('"content" must be text.');
+    if (typeof content !== "string") throw Object.assign(new Error('"content" must be text.'), { code: "invalid_input" });
     const bytes = encoder.encode(content).byteLength;
-    if (bytes > MAX_FILE_BYTES) throw new Error(`Files are limited to ${formatBytes(MAX_FILE_BYTES)}.`);
+    if (bytes > MAX_FILE_BYTES) throw Object.assign(new Error(`Files are limited to ${formatBytes(MAX_FILE_BYTES)}.`), { code: "invalid_input" });
     const folder = parentPath(path);
     if (folder) {
       const parent = await stat(ctx, folder);
       if (!parent.exists || parent.kind !== "dir") throw coded("not_found", `The folder ${folder} does not exist.`);
     }
-    if ((await stat(ctx, path)).exists) throw new Error(`"${name}" already exists in this folder.`);
+    if ((await stat(ctx, path)).exists) throw Object.assign(new Error(`"${name}" already exists in this folder.`), { code: "conflict" });
     await ctx.cap("host.fs", "create", { path: hostPath(path), content });
     await origins.note(ctx, { path, by: keeper(ctx), size: bytes });
     return { path, bytes, undo: undoNewFile(path, content) };
@@ -658,7 +658,7 @@ export default defineWorker<FilesActions>({
 
   async "files.rename.v1"(input, ctx) {
     const from = requireOutsideTrash(input?.path);
-    if (!from) throw new Error("The workspace folder itself cannot be renamed.");
+    if (!from) throw Object.assign(new Error("The workspace folder itself cannot be renamed."), { code: "invalid_input" });
     const name = requireLeafName(input.name);
     const to = requireOutsideTrash(joinPath(parentPath(from), name));
     if (to === from) return { path: to, from };
@@ -667,7 +667,7 @@ export default defineWorker<FilesActions>({
     // A case-only rename ("a.txt" -> "A.txt") stats as "existing" on a case-insensitive disk, so ask the folder listing for the exact name.
     const caseOnly = to.toLowerCase() === from.toLowerCase();
     const taken = caseOnly ? (await listWire(ctx, parentPath(from))).some((e) => e.name === name) : (await stat(ctx, to)).exists;
-    if (taken) throw new Error(`"${name}" already exists in this folder.`);
+    if (taken) throw Object.assign(new Error(`"${name}" already exists in this folder.`), { code: "conflict" });
     if (caseOnly) {
       // The host never replaces a folder and treats the lowercase twin as existing, so hop through a temporary name.
       const temp = joinPath(parentPath(from), `.rename-${crypto.randomUUID()}`);
@@ -932,9 +932,9 @@ export default defineWorker<FilesActions>({
     const checkpoint = await getCheckpoint(ctx, input.id);
     const path = requireSafePath(checkpoint.path);
     const original = await kv.get<string>(ctx, checkpoint.contentKey);
-    if (original === null) throw new Error("The checkpoint content is no longer available.");
+    if (original === null) throw Object.assign(new Error("The checkpoint content is no longer available."), { code: "conflict" });
     const currentMeta = await stat(ctx, path);
-    if (currentMeta.exists && currentMeta.kind !== "file") throw new Error(`${path} is no longer a regular file.`);
+    if (currentMeta.exists && currentMeta.kind !== "file") throw Object.assign(new Error(`${path} is no longer a regular file.`), { code: "conflict" });
     let current = "";
     if (currentMeta.exists && currentMeta.kind === "file") current = (await readWire(ctx, path)).content;
     return { checkpoint, diff: unifiedDiff(original, current), currentExists: !!currentMeta.exists, review: { path, currentHash: currentMeta.exists ? contentHash(current) : null } };
@@ -944,9 +944,9 @@ export default defineWorker<FilesActions>({
     const checkpoint = await getCheckpoint(ctx, input.id);
     const path = requireOutsideTrash(checkpoint.path);
     const content = await kv.get<string>(ctx, checkpoint.contentKey);
-    if (content === null) throw new Error("The checkpoint content is no longer available.");
+    if (content === null) throw Object.assign(new Error("The checkpoint content is no longer available."), { code: "conflict" });
     const current = await stat(ctx, path);
-    if (current.exists && current.kind !== "file") throw new Error(`${path} is no longer a regular file and cannot be restored safely.`);
+    if (current.exists && current.kind !== "file") throw Object.assign(new Error(`${path} is no longer a regular file and cannot be restored safely.`), { code: "conflict" });
     const review = input.review;
     let checkedText: string | undefined;
     const stale = () => new Error("The file changed since you reviewed this checkpoint. Compare again before restoring.");

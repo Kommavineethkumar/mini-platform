@@ -143,3 +143,13 @@ With **Live board** on in Settings › Labs (off by default), a chat has two sid
 The board also explains the work while it goes on, as a film to watch or an article to read, and has a box to ask or steer from: [It explains itself](canvas.md#it-explains-itself).
 
 What you change on the board reaches the Agent as a suggestion about the work, never as an order. It answers every change, and it does not take a step that cannot be undone while one is unanswered.
+
+## When a step fails
+
+A step that fails says what happened and what to do next, in one short shape for every app: `Error (not_found): There is no such note. Do not guess another id or name: look it up with notes__search__v1.` A wrong request lists every field to put right at once. A read that failed for a passing reason is tried once more by Mini itself. A change whose answer was lost is looked into before it is made again, so nothing is added twice.
+
+A no is not a failure to work around. What a person, a rule, a missing permission or the sandbox refused is not sent again in that run, and the agent is told not to reach the same thing another way. Only a new message from the person lifts it. When Mini is locked, the agent stops at the first app instead of trying the others.
+
+The same failing call is answered without the app while nothing has changed (`HOLD_MS`). It is stopped after four in a row, or five with other calls in between, and the agent then gets one reply without tools to say what is done and what did not work.
+
+The code is `apps/agent/src/core/step-failure.ts` and `NoProgressDetector` in `resilience.ts`; the tests are `test/step-failure.test.ts` and the "Goes wrong" tasks of `pnpm eval:agent`. How apps word a failure: [actions and agents](../../developer/actions-and-agents.md).

@@ -78,10 +78,10 @@ function fingerprint(text: string): string {
 /** What was asked, checked and cut. The id follows from the meeting, the source and the words, so a second press is the first one again. */
 export function bringOf(input: MeetingAddInput, by: string | undefined, now: number): Bring {
   const m = meetingOf(input, input?.start);
-  if (typeof input.title !== "string") throw new Error('"title" must be the event\'s title');
-  if (input.end !== undefined && (!isTime(input.end) || input.end <= m.start)) throw new Error('"end" must be a time after "start"');
+  if (typeof input.title !== "string") throw Object.assign(new Error('"title" must be the event\'s title'), { code: "invalid_input" });
+  if (input.end !== undefined && (!isTime(input.end) || input.end <= m.start)) throw Object.assign(new Error('"end" must be a time after "start"'), { code: "invalid_input" });
   const line = agendaLines(oneLine(input.text, WORDS))[0];
-  if (!line) throw new Error('"text" must say what to bring up');
+  if (!line) throw Object.assign(new Error('"text" must say what to bring up'), { code: "invalid_input" });
   const from = bringFrom(input.from);
   return {
     id: `b_${fingerprint(JSON.stringify([m.key, from?.app ?? "", Object.entries(from?.params ?? {}).sort(), line]))}`,

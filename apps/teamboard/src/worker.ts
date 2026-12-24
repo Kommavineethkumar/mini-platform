@@ -98,15 +98,15 @@ export function fieldInfo(d: FieldDef): FieldInfo {
  */
 export function fieldsInput(defs: FieldDef[], input: unknown, people: Person[], meId: string): Record<string, unknown> | undefined {
   if (input === undefined || input === null) return undefined;
-  if (typeof input !== "object" || Array.isArray(input)) throw new Error('"fields" must be an object like {"Priority": "High"}.');
+  if (typeof input !== "object" || Array.isArray(input)) throw Object.assign(new Error('"fields" must be an object like {"Priority": "High"}.'), { code: "invalid_input" });
   const out: Record<string, unknown> = {};
   for (const [key, raw] of Object.entries(input as Record<string, unknown>)) {
     const def = findField(visibleFields(defs), key);
-    if (!def) throw new Error(`This board has no field "${key}". Fields: ${visibleFields(defs).map((d) => d.name).join(", ") || "none (an admin can add some in the board settings)"}.`);
+    if (!def) throw Object.assign(new Error(`This board has no field "${key}". Fields: ${visibleFields(defs).map((d) => d.name).join(", ") || "none (an admin can add some in the board settings)"}.`), { code: "invalid_input" });
     let v = raw;
     if (def.type === "person" && typeof raw === "string" && raw.trim()) {
       const id = assigneeUserId(resolveAssignee(raw, people, meId));
-      if (!id) throw new Error(`${def.name} needs a person on this board, not "${raw}".`);
+      if (!id) throw Object.assign(new Error(`${def.name} needs a person on this board, not "${raw}".`), { code: "invalid_input" });
       v = id;
     } else if (def.type === "agent" && typeof raw === "string") {
       v = raw.trim().replace(/^agent:/i, "").trim() || null;
@@ -211,9 +211,9 @@ const need = (ctx: WorkerCtx): BoardApi => (isPersonal(ctx) ? personalApi(boardS
 /** The board of a project the caller names (an id from `teamboard.projects.list.v1`); the current board when none is named. Only organisations have projects. */
 function needIn(ctx: WorkerCtx, project: unknown): BoardApi {
   if (project === undefined) return need(ctx);
-  if (typeof project !== "string" || !/^[A-Za-z0-9_.:-]{1,80}$/.test(project.trim())) throw new Error('"project" must be a project id from teamboard.projects.list.v1.');
+  if (typeof project !== "string" || !/^[A-Za-z0-9_.:-]{1,80}$/.test(project.trim())) throw Object.assign(new Error('"project" must be a project id from teamboard.projects.list.v1.'), { code: "invalid_input" });
   const id = project.trim();
-  if (isPersonal(ctx)) throw new Error("A personal board has no projects: leave project out.");
+  if (isPersonal(ctx)) throw Object.assign(new Error("A personal board has no projects: leave project out."), { code: "conflict" });
   return boardApi(capClient(ctx), { ...(ctx.context as Ctx), project: id });
 }
 
@@ -286,19 +286,19 @@ function makeMe(ctx: WorkerCtx): (assignee: unknown) => Promise<string> {
 }
 
 function requireText(v: unknown, what: string, max: number): string {
-  if (typeof v !== "string" || !v.trim()) throw new Error(`"${what}" is required.`);
-  if (v.trim().length > max) throw new Error(`"${what}" is too long (up to ${max} characters).`);
+  if (typeof v !== "string" || !v.trim()) throw Object.assign(new Error(`"${what}" is required.`), { code: "invalid_input" });
+  if (v.trim().length > max) throw Object.assign(new Error(`"${what}" is too long (up to ${max} characters).`), { code: "invalid_input" });
   return v.trim();
 }
 
 function requireId(v: unknown): string {
-  if (typeof v !== "string" || !/^tsk_[a-z0-9]+$/i.test(v.trim())) throw new Error('"id" must be a task id from teamboard.tasks.list.v1.');
+  if (typeof v !== "string" || !/^tsk_[a-z0-9]+$/i.test(v.trim())) throw Object.assign(new Error('"id" must be a task id from teamboard.tasks.list.v1.'), { code: "invalid_input" });
   return v.trim();
 }
 
 function labelsOf(v: unknown): string[] | undefined {
   if (v === undefined) return undefined;
-  if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) throw new Error('"labels" must be a list of strings.');
+  if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) throw Object.assign(new Error('"labels" must be a list of strings.'), { code: "invalid_input" });
   return v as string[];
 }
 
@@ -307,7 +307,7 @@ const DUE_WORDS: Record<string, number> = { today: 0, tomorrow: 1, "in a week": 
 
 function dueOf(v: unknown): string | null | undefined {
   if (v === undefined || v === null) return v as undefined | null;
-  if (typeof v !== "string") throw new Error('"due" must be a date like 2026-12-01.');
+  if (typeof v !== "string") throw Object.assign(new Error('"due" must be a date like 2026-12-01.'), { code: "invalid_input" });
   const days = DUE_WORDS[v.trim().toLowerCase()];
   if (days === undefined) return v.trim() === "" ? null : v.trim();
   const now = new Date();
@@ -476,7 +476,7 @@ export default defineWorker<Actions>({
     const col = resolveColumn(data.board.columns, input?.column);
     const limit = Math.max(1, Math.min(Number(input?.limit) || 200, 500));
     const want = input?.fields;
-    if (want !== undefined && (typeof want !== "object" || want === null || Array.isArray(want))) throw new Error('"fields" must be an object like {"Priority": "High"}.');
+    if (want !== undefined && (typeof want !== "object" || want === null || Array.isArray(want))) throw Object.assign(new Error('"fields" must be an object like {"Priority": "High"}.'), { code: "invalid_input" });
     const defs = data.board.fields ?? [];
     const done = boardDoneColumn(data.board);
     const tasks = data.tasks
@@ -591,14 +591,14 @@ export default defineWorker<Actions>({
     const fields = fieldsInput(data.board.fields ?? [], input.fields, data.people, input.fields ? await me("me") : "");
     const patch = {
       title: input.title === undefined ? undefined : requireText(input.title, "title", 200),
-      notes: input.notes === undefined ? undefined : typeof input.notes === "string" ? input.notes : (() => { throw new Error('"notes" must be a string.'); })(),
+      notes: input.notes === undefined ? undefined : typeof input.notes === "string" ? input.notes : (() => { throw Object.assign(new Error('"notes" must be a string.'), { code: "invalid_input" }); })(),
       column,
       assignee,
       due: dueOf(input.due),
       labels: labelsOf(input.labels),
       fields,
     };
-    if (Object.values(patch).every((v) => v === undefined)) throw new Error("Nothing to change: pass title, notes, column, assignee, due, labels or fields.");
+    if (Object.values(patch).every((v) => v === undefined)) throw Object.assign(new Error("Nothing to change: pass title, notes, column, assignee, due, labels or fields."), { code: "invalid_input" });
     const before = data.tasks.find((t) => t.id === id);
     const was = before && { ...before };
     const via = viaOf(ctx.actor);

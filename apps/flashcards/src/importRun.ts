@@ -52,7 +52,7 @@ export async function addPart(ctx: WorkerCtx, part: PartInput): Promise<{ /** Nu
   const id = part.import ?? newId(), key = IMPORT + id, { deck } = part;
   if (part.import === undefined) for (const old of (await imports(ctx)).slice(KEEP - 1)) await ctx.cap("storage.kv", "deleteMany", { keys: [IMPORT + old.id] });
   const done = await editBooks(ctx, [{ id: deck.id, ...(part.create ? { create: deck } : {}) }], ([book], beside) => {
-    if (!book) throw new Refusal("That deck is no longer here.", "gone");
+    if (!book) throw new Refusal("That deck is no longer here.", "not_found");
     // What is in a shared deck goes to everyone there. An import is for the person alone.
     if (book.deck.team) throw new Refusal(`${book.deck.name} is shared with ${book.deck.team.where}. Import into a deck of your own instead.`, "conflict");
     const was = readImported(beside[key]);
@@ -98,7 +98,7 @@ export async function takeBackImport(ctx: WorkerCtx, wanted: unknown): Promise<{
       }
     } catch (e) {
       // A deck deleted since took its cards along.
-      if (!(e instanceof Refusal && e.code === "gone")) throw e;
+      if (!(e instanceof Refusal && e.code === "not_found")) throw e;
     }
   }
   await ctx.cap("storage.kv", "deleteMany", { keys: [key] });

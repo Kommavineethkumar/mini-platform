@@ -91,7 +91,7 @@ const newTags = () => {
   let n = 0;
   return () => `${start}${(n++).toString(36).padStart(3, "0")}${Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => (b % 36).toString(36)).join("")}`;
 };
-const oneBook = ([book]: Book[]): Book => { if (!book) throw new Refusal(DECK_GONE, "gone"); return book; };
+const oneBook = ([book]: Book[]): Book => { if (!book) throw new Refusal(DECK_GONE, "not_found"); return book; };
 
 function pairsOf(input: { cards?: unknown; front?: unknown; back?: unknown }): Pair[] {
   const list: unknown[] = Array.isArray(input.cards) ? input.cards : [{ front: input.front, back: input.back }];
