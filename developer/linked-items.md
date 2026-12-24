@@ -4,7 +4,7 @@ A person can link an item of one app to items of others: a bill to its note and 
 from one to the other, and an assistant can follow it too. Your app keeps **owning and storing** its items. Mini keeps only which two belong
 together, by your app's id and the item's key, and asks your app what the item is called each time.
 
-Apps that take part today: Bills, Notes and Schedule. The shapes and helpers are in `@mini/sdk/linked`.
+Apps that take part today: Belongings, Bills, Chores, Cookbook, Notes, Schedule and Trips. The shapes and helpers are in `@mini/sdk/linked`.
 
 ## 1. Give each item a key
 
