@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// The door, rendered in Settings › Accounts › Connect a portal: with the lab off the invite form joins as before; with it
+// The door, rendered in Settings › Accounts › Join an organisation: with the lab off the invite form joins as before; with it
 // on, the form's button and Enter open the door (one read-only preview GET, no join), Not now joins nothing, Accept runs
 // the same join exactly once, a failed join goes back to the form, and a good one ends in the lobby.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

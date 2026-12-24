@@ -5,7 +5,7 @@
 //     Your question was answered         since you last had the session open
 //     2 questions open                   asked by others, or by Builder, and not answered by anyone
 //     4 new cards since you looked       written by others
-//     3 decided, 5 actions               what it came to, quietly, when nothing above waits there (`resultOf`)
+//     3 decided, 5 actions               what it came to, quietly, when nothing above waits there (cameTo.ts)
 //     12 cards                           when it has come to nothing yet
 //
 // What you wrote yourself never counts. A line never quotes a card. When you last had a session open is kept on this device
@@ -17,6 +17,7 @@
 import type { MiniCollab } from "@mini/sdk";
 import { openIn, questionsOf } from "./answers";
 import { lastSeen } from "./catchUp";
+import { cameTo, keepCameTo, type CameTo } from "./cameTo";
 import { onDevice } from "./kept";
 import type { Landing } from "./landing";
 import { roomOf, validItem, type Entry, type Item, type Kind, type Listed, type SessionList } from "./model";
@@ -141,7 +142,7 @@ async function entriesOf<T>(pane: WaitingPane, name: string, validate: (id: stri
     if (room.scope.key !== pane.scope) return null;
     await roomSettled(room as never);
     if (room.status === "loading" || room.status === "closed" || room.status === "access-removed") return null;
-    return { entries: room.entries().map((e) => ({ id: e.id, value: e.value as T })), me: (room.scope.self ?? ME).id };
+    return { entries: room.entries().map((e) => ({ id: e.id, value: e.value as T })), live: room.status === "live", me: (room.scope.self ?? ME).id };
   } catch {
     return null;
   } finally {
@@ -149,19 +150,24 @@ async function entriesOf<T>(pane: WaitingPane, name: string, validate: (id: stri
   }
 }
 
-/** What waits in each of these sessions, for those that could be read before `stop`: null where nothing does. */
+/** What waits in each of these sessions, for those that could be read before `stop`: null where nothing does. What each came to is
+ *  kept on this device as well (cameTo.ts). */
 export async function readWaiting(rows: readonly Pick<Listed, "session" | "kind">[], pane: WaitingPane, clock: () => number = Date.now): Promise<Map<string, Waiting | null>> {
-  const out = new Map<string, Waiting | null>();
+  const out = new Map<string, Waiting | null>(), results = new Map<string, CameTo | null>(), whose = onDevice.turn;
   const todo = rows.slice(0, WAITING_SESSIONS);
   const worker = async () => {
     for (let row = todo.shift(); row && !pane.stop(); row = todo.shift()) {
       const { session, kind } = row;
       const board = await entriesOf<Item>(pane, roomOf(session), validItem);
       if (!board) continue;
+      const result = cameTo(board.entries, kind, board.me, clock());
+      // Offline a session can look empty because it was never read here: that takes nothing away.
+      if (result || board.live) results.set(session, result);
       const pins = pane.pins && !pane.stop() ? await entriesOf<PinItem>(pane, pinsRoomOf(session), validPin) : null;
       out.set(session, waitingIn({ entries: board.entries, pins: pins?.entries, read: readSeen(session), kind, me: board.me, looked: lookedAt(pane.scope, session), now: clock() }));
     }
   };
   await Promise.all(Array.from({ length: AT_ONCE }, worker));
+  if (onDevice.turn === whose) keepCameTo(pane.scope, results);
   return out;
 }
