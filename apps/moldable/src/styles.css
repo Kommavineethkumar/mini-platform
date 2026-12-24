@@ -73,7 +73,9 @@
 .mo-dock-head { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--hair); flex: none; }
 .mo-crumbs { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; overflow: hidden; }
 .mo-crumb { min-height: 28px; max-width: 160px; padding: 0 var(--sp-2); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mo-crumb:hover { background: var(--hover); }
+.mo-crumb:hover { background: var(--hover); color: var(--ink); }
+/* The crumbs and the tabs scroll in a strip that clips, so their ring is drawn inside. */
+.mo-crumb:focus-visible, .mo-tabs [role="tab"]:focus-visible { outline-offset: -2px; }
 .mo-crumb[aria-current] { color: var(--ink); font-weight: var(--fw-semibold); }
 .mo-panes { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; }
 .mo-pane { flex: 0 0 400px; min-width: 320px; display: flex; flex-direction: column; min-height: 0; overflow-y: auto; background: var(--ground); border-top: 2px solid transparent; border-left: 1px solid var(--hair); scroll-snap-align: start; animation: mo-in var(--dur-fast) ease-out; }
