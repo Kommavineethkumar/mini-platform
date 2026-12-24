@@ -7,6 +7,7 @@ import { seesAdminGroup, isAdminRole, canOpenSection, type SectionId } from "./p
 import { createCoalescer, publishLive, scopesOf, subscribeLive, touches, type HostPortalEvent, type LiveScope } from "./live";
 import type { Me, MeOrg, Member, Org } from "./types";
 import { bare, hostOf } from "./util";
+import { readWaiting, waitingTotal } from "./waitingApprovals";
 
 export interface Badges { approvals: number; catalog: number; devices: number; members: number; invited: number }
 export interface Nav { section: SectionId; params: Record<string, string> }
@@ -72,15 +73,6 @@ export type Boot =
   | { state: "error"; message: string; /** The sign-in itself is gone: show how to sign in again, not just a retry. */ signedOut?: boolean; /** The failure itself, so Pre-mended's card can say what happened and what is safe. */ error?: PortalError }
   | { state: "empty" } // signed in, no organisation on this portal
   | { state: "ready"; session: Session };
-
-/** Count of things waiting on this person: catalog reviews plus agent requests. */
-export async function pendingCount(org: string): Promise<{ listings: number; agent: number }> {
-  const [l, a] = await Promise.all([
-    api.pendingListings(org).then((x) => x.length, () => 0),
-    api.agentRequests(org, "pending").then((x) => x.length, () => 0),
-  ]);
-  return { listings: l, agent: a };
-}
 
 /** The boot state for a failed call: a signed-out screen when the sign-in is gone, a plain error otherwise. */
 export function bootErrorFor(e: unknown): Extract<Boot, { state: "error" }> {
@@ -149,11 +141,12 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
   const refreshBadges = useCallback(async () => {
     if (!org || !seesAdminGroup(role)) { setBadges({ approvals: 0, catalog: 0, devices: 0, members: 0, invited: 0 }); return; }
     const id = bare(org.id);
-    const [p, ov] = await Promise.all([pendingCount(id), isAdminRole(role) ? api.overview(id).catch((e) => { endedCheck(e); return null; }) : Promise.resolve(null)]);
-    setBadges({ approvals: p.agent, catalog: p.listings, devices: ov?.devicesWaiting ?? 0, members: ov?.members ?? 0, invited: ov?.invited ?? 0 });
+    // Approvals holds every kind; Devices and Catalog say their own part of it beside their pages.
+    const [w, ov] = await Promise.all([readWaiting(id, account, role), isAdminRole(role) ? api.overview(id).catch((e) => { endedCheck(e); return null; }) : Promise.resolve(null)]);
+    setBadges({ approvals: waitingTotal(w), catalog: w.listings.length, devices: w.devices.length, members: ov?.members ?? 0, invited: ov?.invited ?? 0 });
     // Island: pending approvals for admins.
-    try { const n = p.agent + p.listings; if (n > 0) mini.ui.island("admin", approvalsText(n)); else mini.ui.island("idle", ""); } catch { /* not ready */ }
-  }, [org?.id, role, endedCheck]);
+    try { const n = waitingTotal(w); if (n > 0) mini.ui.island("admin", approvalsText(n)); else mini.ui.island("idle", ""); } catch { /* not ready */ }
+  }, [org?.id, role, account, endedCheck]);
 
   useEffect(() => { setOrgInfo(undefined); if (org) void reloadOrg(); }, [org?.id]);
   useEffect(() => { void reloadPeople(); }, [nav.section, reloadPeople]);

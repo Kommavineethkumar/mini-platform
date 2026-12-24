@@ -1016,3 +1016,27 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .date-menu-name { font-weight: var(--fw-semibold); }
 .date-menu-said { color: var(--muted); font-size: var(--fs-sm); }
 .date-menu-head { margin: 0; padding: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+/* ---------------------------------------------------------------- your events from other workspaces (AwayEvents.tsx, PlacesLine.tsx)
+   Solid like events, because they are: only the stripe, the dot and a light tint take the place's colour, which the shell hands over.
+   The words stay in ink, so any colour reads, in light and dark. */
+.schedule-app .away { --k: var(--place); --k-wash: color-mix(in srgb, var(--place) 8%, var(--ground)); --k-ink: var(--ink); }
+.schedule-app .ev-body.away { cursor: pointer; touch-action: auto; }
+.schedule-app .ev-body.away :is(.ev-time, .ev-meta) { color: var(--ink2); }
+.schedule-app .away:is(.ev-body, .month-ev).past { --k-wash: var(--ground); --k-ink: var(--ink2); border-left-color: color-mix(in srgb, var(--place) 50%, var(--ground)); }
+.place-dot { flex: none; box-sizing: border-box; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--place); }
+.schedule-app .ev:is(.sm, .md) .ev-title .place-dot { margin-top: var(--sp-1); }
+.clash-mark { flex: none; display: inline-flex; color: var(--warn-ink); }
+.schedule-app .mark.clash-said { color: var(--ink2); white-space: normal; }
+.schedule-app .places-line { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); padding: var(--sp-1) var(--sp-35); border-bottom: 1px solid var(--hair); }
+.schedule-app .places-line .place-chip { min-width: 0; max-width: 100%; }
+.schedule-app .places-line .mini-chip-t { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.schedule-app .places-note { min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.schedule-app .places-clash { margin-left: auto; }
+.away-card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-width: 0; padding: var(--sp-2); font-size: var(--fs-sm); }
+.away-title, .away-when, .away-where, .away-clash { max-width: 100%; margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.away-title { display: flex; align-items: baseline; gap: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.away-where { color: var(--muted); }
+.away-clash, .event-form .also-then { display: flex; align-items: center; gap: var(--sp-1); color: var(--ink2); }
+.away-go { max-width: 100%; margin-top: var(--sp-1); }
+.away-go-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (forced-colors: active) { .place-dot { border: 1px solid CanvasText; } }

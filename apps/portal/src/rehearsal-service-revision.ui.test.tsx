@@ -21,10 +21,10 @@ vi.mock("@mini/sdk", async original => ({
 }));
 const root = document.body.appendChild(document.createElement("div"));
 const panel = () => root.querySelector('[aria-label="Opened rehearsal"]');
-const status = () => panel()?.querySelector('[aria-label="Service revision"] [role="status"]')?.textContent;
+const status = () => panel()?.querySelector('[aria-label="Service version"] [role="status"]')?.textContent;
 const button = (label: string | RegExp) => [...root.querySelectorAll("button")].find(b =>
   label instanceof RegExp ? label.test(b.textContent ?? "") : b.textContent?.trim() === label);
-const checkLabel = "Check service revision";
+const checkLabel = "Check service version";
 const click = async (label: string | RegExp) => {
   await vi.waitFor(() => expect(button(label)?.disabled, String(label)).toBe(false));
   await act(async () => button(label)?.click());
@@ -127,8 +127,8 @@ it("checks only the received service, refreshing the exact old comparison withou
   await click(checkLabel);
   expect(status()).toBe("Checking service listing…");
   await act(async () => second.resolve({ offered: [decoy, listing(2)] }));
-  await vi.waitFor(() => expect(status()).toBe("Historical: your directory lists a newer service revision."));
-  expect(panel()?.textContent).toContain("Release checks · revision 1");
+  await vi.waitFor(() => expect(status()).toBe("Historical: your directory lists a newer service version."));
+  expect(panel()?.textContent).toContain("Release checks · version 1");
   expect(panel()?.textContent).toContain(publication.comparisonDigest.slice(0, 16));
   expect(panel()?.textContent).toContain("Acknowledged");
   expect(panel()?.textContent).not.toContain(decoy.id);
@@ -150,12 +150,12 @@ it("uses only the sender’s visible managed listing and refuses absent, conflic
   ]) {
     state.setDirectory(directory);
     await click(checkLabel);
-    await vi.waitFor(() => expect(status()).toBe("Service revision could not be verified."));
+    await vi.waitFor(() => expect(status()).toBe("Service version could not be verified."));
     expect(panel()?.textContent).toContain("Acknowledged");
   }
   state.setDirectory({ canManage: true, offered: [decoy], managed: [listing(2)] });
   await click(checkLabel);
-  await vi.waitFor(() => expect(status()).toBe("Historical: your directory lists a newer service revision."));
+  await vi.waitFor(() => expect(status()).toBe("Historical: your directory lists a newer service version."));
   expect(reads(offerPath("eng"))).toHaveLength(6);
   expect(reads(offerPath("ops"))).toHaveLength(0);
   expect(fx.request.mock.calls.every(c => c[1] === "GET")).toBe(true);
@@ -189,7 +189,7 @@ it("shows an unverified service without clearing feedback, but closes the exact 
     feedbackBox.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await click(checkLabel);
-  await vi.waitFor(() => expect(status()).toBe("Service revision could not be verified."));
+  await vi.waitFor(() => expect(status()).toBe("Service version could not be verified."));
   expect(panel()?.querySelector("textarea")?.value).toBe("Continue to review these offline results.");
 
   state.setDirectory({ offered: [listing(2)] });
@@ -210,7 +210,7 @@ it("does not apply a valid directory result to a freshly mismatched rehearsal", 
   await show("received");
   state.setCard({ publication: { ...publication, reviewBinding: "d".repeat(64) }, decision });
   await click(checkLabel);
-  await vi.waitFor(() => expect(status()).toBe("Service revision could not be verified."));
+  await vi.waitFor(() => expect(status()).toBe("Service version could not be verified."));
   expect(panel()?.textContent).toContain("Acknowledged");
   expect(panel()?.textContent).not.toContain("Historical:");
   expect(reads(snapshotPath)).toHaveLength(2);
@@ -228,12 +228,12 @@ it("starts a new service directory read on the click even when the same GET was 
     state.setDirectory({ offered: [listing(2)] });
     await click(checkLabel);
     await vi.waitFor(() => expect(reads(offerPath("ops"))).toHaveLength(2));
-    await vi.waitFor(() => expect(status()).toBe("Historical: your directory lists a newer service revision."));
+    await vi.waitFor(() => expect(status()).toBe("Historical: your directory lists a newer service version."));
     expect(reads(snapshotPath)).toHaveLength(2);
   } finally {
     await act(async () => { prior.resolve({ offered: [listing(1)] }); await pending; });
   }
-  expect(status()).toBe("Historical: your directory lists a newer service revision.");
+  expect(status()).toBe("Historical: your directory lists a newer service version.");
   expect(panel()?.textContent).toContain("Acknowledged");
   expect(fx.request.mock.calls.every(c => c[0] === "receiver" && c[1] === "GET")).toBe(true);
 });
