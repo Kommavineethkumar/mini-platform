@@ -441,6 +441,10 @@
           },
           "undo": {
             "type": "object",
+            "description": "On a personal board: how to take the new task away again, while nothing was changed on it. One of Board's own actions and its input, with what it does in a line."
+          },
+          "undo": {
+            "type": "object",
             "description": "On a personal board: how to take the task away again, one of Board's own actions and its input.",
             "properties": {
               "action": {
@@ -1313,6 +1317,7 @@
           "id": "teamboard.task.create.v1",
           "label": "Add a task for today",
           "field": "title",
+          "day": "due",
           "input": {
             "due": "today"
           },
@@ -1413,6 +1418,7 @@
           "id": "teamboard.task.create.v1",
           "label": "Add a task",
           "field": "title",
+          "day": "due",
           "input": {
             "assignee": "me"
           },
