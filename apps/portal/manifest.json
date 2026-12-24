@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.portal",
   "name": "Portal",
-  "version": "0.29.2",
+  "version": "0.34.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Your organisations on a Mini portal: messages, people, workspaces, requests, and for admins members, policies, catalog, approvals, devices and audit.",
   "icon": "icon.svg",
@@ -192,7 +192,7 @@
       "preview": {
         "kind": "list",
         "title": "Organisation",
-        "subtitle": "Acme \u00b7 Admin",
+        "value": 6, "unit": "to review", "subtitle": "to review",
         "items": [
           {
             "title": "Members",
@@ -264,7 +264,7 @@
           }
         ],
         "footer": {
-          "text": "Open the Portal",
+          "text": "Open the Portal · Acme",
           "open": {
             "app": "dev.mini.portal",
             "view": "main"

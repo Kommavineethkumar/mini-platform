@@ -1,4 +1,4 @@
-// Look again (Labs): "Forget what Mini saw" on the History page. Shown only with the switch on; deletes every page-text snapshot
+// Look again: "Forget what Mini saw" on the History page. Shown only with the switch on; deletes every page-text snapshot
 // after a confirmation that it can't be undone. Below it, the sites the person chose never to keep ("Never keep this site" in the
 // change panel), each with a way to take it off the list. Forgetting does not empty that list: it is a choice, not what Mini saw.
 // Then the sites the person signed in to, through Mini (a Vault login filled, the sign-in dialog answered) or on the page's own

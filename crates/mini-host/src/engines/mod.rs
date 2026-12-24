@@ -112,8 +112,11 @@ fn parse_color_scheme(scheme: &str) -> MiniResult<Option<&'static str>> {
     }
 }
 /// The answer of `conditions`. A fact the system does not give is left out: a caller then goes ahead without it.
-fn conditions(sample: cef::ResourceSample, power: Option<crate::power::Power>, paused: bool) -> Value {
+fn conditions(sample: cef::ResourceSample, power: Option<crate::power::Power>, paused: bool, cut_off: bool) -> Value {
     let mut out = json!({ "paused": paused });
+    if cut_off {
+        out["online"] = json!(false);
+    }
     if sample.total_mem_bytes > 0 {
         out["totalMemoryBytes"] = json!(sample.total_mem_bytes);
         out["availableMemoryBytes"] = json!(sample.available_mem_bytes);
@@ -123,6 +126,15 @@ fn conditions(sample: cef::ResourceSample, power: Option<crate::power::Power>, p
         out["power"] = json!(power.as_str());
     }
     out
+}
+
+/// Whether nothing beyond this computer's own networks can be reached: the system has no route out, as with Wi-Fi off. It asks the
+/// routing table (an address set aside for documentation stands for "anywhere"); connecting a datagram socket sends nothing. A proxy on
+/// the own network may lead out without a route, so with one the answer is that nobody knows.
+fn cut_off() -> bool {
+    let proxied = ["ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY"].iter().any(|name| [name.to_string(), name.to_lowercase()].iter().any(|n| std::env::var_os(n).is_some_and(|v| !v.is_empty())));
+    let way = |own: &str, any: &str| std::net::UdpSocket::bind(own).is_ok_and(|s| s.connect(any).is_ok());
+    !proxied && !way("0.0.0.0:0", "192.0.2.1:9") && !way("[::]:0", "[2001:db8::1]:9")
 }
 
 /// Host-internal op of a desktop provider: show the operating system's open dialog over a Mini window and return the
@@ -553,14 +565,23 @@ fn du(p: &Path) -> u64 {
     }
 }
 
+fn du_sizes() -> &'static std::sync::Mutex<std::collections::HashMap<PathBuf, (Instant, u64)>> {
+    static SIZES: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, (Instant, u64)>>> = std::sync::OnceLock::new();
+    SIZES.get_or_init(Default::default)
+}
+
+/// Forget the size kept for `p`: a download was put there or removed, so the kept one is wrong.
+fn du_forget(p: &Path) {
+    if let Ok(mut g) = du_sizes().lock() {
+        g.remove(p);
+    }
+}
+
 /// Cached `du(p)` with a short TTL so 5s `GET /api/v1/engines` polling does not recursively `stat()`
 /// thousands of Chromium bundle & cache files on every poll.
 fn du_cached(p: &Path) -> u64 {
-    use std::sync::OnceLock;
-    use std::time::{Duration, Instant};
     const TTL: Duration = Duration::from_secs(30);
-    static CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, (Instant, u64)>>> = OnceLock::new();
-    let map = CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let map = du_sizes();
     let now = Instant::now();
     if let Ok(g) = map.lock() {
         if let Some(&(at, bytes)) = g.get(p) {
@@ -1213,6 +1234,7 @@ impl Engines {
             let progress_update = match result {
                 Ok(()) => {
                     retire_staging(&staging, &id2);
+                    du_forget(&pack_root(&me.profile, &id2));
                     tracing::info!(pack = %id2, %version, "engine downloaded");
                     Progress { phase: "ready", received: total, total, error: None }
                 }
@@ -1310,7 +1332,11 @@ impl Engines {
         self.remove_download_progress(id);
         let root = pack_root(&self.profile, id);
         // A browser build is thousands of files: walk and delete them off the async workers (`_writer` stays held).
-        let freed = tokio::task::spawn_blocking(move || free_download(&root)).await.unwrap_or(0);
+        let freed = tokio::task::spawn_blocking(move || {
+            let freed = free_download(&root);
+            du_forget(&root);
+            freed
+        }).await.unwrap_or(0);
         if current(state) == id {
             set_engine(state, SYSTEM, id);
         }
@@ -2498,8 +2524,8 @@ impl WebviewRouter {
             }
             "conditions" => {
                 let sample = cef::sample_system_resources_cached();
-                let power = tokio::task::spawn_blocking(crate::power::now).await.ok().flatten();
-                Ok(CapOutput::Json(conditions(sample, power, crate::background::paused(eng.state()?.as_ref()))))
+                let (power, cut_off) = tokio::task::spawn_blocking(|| (crate::power::now(), cut_off())).await.unwrap_or_default();
+                Ok(CapOutput::Json(conditions(sample, power, crate::background::paused(eng.state()?.as_ref()), cut_off)))
             }
             "setAppearance" => {
                 // Mini's theme for every page in the downloadable engines, open now and opened later. The built-in
@@ -2826,11 +2852,12 @@ mod tests {
     fn conditions_leave_out_what_the_system_does_not_say() {
         let calm = cef::ResourceSample { total_mem_bytes: 8 << 30, available_mem_bytes: 3 << 30, mem_used_pct: 62.0, cpu_used_pct: 12.34 };
         assert_eq!(
-            conditions(calm, Some(crate::power::Power::Saving), true),
+            conditions(calm, Some(crate::power::Power::Saving), true, false),
             json!({ "paused": true, "totalMemoryBytes": 8u64 << 30, "availableMemoryBytes": 3u64 << 30, "cpuUsedPct": 12.3, "power": "saving" })
         );
         let unknown = cef::ResourceSample { total_mem_bytes: 0, available_mem_bytes: 0, mem_used_pct: 50.0, cpu_used_pct: 0.0 };
-        assert_eq!(conditions(unknown, None, false), json!({ "paused": false }), "no memory reading is not no memory");
+        assert_eq!(conditions(unknown, None, false, false), json!({ "paused": false }), "no memory reading is not no memory");
+        assert_eq!(conditions(unknown, None, false, true), json!({ "paused": false, "online": false }));
     }
 
     #[test]

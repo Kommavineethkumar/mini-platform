@@ -1,0 +1,160 @@
+// The four forms. Each stays open with its problem beside what was typed until the worker has kept it.
+import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, Segmented, Select, useFieldId } from "@mini/kit";
+import type { ComponentChildren } from "preact";
+import { useState } from "preact/hooks";
+import { explain } from "./api";
+import { type Book, distanceText, distanceWord, type FillRow, fuelWords, type Kind, type PaperRow, rateOf, readNumber, type VehicleRow, type WorkRow } from "./core";
+import { CURRENCIES } from "@mini/types/currencies";
+import { addMonths, isDay } from "./days";
+import { readPrice, toDecimal, toKept } from "./money";
+import { sayMoney } from "./viewMoney";
+
+type Input = Record<string, unknown>;
+interface FormProps { title: string; sub?: string; typed: unknown; saveLabel: string; /** What to send, or a sentence that says what is missing. */ read: () => Input | string; onSave: (i: Input) => Promise<void>; onDelete?: () => Promise<void>; onClose: () => void; children: ComponentChildren }
+
+function Form({ title, sub, typed, saveLabel, read, onSave, onDelete, onClose, children }: FormProps) {
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), errorId = useFieldId("vh-error");
+  async function run(work: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true); setError("");
+    try { await work(); } catch (e) { setError(explain(e)); setBusy(false); }
+  }
+  const save = () => { const i = read(); if (typeof i === "string") setError(i); else void run(() => onSave(i)); };
+  return (
+    <Dialog title={title} sub={sub} width={440} typed={typed} onClose={onClose}
+      footer={<>{onDelete && <span class="vh-foot-start"><Button kind="ghost" disabled={busy} onClick={() => void run(onDelete)}>Delete</Button></span>}<Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{saveLabel}</BusyButton></>}>
+      <form class="vh-form" aria-describedby={error ? errorId : undefined} onSubmit={(e) => { e.preventDefault(); save(); }}
+        onKeyDown={(e) => { if (e.key === "Enter" && !e.repeat && !e.isComposing && e.target instanceof HTMLInputElement && e.target.type !== "checkbox") { e.preventDefault(); save(); } }}>
+        {children}
+        <ErrorNote id={errorId} error={error} />
+      </form>
+    </Dialog>
+  );
+}
+
+/** What a box holds, laid out for the worker: a left-out detail is named, so a change can take it away. */
+function details(id: string | undefined, all: Input): Input {
+  const out: Input = {}, without: string[] = [];
+  for (const [k, v] of Object.entries(all)) if (v === null || v === "") without.push(k); else out[k] = v;
+  return id ? { id, ...out, ...(without.length ? { without } : {}) } : out;
+}
+const typedNumber = (text: string): number | null | undefined => (text.trim() ? readNumber(text) ?? undefined : null);
+/** The cost that was typed. One kept in a currency with more decimals stays as it is unless it is typed again. */
+function typedCost(text: string, was: number | undefined, code: string): { minor: number | null } | { help: string } {
+  if (!text.trim()) return { minor: null };
+  return was !== undefined && text === String(was) ? { minor: toKept(was) } : readPrice(text, code);
+}
+const shownNumber = (n: number | undefined): string => (n === undefined ? "" : String(n));
+const costLabel = (v: VehicleRow): string => { const c = CURRENCIES.find((x) => x.code === v.currency); return `Cost (${c?.symbol ?? v.currency})`; };
+
+interface Common { book: Book; today: string; onSave: (i: Input) => Promise<void>; onDelete?: () => Promise<void>; onClose: () => void }
+
+export function FillForm({ row, book, today, ...rest }: Common & { row?: FillRow }) {
+  const v = book.vehicle, words = fuelWords(v.fuel);
+  const [odometer, setOdometer] = useState(shownNumber(row?.odometer)), [amount, setAmount] = useState(shownNumber(row?.amount)), [cost, setCost] = useState(shownNumber(row?.cost));
+  const [full, setFull] = useState(row?.full ?? true), [missed, setMissed] = useState(row?.missed ?? false), [day, setDay] = useState(row?.day ?? today);
+  const paid = typedCost(cost, row?.cost, v.currency), much = typedNumber(amount);
+  const rate = "minor" in paid && paid.minor && much ? `${sayMoney(rateOf(paid.minor, much, v.currency), v.currency)} for each ${words.one}` : "";
+  const read = () => {
+    const at = typedNumber(odometer);
+    if (at === null) return "Type what the odometer shows.";
+    if (at === undefined) return "Type the odometer as a number, like 23410.";
+    if (!much) return "Type how much went in as a number, like 32.5.";
+    if ("help" in paid) return paid.help;
+    return { ...details(row?.id, { odometer: at, amount: much, cost: paid.minor === null ? null : toDecimal(paid.minor), day }), full, missed };
+  };
+  return (
+    <Form title={row ? "Change the fill-up" : "Add fill-up"} sub={v.name} typed={[odometer, amount, cost, full, missed, day]} saveLabel={row ? "Save changes" : "Add fill-up"} read={read} {...rest}>
+      <Field label={`Odometer (${distanceWord(v.distance)})`} value={odometer} onInput={setOdometer} autoFocus hint={!row && book.odometer !== undefined ? `Last time it showed ${distanceText(book.odometer, v)}` : undefined} />
+      <div class="vh-pair">
+        <Field label={words.many} value={amount} onInput={setAmount} />
+        <Field label={costLabel(v)} value={cost} onInput={setCost} hint={rate || undefined} />
+      </div>
+      <Checkbox checked={full} onChange={setFull} label={v.fuel === "kwh" ? "Charged to full" : "Filled to the top"} sub={v.fuel === "kwh" ? "How far it goes is worked out from one full charge to the next." : "How far it goes is worked out from one full tank to the next."} />
+      {(book.fills.length > (row ? 1 : 0) || missed) && <Checkbox checked={missed} onChange={setMissed} label="I left out a fill-up before this one" />}
+      <DateField label="Date" value={day} max={today} onInput={setDay} />
+    </Form>
+  );
+}
+
+const WORK = ["Service", "Tyres", "Battery", "Brakes", "Repair"], PAPERS = ["Insurance", "Pollution check", "Road tax", "Licence", "Next service"];
+
+function What({ label, value, onChange, starters, focus }: { label: string; value: string; onChange: (v: string) => void; starters: readonly string[]; focus: boolean }) {
+  return (
+    <div class="vh-what">
+      <Field label={label} value={value} onInput={onChange} autoFocus={focus} />
+      <ChipGroup label="Common ones">{starters.map((s) => <Chip key={s} pressed={value === s} onClick={() => onChange(s)}>{s}</Chip>)}</ChipGroup>
+    </div>
+  );
+}
+
+export function WorkForm({ row, book, today, ...rest }: Common & { row?: WorkRow }) {
+  const v = book.vehicle;
+  const [what, setWhat] = useState(row?.what ?? ""), [day, setDay] = useState(row?.day ?? today), [odometer, setOdometer] = useState(shownNumber(row?.odometer)), [cost, setCost] = useState(shownNumber(row?.cost)), [note, setNote] = useState(row?.note ?? "");
+  const read = () => {
+    const at = typedNumber(odometer), paid = typedCost(cost, row?.cost, v.currency);
+    if (!what.trim()) return "Say what was done, like Service or Tyres.";
+    if (at === undefined) return "Type the odometer as a number, like 23410.";
+    if ("help" in paid) return paid.help;
+    return details(row?.id, { what, day, odometer: at, cost: paid.minor === null ? null : toDecimal(paid.minor), note });
+  };
+  return (
+    <Form title={row ? "Change the work" : "Add work done"} sub={v.name} typed={[what, day, odometer, cost, note]} saveLabel={row ? "Save changes" : "Add work"} read={read} {...rest}>
+      <What label="What was done" value={what} onChange={setWhat} starters={WORK} focus={!row} />
+      <div class="vh-pair">
+        <DateField label="Date" value={day} max={today} onInput={setDay} />
+        <Field label={`Odometer (${distanceWord(v.distance)}), optional`} value={odometer} onInput={setOdometer} />
+      </div>
+      <Field label={`${costLabel(v)}, optional`} value={cost} onInput={setCost} />
+      <Field label="Note, optional" value={note} onInput={setNote} placeholder="The garage, the make of the tyres" />
+    </Form>
+  );
+}
+
+export function PaperForm({ row, start = "", book, today, ...rest }: Common & { row?: PaperRow; start?: string }) {
+  const v = book.vehicle;
+  const [what, setWhat] = useState(row?.what ?? start), [until, setUntil] = useState(row?.until ?? ""), [at, setAt] = useState(shownNumber(row?.atOdometer));
+  const byOdometer = !!row?.atOdometer || /service|oil|tyre|tire/i.test(what) || !!at;
+  // A renewal runs on from the day it ends, or from today once that has passed.
+  const from = isDay(until) && until >= today ? until : today;
+  const read = () => {
+    const due = typedNumber(at);
+    if (!what.trim()) return "Say what runs out, like Insurance or Next service.";
+    if (due === undefined) return "Type the odometer as a number, like 30000.";
+    if (!until && due === null) return byOdometer ? "Give the day it is due, or what the odometer shows then." : "Give the last day.";
+    return details(row?.id, { what, until, atOdometer: due });
+  };
+  return (
+    <Form title={row ? "Change or renew" : "Add what runs out"} sub={v.name} typed={[what, until, at]} saveLabel={row ? "Save changes" : "Add"} read={read} {...rest}>
+      <What label="What runs out" value={what} onChange={setWhat} starters={PAPERS} focus={!row && !start} />
+      <div class="vh-what">
+        <DateField label={byOdometer ? "Due on" : "Last day"} value={until} onInput={setUntil} />
+        <div class="vh-inline"><Button size="sm" onClick={() => setUntil(addMonths(from, 6))}>{until ? "6 months on" : "In 6 months"}</Button><Button size="sm" onClick={() => setUntil(addMonths(from, 12))}>{until ? "1 year on" : "In 1 year"}</Button></div>
+      </div>
+      {byOdometer && <Field label={`Or when the odometer shows (${distanceWord(v.distance)})`} value={at} onInput={setAt} hint={book.odometer === undefined ? undefined : `It shows ${distanceText(book.odometer, v)} now`} />}
+    </Form>
+  );
+}
+
+const KIND_WORDS: { value: Kind; label: string }[] = [{ value: "car", label: "Car" }, { value: "scooter", label: "Scooter" }, { value: "bike", label: "Bike" }];
+
+export function VehicleForm({ row, currency, kind: first = "car", ...rest }: { row?: VehicleRow; currency: string; kind?: Kind; onSave: (i: Input) => Promise<void>; onDelete?: () => Promise<void>; onClose: () => void }) {
+  const [name, setName] = useState(row?.name ?? ""), [kind, setKind] = useState<Kind>(row?.kind ?? first), [distance, setDistance] = useState(row?.distance ?? "km"), [fuel, setFuel] = useState(row?.fuel ?? "l"), [code, setCode] = useState(row?.currency ?? currency);
+  const label = (c: (typeof CURRENCIES)[number]) => `${c.name.charAt(0).toUpperCase()}${c.name.slice(1)} (${c.symbol === c.code ? c.code : `${c.symbol}, ${c.code}`})`;
+  const read = () => (name.trim() ? { ...(row ? { id: row.id } : {}), name, kind, distance, fuel, currency: code } : "Give it a name, like Swift or Activa.");
+  return (
+    <Form title={row ? "Change vehicle" : "Add vehicle"} typed={[name, kind, distance, fuel, code]} saveLabel={row ? "Save changes" : "Add vehicle"} read={read} {...rest}>
+      <Segmented kind="choice" label="Kind" value={kind} onChange={setKind} items={KIND_WORDS} />
+      <Field label="Name" value={name} onInput={setName} placeholder={kind === "scooter" ? "Activa" : kind === "bike" ? "Pulsar" : "Swift"} autoFocus />
+      <Disclosure title="Units and money" defaultOpen={!!row}>
+        <div class="vh-form">
+          <div class="vh-pair">
+            <Select label="Distance" value={distance} onChange={setDistance} options={[{ value: "km", label: "Kilometres" }, { value: "mi", label: "Miles" }]} />
+            <Select label="What goes in" value={fuel} onChange={setFuel} options={[{ value: "l", label: "Litres" }, { value: "gal", label: "Gallons" }, { value: "kg", label: "Kilograms (gas)" }, { value: "kwh", label: "Electricity (kWh)" }]} />
+          </div>
+          <Select label="Money" value={code} onChange={setCode} hint={row ? "Numbers stay as you wrote them. Nothing is converted." : undefined} options={[...CURRENCIES].sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c.code, label: label(c) }))} />
+        </div>
+      </Disclosure>
+    </Form>
+  );
+}

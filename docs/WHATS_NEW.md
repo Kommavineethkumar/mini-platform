@@ -62,7 +62,7 @@ This page says what you can do in Mini after the changes that reached `main` on 
 - **Keep a team shelf:** Keep the plan, board or file everyone works from on a short shared list, which also shows on Home.
 - **Say how you are:** Set a short status such as "Out today" and until when, and teammates see it where they look for you.
 - **Copy a link to a shared item:** Send a teammate a link that reads as the item's name and opens it in their own Mini.
-- **How the week went:** Put together a short recap from the work your team shared, add your own words and share it on Home.
+- **How the week went:** Put together a short recap from the work your team shared and what was decided in meetings and on the Board, add your own words and share it on Home.
 - **Meet your team:** Read what each teammate does and how to reach them, and write a few words about yourself.
 - **Words we use:** Keep a list of your team's own words, ask about one you do not know, and rest on an underlined word to see what it means.
 - **Questions that close by themselves:** Set a time for a question to close, give it more time later, and see what most people chose.
@@ -94,6 +94,7 @@ In Labs, off until you turn them on:
 - **Several things at once:** Type or paste "Buy milk, call Sam tomorrow 3pm, spent 12 on lunch" and each part goes to the right app, with a way to move or undo it.
 - **Ask about your team's work:** Type a question such as "what did we decide about pricing" or "who knows about the launch plan" to find it.
 - **Find what the team said:** Search your team's decisions, comments, shared items and tasks from the launcher, and narrow it to one person or one app.
+- **Ask what you missed:** Type "what did I miss" or "what's new from Priya" to see what teammates last did.
 - **Make it your own:** Give any row your own word or a keyboard shortcut, hide the ones you do not want, and change it all back in Settings, General, Your launcher.
 - **What you name comes first:** Type the name of an open tab, note, file or chat and it shows near the top.
 - **Find the team's things by name:** Type part of a name to find a shared item, or a live session in Creative, whichever app it is in.
@@ -101,7 +102,7 @@ In Labs, off until you turn them on:
 - **A clearer "Send to…" window:** See what goes and where, send it to up to three apps at once, and press Open to go to what was made.
 - **Team pages:** Find web pages your teammates shared, with who shared them and why, from the same search.
 - **Watch or snooze a link:** Paste a link to be told when the page changes, or to have it come back later, once or on repeat, without opening the Browser first.
-- **Linked items:** Link a bill, its note and its event, then open one from the other in the view's options.
+- **Linked items:** Link a trip, its packing chore, its note and its bill, and open one from the other in the view's options. Belongings, dishes and events can be linked too.
 - **Arrange the launcher by asking:** Ask the Agent to pin an app, hide a row, give something a short name or add a command of your own.
 
 ### Sidebar, panes and layout
@@ -143,6 +144,8 @@ In Labs, off until you turn them on:
 - **Saved logins ask for your fingerprint:** With Touch ID on, confirm with it each time an agent or app uses a saved login.
 - **Mini fits in on Linux:** Mini follows your desktop's font, accent colour and light or dark look, can ask for your computer password before a secret is shown, and can keep the computer awake for remote access.
 - **Send voice messages from chat apps:** Send Mini a voice message from Telegram, WhatsApp, Slack, Discord or iMessage and get an answer that starts with what it heard. This needs a speech to text provider in Models.
+- **Pick a folder instead of typing its path:** Press Browse… to choose the folder for a workspace.
+- **Add tools for the Agent:** Paste the address or command a service gives you, read what will run before it starts, and turn each tool on or off. Mini asks again when a tool changes.
 
 ### Keyboard and screen reader
 
@@ -163,6 +166,7 @@ Everything here works on a phone that you paired with Mini.
 - **Set your status from your phone:** Say you are in a meeting or out today, for as long as you choose.
 - **Post your check-in from your phone:** Start from a draft made from your own tasks, change the words and post it. It is there when a team project is open in front on your computer.
 - **Back and Next on your phone:** While you present in Canvas, see the slide you are on and change slides from your phone. To read your notes there too, turn on **Speaker notes** in Labs.
+- **Follow a teammate from your phone:** Have your computer open what a teammate opens, and stop it, from your paired phone.
 
 In Labs, off until you turn it on:
 
@@ -172,6 +176,8 @@ In Labs, off until you turn it on:
 
 ### Agent
 
+- **The same change to many things:** Ask for one change to many items, such as a title for each of 50 notes, and see the whole list before the first one changes. A line then counts how far it is.
+- **See and limit which apps it uses:** A line under a reply says which apps the Agent read and which it changed. For each app you can let agents use it, only read it, or keep out.
 - **Chat, Work and Vibe:** Pick how each chat works: Chat only answers, Work asks before it changes things, and Vibe gets on with it but still asks before anything leaves Mini or is deleted.
 - **A plan before a big job:** For a big job the Agent shows a short plan you can change, waits for you to press Start, and says at the end what came of each step.
 - **Share a chat with your team:** Pick which messages teammates can read, add a note, and choose if it stays for a day, a week, a month or until you stop it.
@@ -180,7 +186,7 @@ In Labs, off until you turn it on:
 - **One question over all your apps:** Ask where something is or what is coming up, and the Agent looks through your apps in one go and says which app each result is from.
 - **Go back to before a message:** Pick any message of yours and go back to before it, after you see what will change and what can't be undone.
 - **Bots that come to you:** Start a bot and it looks around your apps, brings you what it found, and can keep a job going over several days.
-- **Add from a receipt:** Give the Agent a photo or file of a receipt, check one card with the cost, the things worth keeping and any repeat payment, then press Save.
+- **Add from a receipt:** Give the Agent a photo or a PDF of a receipt, check one card with the cost, the things worth keeping and any repeat payment, then press Save.
 - **Build on a teammate's chat:** Search the chats your team shared, continue one in a chat of your own, suggest a message, or take on a part that is not done.
 - **Long jobs keep going:** The Agent waits and carries on when the connection drops, and pauses to ask you when a run reaches the spending limit you set.
 - **Ask your team what the Agent asked you:** Pass a question on to your team, then put a teammate's answer in your chat with one press.
@@ -188,6 +194,13 @@ In Labs, off until you turn it on:
 - **Your own skills:** Save a skill from a chat that went well or add one from a file, read it first, and turn it off or remove it when you like.
 - **See and correct what it remembers:** Each memory says where it came from, and you can edit it or have the Agent forget it.
 - **Do the next thing from an answer:** Turn a list into tasks, put a date on your Schedule, or send an answer to another app.
+- **Rules in your own words:** Write a rule such as "never book before 10" once under Your rules, and it holds in every chat, bot and scheduled job. A message that sounds like a rule has a button to keep it.
+- **Open what it made:** Under an answer, press a task, note, event or file the Agent made or changed to open it.
+- **Pick anything with @:** Type @ to point at a task, an event, a file or an app, and ask about what is open beside the chat.
+- **Ask in another project:** Send your own message to a new chat in another project or workspace from the message's menu.
+- **Asked before something private goes out:** When the Agent is about to show others something from your own apps, the card says what it is and who would see it.
+- **Reports with their sources:** Ask for a report from facts in several apps. A small number beside each fact leads to where it is from, and Update facts reads your apps again.
+- **When an AI model is busy or down:** The chat says what is wrong and when Mini tries again, and offers another model you have set up. You can choose a backup in Settings.
 
 ### What you can ask the Agent about your team
 
@@ -211,6 +224,7 @@ In Labs, off until you turn it on:
 - **Say something to the team:** Speak or type a message for your workspace, to everyone or to one person, and listen to what is new. Only the words are sent to the team, never the recording.
 - **Hand over a debrief:** Share what happened with your team, answer its open questions together, take tasks and put them on the Board.
 - **Leave a message for a bot:** It answers when it is free, and you can read or play the answer later.
+- **Say who each task is for:** When you put tasks from a debrief on the Board, pick the teammate each one is for.
 
 ### Recipes
 
@@ -225,6 +239,7 @@ In Labs, off until you turn it on:
 - **Ask the team for their part:** Send teammates a question before a recipe runs, then use their answers in it.
 - **Say who runs a shared recipe:** Tell the team that you run it and when, and ask a teammate to cover for you until a day you choose.
 - **Keep recipes you have not finished:** A recipe you have not saved gets its own row in the sidebar and is still there after a restart.
+- **Know when a cover stops:** If a teammate who covers a recipe for you has trouble running it, you see that and can run yours again in one press.
 
 In Labs, off until you turn them on:
 
@@ -282,6 +297,7 @@ In Labs, off until you turn them on:
 - **Say you are away:** Tell your team which days you are out and who covers, and anyone who plans something on those days is told.
 - **Plan your day in Chat:** Ask the Agent to plan your day, and it fits your tasks around your meetings and adds them to your Schedule once you agree.
 - **Shared notes for a meeting (Schedule):** Press Start shared notes on a team event and everyone in the meeting writes in the same note.
+- **Next steps from shared notes:** Turn the open to-dos in a meeting's shared notes into next steps with one press, each for the teammate it names.
 - **Paste a plan:** Paste an itinerary or a course plan, look over the events it finds, and add them all with one press. Whole days and stays of several days come in as whole days.
 - **Offer times to meet, and keep time free:** Offer hours that a teammate can take with one press, or agree as a team on weekly times without meetings.
 - **Say you will be late:** Shortly before a meeting or while it is on, tell everyone on it about how late you will be.
@@ -310,6 +326,7 @@ In Labs, off until you turn them on:
 - **The team's week:** Turn Team today to This week to see who is away, whose turn it is, team dates and shared events, day by day.
 - **Team links and team dates:** Keep one list of links for everyone, and count down together to the days that matter.
 - **Go back to where you were:** Open the note, PDF or file you touched last, or the focus block that is on, with one press from the greeting.
+- **Who will be late:** Team today says who will be late for each of the team's meetings today.
 
 In Labs, off until you turn it on:
 
@@ -441,6 +458,7 @@ In Labs, off until you turn them on:
 - **Open folders and files in the sidebar:** Keep several folders and files open, each with its own row in the sidebar, and a press brings one back as you left it, with your unsaved changes.
 - **Tidy a folder:** Sort loose files into folders by kind, month or name. You see the plan first, and one Undo puts everything back.
 - **Let the Agent read a whole folder:** Ask the Agent to go through a folder of PDFs, Word files and slides and sum it up, with a way back to the file behind each fact.
+- **Find words inside documents:** Ask the Agent a question, and it also looks inside your PDF, Word and PowerPoint files and says which ones it could not read.
 
 In Labs, off until you turn them on:
 
@@ -482,6 +500,7 @@ In Labs, off until you turn them on:
 - **Commit, run and fix without leaving the file:** Look over your changes and commit them, run tests, and see mistakes as you type with repairs. Switches: **Review and commit**, **Run and fix**, **Code help**.
 - **Open more kinds of files:** Edit a CSV as a table, fold JSON as an outline, read very large logs and look inside a SQLite database. Switches: **Tables as a grid**, **Read JSON as an outline**, **Read a log file**, **Look inside a database file**.
 - **Write beside the preview:** Type Markdown on the left and watch the finished page follow on the right. Switch: **Write beside the preview**.
+- **Change code by saying so:** Select lines and say what should change, see the new lines beside the old ones, and keep only what you want. Switch: **Change code by saying so**.
 
 ### Tables
 
@@ -496,6 +515,7 @@ New app. Add it from the Library.
 - **Work out a column:** Describe a new column in plain words, such as "price times stock", and check the first results before you add it.
 - **Use two tables together:** Add columns from another table, or compare two tables to see what is different.
 - **Bring back removed rows:** Open "Recently deleted" in a team's table to put back rows that anybody removed in the last 30 days.
+- **Rename a team's table:** Give a shared table another name for everyone, without taking it off and sharing it again.
 
 ### Articles
 
@@ -513,16 +533,22 @@ In Labs, off until you turn it on:
 ### Moldable
 
 - **Write a page together:** Share a copy of a notebook page with your team, edit it together, and see or put back what changed since you last looked.
+- **Change a question you asked:** Correct a question on a page without deleting it. The answer stays if it still fits.
 
 ## Web and tools
 
 ### Browser
 
+- **Take a picture of a page:** Mark a page with arrows and boxes, cover what is private, and send it to the Agent, a note, a task or Files.
+- **Save what's on a page:** See every document, picture and recording on a page, tick the ones you want, and save them to one folder in Files.
+- **Ask the Agent to watch a page:** Say "let me know when tickets open", check the card, and later ask what your watched pages found.
 - **Watch a page:** Tell Mini in your own words what to look for on a page, such as a lower price, an item back in stock or a change in one part, and hear about it when it happens. See, pause or stop them all in Watched pages, or watch a page with your team.
 - **Let Mini do it:** Type a job in the address bar and choose Let Mini do it, then keep browsing while Mini works in its own tab. You get a short answer with the pages it came from, and it stays on the Answers page.
 - **Read later, alone or with your team:** Save a page for later, or put it on your team's reading list with why it matters and the day it is needed by. You can also point out a passage, send a page to one teammate, share what you took from it or ask the team for a page.
 - **Collections:** Keep pages, pictures and quotes that belong together, like a trip or a kitchen, as cards on one board with your own notes.
 - **A calmer new tab and shorter menus:** A new tab now shows the search, any news for you and one list of pages. Menus start with the things you use every day, and the rest is in named groups behind More.
+- **Pick the right price to watch:** When a page shows several prices, choose the one you mean, and see how it moved since.
+- **Finished downloads and highlights:** A finished download shows as a card with a button to keep a copy in your workspace, and passages you mark in Reader stay together with your thoughts beside them.
 - **Share a group of tabs:** Share a tab group with your team, see what others add to it, and star and choose the page you all want.
 - **Short links and notes for the team:** Give a page a short name, so anyone on your team can type go/handbook to open it. Leave a note on a site that teammates see when they open it.
 - **Snooze a page your way:** Put a page away until any day and time, on repeat, or until something on it changes.
@@ -530,6 +556,8 @@ In Labs, off until you turn it on:
 - **Take what you need from a page:** Save many files and pictures at once, copy a table, or add a page's dates to Schedule.
 - **Listen to a page:** Choose Read this page aloud and Voice reads the article without menus and footers.
 - **See page updates where you look:** A watched page that changed gets a mark on its tab, a row in the sidebar and a place in the "Page updates" widget on the Dashboard.
+- **Get one thing from a page:** Ask for a price or an opening time, once or every hour, day or week, and see just the answer with the page's own line under it.
+- **Open pages at a set time:** Give a tab group a time, and its pages wait for you as one group, already loaded.
 
 In Labs, off until you turn them on:
 
@@ -555,6 +583,7 @@ In Labs, off until you turn them on:
 
 In Labs, off until you turn them on:
 
+- **See what every session is doing:** Each session is named by what runs in it or what failed, and one press shows them all as small pictures, where you can find words in what they printed or run a command again. Switch: **Sessions by what they are doing**.
 - **Go back to commands and errors:** See the commands you ran in a session, and press an error to open the file at that line. Switches: **Commands in this session**, **Errors you can open**.
 - **Cover secrets on screen:** Values that look like keys or passwords are covered until you press them. It can miss some. Switch: **Cover secrets on screen**.
 - **Open your project again in one press:** Save your open tabs, splits and folders as a set-up and open them all later. Switch: **Project set-ups**.
@@ -580,6 +609,8 @@ New app. Add it from the Library.
 - **Bring something, or someone:** Say what you bring to a shared dinner and how many guests come with you, and the cook can change it to the right number of people in one press.
 - **Shop without buying twice:** Say when you go shopping, press "I'll get it" on what you will buy, and add the usual things again with "Buy again".
 - **Let the Agent plan your dinners:** Ask the Agent to plan your week around busy evenings, leave out foods you cannot eat, and put what is missing on the shopping list.
+- **Copy a week as text:** Send the week's dinners, with who cooks and who brings what, to someone who does not use Mini.
+- **Your notes while you cook:** What you wrote about a dish shows beside its steps, and a pasted shopping list keeps its lines.
 
 ### Trips
 
@@ -587,12 +618,15 @@ New app. Add it from the Library.
 
 - **Your own trips:** Keep the plan, the bookings and the packing list of each trip in one place.
 - **Plan a trip together:** Share a trip with your workspace, so everyone can add to the plan and the bookings and say "I'm going".
+- **Know when a booking changes:** Choose "Watch its page…" on a booking, and Mini shows the old and new time, gate or status when its public page changes. Your booking stays as it is until you save it.
 - **Find dates that suit everyone:** Suggest some dates for a shared trip, let everyone press "I can", and make the best ones the trip's dates.
 - **See who books what:** Keep a list of what is still to book, press "I'll book it" to take something on, and say who each booking is for.
 - **Getting there:** See when everyone arrives and who has no way there yet, and take a free seat in someone's car with one press.
 - **To do before you go:** List things like visas and vaccinations with a day for each, take one on, and get a morning reminder when yours is due if you turn reminders on.
 - **Keep the costs with the trip:** Open the Costs tab to start a group in Shared costs, add a cost, and see how you stand.
 - **Set up a trip in one request:** Tell the Agent where and when you go, and it sets up the trip with its plan, bookings, things to do and packing list.
+- **Your Schedule goes along:** When you change a shared trip's dates, its days on your Schedule change too. When a teammate changes them, the trip offers one button to update.
+- **Call from a booking:** Press the phone number on a booking to call it.
 
 ### Chores
 
@@ -645,6 +679,7 @@ New app. Add it from the Library.
 - **Ask who has one:** When nobody shares what you need yet, ask the whole team, and whoever has one can add it to the list.
 - **Ask for a thing back:** Pick a day you need a shared thing back by, and the person who has it is told.
 - **Say that something is broken:** Say that a shared thing does not work, and nobody but the person who looks after it can take it until it works again.
+- **Copy the team's list as text:** Get everything the team shares as one message, place by place, to paste anywhere.
 
 ### Habits
 

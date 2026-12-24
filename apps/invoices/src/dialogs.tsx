@@ -1,8 +1,8 @@
 // The small windows: a payment, a sent invoice that is about to change, the person's details, the clients that are kept, and a year.
-import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, FilePicker, IconButton, NumberField, Segmented, Select, TextArea, useKeepFocus } from "@mini/kit";
+import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, FilePicker, IconButton, NumberField, Segmented, Select, TextArea, useKeepFocus, textPx } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { minorOf, type RowOut } from "./answers";
-import { CURRENCIES, currencyOf } from "./currencies";
+import { CURRENCIES, currencyOf } from "@mini/types/currencies";
 import { dayOf, shortDay } from "./days";
 import { inField, readAmount, toDecimal } from "./money";
 import { LOGO_ACCEPT, readLogo } from "./logo";
@@ -95,7 +95,7 @@ export function DetailsDialog({ setup, desk, onClose }: { setup: SetupOut; desk:
           {picture && <Button size="sm" kind="ghost" onClick={() => setLogo(null)}>Remove logo</Button>}
           {bad && <p class="bad" role="alert">{bad}</p>}
         </div>
-        <Disclosure title="For new invoices" sub={`${now.nextNumber}, due in ${days ?? 0} days, ${currencyOf(now.currency).name}`}>
+        <Disclosure title="For new invoices" sub={`${now.nextNumber}, due in ${days ?? 0} day${days === 1 ? "" : "s"}, ${currencyOf(now.currency).name}`}>
           <div class="fields">
             <div class="pair">
               <Field label="Next number" value={now.nextNumber} onInput={put("nextNumber")} hint="It counts up by itself. A year in it moves on with the year." />
@@ -152,7 +152,7 @@ export function YearDialog({ desk, onClose }: { desk: Desk; onClose: () => void 
       <div class="fields">
         <ErrorNote error={error || unread} />
         <div class="year-pick">
-          <Select label="Year" value={String(got?.year ?? "")} onChange={(v) => setYear(Number(v))} options={(got?.years ?? []).map((y) => ({ value: String(y), label: String(y) }))} width={110} />
+          <Select label="Year" value={String(got?.year ?? "")} onChange={(v) => setYear(Number(v))} options={(got?.years ?? []).map((y) => ({ value: String(y), label: String(y) }))} width={textPx(110)} />
           <Segmented kind="choice" label="What counts" value={by} onChange={setBy} items={[{ value: "invoiced", label: "By invoice date" }, { value: "paid", label: "By payment date" }]} />
         </div>
         <div class="year" aria-live="polite">

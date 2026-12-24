@@ -3,7 +3,7 @@
 // model: the words go through Mini's own hand-off, and Mini says where they went, with Open.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, IconButton } from "@mini/kit";
+import { Button, IconButton, useMakesRoom } from "@mini/kit";
 import { emptyVoiceSession } from "@mini/sdk/voice-session";
 import { DEST, DESTS, dataFor, firstLine, isLong, suggest, tooLong, whenIn, type Dest, type When } from "@mini/sdk/write-down";
 import { askProblem, canAsk, TOO_LONG, type AskResult } from "../core/ownCalls";
@@ -41,6 +41,8 @@ const DONE: Record<Kept, string> = { note: "Kept as a note.", task: "Made a task
 /** Under something that was said: keep it as a note, a task or an event. What it reads like comes first, with the day it names. */
 export function KeepAs({ text, words, when: given, request, onDone }: { /** The day it names, when that was read already; null when it names none. Without a day it is a note first. */ when?: When | null; /** What is shown of it, which the rule reads. */ text: string; /** All of it, when `text` is only the start. */ words?: () => Promise<string>; /** What is sent, when it is more than the words. */ request?: (to: Kept) => { intent: string; data: Record<string, unknown> }; /** It went; what to say about it. */ onDone?: (said: string) => void }) {
   const [said, setSaid] = useState(""), [done, setDone] = useState(false), [busy, setBusy] = useState(false);
+  const place = useRef<HTMLDivElement>(null);
+  useMakesRoom(place, said, ":scope > [role=status]");
   useEffect(() => { setSaid(""); setDone(false); }, [text]);
   const now = Date.now(), reads = given === undefined ? suggest(text, now, "note").to : given ? "event" : "note", first: Kept = reads === "ask" ? "note" : reads, when = given === undefined ? whenIn(firstLine(text), now) : given ?? undefined;
   const keep = async (to: Kept) => {
@@ -51,7 +53,7 @@ export function KeepAs({ text, words, when: given, request, onDone }: { /** The 
     setBusy(false); setDone(r.ok); setSaid(r.ok ? DONE[to] : r.said);
   };
   return (
-    <div class="wd-keep">
+    <div ref={place} class="wd-keep">
       {!done && (
         <fieldset class="wd-to" aria-label="Keep it as">
           <span class="sub" aria-hidden="true">Keep it as</span>
@@ -67,7 +69,7 @@ export function KeepAs({ text, words, when: given, request, onDone }: { /** The 
 
 const NO_SPEECH: Speech = { state: emptyVoiceSession(), call: async () => undefined };
 /** What is typed and where the last one went, held above this page so looking at another one loses nothing. */
-export interface TypedDraft { text: string; last: Dest; /** Some of it was spoken into the box, so it may be a message for somewhere else: Copy and "Send to…" are offered. */ spoken?: boolean }
+export interface TypedDraft { text: string; last: Dest; /** Some of it was spoken into the box, so it may be a message for somewhere else: Copy and "Send to…" are offered. */ spoken?: boolean; /** These very words went somewhere with "Send to…": they are not kept for the next time Voice opens. */ gone?: boolean }
 
 /** Type it instead: a question to the Agent, or a note, a task or an event. Works with no microphone, no speech model and no Agent.
  *  With them it can be spoken into as well: a long message is read and fixed here before it goes anywhere. */
@@ -88,12 +90,14 @@ export function WriteDown({ draft, setDraft, agent, who, ask, first, speech, can
     seen.observe(el);
     return () => seen.disconnect();
   }, []);
-  const heard = (words: string) => setDraft((was) => ({ ...was, text: joined(was.text, words), spoken: true }));
+  const heard = (words: string) => setDraft((was) => ({ last: was.last, text: joined(was.text, words), spoken: true }));
   // Without anything to listen this is never started. A session that goes on after this page is left writes into the kept words.
   const d = useDictation(speech ?? NO_SPEECH, (words) => { heard(words); requestAnimationFrame(() => { const el = box.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); }); }, () => heard);
   const speaking = d.phase !== "off";
   const mine = speaking || !!d.again;
   useEffect(() => { onSpeaking?.(mine); }, [mine]);
+  // Once the words went, the places to send them close and what is under the box comes up. While typing nothing moves.
+  useMakesRoom(form, text.trim() ? "words" : said, ":scope > .wd-said");
   const blank = !text.trim(), now = Date.now(), nobody = agent ? out : new Set<Dest>([...out, "ask"]);
   const to = picked && !nobody.has(picked) ? picked : suggest(text, now, last, nobody, pasted || (!!draft.spoken && isLong(text))).to, when = whenIn(firstLine(text), now);
   const places = DESTS.filter((d) => d !== "ask" || agent);
@@ -121,7 +125,7 @@ export function WriteDown({ draft, setDraft, agent, who, ask, first, speech, can
     if (e.key === "ArrowDown" && !blank && el.selectionStart === el.value.length) { e.preventDefault(); setPicked(places[(places.indexOf(to) + 1) % places.length] ?? to); }
   };
   const copy = async () => setSaid((await copyWords(text)) ? COPIED : COPY_FAILED);
-  const pass = async () => { if (await sendTo(firstLine(text), text)) setSaid("Sent. Your words stay here until you clear them."); };
+  const pass = async () => { if (!await sendTo(firstLine(text), text)) return; setDraft((was) => (was.text === text ? { ...was, gone: true } : was)); setSaid("Sent. Your words stay here until you clear them or close Voice."); };
   const enter = to === "ask" ? `Enter asks ${who}` : `Enter ${DEST[to].enter}${to === "event" ? (when ? ` on ${when.said}` : ", and you pick the day there") : to === "task" && when ? `, due ${when.said.split(",").slice(0, 2).join(",")}` : ""}`;
   return (
     <form ref={form} class={canSpeak && !speaking ? "wd speaks" : "wd"} data-mini-region="talk/type" data-mini-region-label="Type it" onSubmit={(e) => { e.preventDefault(); void send(to); }}>

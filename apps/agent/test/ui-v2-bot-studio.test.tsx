@@ -194,7 +194,7 @@ describe("Bot Studio v2: Builder", () => {
     await act(() => { btn("Skeptical", persona)!.click(); });
     await act(() => { btn("Insert tone snippet", b)!.click(); });
     expect(byLabel<HTMLTextAreaElement>("Edit bot instructions")!.value).toContain("Tone: skeptical.");
-    await choose("Fallback model (optional)", "test::deep");
+    await choose("Backup model (optional)", "test::deep");
     await choose("Thinking", "hard");
     await type(field("Max steps"), "12");
     await type(field("Usage limit per run (tokens)"), "50000");
@@ -526,7 +526,8 @@ describe("agent.css", () => {
     expect(css).toMatch(/\.bs-bot:focus-visible/);
   });
   it("uses only custom properties the kit defines", () => {
-    const tokens = readFileSync("../../ui/kit/src/tokens.css", "utf8");
+    // The kit keeps its colours and sizes in one sheet and its durations and curves in another.
+    const tokens = ["tokens", "motion"].map((f) => readFileSync(`../../ui/kit/src/${f}.css`, "utf8")).join("\n");
     const used = [...new Set([...css.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]!))];
     // A property the sheet declares for itself (the hero card's glass, the artwork palette) is as defined as the kit's.
     const own = (v: string) => new RegExp(`${v}\\s*:`).test(css);

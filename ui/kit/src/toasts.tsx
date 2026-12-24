@@ -12,6 +12,7 @@ import { useExit } from "./exit";
 import { focusFree, focusNear, focusPlace, type FocusPlace } from "./focusPlace";
 import { BusyButton } from "./pending";
 import { ariaKeyShortcuts } from "./platform";
+import { IN_FRONT, markBehind, stacksMarkThemselves } from "./toastsBehind";
 
 export interface ToastAction {
   label: string; kind?: "" | "primary" | "danger" | "ghost"; run: () => void | Promise<unknown>;
@@ -213,6 +214,18 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
   }, [ids]);
   const pageHidden = usePageHidden(!!pauseWhenHidden);
   const paused = (!!pauseOnHover && (hovered || focused)) || (focused && byKey.current) || pageHidden;
+  // Behind a dialog or the command bar from the frame it opens in: an observer is told before anything is painted.
+  useLayoutEffect(() => {
+    stacksMarkThemselves();
+    const el = regionRef.current;
+    if (!el || !ids) return;
+    markBehind(el);
+    const mo = new MutationObserver((records) => {
+      for (const r of records) for (const n of [...r.addedNodes, ...r.removedNodes]) if (n instanceof Element && (n.matches(IN_FRONT) || n.querySelector(IN_FRONT))) return markBehind(el);
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+    return () => { mo.disconnect(); el.removeAttribute("data-behind"); };
+  }, [ids]);
   // The live region stays mounted while empty: screen readers announce what is added to a region that already exists,
   // and often miss a region that arrives together with its first toast. Unnamed while empty, so it is no landmark.
   // The stack steps aside while a menu, popover or the palette is open over it.

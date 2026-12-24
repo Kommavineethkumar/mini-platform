@@ -6,13 +6,14 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Task } from "../src/core";
 
-const h = vi.hoisted(() => ({ request: vi.fn(), toast: vi.fn(), toastError: vi.fn(), settings: {} as Record<string, unknown>, on: new Map<string, Set<(v: unknown) => void>>(), sidebar: vi.fn(async () => {}) }));
+const h = vi.hoisted(() => ({ request: vi.fn(), toast: vi.fn(), toastError: vi.fn(), settings: {} as Record<string, unknown>, schedule: null as object | null, call: vi.fn(), on: new Map<string, Set<(v: unknown) => void>>(), sidebar: vi.fn(async () => {}) }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
   view: { id: "main" }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" },
   get settings() { return h.settings; },
   kv: { get: async () => undefined, set: async () => {} }, ui: { toast: h.toast, toastError: h.toastError, openView() {} },
   on: (type: string, fn: (v: unknown) => void) => { const s = h.on.get(type) ?? new Set(); s.add(fn); h.on.set(type, s); return () => { s.delete(fn); }; },
   onActive: () => () => {}, activeInterval: () => () => {}, portal: { request: h.request }, request: async () => ({ comments: [] }),
+  cap: async () => ({ actions: [{ id: "schedule.events.list.v1" }] }), call: h.call,
 } }));
 vi.mock("../src/live", async (original) => ({ ...(await original<object>()), useLiveSync: () => false }));
 vi.mock("../src/sidebar", () => ({ syncSidebar: h.sidebar, onSidebarActivate: () => () => {} }));
@@ -33,6 +34,7 @@ const root = document.createElement("div");
 document.body.append(root);
 
 beforeEach(() => {
+  h.schedule = null; h.call.mockReset(); h.call.mockImplementation(async () => { if (!h.schedule) throw new Error("refused"); return h.schedule; });
   h.settings = { labsWhoHasRoom: true }; write = true; patches.length = 0;
   tasks = [task("free", null), task("free2", null, { order: 1 }), task("z1", "zoe", { column: "doing", labels: ["blocked"], due: "2020-01-01" }), task("z2", "zoe")];
   patch = async (id, body) => {
@@ -135,6 +137,30 @@ it("does not take back a task that has changed hands since", async () => {
   expect(view()?.querySelector(".whr-said")?.textContent).toBe("This task has changed hands since, so it was not taken back.");
 });
 
+it("hands on a task that has somebody, says how much each has and who is away when it is due, and gives it back to them", async () => {
+  h.schedule = { events: [], away: [{ person: "Ana", from: day(1), to: day(3) }], truncated: false };
+  const z = tasks.find((x) => x.id === "z2"); if (z) z.due = day(2);
+  await mount(); await openView(); await vi.waitFor(() => expect(view()?.querySelector(".whr-away")).toBeTruthy());
+  await press(view()?.querySelector('[aria-label="Zoe: 2 open"]'));
+  await press([...(view()?.querySelectorAll("button") ?? [])].find((b) => b.getAttribute("aria-label")?.startsWith("Hand “Task z2” to")));
+  const offered = [...document.querySelectorAll('[role="option"]')].map((o) => [o.querySelector(".t")?.textContent, o.querySelector(".mini-opt-sub")?.textContent]);
+  expect(offered).toEqual([["Ana (you)", "Away when it is due · Nothing open here"]]); // whoever has it is not offered it
+  await press(document.querySelector('[role="option"]'));
+  expect(patches[0]).toMatchObject({ id: "z2", assignee: "user:ana", base: { assignee: "user:zoe" } });
+  expect(rows()).toEqual([["Ana (you)", "1 open", "1 due in 7 days"], ["Zoe", "1 open", "1 in progress", "1 overdue", "1 blocked"]]);
+  await press(byText("Undo", view() ?? document));
+  expect(patches[1]).toMatchObject({ id: "z2", assignee: "user:zoe", base: { assignee: "user:ana" } });
+  expect(view()?.querySelector(".whr-said")?.textContent).toBe("“Task z2” is with Zoe again.");
+});
+
+it("does not offer to give a task back to a bot, which would set it to work", async () => {
+  tasks.push(task("b", null, { order: 5, assignee: "bot:me/helper" as Task["assignee"], assigneeLabel: "Helper" }));
+  await mount(); await openView();
+  await press(view()?.querySelector('[aria-label="Bots and agents"] .whr-num'));
+  await handTo("Task b", "Zoe");
+  expect(view()?.querySelector(".whr-said")?.textContent).toBe("“Task b” is with Zoe now.");
+});
+
 it("sends one save for a double press, and says why when a teammate was first", async () => {
   await mount(); await openView();
   let refuse: (e: Error) => void = () => {};
@@ -156,4 +182,47 @@ it("offers no hand-over to a reader who cannot change the board", async () => {
   await mount(); await openView();
   expect(view()?.querySelector(".mini-listbox")).toBeNull();
   expect(view()?.textContent).toContain("You can view this board but not change it.");
+});
+
+// ---- day by day
+const day = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const cells = (name: string) => [...(view()?.querySelectorAll<HTMLButtonElement>(`[aria-label="${name}, day by day"] .whr-day`) ?? [])];
+const key = async (k: string, o: object = {}) => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o })); }); };
+
+it("shows who is away and busy as they share it, without what it is about, and opens a day in words", async () => {
+  h.schedule = { events: [{ title: "Salary talk", start: `${day(0)}T10:00`, end: `${day(0)}T11:30`, day: day(0), host: "Zoe", people: ["Ana"] }, { title: "Mine alone", busy: true, start: `${day(0)}T15:00`, end: `${day(0)}T16:00`, day: day(0) }],
+    othersBusy: [{ person: "Zoe", start: `${day(0)}T11:00`, end: `${day(0)}T13:00` }], away: [{ person: "Ana", from: day(0), to: day(1), cover: "Zoe" }], truncated: false };
+  tasks.push(task("today", "zoe", { due: day(0), order: 9 }));
+  await mount(); expect(h.call).not.toHaveBeenCalled(); // nothing is asked until it is opened
+  await openView(); await vi.waitFor(() => expect(view()?.querySelector(".whr-away")).toBeTruthy());
+  expect(h.call).toHaveBeenCalledWith("schedule.events.list.v1", { from: day(0), to: day(13), limit: 100 });
+  expect([...(view()?.querySelectorAll(".whr-away") ?? [])].map((x) => x.textContent)).toEqual([expect.stringMatching(/^Away through .+, Zoe covers$/)]);
+  const [now] = cells("Zoe");
+  expect(now?.getAttribute("aria-label")).toMatch(/, today: busy 3 hr, 1 task due$/);
+  await press(now);
+  const open = view()?.querySelector(".whr-open");
+  expect([open?.id, now?.getAttribute("aria-expanded")]).toEqual([now?.getAttribute("aria-controls"), "true"]);
+  expect(open?.textContent).toMatch(/Busy 3 hr: 10.+ to 1.+Task today/);
+  expect(view()?.textContent).not.toMatch(/Salary|Mine alone/);
+  await press(now); expect(view()?.querySelector(".whr-open")).toBeNull();
+  expect(cells("Ana (you)")[0]?.textContent).toBe("Away"); // Only me time is not in the reader's own row, as nobody else is told of it
+});
+
+it("is one Tab stop, and the arrows go from day to day and from person to person", async () => {
+  await mount(); await openView();
+  const stops = () => [...(view()?.querySelectorAll<HTMLElement>(".whr-day") ?? [])].filter((c) => c.tabIndex === 0);
+  const [ana, zoe] = [cells("Ana (you)"), cells("Zoe")];
+  expect(stops()).toEqual([ana[0]]);
+  await act(async () => { ana[0]?.focus(); }); await key("ArrowRight"); expect(document.activeElement).toBe(ana[1]); expect(stops()).toEqual([ana[1]]);
+  await key("ArrowDown"); expect(document.activeElement).toBe(zoe[1]);
+  await key("ArrowDown"); expect(document.activeElement).toBe(zoe[1]);
+  await key("End"); expect(document.activeElement).toBe(zoe.at(-1));
+  await key("ArrowRight"); expect(document.activeElement).toBe(zoe.at(-1));
+  await key("Home", { ctrlKey: true }); expect(document.activeElement).toBe(ana[0]);
+});
+
+it("says that Schedule could not answer, and still shows the tasks due", async () => {
+  await mount(); await openView();
+  await vi.waitFor(() => expect(view()?.textContent).toContain("Schedule could not say who is away or busy."));
+  expect(cells("Zoe")[0]?.getAttribute("aria-label")).toMatch(/: nothing due$/);
 });

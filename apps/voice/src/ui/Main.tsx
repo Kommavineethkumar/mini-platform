@@ -2,7 +2,7 @@
 // lives in the `session` view, reached through `voice.session`.
 import { type Dispatch, type StateUpdater, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Banner, BotAvatar, Button, Disclosure, Empty, Icon, IconButton, Kbd, LinkButton, Listbox, type ListboxOption, Pill, SETTLE_SM, Segmented, Select, SettingRow, Spinner, Toggle, inShell, personActed, settle } from "@mini/kit";
+import { Banner, BotAvatar, Button, Disclosure, Empty, Icon, IconButton, Kbd, LinkButton, Listbox, type ListboxOption, Pill, SETTLE_SM, Segmented, Select, SettingRow, Spinner, Toggle, inShell, personActed, settle, textPx } from "@mini/kit";
 import { detectPlatform, isDown, isUp, shortcutLabel } from "@mini/sdk/shortcut";
 import { DEFAULTS, LANGUAGES, RATES, readSettings } from "../core/settings";
 import { chooseEngine, chooseSpeaker, nameOf, type Speaker, type SpeechProvider } from "../core/providers";
@@ -14,11 +14,12 @@ import { listInputs } from "../platform/mic";
 import type { InputDevice } from "../platform/recorder";
 import type { VoiceInfo } from "../platform/tts";
 import { ShortcutRecorder } from "./Recorder";
-import { useKeepFocus as useKeepPlace } from "./keepFocus";
+import { useKeepFocus as useKeepPlace } from "@mini/kit/src/keepFocus";
 import { useBots } from "./useBots";
 import { MessageList, useMessages } from "./Messages";
 import { useHandoffs, type HandoffsView } from "./useHandoffs";
 import { useSaid, type SaidView } from "./useSaid";
+import { hasUnfinished, useUnfinished } from "./useUnfinished";
 import { isMessageKey } from "../core/teamSay";
 import { useRecent } from "./useRecent";
 import { useChats } from "./useChats";
@@ -31,6 +32,7 @@ import { MAIN_AGENT, type CallWith } from "../core/call";
 import { COPY_LABEL, COPIED, COPY_FAILED, copyWords, keepView, mayBeCut, wordsToSend } from "../core/liveBits";
 import type { AskResult } from "../core/ownCalls";
 import { isKeptRow, KEEP_COUNTS } from "../core/recent";
+import { readDebrief, readTalk, type TalkWords } from "../core/unfinished";
 import { appLabel, readArrival } from "../core/readAloud";
 import { readAloudPressed } from "@mini/sdk/readAloud";
 import { readListen, type Listen } from "../core/keepThis";
@@ -127,6 +129,11 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   const reader = useReader(v, host, cfg);
   /** What is typed on Talk, kept while the person looks elsewhere in Voice. */
   const [typed, setTyped] = useState<TypedDraft>({ text: "", last: "ask" });
+  // And after Voice was closed. An unfinished debrief is offered on Talk; opening Debrief puts it back.
+  useUnfinished<TalkWords>("talk", typed.gone || !typed.text.trim() ? null : { text: typed.text, last: typed.last, ...(typed.spoken ? { spoken: true } : {}) }, { read: readTalk, restore: setTyped, leave: () => setTyped({ text: "", last: "ask" }) });
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => { let live = true; void hasUnfinished("debrief", readDebrief).then((is) => { if (live) setWaiting(is); }); return () => { live = false; }; }, []);
+  useEffect(() => { if (section === "debrief") setWaiting(false); }, [section]);
   /** The voice message somebody asked to see: the way back from an app one was sent to. */
   const [showMessage, setShowMessage] = useState<{ id: string } | null>(null);
   const theReader = useRef(reader);
@@ -258,6 +265,9 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
       )}
       {asked && section !== "debrief" && (
         <div class="vask"><Banner role="status" onDismiss={() => setAsked(null)} action={<Button size="sm" onClick={() => setSection("debrief")}>{isMessageKey(asked) ? "Open the message" : "Open the handoff"}</Button>}>{isMessageKey(asked) ? "A message" : "A handoff"} is waiting. Opening it clears what you are writing here.</Banner></div>
+      )}
+      {waiting && !asked && section === "live" && (
+        <div class="vask"><Banner role="status" onDismiss={() => setWaiting(false)} action={<Button size="sm" onClick={() => setSection("debrief")}>Go on with it</Button>}>You have an unfinished debrief.</Banner></div>
       )}
       {(section === "debrief" || holdDebrief) && <div class="vkeep" hidden={section !== "debrief"}><LazyDebrief handoffs={handoffs} messages={messages} asked={asked} onAsked={() => setAsked(null)} shown={section === "debrief"} onHold={setHoldDebrief} back={backTo} /></div>}
       {section === "live" && <Live v={v} speech={messages.speech} typed={typed} setTyped={setTyped} host={host} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} showMessage={showMessage} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toastError("Could not save the voice target.")); }} onSettings={openSettings} onPage={setSection} canRead={reader.hasVoice === true} />}
@@ -703,21 +713,21 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
         <div class="vwide" data-voice-row="provider">
           <SettingRow title="Speech recognition"
             sub={!looked ? "Audio goes only to the service you pick." : providers.length === 0 ? <>No voice model yet. <LinkButton size="inline" onClick={openModels}>Set one up in Settings › Models</LinkButton>{packs && installable(packs) ? " or download one under More voice options." : ""}</> : <>Currently using {chooseEngine(cfg, providers, !!host.platform.webSpeech).label}. Audio goes only to the service you pick.</>}
-            control={<Select label="Speech recognition" width={210} value={cfg.provider} options={providerOptions} onChange={(x) => save({ provider: x })} />} />
+            control={<Select label="Speech recognition" width={textPx(210)} value={cfg.provider} options={providerOptions} onChange={(x) => save({ provider: x })} />} />
         </div>
-        <div class="vwide"><SettingRow title="Language" sub="Used for recognition and replies. Automatic lets the model detect it." control={<Select label="Language" width={210} value={cfg.language} options={LANGUAGES} onChange={(x) => save({ language: x })} />} /></div>
+        <div class="vwide"><SettingRow title="Language" sub="Used for recognition and replies. Automatic lets the model detect it." control={<Select label="Language" width={textPx(210)} value={cfg.language} options={LANGUAGES} onChange={(x) => save({ language: x })} />} /></div>
         <SettingRow title="Speak replies" sub={canSpeak || !looked ? "Read Mini's answers and confirmations aloud." : <>This device has no voice of its own. <LinkButton size="inline" onClick={openModels}>Add one in Settings › Models</LinkButton></>} control={<Toggle on={canSpeak && cfg.speakReplies} label="Speak replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
         <SettingRow title={`Keep my last ${cfg.keepCount} transcripts`} sub={`The words of your last ${cfg.keepCount} requests, when you said them and which bot they went to, for Recent and the Voice widget. They stay in Mini and no recording is kept. Turning this off deletes them.`} control={<Toggle on={cfg.keepRecent} label={`Keep my last ${cfg.keepCount} transcripts`} onChange={(x) => save({ keepRecent: x })} />} />
         <Disclosure class="vmore" title="More voice options" sub="Listening, speaking and speech on this device" open={moreOpen} onToggle={setMoreOpen}>
           <h3 class="packs-h vgroup-h">Listening</h3>
-          <div class="vwide"><SettingRow first title="When a session starts" sub="Listen at once, or wait until you tap the microphone." control={<Select label="When a session starts" width={150} value={cfg.wake} options={[{ value: "listen", label: "Listen at once" }, { value: "tap", label: "Wait for a tap" }]} onChange={(x) => save({ wake: x as VoiceSettings["wake"] })} />} /></div>
-          <div class="vwide"><SettingRow title="After Mini answers" sub="Close, or keep listening for more." control={<Select label="After Mini answers" width={150} value={cfg.afterReply} options={[{ value: "close", label: "Close" }, { value: "listen", label: "Keep listening" }]} onChange={(x) => save({ afterReply: x as VoiceSettings["afterReply"] })} />} /></div>
+          <div class="vwide"><SettingRow first title="When a session starts" sub="Listen at once, or wait until you tap the microphone." control={<Select label="When a session starts" width={textPx(150)} value={cfg.wake} options={[{ value: "listen", label: "Listen at once" }, { value: "tap", label: "Wait for a tap" }]} onChange={(x) => save({ wake: x as VoiceSettings["wake"] })} />} /></div>
+          <div class="vwide"><SettingRow title="After Mini answers" sub="Close, or keep listening for more." control={<Select label="After Mini answers" width={textPx(150)} value={cfg.afterReply} options={[{ value: "close", label: "Close" }, { value: "listen", label: "Keep listening" }]} onChange={(x) => save({ afterReply: x as VoiceSettings["afterReply"] })} />} /></div>
           <SettingRow title="Send after I stop talking" sub="Send what you said after two seconds of silence." control={<Toggle on={cfg.autoSend} label="Send after I stop talking" onChange={(x) => save({ autoSend: x })} />} />
           <SettingRow title="Ignore noise and echo" sub="Learn the room's noise and skip Mini's own voice, so a fan or the speakers do not count as you talking." control={<Toggle on={cfg.noiseGate} label="Ignore noise and echo" onChange={(x) => save({ noiseGate: x })} />} />
-          {cfg.keepRecent && <SettingRow title="How many transcripts to keep" sub="More lets you find something you said days ago. Fewer deletes the older ones." control={<Select label="How many transcripts to keep" width={150} value={String(cfg.keepCount)} options={KEEP_COUNTS.map((n) => ({ value: String(n), label: `The last ${n}` }))} onChange={(x) => save({ keepCount: Number(x) as VoiceSettings["keepCount"] })} />} />}
+          {cfg.keepRecent && <SettingRow title="How many transcripts to keep" sub="More lets you find something you said days ago. Fewer deletes the older ones." control={<Select label="How many transcripts to keep" width={textPx(150)} value={String(cfg.keepCount)} options={KEEP_COUNTS.map((n) => ({ value: String(n), label: `The last ${n}` }))} onChange={(x) => save({ keepCount: Number(x) as VoiceSettings["keepCount"] })} />} />}
           {showDevice && (
             <div class="vwide" data-voice-row="device">
-              <SettingRow title="Input device" sub="Microphone to record from." control={<Select label="Input device" width={190} value={cfg.inputDevice} options={deviceOptions} onChange={(x) => save({ inputDevice: x })} />} />
+              <SettingRow title="Input device" sub="Microphone to record from." control={<Select label="Input device" width={textPx(190)} value={cfg.inputDevice} options={deviceOptions} onChange={(x) => save({ inputDevice: x })} />} />
             </div>
           )}
           {fixes && <WordFixSettings fixes={fixes} team={words} />}
@@ -726,17 +736,17 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
               <h3 class="packs-h vgroup-h">Speaking</h3>
               <div class="vwide" data-voice-row="speaker"><SettingRow first title="Speak with"
                 sub={ownVoice ? <>Replies are sent as text to {speaker.label} and come back as audio.</> : host.browserVoice ? "The voice built into this device works offline. An AI service with a voice can speak instead." : "The AI service that reads replies aloud."}
-                control={<Select label="Speak with" width={210} value={cfg.speakProvider} options={speakerOptions} disabled={!tts} onChange={(x) => save({ speakProvider: x })} />} /></div>
-              {!ownVoice && <div class="vwide"><SettingRow title="Voice" sub="Used for spoken replies." control={<Select label="Voice" width={190} value={cfg.voice} options={voiceOptions} disabled={!canSpeak} onChange={(x) => save({ voice: x })} />} /></div>}
+                control={<Select label="Speak with" width={textPx(210)} value={cfg.speakProvider} options={speakerOptions} disabled={!tts} onChange={(x) => save({ speakProvider: x })} />} /></div>
+              {!ownVoice && <div class="vwide"><SettingRow title="Voice" sub="Used for spoken replies." control={<Select label="Voice" width={textPx(190)} value={cfg.voice} options={voiceOptions} disabled={!canSpeak} onChange={(x) => save({ voice: x })} />} /></div>}
               <SettingRow title="Speaking rate" sub="1× is normal speed." control={
                 <div class="rate">
-                  <Select label="Speaking rate" width={110} value={String(RATES.includes(cfg.rate) ? cfg.rate : 1)} options={RATES.map((r) => ({ value: String(r), label: `${r}×` }))} disabled={!canSpeak} onChange={(x) => save({ rate: Number(x) })} />
+                  <Select label="Speaking rate" width={textPx(110)} value={String(RATES.includes(cfg.rate) ? cfg.rate : 1)} options={RATES.map((r) => ({ value: String(r), label: `${r}×` }))} disabled={!canSpeak} onChange={(x) => save({ rate: Number(x) })} />
                   <Button size="sm" icon={trying ? "stop" : "play"} disabled={!canSpeak} onClick={tryVoice}>{trying ? "Stop" : "Hear it"}</Button>
                 </div>} />
               <SettingRow title="Say what it is doing" sub="A short “On it.” while the agent works." control={<Toggle on={canSpeak && cfg.speakReplies && cfg.narrate} label="Say what it is doing" disabled={!canSpeak || !cfg.speakReplies} onChange={(x) => save({ narrate: x })} />} />
               {cfg.labsNarrateSteps && (
                 <div class="vwide"><SettingRow title="How much to say" sub={ownVoice ? <>Each step's title is sent as text to {speaker.label} to be spoken.</> : "One line when your words go to the Agent, or a short line for each step it takes."}
-                  control={<Select label="How much to say" width={150} value={cfg.narration} disabled={!canSpeak || !cfg.speakReplies || !cfg.narrate} options={[{ value: "line", label: "One line" }, { value: "steps", label: "Each step" }]} onChange={(x) => save({ narration: x === "steps" ? "steps" : "line" })} />} /></div>
+                  control={<Select label="How much to say" width={textPx(150)} value={cfg.narration} disabled={!canSpeak || !cfg.speakReplies || !cfg.narrate} options={[{ value: "line", label: "One line" }, { value: "steps", label: "Each step" }]} onChange={(x) => save({ narration: x === "steps" ? "steps" : "line" })} />} /></div>
               )}
             </>
           )}

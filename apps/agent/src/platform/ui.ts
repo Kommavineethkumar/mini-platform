@@ -9,6 +9,7 @@ import { allowSkill, forgetSkill } from "../core/skillChoices";
 import { skillPorts } from "./skills";
 import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, endedText, islandText, swappedInputOf } from "./common";
 import { inThread } from "../core/script-thread";
+import { asCallOutcome } from "./common";
 export { islandText };
 
 export interface UiPlatformOptions {
@@ -146,7 +147,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       // Labs (Stain): a stained call carries its stain on every route, so the host asks (TRUST-HOST.md Part 2).
       const stain = extra?.stain ? { stain: extra.stain } : {};
       // The retry key goes on every route too, so a call sent twice (a resumed run) runs once.
-      const key = { ...(extra?.idempotencyKey ? { idempotencyKey: extra.idempotencyKey } : {}), ...(extra?.mustAsk ? { mustAsk: true } : {}) };
+      const key = { ...(extra?.idempotencyKey ? { idempotencyKey: extra.idempotencyKey } : {}), ...(extra?.mustAsk ? { mustAsk: true } : {}), ...(extra?.private ? { private: extra.private } : {}) };
       // Whether the person is in this chat: the host takes it from an open view only (CONTRACT § 4.2).
       const here = extra?.attended ? { attended: true } : {};
       // A chat scoped to a project runs its calls in that project's context. Only the HTTP route takes a context.
@@ -165,8 +166,15 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       // The run's mode goes with the call: the host applies it as a downgrade only (CR A4), which is how a run that a
       // page pushed to Ask stays in Ask. The SDK's invoke has neither `mode`, a retry key nor `attended`, so a call with one goes
       // through the capability.
-      if (!mode && !extra?.idempotencyKey && !extra?.mustAsk && !extra?.attended) return mini.invoke(action, input, { task, waitMs: 0, ...stain });
+      if (!mode && !extra?.idempotencyKey && !extra?.mustAsk && !extra?.private && !extra?.attended) return mini.invoke(action, input, { task, waitMs: 0, ...stain });
       return mini.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, ...key, ...here });
+    },
+    async callOutcome(task, idempotencyKey) {
+      try {
+        return asCallOutcome(await mini.cap("actions.invoke", "outcome", { task, idempotencyKey }));
+      } catch {
+        return undefined; // an older host cannot say
+      }
     },
     changeTogether: (task, o, context) =>
       mini.cap("actions.invoke", "together", { task, ...o, ...(context?.workspace || context?.project ? { context: { workspace: context.workspace ?? workspace, ...(context.project ? { project: context.project } : {}) } } : {}) }),

@@ -173,6 +173,7 @@ a.chip { text-decoration: none; }
 a.chip:hover { background: var(--sel); color: var(--ink); }
 .answer-link-icon { width: 14px; height: 14px; border-radius: var(--r-xs); vertical-align: -2px; margin-inline-end: var(--sp-1); }
 a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; margin-inline-end: 0; }
+.ag-chip-lock { display: flex; }
 
 .caret { display: inline-block; width: 8px; height: 15px; background: var(--agent); vertical-align: -2px; margin-left: 1px; border-radius: 1px; animation: ag-blink 1s steps(2, start) infinite; }
 @keyframes ag-blink { to { visibility: hidden; } }
@@ -469,6 +470,8 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .ag-turnrail-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .ag-turnrail-dash { transition: none; } }
 .ag-earlier { display: flex; flex-direction: column; align-items: center; padding: var(--sp-1) 0 var(--sp-2); }
+/* "Keep as a rule for every chat", under the message it is about (RuleOffer.tsx). */
+.rule-offer { display: flex; justify-content: flex-end; margin-top: var(--sp-1); }
 .note-line { display: flex; align-items: center; gap: var(--sp-25); color: var(--muted); font-size: var(--fs-sm); }
 /* "Archived …" with Undo, at the foot of the chat list its row left. */
 .ag-archived-note > div { display: flex; align-items: center; gap: var(--sp-1); margin: var(--sp-15); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-25); border-radius: var(--r-lg); background: var(--fill2); color: var(--ink2); font-size: var(--fs-sm); }
@@ -987,6 +990,10 @@ button.bot-working-open:hover { background: var(--wash); }
 .sources-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); overflow-wrap: anywhere; }
 .sources-row { display: inline; padding: 0; border: 0; background: none; font: inherit; text-align: start; color: var(--link); }
 .sources-row:hover { text-decoration: underline; }
+/* What the run made (MadeRow.tsx): the app's icon in its own colour and the thing's title, on a hairline and no fill. */
+.ag-made { align-items: center; }
+.made-chip.chip { flex: 0 1 auto; min-width: 0; max-width: 100%; background: transparent; box-shadow: inset 0 0 0 1px var(--hair); }
+.made-chip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .run-limit { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25) var(--sp-2) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: var(--canvas-shadow); font-size: calc(12.5px * var(--text-scale)); flex-wrap: wrap; }
 .run-limit > svg { color: var(--muted); flex: none; }
 .run-failed { display: flex; align-items: center; justify-content: flex-end; gap: 0 var(--sp-2); flex-wrap: wrap; }
@@ -997,6 +1004,10 @@ button.bot-working-open:hover { background: var(--wash); }
 .run-error-exact > div { margin-top: var(--sp-05); font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .run-failed > .btn { margin-block: var(--sp-1); }
 .run-failed > p { flex: 1 1 100%; margin: 0; padding-inline: var(--sp-3); font-size: var(--fs-sm); }
+/* Another model that could go on (run/ModelDown.tsx): the button, then where the chat goes with it. */
+.run-other-model { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); min-width: 0; }
+.run-other-model > .muted { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.run-failed > .run-other-model { flex: 1 1 100%; padding: 0 var(--sp-3) var(--sp-2); }
 .run-stopped { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15) var(--sp-2); font-size: calc(12.5px * var(--text-scale)); }
 /* How a run of saved tests went (ui/TestRuns.tsx): one line, with its way to Tests. */
 .ag-tests { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
@@ -1499,6 +1510,12 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .sub-card .sub-steps { margin: 0; padding-left: 0; border-left: 0; gap: 0; }
 /* What an answer is plainly for (AnswerNext.tsx): two small buttons with the answer, their marks under its first letter. */
 .ag-next { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); }
+/* Labs: a widget put under an answer (LiveCard.tsx): as wide as a form in the chat, not as the text. */
+.ag-live { display: flex; flex-direction: column; gap: var(--sp-2); max-width: 460px; padding: var(--sp-3); }
+.ag-live-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-sm); }
+.ag-live-head > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-live-head > .muted { flex: none; margin-inline-end: auto; font-size: var(--fs-meta); }
+.ag-live-foot { display: flex; justify-content: flex-end; }
 /* Under an answer's icons the line about its run belongs to them: near them, not a whole turn's gap below. */
 .msg-actions + .run-foot { margin-top: calc(-1 * var(--sp-25)); }
 .run-foot { display: flex; align-items: center; gap: var(--sp-05) var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -2085,7 +2102,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-art-thread .bot-welcome-id { align-self: center; border-radius: var(--r-xl); padding: var(--sp-4) 22px; }
 .ag-art-thread :is(.bot-turn, .run-working) { align-self: flex-start; border-radius: var(--r-pill); padding: 3px var(--sp-25) 3px var(--sp-1); }
 /* The small print under a reply: its sources, what was answered, how the run went and what it changed. */
-.ag-art-thread :is(.run-foot, .ag-rewind-row, .ag-sources, .sources:not(.ag-sources > *), .run-waiting, .noticed, .agent-said, .ask-fold, .ask-answered:not(.ask-fold > *)) { align-self: flex-start; max-width: 100%; box-sizing: border-box; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-lg); background: var(--cushion-msg); }
+.ag-art-thread :is(.run-foot, .ag-rewind-row, .ag-sources, .ag-made, .sources:not(.ag-sources > *), .run-waiting, .noticed, .agent-said, .ask-fold, .ask-answered:not(.ask-fold > *)) { align-self: flex-start; max-width: 100%; box-sizing: border-box; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-lg); background: var(--cushion-msg); }
 /* No blur on the action row: a backdrop filter would become the containing block of any menu it opens. */
 .ag-art-thread .msg-actions { align-self: flex-start; margin-left: 0; padding: var(--sp-05); border-radius: var(--r-lg); background: var(--cushion); }
 /* The composer below a thread: Night Shift glass with its hairline rim, the forest showing faintly through. */
@@ -2835,6 +2852,11 @@ button.cmp-quote:hover { background: var(--hover); color: var(--ink); }
 .ag-find { position: absolute; top: var(--sp-2); inset-inline-end: var(--sp-3); z-index: 4; /* style-ok: above the thread and the jump pill */ display: flex; align-items: center; gap: var(--sp-1); padding: calc(var(--sp-05) + 1px) calc(var(--sp-05) + 1px) calc(var(--sp-05) + 1px) calc(var(--sp-25) + 1px); border: 0; border-radius: var(--r-pill); background: var(--pop); color: var(--muted); box-shadow: var(--pop-shadow); width: min(440px, calc(100% - var(--sp-6))); }
 @media (forced-colors: active) { .ag-find { border: 1px solid CanvasText; } }
 .ag-find:focus-within { box-shadow: var(--pop-shadow), inset 0 0 0 1px var(--agent); }
+.ag-find { animation: mini-menu-in var(--dur-overlay) var(--ease-settle); transform-origin: top right; --exit: on; --exit-y: calc(var(--motion-shift) * -1); }
+:root[data-motion="reduced"] .ag-find { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .ag-find { animation-name: mini-fade; } }
+/* Around a part that comes and goes (ui/motion.ts `useRoom`): not drawn, so it leaves no gap while it is empty. */
+.ag-room { display: contents; }
 .ag-find-input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); padding: var(--sp-05) 0; }
 .ag-find-input::-webkit-search-cancel-button { display: none; }
 .ag-find-count { font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }

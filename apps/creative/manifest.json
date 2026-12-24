@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.creative",
   "name": "Creative",
-  "version": "0.35.1",
+  "version": "0.40.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -220,6 +220,10 @@
       "id": "shell.sidebar",
       "create": "New session",
       "reason": "List your sessions in Mini's sidebar, so you can go from one to another"
+    },
+    {
+      "id": "collab.messages",
+      "reason": "Tell a teammate in their inbox that you asked them to look at a card or a session, and tell whoever asked you that you answered: one short message to them in your team's messages, with what you wrote for them and a link. Only when you press Ask or send your answer. Creative reads none of your messages"
     },
     {
       "id": "actions.invoke",

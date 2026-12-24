@@ -1,13 +1,13 @@
 // The person's exercises, and one of them over time.
 import { Button, Dialog, EmptyPanel, Field, ListRow, Segmented, Skeleton, useListMotion, Waiting } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { call, type Desk, messageOf } from "./api";
+import { call, type Desk, isGone, messageOf } from "./api";
 import { Chart } from "./Chart";
 import { dayInWords, dayTitle } from "./days";
 import { NAME_MAX, pickFrom } from "./exercises";
 import { charts } from "./history";
-import { More, Top, useEscape, Words } from "./parts";
-import { moveRows } from "./rowStops";
+import { More, NotRead, Top, useEscape, Words } from "./parts";
+import { moveRows } from "@mini/kit/src/rowStops";
 import { counted, KIND_WORDS } from "./sets";
 import type { HistoryOut } from "./worker";
 
@@ -34,12 +34,12 @@ export function ExercisesTab({ desk }: { desk: Desk }) {
 }
 
 export function ExercisePage({ desk, id, stamp, onBack }: { desk: Desk; id: string; stamp: number; onBack: () => void }) {
-  const [data, setData] = useState<HistoryOut | null>(null), [error, setError] = useState(""), [open, setOpen] = useState<"rename" | "delete" | null>(null), [most, setMost] = useState(TIMES), [view, setView] = useState("");
-  useEffect(() => { call("workouts.exercise.history.v1", { id, limit: 2000 }).then((r) => { setData(r); setError(""); }, (e) => { setData(null); setError(messageOf(e)); }); }, [id, stamp]);
+  const [data, setData] = useState<HistoryOut | null>(null), [error, setError] = useState(""), [gone, setGone] = useState(false), [open, setOpen] = useState<"rename" | "delete" | null>(null), [most, setMost] = useState(TIMES), [view, setView] = useState("");
+  useEffect(() => { call("workouts.exercise.history.v1", { id, limit: 2000 }).then((r) => { setData(r); setError(""); }, (e) => { setData(null); setGone(isGone(e)); setError(messageOf(e)); }); }, [id, stamp]);
   useEscape(onBack);
   const drawn = useMemo(() => (data ? charts(data.exercise.id, data.exercise.kind, data.entries, desk.units) : []), [data, desk.units.weight, desk.units.distance]);
   const back = { label: "Back", go: onBack }, name = data?.exercise.name ?? desk.exercises.find((e) => e.id === id)?.name ?? "Exercise", chart = drawn.find((c) => c.id === view) ?? drawn[0];
-  if (!data) return <><Top title={name} back={back} />{error ? <EmptyPanel size="compact" icon="info" title={error} /> : <Waiting class="waiting" aria-busy="true"><Skeleton width="40%" height={20} /><Skeleton height={148} /></Waiting>}</>;
+  if (!data) return <><Top title={name} back={back} />{error ? <NotRead error={error} retry={gone ? undefined : () => void desk.refresh()} /> : <Waiting class="waiting" aria-busy="true"><Skeleton width="40%" height={20} /><Skeleton height={148} /></Waiting>}</>;
   const remove = async (): Promise<void> => {
     setOpen(null);
     try { const r = await call("workouts.exercise.delete.v1", { id }); onBack(); desk.tell(r.message, r.undo); await desk.refresh(); } catch (e) { desk.fail(e); }

@@ -2,9 +2,10 @@
 // their Agents. A change is previewed first (what is lost, kept and left behind), confirmed, and then verified. The
 // view itself changes nothing.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Icon, KV, Pill, Section, Select, Table, Who } from "@mini/kit";
+import { Button, Dialog, Icon, KV, Pill, Section, Select, Who } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
+import { FitTable } from "../fitTable";
 import { Async, EmptyState, ErrorState, Note, confirmDialog, toast, useBusy, useResource } from "../kitx";
 import {
   agentLine, allowedText, buildChange, changeChoices, changeConfirmLabel, changeTitle, historyLines, isStalePreview, keptBecause, otherProjectLine,
@@ -248,12 +249,12 @@ function Verification({ applied, person, labelOf }: { applied: AccessApplied; pe
   return (
     <Section title={v.ok ? "Verified" : "Check failed"} gap={8}>
       <p style={{ margin: 0, fontSize: "var(--fs-sm)", color: v.ok ? "var(--ok-ink)" : "var(--danger-ink)" }}>{verificationSummary(v, rows)}</p>
-      <Table compact label="Checks after the change" rows={rows} columns={[
+      <FitTable at={520} compact label="Checks after the change" rows={rows} columns={[
         { key: "who", title: "Who", render: (r) => r.who },
-        { key: "surface", title: "Can use", render: (r) => r.surface },
+        { key: "surface", title: "Can use", narrow: "bare", render: (r) => r.surface },
         { key: "expected", title: "Expected", width: 90, render: (r) => allowedText(r.expected) },
         { key: "now", title: "Now", width: 90, render: (r) => allowedText(r.allowed) },
-        { key: "ok", title: "Result", width: 90, render: (r) => (r.ok ? <Pill kind="ok" icon="check">OK</Pill> : <Pill kind="danger">Mismatch</Pill>) },
+        { key: "ok", title: "Result", width: 90, narrow: "keep", render: (r) => (r.ok ? <Pill kind="ok" icon="check">OK</Pill> : <Pill kind="danger">Mismatch</Pill>) },
       ]} />
       <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{applied.preview.summary}</div>
     </Section>

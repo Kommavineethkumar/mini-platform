@@ -1,6 +1,6 @@
 // Writing down what somebody told you about. One line is taken apart as it is typed, and every part of it can be changed before it is
 // kept; many lines at once are shown one under the other. The empty page has the same box, open.
-import { BusyButton, Button, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, NumberField, Segmented, Select, TextArea } from "@mini/kit";
+import { BusyButton, Button, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, NumberField, Segmented, Select, TextArea, textPx } from "@mini/kit";
 import { useMemo, useState } from "preact/hooks";
 import { explain } from "./api";
 import { dateText } from "./days";
@@ -59,11 +59,11 @@ export const enterSaves = (save: () => void) => (e: KeyboardEvent): void => {
 /** Where a title that is here already stands. */
 const standsIn = (r: Row, today: string): string => (r.state === "finished" ? `Finished${r.ended ? ` ${dateText(r.ended, today)}` : ""}` : STATE_WORD[r.state]);
 
-interface AddProps { rows: readonly Row[]; usual: Usual; today: string; /** The kind when a line does not say it: what the list shows now. */ kind?: Kind | undefined; onAdd: (fields: Details) => Promise<void>; onAddMany: (titles: Given[]) => Promise<void> }
+interface AddProps { rows: readonly Row[]; usual: Usual; today: string; /** The kind when a line does not say it: what the list shows now. */ kind?: Kind | undefined; /** What the box holds to begin with. */ start?: string | undefined; onAdd: (fields: Details) => Promise<void>; onAddMany: (titles: Given[]) => Promise<void> }
 
 /** What the box holds, and what would be added. */
-function useAdding({ rows, usual, today, kind = "film", onAdd, onAddMany }: AddProps) {
-  const [text, setText] = useState(""), [changed, setChanged] = useState<Partial<Draft>>({}), [kinds, setKinds] = useState<Record<string, Kind>>({});
+function useAdding({ rows, usual, today, kind = "film", start = "", onAdd, onAddMany }: AddProps) {
+  const [text, setText] = useState(start), [changed, setChanged] = useState<Partial<Draft>>({}), [kinds, setKinds] = useState<Record<string, Kind>>({});
   const [busy, setBusy] = useState(false), [missing, setMissing] = useState(false), [empty, setEmpty] = useState(false), [error, setError] = useState("");
   const lines = useMemo(() => understandLines(text, { thisYear: Number(today.slice(0, 4)), from: usual.people, where: usual.places }), [text, usual, today]);
   const shelf = useMemo(() => new Shelf(rows), [rows]);
@@ -134,7 +134,7 @@ function AddBox({ a, usual }: { a: Adding; usual: Usual }) {
           <li key={key} class="wr-line" data-left={left ? "" : undefined}>
             <Tile row={title} />
             <span class="wr-line-words"><b>{title.name}</b><span class="muted">{left || <Dots text={[title.year, title.where, title.from && `from ${title.from}`, title.by && `by ${title.by}`, atText(title)].filter(Boolean).join(" · ")} />}</span></span>
-            {!left && <Select ariaLabel={`Kind of ${title.name}`} width={104} value={title.kind} onChange={(k) => a.setKind(line, k)} options={KINDS.map((k) => ({ value: k, label: KIND_WORD[k].one }))} />}
+            {!left && <Select ariaLabel={`Kind of ${title.name}`} width={textPx(104)} value={title.kind} onChange={(k) => a.setKind(line, k)} options={KINDS.map((k) => ({ value: k, label: KIND_WORD[k].one }))} />}
           </li>
         ))}</ul>
       )}

@@ -2,7 +2,7 @@
 // Getting around a board in the running Canvas: the command menu opens from the keyboard and runs a command, frames
 // are stepped through as slides with the editing chrome out of the way, and a link opens the board on its target
 // (or says the target is gone). The room is the SDK's real personal one over a fake kv.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
@@ -89,6 +89,10 @@ import { RECENTS_KEY, useNavigation, type NavigationHost } from "../src/navigati
 import { LINK_ELSEWHERE, LINK_GONE, LINK_HELD, LINK_MAX_TARGETS, LINK_NO_BOARD, encodeLink, linkParams, linkTooMany } from "../src/links";
 import { PresentMode } from "../src/PresentMode";
 import type { ShapeId } from "../src/model";
+import { loadEvery } from "../src/late";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const F1 = "s1:1" as ShapeId, F2 = "s1:2" as ShapeId, R = "s1:3" as ShapeId;
 const shape = (o: Partial<BoxShape> = {}): BoxShape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 100, h: 100, rot: 0, fill: "accent", stroke: "accent", ...o });
@@ -331,7 +335,7 @@ describe("presenting", () => {
       stage: () => null, viewport: () => ({ x: 0, y: 0, zoom: 1 }), setViewport: noop, setSelection: noop, commit, zoom: { min: .1, max: 4 },
       commitConfirmed: async ops => commit(ops) ? "confirmed" : "not-started", skipStillPending: () => false,
       board: null, place: () => null, linkCopyTarget: () => () => true, boardOnDevice: async () => false, openBoard: noop, settle: noop, frameName: (id) => id === F1 ? "One" : "Two",
-      toast: noop, say: noop, tools: [], setTool: noop, travel: noop, canUndo: false, canRedo: false,
+      toast: noop, say: noop, done: noop, tools: [], setTool: noop, travel: noop, canUndo: false, canRedo: false,
       removeSelection: noop, duplicateSelection: noop, reorderSelection: noop, zoomBy: noop, fit: noop, panels: [],
     };
     const View = () => { const nav = useNavigation(navHost); return <><button type="button" disabled={!nav.canPresent} onClick={nav.startPresent}>Present frames as slides</button>{nav.overlay}</>; };
@@ -900,6 +904,8 @@ it.each(["refused", "accepted"] as const)("retires a Canvas link copy after open
   const first = new Promise<void>((resolve, reject) => { accept = resolve; refuse = reject; });
   const writeText = vi.fn().mockImplementationOnce(() => first).mockRejectedValue(new Error("Clipboard grant unavailable"));
   const fallback = vi.fn(() => [...document.querySelectorAll("textarea")].find(area => area.readOnly && area.style.opacity === "0")?.value);
+  const toast = vi.mocked(mini.ui.toast);
+  toast.mockClear();
   const oldClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   const oldExec = Object.getOwnPropertyDescriptor(document, "execCommand");
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
@@ -919,7 +925,7 @@ it.each(["refused", "accepted"] as const)("retires a Canvas link copy after open
     await act(async () => { if (result === "refused") refuse(new Error("Clipboard grant unavailable")); else accept(); });
     await tick(0);
     expect(fallback).not.toHaveBeenCalled();
-    expect(el.textContent).not.toContain("Link to the selection copied.");
+    expect(toast).not.toHaveBeenCalled();
     expect(el.textContent).not.toContain("Couldn't copy the link.");
 
     await copySelection();
@@ -927,7 +933,7 @@ it.each(["refused", "accepted"] as const)("retires a Canvas link copy after open
     expect(writeText).toHaveBeenNthCalledWith(2, fresh);
     expect(fallback).toHaveBeenCalledTimes(1);
     expect(fallback).toHaveReturnedWith(fresh);
-    expect(el.textContent).toContain("Link to the selection copied.");
+    expect(toast).toHaveBeenCalledExactlyOnceWith("Link to the selection copied.");
   } finally {
     if (oldClipboard) Object.defineProperty(navigator, "clipboard", oldClipboard);
     else Reflect.deleteProperty(navigator, "clipboard");
@@ -985,6 +991,8 @@ describe("copying a link to more shapes than a link holds", () => {
     const sent = String(writeText.mock.calls[0]?.[0]);
     expect(new URLSearchParams(sent.slice(sent.indexOf("?"))).get("go")?.split(",")).toHaveLength(LINK_MAX_TARGETS);
     expect(notice()).toBeNull();
+    // It went as asked: said in sight, in passing, and not as a warning on the board.
+    expect(mini.ui.toast).toHaveBeenLastCalledWith("Link to the selection copied.");
   });
 });
 

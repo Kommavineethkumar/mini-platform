@@ -33,6 +33,17 @@ describe("tables", () => {
   ];
   for (const [name, text, want] of cases) it(name, () => expect(says(kindOfText("export.csv", text))).toBe(want));
 
+  it("knows the files of banks and other money apps", () => {
+    const cases: [string, string, string][] = [
+      ["a.qfx", "OFXHEADER:100\nDATA:OFXSGML\n\n<OFX><STMTTRN><TRNAMT>-1</STMTTRN><STMTTRN></STMTTRN></OFX>", "Bank or card statement, 2 payments -> spending"],
+      ["a.ofx", '<?xml version="1.0"?>\n<?OFX OFXHEADER="200"?><OFX></OFX>', "Bank or card statement, 0 payments -> spending"],
+      ["a.qif", "!Type:Bank\nD1/2/26\nT-5\n^\n", "Payments from Quicken or a bank, 1 payment -> spending"],
+      ["r.csv", csv("Account,Flag,Date,Payee,Category Group/Category,Category Group,Category,Memo,Outflow,Inflow,Cleared", "a,,1/2/2026,Shop,,,,,1,0,"), "Spending from YNAB, 1 row -> spending"],
+      ["m.csv", csv("Date,Merchant,Category,Account,Original Statement,Notes,Amount,Tags", "2026-01-02,Shop,,,,,-1,"), "Spending from Monarch, 1 row -> spending"],
+      ["t.csv", csv("Date,Description,Original Description,Amount,Transaction Type,Category,Account Name,Labels,Notes", "1/2/2026,Shop,SHOP,1,debit,Food,Visa,,"), "Spending from Mint, 1 row -> spending"],
+    ];
+    for (const [name, text, want] of cases) expect(says(kindOfText(name, text)), name).toBe(want);
+  });
   it("says it is not sure when the columns settle nothing", () => {
     expect(says(kindOfText("x.csv", csv("Alpha,Beta", "1,2")))).toBe("Table, 1 row -> board/belongings/flashcards ?");
     expect(says(kindOfText("x.csv", csv("Name,Price", "Lamp,2")))).toBe("Table, 1 row -> spending/bills/belongings ?");
@@ -102,9 +113,26 @@ describe("names and bytes", () => {
   it("knows files nobody else makes, and those Mini cannot read", () => {
     expect(says(kindOfName("mini-backup-2026-12-24.minibackup"))).toBe("Backup of Mini -> restore");
     expect(says(kindOfName("Spanish.apkg"))).toBe("Anki deck, packed -> nobody");
-    expect(says(kindOfName("a/b/Budget.xlsx"))).toBe("Spreadsheet -> files");
+    expect(says(kindOfName("a/b/Budget.ods"))).toBe("Spreadsheet -> files");
     expect(says(kindOfName("x.kdbx"))).toBe("Locked password file -> nobody");
     expect(kindOfName("notes.md")).toBeNull();
+  });
+  it("knows what a person read elsewhere, and which app takes it", () => {
+    const clip = "\ufeffDune (Herbert, Frank)\r\n- Ihre Markierung auf Seite 12 | Hinzugefügt am Sonntag, 3. März 2019 20:24:11\r\n\r\nWords, words\tand words\r\n==========\r\n";
+    expect(says(kindOfText("My Clippings.txt", clip + clip))).toBe("Highlights from Kindle, 2 entries -> notes");
+    expect(says(kindOfText("a.txt", "Title\n==========\ntext"))).toBe("Text -> notes/files");
+    expect(says(kindOfText("r.csv", csv("Highlight,Book Title,Book Author,Amazon Book ID,Note,Color,Tags,Location Type,Location,Highlighted at,Document tags", "a,Dune,,,,,,,,,")))).toBe("Highlights from Readwise, 1 highlight -> notes");
+    expect(says(kindOfText("i.csv", csv("URL,Title,Selection,Folder,Timestamp", "https://a.example,A,,Unread,1")))).toBe("Saved pages from Instapaper, 1 page -> browser");
+    expect(says(kindOfText("i.csv", csv("URL,Title,Selection,Folder,Timestamp", "https://a.example,A,Words,Unread,1")))).toBe("Saved pages and highlights from Instapaper, 1 page -> browser/notes");
+    expect(says(kindOfText("p.csv", csv("title,url,time_added,tags,status", "A,https://a.example,1,,unread")))).toBe("Saved pages from Pocket, 1 page -> browser");
+    expect(says(kindOfText("ril_export.html", '<!DOCTYPE html><html><head><title>Pocket Export</title></head><body><h1>Unread</h1><ul><li><a href="https://a.example" time_added="1" tags="">A</a></li></ul></body></html>'))).toBe("Saved pages from Pocket, 1 page -> browser");
+    expect(says(kindOfText("h.csv", csv("Created at,Author,Page,URL,Group,Type,Quote,Comment,Tags", ",ann,T,https://t.example,Public,Highlight,Q,,")))).toBe("Highlights from Hypothesis, 1 highlight -> notes");
+    expect(says(kindOfText("h.json", JSON.stringify({ export_date: "x", annotations: [{ uri: "https://t.example", user: "acct:a@h", target: [] }] })))).toBe("Highlights from Hypothesis, 1 annotation -> notes");
+    expect(says(kindOfText("lib.bib", "% Encoding: UTF-8\n@string{acm = \"ACM\"}\n@article{lee2020,\n title = {A}\n}\n@Book(ray, title = \"B\")\n@comment{x}"))).toBe("References in BibTeX, 2 references -> reader");
+    expect(says(kindOfText("export.txt", "TY  - JOUR\nTI  - A\nER  - \n\nTY  - BOOK\nER  - \n"))).toBe("References in RIS, 2 references -> reader");
+    // Code is no reference file, and a list of passwords is one whatever else its columns say.
+    expect(says(kindOfText("a.ts", "@Component({ selector: 'x' })\nclass A {}"))).toBe("Other files -> files");
+    expect(kindOfText("p.csv", csv("url,title,selection,folder,password", "https://a.example,A,W,F,INVENTED")).secret).toBe(true);
   });
   it("reads the first bytes", () => {
     const b = (s: string): Uint8Array => new TextEncoder().encode(s);

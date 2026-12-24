@@ -29,17 +29,17 @@ const blocked = (ctx: RunCtx) => blockedFor(ctx, { kind: "person" });
 /** Why Mini may not ask for this address by itself, on this computer. Null when it may. */
 async function cannot(ctx: RunCtx, url: string): Promise<ProblemCode | null> {
   const at = watchUrl(url);
-  if (!at || onNeverList(at, readNeverList(await get(ctx, NEVER_KV_KEY).catch(() => undefined)))) return "not_public";
+  if (!at || onNeverList(at, readNeverList(await get(ctx, NEVER_KV_KEY).catch(() => undefined)))) return at ? "never_kept" : "not_public";
   return blocked(ctx)(at) ? "blocked" : null;
 }
 /** Trouble of this computer and not of the page: nothing to tell the team, and another computer may do better. */
-const OWN: ReadonlySet<ProblemCode> = new Set<ProblemCode>(["no_connection", "blocked", "not_allowed", "mini_error"]);
+const OWN: ReadonlySet<ProblemCode> = new Set<ProblemCode>(["no_connection", "blocked", "never_kept", "not_allowed", "mini_error"]);
 
 export const teamLooker = (ctx: RunCtx, byPerson = false): Looker => ({
   cannot: (r) => cannot(ctx, r.url),
   look: async (r: TeamWatchRow, seen) => {
     const from = Date.now(), w = asWatch(r, from), url = watchUrl(r.url) ?? r.url;
-    const page = await within(ctx, `team:${r.id}`, { dueAt: r.state?.next ?? from, byPerson }, (allowed) => loadPage(ctx, url, { ...(w.via ? { via: w.via } : {}), allowed }));
+    const page = await within(ctx, `team:${r.id}`, { dueAt: r.state?.next ?? from, byPerson }, (allowed) => loadPage(ctx, url, { ...(w.via ? { via: w.via } : {}), allowed, blocked: blocked(ctx) }));
     if (!page || (page.ok ? blocked(ctx)(page.reading.url) : OWN.has(page.problem))) return null;
     const took = { now: Date.now(), ms: Date.now() - from };
     if (!page.ok) return failed(w, page.problem, { ...took, ...(page.retryAfter ? { retryAfter: page.retryAfter } : {}) });
@@ -58,7 +58,7 @@ export interface FirstLook { ok: boolean; problem?: ProblemCode; /** What Mini w
 export async function firstLook(ctx: RunCtx, url: string, ask: string): Promise<FirstLook> {
   const means = askWords(ask), at = watchUrl(url), no = await cannot(ctx, url);
   if (!at || no) return { ok: false, problem: no ?? "not_public", means };
-  const page = await within(ctx, "team:first", { byPerson: true }, (allowed) => loadPage(ctx, at, { allowed }));
+  const page = await within(ctx, "team:first", { byPerson: true }, (allowed) => loadPage(ctx, at, { allowed, blocked: blocked(ctx) }));
   if (!page) return { ok: true, means };
   const problem = !page.ok ? page.problem : blocked(ctx)(page.reading.url) ? "blocked" : readingProblem(page.reading, at);
   if (!page.ok || problem) return { ok: false, ...(problem ? { problem } : {}), means };

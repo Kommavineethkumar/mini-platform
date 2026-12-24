@@ -2,11 +2,11 @@
 // Following a presenter (navigation.tsx, PresentMode.tsx, slides.ts `followSlide`, collab.ts `livePresent`): one
 // Canvas on a team board, and teammates' rooms beside it on the same portal (teamNet.ts). The teammates present by
 // what their presence carries, exactly as a Canvas does, and read back what this Canvas's presence carries.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { collabScopeKey, type CollabRole, type CollabScope } from "@mini/types";
-import type { MiniCollab } from "@mini/sdk";
+import { mini, type MiniCollab } from "@mini/sdk";
 
 const mocks = vi.hoisted(() => ({ collab: undefined as unknown }));
 vi.mock("@mini/sdk", async (actual) => {
@@ -28,7 +28,11 @@ import { liveOf, livePresent, type CanvasRoom } from "../src/collab";
 import type { BoxShape, Shape, ShapeId } from "../src/model";
 import { moreOffers, moreRow } from "./fixtures/boardMenus";
 import { followSlide, type PresentState } from "../src/slides";
+import { loadEvery } from "../src/late";
 import { fakeCollab, relay, teamScope } from "./teamNet";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("expected a value"); return v; };
 
@@ -251,7 +255,7 @@ describe("following a presenter", () => {
     await shows(asha, null);
     expect(view()).toBeNull();
     expect(notices()).toEqual([]);
-    expect(el.querySelector('.canvas-app > [aria-live="polite"]')?.textContent).toBe("Asha stopped presenting.");
+    expect(mini.ui.toast).toHaveBeenLastCalledWith("Asha stopped presenting.");
     expect(net.log).toHaveLength(writes);
   });
 
@@ -265,7 +269,7 @@ describe("following a presenter", () => {
     await cross();
     expect(view()).toBeNull();
     expect(notices()).toEqual([]);
-    expect(el.querySelector('.canvas-app > [aria-live="polite"]')?.textContent).toBe("Lost contact with Ben’s presentation.");
+    expect(el.querySelector(".toast-wrap")?.textContent).toContain("Lost contact with Ben’s presentation.");
     expect(net.log).toHaveLength(writes);
   });
 

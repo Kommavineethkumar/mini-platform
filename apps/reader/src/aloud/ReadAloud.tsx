@@ -4,7 +4,7 @@
 // A view that is hidden goes on reading, since listening while doing something else is what it is for. It ends when the shell
 // lets the view go. Nothing here announces what is spoken: a screen reader would talk over the voice.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, Popover, Segmented, Select } from "@mini/kit";
+import { Button, Icon, Popover, Segmented, Select, useExit } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { UnitBox } from "../labs/passage";
 import type { ModelPage } from "../reading/model";
@@ -74,6 +74,7 @@ export function ReadAloud({ api, run, session, s, stage, pages, view, layout, ob
   const [, paint] = useState(0);
   const root = useRef<HTMLElement>(null), options = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  useExit(root);
 
   useEffect(() => {
     let over = false, sp: AloudSpeaker | null = null;

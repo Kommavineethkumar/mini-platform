@@ -258,8 +258,10 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
         <ul>{review.preview.impact.map(i => <li key={i.workOrderId}>
           {selected.find(s => s.workOrderId === i.workOrderId)?.label} · {i.recipient.name} · {words[i.disposition] ?? "Needs review"}
         </li>)}</ul>
-        <Button disabled={busy || !!discard} onClick={() => { if (!discardReview.current) setReview(undefined); }}>Edit goal proposal</Button>
-        <Button disabled={busy || !!discard} kind="primary" onClick={() => void submit(review)}>Record reviewed proposal</Button>
+        <div class="work-acts">
+          <Button disabled={busy || !!discard} onClick={() => { if (!discardReview.current) setReview(undefined); }}>Edit goal proposal</Button>
+          <Button disabled={busy || !!discard} kind="primary" onClick={() => void submit(review)}>Record reviewed proposal</Button>
+        </div>
       </> : ready && <div class="pf-goal">
         <Button size="sm" disabled={busy || goalComposing} onClick={openLatest}>Open latest proposal</Button>
         <div onCompositionStart={() => { composing.current = true; setGoalComposing(true); }}

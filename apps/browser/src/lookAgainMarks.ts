@@ -1,4 +1,4 @@
-// Look again (Labs), marks in the page: showing, stepping through and clearing the changed passages on the page itself. The script
+// Look again, marks in the page: showing, stepping through and clearing the changed passages on the page itself. The script
 // and the pure rules are in core/lookAgainMarks.ts, the state (pageMarks) in src/lookAgain.ts, the controls in ui/LookAgain.tsx.
 //
 // The current mark counts as seen (markChangesSeen): showing the marks sees the first, each step the one it lands on, and the

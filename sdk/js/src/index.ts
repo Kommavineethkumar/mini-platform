@@ -1,6 +1,3 @@
-import { createMini } from "./mini";
-import { withLifecycle } from "./lifecycle";
-
 export * from "@mini/types";
 export { createMini, mintStandalone, type MintStandaloneOptions, type ViewHandoff, type ViewParamsListener } from "./mini";
 export type { ActionMap, WorkerActions } from "./worker";
@@ -24,6 +21,7 @@ export { makeCondense, CONDENSE_CACHE, type MiniCondense } from "./condense";
 export { connectPty } from "./pty";
 export type { Webview, WebviewCreateOptions, WebviewCreated, WebviewEvent, WebviewInfo, FindResult, Bounds, FrameRect } from "./webview";
 export type { MiniUi, ContextMenuItem, OpenViewOptions, BesideView } from "./ui";
+export type { BesideItem } from "./besideItem";
 export type { OccludeUi, OverlayReport } from "./occlude";
 export type { SeamLiftHow, SeamUi, SeamWatchOpts } from "./seam";
 export type { SeamChanged, SeamCrossed, SeamCrossedKind, SeamCrossedVia, SeamLifted, SeamLiftedVia, SeamPlace } from "@mini/types/seam";
@@ -84,5 +82,4 @@ export type { MiniMessages, MessagesHost, MessagesTarget, ConversationHandle, Se
 export { makeChannels } from "./channels";
 export type { MiniChannels, ChannelsHost, Channel, ChannelAccount } from "./channels";
 
-/** The singleton for the current page. `await mini.ready()` first. */
-export const mini = /*#__PURE__*/ withLifecycle(/*#__PURE__*/ createMini());
+export { mini } from "./page"; // in a file of its own: this one only passes names on, so a bundler leaves out what a page does not import

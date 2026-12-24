@@ -175,6 +175,8 @@ pub struct PageAuto {
     /// Page changes the agent issued (`scriptInput`, `focus`, …) whose answer has not come back yet: one paused inside
     /// a page handler (an `onfocus` alert) resumes, and keeps changing the page, once the dialog is answered.
     mutations: std::sync::atomic::AtomicUsize,
+    /// Addresses the host asked this page to open; the newest one is in charge of it ([`PageAuto::ask_nav`]).
+    asked: std::sync::atomic::AtomicU64,
     /// Names of the permission hook's binding and answer function in the page.
     pub bind: String,
     pub done: String,
@@ -197,6 +199,7 @@ impl PageAuto {
             doc: Mutex::new(super::sites::DocCache::default()),
             signal: tokio::sync::Notify::new(),
             mutations: std::sync::atomic::AtomicUsize::new(0),
+            asked: std::sync::atomic::AtomicU64::new(0),
             bind: format!("__mp_{nonce}"),
             done: format!("__md_{nonce}"),
             watch_bind: format!("__mw_{nonce}"),
@@ -403,6 +406,10 @@ impl PageAuto {
     pub fn dialog_open(&self) -> bool {
         self.st.lock().unwrap().prompts.values().any(|p| p.kind == PromptKind::Dialog)
     }
+    /// Whether a dialog or a sign-in prompt waits for someone.
+    pub fn prompt_open(&self) -> bool {
+        self.dialog_open() || self.pending_of(PromptKind::Auth) > 0
+    }
     /// The dialog prompt open on `session`, if any (it closed by itself).
     pub fn take_dialog_of(&self, session: &str) -> Option<String> {
         let mut st = self.st.lock().unwrap();
@@ -514,6 +521,14 @@ impl PageAuto {
     }
 
     // ---- navigation counter
+    /// The host asks this page to open an address: the number of that ask.
+    pub fn ask_nav(&self) -> u64 {
+        self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1
+    }
+    /// Whether no later address was asked for since `ask`.
+    pub fn nav_in_charge(&self, ask: u64) -> bool {
+        self.asked.load(std::sync::atomic::Ordering::SeqCst) == ask
+    }
     pub fn nav_started(&self) -> u64 {
         self.st.lock().unwrap().nav_started
     }

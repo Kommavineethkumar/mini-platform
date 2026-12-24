@@ -2,8 +2,9 @@
 // files to hand it. Files are only looked at (kinds.ts says what each is); nothing is kept, sent or changed. Runs in a window, as
 // unpacking needs it. A ZIP is opened again when it is handed over, so what is unpacked is not held while the list is on screen.
 import type { BroughtFile } from "./drop";
-import { amountOf, bare, CALENDARS_TOGETHER, type Kind, kindOfBytes, kindOfName, kindOfText, NOTES_TOGETHER, OTHER_TOGETHER, otherKind, PICTURES_TOGETHER, RECIPES_TOGETHER, type Taker } from "./kinds";
+import { amountOf, bare, CALENDARS_TOGETHER, HIGHLIGHTS_TOGETHER, type Kind, kindOfBytes, kindOfName, kindOfText, NOTES_TOGETHER, OTHER_TOGETHER, otherKind, PICTURES_TOGETHER, RECIPES_TOGETHER, type Taker } from "./kinds";
 import { decodeText, FileRefusal, megabytes, readBytes, refusalWords } from "./text";
+import { readWorkbook, tableText } from "./sheet";
 import { openZip, type ZipEntry } from "./unzip";
 
 const MB = 1024 * 1024;
@@ -49,6 +50,10 @@ const NOTION = /[ -][0-9a-f]{32}(_all)?(\.[a-z]+|\/|$)/i;
 async function kindOf(p: Piece): Promise<Kind> {
   const named = kindOfName(p.path);
   if (named) return named;
+  // What banks call .xls is an old Excel file, a web page with a table, or plain text.
+  if (/\.xls$/i.test(p.path) && p.size <= LOOK_LIMITS.whole) {
+    try { return kindOfText("a.csv", await tableText(await p.head(p.size))); } catch { return { what: "Spreadsheet", to: ["files"], sure: true }; }
+  }
   const bytes = await p.head(p.size <= LOOK_LIMITS.whole ? p.size : LOOK_LIMITS.head), byBytes = kindOfBytes(p.path, bytes);
   if (byBytes) return byBytes;
   // An empty note is still one of a folder's notes. Any other empty file says nothing of itself.
@@ -125,10 +130,23 @@ const openFile = async (file: File) => openZip(await readBytes(file, LOOK_LIMITS
 /** Apps that take a ZIP as it is, and find in it what is theirs. */
 const TAKES_ZIP: readonly Taker[] = ["notes", "schedule", "cookbook", "belongings", "habits"];
 
+/** Apps whose import window reads a table out of a spreadsheet (`readTableText`). */
+const TAKES_SHEETS: readonly Taker[] = ["spending", "bills", "chores", "sharedcosts", "belongings", "habits", "flashcards", "board", "people"];
+
+/** A spreadsheet is what its table is, as long as the app for that can read it. Otherwise it is kept whole. */
+async function kindOfSheet(bytes: Uint8Array): Promise<Kind> {
+  const whole: Kind = { what: "Spreadsheet", to: ["files"], sure: true };
+  let told: Kind;
+  try { told = kindOfText("a.csv", (await readWorkbook(bytes))?.text ?? ""); } catch { return whole; }
+  if (told.secret) return { what: told.what, to: [], sure: true, secret: true, note: "Save this spreadsheet as CSV and bring that file: Vault can read it then. Anyone who opens either file can read the passwords in it, so delete both afterwards." };
+  const to = told.to.filter((t) => TAKES_SHEETS.includes(t));
+  return to.length ? { ...told, what: told.what === "Table" ? "Spreadsheet" : told.what, to: told.sure ? to : [...to, "files"] } : whole;
+}
+
 /** What the ZIP is as a whole, told by the names in it, or null when each file speaks for itself. */
 async function wholeZip(entries: readonly ZipEntry[]): Promise<Kind | null> {
   const has = (re: RegExp): boolean => entries.some((e) => re.test(e.path));
-  if (has(/^xl\/workbook\.(xml|bin)$/)) return kindOfName("a.xlsx");
+  if (has(/^xl\/workbook\.bin$/)) return kindOfName("a.xlsb");
   if (has(/^word\/document\.xml$/)) return { what: "Word document", to: ["files"], sure: true };
   if (has(/^ppt\/presentation\.xml$/)) return { what: "Presentation", to: ["files"], sure: true };
   if (has(/^collection\.anki2/)) return kindOfName("a.apkg");
@@ -162,6 +180,7 @@ function takeout(entries: readonly ZipEntry[]): ZipEntry[] {
 async function lookInZip(file: File, path: string, opts: LookOptions, left: LeftOut[], done: { n: number }): Promise<Thing[]> {
   const original: BroughtFile[] = [{ file, path }], byName = kindOfName(path);
   const entries = byName ? [] : await openFile(file);
+  if (entries.some((e) => /^xl\/workbook\.xml$/.test(e.path))) return [{ key: path, from: bare(path), count: 1, kind: await kindOfSheet(await readBytes(file, LOOK_LIMITS.zip)), files: async () => original }];
   // Many formats are a ZIP inside (documents, books, apps). Only one called .zip is a pile of files to look through.
   const whole = byName ?? await wholeZip(entries) ?? (/\.zip$/i.test(path) ? null : otherKind(bare(path)));
   if (whole) return [{ key: path, from: bare(path), count: 1, kind: whole, files: async () => original }];
@@ -176,7 +195,7 @@ async function lookInZip(file: File, path: string, opts: LookOptions, left: Left
   const only = groups.filter((g) => g.kind.together !== PICTURES_TOGETHER || groups.length === 1);
   return groups.map((g, i) => {
     const [taker] = g.kind.to, mine = new Set(g.pieces.map((p) => p.path));
-    const asIs = only.length === 1 && only[0] === g && taker !== undefined && TAKES_ZIP.includes(taker);
+    const asIs = only.length === 1 && only[0] === g && taker !== undefined && TAKES_ZIP.includes(taker) && g.kind.together !== HIGHLIGHTS_TOGETHER;
     const kind = google && !/Google/.test(g.kind.what) ? { ...g.kind, what: GOOGLE[g.kind.what] ?? g.kind.what } : g.kind;
     return {
       key: `${path}#${i}`, from: bare(path), count: g.pieces.length, kind,

@@ -91,6 +91,8 @@ export function App() {
   const [linked, setLinked] = useState<{ session: string; scope: string; shared?: true } | null>(null);
   /** A link to one card (a task made from it, on Board): the session shows that card once, also when it was open already. */
   const [land, setLand] = useState<{ session: string; card: string } | null>(null);
+  // Opened from the inbox or a teammate's link: what waits there for this person's look is shown first (lookArrive.ts).
+  const [arrivedLook, setArrivedLook] = useState<{ session: string } | null>(null);
   /** The session the person last came back from, so the list brings its row into view. */
   const [back, setBack] = useState<{ session: string; to?: "title"; listVisit?: object }>();
   const [now, setNow] = useState(() => Date.now());
@@ -666,7 +668,7 @@ export function App() {
   useSharedSession(!home && listScope?.key === open?.scope ? list.entries.find((e) => e.id === open?.opening.session) : undefined,
     !!listScope && listScope.kind !== "personal" && mini.collab.scope().key === listScope.key, (session) => {
       if (session === null) { setOpen(null); setHandoffProblem(SHARED_GONE); return; }
-      setSent(null); setRefused(false); setLinked({ session, scope: mini.collab.scope().key, shared: true });
+      setSent(null); setRefused(false); setLinked({ session, scope: mini.collab.scope().key, shared: true }); setArrivedLook({ session });
     });
   const canRename = !!open && !!index.room && !list.readOnly && list.status !== "loading" && index.room.scope.key === open.scope;
   const rename = useCallback(async (next: string, base: string) => {
@@ -735,7 +737,7 @@ export function App() {
     const returnedVisit = current && current.key === open.scope &&
       current.self?.id === index.room?.scope.self?.id ? listVisit : undefined;
     setBack({ session: open.opening.session, to: open.via === "form" ? "title" : undefined, listVisit: returnedVisit });
-    setOpen(null); setLand(null);
+    setOpen(null); setLand(null); setArrivedLook(null);
   };
   // Tell me when it's live (Labs, LiveNotify.tsx): the same element on every screen, so it keeps listening as the person moves.
   const liveNotify = <LiveNotify here={open && !home ? open.opening.session : null} listed={(s) => index.room?.get(s)?.value}
@@ -751,6 +753,7 @@ export function App() {
         ...(origin.back ? { back: origin.back } : {}),
       }}
       land={land?.session === open.opening.session ? land : undefined} onLanded={() => setLand(null)}
+      arrivedLook={arrivedLook?.session === open.opening.session ? arrivedLook : undefined} onArrivedLook={() => setArrivedLook(null)}
       carried={carried?.session === open.opening.session ? carried : undefined} onCarried={() => setCarried(null)}
       trail={kept.length ? kept : undefined} sessions={list.entries} unsent={cards.unsent} unsaved={cards.unsaved}
       sent={sentIn?.session === open.opening.session ? sentIn.sent : undefined} onSent={() => setSentIn(null)}

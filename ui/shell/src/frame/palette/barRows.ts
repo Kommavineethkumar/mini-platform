@@ -6,6 +6,7 @@
 // - SRC-06: an action that sends data out or deletes, and a command of Mini's own that throws something away, wait for a
 //   second press (in every bar, the floating one too, whatever the lab says: confirms only add a step).
 // - SRC-17: ⌘1 to ⌘9 pick a row.
+import { headOf } from "../../state/headOf";
 import type { ActionInfo } from "@mini/types";
 import type { PaletteItem } from "../../state/rank";
 import { commandRisky } from "../../state/sayIt";
@@ -32,7 +33,7 @@ export const unquoted = (text: string): string => /^\s*(["“”„«'‘])([\s\
 
 export function shortSelection(text: string, max = 32): string {
   const one = text.replace(/\s+/g, " ").trim();
-  return one.length > max ? `${one.slice(0, max)}…` : one;
+  return one.length > max ? `${headOf(one, max)}…` : one;
 }
 
 /** What the agent is handed: the selection, quoted, after the question the person typed (if any). */
@@ -54,7 +55,7 @@ export function selectionItems(sel: BarSelection, question: string, actions: rea
   if (hasAgent) {
     out.push({
       id: "sel:ask", kind: "agent", icon: "agent",
-      title: q ? `Ask the agent: “${q.length > 40 ? `${q.slice(0, 40)}…` : q}”, with the selected text` : "Ask the agent about the selected text",
+      title: q ? `Ask the agent: “${q.length > 40 ? `${headOf(q, 40)}…` : q}”, with the selected text` : "Ask the agent about the selected text",
       sub: `"${shortSelection(sel.text, 60)}"`, data: { text: askWithSelection(q, sel) },
     });
   }
@@ -161,7 +162,7 @@ export const webSearchUrl = (q: string): string => `${WEB_SEARCH}${encodeURIComp
 
 export function webItem(q: string): PaletteItem {
   const t = q.trim();
-  const short = t.length > 40 ? `${t.slice(0, 40)}…` : t;
+  const short = t.length > 40 ? `${headOf(t, 40)}…` : t;
   return { id: "web:search", kind: "web", icon: "globe", title: `Search the web for “${short}”`, sub: "With DuckDuckGo, in the Browser", data: { url: webSearchUrl(t) } };
 }
 

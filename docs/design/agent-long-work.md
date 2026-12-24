@@ -4,11 +4,22 @@ What the built-in loop (`apps/agent/src/core/loop.ts`) does when a job of many s
 
 ## When something drops out
 
-- **The model cannot be reached, or is busy.** Three quick tries, then the fallback model when there is one. A run that has already done work then keeps trying for up to ten minutes, at most every half minute, or when the provider says to. Only calls that gave no sign at all are tried this way, because those cost nothing: a reply that breaks off or falls silent is asked for three times. A used-up quota is not waited for. Stop and a new message end the wait at once. A run that has done nothing yet fails after the quick tries, since asking again loses nothing.
+- **The model cannot be reached, or is busy.** The person sees what it waits for. Three quick tries, then the backup model when they chose one, or the one they press ([when a model is down](agent-model-down.md)). A run that has already done work then keeps trying for up to ten minutes, at most every half minute, or when the provider says to. Only calls that gave no sign at all are tried this way, because those cost nothing: a reply that breaks off or falls silent is asked for three times. A used-up quota is not waited for. Stop and a new message end the wait at once. A run that has done nothing yet fails after the quick tries, since asking again loses nothing, unless nobody sits by it (a schedule or a trigger started it).
 - **A reply breaks off inside a tool call.** It is asked for again. Nothing in a reply runs before all of the reply is here, so nothing can run twice. An outside agent (Claude Code, Codex, ACP) that has reported work is never asked again.
-- **Mini closes while the model is answering.** On Resume the reply is asked for again without a question, when the provider is one that Mini names and only asks for words. For an outside agent, or a call that named no provider, the person is still asked.
+- **Mini closes while the model is answering.** The reply is asked for again without a question, when the provider is one that Mini names and only asks for words. For an outside agent, or a call that named no provider, the person is still asked.
 - **The tool list does not load.** It is asked for three times over a second and a half.
 - **A read fails for a passing reason** (a timeout, a busy app). It goes once more by itself. A call that changes something never does.
+
+## After a restart
+
+Mini closed, crashed, was updated, or the computer slept (`core/after-restart.ts`, `core/resume.ts`; the real-host test is `tools/e2e/agent-restart.e2e.mjs`).
+
+- **The person's own chat job goes on by itself** when an Agent view opens, from the last saved step, under its own mode and limits (setting "Go on after Mini was closed", on by default). When the person comes back to another app, the shell opens the Agent out of sight after 35 seconds (`ui/shell/src/state/jobsAtStart.ts`). The thread says that it was cut off, and the model is told once. It waits for Resume when it was cut off more than a day ago, when the person had paused it, when an outside agent may have worked on, or when it was cut off twice without finishing a step in between. Bots, other apps' work and test runs keep their own recoveries.
+- **A sleeping laptop is not a restart.** A view never takes a job from itself, and a view that was open all along waits 15 seconds, awake, before it takes another view's silence for an end.
+- **What became of the step it was cut off in** is asked of the host first (`actions.invoke/outcome`, by the call's retry key). Done or failed: the model is told, and it is not done again. Never started: it goes through its permission checks and runs now. Nobody knows: the model looks in the app, and Mini asks the person before the same step is done again, in every mode and by helpers too (`ResumePoint.unsure`, `mayRepeat`). When the app has nothing to look with, or the host cannot tell, the person is asked at once.
+- **A yes covers what it was given for.** The host binds it to the input and, since an update can change an action, to what the action was shown to do (`ActionApprovalScope.side_effect`). A request that still stands is waited on; one that ran out is asked anew.
+- **An open question** still stands, and an answer given meanwhile counts. It is never treated as a step that may have happened.
+- **Helpers** end with Mini. The model gets what each had done, what it may have done and its last words, and starts a helper again only for the rest.
 
 ## A job of any length fits
 

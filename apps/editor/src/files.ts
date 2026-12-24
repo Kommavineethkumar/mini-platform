@@ -24,16 +24,16 @@ export function sortEntries(entries: FsEntry[]): FsEntry[] {
 /** Folders read at the same time. */
 const AT_ONCE = 8;
 
-/** Walk the workspace for quick open. Bounded: depth, file count and ignored folders. */
-export async function indexFiles(isCurrent: () => boolean, limit = 8000, maxDepth = 10): Promise<{ files: string[]; truncated: boolean }> {
+/** Walk the workspace for quick open, or only what is under `root`. Bounded: depth, file count and ignored folders. */
+export async function indexFiles(isCurrent: () => boolean, limit = 8000, maxDepth = 10, root = ""): Promise<{ files: string[]; truncated: boolean }> {
   const files: string[] = [];
   let truncated = false;
-  const queue: [string, number][] = [["", 0]];
+  const queue: [string, number][] = [[root, 0]];
   while (queue.length && isCurrent()) {
     // Several folders are read at once and taken in their order, so the files are the same as one by one. The workspace's own
     // folder says when nothing can be read; any other that can't be is left out.
     const some = queue.splice(0, AT_ONCE);
-    const read = await Promise.all(some.map(([dir]) => fsx.list(dir).catch((error: unknown) => { if (!dir) throw error; return null; })));
+    const read = await Promise.all(some.map(([dir]) => fsx.list(dir).catch((error: unknown) => { if (dir === root) throw error; return null; })));
     if (!isCurrent()) break;
     for (const [k, [dir, depth]] of some.entries()) for (const e of read[k] ?? []) {
       if (files.length >= limit) { truncated = true; return { files, truncated }; }

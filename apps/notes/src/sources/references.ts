@@ -4,41 +4,49 @@
 // What is in the lines comes from the note's own source lines and, for a PDF, from what the Reader knows of it (askReader.ts).
 import { citeKey, detailsFromSource, formatCitation, formatReferences, type CiteDetails, type CiteStyle } from "@mini/sdk/cite";
 import type { Edit } from "../insert/rules";
+import { detailsOfBook, type ListedBook } from "./books";
 import { REFERENCES, sectionOf, type ListedSource } from "./list";
 
 /** The styles a list in a note can be in: BibTeX is a file for another program, so it is only copied. */
 const PROSE = ["apa", "mla", "chicago"] as const satisfies readonly CiteStyle[];
 export const inNote = (style: CiteStyle): boolean => style !== "bibtex";
 
-/** The works a note quotes. A paper quoted from its page and from its PDF is one work, when both say the same DOI, arXiv id or address. */
-export function worksOf(sources: readonly ListedSource[], known: ReadonlyMap<string, CiteDetails> = new Map()): CiteDetails[] {
+/** One listed source as a work, and what tells it from the others: its DOI, arXiv id or address, or else the source itself. */
+export function workOf(s: ListedSource, known: ReadonlyMap<string, CiteDetails>): { d: CiteDetails; key: string } {
+  // `where` is empty when the title only repeats the site or the file's name.
+  const line = detailsFromSource(s.where ? { ...s.open, title: s.title } : s.open);
+  const more = s.open.kind === "document" ? known.get(s.open.path) : undefined, d: CiteDetails = { ...line, ...more };
+  return { d, key: citeKey(d) || s.key };
+}
+
+/** The works a note quotes, by what tells them apart. A paper quoted from its page and from its PDF is one work, when both say the same DOI, arXiv id or address. */
+export function worksByKey(sources: readonly ListedSource[], known: ReadonlyMap<string, CiteDetails> = new Map()): Map<string, CiteDetails> {
   const by = new Map<string, CiteDetails>();
   for (const s of sources) {
     // An invoice or a letter in the workspace is no work to cite.
     if (s.open.kind === "file") continue;
-    // `where` is empty when the title only repeats the site or the file's name.
-    const line = detailsFromSource(s.where ? { ...s.open, title: s.title } : s.open);
-    const more = s.open.kind === "document" ? known.get(s.open.path) : undefined;
-    const d: CiteDetails = { ...line, ...more }, key = citeKey(d) || s.key, was = by.get(key);
+    const { d, key } = workOf(s, known), was = by.get(key);
     // What a reference is made of comes first from the one that names its authors.
     by.set(key, was ? (was.authors || !d.authors ? { ...d, ...was } : { ...was, ...d }) : d);
   }
-  return [...by.values()];
+  return by;
 }
+export const worksOf = (sources: readonly ListedSource[], known: ReadonlyMap<string, CiteDetails> = new Map(), books: readonly ListedBook[] = []): CiteDetails[] => [...worksByKey(sources, known).values(), ...books.map(detailsOfBook)];
 
 const lineOf = (reference: string): string => `- ${reference}`;
 const fold = (s: string): string => s.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 const BULLET = /^[-*+]\s+(?=\S)/;
-const order = (l: string): string => l.replace(BULLET, "").replace(/^[^\p{L}\p{N}]+/u, "").replace(/^(?:the|an?)\s+/i, "");
+/** What a line of the list is put in order by. */
+export const order = (l: string): string => l.replace(BULLET, "").replace(/^[^\p{L}\p{N}]+/u, "").replace(/^(?:the|an?)\s+/i, "");
 
 /** Whether a line of the person's own is about this work: it has its address, or its title. */
-function names(line: string, d: CiteDetails): boolean {
+export function names(line: string, d: CiteDetails): boolean {
   const id = d.doi ?? d.arxiv ?? d.url?.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, ""), title = fold(d.title ?? "");
   return (!!id && line.toLowerCase().includes(id.toLowerCase())) || (title.length > 7 && fold(line).includes(title));
 }
 
 /** Whether a line is one this would write now in any style, for a list made where `wrote` was not kept (another computer, a teammate). */
-function ours(works: readonly CiteDetails[], wrote: (line: string) => boolean): (line: string) => boolean {
+export function ours(works: readonly CiteDetails[], wrote: (line: string) => boolean): (line: string) => boolean {
   const now = new Set(works.flatMap((d) => PROSE.map((style) => lineOf(formatCitation(d, style, { as: "markdown" })))));
   return (l) => now.has(l.trim()) || (BULLET.test(l.trim()) && wrote(l.trim()));
 }

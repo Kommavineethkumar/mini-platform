@@ -4,8 +4,9 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { KEY_PREFIX, MAX_TEXT, agentsOnlyRead, fromPerson, isTrashed, newId, optionalKind, withKind, type Note } from "../core";
 import { backupAsk, backupPage, type BackupAnswer, type BackupInput } from "../backup";
+import { restoredWords, takeBackWorks } from "../highlights/serve";
 import { miniFile } from "./miniFile";
-import { CALL_NOTES, CHECK_MARKS, IMPORT_NOTES, LAST_KEY, MARK, TOOLS, callBytes, isTool, lengthForMark, markLength, markOf, noteIdOf, notesWord, realTime, undoWords, untouched, type AddInput, type AddOutput, type CheckInput, type CheckOutput, type ImportRecord, type UndoInput, type UndoOutput } from "./model";
+import { CALL_NOTES, CHECK_MARKS, IMPORT_NOTES, LAST_KEY, MARK, TOOLS, callBytes, isTool, lengthForMark, markLength, markOf, noteIdOf, notesWord, realTime, undoWords, untouched, type AddInput, type AddOutput, type CheckInput, type CheckOutput, type Grown, type ImportRecord, type UndoInput, type UndoOutput } from "./model";
 
 export interface BringStore {
   /** Every stored note, Trash included, a window at a time in the order of the ids. */
@@ -19,10 +20,12 @@ export interface BringStore {
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** The record as stored, or null when there is none or it is not one. */
-function recordOf(v: unknown): ImportRecord | null {
+export function recordOf(v: unknown): ImportRecord | null {
   if (!isObject(v) || typeof v.id !== "string" || !isTool(v.from) || typeof v.at !== "number" || !Array.isArray(v.notes)) return null;
   const notes = v.notes.filter((n): n is ImportRecord["notes"][number] => Array.isArray(n) && typeof n[0] === "string" && typeof n[1] === "number");
-  return { id: v.id, from: v.from, at: v.at, notes };
+  const grown = (Array.isArray(v.grown) ? v.grown : []).filter((g): g is Grown => isObject(g) && typeof g.id === "string" && typeof g.mark === "string" && [g.updatedAt, g.was, g.at, g.length].every((n) => typeof n === "number"));
+  const works = (Array.isArray(v.works) ? v.works : []).filter((w): w is NonNullable<ImportRecord["works"]>[number] => isObject(w) && typeof w.key === "string" && typeof w.had === "number" && typeof w.was === "string" && Array.isArray(w.ids));
+  return { id: v.id, from: v.from, at: v.at, notes, ...(grown.length ? { grown } : {}), ...(works.length ? { works } : {}) };
 }
 
 function sameWorkspace(input: { expectedWorkspace?: string } | undefined, ctx: WorkerCtx): void {
@@ -50,7 +53,7 @@ export async function importCheck(input: CheckInput | undefined, ctx: WorkerCtx,
       }
     });
   }
-  return { here: [...here], ...(last ? { last: { id: last.id, from: last.from, at: last.at, count: last.notes.length } } : {}) };
+  return { here: [...here], ...(last ? { last: { id: last.id, from: last.from, at: last.at, count: last.notes.length + (last.grown?.length ?? 0) } } : {}) };
 }
 
 /** One note from the window as it is stored, or the reason it cannot be. */
@@ -151,10 +154,13 @@ export async function importUndo(input: UndoInput, ctx: WorkerCtx, store: BringS
     }
   };
   for (let i = 0; i < record.notes.length; i += TRASH_NOTES) await trash(record.notes.slice(i, i + TRASH_NOTES));
+  // Highlights that went into notes that were here (highlights/serve.ts).
+  const more = record.works ? await takeBackWorks(record, ctx, store) : { restored: 0, stayed: 0 };
+  stayed += more.stayed;
   await ctx.cap("storage.kv", "compareExchangeMany", { expectedWorkspace: ctx.context.workspace, checks: { [LAST_KEY]: { present: true, value: stored } }, deleteKeys: [LAST_KEY] });
   ctx.log("import taken back", removed, "stayed", stayed);
-  if (removed) await store.publish();
-  return { removed, stayed, message: undoWords(removed, stayed) };
+  if (removed || more.restored) await store.publish();
+  return { removed, stayed, message: more.restored && !removed && !stayed ? restoredWords(more.restored).trim() : `${undoWords(removed, stayed)}${restoredWords(more.restored)}` };
 }
 
 /** Every note as a file that `readMiniFile` reads back exactly, a piece at a time as `notes.backup.v1` answers (Trash left out). */

@@ -292,6 +292,15 @@ export interface WidgetAdd {
    * words with a press. An older Mini sends the words as they are.
    */
   day?: string;
+  /**
+   * The field of the action's input that takes a time and how it repeats, as a `WidgetWhen` (`./widgetWhen`), for a box whose lines all have
+   * one ("Call mum at 6", "Water plants every Thursday"). It is read on this device and said in the box before anything is sent; the words
+   * without it go to `field`. Words that say no time get the next full hour, which the box says too. Not with `day`. An older Mini sends the
+   * words as they are.
+   */
+  when?: string;
+  /** The field of the action's input that takes a length in whole minutes, 1 to 1440 ("Pasta 9 min"), read and said the same way. Not with `day` or `when`. */
+  minutes?: string;
   placeholder?: string; input?: Record<string, unknown>; done?: string }
 /**
  * A bot's face on a row: the look `agent.bots.list.v1` gives a bot, without a picture (a row cannot carry one). `seed` is
@@ -317,6 +326,11 @@ export interface WidgetDays {
   bars?: number[];
   /** Which one is today, counted from 0. Without it the last one is; for days ahead it is 0. */
   today?: number;
+  /**
+   * Beside `bars`: each day's value as you write it ("45 min", "€12.50"), one for each bar. Pointing at a day says it ("Tuesday: 45 min").
+   * "" says only the day, for one that has not come yet. Without it the bare number is said, and marks are always said by Mini.
+   */
+  values?: string[];
 }
 export interface WidgetItem {
   id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: WidgetTint;
@@ -326,6 +340,13 @@ export interface WidgetItem {
    * first row is a clock its time is also the `value` (where you gave a text) and the glance. Still write them as of now for an older Mini.
    */
   clock?: string;
+  /**
+   * When this row comes or ends (ms). Mini then keeps how long until then in `badge` ("12 min", "2 h 5 min", "3 days", "Now") and says the
+   * time itself before the `subtitle` ("Tomorrow 9:00 AM"), without running your action again. Still write `badge` as of now for an older Mini.
+   */
+  endsAt?: number;
+  /** Since when this row counts up (ms), like a stopwatch: Mini keeps the time passed in `badge` ("3:05"). Leave it out while paused. */
+  since?: number;
   /**
    * Drawn in place of `icon` when present. A reader that does not know it draws the icon, so send both. A row marked
    * `private` loses it when the widget is redacted.
@@ -1001,6 +1022,14 @@ export interface OverlayRectsMessage { mini: 1; type: "overlay.rects"; rects: Ov
 /** Shell → app: whether a page can stay live under the app's own menus now. `init.liveOverlays` says it at the start; this says it again only when it turns false (a window that cannot lift a page) or true (`mini.ui.onLiveOverlays`, CONTRACT § 5). */
 export interface OverlayLiveMessage { mini: 1; type: "overlay.live"; on: boolean }
 
+/** The one thing a view says it has open (`beside.item`): a source of `@mini/sdk` (source.ts) as its kind, its ids and its title, never its words. */
+export type BesideItem =
+  | { kind: "task" | "app" | "session"; id: string; title?: string }
+  | { kind: "event"; id: string; day: string; title?: string }
+  | { kind: "file"; path: string; line?: number; title?: string }
+  | { kind: "document"; path: string; page?: number; title?: string }
+  | { kind: "board"; id?: string; go?: string; title?: string };
+
 export type BridgeMessage =
   // The layout editor (docs/design/layout-editor/DESIGN.md): `./layoutEdit` has the shapes, both directions.
   | ({ mini: 1 } & LayoutEditToApp)
@@ -1014,11 +1043,13 @@ export type BridgeMessage =
   // desktop window can move the page in step with the shell's own layout; `clear` when no native page is shown. Sent on the desktop only.
   | { mini: 1; type: "webview.bounds"; pageId: string; fillWidth?: boolean; bounds: { x: number; y: number; w: number; h: number }; radius?: number }
   | { mini: 1; type: "webview.bounds.clear"; pageId?: string }
-  // What sits beside the Agent view: app → shell `beside.list` asks which pages and notes are on screen next to it; shell → app
-  // `beside.list.result` answers (ids, titles and a host, no text). A Notes view says its open note with `beside.note` (null when none). Optional.
+  // What sits beside the Agent view: app → shell `beside.list` asks what is on screen next to it; shell → app
+  // `beside.list.result` answers (ids, titles and a host, no text). A Notes view says its open note with `beside.note` (null when none),
+  // any other app the one thing it has open with `beside.item` (a source of `@mini/sdk`: kind, ids and title). Optional.
   | { mini: 1; type: "beside.list"; id: string }
-  | { mini: 1; type: "beside.list.result"; re: string; views: ({ kind: "page"; itemId: string; tabId: string; title: string; host: string } | { kind: "note"; itemId: string; noteId: string; title: string })[] }
+  | { mini: 1; type: "beside.list.result"; re: string; views: ({ kind: "page"; itemId: string; tabId: string; title: string; host: string } | { kind: "note"; itemId: string; noteId: string; title: string } | { kind: "item"; itemId: string; title: string; item: BesideItem })[] }
   | { mini: 1; type: "beside.note"; note: { id: string; title: string } | null }
+  | { mini: 1; type: "beside.item"; item: BesideItem | null }
   // The Browser only (Labs `labs.pieces`, docs/design/live-pieces.md): its live pieces, how many the sidebar has and how tall, an address for a tab, or that a piece's window can close.
   | { mini: 1; type: "pieces"; side?: number; height?: number; open?: { url: string; profile?: string }; close?: true }
   // An app's own shared room in the person's other workspaces and projects (`mini.places`, CONTRACT § 5): app → shell `places.count` asks

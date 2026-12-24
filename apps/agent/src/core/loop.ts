@@ -1,5 +1,7 @@
 import { pathName } from "@mini/kit/src/nativePath";
 import { readWorkspaceRules, withWorkspaceRules } from "./workspace-rules";
+import { openRules, RULES_UNREADABLE } from "./person-rule-run";
+import { rulesBlock } from "./person-rules";
 import { parseAddress } from "@mini/types";
 import { jobsBlock, keepJob, keepJobSpec, readBotJobs } from "./bot-jobs";
 import { looksOf } from "./bot-looks";
@@ -20,7 +22,7 @@ import { MAIL_REPLIES_PER_HOUR, MAIL_REPLY_MAX_HOPS, getBotMail, isHopLimit, mai
 import { prepareToolCall, SCRIPT_ACTION, virtualActionId } from "./gate";
 import { listQuestion, runScript, type CallEnd, type ListedChange } from "./script";
 import { boundedHook, StopHookRetries } from "./hooks";
-import { AUTO_COMPACT_AT, AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, cutWithin, editKept, foldInside, estimateTokens, keptLines, RESULTS_HEAD, shouldCompact, shrinkToolResults, type BreakdownParts } from "./compact";
+import { AUTO_COMPACT_AT, AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, cutWithin, editKept, foldInside, estimateTokens, keptLines, RESULTS_HEAD, shouldCompact, shrinkToolResults, toolContentText, type BreakdownParts } from "./compact";
 import { botStateKey as stateKeyForConversation, botMemoryKey, flattenBotMemory, formatBotMemoryPrompt, readBotMemoryDoc } from "./bot-state";
 import { anySignal } from "./control";
 import { assertReviewedEdit, ReviewedEditRejected, type ReviewedEdit } from "./reviewed-edit";
@@ -50,6 +52,7 @@ import { carryBookFor, personTexts, type CarryBook } from "./stain-carry";
 import { writtenSpotOf } from "./stain-copies";
 import { leaveStainChatIfWalled, nameStainChat } from "./stain-chat";
 import { askedByPerson, sayAttended } from "./asked";
+import { DOCUMENT_TOOLS, DOCUMENT_WRITE, NOTE_GET, NOTE_UPDATE, prepareDocument, type Reader, readRecord, refreshed, refreshedWords, saveRecord, writtenWords } from "./document";
 import { aboutSearch, askedApps, canSearchApps, searchApps, searchSources, searchSummary, searchTitle, thingsText, type Answer, type Search } from "./search-apps";
 import { searchCallStopped, wallSearchOutput } from "./customs-search";
 import { forOneQuestion, markOneQuestion, withoutMarks, withoutOneQuestion } from "./one-question";
@@ -76,17 +79,20 @@ import { PANES_BROWSER, UNKNOWN_PANES_ROOM, noTabCustomsNote, panesCallStop, pan
 import { paneAppsCallStop, reachedPaneFileNote, wallPaneAppsOutput } from "./customs-pane-apps";
 import { UNKNOWN_STORES_ROOM, isStoreAction, readStoresRooms, recordStoreWrite, storesCallStop, storesCustomsNote, storesWords, wallStoresOutput } from "./customs-stores";
 import { botMemCustomsNote, botMemStop, botMemWords, botMemoryFor, type BotMemWall } from "./customs-botmem";
-import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
+import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableRules, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { holdForStops, keepSkillPlan, planWithStop, skillPlan, skillWithStop, untouched } from "./skillSteps";
+import { privateWords, type Place } from "./private-facts";
 import { botSkillsBlock, executingPrompt, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline, toolGuides } from "./prompt";
 import { askedSet, askRules } from "./askSet";
 import { compareAsk, compareRules, settleComparison, textsFromHistory, textsOf, withRules } from "./compare";
-import { addSources, attachmentSources, extractSources } from "./sources";
+import { addSources, attachmentSources, attachmentsPlaced, extractSources, sourcesPlaced } from "./sources";
 import { isTableRead, namesTable, NO_ONE, NOT_ASKED, personAsked, SAID_NO, speaksOfTable, tablePath, tableQuestion, tableSeen, UNANSWERED } from "./tableAsks";
 import { setupOf, withSetup } from "./setups";
 import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
 import { FailedCalls, changedNothing, failureForModel, inputHint, inputProblems, mayHaveLanded, readFailure, saidItFailed } from "./step-failure";
-import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, outOfCredit, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
+import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, hostTries, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
+import { type BackupPick, backAt, backupFor, chatModel, lateTrouble, moveCost, nameOf, noteAnswered, noteTrouble, tookOver, troubleOf } from "./backup-model";
+import { UNSURE_CHOICES, afterCut, callAgain, helpersAfterCut, lookFirst, lookers, mayRepeat, unsureQuestion, wentOnLine, wentOnNote } from "./after-restart";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
 import { promptSkills, skillsBlock, usable } from "./skills";
@@ -218,7 +224,12 @@ import type {
   SubagentDelivery,
   ToolResultContentBlock,
   Usage,
+  ResumeTool,
+  UnsureStep,
   WaitResult,
+  ModelInfo,
+  ModelTrouble,
+  RunAttempt,
 } from "./types";
 
 export { botStateKey, clearBotState, readBotState } from "./bot-state";
@@ -319,6 +330,8 @@ export class InitialAdmissionError extends Error {
 
 const RESEARCH_MIN_STEPS = 50;
 const MAX_WAIT_ROUNDS = 1000;
+/** Runs of the chat whose results are read again for what is private in them (./private-facts.ts). */
+const FACTS_FROM_RUNS = 6;
 /** At most this many waits are kept on one step (a request asked again and again stays bounded). */
 const MAX_STEP_WAITS = 8;
 const MAX_THINKING_CHARS = 20_000;
@@ -383,6 +396,8 @@ const MAX_CARRIED_ON = 3;
 const MAX_OPEN_REMINDERS = 5;
 /** How often the tool list is asked for again when it does not load, and the wait before each time. */
 const TOOL_LIST_WAITS_MS = [300, 1_200];
+/** The host lets a question stand for 30 minutes (dispatch.rs `QUESTION_TTL_MS`). */
+const QUESTION_LIVES_MS = 30 * 60_000;
 /** The wait before a read that failed for a passing reason is tried once more. */
 const READ_RETRY_MS = 500;
 /** How long one app has to answer a search over many (core/search-apps.ts): a slow one is named, and the others are not held up. */
@@ -683,6 +698,12 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   if (!input.options.parent) {
     const shared = await readWorkspaceRules(p.store);
     if (shared.length) input = { ...input, options: { ...input.options, permissionRules: withWorkspaceRules(input.options.permissionRules ?? existing?.permissionRules, shared, input.options.rulesNarrowed) } };
+    // The person's own rules hold in every kind of run, whoever started it. Read here so that members and helpers get the same list.
+  }
+  // A helper started by its parent has the parent's list; one started through an action has none, and reads it itself.
+  if (!input.options.hooks?.rules) {
+    const rules = await openRules(p, { tzOffsetMinutes: input.options.tzOffsetMinutes, quiet: !!input.options.dryRun || !!input.options.ephemeral });
+    if (rules) input = { ...input, options: { ...input.options, hooks: { ...input.options.hooks, rules } } };
   }
   if (input.reviewedEdit && (!existing ||
       input.resume || input.admission || input.journalId || input.options.ephemeral)) {
@@ -1095,6 +1116,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // One guard per run, sharing the mode, the injection flag and the approved sites with the task it belongs to (H7, H6b).
   const guard = parent ? parent.guard.fork(readOnly ? "read" : undefined) : new RunGuard(readOnly ? "read" : opts.mode, input.resume?.firstSite ?? opts.firstSite);
   for (const site of input.resume?.sites ?? []) guard.approve(site);
+  /** Where a call of this run lands, for who would see what it writes. Another workspace than the one in front may be a team's. */
+  const placeNow = (): Place => {
+    const at = chatScope(conv, opts)?.workspace, here = !at || at === opts.context?.workspace;
+    const name = conv!.projectId ? conv!.project : here ? opts.context?.projectName ?? opts.context?.workspaceName : undefined;
+    return { team: here ? !!opts.context?.org : true, ...(name ? { name: name.slice(0, 60) } : {}), ...(guard.current ? { site: guard.current } : {}) };
+  };
   if (input.resume?.resume?.guardState) {
     const saved = input.resume.resume.guardState;
     guard.current = saved.current;
@@ -1121,6 +1148,19 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     // A page's value the person pasted into this message, or an earlier one of the chat, from a copy out of the Agent that
     // carried the private clipboard flavour is marked again too (round seventy-seven, ./stain-clipboard.ts).
     carry.markPrompt([input.resume?.prompt ?? input.text ?? "", ...personTexts(conv.history)]);
+  }
+  // Private facts (./private-facts.ts): what the last turns of the chat read is still in front of the model, and what the person
+  // typed says what they asked for. Mail, a task somebody gave and a trigger's words are not the person's.
+  if (!parent) {
+    const ids = conv.items.flatMap((i) => (i.kind === "run" && i.runId !== runId ? [i.runId] : [])).slice(-FACTS_FROM_RUNS);
+    const earlier = await store.getRuns(ids).catch(() => new Map<string, Run>());
+    for (const r of [...ids.map((id) => earlier.get(id)), input.resume]) for (const st of r?.steps ?? []) {
+      if (st.status === "ok" && st.action && st.output !== undefined) guard.facts.record({ id: st.action, appName: "", sideEffect: st.risk === "read" ? "none" : "local" }, st.input, st.output, placeNow());
+    }
+    if (!workRun && !opts.triggerSource) {
+      for (const i of conv.items) if (i.kind === "user") guard.facts.hear(i.text);
+      guard.facts.hear(input.resume?.prompt ?? input.text);
+    }
   }
   // What the run's writes replaced, for its checkpoint; a sub-agent's go to the run that started it.
   const recorder: SnapshotRecorder = (parent ? SNAPSHOT_SINKS.get(parent.guard) : undefined) ?? new SnapshotRecorder(p.store, runId, () => syncCheckpoint());
@@ -1194,8 +1234,18 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   /** Approval requests interrupted calls were still waiting on (by tool-use id), noted before their steps are stopped. */
   const awaitingApproval = new Map<string, { request: string; expiresAt?: number }>();
+  /** The question the run was waiting on when it was cut off: the person may have answered it since. */
+  let openQuestion: { request: string; askedAt: number } | undefined;
+  /** The call of `ask_user` that asked it. */
+  let openQuestionFor: string | undefined;
+  /** The steps as they stood when the run was cut off. */
+  let cutSteps: Step[] = [];
   if (input.resume?.resume) {
     run.tokens = { ...input.resume.resume.tokens };
+    // Steps of the loop's own tools (a question, a helper) are made after the checkpoint of their call: read before the cut.
+    cutSteps = run.steps;
+    const asked = cutSteps.find((step) => step.status === "waiting" && step.request && step.virtual === "ask");
+    if (asked) openQuestion = { request: asked.request!, askedAt: asked.startedAt };
     run.steps = run.steps.slice(0, input.resume.resume.stepIndex);
     run.segments = run.segments.slice(0, input.resume.resume.segmentIndex);
     const unresolved = new Set((input.resume.resume.pendingTools ?? []).filter((tool) => !tool.result).map((tool) => tool.toolUseId));
@@ -1221,6 +1271,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     opts.hooks = await loadHooksForRun(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: chatScope(conv, opts) ?? opts.context, signal }, opts.hooks);
     if (opts.hooks?.notice) run.segments.push({ type: "notice", kind: "info", text: opts.hooks.notice });
   }
+  if (!isSub && opts.hooks?.rules?.broken) run.segments.push({ type: "notice", kind: "info", text: RULES_UNREADABLE, rules: true });
+  /** Says once in the chat that a rule of the person's stopped a step, or is why they are asked. */
+  const ruleNotice = (cause: StepCause | undefined) => {
+    if (cause?.kind !== "rule" || !cause.text || run.segments.some((s) => s.type === "notice" && s.text === cause.text)) return;
+    run.segments.push({ type: "notice", kind: "info", text: cause.text, rules: true });
+  };
   // A skill with a stop holds the run from its start, or from when it is steered in (`applySteers`); a resumed run keeps the hold.
   const holdFor = (skill: string | undefined) => {
     if (!skill || conv?.bot) return;
@@ -1256,18 +1312,21 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (ask) run.comparing = ask;
   }
   const compared = run.comparing && !input.resume ? textsOf(attachments) : undefined;
+  // What a message carries was read where the person is; what a step reads, where the run works (below).
+  if (attachments && !input.resume) attachments = attachmentsPlaced(attachments, opts.context);
   if (!input.resume) conv.items.push({ kind: "user", id: newId("msg"), text: input.text, at: startedAt, attachments: attachments?.map((a) => {
     // The thread shows every image the turn carries; a saved copy keeps them while the chat has room (storableConversation).
     const image = a.kind === "image" ? imageAttachment(a) : undefined;
     // A hand-off's source and excerpt stay on the item as provenance (shown again when a proposed change goes to Editor).
     const source = a.url ? { url: a.url, ...(a.excerpt ? { excerpt: a.excerpt.slice(0, MAX_PROVENANCE_EXCERPT) } : {}) } : {};
-    return { kind: a.kind, label: a.label, ...(image ? { mediaType: image.mediaType, data: image.data } : {}), ...source, ...(a.from ? { from: a.from } : {}), ...(a.kind === "terminal" && a.ran ? { ran: a.ran } : {}), ...(a.kind === "chat" && a.refId?.startsWith("shared:") ? { refId: a.refId } : {}), ...(a.reply ? { reply: a.reply } : {}), ...(a.askedIn ? { askedIn: a.askedIn } : {}), ...(a.part ? { part: a.part } : {}) };
+    return { kind: a.kind, label: a.label, ...(image ? { mediaType: image.mediaType, data: image.data } : {}), ...source, ...(a.from ? { from: a.from } : {}), ...(a.private ? { private: true as const } : {}), ...(a.kind === "terminal" && a.ran ? { ran: a.ran } : {}), ...(a.kind === "chat" && a.refId?.startsWith("shared:") ? { refId: a.refId } : {}), ...(a.reply ? { reply: a.reply } : {}), ...(a.askedIn ? { askedIn: a.askedIn } : {}), ...(a.part ? { part: a.part } : {}) };
   }) });
   // Sources gathered in a note or on a board: this answer, and the ones that follow it, rest on them alone (askSet.ts).
   const set = !input.resume && !isSub ? askedSet(conv.items) : null;
   if (set) run.askedIn = set.askedIn;
   if (!input.resume) {
     addSources(run.sources, set ? set.sources : attachmentSources(attachments));
+    if (attachments?.some((a) => a.private)) run.private = true;
     conv.items.push({ kind: "run", id: newId("item"), runId, at: startedAt });
     repairHistory(conv.history);
     // Files the person put back or wrote again since the agent last ran: said once, ahead of what they typed.
@@ -1603,14 +1662,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       : undefined;
   let projectInfo = loadedProjectInfo;
   let pinnedSent = pinnedSource;
+  let rulesSent = opts.hooks?.rules?.rules ?? [];
   if (review) {
-    const sources = { scope: reviewScope, attachments: input.attachments, pinned: pinnedSource, project: loadedProjectInfo, memoryCore: memorySel.coreItems, memoryRecalled: memorySel.recalledItems, memoryProfile: memorySel.profileItems, memoryPages: memorySel.profilePages, skills: botSkills, unverifiedSkills: [...botLoad.unverified, ...botLoad.waiting] };
+    const sources = { scope: reviewScope, attachments: input.attachments, pinned: pinnedSource, project: loadedProjectInfo, memoryCore: memorySel.coreItems, memoryRecalled: memorySel.recalledItems, memoryProfile: memorySel.profileItems, memoryPages: memorySel.profilePages, skills: botSkills, unverifiedSkills: [...botLoad.unverified, ...botLoad.waiting], rules: rulesSent };
     const destination = { provider: opts.provider, model: opts.model, fallbackModel: opts.fallbackModel };
     const gate = gateContext(review, await contextItems(sources), { scope: reviewScope, destination, denied: deniedItems(sources), now: now() });
     run.consumedContext = gate.consumed;
     if (gate.consumed.blocked) contextBlocked = blockedMessage(gate.consumed);
     projectInfo = sendableProject(loadedProjectInfo, reviewScope, gate.allowed);
     pinnedSent = sendablePinned(pinnedSource, reviewScope, gate.allowed);
+    rulesSent = sendableRules(rulesSent, reviewScope, gate.allowed);
     botSkills = sendableSkills(botSkills, reviewScope, gate.allowed);
     memoryShown = reviewedMemory(memorySel, reviewScope, gate.allowed, memCfg, canRemember);
     ({ core, recalled } = memoryShown);
@@ -1908,6 +1969,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   const ownSystem = systemPrompt({ ...opts, context, mode: guard.mode }, offered, now(), {
     person: labels?.person,
+    rules: rulesBlock(rulesSent),
     memory: core.text,
     skills: isSub ? "" : [skillsBlock(skills), fileAgentsBlock(fileAgents.roles)].filter(Boolean).join("\n\n"),
     tools: virtualBase,
@@ -2069,6 +2131,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (!isSub) offCostLimit(opts);
     run.status = status;
     run.reason = reason;
+    delete run.modelWait;
     run.endedAt = now();
     if (error) run.error = error;
     for (const s of run.steps) {
@@ -2121,6 +2184,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const result = finalJsonBlock(text);
       if (result !== undefined) run.result = result;
     }
+    if (status === "done" && text) await opts.hooks?.rules?.followed(text, run);
     offGuard();
     // A bot that looked around by itself said nothing in the chat: what it brought is kept beside it (core/bot-updates.ts), and
     // its run in the ledger. Nobody typed its prompt, so neither the thread nor the next turn carries it.
@@ -2179,7 +2243,22 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
 
   // ---- asking the person (H32, and the first-action-per-site card, H6b)
-  const askPerson = async (q: AskQuestion, title: string, countsTowardLimit = true): Promise<{ step: Step; res?: AskResult; error?: string }> => {
+  /** Waits on the question as it already stands with the person; nothing when it no longer does and must be asked again. */
+  const answerSince = async (earlier: { request: string; askedAt: number }, step: Step): Promise<AskResult | undefined> => {
+    step.request = earlier.request;
+    saveRunSoon();
+    while (!signal?.aborted && now() - earlier.askedAt < QUESTION_LIVES_MS) {
+      const w = await p.waitRequest(earlier.request, signal).catch(() => undefined);
+      // A note: the host does not know the question any more.
+      if (!w || w.status === "expired" || w.note) break;
+      if (w.status === "denied") return { status: "cancelled" };
+      if (w.status === "allowed") return w.answer ? { status: "answered", choiceId: w.answer.choiceId, text: w.answer.text } : undefined;
+    }
+    delete step.request;
+    return signal?.aborted ? { status: "cancelled" } : undefined;
+  };
+  /** `earlier`: the request this same question already stands on, from before the run was cut off. */
+  const askPerson = async (q: AskQuestion, title: string, countsTowardLimit = true, earlier?: { request: string; askedAt: number }): Promise<{ step: Step; res?: AskResult; error?: string }> => {
     const step: Step = { id: newId("step"), kind: "tool", action: "agent.ask_user.v1", virtual: "ask", title, ask: { prompt: q.prompt, choices: q.choices, allowText: q.allowText, waitFor: q.waitFor, ...(q.questions?.length ? { questions: q.questions } : {}) }, status: "waiting", startedAt: now(), ...(!countsTowardLimit ? { countsTowardLimit: false } : {}) };
     run.steps.push(step);
     run.segments.push({ type: "step", stepId: step.id });
@@ -2190,7 +2269,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     island("needs", q.waitFor ? `${run.title} · waiting for you` : `${run.title} · has a question`);
     try {
       await eventHook("Notification", { kind: "approval", action: "agent.ask_user.v1", question: q });
-      const res = await p.ask!(runId, q, (id) => {
+      const res = (earlier && await answerSince(earlier, step)) ?? await p.ask!(runId, q, (id) => {
         step.request = id;
         saveRunSoon();
       }, signal);
@@ -2338,12 +2417,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       await refused("hop_limit");
       return finish(`Not sent: this thread reached its hop limit (${thread.hops} hops), so no bot answers it any more. Stop answering it and tell your owner.`, true);
     }
-    if ((policy.kind === "ask" || (policy.kind === "reply" && policy.ask)) && !approvedVirtual.has(tu.id)) {
+    const told = guard.facts.check({ id: "agent.mail.send.v1", appName: "Agent", sideEffect: "external" }, { to: thread?.to ?? parsed.to, subject: parsed.subject, body: parsed.body }, "send_publish", placeNow());
+    if (told?.refused) return finish(`Not sent: your owner already said no. ${privateWords(told)}`, true);
+    if ((told || policy.kind === "ask" || (policy.kind === "reply" && policy.ask)) && !approvedVirtual.has(tu.id)) {
       if (!p.ask) return finish("Not sent: this mail needs your owner's approval, and Mini cannot ask them here.", true);
-      const question = virtualApprovalPrompt(MAIL_SEND_TOOL, parsed);
+      const question = `${told ? `${privateWords(told)}\n` : ""}${virtualApprovalPrompt(MAIL_SEND_TOOL, parsed)}`;
       const long = tooLongToAsk(question);
       if (long) return finish(long, true);
       const approval = await askPerson({ prompt: question, choices: [{ id: "allow", label: "Send" }, { id: "deny", label: "Don't send" }], allowText: false }, question);
+      if (told && approval.res?.status === "answered") guard.facts.answered(told, approval.res.choiceId === "allow");
       if (approval.res?.status !== "answered" || approval.res.choiceId !== "allow") return finish("Not sent: your owner did not approve this mail. Do not send it another way.", true);
     }
     if (dryRun || ephemeral) return finish(`Dry run: nothing was sent. It would have gone ${thread ? `to the thread of ${thread.replyTo}` : `to ${parsed.to.join(", ")}`}.`, false, "Dry run: not sent");
@@ -2716,7 +2798,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (parsed.q.waitFor && !parsed.q.waitFor.appId && (parsed.q.waitFor.tabId || guard.tabId)) {
         parsed.q.waitFor = { ...parsed.q.waitFor, appId: BROWSER_APP, tabId: parsed.q.waitFor.tabId ?? guard.tabId };
       }
-      const { res: r, error } = await askPerson(parsed.q, `Asked you: ${parsed.q.prompt.length > 80 ? `${parsed.q.prompt.slice(0, 79)}…` : parsed.q.prompt}`);
+      const { res: r, error } = await askPerson(parsed.q, `Asked you: ${parsed.q.prompt.length > 80 ? `${parsed.q.prompt.slice(0, 79)}…` : parsed.q.prompt}`, true, tu.id === openQuestionFor ? openQuestion : undefined);
       if (error) return res(error, true);
       if (r?.status === "answered") return res(answerText(parsed as ParsedAsk, r));
       if (r?.status === "cancelled") return res(parsed.q.waitFor ? "The person cancelled. Do not retry; tell them what you could not finish." : "The person did not want to answer. Carry on without it or stop and say what you need.", true);
@@ -3612,6 +3694,59 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
   };
   const invokeKeys = new Map<string, string>();
+  /** Calls the loop makes inside one of the model's own (a document reads its facts): any tool of the run, loaded or not. */
+  const within = new Set<string>();
+  /**
+   * A document from facts (./document): each app is read by a call of its own, then the note is saved by the model's call
+   * itself, as Notes' action. So every read and the write go through the same gate, hooks, walls and approval as any other, the
+   * person is asked once, with the finished words, and undo is Notes' own.
+   */
+  const execDocument = async (tu: ToolUse, doc: ActionInfo, stopReason?: string, reattach?: { request: string; expiresAt?: number }, retried = false): Promise<ContentBlock> => {
+    const no = (content: string): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, isError: true });
+    const toolWords = (b: ContentBlock) => (b.type === "tool_result" ? toolContentText(b.content) : "");
+    const gated = await prepareToolCall({ action: doc.id, info: doc, schema: doc.input, input: tu.input, mode: guard.mode, rules: permissionRules, host: guard.current, run, signal });
+    if (gated.kind === "denied") return no(`Denied (policy): ${gated.reason}`);
+    const input = gated.call.input;
+    let nth = 0, orders = "";
+    const call = async (id: string, args: Record<string, unknown>, use?: string): Promise<{ result: ContentBlock; output?: unknown }> => {
+      const name = allTools.nameOf.get(id), at = use ?? `${tu.id}~${++nth}`;
+      if (!name) return { result: no(`${id} can't be used in this run.`) };
+      stallResults.delete(at);
+      within.add(at);
+      const result = await (use ? execTool({ ...tu, name, input: args }, stopReason, reattach, retried) : execTool({ id: at, name, input: args })).finally(() => within.delete(at));
+      const words = toolWords(result);
+      if (/^<untrusted /.test(words)) orders ||= words.includes(' flagged="true"') ? "flagged" : "untrusted";
+      return { result, ...(stallResults.has(at) ? { output: stallResults.get(at) } : {}) };
+    };
+    const reader: Reader = {
+      actions: offered, now: now(), tz: opts.tzOffsetMinutes ?? 0,
+      read: async (a, args) => { const { result, output } = await call(a.id, args); return output !== undefined ? { output } : { why: toolWords(result).slice(0, 400) || `${a.id} did not answer.` }; },
+    };
+    const id = isPlain(input) ? input.id : undefined, record = await readRecord(p.store, id);
+    const said = isSub ? "" : [run.prompt, ...conv!.items.flatMap((i) => (i.kind === "user" ? [i.text] : [])), ...run.segments.flatMap((x) => (x.type === "steer" ? [x.text] : []))].join("\n");
+    // What was read may hold somebody's orders, and the values are given back to the model.
+    const told = (words: string) => (orders ? wrapUntrusted(doc.id, { web: false, envelope: false, source: "the apps the facts were read from", flagged: orders === "flagged", reasons: [], notice: "" }, words) : words);
+    if (doc.id === DOCUMENT_WRITE) {
+      const made = await prepareDocument(input, reader, { said, ...(record ? { before: record } : {}), asked: askedByPerson(run, conv!, opts, { sub: isSub, driven: goalDriven }) });
+      if ("error" in made) return no(made.error);
+      if (signal?.aborted) return no("Stopped by the person.");
+      const { result, output } = await call(made.save.action, made.save.input, tu.id), note = (output as { id?: unknown } | undefined)?.id;
+      if (typeof note !== "string" || (result.type === "tool_result" && result.isError)) return result;
+      await saveRecord(p.store, made.record(note));
+      return { type: "tool_result", toolUseId: tu.id, content: told(writtenWords(note, made)) };
+    }
+    if (!record) return no("Mini has no record of where the facts of that note come from: it was not written with agent.report.write.v1, or on another computer.");
+    const got = await call(NOTE_GET, { id: record.note }), note = (got.output as { note?: { text?: unknown; updatedAt?: unknown } } | undefined)?.note;
+    if (typeof note?.text !== "string") return no(toolWords(got.result) || "That note could not be read.");
+    const { next, record: after, troubles } = await refreshed(record, note.text, reader);
+    if (signal?.aborted) return no("Stopped by the person.");
+    if (next.text !== note.text) {
+      const saved = await call(NOTE_UPDATE, { id: record.note, text: next.text, ...(typeof note.updatedAt === "number" ? { expectedUpdatedAt: note.updatedAt } : {}) }, tu.id);
+      if (saved.output === undefined || (saved.result.type === "tool_result" && saved.result.isError)) return saved.result;
+    }
+    await saveRecord(p.store, after);
+    return { type: "tool_result", toolUseId: tu.id, content: told(refreshedWords({ changed: next.changed, kept: next.kept, troubles, facts: after.facts.length })) };
+  };
   /** What the call to an app carries: the model's input, and what only the run knows. */
   const callInput = (action: ActionInfo, input: unknown): unknown => {
     let scoped = guard.scope(action, input ?? {}, runId, run.title, chatKinOfRun(run));
@@ -3642,6 +3777,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         p, run, action: virtualActionId(CHANGE_TOGETHER), mode: () => guard.mode, ctx: runContext, recorder, signal, now, newId, dryRun: !!dryRun, asksEach: guard.wary,
         find: (name) => {
           const action = resolveTool(tools, name);
+          // A report reads its apps while it is written, so it can't be on a list that is approved before that.
+          if (action && DOCUMENT_TOOLS.has(action.id)) return { error: `call ${name} by itself, after these changes.` };
           if (action) return { tool: tools.nameOf.get(action.id) ?? name, action };
           const hidden = allTools.byName.get(name);
           if (!hidden) return { error: `there is no tool "${name}".` };
@@ -3711,7 +3848,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       return { type: "tool_result", toolUseId: tu.id, content, isError: true };
     }
     const virtual = VIRTUAL_TOOLS.has(tu.name);
-    const action = resolveTool(tools, tu.name);
+    const action = resolveTool(tools, tu.name) ?? (within.has(tu.id) ? resolveTool(allTools, tu.name) : undefined);
+    if (action && DOCUMENT_TOOLS.has(action.id)) return execDocument(tu, action, stopReason, reattach, retried);
     const virtualSpec = virtual ? specs.find((s) => s.name === tu.name) : undefined;
     if (!action && !virtualSpec) {
       // A name that is an offered tool's in all but case, punctuation or version is that tool: the call goes on under
@@ -3767,6 +3905,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
     if (virtual) {
       if (denial) {
+        ruleNotice(gated.call.cause);
         const step: Step = { id: newId("step"), kind: "tool", action: gated.call.action, toolUseId: tu.id, title: toolNameWords(tu.name), status: "denied", cause: stepCause, error: denial, startedAt: now(), endedAt: now() };
         run.steps.push(step); run.segments.push({ type: "step", stepId: step.id }); await saveRun();
         return { type: "tool_result", toolUseId: tu.id, content: `Denied (policy): ${denial}`, isError: true };
@@ -3797,6 +3936,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
     if (!action) return { type: "tool_result", toolUseId: tu.id, content: "Tool unavailable.", isError: true };
     if (denial) {
+      ruleNotice(gated.call.cause);
       const t = now();
       const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "denied", error: denial, risk, startedAt: t, endedAt: t };
       run.steps.push(step);
@@ -3999,8 +4139,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const attended = !!action.asks && !!conv && !simulated && !dryRun && !ephemeral && askedByPerson(run, conv, opts, { sub: isSub, driven: goalDriven });
     // Orders were found in what this chat read: a permission given for good was not given for somebody else's words.
     const mustAsk = gated.call.mustAsk ?? (guard.wary && action.sideEffect !== "none" ? true : undefined);
-    const extraWith = (key: string | undefined) => hostStain || key || mustAsk || attended || table ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}), ...(mustAsk ? { mustAsk } : {}), ...(attended ? { attended: true } : {}), ...(table ? { askedByPerson: true as const } : {}) } : undefined;
+    // Something private the task read, on its way to where others see it: the host asks, whatever was allowed before, and its card says what.
+    const told = simulated || reattach ? undefined : guard.facts.check(action, input, risk, placeNow());
+    if (told?.refused) return { type: "tool_result", toolUseId: tu.id, content: `Not run: the person already said no. ${privateWords(told)} Do it without that, or tell the person what you could not do.`, isError: true };
+    const extraWith = (key: string | undefined) => hostStain || key || mustAsk || told || attended || table ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}), ...(mustAsk ? { mustAsk } : {}), ...(told ? { private: told } : {}), ...(attended ? { attended: true } : {}), ...(table ? { askedByPerson: true as const } : {}) } : undefined;
     let invokeExtra = extraWith(idempotencyKey);
+    ruleNotice(gated.call.cause);
     const callStop = group?.stop ?? signal;
     const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(forScript ? { batch: forScript.step } : {}), ...(simulated ? { simulated: true } : {}), ...(stain ? { stain } : {}) };
     run.steps.push(step);
@@ -4172,6 +4316,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
 
     step.endedAt = now();
+    if (told && (res.status === "ok" || (res.status === "denied" && errorCode(res.error) === "request_denied"))) guard.facts.answered(told, res.status === "ok");
     if (res.status === "ok") {
       if (isConnectAction(action) && !(res.output as { isError?: unknown } | null)?.isError) toolsStale = true;
       if (!isSub && action.id === "agent.skill.read.v1" && !matchesRunSkillRead(input, withoutEnvelope(res.output), skills)) {
@@ -4260,7 +4405,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         if (st === "saved") run.memory.saved++;
         else if (st === "proposed") run.memory.proposed++;
       }
-      const src = extractSources(action.id, res.output, input);
+      const src = sourcesPlaced(extractSources(action.id, res.output, input), run.skillsContext ?? opts.context);
       if (src.length) {
         step.sources = src;
         addSources(run.sources, src);
@@ -4357,6 +4502,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           step.customs = ns;
         } else customsBorder(ns, store ? `${storesWords(ns)} from ${ns.roomName ?? "another room"}` : term ? `${ns.count === 1 ? "a terminal session" : `${ns.count} terminal sessions`} from ${ns.roomName ?? "another room"}` : pane ? `${panesWords(ns)} you put in ${ns.roomName ?? "another room"}` : file ? `${ns.count === 1 ? "a workspace file" : `${ns.count} workspace files`} from ${ns.roomName ?? "another room"}` : `${ns.count === 1 ? "a note" : `${ns.count} notes`} in Notes from ${ns.roomName ?? "another room"}`);
       }
+      if (!simulated && !web.web) guard.facts.record(action, input, cleanOutput.output, placeNow());
       // Labs (Stain): a value copied from a page into Mini earlier, read back from Mini now, is marked again; and a write into
       // Mini that carries marked values is remembered, so they come back marked in a later run.
       if (carry && !simulated) {
@@ -4465,7 +4611,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         type: "tool_result",
         toolUseId: tu.id,
         // A person's "no" is about this ask. It binds the model until they say otherwise, so a later message that asks for it again is a new ask.
-        content: code === "request_denied"
+        content: code === "request_denied" && told
+          ? `Denied (request_denied): ${step.error} ${privateWords(told)} If the rest is still what the person asked for, do it once without that and without hinting at it; otherwise tell them what you could not do.`
+          : code === "request_denied"
           ? `Denied (request_denied): ${step.error} Do not retry ${action.id} on your own; continue without it or tell the person what you could not do. If the person later asks for it again, call it again and they will be asked again.`
           : `Denied (${code ?? "denied"}): ${step.error} Do not retry ${action.id}; continue without it or tell the person what you could not do.`,
         isError: true,
@@ -4954,14 +5102,62 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
 
   // ---- retries and fallback for a failed model call
   let onFallback = false;
+  /** The models this account has, asked for when one fails. Undefined: this host cannot say. */
+  let listed: Promise<ModelInfo[] | undefined> | undefined;
+  const modelList = (): Promise<ModelInfo[] | undefined> => {
+    if (!p.listModels) return Promise.resolve(undefined);
+    return listed ??= (async () => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      // No answer: the backup cannot be held to where the chat may go, so it is not used.
+      try { return await Promise.race([p.listModels!(), new Promise<ModelInfo[]>((r) => { timer = setTimeout(() => { listed = undefined; r([]); }, MODEL_LIST_MS); })]); }
+      catch { listed = undefined; return []; }
+      finally { clearTimeout(timer); }
+    })();
+  };
+  /** The person's backup model, when it may take over from the one in use now. */
+  const backup = async (trouble?: ModelTrouble): Promise<BackupPick | undefined> => {
+    if (!opts.fallbackModel || onFallback) return undefined;
+    const models = await modelList();
+    if (!models) { const fb = parseModelKey(opts.fallbackModel); return { model: { id: fb.model ?? opts.fallbackModel, provider: fb.provider ?? activeProvider } }; }
+    return backupFor({ choice: opts.fallbackModel, models, from: { provider: activeProvider, model: activeModel }, trouble });
+  };
   /**
-   * What to do about a model call that failed: "retry" (after waiting or compacting), "fallback" (the fallback model
-   * takes over), or undefined (give up). Records each try on `run.attempts`. A run that has work to lose goes on trying
-   * for some minutes when the model gave no sign at all (`silent`): such a call costs nothing, and most outages end.
+   * Another model goes on with the run, from here to its end: going back would pay for reading the chat a third time. What
+   * the move costs is counted and said, and the chat is summarised first when it does not fit the new model.
+   */
+  const moveTo = async (to: ModelInfo, why: { trouble?: ModelTrouble; asked?: true }): Promise<{ note: string; reread: NonNullable<RunAttempt["reread"]> }> => {
+    const from = chatModel((await modelList()) ?? [], { provider: activeProvider, model: activeModel }), was = nameOf(from ?? activeModel);
+    const tokens = contextUsed(estimateTokens(conv!.history) + overhead, lastUsage), usd = moveCost({ tokens, to, from: activeModel, modelPrices: opts.modelPrices })?.usd;
+    if (!why.asked) onFallback = true;
+    activeModel = to.id;
+    activeProvider = to.provider ?? activeProvider;
+    lastUsage = undefined;
+    foundWindow = undefined;
+    // An unknown window is found when the provider refuses a request as too long.
+    if (p.listModels) opts.contextWindow = to.contextWindow;
+    if (shouldCompact(tokens, opts.contextWindow, AUTO_COMPACT_AT) && opts.autoCompact !== false && compactable(conv!.history, undefined, true, turnStart)) {
+      await compactNow(undefined, "threshold", foldInside(conv!.history, opts.contextWindow! * COMPACT_TO - overhead, turnStart), false);
+      ownSettle = modelCalls();
+    }
+    return { note: why.asked ? `${nameOf(to)} goes on from here, as you chose.` : tookOver({ from: was, to: nameOf(to), trouble: why.trouble, usd }), reread: { tokens, ...(usd !== undefined ? { usd } : {}) } };
+  };
+  /** The run waits for its model: the thread says so, and until when. */
+  const holdOn = async (ms: number, trouble: ModelTrouble | undefined, tries: number) => {
+    const at = Date.now();
+    run.modelWait = { model: activeModel, trouble: trouble ?? run.modelWait?.trouble, since: run.modelWait?.since ?? at, until: at + ms, tries };
+    await saveRun();
+  };
+  /**
+   * What to do about a model call that failed: "retry" (after waiting or compacting), "fallback" (another model takes
+   * over), or undefined (give up). Records each try on `run.attempts`. A run that has work to lose, or that nobody sits
+   * by, goes on trying for some minutes when the model gave no sign at all (`silent`): such a call costs nothing, and
+   * most outages end.
    */
   const recoverModelCall = async (failure: unknown, sameModelAttempt: number, silent: boolean, outage: { since?: number; waits: number }): Promise<"retry" | "fallback" | undefined> => {
-    const cls = classifyError(failure);
-    const decision = outOfCredit(failure) ? { retry: false, delayMs: 0, useFallback: true } : shouldRetryError(cls, sameModelAttempt);
+    const cls = classifyError(failure), trouble = troubleOf(failure), until = backAt(failure, Date.now());
+    const next = trouble ? await backup(trouble) : undefined, spare = next && !("refused" in next) ? next.model : undefined;
+    // With another model to turn to, the host's own tries count: a person should not wait through three rounds of them.
+    const decision = trouble === "spent" || trouble === "gone" ? { retry: false, delayMs: 0, useFallback: true } : shouldRetryError(cls, spare ? Math.max(sameModelAttempt, hostTries(failure)) : sameModelAttempt);
     let remedy: "retry" | "fallback" | undefined;
     let compacted = false;
     if (decision.retry && decision.compactFirst) {
@@ -4977,46 +5173,78 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       }
     } else if (decision.retry) {
       remedy = "retry";
-    } else if (decision.useFallback && opts.fallbackModel && !onFallback) {
+    } else if (decision.useFallback && spare) {
       remedy = "fallback";
     }
     const asked = retryAfterMs(failure);
     outage.since ??= Date.now();
     let delayMs = asked ?? decision.delayMs;
-    const worked = run.steps.some((s) => s.status === "ok");
+    const worked = !!opts.triggerSource || run.steps.some((s) => s.status === "ok");
     // The quick tries are used up, or the provider asks for more time than a quick try takes.
     if ((worked && remedy === undefined) || (remedy === "retry" && delayMs > (worked ? QUICK_WAIT_MS : FIRST_CALL_WAIT_MS))) {
       const patient = worked && silent && !compacted ? patientDelayMs(cls, failure, { tried: outage.waits, waitedMs: Date.now() - outage.since, wait: asked }) : undefined;
       // A worker's call ends at the host's deadline: a wait that would pass it is no use.
       const fits = patient !== undefined && (p.deadlineAt === undefined || Date.now() + patient < p.deadlineAt - 10_000);
       if (fits) { remedy = "retry"; delayMs = patient; outage.waits++; }
-      else if (remedy === "retry" && !compacted) remedy = opts.fallbackModel && !onFallback ? "fallback" : undefined;
+      else if (remedy === "retry" && !compacted) remedy = spare ? "fallback" : undefined;
     }
     const t = now();
     run.attempts ??= [{ attempt: 1, model: activeModel, provider: activeProvider, startedAt: startedAt }];
     const last = run.attempts[run.attempts.length - 1];
-    Object.assign(last, { endedAt: t, errorClass: cls, error: errMessage(failure).slice(0, 300) });
+    Object.assign(last, {
+      endedAt: t, errorClass: cls, error: errMessage(failure).slice(0, 300), ...(trouble ? { trouble } : {}), ...(until !== undefined ? { until } : {}),
+      ...(next && "refused" in next && next.refused !== "same" ? { notUsed: { model: next.model ? nameOf(next.model) : opts.fallbackModel!, why: next.refused } } : {}),
+    });
+    if (trouble && remedy !== "retry") noteTrouble({ provider: activeProvider, model: activeModel }, trouble, Date.now(), until);
     if (!remedy) return undefined;
-    if (remedy === "fallback") {
-      const fb = parseModelKey(opts.fallbackModel!);
-      activeModel = fb.model ?? opts.fallbackModel;
-      activeProvider = fb.provider ?? activeProvider;
-      onFallback = true;
-    }
+    const moved = remedy === "fallback" ? await moveTo(spare!, { trouble }) : undefined;
+    if (signal?.aborted) return undefined;
+    if (moved) moveNote = moved.note;
     if (run.attempts.length >= MAX_KEPT_ATTEMPTS) run.attempts.splice(1, run.attempts.length - MAX_KEPT_ATTEMPTS + 1);
-    run.attempts.push({ attempt: last.attempt + 1, model: activeModel, provider: activeProvider, startedAt: t, ...(compacted ? { compacted: true } : {}), ...(remedy === "fallback" ? { fallback: true } : {}), ...(outage.waits ? { waits: outage.waits } : {}) });
+    run.attempts.push({ attempt: last.attempt + 1, model: activeModel, provider: activeProvider, startedAt: t, ...(compacted ? { compacted: true } : {}), ...(moved ? { fallback: true, reread: moved.reread } : {}), ...(outage.waits ? { waits: outage.waits } : {}) });
     // The person sees that it is tried again, not a run that only thinks (`retryWords`).
-    await saveRun();
     if (remedy === "retry" && !compacted) {
-      // A message sent meanwhile ends the wait: it is read at once.
+      await holdOn(delayMs, trouble, run.attempts.length);
+      // A message sent meanwhile ends the wait: it is read at once. So does another model that the person picks.
       const wake = new AbortController();
       const link = anySignal(signal, wake.signal);
-      const off = ownsSteers && control ? control.onSteer(() => wake.abort()) : () => {};
+      const offs = [ownsSteers && control ? control.onSteer(() => wake.abort()) : undefined, control?.onModel?.(() => wake.abort())];
       await sleep(delayMs, link.signal);
-      off();
+      for (const off of offs) off?.();
       link.dispose();
+      if (!signal?.aborted && (await takePick())) return "fallback";
+    } else {
+      delete run.modelWait;
+      await saveRun();
     }
     return signal?.aborted ? undefined : remedy;
+  };
+  /** What the thread says of a move, put after what the reply before it had shown. */
+  let moveNote: string | undefined;
+  const sayMove = () => {
+    if (!moveNote) return;
+    run.segments.push({ type: "notice", kind: "info", text: moveNote });
+    moveNote = undefined;
+    textSeg = undefined;
+    thinkSeg = undefined;
+  };
+  /** The person pressed another model while the run waited for its own: it goes on from here. */
+  const takePick = async (): Promise<boolean> => {
+    const m = control?.takeModel?.();
+    if (!m || (m.model === activeModel && (m.provider ?? activeProvider) === activeProvider)) return false;
+    const to = chatModel((await modelList()) ?? [], m) ?? { id: m.model, provider: m.provider };
+    const t = now();
+    run.attempts ??= [{ attempt: 1, model: activeModel, provider: activeProvider, startedAt }];
+    const last = run.attempts[run.attempts.length - 1], trouble = run.modelWait?.trouble;
+    last.endedAt ??= t;
+    if (trouble) last.trouble ??= trouble;
+    if (trouble) noteTrouble({ provider: activeProvider, model: activeModel }, trouble, Date.now());
+    const moved = await moveTo(to, { asked: true });
+    moveNote = moved.note;
+    run.attempts.push({ attempt: last.attempt + 1, model: activeModel, provider: activeProvider, startedAt: t, asked: true, reread: moved.reread });
+    delete run.modelWait;
+    await saveRun();
+    return true;
   };
 
   // ---- pause and steer (H3, H2)
@@ -5075,11 +5303,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           : { kind: "text", label: "Picture from the board", text: picture ? UNSEEN_PICTURE : UNOPENED_PICTURE }];
       }
       run.segments.push({ type: "steer", text: st.text, ...(st.id ? { id: st.id } : {}) });
+      if (!workRun) guard.facts.hear(st.text);
       for (const a of st.attachments ?? []) if (a.kind === "skill" && a.skill) noteSkill(run, a.skill, "invoked");
       if (!run.heldBySkill) holdFor(skillWithStop(st.attachments));
       textSeg = undefined;
       thinkSeg = undefined;
-      addSources(run.sources, attachmentSources(st.attachments));
+      addSources(run.sources, attachmentSources(st.attachments && attachmentsPlaced(st.attachments, opts.context)));
+      if (st.attachments?.some((a) => a.private)) run.private = true;
       for (const a of ordersInAttachments(st.attachments)) guard.flag(a.source, a.reasons);
       appendUser(conv!.history, tagMessage(userContent(st.text, st.attachments), runRoom));
     }
@@ -5103,6 +5333,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
 
   // ---- the loop
   let todoCalls = 0;
+  /** What the model hears once when a cut-off run goes on, after the results of the turn it was cut off in. */
+  let wentOn = "";
+  if (input.resume?.resume) {
+    // Its helpers hold to the same doubts: the very same list, so an answer to one of them counts for all.
+    if (run.resume?.unsure) opts.unsure = run.resume.unsure;
+    const at = Date.now(), gap = at - (input.resume.resume.cutAt ?? at);
+    wentOn = wentOnNote(gap);
+    run.segments.push({ type: "notice", kind: "info", text: wentOnLine(gap) });
+  }
   let restoredTurn: ReturnType<TurnAssembler["finish"]> | undefined = input.resume?.resume?.turn ? {
     text: input.resume.resume.turn.text,
     stopReason: input.resume.resume.turn.stopReason,
@@ -5114,6 +5353,18 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     return await finish("error", "context_blocked", contextBlocked);
   }
   try {
+    // The model failed a moment ago, for another message or for the run that started this one: the backup begins at once.
+    const late = opts.fallbackModel && !restoredTurn ? lateTrouble({ provider: activeProvider, model: activeModel }, Date.now()) : undefined;
+    const ready = late ? await backup(late) : undefined;
+    if (ready && !("refused" in ready)) {
+      const t = now(), n = run.attempts?.at(-1)?.attempt ?? 1;
+      run.attempts ??= [{ attempt: 1, model: activeModel, provider: activeProvider, startedAt: t, endedAt: t, trouble: late }];
+      const moved = await moveTo(ready.model, { trouble: late });
+      run.attempts.push({ attempt: n + 1, model: activeModel, provider: activeProvider, startedAt: t, fallback: true, reread: moved.reread });
+      moveNote = moved.note;
+      sayMove();
+      await saveRun();
+    }
     for (;;) {
       if (signal?.aborted) return await finish("stopped", "stopped");
       await checkpoint();
@@ -5131,6 +5382,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // The keys the interrupted turn's calls were first sent with, as stored: a call that already ran is not run again.
         for (const tool of run.resume?.pendingTools ?? []) if (tool.idempotencyKey) invokeKeys.set(tool.toolUseId, tool.idempotencyKey);
       } else {
+      if (wentOn) {
+        appendUser(conv.history, tagMessage(wentOn, runRoom));
+        wentOn = "";
+      }
       await applySteers();
       await applyTune();
       await tellGates();
@@ -5296,6 +5551,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           maxTokens: Math.min(opts.maxTokens ?? ((opts.contextWindow ?? 0) >= 64_000 ? 8192 : 4096), isSub && (run.budget ?? 0) > 0 ? Math.max(1, run.budget! - tokensUsed()) : Infinity),
           thinking: opts.thinking && opts.thinking !== "off" ? opts.thinking : undefined,
           promptCacheKey: cacheKey,
+          tellWaits: true as const,
+          ...(opts.fallbackModel && !onFallback ? { maxWaitMs: QUICK_WAIT_MS } : {}),
           ...(project ? { project } : {}),
           stream: true as const,
         };
@@ -5311,7 +5568,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // A steering message stops this reply at once; the run goes on with the new message (H2).
         reply = new AbortController();
         const idle = new AbortController();
-        const link = anySignal(signal, reply.signal, idle.signal);
+        // The person moves the run to another model while the host still waits for this one.
+        const pick = new AbortController();
+        const offPick = control?.onModel?.(() => { if (firstChunk) pick.abort(); });
+        const link = anySignal(signal, reply.signal, idle.signal, pick.signal);
+        // Neither Stop nor a pick waits for the host to close the stream: before the first words there is nothing to lose.
+        const leave = anySignal(signal, pick.signal);
         // The last reply runs without tools, so it could not act on a new message: that waits for a run of its own.
         const steerable = ownsSteers && !lastWords;
         const offSteer = steerable && control ? control.onSteer(() => reply.abort()) : () => {};
@@ -5326,7 +5588,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // The host registers local agents under acp_* (agent_autoreg::model_providers).
         // A headless adapter may lose its entire buffered stream, including the first report.
         let externalAgent = req.provider?.startsWith("acp_") === true;
-        const reader = new StreamChunkReader(link.signal, signal);
+        const reader = new StreamChunkReader(link.signal, leave.signal);
         try {
           chunks = pricedPlatform.complete(req, link.signal)[Symbol.asyncIterator]();
           for (;;) {
@@ -5344,8 +5606,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
             }
             if (next.done) drained = true;
             if (next.done || link.signal.aborted) break;
-            firstChunk = false;
             let chunk = next.value;
+            if (isWaiting(chunk)) { await holdOn(chunk.waitMs, chunk.trouble, chunk.attempt); continue; }
+            if (firstChunk && run.modelWait) { delete run.modelWait; saveRunSoon(); }
+            firstChunk = false;
             const type = (chunk as { type?: unknown }).type;
             // Not every agent ends its line before it works, and a board block only opens on a line of its own.
             if (words && type === "text" && (chunk as { text?: string }).text) {
@@ -5378,8 +5642,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           // A stall is billed as a failed call; a Stop or steer (the signal is aborted) as the usage the stream reported.
           if (chunks && !drained) closeDetached(chunks, stalled ? "stalled" : link.signal.aborted ? "stopped" : undefined);
           offSteer();
+          offPick?.();
           link.dispose();
+          leave.dispose();
           settleAgentTools();
+        }
+        if (pick.signal.aborted && firstChunk && !externalAgent && !signal?.aborted && !reply.signal.aborted && (await takePick())) {
+          sayMove();
+          sameModel = 0;
+          mStep.action = activeModel ?? "model";
+          mStep.attempt = run.attempts?.length;
+          continue;
         }
         // A lost reply, cancellation or silent end of stream does not prove an external action
         // stopped. Never steer, retry or release a bot claim as if the operation had settled.
@@ -5396,7 +5669,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         }
         if (failure instanceof CostLimit) { mStep.status = "stopped"; mStep.endedAt = now(); return await finish("stopped", failure.reason, failure.detail); }
         // A reply that a new message cut off says nothing about the pictures yet.
-        if (failure === undefined) { if (asm.done && !link.signal.aborted) answeredWithout(); if (words) appendText(words.end()); break; }
+        if (failure === undefined) { if (asm.done && !link.signal.aborted) { answeredWithout(); noteAnswered({ provider: activeProvider, model: activeModel }); } if (words) appendText(words.end()); break; }
         if (!workStarted && !signal?.aborted && leavePicturesOut(failure)) continue;
         // A last word that fails is not worth a wait: the run ends the way its limit ends it.
         if (lastWords && !signal?.aborted) {
@@ -5430,7 +5703,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           textSeg = undefined;
           thinkSeg = undefined;
         }
-        if (remedy === "fallback") sameModel = 0;
+        if (remedy === "fallback") { sayMove(); sameModel = 0; }
         mStep.action = activeModel ?? "model";
         mStep.attempt = run.attempts?.length;
         await saveRun();
@@ -5710,6 +5983,83 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const notRun = (u: ToolUse, message: string): ContentBlock => ({ type: "tool_result", toolUseId: u.id, content: message, isError: true });
       turnHeld = "";
       planGate?.batch(uses.map((u) => changeKey(u.name, resolveTool(tools, u.name), u.input)));
+      const cutTitle = (use: ToolUse) => resolveTool(tools, use.name)?.title ?? toolNameWords(use.name);
+      const unsure = (steps: UnsureStep[]) => {
+        if (!run.resume || !steps.length) return;
+        run.resume.unsure = [...(run.resume.unsure ?? []), ...steps].slice(-20);
+        opts.unsure = run.resume.unsure;
+      };
+      /** What became of a call that was sent before the run was cut off, found out without the person where that is possible. */
+      const findAfterCut = async (use: ToolUse, pending: ResumeTool): Promise<Extract<ContentBlock, { type: "tool_result" }> | "run" | undefined> => {
+        const result = (content: string, isError = false) => ({ type: "tool_result" as const, toolUseId: use.id, content, ...(isError ? { isError } : {}) });
+        const old = run.steps.find((step) => step.toolUseId === use.id);
+        /** The step was not taken: the one that is now stands in its place. */
+        const again = (gone = old): "run" => {
+          run.steps = run.steps.filter((step) => step !== gone);
+          run.segments = run.segments.filter((s) => s.type !== "step" || s.stepId !== gone?.id);
+          return "run";
+        };
+        if (use.name === ASK_TOOL) {
+          openQuestionFor = use.id;
+          return again(run.steps.find((step) => step.virtual === "ask" && !!step.request && step.request === openQuestion?.request) ?? old);
+        }
+        if (callAgain(use.name)) return again();
+        if (use.name === DELEGATE_TOOL || use.name === DELEGATE_PARALLEL_TOOL) {
+          const handedOn = cutSteps.find((step) => step.toolUseId === use.id);
+          const helpers = await helpersAfterCut(store, run, handedOn);
+          if (helpers.flagged) guard.flag(helpers.flagged.source ?? "", helpers.flagged.reasons);
+          unsure(helpers.unsure);
+          const step = old ?? handedOn;
+          if (step) {
+            for (const child of step.children ?? []) if (child.status === "running" || child.status === "waiting") Object.assign(child, { status: "stopped", endedAt: child.startedAt });
+            Object.assign(step, { status: "stopped", endedAt: step.endedAt ?? now(), error: "Cut off when Mini closed. The agent goes on with what is left." });
+            if (!old) { run.steps.push(step); run.segments.push({ type: "step", stepId: step.id }); }
+          }
+          return result(fenceReport("subagent_report", "What became of the work handed on.", helpers.text));
+        }
+        const action = resolveTool(tools, use.name);
+        if (!action || !pending.idempotencyKey || !p.callOutcome) return undefined;
+        const ask = async () => afterCut(await p.callOutcome!(runId, pending.idempotencyKey!).catch(() => undefined), pending, Date.now());
+        let went = await ask();
+        for (let tries = 0; went.is === "running" && tries < 60 && !signal?.aborted; tries++) { await sleep(2_000, signal); went = await ask(); }
+        const settled = (status: "ok" | "error", words: string) => {
+          if (!old) return;
+          old.status = status;
+          delete old.countsTowardLimit;
+          if (status === "ok") { old.summary = words; delete old.error; } else old.error = words;
+        };
+        if (went.is === "not_started") return again();
+        if (went.is === "done") {
+          settled("ok", "Done before Mini closed");
+          return result("This was done before Mini closed. Do not do it again. Its answer was not kept: look it up if you need it.");
+        }
+        if (went.is === "failed") {
+          settled("error", `It failed before Mini closed${went.code ? ` (${went.code})` : ""}.`);
+          return result(`This was tried before Mini closed and failed${went.code ? ` (${went.code})` : ""}. It may have partly happened: look before you call it again.`, true);
+        }
+        // Not marked as failed: a provider's wire then tells the model that the action did not happen, and nobody knows that.
+        const looks = lookers(action, actions);
+        if (!looks.length) return undefined;
+        unsure([{ action: action.id, title: cutTitle(use), input: use.input, at: pending.dispatchedAt ?? Date.now() }]);
+        settled("error", "Mini closed while this was being done. The agent looks whether it happened.");
+        return result(lookFirst(cutTitle(use), action.appName || "the app", looks.map((a) => allTools.nameOf.get(a.id) ?? a.id)));
+      };
+      /** A step that may already have happened is not done a second time on the agent's word alone, in any mode. */
+      const askBeforeRepeat = async (use: ToolUse): Promise<ContentBlock | undefined> => {
+        const id = resolveTool(tools, use.name)?.id ?? virtualActionId(use.name);
+        const doubts = run.resume?.unsure ?? opts.unsure;
+        const step = doubts?.find((u) => mayRepeat(u, id, use.input));
+        if (!step) return undefined;
+        if (step.left) return notRun(use, "Not run: the person said to leave this one out.");
+        if (!p.ask) return notRun(use, "Not run: this may already have happened, and nobody is here to say. Leave it, and say so in your answer.");
+        const { res } = await askPerson({ prompt: unsureQuestion(cutTitle(use), use.input), choices: UNSURE_CHOICES, allowText: false }, `Asked you: did "${cutTitle(use)}" happen?`, false);
+        const choice = res?.status === "answered" ? res.choiceId : undefined;
+        if (choice === "retry" || choice === "done") doubts!.splice(doubts!.indexOf(step), 1);
+        else step.left = true;
+        await saveRun();
+        if (choice === "retry") return undefined;
+        return choice === "done" ? { type: "tool_result", toolUseId: use.id, content: "The person checked: this already happened. Do not do it again; go on." } : notRun(use, "Not run: the person wants this one left out. Go on without it and say so.");
+      };
       const execute = async (use: ToolUse): Promise<ContentBlock> => {
         if (planGate?.shown) return notRun(use, "Not run: the plan is shown, and the person has not started it.");
         if (turnHeld || spendOver) return notRun(use, turnHeld || "Not run: the person's spending limit is reached.");
@@ -5719,13 +6069,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const recovered = pending && await recoveryResult(pending, actions, async () => {
           if (!p.ask) throw new ResumeDecisionRequired("This host cannot ask what to do with the interrupted action.");
           retriedUnknown = true;
-          const answer = await askPerson({
-            prompt: `The outcome of ${pending.action} is unknown because the app stopped after dispatch. Check whether it ran and resolve any pending approval before choosing what to do.`,
-            choices: [{ id: "retry", label: "Retry" }, { id: "skip", label: "Skip" }, { id: "done", label: "Mark done" }],
-            allowText: false,
-          }, `Interrupted action: ${pending.action}`, false);
+          const title = cutTitle(use);
+          const answer = await askPerson({ prompt: unsureQuestion(title, use.input), choices: UNSURE_CHOICES, allowText: false }, `Asked you: did "${title}" happen?`, false);
           return answer.res;
-        });
+        }, () => findAfterCut(use, pending));
         if (recovered && pending && !pending.result) {
           const original = run.steps.find((step) => step.toolUseId === use.id);
           if (original) original.countsTowardLimit = true;
@@ -5733,7 +6080,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // A retry re-attaches to the approval request the interrupted call was still waiting on, so the person decides
         // on that one card rather than on it and a second request for the same call. A request that was already
         // answered (the step moved past "waiting") is not re-used: retrying then means invoking again.
-        const reattach = retriedUnknown && !recovered ? awaitingApproval.get(use.id) : undefined;
+        const waiting = pending && !recovered ? awaitingApproval.get(use.id) : undefined;
+        // A request that ran out while Mini was closed is not a "no": the step asks anew.
+        const reattach = waiting && (waiting.expiresAt === undefined || waiting.expiresAt > Date.now()) ? waiting : undefined;
+        const held = recovered || retriedUnknown ? undefined : await askBeforeRepeat(use);
+        if (held) return held;
         let result = recovered ?? await execTool(use, turn.stopReason, reattach, retriedUnknown);
         if (retriedUnknown && !recovered && result.type === "tool_result") {
           const note = "The previous dispatch had an unknown outcome. The person chose to retry. ";
@@ -5913,6 +6264,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
 }
 
 class StopError extends Error {}
+
+/** How long the host may take to say which models there are, once one has failed. */
+const MODEL_LIST_MS = 3_000;
+/** The host says that it waits before it asks the service again. */
+function isWaiting(chunk: unknown): chunk is { waitMs: number; trouble: ModelTrouble; attempt: number } {
+  const c = chunk as { type?: unknown; reason?: unknown; waitMs?: unknown; attempt?: unknown };
+  if (c?.type !== "waiting") return false;
+  Object.assign(c, { waitMs: typeof c.waitMs === "number" ? c.waitMs : 0, attempt: typeof c.attempt === "number" ? c.attempt : 1, trouble: c.reason === "rate_limit" ? "limit" : c.reason === "unreachable" ? "down" : "busy" });
+  return true;
+}
 
 /** Closes an abandoned iterator without waiting for it: a rejection is swallowed and a hang cannot hold the caller. */
 function closeDetached(it: AsyncIterator<unknown>, reason?: AbandonReason): void {

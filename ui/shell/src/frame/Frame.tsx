@@ -81,6 +81,7 @@ import {
   setMode, shortcutsOpen, sidebarHidden, sidebarSheet, sidebarTint, sidebarToggleStyle, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane, firstRunChoice, firstRunFocusAgent,
 } from "../state/store";
 import { pushFocusedAppMenu, runNativeAppMenuCommand, shellAppActions } from "../state/nativeAppMenu";
+import { usableAppActions } from "../state/teamWrites";
 import { setAppMenuHandler } from "../state/desktopBridge";
 import { installOcclusion, occlude, postDesktop } from "../state/occlusion";
 import { onLinuxDesktop, setNativeTitle } from "../state/popWindows";
@@ -162,7 +163,7 @@ import { USEFUL_STEPS } from "./firstWeekSteps";
 import { labMoving } from "../state/labSignals";
 import { currentReaders } from "../state/movingStore";
 import "../state/elsewhereStore"; // answers `places.count`, `places.read` and `places.look`
-import "../state/besideViews"; // answers `beside.list` and keeps each Notes view's open note (`beside.note`)
+import "../state/besideViews"; // answers `beside.list` and keeps what each view has open (`beside.note`, `beside.item`)
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
@@ -455,8 +456,8 @@ export function Frame() {
   }, []);
   useEffect(() => {
     if (!desktop || !traffic) return;
-    pushFocusedAppMenu(f, f ? appById.value.get(f.appId) : undefined, shellAppActions.value);
-  }, [f?.id, f?.appId, apps.value]);
+    pushFocusedAppMenu(f, f ? appById.value.get(f.appId) : undefined, usableAppActions.value);
+  }, [f?.id, f?.appId, apps.value, usableAppActions.value]);
   // A full-window core page (Themes) stands over the whole shell: what it hides must not stay reachable by Tab or a screen reader.
   // That is every child of the shell but the stage, the frame layer (its pages are hidden by the layer itself), the toasts, the live
   // regions and the voice host (a live voice session stays): the sidebar and band, and whatever a theme frame draws around the stage

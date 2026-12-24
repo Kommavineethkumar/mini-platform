@@ -5,6 +5,7 @@
 // preview and leaves out what it cannot use. So a wrong guess costs a press, and when the content does not settle it the answer says
 // so (`sure: false`) and names the likely apps. Column names and shapes are written from memory of each tool's export.
 import { columnKey, parseCsv } from "./csv";
+import { clippingsIn, hypothesisRows, isClippings, readingTable, referenceFile, referencesIn, savedPagesPage } from "./readings";
 
 export const APPS = {
   notes: "dev.mini.notes", board: "dev.mini.teamboard", vault: "dev.mini.vault", schedule: "dev.mini.schedule", spending: "dev.mini.spending",
@@ -40,7 +41,9 @@ export const PASSWORD_NOTE = "Anyone who opens this file can read the passwords 
 const passwords = (n: number | null): Kind => kind("Saved passwords", "vault", { secret: true, note: PASSWORD_NOTE, ...(n === null ? {} : { amount: word(n, "entry", "entries") }) });
 const stuck = (what: string, note: string, to: Taker[] = []): Kind => ({ what, to, sure: true, note });
 
-export const NOTES_TOGETHER = "notes", CALENDARS_TOGETHER = "calendars", PICTURES_TOGETHER = "pictures", RECIPES_TOGETHER = "recipes", OTHER_TOGETHER = "other";
+export const NOTES_TOGETHER = "notes", CALENDARS_TOGETHER = "calendars", PICTURES_TOGETHER = "pictures", RECIPES_TOGETHER = "recipes", OTHER_TOGETHER = "other", HIGHLIGHTS_TOGETHER = "highlights", REFERENCES_TOGETHER = "references";
+
+const TOOL = { readwise: "Readwise", hypothesis: "Hypothesis", instapaper: "Instapaper", pocket: "Pocket" } as const;
 
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Rec) : null);
@@ -90,12 +93,29 @@ function kindOfJson(v: unknown, name: string): Kind | null {
     if (own(r, "sidebar") !== undefined && own(r, "sidebarSyncState") !== undefined) return kind("Tabs from Arc", "browser");
     if ((own(r, "textContent") !== undefined || own(r, "listContent") !== undefined || own(r, "attachments") !== undefined) && (own(r, "isTrashed") !== undefined || own(r, "userEditedTimestampUsec") !== undefined)) return kind("Google Keep notes", "notes", { together: NOTES_TOGETHER });
   }
+  const marked = hypothesisRows(v);
+  if (marked) return kind("Highlights from Hypothesis", "notes", { amount: word(marked.length, "annotation"), together: HIGHLIGHTS_TOGETHER });
   const recipes = recipesIn(v);
   if (recipes) return kind(recipes === 1 ? "Recipe" : "Recipes", "cookbook", { ...(recipes > 1 ? { amount: word(recipes, "recipe") } : {}), together: RECIPES_TOGETHER });
   if (first && typeof own(first, "number") === "number" && typeof own(first, "state") === "string" && typeof own(first, "title") === "string") return kind("GitHub issues", "board", { amount: word((v as unknown[]).length, "issue") });
   const tasks = tasksIn(v);
   if (tasks !== null) return kind(r && String(own(r, "kind") ?? "").startsWith("tasks#") ? "Google Tasks" : "Task list", "board", { amount: word(tasks, "task") });
   return /^tasks\.json$/i.test(name) ? kind("Task list", "board", { sure: false }) : null;
+}
+
+// ------------------------------------------------------------------ money
+
+/** Money apps by columns only they have. Spending reads each of them (its own list of what the columns mean is apps/spending/src/tools.ts). */
+const MONEY_APPS: readonly (readonly [name: string, columns: readonly string[]])[] = [
+  ["YNAB", ["payee", "outflow", "inflow"]], ["Mint", ["originaldescription", "transactiontype", "accountname"]], ["Monarch", ["merchant", "originalstatement", "amount"]],
+  ["Copilot", ["parentcategory", "excluded", "amount"]], ["Money Manager", ["category", "incomeexpense", "amount"]], ["Wallet", ["account", "refcurrencyamount", "paymenttype"]],
+  ["Spendee", ["wallet", "type", "categoryname", "amount"]], ["Toshl", ["account", "expenseamount", "incomeamount"]],
+];
+
+/** What banks offer as OFX, QFX, "Money" or "Quicken". Null: neither. */
+function kindOfBankFile(head: string, count: (re: RegExp) => { amount?: string }): Kind | null {
+  if (/^(?:ofxheader\s*:|<\?ofx|<ofx>|<\?xml[^>]{0,200}\?>\s*(?:<\?ofx|<ofx>))/i.test(head)) return kind("Bank or card statement", "spending", count(/<STMTTRN>/gi));
+  return /^!(?:type|account|option|clear)\s*:?/i.test(head) ? kind("Payments from Quicken or a bank", "spending", count(/^\^/gm)) : null;
 }
 
 // ------------------------------------------------------------------ tables
@@ -128,6 +148,11 @@ function kindOfTable(rows: string[][]): Kind | null {
     return { ...stuck("Passwords", "Vault can’t read this list. Export the passwords as CSV from the app they are in, then bring that file."), secret: true };
   }
 
+  // What was read elsewhere: highlights go to Notes, a list of pages to the Browser. Instapaper's list can hold both.
+  const read = readingTable(keys, (c) => rows.slice(at + 1).some((r) => r[c]?.trim()));
+  if (read?.pages) return kind(`Saved pages${read.highlights ? " and highlights" : ""} from ${TOOL[read.pages]}`, read.highlights ? ["browser", "notes"] : "browser", rowsOf("page"));
+  if (read?.highlights) return kind(`Highlights from ${TOOL[read.highlights]}`, "notes", { ...rowsOf("highlight"), together: HIGHLIGHTS_TOGETHER });
+
   // Mini's own files next, then tools by columns that only they have.
   if (all("title", "status", "boardtask")) return kind("Tasks from Board", "board", rowsOf("task"));
   if (all("deck", "front", "back")) return kind("Flashcards", "flashcards", rowsOf("card"));
@@ -135,6 +160,8 @@ function kindOfTable(rows: string[][]): Kind | null {
   if (all("name", "howoften", "lastdone")) return kind("Chores", "chores", rowsOf("chore"));
   if (all("date", "kind", "what", "paidby", "for", "amount")) return kind("Shared costs", "sharedcosts", rowsOf("entry", "entries"));
   if (all("date", "description", "category", "cost", "currency")) return kind("Splitwise group", "sharedcosts", rowsOf("row"));
+  const app = any("date") && MONEY_APPS.find(([, columns]) => all(...columns));
+  if (app) return kind(`Spending from ${app[0]}`, "spending", rowsOf("row"));
   if (all("type", "content") && any("indent", "priority")) return kind("Todoist project", "board", rowsOf("row"));
   if (all("name", "sectioncolumn") && any("taskid", "completedat")) return kind("Asana project", "board", rowsOf("task"));
   if (all("summary", "issuekey")) return kind("Jira issues", "board", rowsOf("issue"));
@@ -191,6 +218,12 @@ export function kindOfText(path: string, text: string, whole = true): Kind {
   if (start.includes("<!doctype netscape-bookmark-file")) return kind("Browser bookmarks", "browser", many(/<a\s[^>]*href/gi, "bookmark"));
   if (/<en-export[\s>]/.test(start) || (ends(name, "enex") && start.startsWith("<"))) return kind("Evernote notebook", "notes", { ...many(/<note>/g, "note"), together: NOTES_TOGETHER });
 
+  const bank = kindOfBankFile(head, (re) => many(re, "payment"));
+  if (bank) return bank;
+  if (isClippings(head)) return kind("Highlights from Kindle", "notes", { ...(whole ? { amount: word(clippingsIn(text), "entry", "entries") } : {}), together: HIGHLIGHTS_TOGETHER });
+  const refs = referenceFile(head, name);
+  if (refs) return kind(refs === "bibtex" ? "References in BibTeX" : "References in RIS", "reader", { ...(whole ? { amount: word(referencesIn(text, refs), "reference") } : {}), together: REFERENCES_TOGETHER });
+
   if (head.startsWith("{") || head.startsWith("[{") || /^\[\s*\{/.test(head)) {
     let v: unknown;
     try { v = whole ? JSON.parse(text.replace(/^\ufeff/, "")) : undefined; } catch { v = undefined; }
@@ -198,6 +231,8 @@ export function kindOfText(path: string, text: string, whole = true): Kind {
     if (known) return known;
     if (ends(name, "json")) return kind("Data file", "files", { sure: false, together: OTHER_TOGETHER });
   }
+  const pages = savedPagesPage(start);
+  if (pages) return kind(`Saved pages from ${pages}`, "browser", many(/<a\s[^>]*href/gi, "page"));
   if (/^\s*<(!doctype html|html|\?xml|head|body|meta)/i.test(start) || ends(name, "html", "htm")) {
     if (/application\/ld\+json/i.test(text) && /"@type"\s*:\s*(\[[^\]]*)?"Recipe"/.test(text)) return kind("Recipe page", ["cookbook", "notes"], { together: RECIPES_TOGETHER });
     if (!start.includes("<?xml") || start.includes("<html")) return kind("Web page", "notes", { sure: false, together: NOTES_TOGETHER });
@@ -233,7 +268,7 @@ const OWN_DATABASES: readonly (readonly [RegExp, Kind])[] = [
   [/\.(apkg|colpkg)$/i, stuck("Anki deck, packed", "Mini can’t read this kind of Anki file. In Anki, choose File, then Export, and pick “Notes in Plain Text (.txt)”. Then bring that file.")],
   [/\.1pux$/i, stuck("1Password export", `Mini can’t read this kind of file. In 1Password, export again as CSV, then bring that file. ${PASSWORD_NOTE.replace(" once they are in Vault", " when you are done")}`)],
   [/\.(kdbx?|agilekeychain|opvault|dashlane|psafe3)$/i, stuck("Locked password file", "Only the app that made it can open it. Export the passwords there as CSV, then bring that file.")],
-  [/\.(xlsx?|xlsm|numbers|ods)$/i, stuck("Spreadsheet", "Save it as CSV in your spreadsheet app, then bring the CSV file. Or keep it as it is in Files.", ["files"])],
+  [/\.(xlsb|numbers|ods)$/i, stuck("Spreadsheet", "Save it as CSV in your spreadsheet app, then bring the CSV file. Or keep it as it is in Files.", ["files"])],
 ];
 
 /** What the name alone settles, or null: formats nobody else uses, and files Mini has no reader for. */

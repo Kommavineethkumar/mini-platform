@@ -1,28 +1,28 @@
 // One workout that is done: what was in it, and correcting it.
-import { BusyButton, Button, EmptyPanel, ListRow, Skeleton, Waiting } from "@mini/kit";
+import { BusyButton, Button, ListRow, Skeleton, Waiting } from "@mini/kit";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { WorkoutOut } from "./answers";
-import { call, type Desk, lastMap, messageOf } from "./api";
+import { call, type Desk, isGone, lastMap, messageOf } from "./api";
 import { dayTitle } from "./days";
 import { Editor } from "./Editor";
 import type { Exercise } from "./exercises";
-import { LeaveDialog, More, Top, useEscape, Words } from "./parts";
-import { moveRows } from "./rowStops";
+import { LeaveDialog, More, NotRead, Top, useEscape, Words } from "./parts";
+import { moveRows } from "@mini/kit/src/rowStops";
 import { counted } from "./sets";
 import { doneItems, type Last, type OpenItem } from "./workout";
 
 /** The workout of the list, or read by its id when it is further back. */
-export function useWorkout(id: string, known: WorkoutOut | undefined, stamp: number): { workout?: WorkoutOut; error?: string } {
-  const [read, setRead] = useState<{ workout?: WorkoutOut; error?: string }>({});
-  useEffect(() => { if (!known) call("workouts.get.v1", { id }).then((r) => setRead({ workout: r.workout }), (e) => setRead({ error: messageOf(e) })); }, [id, !known, stamp]);
+export function useWorkout(id: string, known: WorkoutOut | undefined, stamp: number): { workout?: WorkoutOut; error?: string; gone?: boolean } {
+  const [read, setRead] = useState<{ workout?: WorkoutOut; error?: string; gone?: boolean }>({});
+  useEffect(() => { if (!known) call("workouts.get.v1", { id }).then((r) => setRead({ workout: r.workout }), (e) => setRead({ error: messageOf(e), gone: isGone(e) })); }, [id, !known, stamp]);
   return known ? { workout: known } : read;
 }
 
 export function WorkoutPage({ desk, id, known, stamp, onBack }: { desk: Desk; id: string; known?: WorkoutOut; stamp: number; onBack: () => void }) {
-  const { workout: w, error } = useWorkout(id, known, stamp);
+  const { workout: w, error, gone } = useWorkout(id, known, stamp);
   useEscape(onBack);
   const back = { label: "Back", go: onBack };
-  if (!w) return <><Top title="Workout" back={back} />{error ? <EmptyPanel size="compact" icon="info" title={error} /> : <Waiting class="waiting" aria-busy="true"><Skeleton width="40%" height={20} /><Skeleton width="70%" /></Waiting>}</>;
+  if (!w) return <><Top title="Workout" back={back} />{error ? <NotRead error={error} retry={gone ? undefined : () => void desk.refresh()} /> : <Waiting class="waiting" aria-busy="true"><Skeleton width="40%" height={20} /><Skeleton width="70%" /></Waiting>}</>;
   const plan = (): void => {
     call("workouts.plan.save.v1", { name: w.title, exercises: w.exercises.map((e) => ({ id: e.id, ...(e.sets.length > 1 ? { sets: e.sets.length } : {}) })) }).then((r) => { desk.tell(`${r.plan.name} is a plan now.`, r.undo); return desk.refresh(); }).catch(desk.fail);
   };

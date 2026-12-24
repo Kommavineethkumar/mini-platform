@@ -197,6 +197,8 @@ export interface CollabHost {
   /** Host events (`portal.collab.ops`, `portal.collab.presence`, `portal.resync`). May throw when the socket is not ready. */
   hostEvent?(type: string, cb: (e: MiniEvent) => void): () => void;
   onVisibility?(cb: (visible: boolean) => void): () => void;
+  /** The shell's "save now" (`lifecycle` "discarding"): this page most likely goes about 300 ms later. */
+  onLeaving?(cb: () => void): () => void;
 }
 
 // ------------------------------------------------------------------ drivers
@@ -310,6 +312,8 @@ const FEED_ANSWER_MS = 5_000;
 const SAVE_ANSWER_MS = 8_000;
 /** A save with no answer for this long is also kept on this computer, so that closing the app cannot lose it. */
 const SAVE_KEEP_MS = 2_000;
+/** Told to save now, a page is about to go: for this long every save still on its way is kept at once. */
+const LEAVING_MS = 1_000;
 /** How long such a copy waits before another view may send it: the host gives a request up after 30 s. */
 const SAVE_KEPT_FOR_MS = 30_000;
 const num = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
@@ -722,6 +726,9 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   const shownDrafts = new Map<string, Draft>();
   /** Stored copies of saves whose request is still open here. The queue does not send past them. */
   const kept = new Set<string>();
+  /** Saves with no answer yet: each keeps its copy when called. */
+  const inFlight = new Set<() => void>();
+  let leavingUntil = 0;
   // A first offline open and legacy queue rows can target only a room with no recorded deletion.
   const initialGeneration = "initial";
   let roomGeneration: string | undefined;
@@ -1344,17 +1351,27 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     if (isRecord(receipt) && receipt.k === "queue-result") {
       if (receipt.session === session || !Array.isArray(receipt.ids) || !Array.isArray(receipt.applied) || !Array.isArray(receipt.rejected)) return;
       const drafts = new Map([...shownDrafts.values()].map((draft) => [draft.stored.id, draft]));
+      const appliedByIdx = new Map<number, Record<string, unknown>>();
+      for (let k = 0; k < receipt.applied.length; k++) {
+        const value = receipt.applied[k];
+        if (isRecord(value) && typeof value.i === "number" && num(value.seq) && !appliedByIdx.has(value.i)) appliedByIdx.set(value.i, value);
+      }
+      const rejectedByIdx = new Map<number, Record<string, unknown>>();
+      for (let k = 0; k < receipt.rejected.length; k++) {
+        const value = receipt.rejected[k];
+        if (isRecord(value) && typeof value.i === "number" && typeof value.code === "string" && !rejectedByIdx.has(value.i)) rejectedByIdx.set(value.i, value);
+      }
       for (const [i, id] of receipt.ids.entries()) {
         if (typeof id !== "string") continue;
         const draft = drafts.get(id), writing = persisting.get(id);
         if (!draft && !writing) continue;
-        const a = receipt.applied.find((value) => isRecord(value) && value.i === i && num(value.seq));
-        const r = receipt.rejected.find((value) => isRecord(value) && value.i === i && typeof value.code === "string");
+        const a = appliedByIdx.get(i);
+        const r = rejectedByIdx.get(i);
         if (!a && !r) continue;
         const result: CollabSendResult = differentGeneration(receipt)
           ? { head, applied: [], rejected: [{ i: 0, code: "room_changed" }] }
           : { head: num(receipt.head) ? receipt.head : head,
-          applied: a ? [{ ...a, i: 0 }] : [], rejected: r ? [{ ...r, i: 0 }] : [],
+          applied: a ? [{ ...a, i: 0 } as CollabSendResult["applied"][number]] : [], rejected: r ? [{ ...r, i: 0 } as CollabSendResult["rejected"][number]] : [],
         };
         if (writing) writing.result = result;
         else if (draft) {
@@ -1376,6 +1393,11 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     void catchUp();
   });
   if (offLocal) offs.push(offLocal);
+  const offLeaving = host.onLeaving?.(() => {
+    leavingUntil = Date.now() + LEAVING_MS;
+    for (const keepNow of inFlight) keepNow();
+  });
+  if (offLeaving) offs.push(offLeaving);
 
   async function loadDrafts(generation?: string) {
     const rows = await outbox.read();
@@ -1493,7 +1515,10 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       };
       if (online && !syncing && !(await outbox.read()).length && online && !syncing) {
         const wait = setTimeout(() => { if (!closed) goOffline(); }, SAVE_ANSWER_MS);
-        const keep = setTimeout(() => { copies = keepCopies(ops); }, SAVE_KEEP_MS);
+        const keepNow = () => { copies ??= keepCopies(ops); };
+        const keep = setTimeout(keepNow, SAVE_KEEP_MS);
+        inFlight.add(keepNow);
+        if (Date.now() < leavingUntil) keepNow();
         try {
           const r = await post(ops);
           accepted(ops, r);
@@ -1509,7 +1534,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
             else if (isTransient(e)) flushLater(e);
             else { await dropCopies(); throw e; }
           }
-        } finally { clearTimeout(wait); clearTimeout(keep); }
+        } finally { clearTimeout(wait); clearTimeout(keep); inFlight.delete(keepNow); }
       }
       const result: CollabSendResult = { head, applied: [], rejected: [] };
       let queued = false;
@@ -1615,7 +1640,8 @@ const newSession = (): string => {
   return `s_${c?.randomUUID ? c.randomUUID().replace(/-/g, "").slice(0, 12) : Math.random().toString(36).slice(2, 14)}`;
 };
 const hueOf = (id: string): number => { let h = 0; for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0; return h % 8; };
-const byteLength = (s: string): number => new TextEncoder().encode(s).length;
+const COLLAB_ENCODER = new TextEncoder();
+const byteLength = (s: string): number => COLLAB_ENCODER.encode(s).length;
 
 function permissionError(action: "write" | "arrange", scope: CollabScope): CollabPermissionError {
   const where = scope.label.project || scope.label.workspace || "this workspace";
@@ -2056,29 +2082,29 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   function settle(ops: WireOp[], res: CollabSendResult): (CollabError | null)[] {
 
     const errors: (CollabError | null)[] = ops.map(() => null);
-    const applied = new Map(res.applied.map((a) => [a.i, a.seq]));
+    const applied = new Map(res.applied.map((a) => [a.i, a]));
     const rejected = new Map(res.rejected.map((r) => [r.i, r]));
     const stale: string[] = [];
     ops.forEach((op, i) => {
       const k = opKey(op);
       const isMine = pending.get(k) === op;
-      const seq = applied.get(i);
-      if (seq !== undefined) {
+      const accepted = applied.get(i);
+      if (accepted !== undefined) {
+        const seq = accepted.seq;
         op.seq = seq;
-        const accepted = res.applied.find(a => a.i === i);
         // My own entry says when the portal took it, as everybody else's copy of it does, not what this device's clock said.
-        if (op.op !== "arr" && num(accepted?.at)) op.at = accepted.at;
+        if (op.op !== "arr" && num(accepted.at)) op.at = accepted.at;
         if (op.op === "set") acked.set(k, { value: op.value, n: ++acks });
         // A removed entry is compared at 0 from then on (`liveSeq`), so a write read over my remove expects 0.
-        fate.set(op, accepted?.value !== undefined ? {} : { seq: op.op === "del" ? 0 : seq });
-        if (op.op === "set" && accepted?.value !== undefined) op.value = accepted.value;
+        fate.set(op, accepted.value !== undefined ? {} : { seq: op.op === "del" ? 0 : seq });
+        if (op.op === "set" && accepted.value !== undefined) op.value = accepted.value;
         // A later edit of this key made while this one was in flight waits in the queue on this one's base: move it on.
         const next = pending.get(k);
         if (next && next !== op) rebase(next);
         const won = applyOp(doc, op, me);
         // An exact set also changes visible metadata from tentative to a confirmed sequence even when its value is identical.
         // Merged writes retain the older notification behavior; this matters for strict reviewed changes.
-        if (isMine) { pending.delete(k); if (!won || accepted?.value !== undefined || (opts.notifySetConfirmation && op.op === "set" && op.base === undefined)) stale.push(k); }
+        if (isMine) { pending.delete(k); if (!won || accepted.value !== undefined || (opts.notifySetConfirmation && op.op === "set" && op.base === undefined)) stale.push(k); }
         return;
       }
       const r = rejected.get(i);
