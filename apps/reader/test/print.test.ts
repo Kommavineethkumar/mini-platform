@@ -105,7 +105,7 @@ function fakeDoc(sizes: Size[], opts: { onGetPage?(n: number): void; gate?: () =
       getPageCalls.push(n);
       opts.onGetPage?.(n);
       await opts.gate?.();
-      const [w, h, rotate = 0] = sizes[n - 1]!;
+      const [w, h, rotate = 0] = sizes[n - 1];
       return {
         pageNumber: n,
         rotate,
@@ -194,16 +194,16 @@ describe("printPages: drawing", () => {
   });
   it("gives a normal page no transform, and a canvas of its size", async () => {
     await run(fakeDoc([LETTER]), [1]);
-    expect(drawn[0]!.transform).toBeUndefined();
-    expect([drawn[0]!.w, drawn[0]!.h]).toEqual([Math.floor(612 * SCALE), Math.floor(792 * SCALE)]);
+    expect(drawn[0].transform).toBeUndefined();
+    expect([drawn[0].w, drawn[0].h]).toEqual([Math.floor(612 * SCALE), Math.floor(792 * SCALE)]);
   });
   it("shrinks the canvas of a page over the pixel budget and scales the drawing to it", async () => {
     await run(fakeDoc([HUGE]), [1]);
     const css = 2000 * SCALE, out = Math.sqrt(16_777_216 / (css * css));
     expect(out).toBeLessThan(1);
-    expect(drawn[0]!.w).toBe(Math.floor(css * out));
-    expect(drawn[0]!.h).toBe(Math.floor(css * out));
-    expect(drawn[0]!.transform).toEqual([out, 0, 0, out, 0, 0]);
+    expect(drawn[0].w).toBe(Math.floor(css * out));
+    expect(drawn[0].h).toBe(Math.floor(css * out));
+    expect(drawn[0].transform).toEqual([out, 0, 0, out, 0, 0]);
   });
   it("keeps the images in the print container, one wrapper each, in order, while the dialog is open", async () => {
     onPrint = () => fire("beforeprint");
@@ -233,10 +233,10 @@ describe("printPages: drawing", () => {
     const job = run(fakeDoc([LETTER, LETTER]), [1, 2]);
     await settle();
     expect(held).toHaveLength(1);
-    held[0]!(); await settle();
+    held[0](); await settle();
     expect(printCalls).toBe(0);
     expect(held).toHaveLength(2);
-    held[1]!(); await settle();
+    held[1](); await settle();
     expect(await job).toBe("printed");
     expect(printCalls).toBe(1);
     expect(seen).toEqual({ root: true, attr: true, loaded: 2 });
@@ -472,7 +472,7 @@ describe("printPages: cancel and failure", () => {
     await settle();
     expect(first()).toBe("cancelled");
     expect(second()).toBe("printed");
-    held[0]!(); await settle();
+    held[0](); await settle();
     expect(printCalls).toBe(1);
     expect(getPageCalls).toEqual([1, 1]);
     expect(hasTrace()).toBe(false);
@@ -497,7 +497,7 @@ describe("fix round 1", () => {
     onPrint = () => fire("beforeprint");
     await run(fakeDoc([LETTER, [792, 612]]), [1, 2]);
     expect(pageRules()).toHaveLength(1);
-    expect(root()?.contains(pageRules()[0]!)).toBe(true);
+    expect(root()?.contains(pageRules()[0])).toBe(true);
     fire("afterprint");
     expect(pageRules()).toHaveLength(0);
   });
@@ -605,15 +605,15 @@ describe("print engine: test gaps", () => {
     clearPrint();
     await settle();
     expect(a()).toBe("cancelled");
-    expect(tasks[0]!.cancel).toHaveBeenCalledTimes(1);
+    expect(tasks[0].cancel).toHaveBeenCalledTimes(1);
     const b = asked(run(fakeDoc([LETTER]), [1]));
     await settle();
     expect(tasks).toHaveLength(2);
     clearPrint();
     await settle();
     expect(b()).toBe("cancelled");
-    expect(tasks[1]!.cancel).toHaveBeenCalledTimes(1);
-    expect(tasks[0]!.cancel).toHaveBeenCalledTimes(1);
+    expect(tasks[1].cancel).toHaveBeenCalledTimes(1);
+    expect(tasks[0].cancel).toHaveBeenCalledTimes(1);
   });
   it("T1: cancelled() alone does not cancel a running render; the job ends when that render finishes", async () => {
     let finish!: () => void;

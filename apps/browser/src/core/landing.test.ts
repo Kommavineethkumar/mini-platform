@@ -76,7 +76,7 @@ describe("dragging a card", () => {
     const p = dragPayload(dl("report q3", { name: "report q3.pdf", path: "/Users/me/Downloads/report q3.pdf" }))!;
     expect(p["text/uri-list"]).toBe("file:///Users/me/Downloads/report%20q3.pdf");
     expect(p["text/plain"]).toBe("/Users/me/Downloads/report q3.pdf");
-    expect(JSON.parse(p[DOWNLOAD_MIME]!)).toEqual({ name: "report q3.pdf", path: "/Users/me/Downloads/report q3.pdf" });
+    expect(JSON.parse(p[DOWNLOAD_MIME])).toEqual({ name: "report q3.pdf", path: "/Users/me/Downloads/report q3.pdf" });
     expect(Object.values(p).join(" ")).not.toContain("files.example");
     expect(Object.values(p).join(" ")).not.toContain("token");
   });

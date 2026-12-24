@@ -276,7 +276,7 @@ export function rewindSteps(t: TapeRecord, now: number, o: { currentSig?: string
 
 /** The step the scrubber opens on: the last moment before now, so one press of Put back undoes the latest change. */
 export function rewindStart(steps: readonly RewindStep[]): string {
-  return steps.length > 1 ? steps[steps.length - 2]!.id : NOW_STEP;
+  return steps.length > 1 ? steps[steps.length - 2].id : NOW_STEP;
 }
 
 // ------------------------------------------------------------------ the time ribbon
@@ -292,7 +292,7 @@ export function ribbonToday(t: TapeRecord, now: number): Ribbon {
   const day = startOfDay(now);
   const today = t.moments.filter((m) => m.until >= day && m.at <= now);
   const hourOf = (x: number) => { const d = new Date(x); d.setMinutes(0, 0, 0); return d.getTime(); };
-  const first = today.length ? Math.max(day, hourOf(today[0]!.at)) : Math.max(day, hourOf(now) - HOUR);
+  const first = today.length ? Math.max(day, hourOf(today[0].at)) : Math.max(day, hourOf(now) - HOUR);
   const to = hourOf(now) + HOUR;
   const from = Math.min(first, to - HOUR);
   const span = to - from;

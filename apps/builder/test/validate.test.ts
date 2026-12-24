@@ -185,7 +185,7 @@ describe("summary helpers", () => {
   it("counts, sorts errors first, and gates export on errors only", () => {
     const d = { ...draftOf("watch"), id: "dev.mini.w", version: "x", description: "" };
     const issues = validateDraft(d);
-    expect(issues[0]!.severity).toBe("error");
+    expect(issues[0].severity).toBe("error");
     const c = counts(issues);
     expect(c.error).toBeGreaterThan(0);
     expect(c.warn).toBeGreaterThanOrEqual(2);

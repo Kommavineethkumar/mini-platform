@@ -100,6 +100,10 @@
       "types": "./src/startWith.ts",
       "default": "./src/startWith.ts"
     },
+    "./firstDone": {
+      "types": "./src/firstDone.ts",
+      "default": "./src/firstDone.ts"
+    },
     "./workspaceFolder": {
       "types": "./src/workspaceFolder.ts",
       "default": "./src/workspaceFolder.ts"

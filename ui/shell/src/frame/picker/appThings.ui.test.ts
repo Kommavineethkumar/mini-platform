@@ -168,7 +168,7 @@ describe("an app that came with Mini", () => {
     await act(async () => { toasts.value.at(-1)!.onAction!(); }); await flush(10);
     cantSave = false;
     expect([launcherSettings.value.hidden, launcherChanges.value.length]).toEqual([[ROW], 1]);
-    await act(async () => { await launcherChanges.value[0]!.back!(); });
+    await act(async () => { await launcherChanges.value[0].back!(); });
     expect([launcherSettings.value.hidden, launcherChanges.value]).toEqual([[], []]);
   });
 });

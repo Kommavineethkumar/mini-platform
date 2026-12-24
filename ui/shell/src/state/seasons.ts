@@ -288,7 +288,7 @@ export function editSeason(s: SeasonsState, id: string, patch: Partial<Omit<Seas
 export function removeSeason(s: SeasonsState, id: string): { state: SeasonsState; removed: Season | null; index: number } {
   const index = s.seasons.findIndex((x) => x.id === id);
   if (index < 0) return { state: s, removed: null, index };
-  const removed = s.seasons[index]!;
+  const removed = s.seasons[index];
   return { state: { ...s, seasons: s.seasons.filter((x) => x.id !== id), on: s.on?.id === id ? null : s.on, back: s.back?.from === id ? null : s.back }, removed, index };
 }
 export function restoreSeason(s: SeasonsState, season: Season, index: number): SeasonsState {
@@ -304,7 +304,7 @@ export function moveSeason(s: SeasonsState, id: string, dir: -1 | 1): SeasonsSta
   const j = i + dir;
   if (i < 0 || j < 0 || j >= s.seasons.length) return s;
   const seasons = [...s.seasons];
-  [seasons[i], seasons[j]] = [seasons[j]!, seasons[i]!];
+  [seasons[i], seasons[j]] = [seasons[j], seasons[i]];
   return { ...s, seasons };
 }
 

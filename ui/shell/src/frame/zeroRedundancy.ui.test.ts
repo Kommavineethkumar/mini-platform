@@ -131,7 +131,7 @@ it("keeps a lone view movable: its band breadcrumb is the drag handle its missin
   expect(root.querySelector('.panes [data-drop="dock"]')).not.toBeNull();
   act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
   expect(pane("t1").classList.contains("lifting")).toBe(false);
-  expect(layout.value.items[0]!.slot).toBe("pane");
+  expect(layout.value.items[0].slot).toBe("pane");
 
   // Dropped on the dock zone, the view moves there (and is no longer the solo view named by the band).
   ptr("pointerdown", 100, 20);
