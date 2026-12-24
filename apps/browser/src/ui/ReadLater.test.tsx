@@ -7,7 +7,7 @@ import { ready as init, mini } from "../mini";
 import { boot, history } from "../state";
 import { KV } from "../core/types";
 import type { LaterItem, LaterList } from "../core/readLater";
-import { laterPrefs, loadReadLater, readLater, setLaterPrefs } from "../readLater";
+import { laterPrefs, laterReading, loadReadLater, readLater, setLaterPrefs } from "../readLater";
 import { ReadLaterPage } from "./ReadLater";
 import { StartPage } from "./Pages";
 
@@ -174,6 +174,18 @@ describe("on the new tab page", () => {
     expect(onOpen).toHaveBeenCalledWith("mini://readlater");
     act(() => setLaterPrefs({ order: "oldest" }));
     expect(names()).toEqual(["Story 4", "Story 3", "Story 2"]);
+  });
+  it("opens a saved copy in the same tab, and a page without one on the web", async () => {
+    laterReading.value = {};
+    await seed(item(1, { copyAt: 5, minutes: 8, place: { block: 2, into: 0, done: 0.5 } }), item(2));
+    await start({ viewer: { id: "w", private: false, agent: false } as never });
+    expect(root.querySelector(".start-later-row .d")?.textContent).toBe("harbour.example · 4 min left");
+    const rows = root.querySelectorAll<HTMLElement>(".start-later-row");
+    act(() => need(rows[0]).click());
+    expect(onOpen).toHaveBeenLastCalledWith("mini://readlater");
+    expect(laterReading.value).toEqual({ w: "l1" });
+    act(() => need(rows[1]).click());
+    expect(onOpen).toHaveBeenLastCalledWith("https://harbour.example/2");
   });
   it("shows none in a private or an agent's tab, nor one saved from another profile", async () => {
     await seed(item(1), item(2, { profile: "project-harbour-1" }));

@@ -147,7 +147,7 @@ export const KINDS: readonly Kind[] = [
     does: "saves pages to read later",
     words: ["read later", "read it later", "reading list", "pocket", "raindrop", "instapaper", "bookmark manager", "bookmarks"],
     offers: [
-      { via: "builtin", name: "Read later", get how() { return `${shiftModChord("B")} puts a page on your Read later list, so its tab can close. Read later is in More.`; }, target: { kind: "readlater" } },
+      { via: "builtin", name: "Read later", get how() { return `${shiftModChord("B")} puts a page on your Read later list with its words, so its tab can close and you can read it offline. Read later is in More.`; }, target: { kind: "readlater" } },
       { via: "recipe", name: "Read later digest", how: "A recipe that groups your bookmarks by topic in one note, to read when you have time.", target: { kind: "recipe", id: "read-later-digest" } },
     ],
   },
