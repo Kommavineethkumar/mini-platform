@@ -30,7 +30,7 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, find, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, find, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, selected, sendTo }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
@@ -44,9 +44,14 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   setAgentAccess?: (access: AgentAccess) => Promise<void>;
   /** A follow-up from meeting notes (labs): absent while the switch is off. */
   onFollowUp?: () => void;
+  /** The words selected in the note's text, "" for none: they are what "Send to…" sends then. */
+  selected: () => string;
+  sendTo: (selection: string) => void;
 }) {
   const [at, setAt] = useState<At | null>(null);
   const [open, setOpen] = useState(false);
+  // What was selected when the menu opened.
+  const [selection, setSelection] = useState("");
   // The picker a row opened in place of this menu; focus comes back to More when it closes.
   const [follow, setFollow] = useState<"kind" | "also" | null>(null);
   const { surf, alsoMenu, setAlsoMenu } = surface;
@@ -64,6 +69,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   const toggle = (e: MouseEvent) => {
     const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setAt({ x: Math.max(8, b.right - MORE_WIDTH), y: b.bottom + 4 });
+    setSelection(open ? "" : selected());
     setOpen(!open);
   };
   const closeKind = () => { setFollow(null); focusMore(); };
@@ -76,6 +82,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {/* The menu gives the keyboard back to its button as it closes; the bar takes it after that. */}
           {find && <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { close(); setTimeout(find, 0); }}>Find in this note</MenuItem>}
           <MenuItem icon="copy" disabled={!draft} onClick={() => { close(); void copy().then((ok) => { if (ok) void mini.ui.toast("Copied"); }); }}>Copy as Markdown</MenuItem>
+          <MenuItem icon="send" disabled={!draft.trim() || deleting !== null} sub={selection.trim() ? "The selected text" : undefined} onClick={() => { close(); sendTo(selection); }}>Send to…</MenuItem>
           <MenuItem icon="download" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("markdown"); }}>Export as Markdown</MenuItem>
           <MenuItem icon="globe" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("html"); }}>Export as web page</MenuItem>
           {/* A note in sections, or with a table, makes slides; any other is one paragraph on one slide. */}

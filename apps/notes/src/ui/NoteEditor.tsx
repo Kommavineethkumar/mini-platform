@@ -2,7 +2,7 @@
 // labs' strips, History, the text (write / split / preview), backlinks and the status bar. It holds no state of its own:
 // App.tsx owns the note, the save queue and the refs, and hands them down as `NoteEditorProps` (the editor only remembers
 // which note it last showed, so another note settles into place).
-import type { mini } from "@mini/sdk";
+import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api";
@@ -28,6 +28,7 @@ import { OutlineButton, OutlineColumn } from "../outline/NoteOutline";
 import { useOutline } from "../outline/useOutline";
 import { wordsLine } from "../readingTime";
 import { RelatedNotes } from "../related/RelatedNotes";
+import { sendNote } from "../sendTo";
 import { useFollowUp } from "../followup/useFollowUp";
 import { TableBar } from "../tables/TableBar";
 import type { NoteSaveFailureCard } from "../saveFailure";
@@ -153,6 +154,15 @@ export function NoteEditor({
   const outline = useOutline({ on: useLabSwitch("labsOutline") && writable && !previewing, text: previewDraft, draft, mode, visit: key, editor, taRef, previewRef });
   const find = useFind({ on: useLabSwitch("labsFindInNote") && writable && !previewing, visit: shown.current.visit, taRef, previewRef });
   const followUp = useFollowUp({ sel, draft, createdAt: current?.createdAt, readOnly, startFrom });
+  const selected = () => { const ta = taRef.current; return showWrite && ta && ta.value === draft ? ta.value.slice(ta.selectionStart, ta.selectionEnd) : ""; };
+  /** Send to…: the note is saved first, so that a new one can be opened again from where it was sent. */
+  const sendTo = async (words: string) => {
+    const text = draft, title = draftTitle, ws = workspace.current;
+    await flush();
+    if (ws !== mini.context?.workspace) { void mini.ui.toastError("This note belongs to another workspace, so it was not sent."); return; }
+    const now = selRef.current;
+    await sendNote({ id: now.kind === "note" && (sel.kind === "new" || (sel.kind === "note" && sel.id === now.id)) ? now.id : undefined, title, text }, words);
+  };
   return (
     <section ref={editor} class="editor" aria-label={sel.kind === "trash" ? "Deleted note" : "Note editor"} data-mini-region="editor" data-mini-region-label="Note editor">
       {sel.kind === "trash" ? (
@@ -198,7 +208,7 @@ export function NoteEditor({
                 <Icon name="history" size={13} /><span class="hist-label">History</span>
               </button>
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
-                surface={surface} copy={copy} files={files} find={find?.start} onShareBrief={onShareBrief} onPublish={onPublish} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} />
+                surface={surface} copy={copy} files={files} find={find?.start} onShareBrief={onShareBrief} onPublish={onPublish} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} selected={selected} sendTo={(words) => void sendTo(words)} />
               {followUp.sheet}
             </div>
           </div>
