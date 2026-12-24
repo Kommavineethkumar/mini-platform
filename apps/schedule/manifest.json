@@ -629,6 +629,39 @@
       "handler": "worker"
     },
     {
+      "id": "schedule.about.today.v1",
+      "title": "Board tasks planned earlier today",
+      "description": "The Board tasks the person had set time aside for today, where that time is over and no other time is planned: each task's id and that time. Answered only to the Dashboard and to the person.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "task": {"type": "string"},
+                "start": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"},
+                "end": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"}
+              }
+            }
+          },
+          "incomplete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tasks"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "schedule.launcher.next.v1",
       "title": "Show what's next in the launcher",
       "description": "The coming events as a screen of Mini's launcher. To read the schedule, use schedule.events.list.v1.",

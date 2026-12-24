@@ -6,6 +6,7 @@
 //   Runs      `agent.runs.list.v1`, the same latest 20 that Today reads: runs whose status is done and that ended today.
 //   Board     `teamboard.tasks.list.v1`: tasks carry when they last changed, not when they were completed, so the finished line
 //             says "in Done, changed today" and nothing stronger. In a team workspace only tasks assigned to the person are asked for.
+//             What can be done about them from the card is in closeDay.ts.
 //   Schedule  `schedule.day.v1` for tomorrow, with titles unless the person turned them off in Schedule's settings. A Schedule
 //             without it is asked for `schedule.events.list.v1`: an event only the person can see then comes back without its title,
 //             and Schedule's own widget (which the Dashboard may show) names it when it is among its rows.
@@ -22,7 +23,7 @@ const SCHEDULE = "dev.mini.schedule";
 /** How many runs and tasks are asked for: at the limit the count is only a lower bound, and the words say so. */
 export const RUNS_ASKED = 20;
 export const TASKS_ASKED = 500;
-const TASK_LINES = 3;
+export const TASK_LINES = 3;
 
 export interface WrapSource {
   installed: boolean;
@@ -70,8 +71,8 @@ function runsOf(out: unknown): Run[] {
   return list.filter(isObj).map((r) => ({ status: text(r.status, 20), startedAt: count(r.startedAt), endedAt: count(r.endedAt) }));
 }
 
-interface Task { id: string; title: string; due: string; done: boolean; changed: number }
-function boardOf(out: unknown): { tasks: Task[]; doneName: string; capped: boolean } | null {
+export interface Task { id: string; title: string; due: string; done: boolean; changed: number }
+export function boardOf(out: unknown): { tasks: Task[]; doneName: string; capped: boolean } | null {
   if (!isObj(out) || !Array.isArray(out.tasks) || !isObj(out.board) || !Array.isArray(out.board.columns)) return null;
   const columns = out.board.columns.filter(isObj);
   const done = columns.find((c) => typeof c.id === "string" && c.id === (out.board as Record<string, unknown>).doneColumn) ?? columns[columns.length - 1];
@@ -83,6 +84,9 @@ function boardOf(out: unknown): { tasks: Task[]; doneName: string; capped: boole
   });
   return { tasks, doneName: text(done.name, 40) || "Done", capped: out.tasks.length >= TASKS_ASKED };
 }
+
+/** Open tasks due today or before, the oldest date first. */
+export const dueOf = (tasks: Task[], today: string): Task[] => tasks.filter((t) => !t.done && t.due && t.due <= today).sort((a, z) => a.due.localeCompare(z.due));
 
 interface First { at: number; title: string; busy: boolean; more: number }
 /** The first event that starts tomorrow. One that began earlier and still runs is not "first tomorrow". */
@@ -139,7 +143,7 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
       const least = b.capped ? "At least " : "";
       const changed = b.tasks.filter((t) => t.done && t.changed && dayOf(t.changed) === today).length;
       if (changed) done.push({ id: "board", icon: "kanban", text: `${least}${plural(changed, "task")} in ${b.doneName}, changed today`, open: { app: BOARD, view: "main" } });
-      const due = b.tasks.filter((t) => !t.done && t.due && t.due <= today).sort((a, z) => a.due.localeCompare(z.due));
+      const due = dueOf(b.tasks, today);
       for (const t of due.slice(0, TASK_LINES)) open.push({ id: `task:${t.id}`, icon: "kanban", text: t.title, note: t.due < today ? "Overdue" : "Due today", open: { app: BOARD, view: "main", params: { task: t.id } } });
       if (due.length > TASK_LINES) open.push({ id: "tasks-more", icon: "kanban", text: `${least}${plural(due.length - TASK_LINES, "more task")} due`, open: { app: BOARD, view: "main" } });
       const then = b.tasks.filter((t) => !t.done && t.due === tomorrow).length;

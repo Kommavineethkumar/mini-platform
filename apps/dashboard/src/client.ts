@@ -39,8 +39,8 @@ export interface HostApi {
    * be chosen by an assistant, and what tiles show is handed to other apps (startPublisher.ts), so the two reads around this refuse it.
    */
   readDay?(input: unknown): Promise<unknown>;
-  /** Run an action because the person pressed a button: waits for approvals. */
-  invokePerson(action: string, input: unknown): Promise<unknown>;
+  /** Run an action because the person pressed a button: waits for approvals. `asked` runs when one is waited for. */
+  invokePerson(action: string, input: unknown, asked?: () => void): Promise<unknown>;
   /** What the host's widget runtime (AK19) knows of an app widget: runs it when due, applies its budgets, and says if it is stale, paused or off. */
   /** `force`: run the widget now instead of answering from the host's cache (a manual Refresh or Retry). */
   widgetRead?(app: string, widget: string, input?: Record<string, unknown>, force?: boolean): Promise<HostWidget>;

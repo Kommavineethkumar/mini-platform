@@ -42,9 +42,9 @@ export function createHost(bridge: Bridge): HostApi {
     return body as T;
   }
 
-  const unwrap = async (action: string, input: unknown, wait: boolean) => {
+  const unwrap = async (action: string, input: unknown, wait: boolean, asked?: () => void) => {
     try {
-      if (wait) return await mini.call(action, input);
+      if (wait) return await mini.call(action, input, asked ? { onPending: asked } : undefined);
       const r = await mini.invoke(action, input);
       if (r.status === "ok") return r.output;
       if (r.status === "pending") throw new DashError("pending", "This needs your approval first. Open Requests to allow it, then refresh.", true);
@@ -53,8 +53,8 @@ export function createHost(bridge: Bridge): HostApi {
   };
 
   /** Every action a tile, the widget builder or a pinned button names goes through here. */
-  const named = (action: string, input: unknown, wait: boolean) =>
-    action === DAY_ACTION ? Promise.reject(new DashError("forbidden", "The day with its titles cannot be shown in a widget. Use Schedule's Up next widget.")) : unwrap(action, input, wait);
+  const named = (action: string, input: unknown, wait: boolean, asked?: () => void) =>
+    action === DAY_ACTION ? Promise.reject(new DashError("forbidden", "The day with its titles cannot be shown in a widget. Use Schedule's Up next widget.")) : unwrap(action, input, wait, asked);
   const listed = async () => parseActions(await get("/api/v1/actions?context=current"));
 
   let requestsDenied = false;
@@ -79,7 +79,7 @@ export function createHost(bridge: Bridge): HostApi {
     async widgetWatch(list) { try { await post("/api/v1/widgets/watch", { holder: "dashboard", keys: list }); } catch { /* an older host: nothing to watch */ } },
     async actions() { try { return (await listed()).filter((a) => a.id !== DAY_ACTION); } catch (e) { throw asDashError(e); } },
     invokeRead: (a, i) => named(a, i, false),
-    invokePerson: (a, i) => named(a, i, true),
+    invokePerson: (a, i, asked) => named(a, i, true, asked),
     async readDay(input) { return (await listed().catch(() => [])).some((a) => a.id === DAY_ACTION) ? unwrap(DAY_ACTION, input, false) : null; },
     async activity(limit) { try { return parseActivity(await mini.activity.list({ limit })); } catch (e) { throw asDashError(e); } },
     async requests(): Promise<RequestsResult> {

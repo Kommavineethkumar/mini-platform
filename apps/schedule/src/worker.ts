@@ -17,7 +17,7 @@ import { ME_KEY, PRIVATE_TITLE, REMINDER_ACTIVITY_ID, clean, dueReminders, joinA
 import { liveAhead, type LiveAhead } from "./liveAhead";
 import { nextScreen } from "./launcherScreen";
 import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime";
-import { mayAskAbout, plannedFor, type PlannedEvents } from "./about";
+import { mayAskAbout, mayAskToday, plannedFor, plannedToday, type PlannedEvents, type PlannedToday } from "./about";
 import { dayFor, mayReadDay, showsTitles, type DayList } from "./day";
 import { collabScopeKey, type LauncherAnswer } from "@mini/types";
 
@@ -32,6 +32,7 @@ export type ScheduleActions = {
   "schedule.launcher.next.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
   "schedule.time.open.v1": { input: { minutes: number; from?: string; until?: string; days?: number; limit?: number }; output: OpenTimes };
   "schedule.about.list.v1": { input: { app: string; tasks: string[] }; output: PlannedEvents };
+  "schedule.about.today.v1": { input: Record<string, never> | undefined; output: PlannedToday };
 };
 
 // Meeting reminders: one host schedule entry wakes the worker every minute while the setting is on (the host has no
@@ -227,6 +228,13 @@ export default defineWorker<ScheduleActions>({
     listBlocks([], input, now); // a day that is not one is refused before anything is read
     const { events, capped } = await readEvents(ctx, { cap: ALL_CAP, own: true });
     return listBlocks(events, input, now, capped);
+  },
+
+  // Board tasks whose time today is over and not planned again, for the Dashboard's wrap-up of the day: ids and times only.
+  async "schedule.about.today.v1"(_input, ctx) {
+    if (!mayAskToday(ctx.actor, ctx.task)) throw Object.assign(new Error("Only the Dashboard can ask which tasks were planned today."), { code: "forbidden" });
+    const { events, capped } = await readEvents(ctx, { cap: ALL_CAP, own: true });
+    return plannedToday(events, Date.now(), capped);
   },
 
   // "Show what's next" in Mini's launcher. Only the person sees their Only me events in full; anyone else as in the list above.

@@ -493,6 +493,20 @@ the board see and open links but cannot add or remove them. The links of a delet
 when it is deleted here, and otherwise when someone who can write opens the board a day or more later and the portal confirms
 that the task is gone. A task moved to another project's board leaves its links behind.
 
+## Closing the day
+
+The Dashboard's "Wrap up the day" card (Labs, `labsWrapup`) can deal with what it lists, from its hour until midnight. It asks the host
+which actions are here at each read (`apps/dashboard/src/closeDayState.ts` `look`), so an app that is missing or older gives no control
+and no request. It reads when it opens, when the Dashboard is shown again and every five minutes while it is on screen.
+
+| Exit (file) | Entry points | What crosses, exactly | To | What is kept back, and when it is refused | Tests |
+|---|---|---|---|---|---|
+| `apps/dashboard/src/closeDayState.ts` `move`, `moveAll` (`teamboard.task.update.v1`) | "Tomorrow" (or "Monday", when tomorrow is a day off) beside a task that is due or overdue; "Move all 4 to tomorrow" from three due tasks, at most 25 | exactly `{ id, due }`, one task at a time, `due` the next working day; the board is read before (`teamboard.tasks.list.v1`, `{ limit: 500 }`, with `assignee: "me"` on a team's board) and after | Board, which others on a team's board see: the card says so before the press | not sent when the task is done, gone, renamed or has another date than the card showed. A request that waits, a no and a rule are said in words, and "Move all" stops there and says how many went | `apps/dashboard/test/closeDay.test.ts`, `closeDay.ui.test.tsx` |
+| the same file `undo`, `undoAll` | "Undo" beside what was moved | exactly `{ id, due }`, `due` the date the task had | Board | only while the date is still the one the card set and the task is open; the way back is kept in memory and goes with the card | as above |
+| the same file `look`, `schedule.about.today.v1` (`apps/schedule/src/about.ts` `plannedToday`) | each read of the card | asked with `{}`; the answer is `{ tasks: [{ task, start, end }], incomplete? }`: Board tasks with a time set aside today that is over, at most 50 | the Dashboard | titles, notes, event ids, times of other days and of other apps' tasks; a task with a time still on or to come is left out. Answered to the Dashboard (as the host names it) and to the person, refused to every other app and to an agent. The Dashboard shows only those Board says are open | `apps/schedule/test/about.test.ts`, `open-time.test.ts` |
+| `apps/dashboard/src/core/closeDay.ts` `planAgain` | "Plan again" | view params `{ planFor: { app, task, title, minutes, start }, at }`, the same hour on the next working day | Schedule, which fills in its form and saves nothing until Create event | the task's notes, people, labels and due date | `apps/dashboard/test/closeDay.test.ts`, `closeDay.ui.test.tsx` |
+| the same file `writeCheckin`, read by `apps/checkin/src/fromDay.ts` `dayAsked` | "Write a check-in" | view params exactly `{ fromDay: "YYYY-MM-DD", at }` | Check-ins, which gathers the day itself and opens its list with what was finished today picked; a draft that is there stays, and nothing is posted | every word of the day. Any date but today's, or an `at` more than two minutes away, is ignored; the same ask twice gathers once. A time set aside for a Board task is not offered as a meeting, and a bot's tasks are left out | `apps/checkin/test/from-day.test.ts`, `from-day.ui.test.tsx` |
+
 ## What the script drives, and what stood in
 
 Real: the Mini shell in Chrome, the Browser, the intent chooser, the Agent, Requests, the host's permission check, the file on disk, the Editor. Stood in: the model. A local OpenAI-compatible server (the same one `change-set.e2e.mjs` uses) answers with a `editor.write.v1` call and then a text; nothing else is faked.
