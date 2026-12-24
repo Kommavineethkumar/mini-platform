@@ -155,10 +155,11 @@ export function readTables(html: string): TablesRead {
   return { tables, problems, declared: true };
 }
 
-function readField(table: string, name: string, type: unknown): TableField | string {
+/** One field from its name and type, or what is wrong with it. `free`: an input of a tool (tools.ts), which may use any name. */
+export function readField(table: string, name: string, type: unknown, free = false): TableField | string {
   const at = `"${plain(table, 40)}.${plain(name, 40)}"`;
   if (!NAME_RE.test(name)) return `${at} cannot be a field name. Use letters and digits, like "followUp".`;
-  if (TAKEN.has(name.toLowerCase())) return `${at} is a name Mini uses itself. Choose another.`;
+  if (!free && TAKEN.has(name.toLowerCase())) return `${at} is a name Mini uses itself. Choose another.`;
   const m = typeof type === "string" ? TYPE_RE.exec(type.trim()) : null;
   const kind = m?.[1]?.toLowerCase();
   if (!m || !(FIELD_TYPES as readonly string[]).includes(kind ?? "")) return `${at} has the type "${plain(String(type), 60)}". Use one of ${FIELD_TYPES.join(", ")}, with "!" when it is required.`;
@@ -365,7 +366,7 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
     return { ...out, id: r.id, createdAt: at(r.createdAt), updatedAt: at(r.updatedAt) } as AppRecord;
   };
 
-  return { say, text, or, same, title, pick, value, make, id, order, read };
+  return { say, text, or, same, title, pick, blank, empty, value, make, id, order, read };
 }
 
 // ---- where records are kept --------------------------------------------------------------------------
@@ -792,7 +793,7 @@ const an = (word: string) => (/^[aeiou]/i.test(word) ? `an ${word}` : `a ${word}
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** One field as an input the Agent fills in. */
-function fieldSchema(tables: readonly TableSpec[], f: TableField): Record<string, unknown> {
+export function fieldSchema(tables: readonly TableSpec[], f: TableField): Record<string, unknown> {
   const description = capital(words(f.name));
   switch (f.type) {
     case "number":

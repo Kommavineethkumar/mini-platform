@@ -283,6 +283,8 @@ export const clearClipboardHistory = () => {
   clipboardHeld.value = 0;
   postDesktop({ type: "clipboard.clear" });
 };
+/** Open the menu bar window, or close it when it is open (from a command; its system-wide key never reaches the shell). */
+export const toggleMenubarWindow = () => postDesktop({ type: "menubar.toggle" });
 export const requestMenubarReady = () => postDesktop({ type: "menubar.ready" });
 export const closeMenubarPopover = () => postDesktop({ type: "menubar.close" });
 /** How tall the menu bar window's content is; the desktop fits the window to it, within its own bounds. */

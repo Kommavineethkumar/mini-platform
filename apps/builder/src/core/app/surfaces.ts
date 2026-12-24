@@ -7,6 +7,8 @@
 //              and shortcuts can call with `{ text }`. Each line waits in the app's own storage until the app is open.
 //   reminders  the app keeps `[{ at, text }]` in localStorage "app:reminders"; the package gains a `background` block
 //              whose worker action notifies for the due ones, also while the app is closed.
+//   tools      the page holds `<script type="text/mini-tool">` blocks (tools.ts); the package gains one action for each, for
+//              the Agent and other apps.
 //   jobs       the page holds `<script type="text/mini-job">` blocks (jobs.ts); the package gains one action and two
 //              `background` triggers for each.
 //   tables     the app declares its records and uses `mini.table(name)` (records.ts); the package gains, per table, actions
@@ -20,7 +22,8 @@
 // Pure: no DOM at module level, no Preact. The only value import is the kit's icon table.
 import { ICONS } from "@mini/kit/src/icons";
 import type { AppDraft, Draft } from "../types";
-import { jobManifest, jobNotes, jobScripts, jobWorkerSource } from "./jobs";
+import { jobManifest, jobNotes, jobWorkerSource, pagelessScripts } from "./jobs";
+import { toolManifestActions, toolNotes, toolWorkerSource } from "./tools";
 import {
   kvRecordStore, RECORD_LIMITS, recordActions, recordBootSource, recordManifestActions, recordNotes, recordTools, recordWorkerConfig, sharedManifestActions,
   type RecordWorkerConfig, TABLE_USE, type TableSpec, tablesOf,
@@ -83,7 +86,7 @@ function scriptText(html: string): string {
     const t = TYPE_RE.exec(m[1] ?? "");
     if (JS_TYPES.has((t?.[1] ?? t?.[2] ?? t?.[3] ?? "").trim().toLowerCase())) bodies.push(m[2] ?? "");
   }
-  bodies.push(...jobScripts(html).map((j) => j.body));
+  bodies.push(...pagelessScripts(html).map((j) => j.body));
   return bodies.join("\n");
 }
 
@@ -419,9 +422,10 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
   const uses = surfacesOf(app.html);
   const name = d.name.trim() || "App";
   const jobs = jobManifest(namespaceOf(d.id), name, app.html, caps);
-  if (!usesAnySurface(uses) && !jobs) return null;
+  const tools = toolManifestActions(namespaceOf(d.id), name, app.html);
+  if (!usesAnySurface(uses) && !jobs && tools.length === 0) return null;
   const ids = surfaceActionIds(d.id);
-  const out: SurfaceManifest = { actions: [] };
+  const out: SurfaceManifest = { actions: [...tools] };
   const only = (wanted: string[]) => wanted.filter((c) => caps.includes(c));
   if (uses.widget) {
     out.actions.push({
@@ -507,6 +511,7 @@ export function surfaceNotes(app: Pick<AppDraft, "html">): string[] {
   out.push(...recordNotes(uses.tables ?? []));
   if (uses.inbox) out.push("The Agent, search and shortcuts can add to it. The Agent asks you first.");
   if (uses.reminders) out.push("Its reminders show while it is open. To get them while it is closed, turn it on in Settings, Running: Mini leaves background work off until you do.");
+  out.push(...toolNotes(app.html));
   out.push(...jobNotes(app.html));
   return out;
 }
@@ -530,7 +535,9 @@ interface WorkerCtx {
 export function appWorkerSource(d: Pick<Draft, "id" | "name">, app: Pick<AppDraft, "html">, sites: readonly string[] = []): string | null {
   const uses = surfacesOf(app.html);
   const jobs = jobWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites);
-  if (!usesAnySurface(uses) && !jobs) return null;
+  const tools = toolWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites);
+  const extra = [jobs, tools].filter((s): s is string => s !== null);
+  if (!usesAnySurface(uses) && extra.length === 0) return null;
   const ids = surfaceActionIds(d.id);
   const config: WorkerConfig = {
     name: d.name.trim() || "App",
@@ -554,8 +561,8 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name">, app: Pick<AppDraf
   // The config is data inside a script: `<` is escaped only so the text reads the same wherever it is shown.
   const json = JSON.stringify(config).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
   const table = `(${appWorkerTable.toString()})(${json},(${reminderTools.toString()}),(${widgetDataOf.toString()})${records})`;
-  if (!jobs) return `// Made by Builder. It reads and writes only this app's own storage.\nexport default ${table};\n`;
-  return `// Made by Builder. It saves only to this app's own storage; its jobs reach outside only as the manifest says.\nexport default Object.assign(${table},\n${jobs});\n`;
+  if (extra.length === 0) return `// Made by Builder. It reads and writes only this app's own storage.\nexport default ${table};\n`;
+  return `// Made by Builder. It saves only to this app's own storage; its jobs and tools reach outside only as the manifest says.\nexport default Object.assign(${table},\n${extra.join(",\n")});\n`;
 }
 
 /**

@@ -292,6 +292,40 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .status .sb.unsaved { color: var(--warn-ink); }
 .ed .status .sb.saved { color: var(--ok-ink); }
 
+/* See what you changed (Labs, changes/): a mark in the margin per changed line, told apart by shape first: a full bar for added,
+   a broken bar for changed, a wedge between two lines for removed. */
+.ed .cm-editor .cm-changes { width: 12px; }
+.ed .cm-changes .cm-gutterElement { position: relative; }
+/* A long line scrolled sideways goes under the marks, not through them. */
+.ed .cm-editor .cm-gutters:has(.cm-changes) { background: var(--ed-surface, var(--ground)); }
+.ed .cm-change { position: absolute; inset: 0; cursor: pointer; }
+.ed .cm-change::before { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 3px; background: var(--ok); }
+.ed .cm-change-changed::before { background: repeating-linear-gradient(to bottom, var(--progress) 0 4px, transparent 4px 7px); }
+.ed .cm-change-removed { top: auto; bottom: -7px; height: 14px; z-index: 1; /* style-ok: the wedge sits on the edge of two lines, over the next one's margin */ }
+.ed .cm-change-removed::before { width: 7px; background: var(--danger); clip-path: polygon(0 15%, 100% 50%, 0 85%); }
+.ed .cm-change-removed.cm-change-top { top: -7px; bottom: auto; }
+.ed .cm-change:hover::before { width: 5px; }
+.ed .cm-change-removed:hover::before { width: 9px; }
+.ed .ed-changes-count { border: 0; padding: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+/* A narrow status bar has room for the count or the language's name, not both. */
+.ed.compact .status:has(.ed-changes-count) .sb:not(button, .num, .sel, .unsaved, .saved) { display: none; }
+.ed.compact .status:has(.ed-changes-count) .sb { white-space: nowrap; }
+.ed .ed-changes-count:hover { color: var(--ink); text-decoration: underline; }
+.ed .ed-changes-count:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+/* The card (in a portal, so not under .ed). */
+.ed-was { padding: var(--sp-15) var(--sp-2) var(--sp-2); }
+.ed-was-head { display: flex; align-items: center; gap: var(--sp-05); min-height: var(--icon-hit); }
+.ed-was-head h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); outline: none; }
+.ed-was-of { margin-right: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ed-was-lead { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
+.ed-was pre { margin: 0; padding: var(--sp-15) var(--sp-2); max-height: 220px; overflow: auto; border-radius: var(--r-md); background: var(--fill2); color: var(--ink); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
+.ed-was pre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ed-was-acts { display: flex; justify-content: flex-end; gap: var(--sp-15); margin-top: var(--sp-2); }
+@media (forced-colors: active) {
+  .ed .cm-change::before { forced-color-adjust: none; background: CanvasText; }
+  .ed .cm-change-changed::before { background: repeating-linear-gradient(to bottom, CanvasText 0 4px, transparent 4px 7px); }
+}
+
 /* Quick open palette */
 .ed .qo-scrim { position: absolute; inset: 0; z-index: 38; }
 .ed .qo {
@@ -465,6 +499,27 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   .ed .bar-dry, .ed .tab.dry-ghost { border-color: Highlight; background: Canvas; color: CanvasText; }
   .ed .tab.dry-mark { outline: 2px dashed Highlight; }
 }
+
+/* Write beside the preview (Labs, beside/): the text on the left, its page on the right, a divider between them. */
+.ed .body.beside { --beside-x: clamp(300px, calc(var(--beside-part, 0.5) * 100%), calc(100% - 300px)); }
+.ed .body.beside .cm-host { right: auto; width: var(--beside-x); }
+.ed .ed-pane.beside-page { left: var(--beside-x); }
+.ed .beside-page .pane-body { overflow-anchor: none; scrollbar-gutter: stable; }
+.ed .beside-page .md { padding-left: var(--sp-6); padding-right: var(--sp-5); }
+.ed .beside-page .md [data-line] { cursor: text; }
+/* In the narrower page a table scrolls sideways rather than break its words. */
+.ed .beside-page .md :is(th, td) { overflow-wrap: break-word; }
+.ed .beside-page .md li.task input { cursor: pointer; }
+/* A task under a task steps in by its box, so the levels read apart. */
+.ed .beside-page .md li.task > ul:has(> .task) { padding-left: 2.9em; /* style-ok: one box's step, in the page's own text size as the lists above */ }
+.ed .beside-bar { position: absolute; top: 0; bottom: 0; left: var(--beside-x); width: 11px; transform: translateX(-6px); z-index: 2; cursor: col-resize; touch-action: none; /* style-ok: over the text's scrollbar and the page's edge, under the Editor's own panels */ }
+.ed .beside-bar::before { content: ""; position: absolute; top: 0; bottom: 0; left: 5px; width: 1px; background: var(--hair); }
+.ed .beside-bar:is(:hover, :active, :focus-visible)::before { left: 4px; width: 3px; background: var(--faint); }
+.ed .beside-bar:focus-visible::before { background: var(--focus-ring); }
+.ed .beside-bar:focus-visible { outline: none; }
+.ed .body.beside .sel-actions { right: calc(100% - var(--beside-x) + var(--sp-3)); }
+@media (pointer: coarse) { .ed .beside-bar { width: 25px; transform: translateX(-13px); } .ed .beside-bar::before { left: 12px; } .ed .beside-bar:is(:hover, :active, :focus-visible)::before { left: 11px; } }
+@media (forced-colors: active) { .ed .beside-bar::before { background: CanvasText; } .ed .beside-bar:is(:hover, :active, :focus-visible)::before { background: Highlight; } }
 
 /* Recent files on the welcome screen: a quiet list under the one primary action */
 .ed .welcome-recent { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-05); width: 100%; margin-top: var(--sp-3); text-align: left; }

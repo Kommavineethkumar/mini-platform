@@ -27,7 +27,9 @@ export function TableView(p: {
   const customSortKey = p.sort?.key.startsWith("field:") ? p.sort.key : undefined;
   const sortedField = customSortKey ? defs.find(d => `field:${d.id}` === customSortKey) : undefined;
   // Pause the sort while its column is absent without overwriting the board's remembered preference.
-  const sort = customSortKey && !sortedField ? null : p.sort;
+  // On a personal board every task is yours, so the column of names is there only once a bot or an agent has one.
+  const showWho = !p.personal || p.tasks.some((t) => t.assignee || t.assigneeLabel);
+  const sort = (customSortKey && !sortedField) || (p.sort?.key === "assignee" && !showWho) ? null : p.sort;
   const rows = useMemo(() => sortTasks(p.tasks, sort, { columns: p.columns, defs: p.defs, people: p.people, milestones: p.milestones }), [p.tasks, sort, p.columns, p.defs, p.people, p.milestones]);
   const msName = (t: Task) => (t.milestoneId ? p.milestones?.find((m) => m.id === t.milestoneId)?.title ?? null : null);
   const showMs = (p.milestones?.length ?? 0) > 0 || p.tasks.some((t) => t.milestoneId);
@@ -38,7 +40,7 @@ export function TableView(p: {
       <th scope="col" class={cls} aria-sort={direction ? (direction === "asc" ? "ascending" : "descending") : "none"}>
         <button type="button" class={`tv-sort${direction ? " on" : ""}`} onClick={() => p.onSort(key)}>
           <span>{title}</span>
-          <span class="tv-arrow" aria-hidden="true">{direction && <Icon name={direction === "asc" ? "up" : "down"} size={11} />}</span>
+          <span class="tv-arrow" aria-hidden="true"><Icon name={direction === "desc" ? "down" : "up"} size={11} /></span>
         </button>
       </th>
     );
@@ -52,7 +54,7 @@ export function TableView(p: {
           <tr>
             {head("title", "Title", "tv-c-title")}
             {head("column", "Status", "tv-c-status")}
-            {head("assignee", "Assignee", "tv-c-assignee")}
+            {showWho && head("assignee", "Assignee", "tv-c-assignee")}
             {head("due", "Due", "tv-c-due")}
             {showMs && head("milestone", "Milestone", "tv-c-ms")}
             {defs.map((d) => head(`field:${d.id}`, d.name, "tv-c-field"))}
@@ -66,11 +68,17 @@ export function TableView(p: {
             const date = () => target ? <time class="due" dateTime={target} title={`Target date ${target}`}>Target {shortDay(target)}</time>
               : due && <span class={`due ${due.tone}`}>{due.label}</span>;
             const who = assigneeName(t);
+            // On a personal board every task is yours: as on its cards, an unassigned row names nobody.
+            const unowned = !!p.personal && !t.assignee && !t.assigneeLabel;
             const milestone = msName(t);
             const labels = blockedByServer(t) ? t.labels.filter((l) => l.trim().toLowerCase() !== "blocked") : t.labels;
             const also = p.alsoOn?.(t.id) ?? "";
             return (
-              <tr key={t.id} class={p.selected === t.id ? "sel" : ""}>
+              <tr key={t.id} class={p.selected === t.id ? "sel" : ""} onClick={(e) => {
+                // The whole row lights up under the pointer, so all of it opens the task; the title button is the keyboard's way in.
+                if ((e.target as Element).closest("button, select, a") || window.getSelection()?.toString()) return;
+                p.onOpen(t);
+              }}>
                 <td class="tv-c-title">
                   <button type="button" class="tv-open" data-task={t.id} onClick={() => p.onOpen(t)}>{t.title}</button>
                   <span class="tv-tags">
@@ -79,7 +87,7 @@ export function TableView(p: {
                     {labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}
                   </span>
                   {also && <span class="t-also tv-also"><Icon name="link" size={11} /> {also}</span>}
-                  <span class="tv-sub">{who}{due || target ? <> · {date()}</> : null}{milestone ? <> · {milestone}</> : null}</span>
+                  <span class="tv-sub">{unowned ? null : who}{due || target ? <>{unowned ? null : " · "}{date()}</> : null}{milestone ? <>{unowned && !due && !target ? null : " · "}{milestone}</> : null}</span>
                 </td>
                 <td class="tv-c-status">
                   {p.canWrite
@@ -92,7 +100,7 @@ export function TableView(p: {
                       </select>
                     : <span>{colName(t.column)}</span>}
                 </td>
-                <td class="tv-c-assignee"><span class="tv-who"><AssigneeMark task={t} size={18} /><span class="ell">{who}</span></span></td>
+                {showWho && <td class="tv-c-assignee">{unowned ? <span class="muted">—</span> : <span class="tv-who"><AssigneeMark task={t} size={18} /><span class="ell">{who}</span></span>}</td>}
                 <td class="tv-c-due num">{date() ?? <span class="muted">—</span>}</td>
                 {showMs && <td class="tv-c-ms">{milestone
                   ? <span class="t-ms" title={`Milestone: ${milestone}`}><Icon name="flag" size={11} /><span class="ell">{milestone}</span></span>

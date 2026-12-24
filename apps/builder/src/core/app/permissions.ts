@@ -11,7 +11,7 @@
 // here: it must be declared with a reason and called (core/app/uses.ts), and the person is asked first.
 // Pure: no DOM, no Preact.
 import type { AppPermission } from "./format";
-import { jobScripts } from "./jobs";
+import { pagelessScripts } from "./jobs";
 import { PLATFORM } from "./platform";
 import { scriptType } from "./sanitize";
 import { fetchUse } from "./reach";
@@ -41,7 +41,7 @@ function scriptText(html: string): string {
     const type = scriptType(m[1] ?? "");
     if (JS_TYPES.has(type)) bodies.push(m[2] ?? "");
   }
-  bodies.push(...jobScripts(html).map((j) => j.body));
+  bodies.push(...pagelessScripts(html).map((j) => j.body));
   return bodies.join("\n");
 }
 
