@@ -274,6 +274,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   plantoday: "Pick today's tasks, see if they fit, and move the ones that slipped in one press.",
   messagesbrief: "Portal's Messages show whose turn it is, and what each conversation still asks.",
   inboxbrief: "The Inbox shows whose turn it is, and what each conversation still asks.",
+  walkcheckin: "End a stand-up on the board with a check-in to edit and post, filled in from the walk.",
+  herealready: "While you type a new task, shows tasks on the board that may be the same.",
+  comesround: "Offers a new copy of a task every week, month or few days. You press to add it.",
   // Check-ins
   leftoff: "Your last check-in's open lines wait above the form, to mark done or carry on.",
   blockersstay: "Lists what is still in everyone's way, and since when.",
@@ -397,6 +400,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   repeatweek: "Makes last week's single events again in another week, the ones you tick.",
   appdates: "Trips, bills, chores and birthdays show beside your events, from the apps you pick.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
+  earliertimes: "Shows what earlier dates of a repeating meeting decided and left to do, one press from today’s list.",
   getready: "Says who is coming, what to talk about and what last time left, shortly before a meeting.",
   // Tests
   testrows: "Run a set of tests once for each row of a table, and see what the failing rows share.",
