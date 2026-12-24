@@ -655,7 +655,7 @@ function CommandStage({ manifest, run, view }: { manifest: Manifest; run: Run; v
   const go = async () => { setBusy(true); setRes(await run(a.id, { title: "Email signature" })); setBusy(false); };
   return (
     <div class="stage pad">
-      <div class="palette" role="group" aria-label="Command palette">
+      <div class="palette" role="group" aria-label="Command bar">
         <div class="pal-in"><Icon name="search" size={14} /><span class="muted">Type a command</span></div>
         <ListRow icon="zap" title={a.title} meta={<><span class="mono">{a.id}</span> <kbd class="kbd">{formatShortcut("Enter")}</kbd></>} onClick={go} disabled={busy || !view} aria-label={`Run ${a.title}`} />
       </div>

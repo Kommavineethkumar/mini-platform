@@ -360,7 +360,7 @@ function RehearseList() {
             })}
           </ul>
           <div class="rh-foot">
-            <button type="button" class="rh-quiet" onClick={() => { remember({ ...rehearseMemory.peek(), hidden: true }); rehearseOpen.value = false; announce(`${list.title} put away. The palette's "Getting started" brings it back.`); }}>
+            <button type="button" class="rh-quiet" onClick={() => { remember({ ...rehearseMemory.peek(), hidden: true }); rehearseOpen.value = false; announce(`${list.title} put away. "Getting started" in the command bar brings it back.`); }}>
               {all ? "Put it away" : "Hide this list"}
             </button>
           </div>

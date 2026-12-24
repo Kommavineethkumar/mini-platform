@@ -34,8 +34,8 @@
   "actions": [
     {
       "id": "builder.launcher.apps.v1",
-      "title": "Find an app in the launcher",
-      "description": "How Mini's launcher finds an app the person makes in Builder by its name, and the ready-made apps that fit. To read the person's apps, use builder.apps.list.v1.",
+      "title": "Find an app in the command bar",
+      "description": "How Mini's command bar finds an app the person makes in Builder by its name, and the ready-made apps that fit. To read the person's apps, use builder.apps.list.v1.",
       "input": { "type": "object", "properties": { "query": { "type": "string" } } },
       "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
       "sideEffect": "none",
@@ -160,8 +160,8 @@
     },
     {
       "id": "builder.launcher.make.v1",
-      "title": "Ready-made apps in the launcher",
-      "description": "The ready-made apps as a screen of Mini's launcher. To start an app from a person's own words, use builder.draft.create.v1.",
+      "title": "Ready-made apps in the command bar",
+      "description": "The ready-made apps as a screen of Mini's command bar. To start an app from a person's own words, use builder.draft.create.v1.",
       "input": {
         "type": "object",
         "properties": {

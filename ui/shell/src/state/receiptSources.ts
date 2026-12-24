@@ -85,9 +85,9 @@ export const openedSource: ReceiptSource = {
     if (!all.length) return null;
     const since = startOfDay(ctx.now);
     return {
-      id: "opened", label: "Things opened from the launcher", count: all.length, unit: ["thing", "things"],
+      id: "opened", label: "Things opened from the command bar", count: all.length, unit: ["thing", "things"],
       today: all.filter((o) => o.at >= since).length,
-      where: onDevice(ctx), keepsFor: `for ${OPENED_DAYS} days`, undoable: false, forgetWhat: "what you opened from the launcher",
+      where: onDevice(ctx), keepsFor: `for ${OPENED_DAYS} days`, undoable: false, forgetWhat: "what you opened from the command bar",
       note: "Names of notes, files, pages, chats and tasks. Nothing of what is in them.",
       forget: async () => { clearOpened(); return { forgot: true }; },
     };

@@ -198,11 +198,11 @@ describe("the person's own words", () => {
   it("go to a view the shell opens itself: no app is named as the sender, and one that would act at once is not offered", async () => {
     installed = [app("notes", "Notes"), app("teamboard", "Board", "action")];
     apps.value = [NOTES]; layout.value = { mode: 1, items: [] };
-    const done = sendOwn("the launcher", "share.text", { text: "buy milk" });
+    const done = sendOwn("the command bar", "share.text", { text: "buy milk" });
     await vi.waitFor(() => expect(document.activeElement).toBe(field()));
     expect(asked).toEqual([expect.not.stringContaining("from=")]);
     expect(names()).toEqual(["Notes"]);
-    expect(root.textContent).toContain("From the launcher");
+    expect(root.textContent).toContain("From the command bar");
     await press("Enter");
     expect(await done).toMatchObject({ ok: true, status: "opened" });
     expect(delivered).toEqual([]);

@@ -2897,7 +2897,7 @@
     {
       "id": "recipes.launcher.search.v1",
       "title": "Find a recipe by what is typed",
-      "description": "What is typed in Mini's launcher, as recipes with their details filled in and commands for routines. To find a recipe, use recipes.find.v1.",
+      "description": "What is typed in Mini's command bar, as recipes with their details filled in and commands for routines. To find a recipe, use recipes.find.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -2926,8 +2926,8 @@
     },
     {
       "id": "recipes.launcher.recipes.v1",
-      "title": "Search recipes in the launcher",
-      "description": "The recipes as a screen of Mini's launcher. To read them, use recipes.list.v1.",
+      "title": "Search recipes in the command bar",
+      "description": "The recipes as a screen of Mini's command bar. To read them, use recipes.list.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -2961,8 +2961,8 @@
     },
     {
       "id": "recipes.launcher.routines.v1",
-      "title": "Show routines in the launcher",
-      "description": "The routines as a screen of Mini's launcher. To read them, use recipes.routine.list.v1.",
+      "title": "Show routines in the command bar",
+      "description": "The routines as a screen of Mini's command bar. To read them, use recipes.routine.list.v1.",
       "input": {
         "type": "object",
         "properties": {}

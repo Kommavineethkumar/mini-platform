@@ -82,10 +82,10 @@ const quick: Blueprint = {
   icon: "zap",
   surfaces: ["main", "command"],
   offers: ["main", "command", "skill"],
-  highlights: ["“Copy snippet” action in the command palette", "Uses the system clipboard from a click, no permission", "Remembers your snippets"],
+  highlights: ["“Copy snippet” action in the command bar", "Uses the system clipboard from a click, no permission", "Remembers your snippets"],
   draft: {
     id: "com.acme.quick", name: "Quick commands", version: "0.1.0",
-    description: "Save snippets, find one as you type and copy it. “Copy snippet” is also an action in the command palette.",
+    description: "Save snippets, find one as you type and copy it. “Copy snippet” is also an action in the command bar.",
     publisherId: "acme", publisherName: "Acme", surfaces: [],
     capabilities: [{ id: "storage.kv", reason: "Keep your snippets." }],
     files: { view: quickView, styles: quickStyles, worker: quickWorker, skill: quickSkill, bot: "" },

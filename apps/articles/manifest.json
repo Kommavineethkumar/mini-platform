@@ -1447,8 +1447,8 @@
     },
     {
       "id": "articles.launcher.new.v1",
-      "title": "New posts in the launcher",
-      "description": "New posts by site, as a screen in Mini's launcher.",
+      "title": "New posts in the command bar",
+      "description": "New posts by site, as a screen in Mini's command bar.",
       "input": {
         "type": "object",
         "properties": {}
@@ -1469,8 +1469,8 @@
     },
     {
       "id": "articles.launcher.find.v1",
-      "title": "Find a site or saved page in the launcher",
-      "description": "The sites you follow and the pages you saved, by name, for Mini's launcher.",
+      "title": "Find a site or saved page in the command bar",
+      "description": "The sites you follow and the pages you saved, by name, for Mini's command bar.",
       "input": { "type": "object", "properties": { "query": { "type": "string" } } },
       "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
       "sideEffect": "none",
@@ -1478,8 +1478,8 @@
     },
     {
       "id": "articles.launcher.saved.v1",
-      "title": "Saved pages in the launcher",
-      "description": "Saved pages, as a screen in Mini's launcher.",
+      "title": "Saved pages in the command bar",
+      "description": "Saved pages, as a screen in Mini's command bar.",
       "input": {
         "type": "object",
         "properties": {

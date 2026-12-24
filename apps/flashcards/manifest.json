@@ -3807,8 +3807,8 @@
     },
     {
       "id": "flashcards.launcher.find.v1",
-      "title": "Find a flashcard in the launcher",
-      "description": "Decks and cards that have the words, as a screen of Mini's launcher. To read them, use flashcards.cards.search.v1.",
+      "title": "Find a flashcard in the command bar",
+      "description": "Decks and cards that have the words, as a screen of Mini's command bar. To read them, use flashcards.cards.search.v1.",
       "input": {
         "type": "object",
         "properties": {

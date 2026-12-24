@@ -1313,8 +1313,8 @@
     },
     {
       "id": "teamboard.launcher.tasks.v1",
-      "title": "Search tasks in the launcher",
-      "description": "The board's tasks as a screen of Mini's launcher. To read tasks, use teamboard.tasks.list.v1.",
+      "title": "Search tasks in the command bar",
+      "description": "The board's tasks as a screen of Mini's command bar. To read tasks, use teamboard.tasks.list.v1.",
       "input": {
         "type": "object",
         "properties": {

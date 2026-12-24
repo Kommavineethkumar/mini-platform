@@ -62,7 +62,7 @@ describe("what leads", () => {
 describe("what is not listed", () => {
   it.each([
     ["budget", ["Hand several sub-tasks to fresh agents", "Bot fleet widget", "Session Digest", "Read or update bot state", "Drafts widget"]],
-    ["lunch", ["Export a note as a file", "Read the launcher", "Snapshot the page", "Open app…"]],
+    ["lunch", ["Export a note as a file", "Read the command bar", "Snapshot the page", "Open app…"]],
     ["terminal", ["Set a reminder", "Recipes", "Add an event to my schedule", "Running sessions widget"]],
     ["pdf", ["Type into a terminal session", "Save a login"]],
     ["theme", ["Update a team board task", "Look at a drawing"]],

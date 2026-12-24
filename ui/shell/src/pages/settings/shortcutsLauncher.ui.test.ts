@@ -26,7 +26,7 @@ const FIND = "launch:dev.t.books/find";
 let root: HTMLElement;
 const flush = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 const mount = async () => { act(() => render(h(Shortcuts, { navigate: () => {}, toast: () => {}, openApp: () => {} } as never), root)); await flush(); await flush(10); };
-const rows = () => [...root.querySelectorAll<HTMLElement>('[role="group"][aria-label="Launcher"] [data-cmd]')];
+const rows = () => [...root.querySelectorAll<HTMLElement>('[role="group"][aria-label="Command bar"] [data-cmd]')];
 const recBox = () => root.querySelector<HTMLElement>(".sc-rec-box");
 
 beforeEach(() => {
@@ -83,6 +83,6 @@ describe("the rules", () => {
     expect(cmdForRow("app:dev.t.books", has)).toBe("open:dev.t.books");
     expect(cmdForRow("app:dev.t.gone", has)).toBe("row:app:dev.t.gone");
     const [gone] = rowEntries(NO_LAUNCHER_SETTINGS, { "row:own:old": { key: "Mod+Shift+J" } }, [], base, new Map([[FIND, "x"]]));
-    expect(gone).toMatchObject({ cmd: "row:own:old", title: "old", sub: "Not in the launcher right now" });
+    expect(gone).toMatchObject({ cmd: "row:own:old", title: "old", sub: "Not in the command bar right now" });
   });
 });

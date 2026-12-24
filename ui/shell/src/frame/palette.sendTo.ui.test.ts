@@ -88,7 +88,7 @@ describe("Send to… in the launcher", () => {
     await press("S", { ctrlKey: true, shiftKey: true });
     await chooserUp();
     expect(asked.at(-1)).not.toContain("from=");
-    expect(chooser.textContent).toContain("From the launcher");
+    expect(chooser.textContent).toContain("From the command bar");
     await press("Enter");
     await vi.waitFor(() => expect(layout.value.items.find((i) => i.appId === "dev.mini.editor")?.params).toEqual({ intent: "share.text", data: { text: "buy oat milk" } }));
     expect(delivered).toEqual([]);
@@ -136,7 +136,7 @@ describe("Send to… in the launcher", () => {
     it("sends typed words the same way, and says so when they are too long for its message", async () => {
       await open("buy oat milk", true); await select("Save as a note");
       await press("S", { ctrlKey: true, shiftKey: true });
-      expect(sent()).toEqual([{ kind: "send", words: { text: "buy oat milk", from: "the launcher" } }]);
+      expect(sent()).toEqual([{ kind: "send", words: { text: "buy oat milk", from: "the command bar" } }]);
       const { sendToAction } = await import("./palette/sendTo");
       const close = vi.fn(), row = sendToAction({ id: "clip:1", kind: "clipboard", title: "x", data: { text: "x" } }, { off: false, typed: "", selection: null, actions: [], close, post: () => false });
       row?.run();

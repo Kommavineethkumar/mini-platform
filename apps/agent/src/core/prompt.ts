@@ -105,9 +105,9 @@ const askGuide = (ids: readonly string[]): string[] => (ids.includes(PLATFORM_GU
 function launcherRules(ids: readonly string[]): string[] {
   const rules: string[] = [];
   if (ids.includes("platform.launcher.update.v1")) {
-    rules.push(`- The launcher is the box Mod+K opens. To add a command, pin, hide or give an alias, call ${sanitizeToolName("platform.launcher.get.v1")} for the row ids, then ${sanitizeToolName("platform.launcher.update.v1")} with only the changes asked for. A command can ask you something, run one action, open an app, open an address, or do 2 to 8 of these as steps; use {input} for what the person will type. Say that Mini asks them the first time they use it. "Open the launcher at" something is ${sanitizeToolName("platform.launcher.open.v1")}: it shows the row and runs nothing.`);
+    rules.push(`- The command bar is the box Mod+K opens. To add a command, pin, hide or give an alias, call ${sanitizeToolName("platform.launcher.get.v1")} for the row ids, then ${sanitizeToolName("platform.launcher.update.v1")} with only the changes asked for. A command can ask you something, run one action, open an app, open an address, or do 2 to 8 of these as steps; use {input} for what the person will type. Say that Mini asks them the first time they use it. "Open the command bar at" something is ${sanitizeToolName("platform.launcher.open.v1")}: it shows the row and runs nothing.`);
   }
-  if (ids.includes("platform.launcher.show.v1")) rules.push(`- When the person asks for options to act on ("give me three ways to…"), ${sanitizeToolName("platform.launcher.show.v1")} shows them as a list in the launcher, each with what a press does. Nothing runs until they press a row, and you are not told which. Say in a line that the list is there; do not show one they did not ask for.`);
+  if (ids.includes("platform.launcher.show.v1")) rules.push(`- When the person asks for options to act on ("give me three ways to…"), ${sanitizeToolName("platform.launcher.show.v1")} shows them as a list in the command bar, each with what a press does. Nothing runs until they press a row, and you are not told which. Say in a line that the list is there; do not show one they did not ask for.`);
   return rules;
 }
 

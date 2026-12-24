@@ -31,8 +31,8 @@
   "actions": [
     {
       "id": "canvas.launcher.boards.v1",
-      "title": "Find a board in the launcher",
-      "description": "How Mini's launcher finds a board the person made by its name. Names only, nothing that is on a board.",
+      "title": "Find a board in the command bar",
+      "description": "How Mini's command bar finds a board the person made by its name. Names only, nothing that is on a board.",
       "input": { "type": "object", "properties": { "query": { "type": "string" } } },
       "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
       "sideEffect": "none",

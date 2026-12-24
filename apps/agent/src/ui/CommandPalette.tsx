@@ -45,7 +45,7 @@ export function keyLabel(keys: string, mac = isMac()): string {
 }
 
 export const SHORTCUTS: readonly { keys: string; label: string; group: string }[] = [
-  { keys: "mod+k", label: "Open the command palette", group: "Workspace" },
+  { keys: "mod+k", label: "Open the command bar", group: "Workspace" },
   { keys: "mod+/", label: "Show keyboard shortcuts", group: "Workspace" },
   { keys: "mod+i", label: "Show or hide details", group: "Workspace" },
   { keys: "mod+shift+b", label: "Open bot settings", group: "Workspace" },
@@ -278,7 +278,7 @@ function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?:
   let group = "";
   return (
     <div class="ag-palette-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div ref={ref} class="ag-palette" role="dialog" aria-modal="true" aria-label="Command palette">
+      <div ref={ref} class="ag-palette" role="dialog" aria-modal="true" aria-label="Command bar">
         <input ref={input} class="ag-palette-input" type="text" role="combobox" aria-expanded="true" aria-controls="ag-palette-list" aria-autocomplete="list" aria-label="Search commands, chats, bots and skills"
           aria-activedescendant={list[active] ? `ag-pal-${active}` : undefined} placeholder="Search commands, chats, bots and skills" value={q} autoComplete="off" spellcheck={false}
           onInput={(e) => { setQ(e.currentTarget.value); setSel(); }}

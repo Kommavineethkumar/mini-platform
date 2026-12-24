@@ -91,7 +91,7 @@ describe("the bar knows the pane: switch off", () => {
     act(() => render(h(Palette, {}), root)); await flush();
     expect(palette().classList.contains("anchored")).toBe(false);
     expect(palette().getAttribute("style")).toBeNull();
-    expect(palette().getAttribute("aria-label")).toBe("Command palette");
+    expect(palette().getAttribute("aria-label")).toBe("Command bar");
     expect(root.querySelector(".pal-bar-tail")).toBeNull();
     expect(sections()[0]).toBe("Actions");
     expect(sections()).not.toContain("In Notes");

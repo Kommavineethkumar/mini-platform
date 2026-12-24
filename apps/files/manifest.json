@@ -66,8 +66,8 @@
     { "id": "files.trash.open.v1", "title": "Open Trash", "input": { "type": "object", "properties": {} }, "output": { "type": "object" }, "sideEffect": "none", "handler": "ui" },
     {
       "id": "files.launcher.search.v1",
-      "title": "Search files in the launcher",
-      "description": "Workspace files by name as a screen of Mini's launcher. To search files, use files.search.v1.",
+      "title": "Search files in the command bar",
+      "description": "Workspace files by name as a screen of Mini's command bar. To search files, use files.search.v1.",
       "input": {
         "type": "object",
         "properties": {

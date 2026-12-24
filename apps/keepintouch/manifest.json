@@ -3459,8 +3459,8 @@
     },
     {
       "id": "keepintouch.launcher.find.v1",
-      "title": "Find a person in the launcher",
-      "description": "People as a screen of Mini's launcher. To find someone, use keepintouch.people.search.v1. Phone numbers and email addresses are only on it for the person themselves.",
+      "title": "Find a person in the command bar",
+      "description": "People as a screen of Mini's command bar. To find someone, use keepintouch.people.search.v1. Phone numbers and email addresses are only on it for the person themselves.",
       "input": {
         "type": "object",
         "properties": {

@@ -7,7 +7,7 @@
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Lets your agents use what Mini itself can do: read a web address, run a program, look at git, save small notes, ask a model, shorten a long text, read the activity log, see what your team keeps and says about its items, set reminders, arrange your launcher and show you a list to pick from there. Every use goes through Mini's rules, and you are asked first where it matters.",
+  "description": "Lets your agents use what Mini itself can do: read a web address, run a program, look at git, save small notes, ask a model, shorten a long text, read the activity log, see what your team keeps and says about its items, set reminders, arrange your command bar and show you a list to pick from there. Every use goes through Mini's rules, and you are asked first where it matters.",
   "icon": "icon.svg",
   "category": "admin",
   "entry": {
@@ -1273,7 +1273,7 @@
     },
     {
       "id": "platform.launcher.get.v1",
-      "title": "Read the launcher",
+      "title": "Read the command bar",
       "description": "What the person changed about their launcher (the box that Mod+K opens): aliases, pins, hidden rows and their own commands. Also lists the commands their apps add to it, each with its row id. Read it before you change something, so that you use the right row and keep what is there.",
       "input": {
         "type": "object",
@@ -1334,7 +1334,7 @@
     },
     {
       "id": "platform.launcher.update.v1",
-      "title": "Change the launcher",
+      "title": "Change the command bar",
       "description": "Changes the person's launcher: give a row an alias, hide or show it, pin or unpin it, add or change one of the person's own commands, or remove one. Every change in the list is made, or none. A command does one thing: ask (sends a prompt to the agent), run (runs one app action with a fixed input), open (opens an app or one of its views) or link (opens a web or mail address). Or it does steps (2 to 8 of those, in order; only the last may be ask), for \"start my day\" and the like: it stops at the first step that fails. {input} in a prompt or an address becomes what the person types beside the command; steps share that one text. Nothing runs now: the first time the person uses a command you made or changed, Mini shows what it will do and asks them, so tell them that. Do only what they asked for.",
       "input": {
         "type": "object",
@@ -1559,8 +1559,8 @@
     },
     {
       "id": "platform.launcher.open.v1",
-      "title": "Open the launcher",
-      "description": "Shows the launcher in front of the person with one row selected, or with text typed in it. It never runs anything: the person presses Return themselves. Give row, query, both, or neither for an empty launcher.",
+      "title": "Open the command bar",
+      "description": "Shows the command bar in front of the person with one row selected, or with text typed in it. It never runs anything: the person presses Return themselves. Give row, query, both, or neither for an empty launcher.",
       "input": {
         "type": "object",
         "properties": {
@@ -1595,7 +1595,7 @@
     {
       "id": "platform.launcher.show.v1",
       "title": "Show a list to pick from",
-      "description": "Shows the person a list in their launcher and lets them pick, for \"give me three options\" and other answers they will act on. Each item has a title and one command: what happens when they press it. Nothing runs until they do. copy, and open without params, happen at once; anything else first shows them in full what it does. The list is not saved, and you are not told what they pick: they can keep a row as a command of their own. It comes up in front of them, so use it only when they asked for a choice, and say in your answer that the list is in the launcher. For a list only to read, answer in words.",
+      "description": "Shows the person a list in their launcher and lets them pick, for \"give me three options\" and other answers they will act on. Each item has a title and one command: what happens when they press it. Nothing runs until they do. copy, and open without params, happen at once; anything else first shows them in full what it does. The list is not saved, and you are not told what they pick: they can keep a row as a command of their own. It comes up in front of them, so use it only when they asked for a choice, and say in your answer that the list is in the command bar. For a list only to read, answer in words.",
       "input": {
         "type": "object",
         "required": [
@@ -4674,8 +4674,8 @@
     },
     {
       "id": "platform.team.screen.v1",
-      "title": "Find what the team said, in the launcher",
-      "description": "What the team decided, said, named and planned as a screen of Mini's launcher. To look for something yourself, use platform.team.search.v1.",
+      "title": "Find what the team said, in the command bar",
+      "description": "What the team decided, said, named and planned as a screen of Mini's command bar. To look for something yourself, use platform.team.search.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -8945,7 +8945,7 @@
     },
     {
       "id": "shell.launcher",
-      "reason": "Add a command to your launcher, pin, hide or rename things there, open it, and show you a list to pick from, when you ask an agent to"
+      "reason": "Add a command to your command bar, pin, hide or rename things there, open it, and show you a list to pick from, when you ask an agent to"
     },
     {
       "id": "portal.api",

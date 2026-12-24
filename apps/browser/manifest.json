@@ -4004,8 +4004,8 @@
     },
     {
       "id": "browser.launcher.tabs.v1",
-      "title": "Switch tabs in the launcher",
-      "description": "The open tabs as a screen of Mini's launcher. To read tabs, use browser.tabs.list.v1.",
+      "title": "Switch tabs in the command bar",
+      "description": "The open tabs as a screen of Mini's command bar. To read tabs, use browser.tabs.list.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -4026,8 +4026,8 @@
     },
     {
       "id": "browser.launcher.pages.v1",
-      "title": "Search bookmarks and history in the launcher",
-      "description": "Bookmarks and visited pages as a screen of Mini's launcher. To read them, use browser.bookmarks.list.v1 and browser.history.search.v1.",
+      "title": "Search bookmarks and history in the command bar",
+      "description": "Bookmarks and visited pages as a screen of Mini's command bar. To read them, use browser.bookmarks.list.v1 and browser.history.search.v1.",
       "input": {
         "type": "object",
         "properties": {

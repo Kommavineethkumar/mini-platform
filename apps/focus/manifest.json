@@ -1446,8 +1446,8 @@
     },
     {
       "id": "focus.launcher.timer.v1",
-      "title": "Show the focus timer in the launcher",
-      "description": "For Mini itself: the focus block as a screen of Mini's launcher. To read it, use focus.session.status.v1.",
+      "title": "Show the focus timer in the command bar",
+      "description": "For Mini itself: the focus block as a screen of Mini's command bar. To read it, use focus.session.status.v1.",
       "input": {
         "type": "object",
         "properties": {}

@@ -541,8 +541,8 @@
     },
     {
       "id": "editor.launcher.recent.v1",
-      "title": "Open recent files in the launcher",
-      "description": "The files opened in the Editor as a screen of Mini's launcher. To read them, use editor.files.recent.v1.",
+      "title": "Open recent files in the command bar",
+      "description": "The files opened in the Editor as a screen of Mini's command bar. To read them, use editor.files.recent.v1.",
       "input": {
         "type": "object",
         "properties": {}

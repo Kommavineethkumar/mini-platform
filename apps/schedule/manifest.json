@@ -2043,7 +2043,7 @@
     {
       "id": "schedule.dates.day.v1",
       "title": "List dates from your apps",
-      "description": "The days that the apps picked under Dates from your apps know, such as a trip, a bill or a chore, for the launcher's answer about a day or a week. Answered only to the person; every other app and every assistant is refused. Empty while that Labs switch is off or no app is picked.",
+      "description": "The days that the apps picked under Dates from your apps know, such as a trip, a bill or a chore, for the command bar's answer about a day or a week. Answered only to the person; every other app and every assistant is refused. Empty while that Labs switch is off or no app is picked.",
       "input": {
         "type": "object",
         "properties": {
@@ -2233,8 +2233,8 @@
     },
     {
       "id": "schedule.launcher.next.v1",
-      "title": "Show what's next in the launcher",
-      "description": "The coming events as a screen of Mini's launcher. To read the schedule, use schedule.events.list.v1.",
+      "title": "Show what's next in the command bar",
+      "description": "The coming events as a screen of Mini's command bar. To read the schedule, use schedule.events.list.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -2765,7 +2765,7 @@
       "key": "labsAppDates",
       "type": "boolean",
       "title": "Labs: Dates from your apps",
-      "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. The launcher names them too when you ask it about a day or a week, like “friday” or “next week”, and an event you are on says when it falls on a trip. Where you pick the apps you can also ask for one note in the morning with what they have on that day. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Advanced › Labs.",
+      "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. The command bar names them too when you ask it about a day or a week, like “friday” or “next week”, and an event you are on says when it falls on a trip. Where you pick the apps you can also ask for one note in the morning with what they have on that day. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
@@ -2786,7 +2786,7 @@
       "key": "labsWorkHours",
       "type": "boolean",
       "title": "Labs: My working hours",
-      "description": "Adds “My working hours…” to the More menu: the hours you work on each day, your days off, and a time for lunch if you want it kept free. Fit my tasks, Find a time, Hold focus time, Copy my free times, How full each day is and Where the week went then go by them, and so do Board, Capital, Focus, the Dashboard and Mini's launcher when they offer you time. A new offer of open hours starts from them. The rest of the day is shaded a little in the Week and Day views. The hours stay on this device: nobody else sees them, no event is made, and assistants are answered as before. Until you set hours, Monday to Friday, 8 AM to 6 PM counts. Off by default; also in Settings › Advanced › Labs.",
+      "description": "Adds “My working hours…” to the More menu: the hours you work on each day, your days off, and a time for lunch if you want it kept free. Fit my tasks, Find a time, Hold focus time, Copy my free times, How full each day is and Where the week went then go by them, and so do Board, Capital, Focus, the Dashboard and Mini's command bar when they offer you time. A new offer of open hours starts from them. The rest of the day is shaded a little in the Week and Day views. The hours stay on this device: nobody else sees them, no event is made, and assistants are answered as before. Until you set hours, Monday to Friday, 8 AM to 6 PM counts. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {

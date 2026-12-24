@@ -450,7 +450,7 @@
     {
       "id": "texttools.launcher.count.v1",
       "title": "Show the count of a text",
-      "description": "For the launcher: the words, characters, sentences and reading time of a text.",
+      "description": "For the command bar: the words, characters, sentences and reading time of a text.",
       "input": {
         "type": "object",
         "properties": {

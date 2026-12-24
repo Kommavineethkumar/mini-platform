@@ -1322,7 +1322,7 @@
     {
       "id": "workouts.launcher.start.v1",
       "title": "List what to start with",
-      "description": "The plans to begin a workout from, for the launcher.",
+      "description": "The plans to begin a workout from, for the command bar.",
       "input": {"type": "object", "properties": {}},
       "output": {"type": "object", "properties": {}, "additionalProperties": true},
       "sideEffect": "none",

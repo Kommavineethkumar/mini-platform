@@ -2627,8 +2627,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "appdates",
     name: "Dates from your apps",
-    sentence: "Trips, the days bills are paid, chores, birthdays and planned dinners show beside your events, from the apps you pick, and when you ask the launcher about a day. An event says when it falls on a trip, and one note in the morning can name the day's dates. Press a date to open it in its app. Only you see them.",
-    where: "Schedule, More menu: Dates from your apps…; the launcher: \"friday\", \"next week\"",
+    sentence: "Trips, the days bills are paid, chores, birthdays and planned dinners show beside your events, from the apps you pick, and when you ask the command bar about a day. An event says when it falls on a trip, and one note in the morning can name the day's dates. Press a date to open it in its app. Only you see them.",
+    where: "Schedule, More menu: Dates from your apps…; the command bar: \"friday\", \"next week\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsAppDates" },
   },
   {
@@ -2655,7 +2655,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "workhours",
     name: "My working hours",
-    sentence: "Set the hours you work, your days off and a time for lunch, once. Schedule, Board, Capital, Focus, the Dashboard and the launcher then offer you time inside them. Only you see them, and they stay on this device.",
+    sentence: "Set the hours you work, your days off and a time for lunch, once. Schedule, Board, Capital, Focus, the Dashboard and the command bar then offer you time inside them. Only you see them, and they stay on this device.",
     where: "Schedule, More menu: My working hours…",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsWorkHours" },
   },
@@ -4849,8 +4849,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "tilt",
     name: "Tiles that lean",
-    sentence: "Pinned app tiles in the launcher lean a little toward the pointer as it moves over them, catch a soft light where it is, and spring back when it leaves. Touch, dragging and reduced motion keep them still.",
-    where: "The launcher, the Pinned group",
+    sentence: "Pinned app tiles in the command bar lean a little toward the pointer as it moves over them, catch a soft light where it is, and spring back when it leaves. Touch, dragging and reduced motion keep them still.",
+    where: "The command bar, the Pinned group",
     switch: { kind: "core", key: "labs.tilt" },
     place: "look",
   },

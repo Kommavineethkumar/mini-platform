@@ -219,8 +219,8 @@
     },
     {
       "id": "reader.launcher.continue.v1",
-      "title": "Continue reading in the launcher",
-      "description": "The recent PDFs as a screen of Mini's launcher, for the person only.",
+      "title": "Continue reading in the command bar",
+      "description": "The recent PDFs as a screen of Mini's command bar, for the person only.",
       "input": {
         "type": "object",
         "properties": {}
@@ -241,8 +241,8 @@
     },
     {
       "id": "reader.launcher.find.v1",
-      "title": "Find words in your PDFs in the launcher",
-      "description": "Passages from the PDFs Reader has looked in before, as a screen of Mini's launcher, for the person only.",
+      "title": "Find words in your PDFs in the command bar",
+      "description": "Passages from the PDFs Reader has looked in before, as a screen of Mini's command bar, for the person only.",
       "input": {
         "type": "object",
         "properties": {

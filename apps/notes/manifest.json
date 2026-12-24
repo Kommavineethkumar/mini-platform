@@ -2681,8 +2681,8 @@
     },
     {
       "id": "notes.launcher.search.v1",
-      "title": "Search notes in the launcher",
-      "description": "Your notes as a screen of Mini's launcher: recent ones, or the ones that match. To read notes, use notes.search.v1.",
+      "title": "Search notes in the command bar",
+      "description": "Your notes as a screen of Mini's command bar: recent ones, or the ones that match. To read notes, use notes.search.v1.",
       "input": {
         "type": "object",
         "properties": {

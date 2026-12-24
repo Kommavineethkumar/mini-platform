@@ -69,7 +69,7 @@ export function General(props: PageProps) {
               control={<Button onClick={() => props.navigate("moving")}>Start moving in</Button>} />
           )}
           {/* Flow ONB-15: the tour over the shell as it is, not first-time setup again (that stays in the palette as "Welcome to Mini"). */}
-          <Setting id="welcome-tour" title="Welcome tour" sub="A short walk through the sidebar, the search bar and the agent. Nothing is changed."
+          <Setting id="welcome-tour" title="Welcome tour" sub="A short walk through the sidebar, the command bar and the agent. Nothing is changed."
             control={<Button onClick={() => startTour()}>Replay tour</Button>} />
           <Setting id="start-page" title="Start page"
             sub={startLocked
@@ -98,7 +98,7 @@ export function General(props: PageProps) {
       <Background key={putBack} toast={props.toast} />
       {!loading && <ChangedSettings navigate={props.navigate} onChanged={() => { void cs.reload(); setPutBack((n) => n + 1); }} />}
       {/* Simple first: the rows most people never change. Open by itself once one of them is in use (a layout mode other than
-          Workspace, an edited layout, starting with the sidebar only, a quicklink, a pin, a change to the launcher); search and links open it too (focusSetting). */}
+          Workspace, an edited layout, starting with the sidebar only, a quicklink, a pin, a change to the command bar); search and links open it too (focusSetting). */}
       {!loading && (
         <MoreOptions groups name="general-more" summary="More options · layout, quicklinks, launcher" open={moreSet}>
           <SettingGroup title="Layout">

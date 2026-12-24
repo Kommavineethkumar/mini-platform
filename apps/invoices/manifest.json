@@ -3874,8 +3874,8 @@
   },
   {
    "id": "invoices.launcher.find.v1",
-   "title": "Find an invoice in the launcher",
-   "description": "Invoices as a screen of Mini's launcher. To read them, use invoices.list.v1.",
+   "title": "Find an invoice in the command bar",
+   "description": "Invoices as a screen of Mini's command bar. To read them, use invoices.list.v1.",
    "input": {
     "type": "object",
     "properties": {
