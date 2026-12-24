@@ -1,18 +1,18 @@
-// What an agent does where teammates see it: answer in an item's discussion, keep an item on the team shelf or take it off, and
+// What an agent does where teammates see it: answer in an item's discussion, mark what was decided, keep an item on the team shelf or take it off, and
 // hand one over. The same writes as the shell's (ui/shell/src/state/itemThread.ts, teamShelf.ts), with the agent's name on each.
 //
 // Every one of these asks the person first, in every mode: they are `external`. The approval card shows the item's title, who it
 // goes to and the words as the agent gave them, so what is done has to be exactly that: a title that is not the item's is refused.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { HANDOVER_SUBJECT, encodeMentions, handoverBody, viaWords, type Person } from "@mini/sdk/conversations";
-import { parseConversation, parseMessage, userAddress, type Address, type MailItem, type Message } from "@mini/types";
+import { HANDOVER_SUBJECT, NO_WORDS, encodeMentions, handoverBody, noteLine, viaWords, type Person } from "@mini/sdk/conversations";
+import { parseConversation, parseMessage, type Address, type MailItem, type Message } from "@mini/types";
 import type { CoreOp } from "@mini/types/coreRoom";
-import { ID, applyChange, entryValue, parseEntry, viaName, type Actor, type DiscussionChange, type DiscussionEntry } from "@mini/types/discussionIndex";
+import { DECISIONS_MAX, ID, applyChange, decisionsFull, entryValue, parseEntry, viaName, type Actor, type DiscussionChange, type DiscussionEntry } from "@mini/types/discussionIndex";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
-import { parseSharedItem } from "@mini/types/sharedItem";
+import { SHARED_TITLE_MAX, parseSharedItem } from "@mini/types/sharedItem";
 import { SHELF_MAX, SHELF_NOTE_MAX, cleanNote, firstPos, parseShelfEntry, shelfOrder, shelfValue, type ShelfEntry } from "@mini/types/teamShelf";
 import { coded } from "./core";
-import { askedItem, joinChannel, orgPath, placeOf, portal, readRoom, refusedFor, roomPath, type Asked, type Place } from "./team";
+import { askedItem, channelOf, joinChannel, notOpened, orgPath, personNamed, placeOf, portal, readRoom, refusedFor, roomPath, words, type Asked, type Place } from "./team";
 
 export type ItemInput = { app?: unknown; key?: unknown; title?: unknown; view?: unknown };
 interface Item extends Asked { id: string; title: string; view?: string }
@@ -54,11 +54,13 @@ interface OpsAnswer { applied?: { i: number; seq: number }[]; rejected?: { i: nu
 const write = (ctx: WorkerCtx, at: Place, room: "items" | "shelf", op: CoreOp): Promise<OpsAnswer> =>
   portal(ctx, "POST", `${roomPath(at, room)}/ops`, { session: `platform-${newId()}`, ops: [op] });
 
-/** Put a change on top of whatever the newest entry says, only as the one that was read (`ifSeq`). */
-async function changeEntry(ctx: WorkerCtx, at: Place, item: Item, conversation: string, change: DiscussionChange): Promise<void> {
+/** Put changes on top of whatever the newest entry says, only as the one that was read (`ifSeq`). `still` stops them when that entry is no longer what they were meant for. */
+async function changeEntry(ctx: WorkerCtx, at: Place, item: Item, conversation: string, changes: DiscussionChange | DiscussionChange[], still?: (e: DiscussionEntry | null) => void): Promise<void> {
   for (let i = 0; i < TRIES; i++) {
     const raw = (await readRoom(ctx, at, "items")).entries.find((e) => e.id === item.id);
-    const next = applyChange(raw ? parseEntry(raw) : null, { app: item.app, ...(item.view ? { view: item.view } : {}), key: item.key, title: item.title, conversation }, change);
+    const now = raw ? parseEntry(raw) : null, base = { app: item.app, ...(item.view ? { view: item.view } : {}), key: item.key, title: item.title, conversation };
+    still?.(now);
+    const next = [changes].flat().reduce<DiscussionEntry | null>((e, c) => applyChange(e, base, c), now) as DiscussionEntry;
     const r = await write(ctx, at, "items", { op: "set", id: item.id, value: entryValue(next), ifSeq: raw?.seq ?? 0 });
     if (r.applied?.length) return;
     if (r.rejected?.[0]?.code !== "conflict") break;
@@ -66,24 +68,7 @@ async function changeEntry(ctx: WorkerCtx, at: Place, item: Item, conversation: 
   throw busy("this");
 }
 
-// ---------------------------------------------------------------- people
-
-interface Found { id: string; name: string; email?: string }
-/** The one teammate a name or an email address means. Two with one name are told apart by address, never guessed. */
-export async function personNamed(ctx: WorkerCtx, at: Place, who: unknown): Promise<Actor> {
-  const asked = typeof who === "string" ? who.trim() : "";
-  if (!asked || asked.length > 200) throw coded("invalid_input", "Say who: a teammate's name or email address.");
-  const r = await portal<{ people?: unknown[] }>(ctx, "GET", orgPath(at, `people?limit=50&q=${enc(asked)}`));
-  const people = (Array.isArray(r?.people) ? r.people : []).flatMap((p): Found[] => {
-    const v = p as { userId?: unknown; name?: unknown; email?: unknown } | null;
-    return typeof v?.userId === "string" && userAddress(v.userId) ? [{ id: v.userId, name: typeof v.name === "string" && v.name ? v.name : String(v.email ?? v.userId), ...(typeof v.email === "string" ? { email: v.email } : {}) }] : [];
-  });
-  const same = (a: string | undefined) => a?.toLowerCase() === asked.toLowerCase();
-  const found = people.filter((p) => same(p.email)).length ? people.filter((p) => same(p.email)) : people.filter((p) => same(p.name));
-  if (found.length > 1) throw coded("invalid_input", `${found.length} people here are called ${asked}: ${found.map((p) => p.email ?? p.id).join(", ")}. Ask again with an email address.`);
-  if (!found.length) throw coded("not_found", `Nobody here is called ${asked}.${people.length ? ` Did you mean ${people.slice(0, 5).map((p) => p.name).join(", ")}?` : ""}`);
-  return { id: found[0].id, name: found[0].name };
-}
+// ---------------------------------------------------------------- words
 
 /** Words an agent gives, for teammates to read. A mention it types by address would not show on the card as a name. */
 function saidBy(v: unknown, what: string, max: number, need: boolean): string {
@@ -150,6 +135,106 @@ export async function handOver(ctx: WorkerCtx, input: ItemInput & { to?: unknown
     words.push(`${told ? `${to.name} was told, but the` : "The"} item does not show as with them: ${why(e)}`);
   }
   return { to: to.name, told, ...(words.length ? { note: words.join(" ") } : {}) };
+}
+
+const mayNot = (at: Place, e: unknown): unknown => ((e as { status?: number } | null)?.status === 403 ? coded("forbidden", `${at.me.name} may look here but not change it.`) : e);
+
+// ---------------------------------------------------------------- decided
+
+const flat = (s: string): string => s.replace(/\s+/g, " ").trim();
+/** Whether what the person was asked about is what stands there: all of it, or the start of a long one, as long as the line that is kept. */
+function sameWords(given: string, real: string): boolean {
+  const g = flat(given).replace(/…$/, "").trimEnd(), r = flat(real);
+  return !!g && (flat(given) === r || (r.startsWith(g) && [...g].length >= SHARED_TITLE_MAX - 10));
+}
+const seqOf = (v: unknown): number => {
+  if (!Number.isSafeInteger(v) || (v as number) < 1) throw coded("invalid_input", "seq must be the comment's number, as platform.team.discussion.read.v1 gives it.");
+  return v as number;
+};
+const room = (e: DiscussionEntry | null, id: string): void => {
+  if (decisionsFull(e, id)) throw coded("conflict", `This item holds ${DECISIONS_MAX} decisions already. Take one off first.`);
+};
+
+/**
+ * Mark a comment as decided, which everyone in the place sees at the top of the item's discussion. Without `seq` the words are a new
+ * comment, sent and marked in one go: what was agreed somewhere else. The words are on the card, so a comment that says something
+ * else is refused.
+ */
+export async function decide(ctx: WorkerCtx, input: ItemInput & { text?: unknown; seq?: unknown }): Promise<{ changed: boolean; seq?: number; note?: string }> {
+  const text = saidBy(input.text, "The decision", COMMENT_MAX, true), seq = input.seq === undefined ? null : seqOf(input.seq);
+  const asked = askedItem(input), at = await placeOf(ctx), seen = await seenBy(ctx, at, discussionEntryId(asked.app, asked.key)), item = itemOf(input, seen), via = agentName(ctx.actor);
+  const marked = (m: Message, line: string): DiscussionChange => ({ kind: "decide", decision: { id: m.id, seq: m.seq, text: line || NO_WORDS, by: at.me, at: Date.now(), ...(via ? { via } : {}) } });
+  if (seq === null) {
+    room(seen.entry, "");
+    const { channel, message } = await send(ctx, at, item, text);
+    try {
+      await changeEntry(ctx, at, item, channel.id, [{ kind: "said", seq: message.seq, at: message.at, by: at.me }, marked(message, noteLine(message.body, {}))], (e) => room(e, message.id));
+      return { changed: true, seq: message.seq };
+    } catch (e) { return { changed: false, seq: message.seq, note: `The comment was sent, but it is not marked as decided: ${why(mayNot(at, e))}` }; }
+  }
+  const channel = await channelOf(ctx, at, item);
+  if (!channel) throw notOpened(at);
+  const page = async (query: string): Promise<Message[]> => {
+    const r = await portal<{ messages?: unknown[] }>(ctx, "GET", orgPath(at, `conversations/${enc(channel.id)}/messages?${query}`));
+    return (Array.isArray(r?.messages) ? r.messages : []).map(parseMessage).filter((m): m is Message => m?.conversation === channel.id);
+  };
+  const names = channel.names ?? {}, message = (await page(`since=${seq - 1}&limit=1`)).find((m) => m.seq === seq);
+  if (!message) throw coded("not_found", `There is no comment ${seq} in this discussion.`);
+  if (!sameWords(text, words(message.body, names))) throw coded("invalid_input", "That is not what the comment says. Read the discussion again, and give text as the comment has it.");
+  const was = seen.entry?.decided?.find((d) => d.id === message.id);
+  if (was) return { changed: false, seq, note: `It is marked as decided already, by ${was.by.id === at.me.id ? at.me.name : was.by.name}.` };
+  room(seen.entry, message.id);
+  // The list does not have the item when whoever wrote last lost their connection right after: it is told of the newest message too.
+  const last = seen.entry ? undefined : (await page("limit=1")).at(-1), by = last && actorOf(last.from, names);
+  try {
+    await changeEntry(ctx, at, item, channel.id, [...(last && by ? [{ kind: "heal" as const, seq: last.seq, at: last.at, by }] : []), marked(message, noteLine(message.body, names))], (e) => room(e, message.id));
+  } catch (e) { throw mayNot(at, e); }
+  return { changed: true, seq };
+}
+const actorOf = (a: Message["from"], names: NonNullable<MailItem["names"]>): Actor | null => (a.startsWith("user:") && ID.test(a.slice(5)) ? { id: a.slice(5), name: names[a as Address] ?? "A teammate" } : null);
+
+/** Take a decision off an item. The comment stays. `text` is the line the team sees, so the person says yes to that one. */
+export async function undecide(ctx: WorkerCtx, input: ItemInput & { text?: unknown; seq?: unknown }): Promise<{ changed: boolean; note?: string }> {
+  const text = saidBy(input.text, "The decision", COMMENT_MAX, true), seq = seqOf(input.seq);
+  const asked = askedItem(input), at = await placeOf(ctx), seen = await seenBy(ctx, at, discussionEntryId(asked.app, asked.key)), item = itemOf(input, seen);
+  const was = seen.entry?.decided?.find((d) => d.seq === seq);
+  if (!seen.entry || !was) return { changed: false, note: "That comment is not marked as decided." };
+  if (flat(text) !== flat(was.text)) throw coded("invalid_input", `That decision says “${was.text}”. Ask again with those words.`);
+  try { await changeEntry(ctx, at, item, seen.entry.conversation, { kind: "undecide", id: was.id }); } catch (e) { throw mayNot(at, e); }
+  return { changed: true };
+}
+
+// ---------------------------------------------------------------- finished
+
+/** Why there is nothing to do, in words, or null when there is. Throws for a hand-over between two other people: only they end it. */
+function already(e: DiscussionEntry, end: "done" | "resolve", me: Actor): string | null {
+  if (end === "resolve") return e.resolved ? `It is resolved already, by ${e.resolved.by.id === me.id ? me.name : e.resolved.by.name}.` : null;
+  if (!e.with) return "It is not with anyone.";
+  if (e.with.to.id !== me.id && e.with.by.id !== me.id) throw coded("forbidden", `It is with ${e.with.to.name}, from ${e.with.by.name}. Only they can mark that done.`);
+  return null;
+}
+
+/** Say that an item is finished: what was handed over is done, or its discussion is resolved. Two actions, since the card names an action and not what is in its fields. A note goes in the discussion first. */
+export async function finish(ctx: WorkerCtx, end: "done" | "resolve", input: ItemInput & { note?: unknown }): Promise<{ changed: boolean; note?: string }> {
+  const note = saidBy(input.note, "The note", COMMENT_MAX, false);
+  const asked = askedItem(input), at = await placeOf(ctx), seen = await seenBy(ctx, at, discussionEntryId(asked.app, asked.key)), item = itemOf(input, seen);
+  if (!seen.entry) throw coded("not_found", "Nobody has written about this item or handed it over here, so there is nothing to finish.");
+  const held = seen.entry.with, not = already(seen.entry, end, at.me);
+  if (not) return { changed: false, note: not };
+  // What was looked at is what is ended: a hand-over made meanwhile is another one, and stays.
+  const still = (e: DiscussionEntry | null): void => {
+    if (end === "done" && (e?.with?.at !== held?.at || e?.with?.to.id !== held?.to.id)) throw coded("conflict", "It was handed over again meanwhile. Look at it again first.");
+  };
+  const said = note ? await send(ctx, at, item, note) : null, via = agentName(ctx.actor);
+  const change: DiscussionChange = end === "resolve" ? { kind: "resolve", at: Date.now(), by: at.me, ...(via ? { via } : {}) } : { kind: "done" };
+  try {
+    await changeEntry(ctx, at, item, said?.channel.id ?? seen.entry.conversation, [...(said ? [{ kind: "said" as const, seq: said.message.seq, at: said.message.at, by: at.me }] : []), change], still);
+  } catch (e) {
+    const f = mayNot(at, e);
+    if (!said) throw f;
+    return { changed: false, note: `The note was sent, but the item stands as it did: ${why(f)}` };
+  }
+  return { changed: true };
 }
 
 // ---------------------------------------------------------------- the shelf

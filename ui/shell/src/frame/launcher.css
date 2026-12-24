@@ -100,6 +100,15 @@
 .lc-num, .lc-ret { flex: none; font: inherit; font-size: var(--fs-micro); color: var(--muted); font-variant-numeric: tabular-nums; padding: 0 var(--sp-1); border-radius: var(--r-xs); border: 1px solid var(--hair); line-height: 1.5; }
 .lc-grid[data-group="pinned"] .lc-num { position: absolute; top: var(--sp-1); left: var(--sp-1); }
 .lc-num-slot { visibility: hidden; }
+/* Under the pointer or the focus the row's two buttons take the key's place; on a pinned tile the first one stood on top of it. */
+.lc-row:is(:hover, :focus-within, [data-arranging]) .lc-num { display: none; }
+/* At rest those buttons are out of the row (still one Tab away), so an app's words run on to the end instead of being cut before an empty stretch. */
+@media (hover: hover) {
+  .lc-grid:not([data-group="pinned"]) .lc-row:not(:hover, :focus-within, [data-arranging]) :is(.lc-arr, .lc-pin:not([aria-pressed="true"])) { position: absolute; right: 0; pointer-events: none; }
+  .lc-grid:not([data-group="pinned"]) .lc-row:not(:hover, :focus-within, [data-arranging]) { padding-right: var(--sp-15); }
+}
+/* Notices go behind the launcher, as they do behind the command bar (kit tokens.css), instead of lying on its last apps. */
+:root:has(.lc-panel):not(:has(.mini-dialog)) .mini-toasts { z-index: var(--z-picker-scrim); }
 /* While the search field has focus, the result Return opens looks chosen; once focus moves onto a tile, that tile is
    what Return opens, so the mark and its ↵ cap step aside. */
 .lc-ret { margin-right: var(--sp-1); }

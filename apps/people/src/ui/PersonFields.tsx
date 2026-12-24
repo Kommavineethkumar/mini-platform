@@ -3,20 +3,21 @@
 import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { Button, Disclosure, Field, IconButton, Select, TextArea, useFieldId } from "@mini/kit";
+import { type PlaceForm, placeForm, placeProblem, TheirTimeField } from "./TheirTime";
 import { LIMITS, type Detail, type Draft, type YearDay } from "../types";
 
 /** A day being filled in: any part can still be missing. */
 export interface DayForm { day: string; month: string; year: string }
 type ListKey = "phones" | "emails" | "links" | "addresses";
-export interface Form extends Omit<Draft, "birthday" | "dates"> { bday: DayForm; days: (DayForm & { label: string })[]; tagLine: string }
+export interface Form extends Omit<Draft, "birthday" | "dates" | "zone"> { bday: DayForm; place: PlaceForm; days: (DayForm & { label: string })[]; tagLine: string }
 
 const NO_DAY: DayForm = { day: "", month: "", year: "" };
 const dayForm = (d?: YearDay): DayForm => (d ? { day: String(d.day), month: String(d.month), year: d.year ? String(d.year) : "" } : { ...NO_DAY });
 
 export function formOf(c: Draft): Form {
-  const { birthday, dates, ...rest } = JSON.parse(JSON.stringify(c)) as Draft;
+  const { birthday, dates, zone, ...rest } = JSON.parse(JSON.stringify(c)) as Draft;
   const one = (list: Detail[]) => (list.length ? list : [{ value: "" }]);
-  return { ...rest, phones: one(rest.phones), emails: one(rest.emails), bday: dayForm(birthday), days: dates.map((d) => ({ label: d.label, ...dayForm(d) })), tagLine: c.tags.join(", ") };
+  return { ...rest, phones: one(rest.phones), emails: one(rest.emails), bday: dayForm(birthday), place: placeForm(zone), days: dates.map((d) => ({ label: d.label, ...dayForm(d) })), tagLine: c.tags.join(", ") };
 }
 
 function dayOf(d: DayForm): YearDay | undefined {
@@ -28,18 +29,19 @@ function dayOf(d: DayForm): YearDay | undefined {
 
 /** The card the fields make: empty rows gone, words trimmed. */
 export function tidyForm(f: Form): Draft {
-  const { bday, days, tagLine, ...rest } = f;
+  const { bday, place, days, tagLine, ...rest } = f;
   const list = (l: Detail[]) => l.map((d) => ({ value: d.value.trim(), ...(d.label?.trim() ? { label: d.label.trim() } : {}) })).filter((d) => d.value);
   const d: Draft = { ...rest, name: rest.name.trim(), phones: list(rest.phones), emails: list(rest.emails), links: list(rest.links), addresses: list(rest.addresses),
     tags: [...new Set(tagLine.split(/[,\n]/).map((t) => t.trim().replace(/^#/, "")).filter(Boolean))], dates: [] };
   for (const k of ["nickname", "company", "role", "about"] as const) { const v = d[k]?.trim(); if (v) d[k] = v; else delete d[k]; }
   const b = dayOf(bday);
   if (b) d.birthday = b;
+  if (place.zone) d.zone = place.zone;
   for (const x of days) { const day = dayOf(x); if (day) d.dates.push({ label: x.label.trim() || "Date", ...day }); }
   return d;
 }
 
-/** Why the days cannot be kept as typed, in words; null when they can. */
+/** Why the days, or the place, cannot be kept as typed, in words; null when they can. */
 export function dayProblem(f: Form): string | null {
   for (const [what, d] of [["the birthday", f.bday] as const, ...f.days.map((x) => [`“${x.label.trim() || "Date"}”`, x] as const)]) {
     const day = dayOf(d);
@@ -49,7 +51,7 @@ export function dayProblem(f: Form): string | null {
     if (!Number.isInteger(day.day) || day.day < 1 || day.day > most) return `Check the day of ${what}: that month has ${most} days.`;
     if (day.year !== undefined && (!Number.isInteger(day.year) || day.year < 1000 || day.year > 9999)) return `Check the year of ${what}.`;
   }
-  return null;
+  return placeProblem(f.place);
 }
 
 const monthName = new Intl.DateTimeFormat("en", { month: "long" });
@@ -57,7 +59,7 @@ const MONTHS = [{ value: "", label: "Month" }, ...Array.from({ length: 12 }, (_,
 
 export function PersonFields({ form, onForm, tags, onSave, withAbout }: { form: Form; onForm: (f: Form) => void; tags: string[]; onSave: () => void; withAbout?: boolean }) {
   const set = (part: Partial<Form>) => onForm({ ...form, ...part });
-  const more = !!(form.nickname || form.role || form.links.length || form.addresses.length || form.days.length || form.tagLine || (withAbout && form.about));
+  const more = !!(form.nickname || form.role || form.links.length || form.addresses.length || form.days.length || form.place.text || form.tagLine || (withAbout && form.about));
   const [open, setOpen] = useState(more);
   const root = useRef<HTMLDivElement>(null);
   /** A new row takes focus; a removed one hands it to the "Add" button of its group. */
@@ -71,7 +73,7 @@ export function PersonFields({ form, onForm, tags, onSave, withAbout }: { form: 
       <legend class="lbl">{title}</legend>
       {form[key].map((d, i) => (
         <div class="pp-set-row" key={i}>
-          <div class="pp-set-main">
+          <div class="pp-set-main" data-text={key === "addresses" ? d.value : undefined}>
             {key === "addresses"
               // An address has lines, and a one-line box would drop them.
               ? <textarea class="inp" rows={Math.max(1, d.value.split("\n").length)} spellcheck={false} aria-label={nameOf(i)} value={d.value} onInput={(e) => put(i, { value: e.currentTarget.value })} />
@@ -105,6 +107,7 @@ export function PersonFields({ form, onForm, tags, onSave, withAbout }: { form: 
           <Field label="Nickname" value={form.nickname ?? ""} onInput={(nickname) => set({ nickname })} onEnter={onSave} />
           <Field label="Role" value={form.role ?? ""} onInput={(role) => set({ role })} onEnter={onSave} />
           {list("addresses", "Address", "Address", "text", "home or work")}
+          <TheirTimeField value={form.place} addresses={form.addresses} onValue={(place) => set({ place })} onEnter={onSave} />
           {list("links", "Links", "Link", "url", "site or profile")}
           <div class="pp-set" data-group="days">
             {form.days.map((d, i) => (

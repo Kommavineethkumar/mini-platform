@@ -31,7 +31,7 @@ describe("putting the shell's answer with the Agent's own (pure)", () => {
     expect(c).toEqual({ room: ATLAS, roomName: "Client Atlas", notes: 0, turns: 0, hallway: false, selected: true });
     expect(pasteLine(c)).toBe("This paste matches text you selected in a pane in Client Atlas. If you send it, the agent here reads it.");
     const hall = must(pasteCrossingWithPanes([nothing], HALLWAY, fromAtlas), "hallway");
-    expect(pasteLine(hall)).toBe("This paste matches text you selected in a pane in Client Atlas. Sent from the hallway, every room can read it.");
+    expect(pasteLine(hall)).toBe("This paste matches text you selected in a pane in Client Atlas. Sent from outside your rooms, every room can read it.");
   });
 
   it("the Agent's own find leads, and the shell adds that it was selected there too, by the Room's current name", () => {

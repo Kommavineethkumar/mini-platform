@@ -209,11 +209,14 @@ export function toComeText(o: Pick<Overview, "today" | "toCome">, say: Say): str
 
 /** How near a last day to cancel or the end of a free trial is when the morning reminder says so. */
 const REMIND_DAYS = 3;
-/** The morning reminder. It can be seen by others, so it names no bill and no amount. */
-export function reminderText(o: Pick<Overview, "today" | "bills" | "decisions">): string | null {
+/** The morning reminder. It can be seen by others, so it names no bill and no amount. `team`: the ones of a team that wait for this person. */
+export function reminderText(o: Pick<Overview, "today" | "bills" | "decisions">, team: readonly { id: string; by: string }[] = []): string | null {
   const near = (day: string) => daysBetween(o.today, day) <= REMIND_DAYS, pay = o.bills.filter((b) => b.group === "to-pay").length;
-  const trials = o.decisions.filter((d) => d.freeTrial && (near(d.by) || near(d.payment))).length, last = o.decisions.filter((d) => !d.freeTrial && near(d.by)).length;
-  const said = [pay && `${billsWord(pay)} to pay`, trials && (trials === 1 ? "1 free trial ends soon" : `${trials} free trials end soon`), last && `${pay ? last : billsWord(last)} to keep or cancel soon`].filter(Boolean);
+  const trials = o.decisions.filter((d) => d.freeTrial && (near(d.by) || near(d.payment))).length, last = o.decisions.filter((d) => !d.freeTrial && near(d.by));
+  // A bill of my own that I share is said once.
+  const shared = team.filter((t) => t.by >= o.today && near(t.by) && !last.some((d) => d.id === t.id)).length;
+  const said = [pay && `${billsWord(pay)} to pay`, trials && (trials === 1 ? "1 free trial ends soon" : `${trials} free trials end soon`), last.length > 0 && `${pay ? last.length : billsWord(last.length)} to keep or cancel soon`,
+    shared && `${times(shared, "team subscription")} to keep or cancel soon`].filter(Boolean);
   return said.length ? andWords(said as string[]) : null;
 }
 /** "a", "a and b", "a, b and c" */

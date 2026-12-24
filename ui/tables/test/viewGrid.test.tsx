@@ -273,3 +273,59 @@ it("steps the colour back when every row on screen is behind the figure", () => 
   show({ rows: [0, 1], lit: new Set([0, 1]) });
   expect(root.querySelector(".tb-grid")?.classList.contains("all-lit")).toBe(true);
 });
+
+const nameField = () => root.querySelector(".tb-name") as HTMLInputElement;
+it("takes a name in a heading, begun by typing, and Tab goes to the next one", () => {
+  const onRename = vi.fn();
+  show({ onRename });
+  start(); key("ArrowUp");
+  key("Q");
+  expect([nameField().value, document.activeElement === nameField()]).toEqual(["Q", true]);
+  nameField().value = "Quantity";
+  key("Tab", {}, nameField());
+  expect(onRename.mock.calls).toEqual([[0, "Quantity"]]);
+  expect(nameField().closest("[data-c]")?.getAttribute("data-c")).toBe("1");
+  nameField().value = "x";
+  key("Escape", {}, nameField());
+  expect([nameField(), onRename.mock.calls.length, document.activeElement === grid()]).toEqual([null, 1, true]);
+});
+
+it("names a column that has no name yet on a press, where there is nothing to sort by", () => {
+  const base = spending(), onSort = vi.fn(), onRename = vi.fn(), sheet = { ...base, rows: 2, text: () => "", key: () => null, columns: base.columns.slice(0, 2).map((c, i) => ({ ...c, name: `Column ${i + 1}`, unnamed: true })) };
+  show({ sheet, onSort, onRename });
+  act(() => root.querySelector<HTMLElement>('[data-head="0"]')?.click());
+  nameField().value = "One"; key("Enter", {}, nameField());
+  nameField().value = "Two"; key("Enter", {}, nameField());
+  expect([onRename.mock.calls, onSort.mock.calls.length]).toEqual([[[0, "One"], [1, "Two"]], 0]);
+  // The names are there: the first cell of the first column is next.
+  expect(root.querySelector(".tb-row .tb-cell.on")?.getAttribute("data-c")).toBe("0");
+});
+
+it("opens a menu for the rows that are selected, or for the one that was pressed", () => {
+  const onRows = vi.fn();
+  show({ onRows });
+  start(); key("ArrowDown"); key("ArrowDown", { shiftKey: true });
+  key("F10", { shiftKey: true });
+  expect(onRows.mock.lastCall?.slice(0, 2)).toEqual([[1, 2], 2]);
+  const at = (v: number) => root.querySelector(`[data-v="${v}"] [data-c="0"]`) as HTMLElement;
+  act(() => { at(4).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 6 })); });
+  expect(onRows.mock.lastCall).toEqual([[4], 4, { x: 5, y: 6 }]);
+  act(() => { root.querySelector<HTMLElement>("[data-rows]")?.click(); });
+  expect(onRows.mock.lastCall?.[0]).toEqual([4]);
+});
+
+it("offers one more column after the last, and hands over what is pasted past it only then", () => {
+  const onAddColumn = vi.fn(), onEdits = vi.fn(), onEdit = vi.fn();
+  const paste = (text: string) => { const e = new Event("paste", { bubbles: true, cancelable: true }); Object.assign(e, { clipboardData: { getData: () => text } }); act(() => { grid().dispatchEvent(e); }); };
+  show({ onEdit, onEdits });
+  const last = spending().columns.length - 1;
+  start(); key("ArrowDown"); key("ArrowDown"); key("End");
+  expect(root.querySelector('[aria-label="Add a column"]')).toBeNull();
+  paste("a\tb");
+  expect([onEdit.mock.lastCall, onEdits.mock.calls.length]).toEqual([[2, last, "a"], 0]);
+  show({ onEdit, onEdits, onAddColumn });
+  paste("a\tb");
+  expect(onEdits.mock.lastCall?.[0]).toEqual([{ row: 2, col: last, text: "a" }, { row: 2, col: last + 1, text: "b" }]);
+  act(() => root.querySelector<HTMLElement>('[aria-label="Add a column"]')?.click());
+  expect(onAddColumn).toHaveBeenCalledTimes(1);
+});

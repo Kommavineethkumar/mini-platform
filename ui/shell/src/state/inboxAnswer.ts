@@ -1,0 +1,224 @@
+// Answers given in an inbox row (frame/InboxAnswer.tsx): what was typed, how far it got, and the sending. Kept here and not in the
+// row, so a row that moves, or a panel that closes, comes back with the same words. In memory, for as long as the window lives.
+//
+// Nothing is delivered twice: a message carries one `clientId` for the same words however often it is tried, and a task's comment
+// whose answer was lost is looked for on the task before it goes out again.
+import { signal } from "@preact/signals";
+import type { HandoverComment } from "@mini/briefs/handover";
+import { parseConversation, parseMessage, type Message, type OrgNotification } from "@mini/types";
+import { HostError, api, explain } from "../api/client";
+import { announce } from "./announce";
+import { inboxItems, markInboxRead } from "./inbox";
+import { COMMENT_LIMIT, NOD, answerBody, answersFor, arrived, backBody, commentIn, commentTarget, givenTarget, handedOver, haveBody, heldTarget, holderOf, linesOfTalk, linesOfTask, messageTarget, movedOn, type Line, type Target, type TaskNow } from "./inboxAnswerLogic";
+import { inboxGiven, refreshGiven } from "./inboxGiven";
+import { ASK } from "./inboxGivenLogic";
+import { bare, type InboxItem } from "./inboxLogic";
+import { noteSaid, withNow } from "./itemDiscussions";
+import { contexts } from "./store";
+
+export interface Answer {
+  open: boolean;
+  text: string;
+  /** `taking`: "I have this" is on its way. `giving`: the task is going back. `nodding`: a thumbs up is. */
+  phase: "idle" | "sending" | "taking" | "giving" | "nodding" | "done";
+  /** Why it did not go, or why it cannot be answered here. */
+  notice: string;
+  target?: Target | undefined;
+  /** What was said around it, read with who can read the answer. */
+  lines?: readonly Line[] | undefined;
+  /** Said in the row once it is done. */
+  done?: "Replied" | "You have this" | "Given back" | "Thanks sent" | "Got it" | "Asked" | undefined;
+  /** Giving the task back was tried, and may have gone through. */
+  tried?: boolean | undefined;
+  /** The last try, whose end may not be known. */
+  sent?: { body: string; clientId: string; known: readonly string[] } | undefined;
+}
+const NEW: Answer = { open: false, text: "", phase: "idle", notice: "" };
+/** By the notification's key: an answer belongs to the words it answers, not to the row. */
+export const answers = signal<ReadonlyMap<string, Answer>>(new Map());
+export const answerAt = (key: string): Answer => answers.value.get(key) ?? NEW;
+const now = (key: string): Answer => answers.peek().get(key) ?? NEW;
+function set(key: string, change: Partial<Answer>): void { answers.value = new Map(answers.peek()).set(key, { ...now(key), ...change }); }
+
+type Note = OrgNotification;
+/** A notification, or something the reader gave a teammate ("Waiting on others"), which is asked about the same way. */
+const givenAt = (key: string) => inboxGiven.peek().find((g) => g.item.key === key);
+const itemAt = (key: string): (InboxItem & { note: Note }) | undefined => (inboxItems.peek().find((i) => i.key === key) ?? givenAt(key)?.item) as (InboxItem & { note: Note }) | undefined;
+/** The reader's id on the account the row came from. */
+export const readerOf = (account: string): string | undefined => bare(contexts.value?.accounts.find((a) => a.id === account)?.user.id) || undefined;
+
+const enc = encodeURIComponent;
+const newClientId = (): string => `inb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const commentsIn = (r: unknown): HandoverComment[] => (isObj(r) && Array.isArray(r.comments) ? r.comments.map(commentIn).filter((c) => c !== null) : []);
+
+/** Who a hand-over is with, for `movedOn`. */
+const personWith = (w: Awaited<ReturnType<typeof withNow>>): { id: string; name: string } | null | undefined => (w ? w.to : w);
+
+const taskPath = (n: Note): string => `tasks/${enc(bare("taskId" in n ? n.taskId : ""))}`;
+const talkPath = (it: InboxItem, id: string): string => `orgs/${enc(it.org)}/conversations/${enc(id)}`;
+
+/** Read what an answer needs: who wrote it, who can read the answer, whether it can still be answered. */
+async function look(it: InboxItem & { note: Note }, me: string): Promise<{ target: Target; known: string[]; lines: Line[] }> {
+  const n = it.note;
+  if (n.kind === "message") {
+    const [c, page] = await Promise.all([
+      api.portal<{ conversation?: unknown }>(it.account, "GET", talkPath(it, n.conversationId)),
+      api.portal<{ messages?: unknown[] }>(it.account, "GET", `${talkPath(it, n.conversationId)}/messages?limit=100`),
+    ]);
+    const conv = parseConversation(c?.conversation);
+    if (!conv) throw new Error("The Portal did not answer properly.");
+    const said = (Array.isArray(page?.messages) ? page.messages : []).map(parseMessage).filter((m): m is Message => m !== null);
+    const moved = handedOver(n, me) ? movedOn(personWith(await withNow(it)), me) : undefined;
+    return { target: { ...messageTarget(n, conv, said, me), moved }, known: [], lines: linesOfTalk(n, conv, said, me) };
+  }
+  if (n.kind === "task") {
+    const given = answersFor(n, me).take;
+    const [r, now] = await Promise.all([
+      api.portal(it.account, "GET", `${taskPath(n)}/comments`, undefined, { cache: "no-store" }),
+      given ? api.portal<Record<string, unknown>>(it.account, "GET", taskPath(n), undefined, { cache: "no-store" }) : undefined,
+    ]);
+    const comments = commentsIn(r), moved = given ? movedOn(holderOf((isObj(now?.task) ? now.task : now ?? {}) as TaskNow), me) : undefined;
+    return { target: { ...commentTarget(n, comments, me), moved }, known: comments.map((c) => c.id), lines: linesOfTask(comments, me, n.commentId) };
+  }
+  const r = await api.portal<Record<string, unknown>>(it.account, "GET", taskPath(n), undefined, { cache: "no-store" });
+  const comments = commentsIn(r);
+  const task = (isObj(r?.task) ? r.task : r) as TaskNow, held = givenAt(it.key);
+  return { target: held ? heldTarget(held.who, task) : givenTarget(n, task, comments, me), known: comments.map((c) => c.id), lines: linesOfTask(comments, me) };
+}
+
+/** Open the box under a row; one at a time. Who reads the answer is looked up while the person types. */
+export function openAnswer(key: string): void {
+  if (now(key).phase === "done") return;
+  for (const [other, a] of answers.peek()) if (a.open && other !== key) closeAnswer(other);
+  set(key, { open: true, notice: "", ...(givenAt(key) && !now(key).text ? { text: ASK } : {}) });
+  void readTarget(key);
+}
+export async function readTarget(key: string): Promise<void> {
+  const it = itemAt(key), me = it && readerOf(it.account);
+  if (!it || !me) return;
+  try { const { target, lines } = await look(it, me); set(key, { target, lines, notice: "" }); } catch (e) { set(key, { notice: explain(e) }); }
+}
+/** The words stay for the next time it is opened. */
+export const closeAnswer = (key: string): void => set(key, { open: false, notice: "" });
+export const typeAnswer = (key: string, text: string): void => set(key, { text });
+
+/** The Portal may have done it all the same: no answer, a timeout, or a failure on its side. */
+const unclear = (e: unknown): boolean => !(e instanceof HostError) || e.status === 0 || e.status === 408 || e.status >= 500;
+
+/** Send one answer. `body` is made from what was just read, so an answer never goes to somebody the row only remembered. */
+async function send(key: string, phase: "sending" | "taking", done: "Replied" | "You have this", bodyOf: (n: Note, t: Target) => string): Promise<boolean> {
+  const it = itemAt(key), me = it && readerOf(it.account), before = now(key);
+  if (!it || !me || before.phase !== "idle") return false;
+  set(key, { phase, notice: "" });
+  const stop = (notice: string, change: Partial<Answer> = {}): false => { set(key, { phase: "idle", notice, ...change }); return false; };
+  const finish = (): true => {
+    const held = givenAt(key);
+    set(key, { ...NEW, phase: "done", done: held ? "Asked" : done });
+    announce(held ? `${held.who.name} is asked.` : done === "Replied" ? "Reply sent." : "They know you have this.");
+    // The row says itself that they were asked once it is read again, and can be asked about another day.
+    if (held) { void refreshGiven().then((ok) => { if (ok) set(key, NEW); }); return true; }
+    // Something newer about the same work came while this was written: nobody has seen it yet.
+    void markInboxRead(key, it.note.createdAt);
+    return true;
+  };
+  try {
+    const { target, known } = await look(it, me);
+    if (target.closed) return stop(target.closed, { target });
+    if (phase === "taking" && target.taken) return finish();
+    if (phase === "taking" && target.moved) return stop(target.moved, { target });
+    const body = bodyOf(it.note, target), again = before.sent?.body === body ? before.sent : undefined;
+    if (it.note.kind === "message") {
+      const clientId = again?.clientId ?? newClientId();
+      set(key, { target, sent: { body, clientId, known: [] } });
+      const r = await api.portal<{ message?: unknown }>(it.account, "POST", `${talkPath(it, it.note.conversationId)}/messages`, { body, clientId, replyTo: it.note.messageId });
+      const m = parseMessage(r?.message);
+      if (m) void noteSaid(it, m);
+      return finish();
+    }
+    if (Array.from(body).length > COMMENT_LIMIT) return stop(`Keep it under ${COMMENT_LIMIT.toLocaleString("en")} characters.`, { target });
+    if (again) {
+      const comments = commentsIn(await api.portal(it.account, "GET", `${taskPath(it.note)}/comments`, undefined, { cache: "no-store" }));
+      if (arrived(comments, me, again)) return finish();
+    }
+    set(key, { target, sent: { body, clientId: "", known: again?.known ?? known } });
+    await api.portal(it.account, "POST", `${taskPath(it.note)}/comments`, { body, ...(target.parentId ? { parentId: target.parentId } : {}) });
+    return finish();
+  } catch (e) {
+    return stop(unclear(e) ? `Mini could not confirm that this was sent. ${explain(e)} Sending it again never posts it twice.` : `Not sent. ${explain(e)}`);
+  }
+}
+
+/** Send what is in the box. True when it went. */
+export const sendAnswer = async (key: string): Promise<boolean> => { const { text } = now(key); return text.trim() ? send(key, "sending", "Replied", (n, t) => answerBody(n, t, text)) : false; };
+/** Send these words, whatever is in the box here: a reply written on the paired phone (state/phoneInbox.ts). */
+export const sendWords = (key: string, text: string): Promise<boolean> => (text.trim() ? send(key, "sending", "Replied", (n, t) => answerBody(n, t, text)) : Promise.resolve(false));
+/** "I have this": whoever gave it is told. The task or the item is read first, so nobody takes what has moved on. */
+export const takeIt = (key: string): Promise<boolean> => send(key, "taking", "You have this", haveBody);
+
+/** Gives the task to whoever asked for it back. The task is read first, so one that somebody else has by now stays with them. */
+export async function giveBack(key: string): Promise<boolean> {
+  const it = itemAt(key), me = it && readerOf(it.account), before = now(key);
+  if (!it || !me || it.note.kind !== "task" || before.phase !== "idle") return false;
+  const n = it.note, stop = (notice: string, tried = before.tried): false => { set(key, { phase: "idle", notice, tried }); return false; };
+  set(key, { phase: "giving", notice: "" });
+  try {
+    const r = await api.portal<Record<string, unknown>>(it.account, "GET", taskPath(n), undefined, { cache: "no-store" });
+    const comments = commentsIn(r), task = (isObj(r?.task) ? r.task : r) as TaskNow, { closed, to } = commentTarget(n, comments, me);
+    if (closed || !to) return stop(closed ?? "Open the task to give it back.");
+    const holder = holderOf(task);
+    // It is with them when an earlier try went through after all.
+    if (holder?.id !== to.id || !before.tried) {
+      const moved = movedOn(holder, me);
+      if (moved) return stop(moved);
+      set(key, { tried: true });
+      // `base`: the Portal refuses when somebody gave the task to another person since it was read.
+      await api.portal(it.account, "PATCH", taskPath(n), { assignee: `user:${to.id}`, base: task });
+    }
+    // Being given the task tells them already; the note says on the task that it came back, so losing it stops nothing.
+    if (!comments.some((c) => !c.from && c.author.id === me && c.createdAt > n.createdAt && c.body === backBody(to)))
+      await api.portal(it.account, "POST", `${taskPath(n)}/comments`, { body: backBody(to), parentId: n.commentId }).catch(() => undefined);
+    set(key, { ...NEW, phase: "done", done: "Given back" });
+    announce(`${to.name} has this now.`);
+    void markInboxRead(key, n.createdAt);
+    return true;
+  } catch (e) {
+    const maybe = unclear(e);
+    return stop(maybe ? `Mini could not confirm that this went back. ${explain(e)} Try again; it is never given twice.` : `Not given back. ${explain(e)}`, maybe && now(key).tried);
+  }
+}
+
+/** A thumbs up on the comment or the message a row is about: whoever wrote it sees it there, and gets no notification. */
+export async function nod(key: string): Promise<boolean> {
+  const it = itemAt(key), me = it && readerOf(it.account);
+  if (!it || !me || (it.note.kind !== "task" && it.note.kind !== "message") || now(key).phase !== "idle") return false;
+  const n = it.note, stop = (notice: string): false => { set(key, { phase: "idle", notice }); return false; };
+  const finish = (says: string): true => {
+    set(key, { ...NEW, phase: "done", done: answersFor(n, me).nod === "Thanks" ? "Thanks sent" : "Got it" });
+    announce(says);
+    void markInboxRead(key, n.createdAt);
+    return true;
+  };
+  set(key, { phase: "nodding", notice: "" });
+  try {
+    if (n.kind === "message") {
+      // "On" said twice is still on, so a try whose answer was lost can go again.
+      await api.portal(it.account, "POST", `${talkPath(it, n.conversationId)}/messages/${enc(n.messageId)}/reactions`, { emoji: NOD, on: true });
+      return finish("Your thumbs up is on the message.");
+    }
+    const r = await api.portal<{ comments?: unknown[] }>(it.account, "GET", `${taskPath(n)}/comments`, undefined, { cache: "no-store" });
+    const raw = (Array.isArray(r?.comments) ? r.comments : []).filter(isObj).find((c) => c.id === n.commentId), { closed, to } = commentTarget(n, commentsIn(r), me);
+    if (closed) return stop(closed);
+    // The Portal takes a second one as taking it off, so one that is there already is left alone.
+    const there = isObj(raw?.thread) && Array.isArray(raw.thread.reactions) ? raw.thread.reactions : [];
+    if (!there.some((x) => isObj(x) && x.emoji === NOD && x.userId === me)) await api.portal(it.account, "POST", `${taskPath(n)}/comments/${enc(n.commentId)}/reactions`, { emoji: NOD });
+    return finish(to ? `${to.name} sees your thumbs up on the task.` : "Your thumbs up is on the task.");
+  } catch (e) {
+    // An older Portal keeps none on a message.
+    if (n.kind === "message" && e instanceof HostError && e.status === 404) return stop("A thumbs up can't be left on this message. Reply instead.");
+    return stop(unclear(e) ? `Mini could not confirm that this went. ${explain(e)}` : `Not sent. ${explain(e)}`);
+  }
+}
+
+/** For tests. */
+export function resetAnswersForTests(): void { answers.value = new Map(); }

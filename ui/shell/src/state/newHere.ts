@@ -10,9 +10,9 @@
 export const JOINED_LATELY_MS = 14 * 864e5;
 /** The card goes by itself this long after it first showed. */
 export const WELCOME_MS = 3 * 864e5;
-const KNOWN_MAX = 400, PEOPLE_MAX = 5, THINGS_MAX = 3;
+const KNOWN_MAX = 400, HEARD_MAX = 60, PEOPLE_MAX = 5, THINGS_MAX = 3;
 
-export interface Mine { /** Scope keys of places that are no news. */ known: string[]; /** Places being welcomed to, and since when. */ since: Record<string, number> }
+export interface Mine { /** Scope keys of places that are no news. */ known: string[]; /** Places being welcomed to, and since when. */ since: Record<string, number>; /** Hellos from teammates that were seen. */ heard?: string[] }
 export type Book = Record<string, Mine>;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -21,7 +21,7 @@ export function parseBook(v: unknown): Book {
   for (const [who, m] of Object.entries(isObj(v) ? v : {})) {
     if (!isObj(m) || !Array.isArray(m.known)) continue;
     const since = Object.fromEntries(Object.entries(isObj(m.since) ? m.since : {}).filter((e): e is [string, number] => typeof e[1] === "number" && Number.isFinite(e[1])));
-    book[who] = { known: m.known.filter((k) => typeof k === "string").slice(-KNOWN_MAX), since };
+    book[who] = { known: m.known.filter((k) => typeof k === "string").slice(-KNOWN_MAX), since, ...(Array.isArray(m.heard) ? { heard: m.heard.filter((k): k is string => typeof k === "string").slice(-HEARD_MAX) } : {}) };
   }
   return book;
 }
@@ -34,13 +34,16 @@ export const greeted = (m: Mine, place: string, now: number): Mine => (m.since[p
 /** This place is no news any more. */
 export function known(m: Mine, place: string): Mine {
   const { [place]: _gone, ...since } = m.since;
-  return { known: [...m.known.filter((k) => k !== place), place].slice(-KNOWN_MAX), since };
+  return { ...m, known: [...m.known.filter((k) => k !== place), place].slice(-KNOWN_MAX), since };
 }
+/** A hello by who left it and when, so a second one from the same teammate is news again. */
+export const helloKey = (h: { id: string; seq: number }): string => `${h.id}@${h.seq}`;
+export const heard = (m: Mine, keys: readonly string[]): Mine => (keys.length ? { ...m, heard: [...(m.heard ?? []).filter((k) => !keys.includes(k)), ...keys].slice(-HEARD_MAX) } : m);
 export const isNews = (m: Mine, place: string, now: number): boolean => !m.known.includes(place) && now - (m.since[place] ?? now) < WELCOME_MS;
 
 // ------------------------------------------------------------------ who
 
-export interface Member { userId: string; name: string; role: string }
+export interface Member { userId: string; name: string; role: string; /** The address they sign in with. Never shown here. */ mail?: string }
 export interface Face { id: string; name: string; /** What to say about them; absent for anyone else. */ word?: string; here: boolean }
 
 /** Whoever helps most first: who leads it, who is here now, who looks after it, then by name. */
@@ -65,24 +68,27 @@ export function parseBoard(raw: unknown): OnBoard {
   const str = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
   const tasks = (Array.isArray(r.tasks) ? r.tasks : []).filter(isObj).flatMap((t) => {
     const id = str(t.id), title = str(t.title), column = str(t.column);
-    return id && title && column ? [{ id, title, column, due: str(t.due), assignee: str(t.assignee) }] : [];
+    return id && title && column ? [{ id, title, column, due: str(t.due), assignee: str(t.assignee) ?? str(t.assigneeLabel) }] : [];
   });
   return { tasks, done };
 }
 
 export interface ShelfThing { id: string; title: string; note?: string }
-export type Thing = { key: string; title: string; sub: string } & ({ kind: "task"; taskId: string } | { kind: "shelf"; entryId: string });
+export type Thing = { key: string; title: string; sub: string } & ({ kind: "task"; taskId: string; /** Kept for them and nobody has it: theirs when they take it. */ take?: true } | { kind: "shelf"; entryId: string } | { kind: "hello"; eventId: string });
 
 const byDue = (a: BoardTask, b: BoardTask) => (a.due ?? "9999").localeCompare(b.due ?? "9999");
 /**
  * What matters now, the first thing to do first: a task that is already theirs, then what the team keeps on its shelf, and when no
- * task is theirs, one that nobody has. `mayTake`: they can change tasks here.
+ * task is theirs, one that nobody has. `mayTake`: they can change tasks here. `from`: who gave them a task as their first one, by the
+ * task's id: it leads, and one that was kept for them before they were here waits for them to take it.
  */
-export function thingsFirst(board: OnBoard, shelf: readonly ShelfThing[], me: string, mayTake: boolean, day: (key: string) => string): Thing[] {
-  const open = board.tasks.filter((t) => t.column !== board.done).sort(byDue), mine = open.filter((t) => t.assignee === `user:${me}`);
+export function thingsFirst(board: OnBoard, shelf: readonly ShelfThing[], me: string, mayTake: boolean, day: (key: string) => string, from: ReadonlyMap<string, string> = new Map()): Thing[] {
+  const open = board.tasks.filter((t) => t.column !== board.done).sort(byDue), mine = open.filter((t) => t.assignee === `user:${me}`).sort((a, b) => Number(from.has(b.id)) - Number(from.has(a.id)));
+  const yours = (t: BoardTask) => task(t, from.has(t.id) ? `From ${from.get(t.id)}` : "Yours");
   const task = (t: BoardTask, said: string): Thing => ({ kind: "task", key: `task:${t.id}`, taskId: t.id, title: t.title, sub: t.due ? `${said}, due ${day(t.due)}` : said });
-  const free = mine.length || !mayTake ? undefined : open.find((t) => !t.assignee);
+  const waits = mayTake ? open.find((t) => !t.assignee && from.has(t.id)) : undefined, free = mine.length || waits || !mayTake ? undefined : open.find((t) => !t.assignee);
+  const lead: Thing[] = waits ? [{ ...task(waits, `Kept for you by ${from.get(waits.id)}`), take: true } as Thing] : [];
   const kept = shelf.map((s): Thing => ({ kind: "shelf", key: `shelf:${s.id}`, entryId: s.id, title: s.title, sub: s.note ? `On the team shelf: ${s.note}` : "On the team shelf" }));
-  const rest = [...mine.slice(1).map((t) => task(t, "Yours")), ...(free ? [task(free, "Nobody has this yet")] : [])];
-  return [...mine.slice(0, 1).map((t) => task(t, "Yours")), ...kept.slice(0, 2), ...rest].slice(0, THINGS_MAX);
+  const rest = [...mine.slice(1).map(yours), ...(free ? [task(free, "Nobody has this yet")] : [])];
+  return [...lead, ...mine.slice(0, 1).map(yours), ...kept.slice(0, 2), ...rest].slice(0, THINGS_MAX);
 }

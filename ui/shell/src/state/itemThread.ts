@@ -1,5 +1,5 @@
 // The one discussion the sheet shows (frame/ItemDiscussion.tsx): its messages from the Portal, kept live, and everything a person
-// does in it: write, resolve, hand over. Loaded with the sheet; the index and the counts are itemDiscussions.ts.
+// does in it: write, resolve, hand over, mark what was decided. Loaded with the sheet; the index and the counts are itemDiscussions.ts.
 //
 // The channel is found by the item's title (`discussionTitle`), never by the id a teammate's index entry names. It is made by the
 // first message, not by looking.
@@ -7,11 +7,12 @@ import { effect, signal, untracked } from "@preact/signals";
 import { latestSeq, mergeOlder, oldestSeq, olderPage, upsert, type Names, type Person } from "@mini/sdk/conversations";
 import { MESSAGE_LIMITS, parseConversation, parseMessage, userAddress, utf8Bytes, type Address, type CollabScope, type MailItem, type Message, type MiniEvent } from "@mini/types";
 import { discussionTitle } from "@mini/types/itemDiscussion";
+import { DID_ITS_DISCUSSION, didHandOver } from "@mini/types/teamActivity";
 import { HostError, api, explain } from "../api/client";
 import { bareId, changeEntry, entryOf, eventIn, indexOf, loadIndex, markRead, orgPath } from "./itemDiscussions";
-import type { Actor, DiscussedItem, DiscussionChange } from "./itemDiscussionsLogic";
-import { HANDOVER_SUBJECT, handoverBody, wireBody } from "./itemThreadLogic";
-import { sharedRef } from "./sharedItems";
+import type { Actor, Decision, DiscussedItem, DiscussionChange } from "./itemDiscussionsLogic";
+import { HANDOVER_SUBJECT, NO_WORDS, handoverBody, lineOf, wireBody, type Looked } from "./itemThreadLogic";
+import { itemDid, sharedRef } from "./sharedItems";
 import { eventTaps } from "./store";
 
 export interface Thread {
@@ -27,6 +28,8 @@ export interface Thread {
   messages: Message[];
   /** There are older messages than these. */
   more: boolean;
+  /** Decided messages that are not among these, as they were found (`lookFor`). */
+  looked: Looked;
 }
 export const thread = signal<Thread | null>(null);
 
@@ -83,11 +86,15 @@ export function readThread(): void {
 }
 const sentRead = new Map<string, number>();
 
+/** What the index should say the newest message is. */
+const healFrom = (item: DiscussedItem, last: Message, names: Names): DiscussionChange =>
+  ({ kind: "heal", seq: last.seq, at: last.at, by: { id: last.from.startsWith("user:") ? last.from.slice(5) : item.scope.self?.id ?? "", name: nameFor(names, last.from) ?? "A teammate" } });
+
 /** Show an item's discussion. What another item's thread was doing no longer counts. */
 export async function openThread(item: DiscussedItem): Promise<void> {
   const ref = refOf(item), before = thread.peek();
   // The same item again (a retry, a reconnect) keeps its messages on screen while it reads.
-  thread.value = before?.ref === ref && before.conversation ? { ...before, item } : { ref, item, status: "loading", conversation: null, canWrite: item.scope.capabilities.canWrite, names: {}, messages: [], more: false };
+  thread.value = before?.ref === ref && before.conversation ? { ...before, item } : { ref, item, status: "loading", conversation: null, canWrite: item.scope.capabilities.canWrite, names: {}, messages: [], more: false, looked: {} };
   try {
     if (untracked(() => indexOf(item.scope))?.status !== "ready") await loadIndex(item.scope);
     const entry = untracked(() => entryOf(item)), may = item.scope.capabilities.canWrite;
@@ -104,14 +111,15 @@ export async function openThread(item: DiscussedItem): Promise<void> {
       // Read again after a long gap, the newest page may not reach what was held: only the page then, with the rest above it.
       const joined = !page.length || !t.messages.length || oldestSeq(page) <= latestSeq(t.messages) + 1;
       const list = joined ? messages : page;
-      return { status: "ready", error: undefined, conversation: c.id, canWrite, names: { ...t.names, ...c.names }, messages: list, more: oldestSeq(list) > 1 && list.length > 0 };
+      return { status: "ready", error: undefined, conversation: c.id, canWrite, names: { ...t.names, ...c.names }, messages: list, more: oldestSeq(list) > 1 && list.length > 0,
+        // What could not be read before is asked for again.
+        looked: Object.fromEntries(Object.entries(t.looked).filter(([, m]) => m !== "unread")) };
     });
     readThread();
     // The index can lag when whoever wrote last lost their connection right after, and it can be plain wrong.
     const last = page.at(-1);
     if (last && canWrite && entry?.lastSeq !== last.seq) {
-      const by = last.from.startsWith("user:") ? last.from.slice(5) : item.scope.self?.id ?? "";
-      await changeEntry(item, c.id, { kind: "heal", seq: last.seq, at: last.at, by: { id: by, name: nameFor(c.names ?? {}, last.from) ?? "A teammate" } }).catch(() => {});
+      await changeEntry(item, c.id, healFrom(item, last, c.names ?? {})).catch(() => {});
     }
   } catch (e) {
     patch(ref, (t) => ({ status: t.messages.length ? "ready" : "failed", error: explain(e) }));
@@ -127,6 +135,38 @@ export async function loadOlder(): Promise<void> {
   patch(t.ref, (now) => { const r = mergeOlder(now.messages, got, at); return { messages: r.list as Message[], more: r.more }; });
 }
 
+/** Read back until a message is here. False when it is not in the discussion, or could not be reached. */
+export async function reach(ref: string, m: Pick<Message, "id" | "seq">): Promise<boolean> {
+  for (;;) {
+    const t = thread.peek();
+    if (t?.ref !== ref) return false;
+    if (t.messages.some((x) => x.id === m.id)) return true;
+    const at = oldestSeq(t.messages);
+    if (!t.more || at <= m.seq) return false;
+    try { await loadOlder(); } catch { return false; }
+    const now = thread.peek();
+    if (now?.ref === ref && now.more && oldestSeq(now.messages) >= at) return false;
+  }
+}
+
+/** Look for messages that are older than what is on screen, one read each. The ids the discussion does not have are answered. */
+export async function lookUp(ref: string, list: readonly Pick<Message, "id" | "seq">[]): Promise<string[]> {
+  const t = thread.peek(), id = t?.conversation;
+  if (t?.ref !== ref || !id) return [];
+  const found = await Promise.all(list.map(async (d): Promise<[string, Message | null | "unread"]> => {
+    try { return [d.id, (await history(t.item.scope, id, `since=${d.seq - 1}&limit=1`)).find((m) => m.id === d.id) ?? null]; } catch { return [d.id, "unread"]; }
+  }));
+  patch(ref, (now) => (now.conversation === id ? { looked: { ...now.looked, ...Object.fromEntries(found) } } : {}));
+  void learnNames(ref);
+  return found.flatMap(([gone, m]) => (m === null ? [gone] : []));
+}
+
+/** Look for decided messages. A decision whose message is not there is taken off the item, by someone who may write: nobody can say what it rests on. */
+export async function lookFor(ref: string, list: readonly Decision[]): Promise<void> {
+  const t = thread.peek(), gone = await lookUp(ref, list);
+  if (t?.canWrite && t.conversation) for (const id of gone) await changeEntry(t.item, t.conversation, { kind: "undecide", id }).catch(() => {});
+}
+
 // ---------------------------------------------------------------- live
 
 async function catchUp(t: Thread): Promise<void> {
@@ -140,10 +180,10 @@ async function catchUp(t: Thread): Promise<void> {
   } catch { /* the next event or reconnect reads again */ }
 }
 
-/** Someone wrote or was mentioned whose name is not known: the conversation has the names. */
-async function learnNames(ref: string): Promise<void> {
+/** Someone wrote, was mentioned or is among `also` whose name is not known: the conversation has the names. */
+export async function learnNames(ref: string, also: readonly string[] = []): Promise<void> {
   const t = thread.peek();
-  if (t?.ref !== ref || !t.conversation || t.messages.every((m) => nameFor(t.names, m.from) && m.mentions.every((a) => nameFor(t.names, a) || a.includes("@")))) return;
+  if (t?.ref !== ref || !t.conversation || also.every((a) => nameFor(t.names, a)) && t.messages.every((m) => nameFor(t.names, m.from) && m.mentions.every((a) => nameFor(t.names, a) || a.includes("@")))) return;
   try {
     const c = parseConversation((await call<{ conversation?: unknown }>(t.item.scope, "GET", `conversations/${enc(t.conversation)}`))?.conversation);
     if (c?.names) patch(ref, (now) => ({ names: { ...now.names, ...c.names } }));
@@ -214,16 +254,37 @@ async function say(t: Thread, body: string, clientId: string, then: (m: Message,
   try { await changeEntry(item, id, then(message, by)); return { message, noted: null }; } catch (e) { return { message, noted: explain(e) }; }
 }
 
-/** Send what is in the composer. Null when it went, else why not; the draft is the caller's to keep. */
-export async function sendComment(t: Thread, d: Draft): Promise<string | null> {
+/** What became of something said. `warning`: it went, and there is something the person should still know. */
+export type Said = { ok: true; warning?: string } | { ok: false; message: string };
+
+/** Send what is in the composer; when it did not go, the draft is the caller's to keep. */
+export async function sendComment(t: Thread, d: Draft): Promise<Said> {
   const body = wireBody(d.text, d.picked);
-  if (!body) return null;
+  if (!body) return { ok: true };
   const clientId = d.sent?.body === body ? d.sent.clientId : newId();
   keepDraft(t.ref, { ...d, sent: { body, clientId } });
+  return sendWords(t, d.picked, body, clientId, () => drafts.delete(t.ref));
+}
+
+/** Send a comment's body, or a question's. `gone`: it is on the Portal, whatever else is to be said of it. */
+export async function sendWords(t: Thread, picked: readonly Person[], body: string, clientId: string, gone: (m: Message) => void, subject?: string): Promise<Said> {
   try {
-    // The message is sent whether or not the index took it: the next person to open the discussion puts that right.
-    await say(t, body, clientId, (m, by) => ({ kind: "said", seq: m.seq, at: m.at, by }));
-    drafts.delete(t.ref);
+    const known = !!untracked(() => entryOf(t.item));
+    const { message, noted } = await say(t, body, clientId, (m, by) => ({ kind: "said", seq: m.seq, at: m.at, by }), subject);
+    gone(message);
+    // When the index did not take it, the next person to open the discussion puts that right. For the first comment nobody can.
+    if (noted && !known) return { ok: true, warning: `Your comment is sent, but teammates will not see this discussion listed. ${noted}` };
+    const missed = message.mentions.length ? await notReached(t.ref, message.mentions, picked) : [];
+    return missed.length ? { ok: true, warning: cannotOpen(missed, t.item.scope) } : { ok: true };
+  } catch (e) { return { ok: false, message: isReadOnly(e) ? "You can read this discussion but not write in it." : explain(e) }; }
+}
+
+/** Write one line in an item's discussion while its sheet need not be open. The same `clientId` is the same message. Null when it went, else why not. */
+export async function answerThread(item: DiscussedItem, text: string, clientId: string): Promise<string | null> {
+  try {
+    const c = await join(item);
+    const t: Thread = { ref: refOf(item), item, status: "ready", conversation: c.id, canWrite: true, names: c.names ?? {}, messages: [], more: false, looked: {} };
+    await say(t, text, clientId, (m, by) => ({ kind: "said", seq: m.seq, at: m.at, by }));
     return null;
   } catch (e) { return isReadOnly(e) ? "You can read this discussion but not write in it." : explain(e); }
 }
@@ -231,28 +292,65 @@ export async function sendComment(t: Thread, d: Draft): Promise<string | null> {
 /** Resolve, reopen, or take back who it is with. Null when done, else why not. */
 export async function mark(t: Thread, kind: "resolve" | "reopen" | "done"): Promise<string | null> {
   if (!t.conversation) return null;
-  try { await changeEntry(t.item, t.conversation, kind === "resolve" ? { kind, at: Date.now(), by: meIn(t.item.scope) } : { kind }); return null; }
+  try { await changeEntry(t.item, t.conversation, kind === "resolve" ? { kind, at: Date.now(), by: meIn(t.item.scope) } : { kind }); }
   catch (e) { return explain(e); }
+  if (kind === "resolve") itemDid(t.item, DID_ITS_DISCUSSION);
+  return null;
 }
 
-export type HandResult = { ok: true; warning?: string } | { ok: false; message: string };
+/** Put a message among what was decided about the item, or put one back as it was. `text`: its line, when that is not all of the message. Null when done, else why not. */
+export async function decide(t: Thread, what: Message | Decision, nameOf: (address: string) => string, text?: string): Promise<string | null> {
+  if (!t.conversation) return null;
+  const decision = "body" in what ? { id: what.id, seq: what.seq, text: text ?? (lineOf(what, nameOf) || NO_WORDS), by: meIn(t.item.scope), at: Date.now() } : what;
+  try {
+    // The index does not have the item when whoever wrote last lost their connection right after.
+    const last = t.messages.at(-1);
+    if (last && !untracked(() => entryOf(t.item))) await changeEntry(t.item, t.conversation, healFrom(t.item, last, t.names));
+    await changeEntry(t.item, t.conversation, { kind: "decide", decision });
+    return null;
+  } catch (e) { return isReadOnly(e) ? "You can read this discussion but not change it." : explain(e); }
+}
+export async function undecide(t: Thread, id: string): Promise<string | null> {
+  if (!t.conversation) return null;
+  try { await changeEntry(t.item, t.conversation, { kind: "undecide", id }); return null; }
+  catch (e) { return isReadOnly(e) ? "You can read this discussion but not change it." : explain(e); }
+}
+
 /** Hand the item to someone: a message in the discussion that mentions them, and "With Priya, from Sara" for everyone. */
-export async function handOver(t: Thread, to: Actor, note: string, clientId: string): Promise<HandResult> {
+export async function handOver(t: Thread, to: Actor, note: string, clientId: string): Promise<Said> {
   if (!userAddress(to.id)) return { ok: false, message: "That person cannot be reached from here." };
   try {
     const { noted } = await say(t, handoverBody(to.id, note), clientId, (m, by) => ({ kind: "hand", seq: m.seq, at: m.at, by, to }), HANDOVER_SUBJECT);
+    itemDid(t.item, didHandOver(to.name));
     if (noted) return { ok: true, warning: `${to.name} was told, but Mini could not show the item as with them. ${noted}` };
-    return (await reached(t.ref, `user:${to.id}`)) ? { ok: true } : { ok: true, warning: `${to.name} cannot open this ${t.item.scope.kind}, so they were not told.` };
+    if (!(await notReached(t.ref, [`user:${to.id}`], [])).length) return { ok: true };
+    // Nobody is told an item is with someone who cannot open it.
+    const id = thread.peek()?.conversation;
+    if (id) await changeEntry(t.item, id, { kind: "done" }).catch(() => {});
+    return { ok: true, warning: cannotOpen([to.name], t.item.scope) };
   } catch (e) { return { ok: false, message: isReadOnly(e) ? "You can look here but not hand things over." : explain(e) }; }
 }
+/**
+ * Hand an item over without its discussion being up, as when somebody hands over all of their work at once. The line goes into the
+ * discussion the item has. Throws when either half did not happen.
+ */
+export async function handItem(item: DiscussedItem, to: Actor, clientId: string): Promise<void> {
+  const by = meIn(item.scope), { id } = await join(item);
+  const r = await call<{ message?: unknown }>(item.scope, "POST", `conversations/${enc(id)}/messages`, { body: handoverBody(to.id, ""), clientId, subject: HANDOVER_SUBJECT });
+  const m = parseMessage(r?.message);
+  if (!m) throw new Error("The Portal did not answer properly.");
+  await changeEntry(item, id, { kind: "hand", seq: m.seq, at: m.at, by, to });
+}
+
 export const newClientId = newId;
 
-/** Whether a mention reached someone: the Portal brings in whoever may see the place. Yes when it cannot be asked. */
-async function reached(ref: string, who: Address): Promise<boolean> {
+const cannotOpen = (names: string[], s: CollabScope): string => `${new Intl.ListFormat("en").format(names)} cannot open this ${s.kind}, so they were not told.`;
+/** Who a mention did not reach, by name: the Portal brings in whoever may see the place. Nobody when it cannot be asked. */
+async function notReached(ref: string, who: readonly Address[], picked: readonly Person[]): Promise<string[]> {
   const t = thread.peek();
-  if (t?.ref !== ref || !t.conversation) return true;
+  if (t?.ref !== ref || !t.conversation) return [];
   try {
     const c = parseConversation((await call<{ conversation?: unknown }>(t.item.scope, "GET", `conversations/${enc(t.conversation)}`))?.conversation);
-    return !c || c.members.includes(who);
-  } catch { return true; }
+    return who.filter((a) => c && a.startsWith("user:") && !c.members.includes(a)).map((a) => picked.find((p) => p.address === a)?.name ?? nameFor(t.names, a) ?? "Someone");
+  } catch { return []; }
 }

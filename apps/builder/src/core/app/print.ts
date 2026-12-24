@@ -33,6 +33,8 @@ function printBoot(win: Window & { __mb?: unknown }, css: string) {
   const doc = win.document;
   let clean: (() => void) | null = null;
 
+  // Where a browser never sends `afterprint`, a press or a key in the page says that the print window is gone.
+  const BACK = ["pointerdown", "keydown"];
   const print = async (part: unknown, title?: unknown): Promise<"printed" | "saved"> => {
     clean?.();
     const el = part && typeof part === "object" && (part as Element).nodeType === 1 && doc.contains(part as Element) ? (part as HTMLElement) : null;
@@ -54,12 +56,19 @@ function printBoot(win: Window & { __mb?: unknown }, css: string) {
     }
     doc.title = name;
     let begun = false;
-    const before = () => void (begun = true);
+    let isBack: () => void = () => undefined;
+    const back = new Promise<void>((resolve) => { isBack = resolve; });
+    const before = () => {
+      begun = true;
+      for (const name of BACK) win.addEventListener(name, isBack, true);
+    };
     const done = () => {
       if (clean !== done) return;
       clean = null;
       win.removeEventListener("beforeprint", before);
       win.removeEventListener("afterprint", done);
+      for (const name of BACK) win.removeEventListener(name, isBack, true);
+      isBack();
       for (const [e, as] of marked) e.removeAttribute(as);
       style.remove();
       doc.title = was;
@@ -74,8 +83,15 @@ function printBoot(win: Window & { __mb?: unknown }, css: string) {
     }
     // Some browsers open the window a moment after the call.
     for (let i = 0; i < 15 && !begun; i++) await new Promise((r) => setTimeout(r, 100));
-    // While the window is open the marks stay; `afterprint`, or the next print, takes them off.
-    if (begun) return "printed";
+    // An app draws its page again after this, so the answer waits until the window is closed: a page drawn under the open
+    // window would be the one on the paper. The marks stay until `afterprint` or the next print. After five minutes
+    // without a word the app goes on.
+    if (begun) {
+      const late = setTimeout(isBack, 300_000);
+      await back;
+      clearTimeout(late);
+      return "printed";
+    }
     const copy = el.cloneNode(true) as HTMLElement;
     const drawn = Array.from(el.querySelectorAll("canvas"));
     Array.from(copy.querySelectorAll("canvas")).forEach((c, i) => {
@@ -88,12 +104,15 @@ function printBoot(win: Window & { __mb?: unknown }, css: string) {
       c.replaceWith(img);
     });
     for (const e of Array.from(copy.querySelectorAll("script,button,.button,[data-no-print]"))) e.remove();
-    const styles = Array.from(doc.querySelectorAll("style")).map((s) => s.textContent ?? "").join("\n").replace(/<\/style/gi, "<\\/style");
+    // The theme bridge asks for Mini's own variables (sanitize.ts), which a page outside Mini does not have. Without it the kit's
+    // and the app's own rules hold, on the light values set last. The page is marked light, whatever its reader's computer is set to.
+    const styles = Array.from(doc.querySelectorAll("style:not([data-mini-bridge])")).map((s) => s.textContent ?? "").join("\n").replace(/<\/style/gi, "<\\/style");
     const plain = doc.createElement("title");
     plain.textContent = name;
+    const font = (win.getComputedStyle(doc.body).fontFamily || "system-ui,sans-serif").replace(/[<>{};]/g, "");
     done();
     // style-ok: ink on paper. A printed or saved app is black on white whatever theme it is shown in
-    const page = `<!doctype html><html lang="${doc.documentElement.lang || "en"}"><head><meta charset="utf-8">${plain.outerHTML}<style>${styles}</style><style>:root{--page:#fff;--card:#fff;--text:#18181b;--muted:#52525b;--border:#d4d4d8;color-scheme:light}body{background:#fff;color:#18181b;max-width:800px;margin:0 auto;padding:32px}</style></head><body>${copy.outerHTML}</body></html>`;
+    const page = `<!doctype html><html lang="${doc.documentElement.lang || "en"}" class="light" data-theme="light"><head><meta charset="utf-8">${plain.outerHTML}<style>${styles}</style><style>:root,:root.light{--page:#fff;--card:#fff;--text:#18181b;--muted:#52525b;--border:#d4d4d8;--accent:#2459d6;--on-accent:#fff;--danger:#b8232a;color-scheme:light}body{background:#fff;color:#18181b;font-family:${font};max-width:800px;margin:0 auto;padding:32px}</style></head><body>${copy.outerHTML}</body></html>`;
     const link = doc.createElement("a");
     link.href = URL.createObjectURL(new Blob([page], { type: "text/html" }));
     link.download = `${name}.html`;

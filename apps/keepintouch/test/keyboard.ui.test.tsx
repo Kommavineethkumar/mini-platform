@@ -1,0 +1,121 @@
+// @vitest-environment happy-dom
+// The keyboard alone: one Tab stop for each list, Enter saves from every box, and focus goes somewhere sensible when its control goes.
+import { createTestHost } from "@mini/sdk/testing";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import manifest from "../manifest.json";
+import worker from "../src/worker";
+import { fakeSchedule } from "./schedule";
+
+type Listener = (v: unknown) => void;
+const shell = vi.hoisted(() => ({
+  call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
+  listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
+  settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), apps: [] as unknown,
+}));
+vi.mock("@mini/sdk", () => {
+  const call = (action: string, input: unknown) => shell.call(action, input);
+  return { mini: {
+    app: { id: "dev.mini.keepintouch" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle },
+    typed: () => ({ call }), call,
+    get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
+    updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
+    request: async () => { if (shell.apps instanceof Error) throw shell.apps; return shell.apps; },
+    on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
+    activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
+  } };
+});
+import { App } from "../src/App";
+
+let host: ReturnType<typeof createTestHost>, plan: ReturnType<typeof fakeSchedule>, restore: () => void, root: HTMLElement, wide = false;
+const settle = async (ms = 0) => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, i ? 0 : ms)); }); };
+const run = (action: string, input: unknown) => host.run<{ person: { id: string } }>(worker, action, input);
+const nameOf = (e: Element) => { const c = e.cloneNode(true) as HTMLElement; for (const x of c.querySelectorAll("[aria-hidden]")) x.remove(); return e.getAttribute("aria-label") ?? c.textContent?.trim() ?? ""; };
+const buttons = () => [...document.querySelectorAll<HTMLElement>("button,[role=menuitem]")];
+function button(name: string): HTMLElement {
+  const hit = buttons().find((b) => nameOf(b) === name) ?? buttons().find((b) => nameOf(b).startsWith(name));
+  if (!hit) throw new Error(`No “${name}” among ${buttons().map(nameOf).join(" | ")}`);
+  return hit;
+}
+const press = async (name: string) => { const b = button(name); await act(async () => { b.focus(); b.click(); }); await settle(); };
+async function type(label: string, value: string) {
+  const el = [...document.querySelectorAll<HTMLInputElement>("input,textarea")].find((i) => [...(i.labels ?? [])].some((l) => l.textContent === label) || i.getAttribute("aria-label") === label);
+  if (!el) throw new Error(`No field “${label}”`);
+  await act(async () => { el.focus(); el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  return el;
+}
+const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await settle(); };
+async function mount() { await act(async () => { render(<App />, root); }); await settle(); }
+
+const boxes = () => vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+beforeEach(() => {
+  plan = fakeSchedule();
+  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10), caps: plan.caps });
+  shell.settings = {}; shell.apps = []; shell.cap = (c, op, args) => host.ctx.cap(c, op, args);
+  restore = host.clock.install();
+  shell.call = (action, input) => host.run(worker, action, input);
+  shell.listeners.clear(); shell.ticks.length = 0; shell.setTitle.mockClear(); shell.view.params = {};
+  wide = false;
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("860") && wide, addEventListener() {}, removeEventListener() {} }));
+  boxes();
+  root = document.createElement("div"); document.body.append(root);
+});
+afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+const add = async (name: string, x: Record<string, unknown> = {}) => (await run("keepintouch.person.add.v1", { name, ...x })).person.id;
+
+const stops = () => [...root.querySelectorAll<HTMLElement>(".kt-card button")].filter((b) => b.tabIndex === 0);
+
+describe("the lists of people", () => {
+  it("are one stop for Tab each, and the stop follows the arrow keys", async () => {
+    for (const name of ["Ana", "Ben", "Carla", "Dan"]) await add(name);
+    await mount();
+    expect(new Set(stops().map((b) => b.closest("li")))).toHaveProperty("size", 1);
+    const first = root.querySelector<HTMLElement>(".kt-card button");
+    first?.focus();
+    await key(first ?? root, "ArrowDown");
+    expect(stops()).toContain(document.activeElement);
+    expect(new Set(stops().map((b) => b.closest("li")))).toHaveProperty("size", 1);
+  });
+  it("take the keyboard to a person opened with it in a wide pane, and Escape brings it back", async () => {
+    await add("Ana"); await add("Ben");
+    wide = true;
+    await mount();
+    await press("Ben");
+    expect(document.activeElement?.tagName).toBe("ASIDE");
+    await key(document.activeElement ?? root, "Escape");
+    await settle(30);
+    expect(document.activeElement?.closest("li")?.textContent).toContain("Ben");
+  });
+  it("keep the keyboard among the circles when the button for more of them goes", async () => {
+    for (let i = 0; i < 8; i++) await add(`Person ${i}`, { circles: [`Circle ${i}`] });
+    await mount();
+    await press("2 more");
+    expect(nameOf(document.activeElement ?? root)).toMatch(/^Circle/);
+  });
+});
+
+it("steps out of a half written note with Escape, and only then puts the person away", async () => {
+  await add("Ana");
+  wide = true;
+  await mount();
+  await press("Ana");
+  const line = await type("Something worth remembering", "Moves in March");
+  await key(line, "Escape");
+  expect(line.isConnected).toBe(true);
+  expect(line.value).toBe("Moves in March");
+  expect(nameOf(document.activeElement ?? root)).toBe("Add this note");
+  await key(document.activeElement ?? root, "Escape");
+  expect(document.querySelector("aside")).toBeNull();
+});
+
+it("goes to Close when the last deleted person is brought back", async () => {
+  const id = await add("Ana");
+  await add("Ben");
+  await run("keepintouch.person.delete.v1", { id });
+  await mount();
+  await press("More"); await press("Deleted people");
+  await press("Bring back Ana");
+  expect(nameOf(document.activeElement ?? root)).toBe("Close");
+});

@@ -27,6 +27,7 @@ import { App } from "../src/App";
 import { fileLink, fileRefusal, linkedFile, placeFiles, withoutFilePlaces } from "../src/files/model";
 import { openLinkedFile } from "../src/files/useFileDrop";
 import { Markdown } from "../src/markdown";
+import { noteShare } from "../src/sendTo";
 import { noteBoard } from "../src/sources/board";
 
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
@@ -42,18 +43,18 @@ const command = (name: string, args: unknown) => act(async () => { for (const fn
 describe("how a note keeps a file", () => {
   it("is a link that reads back as the same place, whatever the name", () => {
     expect(fileLink(BUDGET)).toBe(LINK);
-    for (const path of [BUDGET.path, "a/[x] 50%.txt", "Note: today.md", "ರಾಜ್ಯ/వి.md", "a#b?c.md", "Makefile"]) {
+    for (const path of [BUDGET.path, "a/[x] 50%.txt", "Note: today.md", "ರಾಜ್ಯ/వి.md", "a#b?c.md", "Makefile", "README.md", "acme.inc/plan.md", "www.old/site.html"]) {
       const m = /^\[([^\]\n]*)\]\(([^)\s]+)\)$/.exec(fileLink({ path, name: path.slice(path.lastIndexOf("/") + 1) }));
       expect(linkedFile(m?.[2]), path).toBe(path);
     }
   });
   it("a web address, a way out of the workspace or a hidden file is no such link", () => {
-    for (const url of ["https://a.example/x", "javascript:alert(1)", "mailto:a@b.c", "../x", "%2e%2e/x", "/etc/passwd", "~/x", "#part", ".env", "a/.git/config", "a%0Ab", "%", "", 4]) expect(linkedFile(url), String(url)).toBeNull();
+    for (const url of ["https://a.example/x", "javascript:alert(1)", "mailto:a@b.c", "../x", "%2e%2e/x", "/etc/passwd", "~/x", "#part", ".env", "a/.git/config", "a%0Ab", "%", "", 4, "example.com", "example.com/cart", "www.example.co.uk/a/b.html", "docs/page?tab=2", "docs/page#top"]) expect(linkedFile(url), String(url)).toBeNull();
   });
   it("stands on its own lines, pictures first; several files are a list, and in a list line they stay in it", () => {
     const put = (text: string, at: number, files: Parameters<typeof placeFiles>[2], pictures = true) => { const e = placeFiles(text, at, files, pictures); return text.slice(0, e.from) + e.insert + text.slice(e.to); };
     expect(put("one", 3, [BUDGET])).toBe(`one\n\n${LINK}\n\n`);
-    expect(put("one", 3, [BUDGET, SEA, { path: "a.md", name: "a.md", kind: "file" }])).toBe(`one\n\n![sea](Trip/sea.png)\n\n- ${LINK}\n- [a.md](a.md)\n\n`);
+    expect(put("one", 3, [BUDGET, SEA, { path: "a.md", name: "a.md", kind: "file" }])).toBe(`one\n\n![sea](Trip/sea.png)\n\n- ${LINK}\n- [a.md](./a.md)\n\n`);
     // Without Pictures in notes a picture is a file like any other.
     expect(put("one", 3, [SEA], false)).toBe("one\n\n[sea.png](Trip/sea.png)\n\n");
     // Never the title: under the one there is, or under the file's own name.
@@ -76,8 +77,23 @@ describe("how a note keeps a file", () => {
   it("goes to other people as its name alone: a page, a brief, a board", () => {
     const text = `Plan\n\nSee ${LINK} and [the site](https://a.example/x)\n![sea](Trip/sea.png)\n![kept](Pictures/kept.png)\n\`\`\`\n[a](b/c.md)\n\`\`\``;
     expect(withoutFilePlaces(text)).toBe("Plan\n\nSee Budget (final).xlsx and [the site](https://a.example/x)\nsea\n![kept](Pictures/kept.png)\n```\n[a](b/c.md)\n```");
+    expect(withoutFilePlaces("[my sheet](Reports/Budget.xlsx) [READ me](./README.md) [plan.md](./acme.inc/plan.md) [Makefile](Makefile)\n![](./acme.inc/logo.png) ![s](sea.png)"))
+      .toBe("my sheet READ me plan.md Makefile\nlogo s");
+    for (const path of ["README.md", "acme.inc/plan.md", "HR/a [b].txt", "Makefile", "Note: x.md"]) expect(withoutFilePlaces(fileLink({ path, name: path.slice(path.lastIndexOf("/") + 1) })), path).not.toMatch(/\]\(|HR|acme/);
+    const acme = placeFiles("- x", 3, [{ path: "acme.inc/logo.png", name: "logo.png", kind: "picture" }], true).insert;
+    expect(acme).toContain("![logo](./acme.inc/logo.png)");
+    expect(withoutFilePlaces(acme)).not.toContain("acme");
+    expect(noteShare({ id: "n", title: "Plan", text: `See ${LINK}` })?.data.text).toBe("See Budget (final).xlsx");
     expect(JSON.stringify(noteBoard(`Plan\n\nSee ${LINK} soon`, "Plan"))).not.toContain("Reports");
   });
+});
+
+it("a web link and the person's own words go to other people exactly as written", () => {
+  for (const text of [
+    "[site](https://a.example/x.pdf) https://a.example/b/c.md <https://a.example>", "[Shop](example.com) [Shop](example.com/cart/list.html) [x](www.example.co.uk/a)", "[mail](mailto:a@b.example) [tel](tel:123) [part](#part)",
+    "![logo](https://a.example/logo.png) ![logo](example.com/logo.png)", "[a](/etc/x) [b](../up.md) [c](docs/page?tab=2) [d](docs/page#top)", "[[Reports/Budget.xlsx]] and [[Plan|the plan]]",
+    "as noted [1](sic) and [he](they), items[0](x)", "write `[Budget](Reports/Budget.xlsx)` or ``[a](b/c.md)`` like that", "Reports/Budget.xlsx (HR/Pay.xlsx) [draft] (a/b.md)", "- [ ] call Sam [x] (done)", "~~~\n[a](b/c.md)\n~~~",
+  ]) expect(withoutFilePlaces(text), text).toBe(text);
 });
 
 describe("the link in the note", () => {

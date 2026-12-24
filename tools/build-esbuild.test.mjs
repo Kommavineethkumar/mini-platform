@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { buildAppWithEsbuild, runtimeNames } from "./build-esbuild.mjs";
+import { buildAppWithEsbuild, repeatedStyles, runtimeNames } from "./build-esbuild.mjs";
 
 /** A folder with stand-ins for the kit, the SDK and Preact, and the given apps (`src/main.ts` text, and the group it names). */
 function workspace(t, apps) {
@@ -75,4 +75,22 @@ test("the names a group needs: aliases and several lines count, types and tests 
 test("an import the runtime cannot name stops the build with the file and what to do", (t) => {
   const w = workspace(t, { one: { runtime: "small", main: `import * as kit from "@mini/kit";\nconsole.log(kit);` } });
   assert.throws(() => runtimeNames([w.dir("one")]), /main\.ts: import names from @mini\/kit in braces/);
+});
+
+test("a part loaded later adds no second copy of the page's styles, and its own are in the page's", async (t) => {
+  const w = workspace(t, { lazy: { css: ".base{color:blue}", main: `import "@mini/kit";\nimport "./styles.css";\nimport("./later").then((m) => m.later());` } });
+  w.put("apps/lazy/src/later.ts", `import "./styles.css";\nimport "./later.css";\nexport const later = () => console.log("later-code");`);
+  w.put("apps/lazy/src/later.css", ".later{color:green}");
+  await buildAppWithEsbuild(w.dir("lazy"));
+  const files = w.assets("lazy"), sheets = pick(files, /\.css$/);
+  assert.equal(sheets.length, 1, `one stylesheet: ${Object.keys(files)}`);
+  assert.ok(w.html("lazy").includes(sheets[0]), "and the page loads it");
+  for (const rule of [".kit{", ".base{", ".later{"]) assert.ok(files[sheets[0]].includes(rule), rule);
+  assert.ok(pick(files, /\.js$/).length > 1, "the later part is still its own file");
+});
+
+test("a stylesheet with a file of its own is kept", () => {
+  const css = (...files) => ({ inputs: Object.fromEntries(files.map((f) => [f, {}])) });
+  const outputs = { "out/index.css": css("a.css", "b.css"), "out/same.css": css("b.css"), "out/own.css": css("b.css", "c.css"), "out/index.js": css("a.ts") };
+  assert.deepEqual(repeatedStyles({ outputs }, "out/index.css"), ["out/same.css"]);
 });

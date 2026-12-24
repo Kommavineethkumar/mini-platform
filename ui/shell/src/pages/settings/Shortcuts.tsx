@@ -6,7 +6,7 @@
 // Gestures (Gestures.tsx) sit above the list: they run the same actions.
 // The keys and the dispatch live in state/shortcuts.ts; the rules in state/shortcutsModel.ts.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, ChipGroup, Field, Kbd, Segmented, Toggle, textPx } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Field, Kbd, Segmented, Toggle, } from "@mini/kit";
 import { labHyper } from "../../state/labs";
 import { launcherApps } from "../../state/launcher";
 import {
@@ -96,7 +96,7 @@ export function swapKeys(before: Overrides, cmd: string, slot: Slot, chord: stri
 
 /** What putting one action back would give it, for the row's menu: "Put back ⌘D", or that it had no key. */
 export function putBackText(cmd: string, os: Os, own: Overrides[string] = {}): string {
-  if (own.key === undefined && own.hyper !== undefined) return "Put back the Hyper chord";
+  if (own.key === undefined && own.hyper !== undefined) return "Put back the Hyper shortcut";
   const def = defaultKeyOf(cmd, "key", os);
   return def ? `Put back ${formatChord(canonical(def, os) ?? def, os)}` : "Put back to no key";
 }
@@ -150,7 +150,7 @@ export function Shortcuts(props: PageProps) {
     setQ(""); setOnly("all"); setRec(null); setLooking(false); setPressed(null);
     const cmd = cmdForRow(wanted, (c) => actions.some((e) => e.cmd === c));
     clearTimeout(recordSoon.current);
-    recordSoon.current = setTimeout(() => { setRec({ cmd, slot: "key" }); say("Press the new chord. Esc cancels."); }, 80);
+    recordSoon.current = setTimeout(() => { setRec({ cmd, slot: "key" }); say("Press the new shortcut. Esc cancels."); }, 80);
   }, [wanted, actions]);
   // No key runs anything while a chord is being recorded; leaving the page ends recording and the lit map.
   useEffect(() => { recordingChord.value = !!rec || looking; }, [rec, looking]);
@@ -247,8 +247,8 @@ export function Shortcuts(props: PageProps) {
     setPressed(c); setLooking(false); say(saidOf(c));
   };
 
-  const startRecord = (cmd: string, slot: Slot) => { setLooking(false); setRec({ cmd, slot }); say(slot === "hyper" ? `Recording a Hyper chord for ${titleOf(cmd)}. Press a key. Esc cancels.` : `Recording a key for ${titleOf(cmd)}. Press the new chord. Esc cancels.`); };
-  const removeKey = (cmd: string, slot: Slot) => { const before = prefs.overrides; void save(assign(before, cmd, slot, null, opts), `${titleOf(cmd)} has no ${slot === "hyper" ? "Hyper chord" : "key"} now.`, before); };
+  const startRecord = (cmd: string, slot: Slot) => { setLooking(false); setRec({ cmd, slot }); say(slot === "hyper" ? `Recording a Hyper shortcut for ${titleOf(cmd)}. Press a key. Esc cancels.` : `Recording a key for ${titleOf(cmd)}. Press the new shortcut. Esc cancels.`); };
+  const removeKey = (cmd: string, slot: Slot) => { const before = prefs.overrides; void save(assign(before, cmd, slot, null, opts), `${titleOf(cmd)} has no ${slot === "hyper" ? "Hyper shortcut" : "key"} now.`, before); };
   const resetOne = (cmd: string) => {
     const before = prefs.overrides, next = resetTo(before, cmd);
     // Its default may be someone else's key by now: said at once, and listed under Conflicts, where it can be put right.
@@ -285,7 +285,7 @@ export function Shortcuts(props: PageProps) {
   const recorder = (r: Recording) => (
     <div class="sc-rec">
       <span ref={box} class="inp sc-rec-box" tabIndex={0} role="textbox" aria-readonly="true"
-        aria-label={r.slot === "hyper" ? `Press a key for the Hyper chord of ${titleOf(r.cmd)}` : `Press the new shortcut for ${titleOf(r.cmd)}`}
+        aria-label={r.slot === "hyper" ? `Press a key for the Hyper shortcut of ${titleOf(r.cmd)}` : `Press the new shortcut for ${titleOf(r.cmd)}`}
         aria-describedby="sc-rec-help" onKeyDown={onRecordKey as never}
         onBlur={(e) => { const to = e.relatedTarget as Node | null; if (!to || !(e.currentTarget as HTMLElement).closest(".sc-row")?.contains(to)) setRec((cur) => (cur && !cur.taken ? null : cur)); }}>
         {r.slot === "hyper" ? "Hyper + press a key" : "Press the keys"}
@@ -307,7 +307,7 @@ export function Shortcuts(props: PageProps) {
           <div class="ti">{e.title}{changed && <span class="sc-mark">Changed</span>}</div>
           {lost ? <div class="su sc-warn">Also set for {titleOf(lost.winner.cmd)}, which wins. Record a new key.</div> : e.sub && <div class="su">{e.sub}</div>}
           {recHere?.message && <div class="su sc-msg" id="sc-rec-help">{recHere.message}</div>}
-          {recHere && !recHere.message && <div class="su sc-msg" id="sc-rec-help">{recHere.slot === "hyper" ? "Press a key; Hyper is added for you. Esc cancels." : "Press the new chord. Esc cancels."}</div>}
+          {recHere && !recHere.message && <div class="su sc-msg" id="sc-rec-help">{recHere.slot === "hyper" ? "Press a key; Hyper is added for you. Esc cancels." : "Press the new shortcut. Esc cancels."}</div>}
           {recHere?.taken && (
             // No key runs anything while this waits (recordingChord), so Escape and leaving the row end it, as they do in the box.
             <div class="sc-taken" role="group" aria-label="Resolve the conflict"
@@ -324,11 +324,11 @@ export function Shortcuts(props: PageProps) {
             <span class="sc-col"><Keys chord={key} os={os} /></span>
             {hyper && <span class="sc-col sc-hcol"><Keys chord={hk} os={os} /></span>}
             <Button size="sm" label={`Record a key for ${e.title}`} onClick={() => startRecord(e.cmd, "key")}>Record</Button>
-            {/* One button per row: the Hyper chord is recorded from More, and More leaves out "Record a key", which the button already is. */}
+            {/* One button per row: the Hyper shortcut is recorded from More, and More leaves out "Record a key", which the button already is. */}
             {(hyper || !!key || changed) && <RowMenu label={`More for ${e.title}`} items={[
-              ...(hyper ? [{ text: "Record a Hyper chord", icon: "plus", run: () => startRecord(e.cmd, "hyper") }] : []),
+              ...(hyper ? [{ text: "Record a Hyper shortcut", icon: "plus", run: () => startRecord(e.cmd, "hyper") }] : []),
               ...(key ? [{ text: "Remove key", icon: "x", run: () => removeKey(e.cmd, "key") }] : []),
-              ...(hyper && hk ? [{ text: "Remove Hyper chord", icon: "x", run: () => removeKey(e.cmd, "hyper") }] : []),
+              ...(hyper && hk ? [{ text: "Remove Hyper shortcut", icon: "x", run: () => removeKey(e.cmd, "hyper") }] : []),
               ...(changed ? [{ text: putBackText(e.cmd, os, prefs.overrides[e.cmd]), icon: "refresh", run: () => resetOne(e.cmd) }] : []),
             ]} />}
             {!(hyper || !!key || changed) && <span class="sc-menu-gap" aria-hidden="true" />}
@@ -367,9 +367,9 @@ export function Shortcuts(props: PageProps) {
               control={<Toggle label="Caps Lock is Hyper" on={prefs.capsHyper} onChange={(v) => { void saveShortcutPrefs({ ...shortcutPrefs.peek(), capsHyper: v }).then((ok) => { if (ok) say(v ? "Caps Lock is Hyper inside Mini." : "Caps Lock is Caps Lock again."); }); }} />} />
             <div class="sc-notes">
               <Segmented<Os> label="Notes for" value={notesOs} onChange={setNotesOs} items={(["mac", "windows", "linux"] as Os[]).map((v) => ({ value: v, label: OS_NAME[v] }))} />
-              <div class="muted" style={{ fontSize: textPx(12.5) }}>
+              <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
                 {HYPER_NOTES[notesOs].map((n) => <p key={n}>{n}</p>)}
-                <p>Mini never changes another app's keys, and {notesOs === "mac" ? "holding ⌥ alone is never used: it belongs to Copy as call" : notesOs === "linux" ? "holding Alt alone is never used: desktops move windows with it" : "Alt alone is never used: apps open their menus with it"}.</p>
+                <p>Mini never changes another app's keys, and {notesOs === "mac" ? "holding ⌥ alone is never used: it shows the command behind an action" : notesOs === "linux" ? "holding Alt alone is never used: desktops move windows with it" : "Alt alone is never used: apps open their menus with it"}.</p>
               </div>
             </div>
             <Setting id="hyper-hold" title="Show the shortcut map" sub="Every Hyper shortcut lights up on the part of this window it acts on, while you hold this or the Hyper key."

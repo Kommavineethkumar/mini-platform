@@ -7,6 +7,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
+import { citeKeyOf, readCite } from "../src/cite/kept";
 import { homeKey, readHome } from "../src/home/home";
 import { addExcerpt, readStudy, studyKey, writeStudy, type Study } from "../src/study/model";
 import type { PageScrollerHandle, PageScrollerProps } from "../src/view/PageScroller";
@@ -133,7 +134,7 @@ describe("where the PDF came from", () => {
     await ready();
     await settled(() => expect(keptHome().pdfs.find((p) => p.web)).toMatchObject({ path: "papers/paper.pdf", web: { url: WEB, title: "Example papers" } }));
     await more("Copy citation");
-    expect(fx.copied.at(-1)).toMatch(new RegExp(`p\\. 1\\]?.*\\n${WEB}$`));
+    expect(fx.copied.at(-1)).toBe(`paper. (n.d.). ${WEB}`);
     await more("Save page to Notes");
     expect(fx.sent.at(-1)).toMatchObject({ intent: "share.text", data: { path: "papers/paper.pdf", page: 1, web: WEB } });
     await more("Ask the Agent");
@@ -201,6 +202,36 @@ describe("a PDF that was renamed", () => {
     await flush();
     expect(fx.toasts).toHaveLength(1);
     expect(quotesAt("papers/final.pdf")).toEqual([]);
+  });
+  it("keeps the details the person wrote for its citation, and the style they chose", async () => {
+    await open({ path: "papers/paper.pdf" });
+    await settled(() => expect(keptHome().pdfs[0]?.print).toBeTruthy());
+    fx.kv.set(citeKeyOf("ws-a", "papers/paper.pdf"), { v: 1, own: { title: "A paper", authors: ["Ann Lee"], year: "2019" } });
+    fx.kv.set("mini.reader.citeStyle.v1", "mla");
+    await open({ path: "plants.pdf" });
+    rename("papers/paper.pdf", "papers/final.pdf");
+    await act(async () => { render(null, host); render(<App />, host); });
+    await flush();
+    await open({ path: "papers/final.pdf" });
+    await settled(() => expect(readCite(fx.kv.get(citeKeyOf("ws-a", "papers/final.pdf"))).own).toMatchObject({ year: "2019" }));
+    expect(readCite(fx.kv.get(citeKeyOf("ws-a", "papers/paper.pdf")))).toEqual({ to: "papers/final.pdf" });
+    await more("Copy citation");
+    expect(fx.copied.at(-1)).toBe("Lee, Ann. A paper. 2019.");
+  });
+  it("keeps its bookmarks, listed at once, and gives them back on Undo", async () => {
+    fx.records = [];
+    await open({ path: "papers/paper.pdf" });
+    await settled(() => expect(keptHome().pdfs[0]?.print).toBeTruthy());
+    await more("Bookmark this page");
+    await settled(() => expect(fx.toasts.join()).toContain("Bookmarked page 1"));
+    await open({ path: "plants.pdf" });
+    rename("papers/paper.pdf", "papers/final.pdf");
+    fx.toasts.length = 0;
+    await open({ path: "papers/final.pdf" });
+    await settled(() => expect(fx.toasts).toEqual(["Your bookmark from paper.pdf is here now."]));
+    await settled(() => expect(host.textContent).toContain("Bookmarked"));
+    await undo();
+    await settled(() => expect(host.textContent).not.toContain("Bookmarked"));
   });
   it("leaves Undo to the message that is on screen: a PDF taken off the start screen's list comes back, and the excerpts stay", async () => {
     await known();
@@ -303,5 +334,62 @@ describe("an excerpt in the reading view", () => {
     expect(e.page).toBe(3);
     expect(e.rects.length).toBeGreaterThan(0);
     for (const b of e.rects) { expect(b.x).toBeGreaterThan(0.05); expect(b.y).toBeLessThan(0.3); expect(b.h).toBeLessThan(0.05); }
+  });
+});
+
+describe("find in all PDFs, on the start screen", () => {
+  const field = () => must(host.querySelector<HTMLInputElement>(".find-all input"));
+  const type = async (v: string) => { await act(async () => { const i = field(); i.focus(); i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); }); };
+  const went = () => host.querySelector(".find-all-went")?.textContent ?? "";
+  const key_ = async (el: Element | null, k: string) => { await act(async () => { must(el).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await flush(); };
+  const rows = () => [...host.querySelectorAll<HTMLElement>(".find-all [data-row]")];
+
+  // The document of the test before stays open, as it does while the Reader's view is put away.
+  beforeEach(async () => { if (host.querySelector(".reader")?.getAttribute("data-status") !== "idle") await more("Close PDF"); });
+
+  it("finds words inside PDFs never opened, opens at them, and has the list again afterwards", async () => {
+    await type("audit batch");
+    await settled(() => expect(went()).toBe("Looked in 2 of 3 PDFs."));
+    expect(host.querySelector(".find-all-page")?.textContent).toBe("Page 3");
+    expect([...host.querySelectorAll(".find-all mark")].map((m) => m.textContent)).toEqual(["audit", "batch"]);
+    expect(host.querySelector(".find-all-unread")?.textContent).toContain("scan.pdfA scan, with no text to look in");
+    expect(byText("Open a PDF…", host)).toBeUndefined();
+
+    await key_(field(), "ArrowDown");
+    await key_(document.activeElement, "ArrowDown");
+    expect(document.activeElement).toBe(rows()[1]);
+    await press(document.activeElement as HTMLElement);
+    await ready();
+    expect(stub.props?.view.page).toBe(3);
+    await settled(() => expect(stub.props?.find?.passage).toMatchObject({ page: 3 }));
+
+    await more("Close PDF");
+    await settled(() => expect(document.activeElement).toBe(rows()[1]));
+    expect(field().value).toBe("audit batch");
+    await key_(document.activeElement, "Escape");
+    expect(document.activeElement).toBe(field());
+    await key_(field(), "Escape");
+    expect(field().value).toBe("");
+    expect(byText("Open a PDF…", host)).toBeTruthy();
+  });
+
+  it("sends a passage to Notes with the PDF and its page", async () => {
+    await type("durable queues");
+    await settled(() => expect(host.querySelector(".find-all-act")).toBeTruthy());
+    await press(host.querySelector<HTMLElement>(".find-all-act button"));
+    expect(fx.sent.at(-1)).toMatchObject({ intent: "share.text", data: { path: "papers/paper.pdf", page: 3, app: "Reader" } });
+    expect(fx.sent.at(-1)?.data.text).toContain("Durable queues keep every audit write until the batch is flushed.");
+  });
+
+  it("says when nothing has the words, and Enter opens the PDF of that name", async () => {
+    await type("zebra");
+    await settled(() => expect(host.querySelector(".find-all-none")?.textContent).toContain("No PDF has these words."));
+    await type("plants");
+    await settled(() => expect(host.querySelector(".find-all-title")?.textContent).toBe("plants"));
+    await settled(() => expect(went()).toContain("Looked in"));
+    await key_(field(), "Enter");
+    await ready();
+    expect(host.querySelector("h1")?.textContent).toBeTruthy();
+    expect(stub.props?.view.page).toBe(1);
   });
 });

@@ -91,7 +91,7 @@ it("shows who voted at the top of the card's menu, as a line to read and not a s
 it("adds nothing to the menu when nobody voted", async () => {
   await open();
   await act(() => { more("Customer day").click(); });
-  expect(items().map(i => i.textContent?.trim())).toEqual(["Edit", "CopyCtrl+C", "SelectX", "Label", "Move to Shortlist", "Move to Decided", "Make an app from this", "Delete"]);
+  expect(items().map(i => i.textContent?.trim())).toEqual(["Edit", "CopyCtrl+C", "SelectX", "Label", "Move to Shortlist", "Move to Decided", "Make an app from this", "Send to…", "Delete"]);
 });
 
 it("tells screen readers who voted on the vote button, and keeps the hover title", async () => {

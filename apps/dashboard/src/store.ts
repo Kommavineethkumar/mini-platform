@@ -1,7 +1,8 @@
 // The Dashboard's state, held in signals so that a refresh redraws one widget and nothing else:
 // the document (layout), edit mode, the widget declarations, and one state signal per widget instance.
 import { batch, computed, effect, signal, untracked, type Signal } from "@preact/signals";
-import { DashError, asDashError, type ActivityRow, type HostApi, type RequestsResult } from "./client";
+import type { Context } from "@mini/types";
+import { DashError, asDashError, type ActivityRow, type HostApi, type PressOptions, type RequestsResult } from "./client";
 import { ACTIVITY_CAP, INVOKE_CAP, heard, libraryTarget, pressRefused, refusedAccess, stoppedPart, takenIn, takenLine, tileNeeds, type AccessWord, type FollowedCap, type Taken, type TakenRecord } from "./core/accessTaken";
 import { applyMap } from "./core/mapping";
 import { normalizeWidgetData, emptyData, undoAnswer } from "./core/data";
@@ -13,14 +14,17 @@ import { INBOX_KEY, INBOX_PREFIX, applyInbox } from "./core/inbox";
 import { builtinSpec } from "./core/builtins";
 import { AGENT_APP, BRIEFING_SOURCES, type AppSource, type BriefingInput, type BriefingRun } from "./core/briefing";
 import { DayParts } from "./dayPartsState";
+import { Captures } from "./capturesState";
 import { Pins } from "./pinState";
-import { pinOf, pinTitle } from "./core/pins";
+import { pinTitle } from "./core/pins";
+import { LIVE_SEC } from "./core/livePins";
 import { addCommandCenter, presetDoc, presetOf, type PresetId } from "./core/presets";
 import { NO_POLICY, chooseDoc, parsePolicy, parseTeamLayout, resolveInline, type DashPolicy, type TeamLayout } from "./core/orgPolicy";
 import { labOn } from "./core/labs";
 import { Scheduler, realClock, type Clock } from "./core/scheduler";
-import { SETUP_DISMISSED_KEY, SETUP_PROGRESS_KEY, readSetup, type PulseData, type SetupFlags, type SetupProgress } from "./core/setup";
+import { SETUP_DISMISSED_KEY, SETUP_PROGRESS_KEY, readSetup, savedSetup, type PulseData, type SetupFlags, type SetupProgress } from "./core/setup";
 import { DATES_HIDDEN_KEY } from "./core/dates";
+import { GOALS_HIDDEN_KEY } from "./core/goals";
 import { TEAM_HIDDEN_KEY } from "./core/teamToday";
 import type { ActionDef, ActionRef, ActionTile, CustomWidget, Doc, Instance, OpenTarget, Size, WidgetData, WidgetDecl } from "./core/types";
 
@@ -79,6 +83,8 @@ export class Store {
   readonly dayParts: DayParts;
   /** Pin to Dashboard: what other apps send here. */
   readonly pins: Pins;
+  /** What was written down in the box today. */
+  readonly captures: Captures;
   private stopParts: () => void;
   /** The dashboard on screen is the team's, not yet the person's own (it is not saved until they change something). */
   private fromTeam = false;
@@ -168,6 +174,7 @@ export class Store {
     this.scheduler = new Scheduler({ clock: o.clock });
     this.dayParts = new DayParts(this, () => this.now());
     this.pins = new Pins(this);
+    this.captures = new Captures(this, () => this.now());
     // A tile set aside stops refreshing, and one that comes back reads at once.
     this.stopParts = effect(() => { void this.dayParts.aside.value; untracked(() => this.schedule()); });
   }
@@ -183,7 +190,7 @@ export class Store {
     if (workspace !== this.loadedWorkspace) this.history.value = NO_HISTORY;
     this.loadedWorkspace = workspace;
     this.confirming.value = null;
-    this.teamHidden.value = null; this.datesHidden.value = null;
+    this.teamHidden.value = null; this.datesHidden.value = null; this.goalsHidden.value = null;
     this.scheduler.pause();
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
     this.doc.value = null;
@@ -331,7 +338,9 @@ export class Store {
       const validId = (entry: any): entry is { id: string } => entry && typeof entry.id === "string" && /^[\w-]{1,100}$/.test(entry.id);
       const old = (Array.isArray(legacy) ? legacy : []).filter((entry) => validId(entry) && !seen.has(entry.id));
       const queued = entries.map((entry, index) => ({ entry, key: keys[index] })).filter(({ entry, key }) => validId(entry) && key === INBOX_PREFIX + entry.id);
-      const fresh = queued.filter(({ entry }) => !seen.has((entry as { id: string }).id));
+      // In the order they were asked for: the keys end in random letters.
+      const at = (entry: unknown) => { const n = (entry as { at?: unknown }).at; return typeof n === "number" ? n : 0; };
+      const fresh = queued.filter(({ entry }) => !seen.has((entry as { id: string }).id)).sort((a, b) => at(a.entry) - at(b.entry));
       const result = applyInbox(this.doc.value, [...old, ...fresh.map(({ entry }) => entry)], this.decls.value);
       const { added, consumed } = result;
       for (const index of consumed) {
@@ -379,11 +388,18 @@ export class Store {
     const there = sanitizeDoc(await this.kv.get(DOC_KEY, ws).catch(() => null));
     if (!there || busy()) return;
     if (this.fromTeam) { await this.load(); return; } // made their own in the other view
+    // A tile added here that was not in storage yet is still this view's to keep: what was read may be from before it was written.
+    const kept = mine.items.filter((i) => this.unseen.has(i.id) && !there.items.some((x) => x.id === i.id)).slice(0, Math.max(0, MAX_ITEMS - there.items.length));
+    for (const i of there.items) this.unseen.delete(i.id);
+    if (kept.length) { there.items.push(...kept); there.edited = true; for (const i of kept) if (i.ref.t === "custom" && mine.customs[i.ref.id]) there.customs[i.ref.id] ??= mine.customs[i.ref.id]; }
     if (JSON.stringify(there) === JSON.stringify(sanitizeDoc(structuredClone(mine)))) return;
     this.history.value = carry(this.history.peek(), mine, there) ?? NO_HISTORY;
     this.doc.value = there;
     this.sync();
+    if (kept.length) this.saveSoon();
   }
+  /** Tiles added in this view that no read of the stored dashboard has shown yet. */
+  private unseen = new Set<string>();
   /** Write now (also on hide), one write at a time, last one wins. */
   flush(): Promise<void> {
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
@@ -471,6 +487,7 @@ export class Store {
   private show(id: string | undefined): void { if (id && this.editing.value && !this.fixed.value) this.showId = id; }
   add(inst: Omit<Instance, "id">, custom?: CustomWidget): string {
     const id = uid();
+    this.unseen.add(id);
     this.show(id);
     this.edit((d) => addInstance(custom ? upsertCustom(d, custom) : d, { ...inst, id }), { said: `${inst.title ?? custom?.title ?? this.titleOf({ ...inst, id })} taken off again.` });
     return id;
@@ -624,13 +641,13 @@ export class Store {
   }
   titleOf(inst: Instance): string {
     if (inst.title) return inst.title;
-    if (inst.ref.t === "builtin") { const pin = pinOf(inst); return pin ? pinTitle(pin) : builtinSpec(inst.ref.id)?.title ?? "Widget"; }
+    if (inst.ref.t === "builtin") { const pin = this.pins.current(inst); return pin ? pinTitle(pin) : builtinSpec(inst.ref.id)?.title ?? "Widget"; }
     if (inst.ref.t === "app") return this.decl(inst)?.title ?? "Widget";
     if (inst.ref.t === "action") return inst.ref.label;
     return this.custom(inst)?.title ?? "Widget";
   }
   refreshSecOf(inst: Instance): number {
-    if (inst.ref.t === "builtin") return builtinSpec(inst.ref.id)?.refreshSec ?? 0;
+    if (inst.ref.t === "builtin") return this.pins.refOf(inst) ? LIVE_SEC : builtinSpec(inst.ref.id)?.refreshSec ?? 0;
     if (inst.ref.t === "app") return this.decl(inst)?.refreshSec ?? 300;
     if (inst.ref.t === "action") return 0;
     return this.custom(inst)?.refreshSec ?? 300;
@@ -692,7 +709,13 @@ export class Store {
     this.dedupeCache.clear(); this.forced.add(id); this.scheduler.refresh(id);
   }
   /** Read an app's tiles again: something was just sent to it from here, and the tile that shows it should not wait its turn. */
-  refreshApp(app: string): void { for (const i of this.doc.peek()?.items ?? []) if (i.ref.t === "app" && i.ref.app === app) this.refresh(i.id); }
+  refreshApp(app: string): void { for (const i of this.doc.peek()?.items ?? []) if ((i.ref.t === "app" && i.ref.app === app) || (this.pins.refOf(i) && i.input?.from === app)) this.refresh(i.id); }
+  /** The other tiles about the same app: what was just pressed in one of them may show in them too. */
+  private refreshBeside(instId: string): void {
+    const about = (i: Instance): unknown => (i.ref.t === "app" ? i.ref.app : this.pins.refOf(i) ? i.input?.from : undefined);
+    const items = this.doc.peek()?.items ?? [], one = items.find((i) => i.id === instId), app = one && about(one);
+    if (app) for (const i of items) if (i.id !== instId && about(i) === app) this.refresh(i.id);
+  }
   refreshAll(): void { this.dedupeCache.clear(); for (const id of this.registered.keys()) this.forced.add(id); this.scheduler.refreshAll(); void this.pullInbox(); }
 
   private async load1(id: string): Promise<void> {
@@ -718,6 +741,7 @@ export class Store {
   private async fetchData(inst: Instance, look = false): Promise<unknown> {
     const r = inst.ref;
     // `look`: the person's own Refresh on a stopped tile asks once, past the stop, to see whether the area is back.
+    if (this.pins.refOf(inst)) return this.pins.read(inst);
     if (r.t === "builtin") return look && r.id === "activity" ? this.host.activity(30) : this.loadBuiltin(r.id);
     if (r.t === "app") {
       const d = this.decl(inst);
@@ -778,7 +802,7 @@ export class Store {
         ]);
         return { ...requests, runs: (runs as { runs?: unknown[] } | null)?.runs ?? [], conversations: (conversations as { conversations?: unknown[] } | null)?.conversations ?? [] };
       }
-      case "activity": return this.cachedActivity(30);
+      case "activity": return (await this.cachedActivity(200)).slice(0, 30); // some of the log is apps reading from one another, which is left out
       case "today": {
         const boardScope = this.boardScope();
         // Each source is read on its own: one app that is missing or failing never takes the briefing down with it.
@@ -819,8 +843,9 @@ export class Store {
   /** The workspace on screen belongs to an organisation (read from the SDK's context, so it follows a workspace switch). */
   orgWorkspace(): boolean { return this.inOrg(); }
 
-  open(t: OpenTarget): void {
-    try { this.host.openView({ app: t.app, view: t.view ?? "main", params: t.params }); } catch (e) { this.say(asDashError(e).message, "warn"); }
+  /** `context`: where to open it, when that is not here. Never taken from what a widget sent. */
+  open(t: OpenTarget, context?: Context): void {
+    try { this.host.openView({ app: t.app, view: t.view ?? "main", params: t.params, ...(context ? { context } : {}) }); } catch (e) { this.say(asDashError(e).message, "warn"); }
   }
 
   /** "Install and add" on a widget whose app is not installed: Mini installs the app from its Library, then places the widget. */
@@ -840,6 +865,7 @@ export class Store {
     try {
       const output = await this.host.invokePerson(a.id, a.input ?? {});
       this.refresh(instId);
+      this.refreshBeside(instId);
       const back = a.undo ?? (a.done ? await this.undoOf(a.id, output) : undefined);
       if (a.done) this.say(a.done, "check", undefined, back ? () => { void this.runAction(instId, { id: back.id, input: back.input, label: "Undo" }); } : undefined);
       return true;
@@ -931,9 +957,23 @@ export class Store {
   }
 
   /** Another app's read-only action, unless other apps' actions were taken back. */
-  readOther(action: string, input: unknown): Promise<unknown> {
+  readOther(action: string, input: unknown, at?: Context): Promise<unknown> {
     const stop = this.stopped(INVOKE_CAP);
-    return stop ? Promise.reject(stop) : this.host.invokeRead(action, input);
+    return stop ? Promise.reject(stop) : at ? this.host.invokeRead(action, input, at) : this.host.invokeRead(action, input);
+  }
+
+  /** The same, asked once for several tiles that read the same thing (pinned tasks all come from one list). */
+  sharedRead(action: string, input: unknown): Promise<unknown> { return this.deduped(`${action}:${JSON.stringify(input)}`, () => this.readOther(action, input)); }
+
+  /** The person's days with their titles, or null: then `readOther` with the list every app may read says it, busy blocks and all. */
+  readDay(input: unknown): Promise<unknown> {
+    return this.stopped(INVOKE_CAP) || !this.host.readDay ? Promise.resolve(null) : this.host.readDay(input).catch(() => null);
+  }
+
+  /** Another app's action that changes something, on the person's press, unless other apps' actions were taken back. A question from Mini is waited for (`o`). */
+  changeOther(action: string, input: unknown, o?: PressOptions): Promise<unknown> {
+    const stop = this.stopped(INVOKE_CAP);
+    return stop ? Promise.reject(stop) : this.host.invokePerson(action, input, o);
   }
 
   /** For a tile: the line it shows while stopped, or undefined. Reads the record, so the tile redraws when it comes or goes. */
@@ -1025,7 +1065,7 @@ export class Store {
     const [dismissed, progress] = await Promise.all([this.kvSafe(() => this.kv.get(SETUP_DISMISSED_KEY, ws)), this.kvSafe(() => this.kv.get(SETUP_PROGRESS_KEY, ws))]);
     // A step done while the read was in flight stays done.
     const read = readSetup(dismissed, progress), cur = this.setup.value;
-    this.setup.value = cur ? { dismissed: read.dismissed || cur.dismissed, asked: read.asked || cur.asked, explored: read.explored || cur.explored } : read;
+    this.setup.value = cur ? { dismissed: read.dismissed || cur.dismissed, asked: read.asked || cur.asked, explored: read.explored || cur.explored, goals: [...new Set([...read.goals, ...cur.goals])] } : read;
   }
 
   /** A step the layout cannot show by itself happened (asked the agent, opened the widget gallery). */
@@ -1035,19 +1075,57 @@ export class Store {
     const next = { ...cur, [step]: true };
     this.setup.value = next;
     const ws = this.workspace();
-    void this.kvSafe(() => this.kv.set(SETUP_PROGRESS_KEY, { asked: next.asked, explored: next.explored }, ws));
+    void this.kvSafe(() => this.kv.set(SETUP_PROGRESS_KEY, savedSetup(next), ws));
   }
 
-  /** Team today (ui/TeamToday.tsx) and the team's dates (ui/TeamDates.tsx): whether this person hid the card in this workspace. Null until it is read. */
+  /** The first card started a goal: remembered once, so the card can step back after the second (core/firstCard.ts). */
+  noteGoal(id: string): void {
+    const cur = this.setup.value ?? readSetup(false, null);
+    if (cur.goals.includes(id)) return;
+    const next = { ...cur, goals: [...cur.goals, id] };
+    this.setup.value = next;
+    const ws = this.workspace();
+    void this.kvSafe(() => this.kv.set(SETUP_PROGRESS_KEY, savedSetup(next), ws));
+  }
+
+  /** The apps this workspace has, for the first card's goals; null when the host will not say. */
+  readonly installed = signal<string[] | null>(null);
+  async loadInstalled(): Promise<void> {
+    const epoch = this.epoch;
+    const out = await this.host.summary().catch(() => null);
+    if (out && epoch === this.epoch) this.installed.value = [...new Set([...out.apps.map((a) => a.id), ...this.decls.value.map((d) => d.appId)])];
+  }
+
+  /** Whether the Agent has a model to think with (`agent.ready.v1`); null when it is not there, or too old to say. */
+  readonly agentModel = signal<boolean | null>(null);
+  async loadAgentModel(): Promise<boolean | null> {
+    const epoch = this.epoch;
+    const out = (await this.readOther("agent.ready.v1", {}).catch(() => null)) as { model?: unknown } | null;
+    const model = typeof out?.model === "boolean" ? out.model : null;
+    if (epoch === this.epoch) this.agentModel.value = model;
+    return model;
+  }
+
+  /** Both have been asked for once, so the first card is drawn whole instead of filling in. */
+  readonly firstRead = signal(false);
+  async loadFirst(): Promise<void> {
+    if (!this.setup.value || this.setup.value.dismissed) return;
+    await Promise.all([this.loadInstalled(), this.loadAgentModel()]);
+    this.firstRead.value = true;
+  }
+
+  /** Team today (ui/TeamToday.tsx), the team's dates (ui/TeamDates.tsx) and its goals (ui/Goals.tsx): whether this person hid the card in this workspace. Null until it is read. */
   readonly teamHidden = signal<boolean | null>(null);
   readonly datesHidden = signal<boolean | null>(null);
+  readonly goalsHidden = signal<boolean | null>(null);
   async loadTeam(): Promise<void> {
     const ws = this.workspace(), epoch = this.epoch;
-    const [team, dates] = await Promise.all([TEAM_HIDDEN_KEY, DATES_HIDDEN_KEY].map((key) => this.kvSafe(() => this.kv.get(key, ws))));
-    if (epoch === this.epoch) batch(() => { this.teamHidden.value = team === true; this.datesHidden.value = dates === true; });
+    const [team, dates, goals] = await Promise.all([TEAM_HIDDEN_KEY, DATES_HIDDEN_KEY, GOALS_HIDDEN_KEY].map((key) => this.kvSafe(() => this.kv.get(key, ws))));
+    if (epoch === this.epoch) batch(() => { this.teamHidden.value = team === true; this.datesHidden.value = dates === true; this.goalsHidden.value = goals === true; });
   }
   showTeam(on: boolean): void { this.teamHidden.value = !on; this.keepHidden(TEAM_HIDDEN_KEY, !on); }
   showDates(on: boolean): void { this.datesHidden.value = !on; this.keepHidden(DATES_HIDDEN_KEY, !on); }
+  showGoals(on: boolean): void { this.goalsHidden.value = !on; this.keepHidden(GOALS_HIDDEN_KEY, !on); }
   private keepHidden(key: string, hidden: boolean): void {
     void this.kv.set(key, hidden, this.workspace()).catch((e) => this.say(`Couldn't save that: ${asDashError(e).message}`, "warn"));
   }
@@ -1062,6 +1140,8 @@ export class Store {
   async loadPulse(): Promise<void> {
     const [requests, activity, runs] = await Promise.all([this.cachedRequests().catch(() => null), this.cachedActivity(200).catch(() => null), this.cachedAgentRuns(20).catch(() => null)]);
     this.pulse.value = { requests, activity, at: this.now(), runs: (runs as { runs?: unknown[] } | null)?.runs ?? null };
+    // Only while the first card shows, and only until the answer is yes: a model connected meanwhile ticks its step.
+    if (this.firstRead.value && !this.setup.value?.dismissed && this.agentModel.value !== true) void this.loadAgentModel();
   }
 
   // ---------------------------------------------------------------- answering in place (NTF-05)

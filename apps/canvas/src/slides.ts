@@ -5,6 +5,7 @@
 //
 // Following a presenter: the presenter's `PresentState` travels on their presence (collab.ts `liveOf`,
 // `livePresent`), never in the document, and `followSlide` says where a follower stands.
+import { isHidden } from "./layerFlags";
 import { isBox, type Doc, type DocOp, type ShapeId, type Tree } from "./model";
 
 /** Where a presentation stands. Small and serialisable on purpose (see the note on following above). */
@@ -12,7 +13,7 @@ export interface PresentState { slide: ShapeId | null; index: number }
 
 /** Every top-level frame, in layers order: the deck before anything is skipped. */
 export function slideOrder(doc: Doc, tree: Pick<Tree, "children">): ShapeId[] {
-  return (tree.children.get("root") ?? []).filter((id) => doc.get(id)?.kind === "frame");
+  return (tree.children.get("root") ?? []).filter((id) => { const s = doc.get(id); return s?.kind === "frame" && !isHidden(s); });
 }
 
 /** The deck as presented: the order without the skipped frames. */

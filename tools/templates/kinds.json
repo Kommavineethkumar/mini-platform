@@ -1,8 +1,11 @@
 {
-  "doc": "Read by `mini app new` (crates/mini/src/appdev.rs) and tools/create-app.mjs; both apply it the same way. Each kind is a template folder next to this file. The options below are applied on top of the folder as plain text, so the key order and layout of the manifest stay as written: manifestActions, manifestCapabilities and manifestWidgets fill the __MANIFEST_*__ placeholders of the manifest; types and actions fill __SURFACE_TYPES__ and __SURFACE_ACTIONS__ in src/worker.ts; pack, packSkills and category fill the pack template; files are extra files. Strings may use the tokens __NAME__, __ID__, __TITLE__, __NS__, __HOST__, __POINT__, __COUNTER_KEY__, __PUBLISHER_ID__ and __PUBLISHER_NAME__.",
+  "doc": "Read by `mini app new` (crates/mini/src/appdev.rs) and tools/create-app.mjs; both apply it the same way. Each kind is a template folder next to this file. The options below are applied on top of the folder as plain text, so the key order and layout of the manifest stay as written: manifestActions, manifestCapabilities and manifestWidgets fill the __MANIFEST_*__ placeholders of the manifest; types and actions fill __SURFACE_TYPES__ and __SURFACE_ACTIONS__ in src/worker.ts; pack, packSkills and category fill the pack template; files are extra files. starts are fuller templates of the kind for --start, and their surfaces are the --surfaces they already have. Strings may use the tokens __NAME__, __ID__, __TITLE__, __NS__, __HOST__, __POINT__, __COUNTER_KEY__, __PUBLISHER_ID__ and __PUBLISHER_NAME__.",
   "kinds": {
     "app": {
       "dir": "app",
+      "starts": {
+        "list": { "dir": "app-list", "surfaces": ["widget"] }
+      },
       "host": "none",
       "surfaces": true,
       "counterKey": "count"

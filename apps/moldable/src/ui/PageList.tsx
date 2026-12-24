@@ -9,7 +9,7 @@ import { press, useLimit, useRoving } from "./lists";
 export interface SharedPages {
   team: string;
   pages: Page[];
-  /** A few words under a page: who is on it, what waits. */
+  /** A few words under a page: what waits. */
   about(id: string): string | undefined;
   /** Absent for a person who may only look. */
   onNew?(): void;

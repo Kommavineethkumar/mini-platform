@@ -47,3 +47,22 @@ it("says beside a setting that nothing applies it yet", async () => {
   expect(row("Allow export")?.textContent).toContain("Saved, but not in effect yet.");
   expect(row("Audit retention")?.textContent).not.toContain("not in effect");
 });
+
+it("marks the areas where a saved draft waits, and only for someone who can publish it", async () => {
+  session.nav.params = {};
+  const row = (area: string, isDraft: boolean, json: object) => ({ area, version: 1, isDraft, json, publishedAt: isDraft ? undefined : 1 });
+  // Agent has a draft that changes something; Devices has one that says what is already in force.
+  world.rows.mockResolvedValue([row("agent", false, { allowFull: true }), row("agent", true, { allowFull: false }), row("devices", false, {}), row("devices", true, {})]);
+  const marked = () => [...root.querySelectorAll<HTMLElement>(".portal-policy-area")].filter((b) => b.querySelector(".portal-policy-draft")).map((b) => b.dataset.area);
+  await act(async () => { render(<Policies />, root); });
+  await vi.waitFor(() => expect(marked()).toEqual(["agent"]));
+  expect(root.querySelector('option[value="agent"]')?.textContent).toContain("(draft)");
+  expect(root.querySelector('option[value="devices"]')?.textContent).not.toContain("(draft)");
+  await act(async () => { render(null, root); });
+  session.role = "member";
+  await act(async () => { render(<Policies />, root); });
+  await vi.waitFor(() => expect(row0()).toBeDefined());
+  expect(marked()).toEqual([]);
+  session.role = "admin";
+});
+const row0 = () => root.querySelector("[data-policy-row]") ?? undefined;

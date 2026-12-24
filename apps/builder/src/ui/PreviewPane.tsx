@@ -85,7 +85,7 @@ export function PreviewPane({ draft, theme, onTheme, active = true, only, saves 
         {p.calls.length === 0 ? <p class="muted small pad">Nothing yet. Use the preview and the calls it makes show up here, with the permission each one needs.</p> : (
           <ol class="log" aria-label="Calls the preview made">
             {p.calls.slice(-12).map((c) => (
-              <li key={c.n} class={c.kind}>
+              <li key={c.n} class={c.kind === "denied" ? "denied" : undefined}>
                 <span class="k">{c.kind === "denied" ? "Refused" : c.kind === "cap" ? "Called" : c.kind === "log" ? "Logged" : "Used"}</span>
                 <span class="mono ell">{c.what}</span>
                 {c.detail !== undefined && c.detail !== null && <span class="muted mono ell">{typeof c.detail === "string" ? c.detail : JSON.stringify(c.detail)}</span>}

@@ -111,7 +111,7 @@ export function customsNote(stop: Pick<CustomsStop, "roomName">, hallway = false
   const where = stop.roomName ? `another room (${stop.roomName})` : "another room";
   // The hallway (round twenty-four): nothing is brought into it, so the person can only ask in that Room.
   return hallway
-    ? `Something matching this is kept in ${where}. The hallway reads only what belongs to no room, so suggest the person ask in that room.`
+    ? `Something matching this is kept in ${where}. A run outside their rooms reads only what belongs to no room, so suggest the person ask in that room.`
     : `Something matching this is kept in ${where}. Ask the person to bring it here.`;
 }
 

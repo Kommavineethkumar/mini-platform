@@ -465,7 +465,7 @@ function OrganisationDirectory({ account }: { account: string }) {
   };
 
   return <section aria-label="Organisations on this server">
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-3)" }}>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-3)", marginBottom: "var(--sp-2)" }}>
       <h3>Organisations on this server</h3>
       <Button size="sm" disabled={orgs.loading} onClick={() => void check()}>
         {orgs.loading ? "Checking organisations…" : orgs.error ? "Retry organisation list" : "Check organisations"}
@@ -501,14 +501,15 @@ function OperatorServer({ session: s }: { session: Session }) {
   return (
     <Page>
       <PageHead title="Server" sub={`${s.portalHost || "This portal"} · every organisation it holds stays isolated`} />
-      <Health account={s.account} />
+      {/* What a person can change here comes before the long report on how the server is doing. */}
       <PortalSettings account={s.account} />
+      <Health account={s.account} />
       <Async res={stats} rows={2}>
         {(d) => {
           const tiles = Object.entries(d).filter(([, v]) => typeof v === "number" || typeof v === "string");
           return tiles.length ? (
-            <div style={{ display: "flex", gap: "var(--sp-3)", flexWrap: "wrap" }}>
-              {tiles.map(([k, v]) => <Card key={k} style={{ flex: "1 1 160px", minWidth: 160, padding: "var(--sp-4)" }}><Stat n={typeof v === "number" ? fmtValue(k, v) : String(v)} label={pretty(k)} /></Card>)}
+            <div class="adm-server-stats">
+              {tiles.map(([k, v]) => <Card key={k} style={{ padding: "var(--sp-4)" }}><Stat n={typeof v === "number" ? fmtValue(k, v) : String(v)} label={pretty(k)} /></Card>)}
             </div>
           ) : <EmptyState icon="server" title="No statistics reported" />;
         }}

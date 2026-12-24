@@ -437,7 +437,7 @@ fn notice_response(rel: &str, headers: &HeaderMap) -> Option<Response> {
             .header("cache-control", "max-age=3600")
             .header("vary", "accept-encoding")
             .header("x-content-type-options", "nosniff")
-            .header("content-security-policy", "frame-ancestors 'self'");
+            .header("content-security-policy", SHELL_CSP);
         if accepts_gzip(headers) && !bundled().third_party_licenses_gz.is_empty() {
             b = b.header("content-encoding", "gzip");
             return Some(b.body(Body::from(bundled().third_party_licenses_gz)).unwrap());
@@ -450,7 +450,7 @@ fn notice_response(rel: &str, headers: &HeaderMap) -> Option<Response> {
             .header("content-type", ctype)
             .header("cache-control", "max-age=3600")
             .header("x-content-type-options", "nosniff")
-            .header("content-security-policy", "frame-ancestors 'self'")
+            .header("content-security-policy", SHELL_CSP)
             .body(Body::from(body))
             .unwrap(),
     )
@@ -554,13 +554,17 @@ fn stamped_index(file: ShellFileRef) -> ShellFileRef {
     }
 }
 
+/// The shell's own pages: only Mini frames them, and what they frame stays on Mini. An app's page can always send its own frame
+/// to another address, and `frame-src` is what stops that address from being a website's, with whatever the app put in it.
+const SHELL_CSP: &str = "frame-ancestors 'self'; frame-src 'self'";
+
 /// The shell file `name` with its headers, uncompressed.
 fn shell_file(bytes: &'static [u8], name: &str) -> Response {
     Response::builder()
         .header("content-type", mime(name))
         .header("cache-control", shell_cache(name))
         .header("x-content-type-options", "nosniff")
-        .header("content-security-policy", "frame-ancestors 'self'")
+        .header("content-security-policy", SHELL_CSP)
         .body(Body::from(bytes))
         .unwrap()
 }
@@ -615,7 +619,7 @@ pub async fn shell(State(s): State<S>, uri: Uri, headers: HeaderMap, relayed: Op
             .header("cache-control", shell_cache(&name))
             .header("vary", "accept-encoding")
             .header("x-content-type-options", "nosniff")
-            .header("content-security-policy", "frame-ancestors 'self'");
+            .header("content-security-policy", SHELL_CSP);
         if want_gz && is_compressible(&ctype) && bytes.len() >= 1024 {
             if let Some(gz) = gzip_maybe_offload(Bytes::from(bytes.clone())).await {
                 b = b.header("content-encoding", "gzip");
@@ -644,7 +648,7 @@ pub async fn shell(State(s): State<S>, uri: Uri, headers: HeaderMap, relayed: Op
         .header("cache-control", cache)
         .header("vary", "accept-encoding")
         .header("x-content-type-options", "nosniff")
-        .header("content-security-policy", "frame-ancestors 'self'");
+        .header("content-security-policy", SHELL_CSP);
     if file.path == "index.html" {
         if let Some(link) = shell_preload_link(file) {
             b = b.header(header::LINK, link);

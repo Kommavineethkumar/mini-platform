@@ -126,6 +126,10 @@ describe("a note chosen for a recipe", () => {
     expect(withNotesOf(noted("note_mine"), noted()).inputs[0]?.default).toBe("note_mine");
     expect(withNotesOf(noted(), noted()).inputs[0]?.default).toBeUndefined();
     expect(withNotesOf(noted("note_mine"), make()).inputs).toEqual(make().inputs);
+    for (const type of ["task", "event"] as const) {
+      const chosen = (d?: string) => make({ inputs: [{ name: "it", label: "For", type, ...(d ? { default: d } : {}) }] });
+      expect(withNotesOf(chosen("mine-1"), chosen()).inputs[0]?.default).toBe("mine-1");
+    }
   });
 });
 
@@ -183,4 +187,12 @@ describe("two people", () => {
     expect(net.log).toEqual([]);
   });
 
+  it("says what to do when the room is full, whatever was to go", async () => {
+    const net = relay(), sam = await open(net, "usr_sam", "Sam");
+    await sam.share(make(), { defaults: true });
+    net.refuse = 413;
+    const full = "There is no room for more. Stop sharing a recipe or a result, or ask a teammate to, then try again.";
+    await expect(sam.share(make({ id: "two" }), { defaults: true })).rejects.toThrow(full);
+    await expect(sam.tellRuns(teamKey("digest", "usr_sam"), "Every Monday")).rejects.toThrow(full);
+  });
 });

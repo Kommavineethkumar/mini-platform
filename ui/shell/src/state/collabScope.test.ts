@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { parseCollabScope, type ContextsTree } from "@mini/types";
 import { appCollabMode, collabStatus, focusedCollab, forgetCollabStatus, frameCollabScopes, parseRelay, recordCollabStatus, resetCollab, resolveCollabScope, scopeFor, setAppCollabMode } from "./collabScope";
-import { contexts } from "./store";
+import { contexts, focusedId, layout } from "./store";
 
 const tree = (active: ContextsTree["active"], roles: { org?: string; ws?: string; prj?: string } = {}): ContextsTree => ({
   local: [{ id: "home", name: "Home" }],
@@ -116,6 +116,22 @@ describe("status and relay", () => {
     forgetCollabStatus("v1");
     forgetCollabStatus("v1");
     expect(collabStatus.value).toEqual({});
+  });
+
+  it("leaves a way back to the team from a personal copy, also for an app that opens no room there", () => {
+    contexts.value = tree(team);
+    layout.value = { mode: 1, items: [{ id: "v1", appId: "a.term", viewId: "main", slot: "pane" }] } as never;
+    focusedId.value = "v1";
+    recordCollabStatus("v1", { room: "shared", status: "live", readOnly: false, peers: [] });
+    expect(focusedCollab.value).toMatchObject({ personalCopy: false, scope: { kind: "workspace" } });
+    setAppCollabMode("a.term", "personal");
+    recordCollabStatus("v1", { room: "shared", status: "closed", readOnly: false, peers: [] });
+    expect(focusedCollab.value).toMatchObject({ appId: "a.term", personalCopy: true, scope: { kind: "workspace", label: { workspace: "Design review" } } });
+    forgetCollabStatus("v1");
+    expect(focusedCollab.value?.personalCopy).toBe(true);
+    setAppCollabMode("a.term", "team");
+    expect(focusedCollab.value).toBeNull();
+    layout.value = { mode: 1, items: [] } as never;
   });
 
   it("accepts only well-formed messages from other windows", () => {

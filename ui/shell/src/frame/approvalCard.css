@@ -9,6 +9,8 @@
 /* A guest (TRUST-HOST.md Part 5): the violet ring and badge the kit's approval card gives a guest; the ink stays --ink2 on the
    private wash, since --private is a fill. */
 .approval-card.guest { box-shadow: 0 0 0 var(--bw-md) var(--private), var(--card-shadow); }
+/* Inside that ring the risk edge stands clear of it, so the two colours do not run into one uneven line. */
+.approval-card.guest::before { left: 4px; top: 10px; bottom: 10px; }
 .ac-who.external { padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: var(--private-wash); color: var(--ink2); box-shadow: inset 0 0 0 var(--bw) var(--private); }
 .ac-waiting { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink2); }
 .ac-waiting-left, .ac-waiting-session { color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -22,6 +24,7 @@
 .ac-because.by-agent { font-style: italic; }
 
 .ac-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-3); margin: 0; }
+.ac-cells[data-n="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ac-cell { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .ac-cell dt { font-size: var(--fs-meta); color: var(--muted); text-transform: none; }
 .ac-cell dd { margin: 0; display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
@@ -36,8 +39,8 @@
 .ac-glyph.ok { color: var(--ok-ink); } .ac-glyph.warn { color: var(--warn-ink); } .ac-glyph.danger { color: var(--danger-ink); } .ac-glyph.neutral { color: var(--muted); }
 
 /* Stacked 2 x 2 under 520 px (spec 5.11). */
-@container (max-width: 520px) { .ac-cells { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .ac-cells { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 520px) { .ac-cells, .ac-cells[data-n="3"] { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .ac-cells, .ac-cells[data-n="3"] { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .ac-note { font-size: var(--fs-sm); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); }
 .ac-note.warn { background: var(--warn-wash); color: var(--warn-ink); }

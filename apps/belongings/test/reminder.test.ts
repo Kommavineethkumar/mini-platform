@@ -31,6 +31,15 @@ describe("what the morning reminder says", () => {
     expect(say([backOn("2026-12-24"), backOn("2026-12-24")])).toBe("2 things you lent are due back today");
     expect(say([backOn("2026-12-23"), backOn("2026-12-25")])).toBeNull();
   });
+  it("the team's things, for the workspace and its projects together, on the one day it is worth saying", () => {
+    const team = (back: number, mine: number, wanted: number, broken = 0) => ({ back, mine, wanted, broken }), says = (...teams: ReturnType<typeof team>[]) => reminder([], NEVER, TODAY, teams)?.text ?? null;
+    expect(says(team(1, 0, 0))).toBe("Something you borrowed is due back today");
+    expect(says(team(1, 0, 0), team(1, 0, 0))).toBe("2 things you borrowed are due back today");
+    expect(says(team(0, 1, 0))).toBe("Something you booked is yours from today");
+    expect(says(team(0, 1, 2))).toBe("Something you booked is yours from today and 2 things you have are booked by someone else from tomorrow");
+    expect([says(team(0, 0, 0, 1)), says(team(0, 0, 0, 2))]).toEqual(["Something you look after for the team does not work", "2 things you look after for the team do not work"]);
+    expect(says(team(0, 0, 0))).toBeNull();
+  });
   it("all of it in one sentence, with no name of a thing or a person, and nothing of what is gone", () => {
     const all = [returnBy("2026-12-26"), endsOn("2026-12-25"), backOn(TODAY)];
     expect(say(all)).toBe("Something can be returned until Saturday, a warranty ends tomorrow and something you lent is due back today");

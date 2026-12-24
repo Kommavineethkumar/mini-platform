@@ -376,10 +376,19 @@ describe("into a note", () => {
     await run("cookbook.week.plan.v1", { text: "Leftovers" }); await run("cookbook.shopping.add.v1", { text: "milk" });
     for (const apps of [[], [{ id: "dev.mini.notes", enabled: false }], null]) {
       h.apps = apps;
-      await open({ tab: "week" }); expect(has("More")).toBe(false);
+      await open({ tab: "week" }); await press("More"); expect(has("Put this week in a note")).toBe(false);
       await emit("params", { tab: "shopping" }); await press("More"); expect(has("Put the list in a note")).toBe(false);
       await act(async () => { render(null, root); });
     }
+  });
+  it("offers the shopping list every week with Recipes there too, on one's own list, and opens it filled in", async () => {
+    h.apps = WITH_NOTES;
+    await open({ tab: "shopping" }); await press("More"); expect(has("Put this in a note every week…")).toBe(false);
+    await act(async () => { render(null, root); });
+    h.apps = [...WITH_NOTES, { id: "dev.mini.recipes", enabled: true }];
+    await open({ tab: "shopping" }); await press("More"); await press("Put this in a note every week…");
+    expect(h.opened).toEqual([{ app: "dev.mini.recipes", view: "main", slot: "pane", params: { recipeId: "shopping-for-week", routine: { onlyOne: true } } }]);
+    expect(h.notes).toEqual([]);
   });
   it("makes one note of the week, however often it is pressed meanwhile, and opens it", async () => {
     h.apps = WITH_NOTES;

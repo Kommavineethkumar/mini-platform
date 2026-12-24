@@ -173,7 +173,7 @@ describe("answers", () => {
 describe("starting", () => {
   it("heads the screen that asks for a model", async () => {
     await act(() => render(<NoModels c={controller()} />, root));
-    expect(root.querySelector("h2")?.textContent).toBe("Choose a model to start");
+    expect(root.querySelector("h2")?.textContent).toBe("Connect a model to start");
   });
 
   it("gives each suggestion the id the message box points at", async () => {

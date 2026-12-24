@@ -133,7 +133,7 @@ export function useRun(parts: RunParts, front: string | null, busy: boolean): Ru
         const s = d.state();
         if (s.result !== result) { result = s.result; mark(); }
         // A failure shows what to fix, once: what the person closed stays closed until they run something themselves.
-        if (s.phase !== phase) { phase = s.phase; if ((phase === "failed" || phase === "refused" || phase === "closed" || phase === "untold") && !shut.current) setPanelState(true); }
+        if (s.phase !== phase) { phase = s.phase; if ((phase === "failed" || phase === "refused" || phase === "closed" || phase === "untold") && !shut.current) setPanelState(true); else if (phase === "idle") setPanelState(false); }
       });
       deskRef.current = d;
       setDesk(d);

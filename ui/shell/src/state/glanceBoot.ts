@@ -1,8 +1,9 @@
 // Connects the glance relay to the main shell's state: what is published to the menu bar popover and the notch island, and which
 // existing shell functions carry out what the person presses there. Only the main window runs this; it is the single owner of live
 // state (islandActivities.ts), so the surfaces outside it are told what to show rather than keeping lists of their own.
+import { countedDown, countsDownTo, saysLeft, widgetCount } from "@mini/kit";
 import { computed, effect, signal, untracked } from "@preact/signals";
-import type { WidgetAction } from "@mini/types";
+import type { WidgetAction, WidgetData } from "@mini/types";
 import { api, explain } from "../api/client";
 import { sidebarCommand } from "../frame/sidebar/commands";
 import { routeEnv } from "../frame/voice/routeEnv";
@@ -16,12 +17,14 @@ import { AGENT_APP, BUILDER_APP } from "./builderHook";
 import { glancePopoverOpen, postGlance, postGlanceResult, setGlanceDispatchHandler, setGlanceResendHandler } from "./desktopBridge";
 import { ASK_ACTION, createAsker } from "./glanceAsk";
 import { GLANCE_ASK_TO, type GlanceAskTo, type GlanceBot, type GlanceChat, type GlanceMade } from "./glanceChat";
-import { atWork, buildGlance, glanceButton, GLANCE_TEXT_MAX, type GlanceAudience, type GlanceKeep, type GlanceTarget } from "./glanceModel";
+import { atWork, buildGlance, glanceButton, GLANCE_TEXT_MAX, widgetKey, type GlanceAudience, type GlanceKeep, type GlanceModel, type GlanceTarget } from "./glanceModel";
 import { BOTS_LIST, readBots } from "./glanceBots";
-import { recentFrom, workFrom } from "./glanceRows";
+import { LEFT_CHATS_MAX, leftChatEntry, type LeftChat, recentFrom, workFrom } from "./glanceRows";
+import { canUnfold, pressedAction, rowTarget, unfoldOf, type UnfoldInput } from "./glanceUnfold";
 import { createTalker, type GlanceSaid, type GlanceTalk } from "./glanceTalk";
 import { createGlancePublisher, createSteady, performGlanceAct, type GlanceEnv } from "./glanceWire";
 import { activityNow, activityState, buildPresented, routeAct, withoutShellActivities } from "./islandActivities";
+import { wireHandedRoutines } from "./handedRoutines";
 import { broker, wireIsland } from "./islandWire";
 import { hasMenubarWidget, menubarChoices, menubarPrefs, placedInMenubar, wireMenubarPrefs } from "./menubarPrefs";
 import { dnd, dndEnds, dndNow, setDnd, setDndUntil } from "./proactive";
@@ -32,11 +35,12 @@ import { statusView, wireStatus } from "./status";
 import { VOICE_ID } from "./island";
 import { createMicElsewhere, type MicRequest } from "./micElsewhere";
 import { keyOf } from "./sidebarModel";
-import { appById, islandEntries, islands, navigate, openCore, openView, pendingRequests, reviewRequestId } from "./store";
+import { appWords } from "./askWords";
+import { activeWorkspaceId, appById, islandEntries, islands, navigate, openCore, openView, pendingRequests, reviewRequestId } from "./store";
 import type { OfferId } from "./trustModel";
 import { pressTopbarAction } from "./topbarActions";
 import { audienceFilter } from "./widgetAudience";
-import { readWidget, unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "./widgets";
+import { openWidgetTarget, readWidget, unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "./widgets";
 import { pressWidgetButton } from "./widgetButton";
 import { buttonAllowed, instanceKey, topbarChip } from "./widgetsModel";
 import { takenAreas, takenGlanceText, takenLibraryParams, widgetTakenBy } from "./widgetsTaken";
@@ -63,6 +67,7 @@ export const glanceMade = signal<GlanceMade | null>(null);
 export const glanceBots = signal<readonly GlanceBot[]>([]);
 /** What the menu bar window was last closed with. */
 export const glanceKeep = signal<GlanceKeep | null>(null);
+const leftChats = signal<readonly LeftChat[]>([]);
 export const asker = createAsker({
   invoke: (r) => api.invoke(r),
   now: () => Date.now(),
@@ -70,6 +75,7 @@ export const asker = createAsker({
   every: (ms, fn) => { const t = setInterval(fn, ms); return () => clearInterval(t); },
   appOfAction: (action) => [...appById.peek().values()].find((a) => a.manifest.actions?.some((x) => x.id === action))?.manifest.name,
   explain, chat: glanceChat, made: glanceMade,
+  putAway: (c) => { leftChats.value = [{ ...c, title: c.title.slice(0, GLANCE_TEXT_MAX), workspace: activeWorkspaceId.peek() }, ...leftChats.peek().filter((x) => x.id !== c.id)].slice(0, LEFT_CHATS_MAX); },
 });
 /** The person talks to Mini in the menu bar window, what it is asked to record, and what was left unsent when it closed. In memory only. */
 export const glanceTalk = signal<GlanceTalk | null>(null);
@@ -98,14 +104,38 @@ const askTo = computed(() => GLANCE_ASK_TO.filter((to) => {
 /** The sidebar's rows of apps that are on (already redacted for whoever is looking). */
 const rows = computed(() => entries.value.filter((e) => appById.value.get(e.appId)?.enabled));
 
+/** Those, and the chats put away in this window that have no row yet. */
+const withLeft = computed(() => {
+  const left = leftChats.value.filter((c) => c.workspace === activeWorkspaceId.value);
+  return left.length ? [...rows.value, ...left.map(leftChatEntry)] : rows.value;
+});
+
 /** The pins of the sidebar, all of them, in its order. */
 const pinnedApps = computed(() => sidebarAppSet.value.pinned.map((a) => ({ appId: a.id, name: a.manifest.name })));
 
-const nameOf = (appId: string) => appById.value.get(appId)?.manifest.name ?? appId;
+const nameOf = appWords;
 const manifestOf = (appId: string) => appById.value.get(appId)?.manifest;
 
 /** The widgets (placed, and the default ones) and pinned actions installed apps still offer (menubarPrefs.ts). */
 const placed = computed(() => placedInMenubar(menubarChoices.value, manifestOf));
+
+/** The widget whose row is unfolded in the menu bar window. In memory only, and folded again when that window closes. */
+export const glanceUnfold = signal<{ appId: string; widget: string } | null>(null);
+const unfoldedNow = (appId: string, widget: string) => glancePopoverOpen.value && glanceUnfold.value?.appId === appId && glanceUnfold.value.widget === widget;
+/**
+ * What was unfolded when the window closed. A press that goes somewhere in Mini closes the window first (the desktop does, app.rs), so
+ * by the time it arrives nothing is unfolded any more: for a moment it is still checked against what the shell would show there now.
+ */
+let leftOpen: { appId: string; widget: string; at: number } | null = null;
+const LEFT_OPEN_MS = 3_000;
+export function modelForPress(act: unknown): GlanceModel {
+  const model = glanceNow.peek(), a = act as { kind?: unknown; target?: { row?: unknown } } | null, left = leftOpen;
+  if (a?.kind !== "open" || !a.target?.row || model.unfolded || !left || Date.now() - left.at > LEFT_OPEN_MS) return model;
+  const unfolded = untracked(() => under(left.appId, left.widget));
+  return unfolded ? { ...model, unfolded } : model;
+}
+/** The longest a box in the menu bar waits for its action. One that takes longer goes on by itself: it was handed over. */
+const WIDGET_ADD_MS = 45_000;
 
 /** How long a row offers Undo after its button, in place of the button. */
 export const WIDGET_UNDO_MS = 10_000;
@@ -120,20 +150,33 @@ function offerUndo(next: typeof glanceUndo.value): void {
 const undoFor = (appId: string, widget: string) => { const u = glanceUndo.value; return u?.appId === appId && u.widget === widget ? u : undefined; };
 
 /**
- * The button a widget's row offers: its first one (`WidgetData.actions`), or Undo just after that. Only where the person could press
- * it on the widget itself (the shared redaction function's `interactive` for the sidebar: not while Mini is locked, nor where what is
- * shown is redacted), never while Presenting, never on a widget that is off or stopped, and only an action its own app declares. Both
- * the row and the press ask this, so a press runs what the data says now and not what the menu bar sent.
+ * A widget's data where the person could press its buttons on the widget itself (the shared redaction function's `interactive` for the
+ * sidebar: not while Mini is locked, nor where what is shown is redacted), never while Presenting, never on a widget that is off or
+ * stopped. What is under its row, its button and every press ask this, so a press runs what the data says now and not what the menu
+ * bar sent.
  */
-function rowButton(appId: string, widget: string): WidgetAction | undefined {
+function pressable(appId: string, widget: string): Pick<UnfoldInput, "data" | "privacy" | "allowed"> | undefined {
   if (lockedNow.value || audienceContext.value.presenting) return undefined;
   const st = widgetStates.value[instanceKey(appId, widget)];
   if (!st?.data || st.status === "off" || widgetTakenBy({ app: appId, widget })) return undefined;
-  const seen = audienceFilter(st.data, manifestOf(appId)?.widgets?.find((x) => x.id === widget)?.privacy, "sidebar");
-  if (!seen.interactive) return undefined;
-  const list = seen.data?.actions;
-  const button = undoFor(appId, widget)?.button ?? (Array.isArray(list) ? (list as WidgetAction[])[0] : undefined);
-  return button && buttonAllowed(appById.value.get(appId), button.id) ? button : undefined;
+  const privacy = manifestOf(appId)?.widgets?.find((x) => x.id === widget)?.privacy;
+  const seen = audienceFilter(st.data, privacy, "sidebar");
+  if (!seen.interactive || !seen.data) return undefined;
+  const app = appById.value.get(appId);
+  return { data: seen.data as unknown as WidgetData, privacy, allowed: (id) => buttonAllowed(app, id) };
+}
+
+/** The button a widget's row offers: its first one (`WidgetData.actions`), or Undo just after that; only an action its own app declares. */
+function rowButton(appId: string, widget: string): WidgetAction | undefined {
+  const w = pressable(appId, widget);
+  const button = w && (undoFor(appId, widget)?.button ?? (Array.isArray(w.data.actions) ? w.data.actions[0] : undefined));
+  return button && w.allowed(button.id) ? button : undefined;
+}
+
+/** What is under a widget's row, as it may be published. */
+function under(appId: string, widget: string) {
+  const w = pressable(appId, widget);
+  return w && unfoldOf({ ...w, appId, widget, appName: nameOf(appId), total: widgetCount(w.data), now: Date.now() });
 }
 
 /**
@@ -152,21 +195,22 @@ function rowButton(appId: string, widget: string): WidgetAction | undefined {
  * Round one hundred and forty-five: the row also carries the ids of the areas it stopped for, so the press lands on them there.
  *
  * A row offers one button (`rowButton`). After one that can be taken back, the row stays for its Undo even when the widget has
- * nothing left to say (the last task was finished).
+ * nothing left to say (the last task was finished). So does the row that is unfolded: it does not go while the person is in it.
  */
 export const glanceWidgets = computed(() => placed.value.widgets.flatMap((w) => {
   const chosen = hasMenubarWidget(menubarPrefs.value, { app: w.appId, widget: w.widget });
   if (!chosen && audienceContext.value.presenting) return [];
   const st = widgetStates.value[instanceKey(w.appId, w.widget)];
   const def = manifestOf(w.appId)?.widgets?.find((x) => x.id === w.widget);
-  const chip = st && st.status !== "off" && st.data ? topbarChip(audienceFilter(st.data, def?.privacy, "topbar"), w.title) : null;
+  const chip = st && st.status !== "off" && st.data ? topbarChip(audienceFilter(countedDown(st.data, Date.now()), def?.privacy, "topbar"), w.title) : null;
   const taken = st?.status === "off" ? undefined : widgetTakenBy({ app: w.appId, widget: w.widget });
   if (taken && (chip || !st?.data)) return { ...w, text: takenGlanceText(taken, nameOf(w.appId), GLANCE_TEXT_MAX), library: true as const, areas: takenAreas(taken) };
   const button = glanceButton(rowButton(w.appId, w.widget));
   const undo = button && undoFor(w.appId, w.widget);
   if (undo) return { ...w, text: undo.text, button };
-  if (chip ? st?.data?.kind === "empty" || (!chosen && !chip.text) : !chosen) return [];
-  return { ...w, text: chip?.text ?? "", ...(button ? { button } : {}) };
+  if (!(chip && unfoldedNow(w.appId, w.widget)) && (chip ? st?.data?.kind === "empty" || (!chosen && !chip.text) : !chosen)) return [];
+  const endsAt = saysLeft(chip?.text) ? countsDownTo(st?.data) : null;
+  return { ...w, text: chip?.text ?? "", ...(endsAt === null ? {} : { endsAt }), ...(button ? { button } : {}) };
 }));
 
 export const glanceAudience = computed<GlanceAudience>(() => (lockedNow.value ? "locked" : audienceContext.value.presenting ? "presenting" : dnd.value ? "dnd" : "open"));
@@ -184,14 +228,21 @@ const work = computed(() => workFrom(rows.value, nameOf));
 /** Something has been at work for a moment (`createSteady`): what the icon in the menu bar says. */
 const busy = signal(false);
 
+/** The rows that open in place. The open one stays open when a press left nothing under it. */
+const unfolds = computed(() => glanceWidgets.value.filter((w) => {
+  const u = under(w.appId, w.widget);
+  return !!u && (canUnfold(u) || unfoldedNow(w.appId, w.widget));
+}).map(widgetKey));
+
 export const glanceNow = computed(() => {
   const prefs = menubarPrefs.value;
+  const open = glanceUnfold.value;
   const status = statusView.value.shown.filter((s) => !prefs.hideStatus.includes(s.appId))
     .map((s) => ({ appId: s.appId, icon: s.icon, text: s.text, tint: s.tint, progress: s.progress }));
   return buildGlance({
     audience: glanceAudience.value, requests: pendingRequests.value, activities: activitiesNow.value, status,
-    widgets: glanceWidgets.value, actions: placed.value.actions, nameOf, refused: glanceRefused.value, stainLab: stainLabOn.value,
-    work: work.value, recent: recentFrom(rows.value, nameOf, asker.chatPlace()?.conversationId), ask: askTo.value, voice: voiceAvailable(), apps: pinnedApps.value, bots: glanceBots.value,
+    widgets: glanceWidgets.value, unfolds: unfolds.value, unfolded: open && unfoldedNow(open.appId, open.widget) ? under(open.appId, open.widget) : null, actions: placed.value.actions, nameOf, refused: glanceRefused.value, stainLab: stainLabOn.value,
+    work: work.value, recent: recentFrom(withLeft.value, nameOf, asker.chatPlace()?.conversationId), ask: askTo.value, voice: voiceAvailable(), apps: pinnedApps.value, bots: glanceBots.value,
     chat: glanceChat.value, made: glanceMade.value, talk: glanceTalk.value, mic: talkMic.value, said: talkSaid.value,
     busy: busy.value,
     keep: glanceKeep.value ?? undefined,
@@ -234,7 +285,23 @@ function open(target: GlanceTarget) {
   else if (target === "customize") navigate("settings/menubar"); // Settings › Menu bar holds what the dialog held (VOI-13)
   else if ("request" in target) reviewRequestId.value = target.request;
   else if ("library" in target) openCore("library", `app/${target.library}`, takenLibraryParams(target.library, target.areas)); // rounds 136, 145
+  else if ("row" in target) {
+    const w = pressable(target.appId, target.widget), to = w && rowTarget(w, target.row);
+    if (!to) throw new Error("No longer available");
+    openWidgetTarget(to);
+  }
   else routeEnv.openApp(target.appId);
+}
+
+/** Run a widget's button for the menu bar, offer its Undo on the row, and read the widget again. Rejects with words to read. */
+async function runHere(appId: string, widget: string, button: WidgetAction): Promise<void> {
+  const r = await pressWidgetButton(appId, button).catch((e: unknown) => { throw new Error(explain(e)); });
+  if (r.status === "refused") throw new Error(r.why);
+  // One that needs a yes is now listed under Needs you, above the row.
+  if (r.status === "pending") return;
+  offerUndo(r.undo ? { appId, widget, text: button.done?.slice(0, GLANCE_TEXT_MAX) || "Done", button: { ...r.undo, label: "Undo" } } : null);
+  // The answer waits for what the press changed, but not for long: a slow widget is no reason to say the press failed.
+  await Promise.race([readWidget({ app: appId, widget }, true), new Promise((done) => setTimeout(done, WIDGET_REREAD_MS))]);
 }
 
 export const glanceEnv: GlanceEnv = {
@@ -252,16 +319,20 @@ export const glanceEnv: GlanceEnv = {
     await pressTopbarAction(appId, a);
   },
   async pressWidget(appId, widget, shown) {
-    const button = rowButton(appId, widget);
-    const now = glanceButton(button);
-    if (!button || now?.id !== shown.id || now.label !== shown.label) throw new Error("No longer available");
-    const r = await pressWidgetButton(appId, button).catch((e: unknown) => { throw new Error(explain(e)); });
-    if (r.status === "refused") throw new Error(r.why);
-    // One that needs a yes is now listed under Needs you, above the row.
-    if (r.status === "pending") return;
-    offerUndo(r.undo ? { appId, widget, text: button.done?.slice(0, GLANCE_TEXT_MAX) || "Done", button: { ...r.undo, label: "Undo" } } : null);
-    // The answer waits for what the press changed, but not for long: a slow widget is no reason to say the press failed.
-    await Promise.race([readWidget({ app: appId, widget }, true), new Promise((done) => setTimeout(done, WIDGET_REREAD_MS))]);
+    const first = shown.row === undefined ? rowButton(appId, widget) : undefined, now = glanceButton(first), here = pressable(appId, widget);
+    const button = first && now?.id === shown.id && now.label === shown.label ? first : here && pressedAction(here, shown);
+    if (!button) throw new Error("No longer available");
+    await runHere(appId, widget, button);
+  },
+  unfold(appId, widget, on) {
+    if (on) glanceUnfold.value = { appId, widget };
+    else if (glanceUnfold.peek()?.appId === appId && glanceUnfold.peek()?.widget === widget) glanceUnfold.value = null;
+  },
+  async addToWidget(appId, widget, id, text) {
+    const add = pressable(appId, widget)?.data.add;
+    if (!add || under(appId, widget)?.add?.id !== id) throw new Error("No longer available");
+    const run = runHere(appId, widget, { id, label: add.label, input: { ...add.input, [add.field]: text }, done: add.done });
+    await Promise.race([run, new Promise((done) => setTimeout(done, WIDGET_ADD_MS))]);
   },
   open,
   ask(to, text, bot, files) {
@@ -284,7 +355,7 @@ export const glanceEnv: GlanceEnv = {
   },
   mic: (id, said) => micThere.receive(id, said),
   async resume(key) {
-    const row = rowOf(key);
+    const row = withLeft.peek().find((e) => keyOf(e) === key);
     if (!row) throw new Error("No longer available");
     await asker.resume(row.id);
   },
@@ -306,6 +377,7 @@ export function wireGlance(): void {
   wireStainLab();
   wireStatus();
   wireIsland();
+  wireHandedRoutines(); // What a teammate hands over starts the routines that wait for it
   wireWidgets();
   wireMenubarPrefs();
   // Placed widgets refresh only while the popover is on screen and Mini is unlocked, like a hidden or locked top bar.
@@ -328,9 +400,22 @@ export function wireGlance(): void {
     if (shownHere.peek().some((w) => w.app === FOCUS_WIDGET.app && w.widget === FOCUS_WIDGET.widget)) untracked(() => { void readWidget(FOCUS_WIDGET, true); });
   });
   // What was asked here is not kept while Mini is locked: the menu bar opens on nothing after an unlock.
-  effect(() => { if (lockedNow.value) { talker.forget(); asker.forget(); glanceKeep.value = null; offerUndo(null); } });
+  effect(() => { if (lockedNow.value) { talker.forget(); asker.forget(); leftChats.value = []; glanceKeep.value = null; offerUndo(null); } });
+  // What was unfolded goes with the window, a lock or a shared screen.
+  effect(() => {
+    if (glancePopoverOpen.value && !lockedNow.value && !audienceContext.value.presenting) return;
+    const was = glanceUnfold.peek();
+    if (was) leftOpen = { ...was, at: Date.now() };
+    glanceUnfold.value = null;
+  });
   const steady = createSteady((on) => { busy.value = on; });
   effect(() => { steady(atWork({ activities: activitiesNow.value, work: work.value, chat: glanceChat.value })); });
+  // The Agent lists it now, with the name it gave it: from here on its row decides, also when the chat is deleted.
+  effect(() => {
+    const there = new Set(rows.value.flatMap((e) => (e.kind === "chat" && e.appId === AGENT_APP ? [e.id] : [])));
+    const left = leftChats.value;
+    if (left.some((c) => there.has(c.id))) leftChats.value = left.filter((c) => !there.has(c.id));
+  });
   // A talk: Voice says how far it is, the window's chat says when the answer is in, and both the window closing and a shared screen end it.
   setMicElsewhere({ on: () => glanceTalk.peek() !== null && glancePopoverOpen.peek(), open: (device) => micThere.open(device) });
   const before = broker.onState;
@@ -348,7 +433,7 @@ export function wireGlance(): void {
   });
   setGlanceResendHandler(() => publisher.resend());
   setGlanceDispatchHandler((msg) => {
-    void performGlanceAct(glanceNow.peek(), msg.act, glanceEnv, msg.from).then((r) => {
+    void performGlanceAct(modelForPress(msg.act), msg.act, glanceEnv, msg.from).then((r) => {
       // Twenty levels a second need no answer.
       if ((msg.act as { kind?: unknown } | null)?.kind === "mic") return;
       publisher.flush();

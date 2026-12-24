@@ -1,7 +1,8 @@
 // Shared pieces of the core sidebar: entry icons, entry rows (with lineage), section headers and menus.
 import type { ComponentChildren } from "preact";
 import { memo } from "preact/compat";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { computed } from "@preact/signals";
 import { AppIcon, Icon, MenuItem, MenuSep, Popover, Spinner, listStep, useHoverCard } from "@mini/kit";
 import { glanceAudience } from "../../state/glanceSafeStore";
 import { TabCardBody, tabCardOf } from "./tabCard";
@@ -104,9 +105,12 @@ export function AskMark({ line, size = 11 }: { line: string; size?: number }) {
   return <span class="sb-ask" role="img" aria-label={line} title={line}><Icon name="shield" size={size} /></span>;
 }
 
+/** A row the person pinned in its app. The row's name says so too, so the mark itself is not read out. */
+export const PinMark = () => <span class="sb-gly sb-pinned" title="Pinned" aria-hidden="true"><Icon name="pin" size={11} /></span>;
+
 /**
  * Right-hand state of a row, as its view says (state/rowFacts.ts): the chart when the person turned it on, then one mark at rest,
- * the most important of the Ask mark, spinner, unread dot, speaker, badge and engine dot. The others are in the row's tooltip.
+ * the most important of the Ask mark, spinner, unread dot, speaker, badge, engine dot and pin. The others are in the row's tooltip.
  */
 function Meta({ v }: { v: RowView }) {
   const mark = primaryMark(v);
@@ -119,6 +123,7 @@ function Meta({ v }: { v: RowView }) {
       {mark === "badge" && <span class="sb-meta num">{v.badge}</span>}
       {mark === "unread" && <span class="sb-dot" role="img" aria-label="Unread" />}
       {mark === "engine" && v.engine && <span class="sb-eng" data-engine={v.engine.toLowerCase()} role="img" aria-label={`Opened in ${v.engine}`} />}
+      {mark === "pin" && <PinMark />}
     </>
   );
 }
@@ -137,6 +142,25 @@ export interface MenuAt {
 
 type EntryRowProps = { node: Node; level?: number; onMenu: (m: MenuAt) => void; snooze?: boolean; meta?: ComponentChildren; metaLabel?: string; dim?: boolean; /** Thread: the row's app is not open or on screen, so it steps back (`data-back`: lower contrast, never hidden). */ back?: boolean; /** Thread: the pane that holds this row, when two or more panes are open. */ pane?: PaneName | null; /** The list this row reorders within (Alt+↑ / Alt+↓, or lifted with Space). */ sibs?: string; /** Kin (lab on, the row has relatives): K pulls its thread, so assistive technology is told the key too. */ kinKey?: boolean };
 
+/** Where the keyboard's placeholder stands, worked out once for every row; whether a row is on the move; whether any is picked. */
+const liftLine = computed(() => (sbKeyLift.value ? liftDrop(sbKeyLift.value) : null));
+const moving = computed(() => sbDrag.value !== null || sbKeyLift.value !== null);
+const picking = computed(() => pickedRows.value.size > 0);
+
+/**
+ * What a drag, a keyboard move and the picks say about one row. The row hears of its own answer alone: reading the signals
+ * themselves, every row of a list of hundreds was drawn again each time the drop line moved past one of them.
+ */
+function useRowMarks(key: string) {
+  const m = useMemo(() => ({
+    drop: computed(() => (sbDrop.value?.key === key ? sbDrop.value.pos : liftLine.value?.key === key ? liftLine.value.pos : undefined)),
+    lifting: computed(() => sbDragAll.value.some((x) => keyOf(x) === key)),
+    lifted: computed(() => sbKeyLift.value?.key === key),
+    picked: computed(() => pickedRows.value.has(key)),
+  }), [key]);
+  return { drop: m.drop.value, lifting: m.lifting.value, lifted: m.lifted.value, picked: m.picked.value };
+}
+
 /** An entry row: a button (activate), hover buttons (snooze, close) and its children (lineage). */
 function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, back, pane, sibs = "root", kinKey }: EntryRowProps) {
   const e = node.entry;
@@ -151,7 +175,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
   const openMenu = (x: number, y: number) => { dropPicksOutside(e); onMenu(menuAt(x, y)); };
   const closable = canCloseRow(e);
   // The row is a view over its facts and the person's Row details (state/rowFacts.ts); reading the signal here subscribes the row.
-  const f = rowFacts(e, { asking: askingOf(e), children: kids.length, enginesMixed: enginesMixed.value });
+  const f = rowFacts(e, { asking: askingOf(e), children: kids.length, enginesMixed: enginesMixed.value, clock: now });
   const show = rowShow.value;
   // A live Agent run under the row is work under way, the same mark as the row's own spinner, in the Agent's colour.
   const view = rowView(f, show, pane);
@@ -166,15 +190,11 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
   // from other eyes or the shell is dragging, lifting or picking. Live cards for websites (siteCard.tsx) opens the same card for a
   // web tab, with what its page says; the picture stays Preview cards' own.
   const siteCard = hasLiveCard(e);
-  const card = labTabCards.value || siteCard ? tabCardOf(e, { audience: glanceAudience.value, dragging: sbDrag.value !== null || sbKeyLift.value !== null, picking: pickedRows.value.size > 0 }) : null;
+  const card = labTabCards.value || siteCard ? tabCardOf(e, { audience: glanceAudience.value, dragging: moving.value, picking: picking.value }) : null;
   const hc = useHoverCard({ id: key, disabled: !card });
-  // Keyboard reorder (TAB-31): this row lifted, or the row the lifted one's placeholder sits beside.
-  const lift = sbKeyLift.value;
-  const lifted = lift?.key === key;
-  const kdrop = lift ? liftDrop(lift) : null;
-  const drop = sbDrop.value?.key === key ? sbDrop.value.pos : kdrop?.key === key ? kdrop.pos : undefined;
-  // "Make a stack…" (flow TAB-05): Cmd- or Ctrl-click picks a tab a stack may take, instead of opening it.
-  const picked = pickedRows.value.has(key);
+  // `drop`: the line beside this row, a drag's or a keyboard move's (TAB-31). `picked`: "Make a stack…" (flow TAB-05), Cmd- or
+  // Ctrl-click picks a tab a stack may take, instead of opening it.
+  const { drop, lifting, lifted, picked } = useRowMarks(key);
   // A keyboard move keeps focus on the row, even when the app's reorder moved its node.
   useLayoutEffect(() => restoreRowFocus(key, btn.current));
   // Follow keyboard tab switches without taking focus or scrolling away from a filter being edited.
@@ -186,7 +206,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
   useEffect(() => () => { if (sbKeyLift.peek()?.key === key) cancelKeyLift(); }, [key]);
   return (
     <>
-      <div class={`sb-item${live ? " sb-live-row" : ""}${live?.needs ? " needs" : ""}${e.selected ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}${sbDragAll.value.some((x) => keyOf(x) === key) ? " lifting" : ""}${lifted ? " kb-lifted" : ""}${picked ? " picked" : ""}`} style={{ "--l": level }} data-rest-scope="" data-entry={key} data-sibs={sibs} data-redacted={e.redacted ? "true" : undefined} data-back={back ? "" : undefined} data-flip-key={key}
+      <div class={`sb-item${live ? " sb-live-row" : ""}${live?.needs ? " needs" : ""}${e.selected ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}${lifting ? " lifting" : ""}${lifted ? " kb-lifted" : ""}${picked ? " picked" : ""}`} style={{ "--l": level }} data-rest-scope="" data-entry={key} data-sibs={sibs} data-redacted={e.redacted ? "true" : undefined} data-back={back ? "" : undefined} data-flip-key={key}
         data-kind={e.kind} data-drop={drop} draggable={!e.redacted}
         onDragStart={(ev) => { ev.stopPropagation(); startDrag(e, ev); }} onDragEnd={endDrag}
         onDragOver={(ev) => overRow(e, ev, ev.currentTarget as HTMLElement)} onDragLeave={(ev) => leave(key, ev)} onDrop={(ev) => dropOnRow(e, ev, ev.currentTarget as HTMLElement)}
@@ -289,6 +309,27 @@ export function EarlierFold({ label, count, noun, open, onToggle, preview, child
       </div>
       {open && children}
     </>
+  );
+}
+
+/** The key of an open group's fold: an app's items by app, chats, tasks and sessions by kind, as the Browser layout's sections are. */
+export const foldKey = (p: { id: string }, noun: string): string => `earlier:${p.id.startsWith("i:") ? p.id : noun}`;
+
+/** The items past the newest few of each app, for the layouts that go by time (state/sidebarModel.ts `splitMixed`). */
+export function MoreItems({ count, children }: { count: number; children: () => ComponentChildren }) {
+  const open = useOpen("more:items", false);
+  return count > 0 ? <EarlierFold label="More" count={count} noun="item" open={open} onToggle={() => toggleFold("open:more:items")}>{open && children()}</EarlierFold> : null;
+}
+
+/** The way to the rest of an app's list ("All notes"), last under its rows: a press opens it, and there is nothing else to do with it. */
+export function AllRow({ e }: { e: SbEntry }) {
+  return (
+    <div class="sb-item sb-allrow" data-kind={e.kind}>
+      <button type="button" class="sb-r dim" title={e.title} onClick={() => void sidebarCommand(e, "activate")}>
+        <span style={{ display: "flex", color: "var(--sb-label3)" }}><Icon name="list" size={15} /></span>
+        <span class="t">{e.title}</span>
+      </button>
+    </div>
   );
 }
 

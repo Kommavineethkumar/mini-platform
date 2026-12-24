@@ -25,7 +25,7 @@ export type ContentBlock =
   | { type: "text"; text: string }
   | ImageContentBlock
   | { type: "tool_use"; id: string; name: string; input: unknown }
-  | { type: "tool_result"; toolUseId: string; content: string | ToolResultContentBlock[]; isError?: boolean }
+  | { type: "tool_result"; toolUseId: string; content: string | ToolResultContentBlock[]; isError?: boolean; /** For the question under way only (one-question.ts); never sent. */ oneQuestion?: true }
   // Reasoning blocks go back to the provider unchanged (signature included) while thinking stays on (PAR15).
   | { type: "thinking"; thinking: string; signature: string }
   | { type: "redacted_thinking"; data: string };
@@ -177,14 +177,16 @@ export interface Step {
    * person a surface in the chat (Labs: generative UI).
    */
   virtual?: "ask" | "delegate" | "plan" | "review" | "handoff" | "surface";
-  /** Sub-classification for loop steps (`"fanout"` for `delegate_parallel`, `"escalate"` for `escalate_model`, `"report"` for `report_issue`). */
-  virtualKind?: "fanout" | "escalate" | "report";
+  /** Sub-classification for loop steps (`"fanout"` for `delegate_parallel`, `"escalate"` for `escalate_model`, `"report"` for `report_issue`, `"upkeep"` for the run keeping its own checklist, plan or goal: `UPKEEP_TOOLS`). */
+  virtualKind?: "fanout" | "escalate" | "report" | "upkeep";
   /** The sub-agent run of a delegate step; its steps are grouped under this one. */
   subRunId?: string;
   /** Child sub-agent runs of a parallel `fanout` step (`delegate_parallel`). */
   children?: FanoutChild[];
   /** Storage key (`out:<runId>:<stepId>`) holding the untruncated tool output when `output` was shortened. */
   outputRef?: string;
+  /** Storage key holding what the model was shown of this step, once it gave way in the history (core/old-results.ts). */
+  keptRef?: string;
   /** Total character length of the untruncated tool output when shortened. */
   outputChars?: number;
   /** Set when a mutating tool call was simulated rather than executed (`dryRun` / Bot Test Bench). */
@@ -633,6 +635,8 @@ export interface Conversation {
   botTestCases?: BotTestCase[];
   /** Tagline, about, greeting, starters and look (absent: the look comes from the bot's id). */
   botIdentity?: BotIdentity;
+  /** How it may look around by itself, as the person agreed with Start (core/bot-looks.ts). Absent: it does nothing by itself. */
+  botLooks?: import("./bot-looks").BotLooks;
 }
 
 export interface ConversationSummary {
@@ -677,6 +681,7 @@ export interface ConversationSummary {
   botTriggersOff?: boolean;
   /** What a row draws of the bot's identity. The about, greeting and starters stay with the bot, out of the list. */
   botIdentity?: Pick<BotIdentity, "tagline" | "look">;
+  botLooks?: import("./bot-looks").BotLooks;
 }
 
 export interface RunSummary {
@@ -783,6 +788,8 @@ export interface RunAttempt {
   compacted?: boolean;
   /** This attempt used the fallback model. */
   fallback?: boolean;
+  /** How often this model call has waited for a model that cannot be reached or is busy, this time included. */
+  waits?: number;
 }
 
 export type RiskClass = "read" | "write_local" | "write_external" | "send_publish" | "destructive" | "credential";
@@ -1218,6 +1225,8 @@ export interface WaitResult {
 }
 
 export type AgentEvent =
+  /** Labs (Live board): the person asked for a drawing in words, so the run moved their chat to Canvas. The view's own copy of the side follows. */
+  | { type: "canvas"; conversationId: string }
   | { type: "run"; run: Run }
   | { type: "text"; runId: string; delta: string }
   | { type: "thinking"; runId: string; delta: string }
@@ -1917,6 +1926,16 @@ export interface ChatSchedule {
 
 export interface Step { cause?: import("./observability").StepCause }
 export interface Run { cost?: import("./pricing").Cost; costBudgetUsd?: number }
+/** Easy steps of this run that a cheaper model did (core/easy-steps.ts). Absent: none did. */
+export interface Run { easy?: import("./easy-steps").EasyUse }
+export interface RunOptions {
+  /** Summaries, the tidy of memory and look-ups may run on a cheaper model: the one named here, else one Mini picks. Absent: off. */
+  easySteps?: { model?: string };
+}
+export interface Step {
+  /** The model this step ran on, when it is not the run's own. */
+  model?: string;
+}
 export interface RunOptions { costBudgetUsd?: number; modelPrices?: unknown; costLedger?: import("./pricing").CostLedger; cause?: import("./observability").StepCause }
 
 /** A tool call remains here until its result is durably recorded. */
@@ -2160,6 +2179,11 @@ export interface InvokeExtra {
 export interface RunOptions {
   /** Labs (off by default, app setting `labsStain`): text read from web pages keeps its site, and a call that would send it says so. */
   labsStain?: boolean;
+  /**
+   * A bot looking around by itself (core/bot-look-run.ts): it is offered `bring_update`, whose every check is `bring`'s, and it
+   * keeps its work to itself (no hand-off, no helper). `level` says whether it may bring something ready made.
+   */
+  look?: { level: import("./bot-looks").LookLevel; bring: (input: unknown, runId: string) => Promise<import("./bot-updates").Added> };
   /** Labs (off by default, app setting `labsWakeLater`): a bot run gets the tools to set its own next run (core/bot-wakes.ts). */
   labsWakeLater?: boolean;
   /** Called after a bot run set or cancelled a wake-up, so Mini's host scheduler takes the change. */
@@ -2213,7 +2237,21 @@ export interface AgentPlatform {
    * Labs (Projects): the names of the person's projects, or of what is in the one named `project`; null when Mini's window does not
    * answer. `offered` says whether there is something to look up. Headless platforms omit it.
    */
-  projectNames?: { offered(): boolean; look(project?: string, signal?: AbortSignal, workspace?: string): Promise<import("@mini/types/projectNames").NamesAnswer | null> };
+  projectNames?: {
+    offered(): boolean;
+    look(project?: string, signal?: AbortSignal, workspace?: string): Promise<import("@mini/types/projectNames").NamesAnswer | null>;
+    /** May this chat ask that project. `allow` only once the person pressed Allow on the card in this run. */
+    pair?(o: { chat: string; project: string; workspace?: string; allow?: true }, signal?: AbortSignal): Promise<import("@mini/types/projectNames").PairAnswer | null>;
+  };
+  /**
+   * The chats the person's team shared, as they can read them where the window is now. `offered` says whether there is a team.
+   * Headless platforms omit it: a shared room belongs to an open window.
+   */
+  teamChats?: {
+    offered(): boolean;
+    /** `from` is the run that asks: its chat, and the place it runs in, which must be where the window is. */
+    look(ask: import("./team/look").LookAsk, from: { chat: string; scope: { workspace?: string | undefined; project?: string | undefined }; signal?: AbortSignal }): Promise<import("./team/look").Look>;
+  };
 }
 
 // ---------------------------------------------------------------- Labs: Compare sources (core/compare.ts)

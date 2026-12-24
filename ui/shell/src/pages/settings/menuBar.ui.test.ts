@@ -10,6 +10,8 @@ import { glanceEnv } from "../../state/glanceBoot";
 import { EMPTY_MENUBAR, MENUBAR_KEY, menubarPrefs } from "../../state/menubarPrefs";
 import * as store from "../../state/store";
 import { apps } from "../../state/store";
+import { widgetStates } from "../../state/widgets";
+import { instanceKey } from "../../state/widgetsModel";
 import { menubarKey, resetMenubarKeyForTest } from "../../state/menubarKey";
 import { SettingsPage } from "./index";
 import { searchSettings, SECTION_KEYWORDS } from "./search";
@@ -136,4 +138,22 @@ it("shows the key that opens the window from any app, and leads to where it is c
   expect(navigate).toHaveBeenCalledWith("settings", { section: "shortcuts", row: "key.openMenubar" });
   expect(searchSettings([{ value: "menubar", label: "Menu bar", icon: "dock" }], "menu bar shortcut")[0]).toMatchObject({ row: "menubar-key" });
   resetMenubarKeyForTest();
+});
+
+it("says under each widget what its row says now, and that a quiet one has no row until it has something to say", async () => {
+  const w = [{ id: "active", title: "Focus", action: "x", placements: ["menubar"] }];
+  apps.value = [app("dev.mini.focus", { widgets: w, actions: [{ id: "f.start.v1" }] }), app("dev.mini.board", { widgets: w })];
+  const data: Record<string, unknown> = {
+    "dev.mini.focus": { kind: "empty", empty: { text: "No focus block is running." }, glance: { text: "Idle" }, actions: [{ id: "f.start.v1", label: "Start 25 min" }] },
+    "dev.mini.board": { kind: "list", items: [{ title: "Salary letter" }], glance: { text: "1 open" } },
+  };
+  vi.spyOn(api, "widgetRead").mockImplementation((async (id: string) => ({ key: id, appId: id, widget: "active", status: "ok", data: data[id], updatedAt: 1 })) as never);
+  await act(async () => { render(h(MenubarCustomizeBody, {}), root); });
+  await vi.waitFor(() => expect(root.querySelectorAll(".mbc-note")).toHaveLength(2));
+  expect([...root.querySelectorAll(".mbc-note")].map((x) => x.textContent)).toEqual(["Nothing to say now. The row appears when there is. Until then, “Start 25 min” is in focus.", "Now: 1 open"]);
+  expect(root.textContent).not.toContain("Salary");
+  // A button its app does not declare is not promised.
+  await act(async () => { widgetStates.value = { ...widgetStates.value, [instanceKey("dev.mini.focus", "active")]: { data: { ...data["dev.mini.focus"] as object, actions: [{ id: "other", label: "Run" }] }, status: "ok" } as never }; });
+  expect(root.querySelector(".mbc-note")?.textContent).toBe("Nothing to say now. The row appears when there is.");
+  widgetStates.value = {};
 });

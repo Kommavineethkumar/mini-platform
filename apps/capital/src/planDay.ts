@@ -2,6 +2,7 @@
 // the Board, the backlog and days already planned; what is ticked is laid into the free working hours, one hour each, and can
 // be shifted before anything is saved. Pure: PlanDayPanel.tsx asks and draws. The Board is only read, never changed.
 import { categories, type Row } from "./core";
+import { type Busy, startIn } from "./day/around";
 import { dayHours, freeGaps, HOUR, takenStarts, toMinutes, toTime, WORK_END, WORK_START } from "./dayTime";
 import { addDays } from "./planTimes";
 
@@ -28,10 +29,10 @@ export interface Idea {
   prefer?: number;
 }
 
-const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
-const str = (v: unknown): string => (typeof v === "string" ? v : "");
-const title = (v: unknown): string => str(v).replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
-const known = (v: unknown): string | undefined => ((categories as readonly string[]).includes(str(v)) ? str(v) : undefined);
+export const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+export const str = (v: unknown): string => (typeof v === "string" ? v : "");
+export const title = (v: unknown): string => str(v).replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
+export const knownCategory = (v: unknown): string | undefined => ((categories as readonly string[]).includes(str(v)) ? str(v) : undefined);
 
 /** The ids of the actions installed apps offer (`actions.invoke/list`). */
 export function actionIds(listing: unknown): ReadonlySet<string> {
@@ -48,7 +49,7 @@ export function dueNote(due: string, today: string): string {
   const [y = 0, m = 1, d = 1] = due.split("-").map(Number);
   return `Due ${new Date(y, m - 1, d).toLocaleDateString([], { weekday: "short" })}`;
 }
-const dueOf = (v: unknown): string => /^\d{4}-\d{2}-\d{2}/.exec(str(v))?.[0] ?? "";
+export const dueOf = (v: unknown): string => /^\d{4}-\d{2}-\d{2}/.exec(str(v))?.[0] ?? "";
 
 /** What `teamboard.today.list.v1` answers, in the person's own order, without what is done. Null when it has another shape. */
 export function pickedTasks(answer: unknown, today: string): Idea[] | null {
@@ -62,14 +63,18 @@ export function pickedTasks(answer: unknown, today: string): Idea[] | null {
   }));
 }
 
+/** The column whose tasks are done in what `teamboard.tasks.list.v1` answers: the one it names, or the last; a board with a single column has none. */
+export function boardDone(answer: Record<string, unknown>): string {
+  const board = rec(answer.board);
+  const columns = (Array.isArray(board?.columns) ? board.columns : []).map(c => str(rec(c)?.id)).filter(Boolean);
+  return str(board?.doneColumn) || (columns.length > 1 ? columns[columns.length - 1] ?? "" : "");
+}
+
 /** The open tasks in what `teamboard.tasks.list.v1` answers that are late or due within a week, by date. */
 export function dueTasks(answer: unknown, today: string, personal: boolean): Idea[] | null {
   const r = rec(answer);
   if (!r || !Array.isArray(r.tasks)) return null;
-  const board = rec(r.board);
-  const columns = (Array.isArray(board?.columns) ? board.columns : []).map(c => str(rec(c)?.id)).filter(Boolean);
-  // A board says which column is done, or the last one is; a board with a single column has none.
-  const done = str(board?.doneColumn) || (columns.length > 1 ? columns[columns.length - 1] : "");
+  const done = boardDone(r);
   const until = addDays(today, DUE_DAYS);
   const rows = r.tasks.flatMap(x => {
     const t = rec(x), name = title(t?.title), due = dueOf(t?.due);
@@ -85,7 +90,7 @@ export function dueTasks(answer: unknown, today: string, personal: boolean): Ide
 export function backlogIdeas(backlog: readonly Row[]): Idea[] {
   return unique([...backlog].filter(b => b.status === "open" && title(b.title))
     .sort((a, b) => str(b.createdAt).localeCompare(str(a.createdAt)))
-    .map(b => ({ key: `backlog:${b.id}`, title: title(b.title), category: known(b.category), expectedOutput: str(b.expectedOutput), ...(Number(b.minutes) > 0 ? { note: `${Number(b.minutes)} minutes` } : {}) })));
+    .map(b => ({ key: `backlog:${b.id}`, title: title(b.title), category: knownCategory(b.category), expectedOutput: str(b.expectedOutput), ...(Number(b.minutes) > 0 ? { note: `${Number(b.minutes)} minutes` } : {}) })));
 }
 
 export interface SameAs { day: string; label: string; ideas: Idea[] }
@@ -96,7 +101,7 @@ export function sameAs(hours: readonly Row[], today: string): SameAs[] {
   const weekday = new Date(y, m - 1, d).toLocaleDateString([], { weekday: "long" });
   return [{ day: addDays(today, -1), label: "Same as yesterday" }, { day: addDays(today, -7), label: `Same as last ${weekday}` }].flatMap(({ day, label }) => {
     const ideas = unique(dayHours(hours, day).filter(h => title(h.intention)).map((h, i) => ({
-      key: `hour:${day}:${i}`, title: title(h.intention), category: known(h.category), expectedOutput: str(h.expectedOutput),
+      key: `hour:${day}:${i}`, title: title(h.intention), category: knownCategory(h.category), expectedOutput: str(h.expectedOutput),
       ...(["human", "agent", "oversight"].includes(str(h.workMode)) ? { workMode: str(h.workMode) } : {}),
       ...(toMinutes(h.startTime) === null ? {} : { prefer: toMinutes(h.startTime) as number }),
     })), false);
@@ -119,7 +124,7 @@ export function notYetToday(ideas: Idea[], hours: readonly Row[], today: string)
 /** The category of the hour planned last: the best guess for something that does not say. */
 export function lastCategory(hours: readonly Row[]): string {
   let best = "", category: string = categories[0];
-  for (const h of hours) { const c = known(h.category), at = str(h.createdAt); if (c && at > best) { best = at; category = c; } }
+  for (const h of hours) { const c = knownCategory(h.category), at = str(h.createdAt); if (c && at > best) { best = at; category = c; } }
   return category;
 }
 
@@ -130,26 +135,28 @@ export interface Placed { idea: Idea; category: string; start: number | null }
 
 /** From when a working day can still take an hour. */
 export const planFrom = (now: number): number => Math.max(WORK_START, Math.ceil(now / HOUR) * HOUR);
-const starts = (taken: readonly number[], now: number): number[] =>
-  freeGaps(taken, planFrom(now), WORK_END).flatMap(g => Array.from({ length: Math.floor((g.end - g.start) / HOUR) }, (_, i) => g.start + i * HOUR));
+const starts = (taken: readonly number[], now: number, busy: readonly Busy[]): number[] =>
+  freeGaps(taken, planFrom(now), WORK_END, busy).flatMap(g => { const first = startIn(g, busy); return Array.from({ length: Math.floor((g.end - first) / HOUR) }, (_, i) => first + i * HOUR); });
+/** An hour from `start` runs into nothing: no other hour, no event. */
+const clear = (start: number, taken: readonly number[], busy: readonly Busy[]) => taken.every(t => Math.abs(t - start) >= HOUR) && !busy.some(e => e.start < start + HOUR && e.end > start);
 
-/** Every hour of today that could take one: what is free around the hours already planned. */
-export const openStarts = (hours: readonly Row[], today: string, now: number): number[] => starts(takenStarts(hours, today), now);
+/** Every hour of today that could take one: what is free around the hours already planned and the day's events (`busy`). */
+export const openStarts = (hours: readonly Row[], today: string, now: number, busy: readonly Busy[] = []): number[] => starts(takenStarts(hours, today), now, busy);
 
 /** The same list with each unplaced one given the first free hour, its own old hour when that is free. Placed ones stay. */
-export function layOut(list: readonly Placed[], hours: readonly Row[], today: string, now: number): Placed[] {
+export function layOut(list: readonly Placed[], hours: readonly Row[], today: string, now: number, busy: readonly Busy[] = []): Placed[] {
   const taken = takenStarts(hours, today);
   // One whose hour has passed, or was planned over meanwhile, is placed again.
   const out = list.map(p => {
-    const keep = p.start !== null && p.start >= planFrom(now) && taken.every(t => Math.abs(t - (p.start as number)) >= HOUR);
+    const keep = p.start !== null && p.start >= planFrom(now) && clear(p.start, taken, busy);
     if (keep) taken.push(p.start as number);
     return keep ? p : { ...p, start: null };
   });
   return out.map(p => {
     if (p.start !== null) return p;
     const at = p.idea.prefer;
-    const own = at !== undefined && at >= planFrom(now) && at + HOUR <= WORK_END && taken.every(t => Math.abs(t - at) >= HOUR);
-    const start = own ? at : starts(taken, now)[0];
+    const own = at !== undefined && at >= planFrom(now) && at + HOUR <= WORK_END && clear(at, taken, busy);
+    const start = own ? at : starts(taken, now, busy)[0];
     if (start === undefined) return p;
     taken.push(start);
     return { ...p, start };
@@ -160,10 +167,10 @@ export function layOut(list: readonly Placed[], hours: readonly Row[], today: st
 export const inOrder = (list: readonly Placed[]): Placed[] => [...list].sort((a, b) => (a.start ?? 1e6) - (b.start ?? 1e6));
 
 /** The hours one of them can be shifted to: its own, every free one, and the others', which it changes places with. */
-export function shiftChoices(list: readonly Placed[], key: string, hours: readonly Row[], today: string, now: number): number[] {
+export function shiftChoices(list: readonly Placed[], key: string, hours: readonly Row[], today: string, now: number, busy: readonly Busy[] = []): number[] {
   const others = list.filter(p => p.idea.key !== key && p.start !== null).map(p => p.start as number);
   const mine = list.find(p => p.idea.key === key)?.start;
-  return [...new Set([...(mine == null ? [] : [mine]), ...others, ...starts([...takenStarts(hours, today), ...others], now)])].sort((a, b) => a - b);
+  return [...new Set([...(mine == null ? [] : [mine]), ...others, ...starts([...takenStarts(hours, today), ...others], now, busy)])].sort((a, b) => a - b);
 }
 
 /** Shift one to `start`; one that stands there takes its old hour. */

@@ -299,6 +299,8 @@ pub enum WindowOp {
     TitleDoubleClick,
     /// The main window: quit. A pop-out: close just that window (and its view).
     Close,
+    /// An app in this window holds changes that are not saved, or none does any more ([`crate::unsaved`]).
+    Unsaved(bool),
     StartDrag,
     /// The page has put its first frame on screen (the boot stand-in or the shell): the main window, built hidden, may show.
     FirstPaint,
@@ -514,8 +516,12 @@ pub enum ShellIpc {
     MenubarSize { height: f64 },
     /// `{type:"menubar.picture", what}`: the person pressed for a picture of their screen, for the popover's box (crate::screen_picture).
     MenubarPicture { want: crate::screen_picture::Want },
+    /// `{type:"menubar.files"}`: the person pressed for the file dialog, for the popover's box (crate::menubar_files).
+    MenubarFiles,
     /// `{type:"menubar.picture.settings"}`: open the list where the system lets Mini record the screen.
     MenubarPictureSettings,
+    /// `{type:"menubar.picture.lab", on}`: the main window says how the switch for screen pictures on Windows stands (Labs).
+    MenubarPictureLab { on: bool },
     /// `{type:"menubar.action", op, params?}`: execute a quick action from the menu bar popover.
     MenubarAction { op: String, params: Option<Value> },
     /// `{type:"glance", model}`: the main shell's summary of what Mini is doing, for the menu bar popover and the notch island.
@@ -643,6 +649,8 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::MenubarUnfolded
         | ShellIpc::MenubarPicture { .. }
         | ShellIpc::MenubarPictureSettings
+        | ShellIpc::MenubarPictureLab { .. }
+        | ShellIpc::MenubarFiles
         | ShellIpc::MenubarAction { .. }
         | ShellIpc::IslandReady
         | ShellIpc::IslandExpand { .. }
@@ -719,6 +727,8 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::MenubarUnfolded => "menubar.unfolded",
         ShellIpc::MenubarPicture { .. } => "menubar.picture",
         ShellIpc::MenubarPictureSettings => "menubar.picture.settings",
+        ShellIpc::MenubarPictureLab { .. } => "menubar.picture.lab",
+        ShellIpc::MenubarFiles => "menubar.files",
         ShellIpc::MenubarAction { .. } => "menubar.action",
         ShellIpc::Glance { .. } => "glance",
         ShellIpc::GlanceAct { .. } => "glance.act",
@@ -1167,6 +1177,10 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                 let by = v.get("by").and_then(|x| x.as_f64()).filter(|x| x.is_finite() && *x > 0.0 && *x <= MAX_STEP).ok_or_else(|| MiniError::invalid("by must be a positive number."))?;
                 Ok(ShellIpc::Window(WindowOp::Grow { edge, by }))
             }
+            Some("unsaved") => {
+                let on = v.get("value").and_then(|x| x.as_bool()).ok_or_else(|| MiniError::invalid("value must be true or false."))?;
+                Ok(ShellIpc::Window(WindowOp::Unsaved(on)))
+            }
             Some("float") => {
                 let on = v.get("value").and_then(|x| x.as_bool()).ok_or_else(|| MiniError::invalid("value must be true or false."))?;
                 Ok(ShellIpc::Window(WindowOp::Float(on)))
@@ -1313,6 +1327,8 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             Ok(ShellIpc::MenubarPicture { want })
         }
         Some("menubar.picture.settings") => Ok(ShellIpc::MenubarPictureSettings),
+        Some("menubar.picture.lab") => v.get("on").and_then(|x| x.as_bool()).map(|on| ShellIpc::MenubarPictureLab { on }).ok_or_else(|| MiniError::invalid("on must be true or false.")),
+        Some("menubar.files") => Ok(ShellIpc::MenubarFiles),
         Some("menubar.action") => {
             let op = v.get("op").and_then(|x| x.as_str()).filter(|s| is_id(s, false)).ok_or_else(|| MiniError::invalid("op is required."))?.to_string();
             let params = v.get("params").filter(|p| !p.is_null()).cloned();
@@ -1498,6 +1514,8 @@ mod tests {
     fn window_float_parses_a_boolean_only() {
         assert_eq!(parse(r#"{"type":"window","op":"float","value":true}"#).unwrap(), ShellIpc::Window(WindowOp::Float(true)));
         assert_eq!(parse(r#"{"type":"window","op":"float","value":false}"#).unwrap(), ShellIpc::Window(WindowOp::Float(false)));
+        assert_eq!(parse(r#"{"type":"window","op":"unsaved","value":true}"#).unwrap(), ShellIpc::Window(WindowOp::Unsaved(true)));
+        assert!(parse(r#"{"type":"window","op":"unsaved"}"#).is_err());
         assert_eq!(parse(r#"{"type":"window","op":"forceGlass","value":true}"#).unwrap(), ShellIpc::Window(WindowOp::ForceGlass(true)));
         assert_eq!(parse(r#"{"type":"window","op":"forceGlass","value":false}"#).unwrap(), ShellIpc::Window(WindowOp::ForceGlass(false)));
         assert!(parse(r#"{"type":"window","op":"forceGlass","value":"full"}"#).is_err());
@@ -2038,6 +2056,9 @@ mod tests {
             assert!(parse(&format!(r#"{{"type":"menubar.picture"{bad}}}"#)).is_err(), "{bad}");
         }
         assert_eq!(parse(r#"{"type":"menubar.picture.settings"}"#).unwrap(), ShellIpc::MenubarPictureSettings);
+        assert_eq!(parse(r#"{"type":"menubar.picture.lab","on":true}"#).unwrap(), ShellIpc::MenubarPictureLab { on: true });
+        assert!(parse(r#"{"type":"menubar.picture.lab"}"#).is_err());
+        assert_eq!(parse(r#"{"type":"menubar.files"}"#).unwrap(), ShellIpc::MenubarFiles);
         assert_eq!(
             parse(r#"{"type":"menubar.action","op":"openApp","params":{"appId":"dev.mini.voice"}}"#).unwrap(),
             ShellIpc::MenubarAction { op: "openApp".into(), params: Some(serde_json::json!({"appId": "dev.mini.voice"})) }
@@ -2403,6 +2424,7 @@ mod tests {
             (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarSize { height: 300.0 }),
             (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarPicture { want: crate::screen_picture::Want::Window }),
             (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarPictureSettings),
+            (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarFiles),
             (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarAction { op: "open".into(), params: None }),
             (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarClose),
             (crate::native::ISLAND_WINDOW, ShellIpc::IslandReady),

@@ -1,9 +1,12 @@
 // The team's reading list between two people on a real Portal: Ben sees what Asha put there with her name and reason, his reading
-// comes back to her, a viewer reads but cannot write, and nobody can write in somebody else's name.
+// comes back to her, a viewer reads but cannot write, a shared group stays in step and says who
+// picked what, and nobody can write in somebody else's name.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Mini } from "@mini/sdk";
 import { team, until } from "../../../tools/e2e/two-people";
-import type { TeamEntry } from "./core/teamPages";
+import { unshared } from "./core/teamGroups";
+import { linkFor } from "./core/teamLinks";
+import { teamOffer, type TeamEntry } from "./core/teamPages";
 
 const APP = "dev.mini.browser";
 
@@ -20,7 +23,8 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     const m = await import("./teamPages");
     m.startTeamPages();
     await until(`${name}'s list`, () => (m.teamPagesStatus.value === "ready" ? true : undefined), 20_000);
-    return { ...m, mini };
+    const g = await import("./teamGroups"), q = await import("./teamPassages"), k = await import("./teamPicks"), n = await import("./teamSites"), l = await import("./teamLinks"), state = await import("./state");
+    return { ...m, ...g, ...q, ...k, ...n, ...l, state, mini };
   }
 
   it("carries a page, its reason and its readers from one to the other", async () => {
@@ -31,16 +35,16 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     expect(await asha.addTeamPage(offer, offer.title, "For the Friday sailing")).toBeNull();
     const row = await until("the page at Ben's", () => ben.teamPages.value[0], 20_000);
     expect(row).toMatchObject({ url: "https://tides.example/tables?day=5", title: "Tide tables", why: "For the Friday sailing", mine: false, read: false, by: { name: "Asha" } });
-    expect(ben.newTeamPages.value).toBe(1);
+    expect(ben.teamNewsCount.value).toBe(1);
 
     expect(await ben.markTeamPage(row.id, true)).toBeNull();
     await until("Ben among the readers", () => (asha.teamPages.value[0]?.readers.some((p) => p.name === "Ben") ? true : undefined), 20_000);
-    expect(ben.newTeamPages.value).toBe(0);
+    expect(ben.teamNewsCount.value).toBe(0);
 
     await until("the page at Vic's", () => vic.teamPages.value[0], 20_000);
     expect(vic.teamPlace.value.readOnly).toBe(true);
     expect(await vic.markTeamPage(row.id, true)).not.toBeNull();
-    expect(vic.newTeamPages.value).toBe(0);
+    expect(vic.teamNewsCount.value).toBe(0);
 
     // The Portal says who wrote an entry, so a page in Asha's name from Ben is not shown.
     const room = await ben.mini.collab.room<TeamEntry, never>("team-pages", { scope: "team" });
@@ -52,5 +56,140 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
 
     expect(await asha.removeTeamPage(row.id)).toBeNull();
     await until("the page gone at Ben's", () => (ben.teamPages.value.some((r) => r.id === row.id) ? undefined : true), 20_000);
+  }, 120_000);
+
+  it("carries a passage with its page to a teammate, once in their own name", async () => {
+    const asha = await store("Asha"), ben = await store("Ben"), vic = await store("Vic");
+    const stops = [asha, ben, vic].map((p) => p.startTeamPassages());
+    await asha.state.dispatch({ type: "open", id: "harbour", url: "https://harbour.example/notice?token=abc", title: "Harbour notice", now: Date.now() });
+    await asha.askTeamPassage("harbour", " The gate shuts\n at six ");
+    const ask = asha.teamPassageAsk.value;
+    if (!ask) throw new Error("nothing to point out");
+    expect(await asha.addTeamPassage(ask.offer, ask.quote, "Book the earlier slot")).toBeNull();
+    const row = await until("the page at Ben's", () => ben.teamPages.value.find((r) => r.title === "Harbour notice"), 20_000);
+    expect(row.url).toBe("https://harbour.example/notice");
+    const got = await until("the passage at Ben's", () => ben.teamPassages.value[row.id]?.[0], 20_000);
+    expect(got).toMatchObject({ quote: "The gate shuts at six", say: "Book the earlier slot", mine: false, by: { name: "Asha" } });
+    // Ben reads it, then points something out on Asha's page: that is news to her, on a page of her own.
+    await ben.readTeamPage(row);
+    expect(ben.newPassages(row.id)).toEqual([]);
+    expect(await ben.addTeamPassage(ask.offer, "Fuel is on the north quay", "")).toBeNull();
+    await until("Ben's passage at Asha's", () => (asha.teamNews.value.passages.some((p) => p.passage.quote === "Fuel is on the north quay") ? true : undefined), 20_000);
+    expect(asha.teamPages.value.filter((r) => r.title === "Harbour notice")).toHaveLength(1);
+    await until("both at Vic's", () => (vic.teamPassages.value[row.id]?.length === 2 ? true : undefined), 20_000);
+    expect(await vic.addTeamPassage(ask.offer, "Vic was here", "")).not.toBeNull();
+    expect(await asha.removeTeamPassage(got.id)).toBeNull();
+    await until("one passage gone at Ben's", () => (ben.teamPassages.value[row.id]?.length === 1 ? true : undefined), 20_000);
+    for (const stop of stops) stop();
+  }, 120_000);
+
+  it("tells a teammate who opens a site what the team wrote about it, and nobody that they opened it", async () => {
+    const asha = await store("Asha"), ben = await store("Ben"), vic = await store("Vic");
+    const stops = [asha, ben, vic].map((p) => p.startTeamSites());
+    expect(await asha.saveSiteNote("https://staging.example", "Resets every night at 2", undefined)).toBeNull();
+    await until("the note at Ben's", () => ben.teamSites.value[0], 20_000);
+    const tab = async (p: typeof asha) => { await p.state.dispatch({ type: "open", id: "st", url: "https://staging.example/orders/77", title: "Order 77", now: Date.now() }); return p.state.activeTab.value; };
+    const at = await tab(ben), [got] = ben.siteNotesFor(at);
+    if (!got) throw new Error("no note for Ben");
+    expect(got).toMatchObject({ text: "Resets every night at 2", mine: false, by: { name: "Asha" } });
+    expect(asha.siteNotesFor(await tab(asha))).toEqual([]);
+    ben.gotSiteNote(got);
+    expect(ben.siteNotesFor(at)).toEqual([]);
+    expect(asha.teamSites.value).toEqual([expect.objectContaining({ id: got.id, at: got.at })]);
+
+    // Changed, it is new to Ben again. Vic may read it and not write or remove one.
+    const mine = asha.teamSites.value[0];
+    expect(await asha.saveSiteNote("https://staging.example", "Resets at 3 now", undefined, mine)).toBeNull();
+    await until("the change at Ben's", () => (ben.siteNotesFor(at)[0]?.text === "Resets at 3 now" ? true : undefined), 20_000);
+    await until("the change at Vic's", () => (vic.teamSites.value[0]?.text === "Resets at 3 now" ? true : undefined), 20_000);
+    expect(await vic.saveSiteNote("https://staging.example", "No", undefined)).not.toBeNull();
+    expect(await vic.removeSiteNote(got.id)).not.toBeNull();
+    expect(await ben.removeSiteNote(got.id)).toBeNull();
+    await until("the note gone at Asha's", () => (asha.teamSites.value.length ? undefined : true), 20_000);
+    for (const stop of stops) stop();
+  }, 120_000);
+
+  it("gives a short name one page for everybody, and of two at once the second hears that it is taken", async () => {
+    const asha = await store("Asha"), ben = await store("Ben"), vic = await store("Vic");
+    const offer = (url: string, title: string) => { const o = teamOffer({ url, title }); if (typeof o === "string") throw new Error(o); return o; };
+    const plan = offer("https://plan.example/2027", "The plan"), other = offer("https://other.example/", "Another plan");
+    const both = await Promise.all([asha.saveTeamLink(plan, "Plan", undefined), ben.saveTeamLink(other, "plan", undefined)]);
+    expect(both.filter((x) => x === null)).toHaveLength(1);
+    expect(both).toContain("Somebody has just used go/plan for another page.");
+    const [won, lost, mine] = both[0] === null ? [asha, ben, plan] : [ben, asha, other];
+    for (const [who, p] of [["the other", lost], ["Vic", vic]] as const) await until(`the link at ${who}'s`, () => (linkFor("go/plan", p.teamLinks.value)?.url === mine.url ? true : undefined), 20_000);
+
+    // Pointed elsewhere by who was told where it leads, then renamed by them. Vic may type it and not change it.
+    const old = lost.teamLinks.value[0], next = mine === plan ? other : plan;
+    expect(await lost.saveTeamLink(next, "plan", old)).toBeNull();
+    await until("the new page", () => (linkFor("go/plan", won.teamLinks.value)?.url === next.url ? true : undefined), 20_000);
+    expect(await lost.saveTeamLink(next, "plan-2027", undefined, lost.teamLinks.value[0])).toBeNull();
+    await until("the new name at Vic's", () => (vic.teamLinks.value.map((x) => x.name).join() === "plan-2027" ? true : undefined), 20_000);
+    expect(await vic.saveTeamLink(next, "mine", undefined)).not.toBeNull();
+    expect(await vic.removeTeamLink("l:plan-2027")).not.toBeNull();
+    expect(await won.removeTeamLink("l:plan-2027")).toBeNull();
+    await until("the link gone", () => (vic.teamLinks.value.length ? undefined : true), 20_000);
+  }, 120_000);
+
+  it("shows everybody who picked which page of a group, and the one that was chosen", async () => {
+    const asha = await store("Asha"), ben = await store("Ben"), vic = await store("Vic");
+    await asha.state.dispatch({ type: "createGroup", id: "gstay", name: "Stay", tabId: "" });
+    for (const id of ["inn", "lodge"]) await asha.state.dispatch({ type: "open", id, url: `https://${id}.example/`, title: `Page ${id}`, group: "gstay", now: Date.now() });
+    expect(await asha.shareTeamGroup("gstay", "Stay", unshared("gstay", asha.state.tabs.value.tabs).offers)).toBeNull();
+    const [inn, lodge] = (await until("the group at Ben's", () => ben.teamGroups.value.find((g) => g.id === "gstay"), 20_000)).pages;
+    if (!inn || !lodge) throw new Error("two pages expected");
+
+    // Both at once, on one page: neither pick undoes the other.
+    expect(await Promise.all([asha.pickPage("gstay", inn.id, true), ben.pickPage("gstay", inn.id, true)])).toEqual([null, null]);
+    const picks = (p: typeof asha) => p.teamPicks.value.gstay;
+    await until("both picks at Vic's", () => (picks(vic)?.pages[inn.id]?.others.length === 2 ? true : undefined), 20_000);
+    expect(picks(vic)?.pages[inn.id]).toMatchObject({ mine: false });
+    await until("Ben's pick at Asha's", () => (picks(asha)?.pages[inn.id]?.others.some((x) => x.name === "Ben") ? true : undefined), 20_000);
+    expect(picks(asha)?.pages[inn.id]?.mine).toBe(true);
+
+    expect(await ben.choosePage("gstay", inn.id)).toBeNull();
+    await until("the choice at Asha's", () => (picks(asha)?.chosen?.by.name === "Ben" ? true : undefined), 20_000);
+    expect(await asha.choosePage("gstay", lodge.id)).toBeNull();
+    await until("the new choice at Ben's", () => (picks(ben)?.chosen?.page === lodge.id ? true : undefined), 20_000);
+    expect(picks(ben)?.chosen).toMatchObject({ mine: false, by: { name: "Asha" } });
+
+    expect(await vic.pickPage("gstay", inn.id, true)).not.toBeNull();
+    expect(await vic.choosePage("gstay", inn.id)).not.toBeNull();
+    expect(await ben.pickPage("gstay", inn.id, false)).toBeNull();
+    await until("Ben's pick gone at Asha's", () => (picks(asha)?.pages[inn.id]?.others.length === 0 ? true : undefined), 20_000);
+
+    expect(await asha.stopTeamGroup("gstay")).toBeNull();
+    await until("nothing left at Ben's", () => (picks(ben) ? undefined : true), 20_000);
+  }, 120_000);
+
+  it("keeps a shared tab group in step, one page at a time", async () => {
+    const asha = await store("Asha"), ben = await store("Ben"), vic = await store("Vic");
+    const stops = [asha, ben, vic].map((p) => p.startTeamGroups());
+    const page = (p: typeof asha, id: string) => p.state.dispatch({ type: "open", id, url: `https://${id}.example/`, title: `Page ${id}`, group: "gtrip", now: Date.now() });
+    const here = (p: typeof asha) => p.state.tabs.value.tabs.filter((x) => x.group === "gtrip").map((x) => new URL(x.url).hostname).sort();
+    await asha.state.dispatch({ type: "createGroup", id: "gtrip", name: "Trip", tabId: "" });
+    for (const id of ["ferry", "hotel"]) await page(asha, id);
+    const offers = unshared("gtrip", asha.state.tabs.value.tabs).offers;
+    expect(await asha.shareTeamGroup("gtrip", "Trip", offers)).toBeNull();
+
+    const row = await until("the group at Ben's", () => ben.teamGroups.value[0], 20_000);
+    expect(row).toMatchObject({ name: "Trip", mine: false, by: { name: "Asha" }, pages: [{ url: "https://ferry.example/" }, { url: "https://hotel.example/" }] });
+    await ben.openTeamGroup(row);
+    expect(here(ben)).toEqual(["ferry.example", "hotel.example"]);
+
+    // Where Ben goes on in the group is his until he shares it. Then it comes to Asha as a sleeping tab, and to nobody who has not opened the group.
+    await page(ben, "museum");
+    expect(asha.teamGroups.value[0]?.pages).toHaveLength(2);
+    expect(await ben.shareTeamGroup("gtrip", "Trip", unshared("gtrip", ben.state.tabs.value.tabs, ben.teamGroups.value[0]).offers)).toBeNull();
+    await until("the page in Asha's group", () => (here(asha).includes("museum.example") ? true : undefined), 20_000);
+    expect(asha.state.tabs.value.tabs.find((x) => x.url.includes("museum"))?.sleeping).toBe(true);
+    await until("the group at Vic's", () => (vic.teamGroups.value[0]?.pages.length === 3 ? true : undefined), 20_000);
+    expect(here(vic)).toEqual([]);
+    expect(await vic.shareTeamGroup("gtrip", "Trip", offers)).not.toBeNull();
+
+    expect(await asha.stopTeamGroup("gtrip")).toBeNull();
+    await until("the group gone at Ben's", () => (ben.teamGroups.value.length ? undefined : true), 20_000);
+    expect(here(ben)).toEqual(["ferry.example", "hotel.example", "museum.example"]);
+    for (const stop of stops) stop();
   }, 120_000);
 });

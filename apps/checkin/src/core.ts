@@ -14,8 +14,17 @@ export const scopeKey = (c: Context) => [c.account ?? "local", c.workspace, c.pr
 export const doneTask = (t: Task, doneColumn = "done") => (t.columnId ?? t.column).toLowerCase() === doneColumn.toLowerCase();
 export const isBlocked = (t: Task) => !!t.blocked || (t.labels ?? []).some(l => l.toLowerCase() === "blocked");
 export const overdue = (t: Task, today: string, doneColumn = "done") => !doneTask(t, doneColumn) && !!t.due && t.due.slice(0, 10) < today;
-export function markdown(d: Pick<Draft, "done" | "next" | "blockers">): string {
-  return `## Completed\n${d.done.trim() || "None"}\n\n## Up next\n${d.next.trim() || "None"}\n\n## Blockers\n${d.blockers.trim() || "None"}`;
+/** An answer to one of a project's own questions (questions.ts). `asked`: the question as it read when it was answered. */
+export interface Answered { asked: string; text: string }
+/** The first line of a check-in that also has answers. Versions before 0.14 know no such line and show the whole text as it is, so they never take an answer for a blocker. */
+export const WITH_ANSWERS = "# Check-in";
+/** A line of a person's own that reads like a heading is kept apart from the real ones, the way Markdown does it: "\\## like this". */
+const guarded = (text: string): string => text.replace(/^(\\*)(?=#{1,6}(?:\s|$))/gm, "\\$1");
+/** A check-in as text. `answers`: those left empty leave no trace, and without any the text is what it always was. checkinBody.ts reads it back. */
+export function markdown(d: Pick<Draft, "done" | "next" | "blockers"> & { answers?: readonly Answered[] }): string {
+  const answers = (d.answers ?? []).filter(a => a.text.trim()), own = (text: string) => { const t = text.trim() || "None"; return answers.length ? guarded(t) : t; };
+  const usual = `## Completed\n${own(d.done)}\n\n## Up next\n${own(d.next)}\n\n## Blockers\n${own(d.blockers)}`;
+  return answers.length ? [WITH_ANSWERS, usual, ...answers.map(a => `## ${a.asked}\n${own(a.text)}`)].join("\n\n") : usual;
 }
 export function readiness(tasks: Task[], signoffs: Signoff[], doneColumn = "done", today = dayString(Date.now())) {
   const open = tasks.filter(t => !doneTask(t, doneColumn));
@@ -37,7 +46,7 @@ export type Bucket = "done" | "today" | "blockers";
  * `line`: what is written for it, when that is more than its title. `rest`: an open task that is not likely to be next, and
  * `whole`: a whole note. Both wait behind a press.
  */
-export interface Candidate { key: string; source: SourceId; bucket: Bucket; title: string; detail?: string; line?: string; rest?: true; whole?: true }
+export interface Candidate { key: string; source: SourceId; bucket: Bucket; title: string; detail?: string; line?: string; rest?: true; /** A run that says when it ended. */ at?: number; whole?: true }
 export const sourceLabel: Record<SourceId, string> = { board: "Board", schedule: "Schedule", agent: "Agent runs", focus: "Focus sessions", notes: "Notes" };
 const rec = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -53,7 +62,7 @@ export function runCandidates(out: unknown, since: number): Candidate[] | null {
     const r = rec(x); if (!r || r.status !== "done" || !str(r.id) || !str(r.title)) return [];
     const at = num(r.endedAt) ?? num(r.startedAt);
     if (at !== undefined && at <= since) return [];
-    return [{ key: `agent:${str(r.id)}`, source: "agent", bucket: "done", title: oneLine(str(r.title)), detail: "Agent run" }];
+    return [{ key: `agent:${str(r.id)}`, source: "agent", bucket: "done", title: oneLine(str(r.title)), detail: "Agent run", ...(at === undefined ? {} : { at }) }];
   }).slice(0, 10);
 }
 export function noteCandidates(out: unknown, since: number): Candidate[] | null {

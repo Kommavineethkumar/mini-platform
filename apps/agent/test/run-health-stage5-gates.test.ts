@@ -1,5 +1,5 @@
 // @vitest-environment node
-// The stage 5 gates: the background model resolver, the daily spend cap, the switch and the digest preview, with no model call anywhere.
+// The stage 5 gates: the background model resolver, the daily spend cap, the switch and the digest preview. The one background call (stage 7b, "What went wrong?") is the person's own press.
 // Each `it` names the spec gate it holds. A gates file pins what the earlier tasks built and does not drive it; where a gate has its
 // own behaviour test (background-gate, background-spend, background-model, background-digest, background-controller), the two read together.
 import { readdirSync, readFileSync } from "node:fs";
@@ -128,7 +128,7 @@ describe("stage 5 gate 4: the explicit model and the none-available paths", () =
   });
 });
 
-describe("stage 5 gate 5: this stage ships dark", () => {
+describe("stage 5 gate 5: off until the person turns it on, and used only on their press", () => {
   it("default off: the switch, the manifest and the words", async () => {
     expect(readSettings({}).backgroundAi).toBe(false);
     const manifest = JSON.parse(src("../manifest.json")) as Record<string, unknown>;
@@ -139,13 +139,13 @@ describe("stage 5 gate 5: this stage ships dark", () => {
     };
     const entry = find(manifest);
     expect(entry?.default).toBe(false);
-    expect(entry?.description).toContain("Coming with judged signals");
-    expect(SWITCH_NOTE).toContain("Coming with judged signals");
+    expect(entry?.description).toContain("Nothing is sent on its own");
+    expect(SWITCH_NOTE).toContain("Nothing is read or sent on its own");
     expect(await prepareBackgroundCall(depsOf({}), { kind: "judge" })).toEqual({ ok: false, skipped: "switch_off" });
     expect(spendKeys()).toEqual([]);
   });
 
-  it("no model call anywhere: the background code holds none, and nothing that runs a turn can reach it", () => {
+  it("one model call, in core/diagnose.ts, asked only by its sheet's actions and a look of a bot its person started; nothing else that runs a turn can reach any of it", () => {
     const own = ["core/background-model.ts", "core/background-spend.ts", "core/background-gate.ts", "core/background-digest.ts", "ui/controllerBackground.ts", "ui/backgroundWords.ts", "ui/BackgroundAi.tsx"];
     for (const f of own) expect(src(f), f).not.toMatch(MODEL_CALL);
 
@@ -153,7 +153,11 @@ describe("stage 5 gate 5: this stage ships dark", () => {
       readdirSync(new URL(`../src/${dir}`, import.meta.url), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}${e.name}/`) : /\.tsx?$/.test(e.name) ? [`${dir}${e.name}`] : []));
     // A module specifier (static or dynamic), not a comment that names the file.
     const REACHES = /["'`][^"'`\n]*\/background-(?:model|spend|gate|digest)["'`]/;
-    const allowed = new Set([...own, "core/background-model.ts", "ui/uiState.ts"]);
+    const allowed = new Set([...own, "core/background-model.ts", "ui/uiState.ts", "core/diagnose.ts", "ui/controllerDiagnose.ts",
+      // A bot looks by itself only on terms of its own (Conversation.botLooks), never on this switch; it shares the one daily limit.
+      "core/bot-look-run.ts"]);
+    expect(files("").filter((f) => /\baskDiagnosis\(/.test(src(f)))).toEqual(["core/bot-look-run.ts", "core/diagnose.ts", "ui/controllerDiagnose.ts"]);
+    expect(files("").filter((f) => /\bprepareBackgroundCall\(/.test(src(f)))).toEqual(["core/background-gate.ts", "ui/controllerDiagnose.ts"]);
     const reachers = files("").filter((f) => REACHES.test(src(f)));
     expect(reachers.filter((f) => !allowed.has(f))).toEqual([]);
     expect(reachers).toEqual(expect.arrayContaining(["ui/controllerBackground.ts", "ui/uiState.ts"]));
@@ -200,13 +204,18 @@ describe("stage 5 gate 7: constants and prices", () => {
       bgDigestRequestChars: 1_200, bgDigestAnswerChars: 2_400, bgDigestSteps: 40, bgPreviewRuns: 10, bgBytesPerToken: 3,
     });
     expect(FAMILY_PRICES).toEqual([
-      ["opus", 15, 75], ["sonnet", 3, 15], ["haiku", 1, 5],
+      ["3-opus", 15, 75], ["opus-4-0", 15, 75], ["opus-4-1", 15, 75], ["opus-4-2", 15, 75], ["opus-5-5", 4, 20], ["opus-5-6", 4, 20], ["opus", 5, 25],
+      ["sonnet-5", 2, 10], ["sonnet", 3, 15], ["haiku-5-5", 0.1, 0.5], ["haiku", 1, 5],
+      ["fable-5-2", 8, 40], ["mythos-5-2", 8, 40], ["fable", 10, 50], ["mythos", 10, 50],
       ["gpt-4o-mini", 0.15, 0.6], ["gpt-4.1-nano", 0.1, 0.4], ["gpt-4.1-mini", 0.4, 1.6], ["gpt-4.1", 2, 8], ["gpt-4o", 2.5, 10],
+      ["gpt-6-astra", 10, 50], ["astra", 8, 40], ["gpt-6.1-terra", 1, 5], ["gpt-6-luna", 0.1, 0.5], ["gpt-6", 2, 10],
+      ["gpt-5.6-terra", 2, 12], ["gpt-5.6-luna", 0.2, 1.2], ["gpt-5.6", 5, 30], ["gpt-5.5-pro", 30, 180], ["gpt-5.5", 5, 30],
+      ["gpt-5.4-pro", 30, 180], ["gpt-5.4-mini", 0.75, 4.5], ["gpt-5.4-nano", 0.2, 1.25], ["gpt-5.4", 2.5, 15], ["gpt-5.2-pro", 21, 168], ["gpt-5.2", 1.75, 14],
       ["gpt-5-nano", 0.05, 0.4], ["gpt-5-mini", 0.25, 2], ["gpt-5", 1.25, 10],
       ["o4-mini", 1.1, 4.4], ["o3-mini", 1.1, 4.4], ["o3", 2, 8], ["o1", 15, 60],
       ["llama", 0.2, 0.6], ["mistral", 0.4, 1.2], ["gemini", 1.25, 5],
     ]);
-    expect((JSON.parse(src("../manifest.json")) as { version: string }).version).toBe("1.34.0");
+    expect((JSON.parse(src("../manifest.json")) as { version: string }).version).toBe("1.46.0");
   });
 });
 

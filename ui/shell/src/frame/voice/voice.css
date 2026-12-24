@@ -11,7 +11,10 @@
 /* Voice's session frame: one pixel, shown (it may use the microphone) but never seen. */
 .vi-session { position: fixed; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; z-index: -1; }
 .vi-session > iframe { width: 1px; height: 1px; border: 0; }
-.vi-host > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; }
+/* `inherit`, not `normal`: a frame whose scheme differs from its document's gets an opaque backdrop, a box behind the pill in dark (liquid.css). */
+.vi-host > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: inherit; }
+/* Focus on the docked frame itself follows the pill (and its card), not the square box around it. */
+.vi-host[data-box="dock"] > iframe:focus-visible { border-radius: 18px; outline-offset: -2px; } /* style-ok: the pill's 15 px corner and the 3 px round it */
 .vi-host > .frame-note { pointer-events: none; background: transparent; }
 /* Voice owns the whole band (TopBand.tsx marks it): the shell's bar underneath fades out and is gone, so its controls do not
    ghost through the Voice glass. An animation, not a transition: the band's own transition list (styles.css) stays as it is. */

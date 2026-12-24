@@ -93,3 +93,26 @@ it("the open app's row has the icon it has now, before the kept list knows it", 
   expect(drawn).toContain("data:image/svg+xml");
   expect(rowChanges([], list, { ...view, mark: { glyph: "star", colour: "#0b7069" } }, 5).upsert[0]?.icon).not.toBe(drawn);
 });
+
+describe("apps pinned on Start", () => {
+  it("puts the apps pinned on Start first, with Unpin, and lets a row go back to its place", () => {
+    const projects = [app("a", 1), app("b", 2), app("c", 3)];
+    let rows = apply([], rowChanges([], projects, view(), NOW, ["b", "a"]));
+    // As on Start: the pinned ones keep the order of the list, the one changed last first.
+    expect(row(rows, "b")).toMatchObject({ order: 0, actions: [{ id: "unpin", label: "Unpin" }, { id: "name", label: "Name and icon…" }] });
+    expect(row(rows, "a").order).toBe(1);
+    expect(row(rows, "c").order).toBeUndefined();
+    expect(row(rows, "c").actions?.[0]).toEqual({ id: "pin", label: "Pin to top" });
+    expect(rowChanges(rows, projects, view(), NOW, ["b", "a"]).upsert).toEqual([]);
+    const c = rowChanges(rows, projects, view(), NOW, ["a"]);
+    expect(c.upsert.map((r) => r.id).sort()).toEqual(["app:a", "app:b"]);
+    rows = apply(rows, c);
+    expect(row(rows, "b").order).toBeUndefined();
+  });
+  it("keeps a pinned app's row though forty others changed since", () => {
+    const projects = [app("old", 0), ...Array.from({ length: MAX_ROWS + 5 }, (_, i) => app(`p${i}`, i + 1))];
+    const { upsert } = rowChanges([], projects, view(), NOW, ["old"]);
+    expect(upsert).toHaveLength(MAX_ROWS);
+    expect(upsert.some((r) => r.id === "app:old")).toBe(true);
+  });
+});

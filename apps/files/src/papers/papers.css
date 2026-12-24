@@ -80,7 +80,7 @@
 .papers-label > span { color: var(--muted); font-size: var(--fs-sm); }
 
 .papers-out > h3 > span { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
-.dark .papers-page > img, .dark .papers-result > img, .dark .papers-stack > img { box-shadow: var(--card-shadow); }
+.dark .papers-page > img, .dark .papers-result > img { box-shadow: var(--card-shadow); }
 @media (max-width: 620px) {
   .papers-edit { grid-template-columns: 1fr; }
   .papers-pages { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); }

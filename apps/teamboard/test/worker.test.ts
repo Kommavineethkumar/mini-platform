@@ -72,6 +72,13 @@ describe("teamboard.task.create.v1", () => {
     expect(p.tasks).toHaveLength(0);
   });
 
+  it("tells an app or agent that a team's tasks are finished on the board, and says nothing of it to a person", async () => {
+    const p = fakePortal(), list = async (actor?: Parameters<typeof p.ctxFor>[0]) => (await worker["teamboard.tasks.list.v1"]({}, p.ctxFor(actor))).board.finishOnBoard;
+    expect(await list({ kind: "app", appId: "dev.mini.focus" })).toBe(true);
+    expect(await list({ kind: "agent", runId: "run_1", appId: "dev.mini.agent" })).toBe(true);
+    expect(await list()).toBeUndefined();
+  });
+
   it("says who acted: external agents and the built-in agent are recorded, people are not", async () => {
     const p = fakePortal();
     await create({ title: "From Claude" }, p.ctxFor({ kind: "external", agentId: "ag_1", name: "Claude Code" }));
@@ -81,6 +88,8 @@ describe("teamboard.task.create.v1", () => {
     expect(viaOf({ kind: "user" })).toBeUndefined();
     expect(viaOf({ kind: "external", agentId: "ag_1", name: "" })).toBe("ag_1");
     expect(viaOf({ kind: "app", appId: "dev.mini.capital" })).toBe("dev.mini.capital");
+    // an agent that calls itself by a Mini app's id is not shown as that app
+    expect(viaOf({ kind: "external", agentId: "ag_1", name: "dev.mini.checkin" })).toBe("An agent");
     // the portal takes at most 60 characters: a long name is cut, never a refused write
     expect(viaOf({ kind: "app", appId: `dev.${"x".repeat(80)}` })!.length).toBe(60);
     expect(viaOf({ kind: "external", agentId: "ag", name: `Claude\n${"y".repeat(70)}` })).toMatch(/^Claude y+$/);
@@ -101,7 +110,7 @@ describe("teamboard.task.create.v1", () => {
     // an external agent names itself: never taken for an app
     p.calls.length = 0;
     await update({ id: task.id, notes: "Spoof" }, p.ctxFor({ kind: "external", name: "dev.mini.capital", agentId: "x" } as never));
-    expect(p.calls.find((c) => c.method === "PATCH")?.body).toEqual({ notes: "Spoof", via: "dev.mini.capital" });
+    expect(p.calls.find((c) => c.method === "PATCH")?.body).toEqual({ notes: "Spoof", via: "An agent" });
   });
 
   it("surfaces the portal's refusal (a guest cannot create) with its code and message", async () => {
@@ -422,5 +431,46 @@ describe("Schedule's bounded shared Portfolio read", () => {
     expect(await portfolioSchedule(week, after.ctx)).toMatchObject({
       kind: "week", milestones: [{ shareId: "pfs_a", title: "Release check", projectLabel: "Desktop", day: "2030-01-06" }],
     });
+  });
+});
+
+describe("choosing what a widget shows", () => {
+  const mine = worker["teamboard.widget.mine.v1"], due = worker["teamboard.widget.due.v1"];
+
+  it("shows the board of the chosen project, and finishes and adds a task there", async () => {
+    const p = fakePortal();
+    await create({ title: "Runbook", project: "prj_2", assignee: "me", labels: ["Home"] }, p.ctxFor());
+    p.calls.length = 0;
+    const w = await mine({ project: "prj_2" }, p.ctxFor());
+    expect(p.calls.find((c) => c.path.endsWith("/board") || c.path.includes("/board?"))?.path).toContain("projects/prj_2/board");
+    expect(w.chosen?.gone).toBeUndefined();
+    expect(w.add?.input).toMatchObject({ assignee: "me", project: "prj_2" });
+    const tick = w.items?.[0]?.action;
+    expect(tick?.input).toMatchObject({ project: "prj_2" });
+    expect(tick?.undo.input).toMatchObject({ project: "prj_2" });
+  });
+
+  it("goes back to this board and says so when the project is gone, or in a personal workspace", async () => {
+    const p = fakePortal({ fails: { "projects/prj_9/": 404 } });
+    const w = await mine({ project: "prj_9" }, p.ctxFor());
+    expect(w.chosen).toEqual({ gone: "project" });
+    expect(w.add?.input).not.toHaveProperty("project");
+  });
+
+  it("a portal that does not answer is a failure, not a board that is gone", async () => {
+    const p = fakePortal({ fails: { "projects/prj_2/": 503 } });
+    await expect(due({ project: "prj_2" }, p.ctxFor())).rejects.toThrow();
+  });
+
+  it("offers the workspace's other projects, and the labels in use", async () => {
+    const p = fakePortal();
+    await create({ title: "A", labels: ["Home"] }, p.ctxFor());
+    await create({ title: "B", labels: ["home", "Ops"] }, p.ctxFor());
+    const boards = await worker["teamboard.widget.boards.v1"]({}, p.ctxFor());
+    expect(boards.choices).toContainEqual({ value: "prj_2", label: "Borealis" });
+    const labels = await worker["teamboard.widget.labels.v1"]({ label: "Gone" }, p.ctxFor());
+    expect(labels.choices.find((c) => c.value === "Home")?.hint).toBe("2 open");
+    expect(labels.choices.at(-1)).toEqual({ value: "Gone", label: "Gone", hint: "0 open" });
+    expect(await worker["teamboard.widget.boards.v1"]({}, p.ctxFor({ kind: "user" }, { workspace: "local:ws_1" } as never))).toEqual({ choices: [] });
   });
 });

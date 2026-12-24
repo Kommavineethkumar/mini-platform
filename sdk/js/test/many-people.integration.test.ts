@@ -45,7 +45,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a team room with several people", async
 
     // Asha is away: she goes on writing, and so do the others. Back, both are there, and she is told which of hers gave way.
     const gaveWay: string[] = [];
+    const told: string[] = [];
     asha.subscribe("conflict", (c) => { gaveWay.push(c.id); });
+    asha.subscribe("refused", (r) => { told.push(r.message, ...r.writes.map((w) => (w.value as Card).title ?? "")); });
     await t.of("Asha").offline();
     await asha.update("on the train", { n: 1 });
     await asha.update("card", { title: "Launch week", body: "Final", n: 0 });
@@ -58,6 +60,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a team room with several people", async
     expect(asha.get("meanwhile")?.value).toEqual({ n: 2 });
     expect(asha.get("card")?.value.n).toBe(5);
     expect(gaveWay).toEqual(["card"]);
+    expect(told).toEqual(["A change you made offline could not be saved: someone changed it first. It said “Launch week”.", "Launch week"]);
 
     // Cara joins while the others write, and opens the room again and again: no change falls between reading and listening.
     let writing = true, n = 0;

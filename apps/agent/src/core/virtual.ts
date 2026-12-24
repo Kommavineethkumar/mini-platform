@@ -2,7 +2,9 @@ import { BG_NAMES, BG_SPECS } from "./bg-tasks";
 import { MAX_GRAPH_NODES } from "./task-graph";
 import { THRESHOLDS } from "./run-health";
 import { REPORT_KINDS } from "./run-health-reports";
+import { projectAskSpec } from "./project-ask";
 import { projectsLookSpec } from "./project-names";
+import { teamChatsSpec } from "./team/look";
 import { surfaceToolSpec } from "./surface";
 // The loop's own tools: a checklist the model keeps (H19), questions to the person (H32), sub-agents (H19), the plan and
 // review artifacts of plan and review mode, and hand-offs to bots. They are not Mini actions: the loop handles them.
@@ -12,14 +14,14 @@ import { botMemCustomsNote, botMemoryFor, walledKey, walledKeyAnswer, type BotMe
 import type { RoomTag } from "./memory/rooms";
 import type { AskQuestion, AskQuestionPart, BotMemoryEntry, KvStore, PlanArtifact, PlanStep, ReviewFinding, ReviewReport, SubagentRoleId, Thinking, TodoItem, TodoStatus, ToolSpec, WaitFor } from "./types";
 
-import { TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, BOT_STATE_SET, BOT_STATE_GET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN, BOT_MEMORY_TOOLS, READ_ONLY_VIRTUAL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL, WAKE_TOOLS, SHOW_UI_TOOL, PROJECTS_LOOK, REPORT_ISSUE, BOARD_TOOLS } from "./virtual-names";
+import { TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, BOT_STATE_SET, BOT_STATE_GET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN, BOT_MEMORY_TOOLS, READ_ONLY_VIRTUAL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL, WAKE_TOOLS, BRING_UPDATE, SHOW_UI_TOOL, PROJECTS_LOOK, PROJECT_ASK, REPORT_ISSUE, BOARD_TOOLS, TEAM_CHATS } from "./virtual-names";
 export * from "./virtual-names";
 export const VIRTUAL_TOOLS = new Set([
   ...BG_NAMES,
   "agent_status", "agent_cancel", "agent_send", "agent_wait",
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, REPORT_ISSUE,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, REPORT_ISSUE,
   ...BOT_MEMORY_TOOLS, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL,
-  ...WAKE_TOOLS, SHOW_UI_TOOL, PROJECTS_LOOK,
+  ...WAKE_TOOLS, BRING_UPDATE, SHOW_UI_TOOL, PROJECTS_LOOK, PROJECT_ASK, TEAM_CHATS,
   ...BOARD_TOOLS,
 ]);
 /**
@@ -29,7 +31,7 @@ export const VIRTUAL_TOOLS = new Set([
  */
 export const MAIL_RUN_FREE_TOOLS = new Set([
   ...READ_ONLY_VIRTUAL, "task_output", "task_wait", "agent_status", "agent_wait",
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, FINISH_QUIET_CHECK, MAIL_SEND_TOOL, REPORT_ISSUE,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, FINISH_QUIET_CHECK, MAIL_SEND_TOOL, REPORT_ISSUE,
   ...BOARD_TOOLS,
 ]);
 /** How many bot-to-bot hand-offs one task may chain. */
@@ -83,6 +85,8 @@ export interface VirtualSpecOptions {
   surface?: boolean;
   /** Labs (Projects): offer `projects_look` (core/project-names.ts). */
   projects?: boolean;
+  /** Offer `team_chats`: the run is a person's own, in a team's workspace (core/team/look.ts). */
+  teamChats?: boolean;
 }
 
 const TODO_ITEM_PROPS = {
@@ -198,6 +202,8 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
   }
   if (o.surface) specs.push(surfaceToolSpec());
   if (o.projects) specs.push(projectsLookSpec());
+  if (o.projects && o.ask && o.delegate) specs.push(projectAskSpec());
+  if (o.teamChats) specs.push(teamChatsSpec());
   for (const name of ["agent_status", "agent_cancel", "agent_send", "agent_wait"]) specs.push({ name, description: "Inspect, cancel, steer or wait for this run's async children.", inputSchema: { type: "object", properties: { id: { type: "string" }, text: { type: "string" }, ids: { type: "array", items: { type: "string" } }, timeoutMs: { type: "integer", minimum: 0, maximum: 60000 } }, ...(name === "agent_cancel" ? { required: ["id"] } : name === "agent_send" ? { required: ["id", "text"] } : {}) } });
   if (o.delegate) {
     specs.push({
@@ -405,7 +411,8 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
     });
   }
   if (o.activate) {
-    specs.push({ name: ACTIVATE_TOOLS, description: "Load full schemas for additional tool namespaces. Use names from the catalog note.", inputSchema: { type: "object", properties: { namespaces: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 32 } }, required: ["namespaces"] } });
+    specs.push({ name: FIND_TOOLS, description: "Find and load the few tools that fit what you want to do, for example \"add an event to the calendar\". Use this first when you need a tool you do not have. Name the action and the thing; one search per kind of thing.", inputSchema: { type: "object", properties: { query: { type: "string", minLength: 2, maxLength: 200 }, limit: { type: "integer", minimum: 1, maximum: 12, description: "Most tools to load. Default 5." } }, required: ["query"] } });
+    specs.push({ name: ACTIVATE_TOOLS, description: "Load every tool of whole namespaces. That is a lot of text sent with each later step, so use find_tools unless you need most of an app's tools. Use names from the list of tool namespaces.", inputSchema: { type: "object", properties: { namespaces: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 32 } }, required: ["namespaces"] } });
   }
   if (o.escalate) {
     specs.push({ name: ESCALATE_MODEL, description: "Switch subsequent model steps from the triage model to the primary model when the task needs more capability.", inputSchema: { type: "object", properties: { reason: { type: "string", minLength: 1, maxLength: 500 } }, required: ["reason"] } });

@@ -5,6 +5,7 @@ import { useState } from "preact/hooks";
 import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { labSeasons } from "../state/labs";
 import { offerWords, scheduleText } from "../state/seasons";
+import { chipSeasonOffer } from "../state/nextThingStore";
 import { WORDS, activeSeason, backTo, goBackSeason, notNowSeason, seasonOffer, seasonWhyNow, seasonsClock, seasonsState, turnOnSeason } from "../state/seasonsStore";
 import { openCore } from "../state/store";
 import "./seasons.css";
@@ -16,6 +17,7 @@ export function SeasonChip() {
   if (!st.seasons.length) return null;
   const season = activeSeason.value;
   const offer = seasonOffer.value;
+  const said = chipSeasonOffer.value; // on the chip itself: never beside another suggestion on the start page
   const why = seasonWhyNow.value;
   const back = backTo.value;
   const label = season ? season.name : "No season";
@@ -23,10 +25,10 @@ export function SeasonChip() {
   const offerSaid = offer ? offerWords(offer, seasonsClock.value, WORDS) : null;
   return (
     <>
-      <button type="button" class="tb-chip tb-season-chip nodrag" data-testid="season-chip" data-offer={offer ? "" : undefined} aria-haspopup="menu" aria-expanded={at ? "true" : "false"}
-        title={`${why.title}. ${why.because}${offerSaid ? ` ${offerSaid.because}` : ""}`} aria-label={`Season: ${label}. ${why.because}${offer ? ` Mini offers ${offer.season.name}.` : ""}`}
+      <button type="button" class="tb-chip tb-season-chip nodrag" data-testid="season-chip" data-offer={said ? "" : undefined} aria-haspopup="menu" aria-expanded={at ? "true" : "false"}
+        title={`${why.title}. ${why.because}${said && offerSaid ? ` ${offerSaid.because}` : ""}`} aria-label={`Season: ${label}. ${why.because}${said ? ` Mini offers ${said.season.name}.` : ""}`}
         onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.right - 300, y: r.bottom + 6 }); }}>
-        <Icon name="cal" size={12} /><span class="t">{label}</span>{offer && <span class="tb-season-next" aria-hidden="true">· {offer.season.name}?</span>}
+        <Icon name="cal" size={12} /><span class="t">{label}</span>{said && <span class="tb-season-next" aria-hidden="true">· {said.season.name}?</span>}
       </button>
       {at && (
         <Popover x={at.x} y={at.y} width={300} onClose={close} label="Seasons">

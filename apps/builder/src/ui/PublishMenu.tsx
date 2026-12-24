@@ -1,4 +1,5 @@
 import { surfaceNotes } from "../core/app/surfaces";
+import type { ComponentChildren } from "preact";
 import { Button, Icon, Popover, ToastStack, type StackToast } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { SmokeResult } from "../core/app/smoke";
@@ -11,6 +12,7 @@ import { earlierVersions, lossesIn, liveVersion, sentName, sinceLive } from "../
 import type { Draft, SentTo, SentVersion } from "../core/types";
 import { isReservedId, suggestId } from "../core/validate";
 import { FaceTile } from "./AppFace";
+import { useKeepFocus } from "./keepFocus";
 import { AppHero } from "./AppHero";
 import { LossNote } from "./LossNote";
 import type { ScreenPicture } from "./ScreenPictures";
@@ -133,6 +135,16 @@ function wentTo(entry: SentVersion, inMini?: string): string {
   const to = [entry.version === inMini ? "In your Mini now" : "", entry.out?.includes("shared") ? "Shared" : "", entry.out?.includes("file") ? "Saved as a file" : ""].filter(Boolean);
   const when = entry.at ? new Date(entry.at).toLocaleString(undefined, WHEN) : "";
   return [when, ...to].filter(Boolean).join(" · ");
+}
+
+/** The panel's inside. What a press puts in place of its own button (the problems, the earlier versions, the way back) has the keyboard next. */
+function PanelBody({ children }: { children: ComponentChildren }) {
+  const box = useRef<HTMLDivElement>(null);
+  useKeepFocus(box, ({ gone }) => {
+    const first = [...box.current?.querySelectorAll<HTMLElement>("button:not(.bd-pub-name)") ?? []].find((b) => !b.matches(":disabled")) ?? box.current?.querySelector<HTMLElement>("button");
+    return (/^(Back|Put back)$/.test(gone.textContent?.trim() ?? "") ? box.current?.querySelector<HTMLElement>(".bd-pub-older") : null) ?? first;
+  });
+  return <div ref={box} class="bd-pub">{children}</div>;
 }
 
 /** The versions that went out, newest first. One press puts one on screen again; nothing is sent by it. */
@@ -312,7 +324,7 @@ export function PublishMenu(p: PublishMenuProps) {
       </Button>
       {at && (
         <Popover x={at.x} y={at.y} width={PANEL_WIDTH} label="Publish" role="dialog" modal onClose={close}>
-          <div class="bd-pub">
+          <PanelBody>
             <AppHero face={face} {...(p.pictures ? { pictures: p.pictures } : {})} {...(p.at !== undefined ? { at: p.at } : {})}>
               <div class="bd-pub-head">
                 <FaceTile face={face} size={36} />
@@ -380,7 +392,7 @@ export function PublishMenu(p: PublishMenuProps) {
             )}
             {/* Last, so the panel still opens on what Publish is for; drawn beside the name. */}
             {p.onName && <Button kind="ghost" size="sm" class="bd-pub-name" label="Change the name and icon" disabled={p.busy || working} onClick={() => { close(); p.onName?.(); }}>Change</Button>}
-          </div>
+          </PanelBody>
         </Popover>
       )}
       {toasts.length > 0 && (

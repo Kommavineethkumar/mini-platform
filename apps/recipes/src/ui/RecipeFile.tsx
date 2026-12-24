@@ -291,6 +291,22 @@ export function ReviewBody({ opened, reviewing, came, pick }: { opened: OpenedRe
   );
 }
 
+/** A recipe as teammates will read it. It can go to them once this has been shown (`onReady`). */
+export function WhatGoes({ opened, came, onReady }: { opened: OpenedRecipe; came: CameIn; onReady: (ready: boolean) => void }) {
+  // Drawn anew when the recipe changes; the values going along or not changes nothing that a step can do.
+  const [first] = useState(opened.recipe);
+  const reviewing = useReview(first);
+  const ready = typeof reviewing.review !== "string";
+  useEffect(() => { onReady(ready); return () => onReady(false); }, [ready]);
+  return (
+    <section class="rf rt-goes" aria-label="What teammates see">
+      <h3 class="rt-goes-t">What teammates see</h3>
+      {opened.recipe.description && <div class="rv-text" dir="auto">{opened.recipe.description}</div>}
+      <ReviewBody opened={opened} reviewing={reviewing} came={came} />
+    </section>
+  );
+}
+
 /** Everything the file would do, before anything is kept. */
 function ReviewSheet({ opened, recipes, onClose, onAdded }: { opened: OpenedRecipe; recipes: readonly Recipe[]; onClose: () => void; onAdded: (r: Recipe) => void }) {
   const { recipe } = opened;

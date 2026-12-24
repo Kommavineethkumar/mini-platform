@@ -128,7 +128,7 @@ export function useStops(host: StopsHost): StopsView {
   // A stop point keeps its place while others come and go: they are laid out in the order of the cables.
   const z = Math.max(0.6, Math.min(1.1, vp.zoom)), taken: Pt[] = [];
   spots.current = new Map(cables.map((c) => { const p = spotOn(c.path, taken); taken.push(p); return [c.key, p]; }));
-  const layer = !can ? null : <>{cables.map((c) => {
+  const layer = !can ? null : cables.map((c) => {
     const s = state(c.key), p = spots.current.get(c.key) as Pt, shows = s !== null || host.open || near === c.key;
     if (!shows) return null;
     const label = s === null ? `Stop before ${name(c.to)}` : s === "asking" ? `It waits for you before ${name(c.to)}. See its question` : s === "open" ? `You let it past here. Clear the stop point before ${name(c.to)}` : `Take off the stop point before ${name(c.to)}`;
@@ -136,6 +136,6 @@ export function useStops(host: StopsHost): StopsView {
       style={{ left: `${(p.x - vp.x) * vp.zoom}px`, top: `${(p.y - vp.y) * vp.zoom}px`, scale: String(z) }}
       onPointerDown={(e) => e.stopPropagation()} onDblClick={(e) => e.stopPropagation()} onPointerLeave={() => setNear(null)} onClick={(e) => { turn(c); if (e.detail > 0) live.current.leave(); }}>
       {s === null ? <i /> : <img src={ART[s]} alt="" width={50} height={44} draggable={false} />}</button>;
-  })}</>;
+  });
   return { can: can || !!spend, body, layer };
 }

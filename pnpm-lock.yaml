@@ -35,6 +35,9 @@ importers:
       '@mini/deck':
         specifier: workspace:*
         version: link:../../ui/deck
+      '@mini/filetext':
+        specifier: workspace:*
+        version: link:../../ui/filetext
       '@mini/genui':
         specifier: workspace:*
         version: link:../../ui/genui
@@ -97,6 +100,9 @@ importers:
 
   apps/belongings:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -311,6 +317,9 @@ importers:
 
   apps/checkin:
     dependencies:
+      '@mini/briefs':
+        specifier: workspace:*
+        version: link:../../ui/briefs
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -370,6 +379,9 @@ importers:
 
   apps/cookbook:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -594,6 +606,9 @@ importers:
 
   apps/flashcards:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -765,6 +780,9 @@ importers:
 
   apps/notes:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/deck':
         specifier: workspace:*
         version: link:../../ui/deck
@@ -774,6 +792,9 @@ importers:
       '@mini/sdk':
         specifier: workspace:*
         version: link:../../sdk/js
+      '@mini/tables':
+        specifier: workspace:*
+        version: link:../../ui/tables
       '@mini/types':
         specifier: workspace:*
         version: link:../../sdk/types
@@ -846,6 +867,9 @@ importers:
       '@mini/briefs':
         specifier: workspace:*
         version: link:../../ui/briefs
+      '@mini/deck':
+        specifier: workspace:*
+        version: link:../../ui/deck
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -967,6 +991,9 @@ importers:
 
   apps/schedule:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -1119,6 +1146,9 @@ importers:
       '@mini/briefs':
         specifier: workspace:*
         version: link:../../ui/briefs
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -1274,6 +1304,9 @@ importers:
 
   apps/vault:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -1395,7 +1428,32 @@ importers:
         specifier: 3.2.7
         version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
 
+  ui/bring:
+    dependencies:
+      '@mini/kit':
+        specifier: workspace:*
+        version: link:../kit
+      preact:
+        specifier: 10.29.8
+        version: 10.29.8
+    devDependencies:
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 3.2.7
+        version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
+
   ui/deck:
+    devDependencies:
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 3.2.7
+        version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
+
+  ui/filetext:
     devDependencies:
       typescript:
         specifier: 5.9.3
@@ -1453,6 +1511,12 @@ importers:
 
   ui/shell:
     dependencies:
+      '@mini/briefs':
+        specifier: workspace:*
+        version: link:../briefs
+      '@mini/filetext':
+        specifier: workspace:*
+        version: link:../filetext
       '@mini/kit':
         specifier: workspace:*
         version: link:../kit

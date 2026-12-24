@@ -10,7 +10,7 @@ import { sharedViews, type SharedView } from "./sharedItems";
 import { activeContext, appById, contexts, toast } from "./store";
 import { keptEntry } from "./teamShelf";
 
-type Shown = Pick<SharedView, "appId" | "viewId" | "key" | "title" | "scope">;
+type Shown = Pick<SharedView, "appId" | "key" | "title" | "scope"> & { viewId?: string };
 
 /** The link to what a view shows, or null when it cannot be written as one. The view is named only when it is not the app's first. */
 export function linkOf(v: Omit<Shown, "title">): string | null {

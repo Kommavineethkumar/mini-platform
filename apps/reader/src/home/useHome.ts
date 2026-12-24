@@ -9,6 +9,9 @@ import { api } from "../api";
 import { basename, hostPath, WORKSPACE } from "../policy";
 import { hostRead } from "../ranged";
 import type { DocState, ReaderSession } from "../session";
+import { moveBookmarks } from "../bookmarks";
+import { moveCite } from "../cite/kept";
+import { pathId, type PlaceKv } from "../filePlace";
 import { carryOver, keepsHere, type CarryKv } from "./carry";
 import { pdfsUnder, rank, theSame, type Entry, type FoundPdf } from "./folderPdfs";
 import { EMPTY_HOME, homeOf, loadHome, movedTo, readPrint, relinked, sameFile, unlinked, updateHome, withPrint, withWeb, type Home, type WebHome } from "./home";
@@ -72,10 +75,11 @@ export const namedApart = (path: string, other: string): string => (basename(pat
 export const renamedLine = (from: string, to: string): string =>
   basename(from) !== basename(to) ? `This PDF was renamed. It is ${basename(to)} now.` : `This PDF was moved. It is in ${to.includes("/") ? to.slice(0, to.lastIndexOf("/")) : "your workspace folder"} now.`;
 
-export function carriedLine(c: { excerpts: number; pin: boolean; page: number }, from: string, to: string): string {
+export function carriedLine(c: { excerpts: number; pin: boolean; page: number; bookmarks: number }, from: string, to: string): string {
   const name = namedApart(from, to);
   if (c.excerpts) return c.excerpts === 1 ? `Your excerpt from ${name} is here now.` : `Your ${c.excerpts} excerpts from ${name} are here now.`;
   if (c.pin) return `Your pin and your places from ${name} are here now.`;
+  if (c.bookmarks) return `Your ${c.bookmarks === 1 ? "bookmark" : `${c.bookmarks} bookmarks`} from ${name} ${c.bookmarks === 1 ? "is" : "are"} here now.`;
   return c.page > 1 ? `Back at page ${c.page}, where you were in ${name}.` : "";
 }
 
@@ -133,12 +137,15 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
   const endUndo = useCallback(() => { undoing.current = null; }, []);
 
   /** What was kept at `from` goes to `to`, and `from` leads there from now on. The line to say about it, with its Undo. */
-  const bring = useCallback(async (ws: string, kv: CarryKv, from: string, to: string): Promise<{ excerpts: number; pin: boolean; page: number; left: number; undo(): Promise<void> }> => {
+  const bring = useCallback(async (ws: string, kv: CarryKv, from: string, to: string): Promise<{ excerpts: number; pin: boolean; page: number; bookmarks: number; left: number; undo(): Promise<void> }> => {
     const { session, study } = deps.current;
     const { generation } = session.state, open = session.state.path === to && session.inThisWorkspace() ? session.state : null;
     const records = await api.library(30).then((r) => r.documents, () => []);
     const place = records.find((r) => r.path === from), here = records.find((r) => r.path === to);
     const carried = await carryOver(kv, ws, from, to, { study, title: open?.title ?? here?.title ?? "" });
+    const marks = await moveBookmarks({ kv: kv as PlaceKv, workspace: ws, account: mini.context?.account }, await pathId(from), await pathId(to)).catch(() => null);
+    // Some of what is kept stayed: the old path is still where its own details are.
+    const cited = carried.left ? null : await moveCite(kv, ws, from, to).catch(() => null);
     const before = await loadHome(kv, ws);
     // Some of it stayed: the old path is still where that is.
     if (!carried.left) await change(ws, (h) => relinked(h, from, to, Date.now()));
@@ -154,9 +161,11 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
     if (carried.pin) deps.current.pinsChanged();
     if (!carried.left) deps.current.left(from);
     return {
-      ...carried, page,
+      ...carried, page, bookmarks: marks?.count ?? 0,
       undo: async () => {
         await carried.undo();
+        await marks?.undo();
+        await cited?.undo();
         await change(ws, (h) => unlinked(h, before, from, to));
         if (place) await api.saveProgress(from, place.page, place.pages, place.title, place.rotation).catch(() => undefined);
         if (page > 1 && session.state.path === to && session.state.page === page) session.goto(1);

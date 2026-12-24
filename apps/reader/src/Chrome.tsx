@@ -3,7 +3,7 @@
 // bar (backdrop-filter), `.lg-overlay` tints it, `.lg-specular` draws the lit rim. The controls sit above at z-index 3.
 import type { ComponentChildren, Ref } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { EmptyPanel, Icon, SETTLE_SM, Toggle, listStep, personActed, settle } from "@mini/kit";
+import { EmptyPanel, Icon, SETTLE_SM, Toggle, listStep, personActed, settle, useFocusScope } from "@mini/kit";
 import { FONT_MAX, FONT_MIN, FONT_STEP, LINE_STEPS, ZOOM_MAX, ZOOM_MIN, type Fit, type Prefs, type ReadingMode, type ScrollMode, type SpreadMode } from "./core";
 import { ariaKeys, shownKeys, type CommandId } from "./keys";
 import type { OutlineItem } from "./reading/queries";
@@ -21,11 +21,11 @@ export function Glass({ children, hidden, class: cls = "", root, ...rest }: { ch
 
 // `command` names the shortcut's command in the key table; the tooltip shows that command's first key as the platform
 // writes it (⌘F on Apple devices, Ctrl+F elsewhere), while aria-keyshortcuts keeps every chord in ARIA's spelling.
-export function Tool({ icon, label, onClick, pressed, disabled, command, text }: { icon?: string; label: string; onClick?: () => void; pressed?: boolean; disabled?: boolean; command?: CommandId; text?: string }) {
+export function Tool({ icon, label, onClick, pressed, disabled, command, text, popup }: { icon?: string; label: string; onClick?: () => void; pressed?: boolean; /** It opens a menu or a panel: `pressed` is then whether that is open. */ popup?: "menu" | "dialog"; disabled?: boolean; command?: CommandId; text?: string }) {
   const keys = command ? ariaKeys(command) : "";
   const hint = command ? shownKeys(command)[0] : undefined;
   return (
-    <button type="button" class={`tool${pressed ? " on" : ""}`} aria-label={label} aria-pressed={pressed === undefined ? undefined : pressed} aria-keyshortcuts={keys || undefined} title={hint ? `${label} (${hint})` : label} onClick={onClick} disabled={disabled}>
+    <button type="button" class={`tool${pressed ? " on" : ""}`} aria-label={label} aria-pressed={popup ? undefined : pressed} aria-haspopup={popup} aria-expanded={popup ? !!pressed : undefined} aria-keyshortcuts={keys || undefined} title={hint ? `${label} (${hint})` : label} onClick={onClick} disabled={disabled}>
       {icon && <Icon name={icon} size={16} />}{text && <span class="tool-text">{text}</span>}
     </button>
   );
@@ -96,6 +96,9 @@ function onMenuKey(e: KeyboardEvent) {
 const barButton = (selector: string) => document.querySelector<HTMLButtonElement>(`[role="toolbar"] ${selector}`);
 const usable = (el: HTMLButtonElement | null) => (el && !el.disabled ? el : null);
 
+/** Tab goes round in an open menu or panel. Past its end it went on under the page, or out of the Reader, and left it open. */
+const TAB_STAYS = { trap: true, autofocus: false, restore: false } as const;
+
 /** A menu that drops from the bar. Opening it moves focus to its checked item, or else its first; with `focusFirst`, always
  *  its first (a menu of actions with settings below them opens on the actions). Closing it while focus is inside (Escape,
  *  or a pick that closes it) hands focus to its own bar button, named by `opener`; focus put elsewhere stays there. The
@@ -105,6 +108,7 @@ const usable = (el: HTMLButtonElement | null) => (el && !el.disabled ? el : null
  *  item is still in the menu and still focused at that point. */
 export function Menu({ name, label, opener, focusFirst = false, children }: { name: string; label: string; opener: string; focusFirst?: boolean; children: ComponentChildren }) {
   const root = useRef<HTMLDivElement>(null);
+  useFocusScope(root, TAB_STAYS);
   useEffect(() => {
     const menu = root.current;
     const items = menuItems(menu);
@@ -178,11 +182,11 @@ export function Bar(p: BarProps) {
       </div>
       <div class="grp">
         <Tool icon="minus" label={`Smaller ${sizeLabel}`} onClick={() => p.onSizeStep(-1)} command="sizeDown" disabled={p.view === "reflow" ? p.prefs.fontPx <= FONT_MIN : p.prefs.zoom <= ZOOM_MIN} text={p.view === "reflow" ? "A" : undefined} />
-        {pageOnly && <Tool label={`Zoom ${percent}`} text={percent} pressed={p.zoomOpen} onClick={p.onZoomMenu} />}
+        {pageOnly && <Tool label={`Zoom ${percent}`} text={percent} popup="menu" pressed={p.zoomOpen} onClick={p.onZoomMenu} />}
         <Tool icon="plus" label={`Larger ${sizeLabel}`} onClick={() => p.onSizeStep(1)} command="sizeUp" disabled={p.view === "reflow" ? p.prefs.fontPx >= FONT_MAX : p.prefs.zoom >= ZOOM_MAX} text={p.view === "reflow" ? "A" : undefined} />
         <Tool icon="reader" label="Reading view (reflow)" pressed={p.view === "reflow"} onClick={p.onView} disabled={!p.canReflow && p.view !== "reflow"} command="toggleView" />
-        <Tool icon="eye" label="Appearance" pressed={p.appearanceOpen} onClick={p.onAppearance} />
-        <Tool icon="more" label="More" pressed={p.moreOpen} onClick={p.onMore} />
+        <Tool icon="eye" label="Appearance" popup="dialog" pressed={p.appearanceOpen} onClick={p.onAppearance} />
+        <Tool icon="more" label="More" popup="menu" pressed={p.moreOpen} onClick={p.onMore} />
       </div>
     </Glass>
     {pageOnly && p.zoomOpen && <ZoomMenu prefs={p.prefs} pick={pickZoom} />}
@@ -239,16 +243,18 @@ export function Appearance({ prefs, view, spreadsAllowed, onChange, onRotate, on
   prefs: Prefs; view: "page" | "reflow"; spreadsAllowed: boolean;
   onChange: (patch: Partial<Prefs> | ((p: Prefs) => Partial<Prefs>)) => void; onRotate: (dir: 1 | -1) => void; onClose: () => void;
 }) {
-  // Move focus into the dialog (Glass is a function component, so it takes no ref: find the node by its class).
+  const root = useRef<HTMLDivElement>(null);
+  useFocusScope(root, TAB_STAYS);
+  // Move focus into the dialog.
   // Closed with the keyboard still in it, it hands it back to its bar button, as the bar's menus do.
   useEffect(() => {
-    document.querySelector<HTMLElement>(".appearance [aria-checked='true']")?.focus();
+    root.current?.querySelector<HTMLElement>("[aria-checked='true']")?.focus();
     return () => { if (document.activeElement?.closest(".appearance")) usable(barButton('button[aria-label="Appearance"]'))?.focus(); };
   }, []);
   const [moreAtOpen] = useState(() => prefs.hdr || (view === "page" && prefs.tool === "hand"));
   const lineIndex = LINE_STEPS.findIndex((s) => Math.abs(s - prefs.lineHeight) < 0.02);
   return (
-    <Glass class="pop appearance" role="dialog" aria-label="Appearance" onKeyDown={(e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } else onRadioKey(e); }}>
+    <Glass root={root} class="pop appearance" role="dialog" aria-label="Appearance" onKeyDown={(e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } else onRadioKey(e); }}>
       <div class="pop-sec col">
         <span class="pop-head" aria-hidden="true">Colours</span>
         <div class="pop-sec" role="radiogroup" aria-label="Reading mode">
@@ -276,7 +282,7 @@ export function Appearance({ prefs, view, spreadsAllowed, onChange, onRotate, on
           <div class="pop-row"><span>Text size</span>
             <span class="stepper"><button type="button" aria-label="Smaller text" disabled={prefs.fontPx <= FONT_MIN} onClick={() => onChange((p) => ({ fontPx: p.fontPx - FONT_STEP }))}>A−</button><output aria-live="polite">{prefs.fontPx}</output><button type="button" aria-label="Larger text" disabled={prefs.fontPx >= FONT_MAX} onClick={() => onChange((p) => ({ fontPx: p.fontPx + FONT_STEP }))}>A+</button></span></div>
           <div class="pop-row"><span>Line spacing</span>
-            <span class="segs" role="radiogroup" aria-label="Line spacing">{LINE_STEPS.map((s, i) => <button type="button" role="radio" aria-checked={i === lineIndex} tabIndex={i === Math.max(0, lineIndex) ? 0 : -1} class={i === lineIndex ? "on" : ""} key={s} onClick={() => onChange({ lineHeight: s })}>{["Tight", "Cosy", "Airy"][i]}</button>)}</span></div>
+            <span class="segs" role="radiogroup" aria-label="Line spacing">{LINE_STEPS.map((s, i) => <button type="button" role="radio" aria-checked={i === lineIndex} tabIndex={i === Math.max(0, lineIndex) ? 0 : -1} class={i === lineIndex ? "on" : ""} key={s} onClick={() => onChange({ lineHeight: s })}>{["Tight", "Normal", "Wide"][i]}</button>)}</span></div>
         </div>
       )}
       <details class="more-opts" open={moreAtOpen || undefined}>
@@ -327,6 +333,8 @@ export interface SidebarProps<H extends ResultHit> {
   tab: SidebarTab;
   onTab: (t: SidebarTab) => void;
   outline: OutlineItem[];
+  /** Time left in this chapter (Labs): how long each item of the outline takes to read, "" for one that is not a chapter. */
+  times?: readonly string[];
   outlineRead?: DocState["outlineRead"];
   textFailed?: boolean;
   chapter: OutlineItem | null;
@@ -346,6 +354,8 @@ export interface SidebarProps<H extends ResultHit> {
   onClose: () => void;
   /** Opens the find bar: the Results tab's empty line offers it as a button. */
   onFind?: () => void;
+  /** The person's own bookmarks, over the Contents. */
+  bookmarks?: ComponentChildren;
   /** The Pages tab's panel. The tab is offered only when this is given; without it "pages" shows Contents. */
   pagesPanel?: ComponentChildren;
 }
@@ -364,7 +374,7 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
     : p.outlineRead === "pending" ? "Checking PDF bookmarks…"
     : p.outlineRead === "unavailable" ? "Couldn’t read this PDF’s bookmarks."
     : p.textFailed ? "No usable PDF bookmarks. Reader couldn’t check the text for headings."
-    : "This PDF has no outline and no headings could be found.";
+    : "This PDF has no contents list.";
   const outlineRows = useRows(p.outline.length, p.chapter ? p.outline.indexOf(p.chapter) : -1);
   const hitRows = useRows(p.hits.length, -1);
   const onTabKey = (e: KeyboardEvent) => {
@@ -398,12 +408,13 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
         <button type="button" class="tool plain" aria-label="Close sidebar" onClick={p.onClose}><Icon name="x" size={14} /></button>
       </div>
       <div class="side-body" ref={body} role="tabpanel" data-mini-region="sidebar/body" data-mini-region-label="Sidebar content">
+        {tab === "outline" && p.bookmarks}
         {tab === "pages" ? p.pagesPanel : tab === "outline" ? (
           p.outline.length ? (
             <ul class="outline" {...outlineRows.props}>
               {p.outline.map((o, i) => (
                 <li key={i} style={{ paddingLeft: `${(o.level - 1) * 12}px` }}>
-                  <button type="button" tabIndex={outlineRows.tabIndex(i)} class={p.chapter === o ? "cur" : ""} aria-current={p.chapter === o ? "location" : undefined} onClick={() => p.onPage(o.page)}><span class="t">{o.title}</span><span class="n">{o.page}</span></button>
+                  <button type="button" tabIndex={outlineRows.tabIndex(i)} class={p.chapter === o ? "cur" : ""} aria-current={p.chapter === o ? "location" : undefined} onClick={() => p.onPage(o.page)}><span class="t">{o.title}</span>{p.times?.[i] && <span class="n chapter-time" title="Reading time">{p.times[i]}</span>}<span class="n">{o.page}</span></button>
                 </li>
               ))}
             </ul>

@@ -6,26 +6,30 @@ import { swapOnce } from "../core/seam-box";
 // The composer: the message box with its pickers (context and images, mode, model and effort, Research, Double-check), the
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
-import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useListMotion, type EffortLevel, type ModelOption, textPx } from "@mini/kit";
+import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useFocusScope, useKeepClear, useListMotion, type EffortLevel, type ModelOption, textPx } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { expandSlashTemplate, isStarterSkill, skillByPlainName, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
 import type { BotProposal } from "../core/bot-offer";
+import type { TeamBotOffer } from "../core/team-bot-offer";
 import { withSkill } from "../core/paletteSkills";
 import { SKILL_INPUT_CHARS } from "../core/skillSteps";
 import { bringable } from "../core/chatBring";
 import { dayLabel } from "../core/stream/days";
 import { pastMessages, recallStep, type Recalled } from "./pastMessages";
-import { UI_SLASH_COMMANDS, mentionAt, savedWords, type AtMention, type MentionKind } from "../core/templates";
+import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, mentionAt, savedWords, type AtMention, type MentionKind } from "../core/templates";
 import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf, foldsWork, type ChatMode } from "../core/chat-mode";
 import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate, type RunOwnerView } from "../core/types";
+import { slashPrompts, type TeamPrompt } from "../core/team/prompts";
 import { readSettings } from "../core/settings";
 import { modelKey } from "../platform/common";
 import { notesAction, suggestNotes, useNoteMentions, type NotePick } from "./noteMentions";
-import { TodoList, attIcon, kTokens, openModelSettings, openView, toast, toastError } from "./common";
+import { HeldMessage, connectModel, useHeldMessage } from "./NoModel";
+import { TodoList, attIcon, checklistOverBox, kTokens, openModelSettings, openView, toast, toastError } from "./common";
 import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, PAGE_SUMMARY_PROMPT, SLASH_FILTERS, VIDEO_SUMMARY_PROMPT, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, suggestPages, type FileMatch, type OpenTab, type PagePick, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
+import { MemoryPop } from "./ChatMemory";
 import { besideRows, type BesideRow } from "./besideChips";
 import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi, UiState } from "./controller";
 import type { SkillAsk } from "./uiState";
@@ -40,6 +44,7 @@ import { PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc, shortName } from "./
 import { OFFICE_ACCEPT, OFFICE_ATTACH, droppedPdf, officeFiles } from "./officeText";
 import { takeSkillDrop } from "./skillDrop";
 import { lazyModule } from "./lazy";
+import { TeamDoor } from "./team/door";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
 import { dictationOffered, recognitionCtor } from "./shadesModel";
@@ -50,20 +55,26 @@ import { SteerAsk } from "./SteerAsk";
 import { followUpChoiceOf, needsHow, runningWords, sendWhileRunning } from "./steerAskModel";
 import { previewRun, usePorthole } from "./Porthole";
 import { BoardStrip } from "./BoardStrip";
-import { useKeepClear } from "./keepClear";
 import { stainFlavourOf } from "./copy";
 import { useCustomsPaste } from "./CustomsPaste";
 import { queuedShown } from "./numbersShown";
 import { TalkButton } from "./voiceCall";
 import { keyOf, whileAny } from "./motion";
+import { type FileHit, pathLike, placeQuery, useFileMentions } from "./yourwork/files";
+import { readPlace } from "./yourwork/place";
 
+/** What the person is working on, in the Add menu: loads the first time that opens. */
+const LazyFromYourWork = lazyModule(() => import("./yourwork/FromYourWork").then((m) => m.FromYourWork));
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
+/** Reads the prompts a team shares. Fetched with the first "/" in a team workspace. */
+const LazyPromptList = lazyModule(() => import("./team/PromptList").then((m) => m.PromptList));
 
 // ---------------------------------------------------------------- menus
 
 function Menu({ children, onClose, opener, label, align = "left", width = 280, below }: { children: ComponentChildren; onClose: () => void; opener: RefObject<HTMLButtonElement>; label: string; align?: "left" | "right"; width?: number; below?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  useFocusScope(ref, { trap: true, autofocus: false, restore: false }); // Tab goes round in it: past its end the menu stayed open behind the page
   // Keep the whole menu inside the pane: the trigger can sit near either edge of a narrow window.
   useLayoutEffect(() => {
     const el = ref.current;
@@ -72,9 +83,9 @@ function Menu({ children, onClose, opener, label, align = "left", width = 280, b
     const edge = 8;
     const over = r.right - (window.innerWidth - edge);
     const shift = over > 0 ? -over : r.left < edge ? edge - r.left : 0;
-    // As tall as the space over its button allows, so the last rows are not below a fold when there is room for them.
-    const top = opener.current?.getBoundingClientRect().top;
-    if (!below && top) el.style.maxHeight = `${Math.max(200, Math.min(560, Math.floor(top - LIST_MARGIN)))}px`;
+    // As tall as the space over (or under) its button allows, so the last rows are not below a fold when there is room for them.
+    const box = opener.current?.getBoundingClientRect(), space = below ? window.innerHeight - (box?.bottom ?? 0) : box?.top;
+    if (box?.top && space) el.style.maxHeight = `${Math.max(200, Math.min(560, Math.floor(space - LIST_MARGIN)))}px`;
     if (shift) el.style.transform = `translateX(${Math.round(shift)}px)`;
   }, []);
   useEffect(() => {
@@ -123,6 +134,9 @@ export const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
 /** The permission a message box starts with; the button names a permission only when it is another one. */
 const DEFAULT_PERMISSION: Mode = "ask";
 
+/** The Mode menu's row for carrying the request out, among the single choices: "Work" there is the preset above it. */
+const ACT_ROW = "Do it";
+
 const RESEARCH_SUB = "Read more sources, cite them, allow more steps";
 
 /** What a new conversation's message box asks in Act mode (the empty-thread hero): the question a first-time person answers. */
@@ -142,7 +156,7 @@ export function modeWords(imode: InteractionMode, mode: Mode): { label: string; 
 
 /**
  * The one Mode menu. Chat, Work and Vibe come first (core/chat-mode.ts): each sets what the next message does and how much
- * it asks, together. "More ways to work" opens in place to the two settings on their own (Act, Plan or Review; Ask first,
+ * it asks, together. "More ways to work" opens in place to the two settings on their own (Do it, Plan or Review; Ask first,
  * Make changes in Mini or Look only) and is open from the start when what is set is none of the three. Outside the hero,
  * Research and Double-check follow. The button names the preset, or the mode and any permission that is not the usual one.
  */
@@ -189,7 +203,7 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
           )}
           {moreOpen && <>
           <div class="menu-head" ref={moreHead}>What it does</div>
-          {INTERACTION_MODES.map((m) => row(imode === m, () => c.setInteractionMode(m), IMODE_INFO[m].label, IMODE_INFO[m].sub, IMODE_INFO[m].icon))}
+          {INTERACTION_MODES.map((m) => row(imode === m, () => c.setInteractionMode(m), m === "act" ? ACT_ROW : IMODE_INFO[m].label, IMODE_INFO[m].sub, IMODE_INFO[m].icon))}
           <div class="menu-head">How much it asks</div>
           {(["ask", "full", "read"] as Mode[]).map((m) => row(s.mode === m, () => c.setMode(m), MODE_INFO[m].label, MODE_INFO[m].sub))}
           <div class="s muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-15) var(--sp-2)" }}>Mini's agent mode setting and your rules decide what is enforced.</div>
@@ -247,6 +261,8 @@ const POP_EDGE = 12;
 /** A popover that is not a menu (it holds a radio group and a slider): Escape or a click outside closes it and focus goes back. */
 function Pop({ children, onClose, label, width = 300 }: { children: ComponentChildren; onClose: () => void; label: string; width?: number }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Tab goes round in it. Past its end it left the pane, with the popover still open and Escape no longer heard.
+  useFocusScope(ref, { trap: true, autofocus: false, restore: false });
   // It opens at its button and moves left as far as it must to stay in the pane: in a side panel the button is near the middle.
   useLayoutEffect(() => {
     const el = ref.current;
@@ -362,6 +378,14 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
   const usual = effortFor(readSettings(c.mini?.settings).thinking);
   const fullName = cur ? modelFullName(cur) : picked;
   const options = modelOptions(s.models, s.modelProviders);
+  // With no model there is nothing to pick and no effort to set: the button is the way to connect one.
+  if (s.modelsLoaded && !s.models.length && !s.modelsError && !picked) return (
+    <span class="pick-model">
+      <button type="button" class="pick" onClick={() => connectModel(c)}>
+        <span class="pick-model-ic" aria-hidden="true"><Icon name="plus" size={12} /></span><span class="pick-label">Connect a model</span>
+      </button>
+    </span>
+  );
   return (
     <span class="pick-model" style={{ position: "relative" }}>
       <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${label === "Model" ? "none chosen" : label}, effort ${info.label}`} title={cur || unavailable ? `${fullName}${unavailable ? " · unavailable" : ""} · effort ${info.label}` : undefined} onClick={() => setOpen(!open)}>
@@ -382,6 +406,9 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
             <span class="l"><Icon name="columns" size={13} />Move to another model…</span>
             <span class="s">Try your last messages on it before you switch.</span>
           </button>}
+          {!s.models.length && !s.modelsError && <button type="button" class="mrow" onClick={() => { setOpen(false); connectModel(c); }}>
+            <span class="l"><Icon name="cpu" size={13} />Connect a model…</span>
+          </button>}
           <button type="button" class="mrow" onClick={() => { setOpen(false); openModelSettings(c); }}>
             <span class="l"><Icon name="gear" size={13} />Model settings…</span>
           </button>
@@ -391,17 +418,21 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
   );
 }
 
-/** How full the model's context is. Click to summarize older messages now. */
-export function ContextMeter({ c, s }: { c: Controller; s: UiState }) {
+/** How full the chat's memory is. A press shows what fills it and what to do about it (ChatMemory.tsx). */
+export function ContextMeter({ c, s, inPlace }: { c: Controller; s: UiState; inPlace?: boolean }) {
+  const [open, setOpen] = useState(false);
   const m = c.contextMeter();
   if (!m) return null;
   const pct = Math.min(100, Math.round(m.ratio * 100));
-  const label = `Conversation memory ${m.estimated ? "about " : ""}${pct}% full (${kTokens(m.used)} of ${kTokens(m.window)} tokens)`;
+  const label = `Conversation memory ${m.estimated ? "about " : ""}${pct}% full`;
   return (
-    <button type="button" class={`meter${m.near ? " near" : ""}`} title={`${label}. ${m.near ? "Older messages are summarized automatically when you send." : "Click to summarize older messages now."}`} aria-label={`${label}. Summarize older messages`} disabled={s.session.running || s.compacting} onClick={() => void c.compact()}>
-      {s.compacting ? <Spinner size={10} /> : <span class="meter-bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>}
-      <span>{pct}%</span>
-    </button>
+    <span style={{ position: "relative" }}>
+      <button type="button" class={`meter${m.near ? " near" : ""}`} title={`${label}. See what fills it.`} aria-label={`${label}. See what fills it`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {s.compacting ? <Spinner size={10} /> : <span class="meter-bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>}
+        <span>{pct}%</span>
+      </button>
+      {open && <Pop label="Conversation memory" onClose={() => setOpen(false)} width={300}><MemoryPop c={c} s={s} inPlace={inPlace} onClose={() => setOpen(false)} /></Pop>}
+    </span>
   );
 }
 
@@ -445,7 +476,8 @@ function SkillOfferBody({ c, o, focusComposer }: { c: Controller; o: SkillOfferU
     // Focus is still somewhere (the composer, another control): leave it. Only a pressed button that went away drops it.
     if (at && at !== document.body && document.contains(at)) return;
     (card.current?.querySelector<HTMLElement>("input, button:not(:disabled)") ?? card.current)?.focus();
-  }, [o.phase]);
+    // "Make my own instead" swaps one introduction for the other in the same phase. A team's bot arriving on the offer moves nothing.
+  }, [o.phase, o.phase === "meet" && !!o.team]);
   const draft = o.draft;
   const leave = () => { focusComposer?.(); c.cancelSkillOffer(); };
   return (
@@ -454,15 +486,16 @@ function SkillOfferBody({ c, o, focusComposer }: { c: Controller; o: SkillOfferU
       <div style={{ flex: 1, minWidth: 0 }}>
         {o.phase === "offer" && <>
           <div class="q" role="status">{!o.bot ? "Turn this into a skill?" : o.bot.kind === "existing" ? `Ask ${o.bot.name} for this?` : "Have this done for you?"}</div>
-          <div class="sub">{`You've asked for something like “${o.title}” ${o.count} times in the last two weeks.`}{o.bot?.kind === "new" && ` A bot could do it ${lowerFirst(o.bot.when)}.`}{o.bot?.kind === "existing" && " That bot already does this kind of work."}</div>
+          <div class="sub">{`You've asked for something like “${o.title}” ${o.count} times in the last two weeks.`}{o.bot?.kind === "new" && ` A bot could do it ${lowerFirst(o.bot.when)}.`}{o.bot?.kind === "existing" && " That bot already does this kind of work."}{o.bot?.kind === "new" && <span role="status">{o.team && ` ${o.team.bot.org || "Your team"} has one: ${o.team.bot.name}.`}</span>}</div>
           <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
             <Button size="sm" onClick={() => { focusComposer?.(); void c.dismissSkillOffer(); }}>Not now</Button>
             {o.canSkill !== false && <Button size="sm" kind={o.bot ? undefined : "primary"} onClick={() => void c.acceptSkillOffer()}>Make a skill</Button>}
-            {o.bot?.kind === "new" && <Button size="sm" kind="primary" onClick={() => c.meetBot()}>Meet the bot</Button>}
-            {o.bot?.kind === "existing" && <Button size="sm" kind="primary" onClick={() => void c.askBotInstead()}>Ask {o.bot.name}</Button>}
+            {/* One button: a look at the team's bots can turn the first into the second, and focus stays on it. */}
+            {o.bot && <Button size="sm" kind="primary" onClick={() => (o.bot?.kind === "existing" ? void c.askBotInstead() : c.meetBot())}>{o.bot.kind === "existing" ? `Ask ${o.bot.name}` : "Meet the bot"}</Button>}
           </div>
         </>}
-        {(o.phase === "meet" || o.phase === "admitting") && o.bot?.kind === "new" && <BotIntroduction c={c} o={o} bot={o.bot} onNotNow={() => { focusComposer?.(); void c.dismissSkillOffer(); }} />}
+        {(o.phase === "meet" || o.phase === "admitting") && o.team && <TeamBotIntroduction c={c} o={o} team={o.team} onNotNow={() => { focusComposer?.(); void c.dismissSkillOffer(); }} />}
+        {(o.phase === "meet" || o.phase === "admitting") && !o.team && o.bot?.kind === "new" && <BotIntroduction c={c} o={o} bot={o.bot} onNotNow={() => { focusComposer?.(); void c.dismissSkillOffer(); }} />}
         {o.phase === "drafting" && <>
           <div class="q" role="status">Writing the skill…</div>
           <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
@@ -560,6 +593,49 @@ function BotIntroduction({ c, o, bot, onNotNow }: { c: Controller; o: SkillOffer
   );
 }
 
+/** Names shown before the rest are counted: a bot may be published with many actions. */
+const TEAM_USES_SHOWN = 5;
+
+/**
+ * A bot the person's team published, that does the work on the card. Mini says who made it, what it would do and what it may use,
+ * and its instructions can be read first: they are another person's words, and nothing here uses them until "Add this bot".
+ */
+function TeamBotIntroduction({ c, o, team, onNotNow }: { c: Controller; o: SkillOfferUi; team: TeamBotOffer; onNotNow: () => void }) {
+  const { bot, uses } = team;
+  const busy = o.phase === "admitting";
+  const names = uses.names.slice(0, TEAM_USES_SHOWN), more = uses.names.length - names.length;
+  return (
+    <form style={{ overflowWrap: "anywhere" }} aria-label={bot.name} onSubmit={(e) => { e.preventDefault(); if (!busy) c.teamBotAct((t) => t.add()); }}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || busy) return;
+        e.stopPropagation();
+        c.teamBotAct((t) => t.back());
+      }}>
+      <div class="q" role="status">{bot.name} could do this for you.</div>
+      <div class="sub">{`Published${bot.publisher ? ` by ${bot.publisher}` : ""} for ${bot.org || "your team"}. You get your own copy here.`}</div>
+      <ul class="sub" style={{ margin: "var(--sp-2) 0 0", paddingLeft: "var(--sp-4)" }}>
+        {bot.role && <li>What it is for: {bot.role}{bot.identity?.tagline && bot.identity.tagline !== bot.role ? `. ${bot.identity.tagline}` : ""}</li>}
+        <li>{bot.mode === "read" ? "It only reads. It can't change or send anything."
+          : uses.anything ? "It may use any of your apps, and follows your settings on what to ask you first."
+            : names.length ? `It reads what you can. To change something it may use: ${names.join(", ")}${more > 0 ? ` and ${more} more` : ""}. It follows your settings on what to ask you first.`
+              : "It reads what you can. What it was made to change is not in this Mini."}</li>
+        {bot.model && <li>It uses the model {bot.model}. You can change that in its settings.</li>}
+        <li>{bot.scheduleHint ? `It is meant to run “${bot.scheduleHint}”, and does so only after you turn that on in its chat.` : "It starts on its own only after you turn that on in its chat."}</li>
+      </ul>
+      <details class="sub" style={{ marginTop: "var(--sp-2)" }}>
+        <summary>Read its instructions</summary>
+        <textarea class="inp" readOnly rows={6} aria-label="Its instructions" value={bot.instructions} style={{ marginTop: "var(--sp-1)" }} />
+      </details>
+      {o.error && <div class="sub" role="alert">{o.error}</div>}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
+        <Button size="sm" disabled={busy} onClick={onNotNow}>Not now</Button>
+        <Button size="sm" disabled={busy} onClick={() => c.teamBotAct((t) => t.mine())}>Make my own instead</Button>
+        <Button size="sm" kind="primary" type="submit" disabled={busy}>{busy ? "Adding…" : "Add this bot"}</Button>
+      </div>
+    </form>
+  );
+}
+
 /** The draft, to read before it is saved: the name can be changed; the steps are behind a disclosure. */
 function SkillPreview({ c, o, draft, onCancel }: { c: Controller; o: SkillOfferUi; draft: NonNullable<SkillOfferUi["draft"]>; onCancel: () => void }) {
   const nameId = useFieldId("skill-offer-name");
@@ -627,12 +703,22 @@ function SkillPreview({ c, o, draft, onCancel }: { c: Controller; o: SkillOfferU
 /** The room the lists that open upward from the box may use: as much as there is above the box, between a floor and `max`. */
 const LIST_MARGIN = 14;
 const LIST_FLOOR = 120;
+/** Where the room above `el` begins: the lowest top of the parts around it that cut off what goes past them (a new chat's box
+ *  is in the scrolling pane under the header), or the top of the window. */
+function clipTop(el: HTMLElement): number {
+  let top = 0;
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    if (/auto|scroll|hidden|clip/.test(getComputedStyle(p).overflowY)) top = Math.max(top, p.getBoundingClientRect().top);
+  }
+  return top;
+}
 function useRoomAbove(ref: { current: HTMLElement | null }, max: number): number {
   const [room, setRoom] = useState(max);
   const measure = () => {
-    const top = ref.current?.parentElement?.getBoundingClientRect().top;
-    if (top === undefined || !Number.isFinite(top)) return;
-    setRoom(Math.max(LIST_FLOOR, Math.min(max, Math.floor(top - LIST_MARGIN))));
+    const box = ref.current?.parentElement;
+    const room = box ? box.getBoundingClientRect().top - clipTop(box) : Number.NaN;
+    if (!Number.isFinite(room)) return;
+    setRoom(Math.max(LIST_FLOOR, Math.min(max, Math.floor(room - LIST_MARGIN))));
   };
   // Measured after every render (the box grows as the person types, which moves its top), and again when the window resizes.
   // Setting the same number is a no-op, so this does not loop.
@@ -644,8 +730,8 @@ function useRoomAbove(ref: { current: HTMLElement | null }, max: number): number
   return room;
 }
 
-const SLASH_GROUPS: [SlashSuggestion["kind"], string][] = [["saved", "Saved prompts"], ["command", "Commands"], ["template", "Templates"], ["skill", "Skills"]];
-const SLASH_ICON: Record<SlashSuggestion["kind"], string> = { saved: "pin", command: "layers", template: "doc", skill: "wand" };
+const SLASH_GROUPS: [SlashSuggestion["kind"], string][] = [["saved", "Saved prompts"], ["team", "Team prompts"], ["command", "Commands"], ["template", "Templates"], ["skill", "Skills"]];
+const SLASH_ICON: Record<SlashSuggestion["kind"], string> = { saved: "pin", team: "users", command: "layers", template: "doc", skill: "wand" };
 
 /** The open list of suggestions (`/` or `@`), and each of its rows: the box names the row Enter takes, so it is read as the arrows move. */
 const SUGGESTIONS_ID = "ag-suggestions";
@@ -707,7 +793,7 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
 // ---------------------------------------------------------------- @ mentions
 
 /** A row of the "@" list. A tab group's row is a `tab` row that carries the group's not-yet-attached tabs in `tabs`. */
-export interface MentionItem { kind: MentionKind; id: string; label: string; sub?: string; icon: string; tabs?: OpenTab[]; /** A visited or bookmarked page: what a pick attaches. */ page?: PagePick }
+export interface MentionItem { kind: MentionKind; id: string; label: string; sub?: string; icon: string; tabs?: OpenTab[]; /** A visited or bookmarked page: what a pick attaches. */ page?: PagePick; /** `@cart.ts:12`: the line that goes along with the file. */ line?: number }
 
 /** The person's tab groups with at least two open tabs not attached yet, named, in the order the Browser lists them. */
 function tabGroupItems(tabs: readonly OpenTab[], attached: ReadonlySet<string | undefined>, q: string): MentionItem[] {
@@ -732,9 +818,10 @@ function tabGroupItems(tabs: readonly OpenTab[], attached: ReadonlySet<string | 
  * most three of the rows left over, and is not offered again once it is a chip. A page the person visited or bookmarked (`pages`,
  * from two typed letters or `@history:`) comes between the tabs and the chats, two of the rows left over, or all of them for
  * `@history:`. A note (`notes`, from two typed letters of its title or `@note:`) sits with them, two of the rows left over, or
- * all of them for `@note:`; the list never holds more than eight rows.
+ * all of them for `@note:`; the list never holds more than eight rows. Workspace files (`files`, found by their name) follow the bots
+ * and skills, at most three; they come first, up to six, when what is typed can only be a file (`@cart.ts`, `@file:cart`).
  */
-export function mentionItems(s: UiState, text: string, m: AtMention, sources: AttachSource[] = [], tabs: OpenTab[] = [], pages: readonly PagePick[] = [], notes: readonly NotePick[] = []): MentionItem[] {
+export function mentionItems(s: UiState, text: string, m: AtMention, sources: AttachSource[] = [], tabs: OpenTab[] = [], pages: readonly PagePick[] = [], notes: readonly NotePick[] = [], files: readonly FileHit[] = []): MentionItem[] {
   const explicit = text.slice(m.start + 1).toLowerCase().startsWith(`${m.kind}:`);
   const q = m.query.toLowerCase();
   const out: MentionItem[] = [];
@@ -750,12 +837,15 @@ export function mentionItems(s: UiState, text: string, m: AtMention, sources: At
   if (explicit && m.kind === "memory") {
     for (const it of s.memory?.items ?? []) if (it.text.toLowerCase().includes(q)) out.push({ kind: "memory", id: it.id, label: it.text.length > 60 ? `${it.text.slice(0, 59)}…` : it.text, sub: "Memory", icon: "note" });
   }
-  if (m.kind === "file" && m.query && sources.some((x) => x.needsPath)) out.push({ kind: "file", id: m.query, label: m.query, sub: "Attach this file", icon: "file" });
+  const { path, line } = placeQuery(m.query), onlyFile = m.kind === "file" || (!explicit && line !== undefined && pathLike(path));
+  const canFile = sources.some((x) => x.needsPath), at = line ? { line } : {};
+  const named: MentionItem[] = canFile && want("file") ? files.slice(0, onlyFile ? 6 : 3).map((f) => ({ kind: "file", id: f.path, label: `${f.name}${line ? `:${line}` : ""}`, sub: f.sub, icon: "file", ...at })) : [];
+  if (onlyFile && path && canFile && !named.length) out.push({ kind: "file", id: path, label: m.query, sub: "Attach this file", icon: "file", ...at });
   const attached = new Set((s.attachments ?? []).filter((a) => a.kind === "page" && a.refId).map((a) => a.refId));
   const open: MentionItem[] = want("tab")
     ? [...tabGroupItems(tabs, attached, q), ...tabs.filter((t) => !attached.has(t.id) && (t.title.toLowerCase().includes(q) || t.host.toLowerCase().includes(q))).map((t) => ({ kind: "tab", id: t.id, label: t.title, sub: t.profile ? `${t.host} · ${t.profile}` : t.host, icon: "window" } as MentionItem))]
     : [];
-  const shown = open.slice(0, Math.max(3, 8 - out.length));
+  const shown = open.slice(0, Math.max(3, 8 - out.length - named.length)).slice(0, 8 - named.length);
   const chips = new Set((s.attachments ?? []).filter((a) => a.kind === "chat" && a.refId).map((a) => a.refId));
   const chats: MentionItem[] = want("chat") && (explicit || q.length >= 2)
     ? (s.convs ?? [])
@@ -767,7 +857,9 @@ export function mentionItems(s: UiState, text: string, m: AtMention, sources: At
   const visited: MentionItem[] = want("history") && (explicit || q.length >= 2)
     ? suggestPages(pages, q, { open: tabs, attached: links }).map((p) => ({ kind: "history", id: p.key, label: p.title, page: p, sub: p.from === "bookmark" ? `Bookmark · ${p.host}` : `Visited ${dayLabel(p.at)} · ${p.host}`, icon: p.from === "bookmark" ? "bookmark" : "globe" }))
     : [];
-  const others = out.slice(0, 8 - shown.length);
+  const kinds = out.slice(0, 8 - shown.length - named.length), byStart = (it: MentionItem) => it.label.toLowerCase().startsWith(q);
+  // A file whose name starts with the word comes before a skill that only has it somewhere inside ("@ca": cart.ts, then recap).
+  const others = onlyFile ? [...named, ...kinds] : named.length ? [...kinds.filter(byStart), ...named, ...kinds.filter((it) => !byStart(it))] : kinds;
   const held = new Set((s.attachments ?? []).map((a) => a.refId));
   const noted: MentionItem[] = want("note") && (explicit || q.length >= 2) ? suggestNotes(notes, q, held, explicit).map((n) => ({ kind: "note", id: n.id, label: n.title, sub: "Note", icon: "note" })) : [];
   const free = Math.max(0, 8 - others.length - shown.length);
@@ -807,7 +899,8 @@ export function MentionMenu({ s, items, active, onPick, empty }: { s: UiState; i
 type AddView = "main" | "files" | "context" | "image";
 
 /**
- * "+ Add", headed "Add to this message" (AGT-03): three rows, each opening what it holds.
+ * "+ Add", headed "Add to this message" (AGT-03): three rows, each opening what it holds, and "From your work" (yourwork/): the last
+ * errors in Terminal, what changed since the last commit and the file in front in the Editor, each only while it is there.
  * - Attach files…: a file by its path, when an installed app can read files.
  * - Add context: what the installed apps can read now (this page, the terminal), and a mention or a "/" command.
  * - Add an image: from disk (or paste or drop one), or a Browser screenshot when Browser can take one.
@@ -889,6 +982,7 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
                   else { close(); onPickImages(); }
                 })}
                 {onCompare && row("grid", "Compare sources…", "A table of what each one says, with its own words", () => { close(); onCompare(); })}
+                {typeof c.attachRead === "function" && <LazyFromYourWork c={c} onDone={close} />}
               </>
             )}
             {view === "files" && fileSrc && (
@@ -1207,6 +1301,15 @@ export function unknownSlash(text: string, skills: SkillInfo[] = [], templates: 
   return name;
 }
 
+const NO_TEAM: { of: string; all: TeamPrompt[] } = { of: "", all: [] };
+/** The prompts the team shares, read while "/" is typed in a team workspace. `reader` is what reads them: it draws nothing. */
+function useTeamSlash(text: string, s: UiState) {
+  const door = useContext(TeamDoor), key = door?.scope.key;
+  const [found, setFound] = useState(NO_TEAM);
+  const list = useMemo(() => found.of !== key || !found.all.length ? [] : slashPrompts(found.all, [...UI_SLASH_COMMANDS, ...BUILTIN_TEMPLATES, ...(s.templates ?? []), ...(s.skills ?? [])].map((x) => x.name)), [found, key, s.templates, s.skills]);
+  return { list, scope: door && text.startsWith("/") ? door.scope : undefined, onPrompts: useCallback(setFound, []) };
+}
+
 /** `to` is the bot this composer writes to, by name: the box is labelled and, while nothing is running, hinted with it. */
 /** How long a chat's saved draft may take to read before the composer says that it waits for it. */
 const DRAFT_WAIT_MS = 700;
@@ -1241,6 +1344,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   /** Counts every change to the text (typing, a fill, a prefill, a restored draft): a send clears the box only if none
    *  came after it, so the same words typed again while it was going are a new draft, not the message that left. */
   const edits = useRef(0);
+  /** Holds a message handed over to be sent, while there is no model to send it to. */
+  const holdPrefill = useRef<(at: number) => void>();
   const picker = useRef<HTMLInputElement>(null);
   const docPicker = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
@@ -1356,7 +1461,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       const retry = draftRetryControl.current?.target === draftTarget ? draftRetryControl.current : undefined;
       if (retry) draftRetryControl.current = undefined;
       const focusDraft = retry && retry.button.ownerDocument.activeElement === retry.button;
-      const existing = edits.current !== editAtLoad ? el?.value ?? "" : el?.value || draft;
+      let existing = edits.current !== editAtLoad ? el?.value ?? "" : el?.value || draft;
+      if (pre?.instead && (existing === pre.instead || existing.endsWith(`\n\n${pre.instead}`))) existing = existing.slice(0, -pre.instead.length).trimEnd();
       if (pre) {
         // A skill started from a palette (SRC-21) leads the draft, as "/" puts it. Otherwise the draft is kept before the
         // hand-off's words, never replaced by them; a draft that already holds them (a restored message) is not doubled.
@@ -1364,6 +1470,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         edits.current++;
         setText(next);
         c.saveDraft(convId, next);
+        if (pre.send && next === pre.text) holdPrefill.current?.(edits.current);
         if (!retry || focusDraft) el?.focus();
         if (pre.skill) { setCaret(next.length); if (el) requestAnimationFrame(() => { if (el.ownerDocument.activeElement === el) el.setSelectionRange(next.length, next.length); }); }
         c.consumePrefill(pre.n);
@@ -1471,6 +1578,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       const arg = (cmd[2] ?? "").trim();
       // A skill of the same name wins (as it always has), and /compact stays the controller's own.
       const taken = skillNamed(name);
+      // A teammate's words are read before they are sent: they come into the box, with what was typed after the name under them.
+      const shared = team.list.find((t) => t.name === name);
+      if (shared && fromBox) { fill(arg ? `${shared.text}\n\n${arg}` : shared.text); return; }
       const draftAtSubmit = fromBox ? c.draftRevision(convId) : undefined;
       const editsAtSubmit = edits.current;
       const done = (keep = "") => {
@@ -1508,7 +1618,17 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       c.saveDraft(convId, "");
     });
   };
-  const submit = (flip = false) => sendText(text, { flip, fromBox: true });
+  const submitNow = (flip = false) => sendText(text, { flip, fromBox: true });
+  // Sent with no model: the words wait in the box, and go by themselves once there is one (NoModel.tsx).
+  const holdFor = noModels && !modelCheckFailed;
+  const { held, hold, drop } = useHeldMessage({ edit: edits.current, ready: s.models.length > 0 && !draftLocked && !s.failedSend, send: () => submitNow() });
+  holdPrefill.current = holdFor ? hold : undefined;
+  const submit = (flip = false) => {
+    if (!holdFor) { submitNow(flip); return; }
+    if (!text.trim() || !draftWritable()) return;
+    hold(edits.current);
+    connectModel(c);
+  };
   // The card for a skill's values goes with the message that runs it: words that no longer do take it away.
   const skillAsk = s.skillAsk && s.skillAsk.convId === convId && (text.trim() === `/${s.skillAsk.name}` || text.trim().startsWith(`/${s.skillAsk.name} `) || text.trim().startsWith(`/${s.skillAsk.name}\n`)) ? s.skillAsk : undefined;
   /** A starter for an open tab: the page is read and sent with the message; the box and its chips are not touched. */
@@ -1640,7 +1760,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     return false;
   };
   const sources = c.attachSources();
-  const slashAll = slashSuggestions(text, s.skills ?? [], s.templates ?? [], 40);
+  const team = useTeamSlash(text, s);
+  const slashAll = slashSuggestions(text, s.skills ?? [], s.templates ?? [], 40, team.list);
   // AGT-30: All / Mine / Team over the list when team skills are about, and "Save last run as skill…" under it.
   const teamChips = slashAll.length > 0 && hasTeamSkills(s.skills ?? []);
   const slash = teamChips ? slashSkillFilter(slashAll, s.skills ?? [], slashFilter) : slashAll;
@@ -1675,6 +1796,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     return () => { stale = true; clearTimeout(t); };
   }, [wantPages, queryTerm, visited, c, convId]);
   const found = useNoteMentions(c, mentionOpen >= 0 && (at?.kind === "note" || !text.slice(mentionOpen + 1).startsWith(`${at?.kind}:`)) ? `${convId ?? ""}:${mentionOpen}` : undefined, queryTerm, at?.kind === "note");
+  const inWork = useFileMentions(c, mentionOpen >= 0 && sources.some((x) => x.needsPath) && (at?.kind === "file" || !text.slice(mentionOpen + 1).startsWith(`${at?.kind}:`)) ? `${convId ?? ""}:${mentionOpen}` : undefined, at);
   const tabReading = tabRead && s.attaching === "page";
   useEffect(() => {
     setTabSlow(false);
@@ -1682,9 +1804,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const t = setTimeout(() => setTabSlow(true), 3000);
     return () => clearTimeout(t);
   }, [tabReading]);
-  const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources, openTabs, pages, found.notes) : [];
+  const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources, openTabs, pages, found.notes, inWork.files) : [];
   // An empty list is explained once the visited-page answer is in, so "still looking" is never shown as "nothing".
-  const mentionNote = at && at.start === mentionOpen && !mentions.length && found.is !== "waiting" && (at.kind === "note" || (wantPages && pagesFor === queryTerm && (at.kind === "history" || at.kind === "bot"))) ? (at.kind === "note" && found.is !== "in" ? "Notes could not be searched right now." : noMentionsNote(at)) : undefined;
+  const mentionNote = at && at.start === mentionOpen && !mentions.length && found.is !== "waiting" && !inWork.waiting && (at.kind === "note" || (wantPages && pagesFor === queryTerm && (at.kind === "history" || at.kind === "bot"))) ? (at.kind === "note" && found.is !== "in" ? "Notes could not be searched right now." : noMentionsNote(at)) : undefined;
   const menuLen = slashOpen ? slash.length + (lastRun ? 1 : 0) : mentions.length;
   const unknown = slashOpen ? undefined : unknownSlash(text, s.skills ?? [], s.templates ?? []);
   // A lone skill name is still an ordinary message; this only offers the `/name` form on a button.
@@ -1717,7 +1839,11 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         c.saveDraft(convId, typed);
       });
     }
-    else if (it.kind === "file") { const src = sources.find((x) => x.needsPath); if (src) void c.attach(src, it.id); }
+    else if (it.kind === "file") {
+      const src = sources.find((x) => x.needsPath), line = it.line;
+      if (line) void c.attachRead("file", () => readPlace(c, { path: it.id, line, from: "typed" }));
+      else if (src) void c.attach(src, it.id);
+    }
     // A tab is read only now, by its id, as a page; a group's row reads each of its tabs the same way.
     else if (it.kind === "tab") {
       const src = sources.find((x) => x.kind === "page");
@@ -1773,8 +1899,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     c.saveDraft(convId, value);
     ta.current?.focus();
   };
-  /** A saved prompt comes back as its own words, to send or change; the rest as `/name `. */
+  /** A saved prompt, or one the team shares, comes back as its own words, to send or change; the rest as `/name `. */
   const pick = (name: string) => {
+    const shared = team.list.find((t) => t.name === name);
+    if (shared) return fill(shared.text);
     const saved = s.templates?.find((t) => t.saved && t.name === name);
     fill(saved ? savedWords(saved) : `/${name} `);
   };
@@ -1869,7 +1997,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       const pics = imageFiles(e.dataTransfer), docs = officeFiles(e.dataTransfer);
       if (pics.length) live.current.takeImages(pics, "Dropped image");
       if (docs.length) live.current.takeDocuments(docs);
-      // A skill file, or the folder it is in: shown in the Skills sheet to read, and saved only from there.
+      // A skill file, the folder it is in, or a package of skills: shown in the Skills sheet to read, and saved only from there.
       const skill = !pics.length && !docs.length ? takeSkillDrop(e.dataTransfer) : undefined;
       if (skill && live.current.c.addSkillFile) void live.current.c.addSkillFile(skill);
       else if (!pics.length && !docs.length) {
@@ -1909,11 +2037,13 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       <Button size="sm" kind="ghost" disabled={busy} onClick={() => void resolveKept(r, "discard")}>Delete</Button>
     </>;
   };
+  const todo = c.todoItems();
+  const checklist = checklistOverBox(todo, c.todoRun?.());
   const notes = (
     <>
       {/* Labs: Live board (off by default): which board the task is drawn on, where it stands, and its controls. */}
       <BoardStrip c={c} s={s} />
-      <TodoList items={c.todoItems()} folded={foldsWork(mode.preset)} />
+      {checklist && <TodoList items={todo} folded={checklist.folded || foldsWork(mode.preset)} />}
       {s.ensemble && !shades && (
         <div class="ensemble-badge" role="status">
           <Icon name="users" size={12} />
@@ -2054,6 +2184,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               )}
             </div>
           )}
+          {team.scope && <LazyPromptList key={team.scope.key} c={c} scope={team.scope} onPrompts={team.onPrompts} />}
           {slashOpen && <SlashMenu items={slash} active={active} onPick={pick} skills={s.skills ?? []} {...(teamChips ? { filter: slashFilter, onFilter: setSlashFilter } : {})} {...(lastRun ? { save: { title: lastRunTitle(lastRun), onSave: () => void saveLast() } } : {})} />}
           {(mentions.length > 0 || !!mentionNote) && <MentionMenu s={s} items={mentions} active={active} onPick={pickMention} empty={mentionNote} />}
           {unknown && (
@@ -2079,6 +2210,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             <span>{checkingDraftRetry ? "Checking the saved draft…" : "Could not read this chat’s saved draft. Retry before editing it."}</span>
             <Button size="sm" kind="ghost" busy={checkingDraftRetry} onClick={retryDraft}>Retry saved draft</Button>
           </div> : <DraftWait key={convId} />)}
+          {held && holdFor && <HeldMessage c={c} onDrop={() => { drop(); ta.current?.focus(); }} />}
           <label class="visually-hidden" for="ag-input">{to ? `Message ${to}` : "Message the agent"}</label>
           <textarea
             id="ag-input"
@@ -2086,10 +2218,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             ref={ta}
             rows={1}
             value={text}
-            disabled={noModels && !modelCheckFailed}
             readOnly={draftLocked}
             title={shades && running ? words.title : undefined}
-            placeholder={modelCheckFailed ? "Write a draft" : noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : foreign ? FOREIGN_PLACEHOLDER : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : hero && imode === "act" ? HERO_ACT_PLACEHOLDER : mode.placeholder)}
+            placeholder={modelCheckFailed ? "Write a draft" : noModels ? "Write your message. It waits for a model." : mic && dict.listening ? "Listening…" : foreign ? FOREIGN_PLACEHOLDER : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : hero && imode === "act" ? HERO_ACT_PLACEHOLDER : mode.placeholder)}
             aria-autocomplete="list"
             aria-controls={menuLen > 0 ? SUGGESTIONS_ID : undefined}
             aria-activedescendant={menuLen > 0 ? suggestionId(active) : undefined}
@@ -2164,7 +2295,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               } else if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 // "/tri" + Enter completes the name; "/triage" + Enter sends.
-                if (menuLen && slashOpen && (active === saveAt || text.trim() !== `/${slash[active]!.name}`)) takeSlash();
+                if (menuLen && slashOpen && (active === saveAt || slash[active]?.kind === "team" || text.trim() !== `/${slash[active]!.name}`)) takeSlash();
                 else submit(e.altKey);
               }
             }}
@@ -2186,7 +2317,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             </>}
             <span style={{ flex: 1 }} />
             {!hero && <TextCount text={text} />}
-            <ContextMeter c={c} s={s} />
+            <ContextMeter c={c} s={s} inPlace={compact} />
             {dictationTarget && <DictateButton d={dict} onStart={() => dict.begin(text)} onEscape={() => ta.current?.focus()} />}
             {mode.preset === "vibe" && !s.conv?.bot && <TalkButton c={c} who={s.conv?.items.length ? { id: s.conv.id, title: s.conv.title, kind: "chat" } : undefined} />}
             {!compact && !hero && canReview && (
@@ -2204,7 +2335,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
                 <Icon name="stop" size={13} />
               </button>
             )}
-            <button type="button" class={`send${text.trim() && !foreign ? "" : " empty"}`} aria-label={running ? words.sendLabel : "Send"} title={running ? words.sendTitle : foreign ? foreignRunWords(foreign.ownerView).sendTitle : "Send"} aria-expanded={running && followUp === "ask" ? askOpen : undefined} disabled={draftLocked || !text.trim() || noModels || !!s.failedSend || !!foreign} onMouseDown={(e) => e.preventDefault()} onClick={() => submit()}>
+            <button type="button" class={`send${text.trim() && !foreign ? "" : " empty"}`} aria-label={running ? words.sendLabel : "Send"} title={running ? words.sendTitle : foreign ? foreignRunWords(foreign.ownerView).sendTitle : "Send"} aria-expanded={running && followUp === "ask" ? askOpen : undefined} disabled={draftLocked || !text.trim() || modelCheckFailed || held || !!s.failedSend || !!foreign} onMouseDown={(e) => e.preventDefault()} onClick={() => submit()}>
               <Icon name="send" size={14} />
             </button>
           </div>

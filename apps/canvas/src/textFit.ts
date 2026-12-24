@@ -36,7 +36,7 @@ export function editorLayout(kind: string, text: string, w: number, h: number, m
 
 /** The lines `text` wraps to in a box of `kind` that is `w` wide, as the board draws them. */
 export function linesOf(kind: string, text: string, w: number, measure: Measure): string[] {
-  return wrapLines(text, kind === "text" ? w : Math.max(1, w - labelPad(w) * 2), measure);
+  return wrapLines(text, kind === "text" ? w : Math.max(1, w - labelPad(w) * 2), measure, w);
 }
 
 /** How tall a sticky or text box `w` wide and `h` tall must be to hold `text`: never less than `h`. */
@@ -59,7 +59,7 @@ export function caretAt(kind: string, text: string, w: number, h: number, measur
   let para = 0;
   for (const p of text.split("\n")) {
     let from = 0;
-    for (const line of wrapLines(p, inner, measure)) {
+    for (const line of wrapLines(p, inner, measure, w)) {
       const i = line ? p.indexOf(line, from) : from;
       const at0 = i < 0 ? from : i;
       rows.push({ line, start: para + at0 });

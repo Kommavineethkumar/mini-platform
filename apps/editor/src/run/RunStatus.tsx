@@ -30,10 +30,11 @@ export function useSeconds(on: boolean): void {
   }, [on]);
 }
 
-export function RunStatus({ run }: { run: Run }) {
+/** `held`: the last run is one of Terminal's, and it has the one place for a run in the bar (../runerrors). */
+export function RunStatus({ run, held = false }: { run: Run; held?: boolean }) {
   if (!run.on) return null;
   return <>
-    {run.desk ? <WithDesk run={run} desk={run.desk} /> : <RunButton run={run} />}
+    {held ? null : run.desk ? <WithDesk run={run} desk={run.desk} /> : <RunButton run={run} />}
     <span class="ed-problem-said" role="status">{run.said ?? ""}</span>
   </>;
 }

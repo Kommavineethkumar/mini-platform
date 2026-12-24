@@ -92,7 +92,8 @@ export class TeamBook {
   problem(page: string, part?: string): string | undefined { return this.drafts.get(part ? partKey(page, part) : pageKey(page))?.problem; }
 
   /** Everyone else in the shared pages, once each. */
-  get others(): CollabPeer[] {
+  others: CollabPeer[] = [];
+  private present(): CollabPeer[] {
     const seen = new Map<string, CollabPeer>();
     for (const p of this.room.presence()) {
       if (p.id === this.me || (seen.get(p.id)?.at ?? 0) > p.at) continue;
@@ -100,13 +101,15 @@ export class TeamBook {
     }
     return [...seen.values()];
   }
-  people(page: string): CollabPeer[] { return this.others.filter((p) => p.selection?.[0] === page); }
   writer(page: string, part: string): CollabPeer | undefined { return this.others.find((p) => p.selection?.[0] === page && p.selection[1] === part); }
-  /** Tell the others where this person is. `editing` is shown to people by Mini's own bar, so it is the page's title, not an id. */
+  /**
+   * This person has `page` open, and writes in `part` of it. The others are told only of the writing: who has a page open is Mini's to
+   * say. `editing` is shown to people by Mini's own bar, so it is the page's title, not an id.
+   */
   at(page: string | null, part?: string): void {
     this.where = page;
     const title = page && this.page(page)?.title;
-    this.room.setPresence({ selection: page ? [page, ...(part ? [part] : [])] : [], editing: part ? title || "a shared page" : null });
+    this.room.setPresence({ selection: page && part ? [page, part] : [], editing: part ? title || "a shared page" : null });
   }
 
   onChange(f: () => void): () => void { this.listeners.add(f); return () => { this.listeners.delete(f); }; }
@@ -381,6 +384,7 @@ export class TeamBook {
   /** `removed`: entries that someone is known to have removed. */
   private read(by?: CollabPeer, removed: string[] = []): void {
     const was = this.pages;
+    this.others = this.present();
     for (const p of this.others) this.names.set(p.id, p.name);
     const there = pagesOf(this.room.entries(), this.room.arrangement());
     for (const { id } of there) { this.gone.delete(id); clearTimeout(this.missing.get(id)?.timer); this.missing.delete(id); }

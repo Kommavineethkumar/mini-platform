@@ -256,14 +256,14 @@ pub fn sealed_description() -> Value {
             { "id": "memory", "label": "Agent memory", "where": "app storage (Agent)" },
             { "id": "terminal", "label": "Terminal snapshots and saved scrollback", "where": "app storage (Terminal)" },
             { "id": "voice", "label": "Voice transcripts", "where": "app storage (Voice)" },
-            { "id": "apps", "label": "Everything else apps save with storage.kv", "where": "app storage" },
+            { "id": "apps", "label": "Notes, tasks and everything else your apps keep", "where": "app storage" },
             { "id": "history", "label": "Browsing history (address, title)", "where": "browsing history" },
             { "id": "activity", "label": "Activity and request details (text, inputs)", "where": "activity log, requests" }
         ],
         "visible": [
             "Settings, installed apps, permissions, rules and layouts",
             "Names of stored items (keys), their sizes and times, who did what and when (actor, kind, result)",
-            "Notes (plain Markdown files by design) and files you save",
+            "Files you save, the pictures and PDFs in notes among them",
             "Website data kept by the web engine (cookies, cache): clear it in the Browser"
         ],
         "notProtected": ["Malware running as you while Mini is unlocked", "Swap, hibernation and crash files: use disk encryption"]
@@ -532,9 +532,10 @@ pub(crate) async fn release_gate(
     use axum::response::IntoResponse;
     let via = match c.kind {
         TokenKind::Shell => None,
-        TokenKind::Cli => Some("cli"),
-        TokenKind::External if allow_mcp => Some("mcp"),
-        TokenKind::External => return Err(forbidden("External agents cannot do this. Use the Mini window or the command line.")),
+        TokenKind::Cli if c.is_user() => Some("cli"),
+        // `mini call --as-agent` speaks for an external agent, so it gets what one would get.
+        TokenKind::Cli | TokenKind::External if allow_mcp => Some("mcp"),
+        TokenKind::Cli | TokenKind::External => return Err(forbidden("External agents cannot do this. Use the Mini window or the command line.")),
         _ => return Err(forbidden("Apps cannot do this with the person's data.")),
     };
     if let Some(v) = via {
@@ -577,7 +578,7 @@ async fn export(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResul
 }
 
 fn build_export(s: &S) -> Result<Value, MiniError> {
-    let kv: Vec<Value> = s.store.kv_dump()?.into_iter().map(|(ns, k, v, at)| json!({ "namespace": ns, "key": k, "value": v, "updatedAt": at })).collect();
+    let kv: Vec<Value> = s.store.kv_dump()?.into_iter().filter(|(ns, ..)| ns != mini_store::UNDO_NS).map(|(ns, k, v, at)| json!({ "namespace": ns, "key": k, "value": v, "updatedAt": at })).collect();
     let activity = s.store.activity_query(&mini_store::ActivityQuery { limit: 1000, ..Default::default() })?;
     let requests = s.store.request_list(None, 1000)?;
     let history = s.store.history_query(&HistoryQuery { limit: 1000, ..Default::default() })?;

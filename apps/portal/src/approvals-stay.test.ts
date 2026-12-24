@@ -343,4 +343,83 @@ describe("deciding from the keyboard", () => {
     await settle();
     expect(state.posts).toHaveLength(1);
   });
+
+  const marked = () => root.querySelector('.pt-queue-list [aria-current="true"]')?.textContent ?? "";
+  const answer = async (label: string) => { await act(async () => { [...(dialog()?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent === label)?.click(); }); await settle(); };
+
+  it("does the same for devices, and asks before A or D counts", async () => {
+    const device = (id: string, name: string, createdAt: number) => ({ id, name, userId: "u_k", ownerName: "Kofi", os: "Linux", status: "pending", createdAt });
+    state.listings = []; state.agent = []; state.devices = [device("d1", "Linux box", 1), device("d2", "Spare Mac", 2)];
+    mount();
+    await findText("Linux box"); await settle();
+    expect(root.querySelector(".pt-queue-keys")?.textContent).toContain("Deny");
+    expect(marked()).toContain("Linux box");
+    await key("ArrowDown");
+    expect(marked()).toContain("Spare Mac");
+    expect(document.activeElement?.textContent).toContain("Spare Mac");
+    // Not before the half second that guards the button.
+    await key("a");
+    expect(dialog()).toBeNull();
+    await guard();
+    await key("a");
+    expect(dialog()?.textContent).toContain("Approve Spare Mac?");
+    expect(state.posts).toHaveLength(0);
+    await answer("Approve");
+    expect(state.posts).toEqual([{ path: "/orgs/acme/devices/d2/approve", body: undefined }]);
+    await key("ArrowUp");
+    await key("d");
+    expect(dialog()?.textContent).toContain("Deny Linux box?");
+    await answer("Deny device");
+    expect(state.posts.at(-1)?.path).toBe("/orgs/acme/devices/d1/revoke");
+  });
+
+  it("does the same for people who want back into a project", async () => {
+    const row = (id: string, name: string, createdAt: number) => ({ id, projectId: "p1", projectName: "Billing", requester: { userId: id, name }, createdAt });
+    state.listings = []; state.agent = []; state.devices = []; state.project = [row("r1", "Sara", 1), row("r2", "Tomas", 2)];
+    mount();
+    await findText("Sara wants back into Billing"); await settle(); await guard();
+    await key("a");
+    expect(dialog()?.textContent).toContain("Let Sara back into Billing?");
+    await answer("Cancel");
+    expect(state.posts).toHaveLength(0);
+    await key("ArrowDown");
+    await key("D");
+    expect(dialog()?.textContent).toContain("Deny Tomas's request?");
+    await answer("Deny");
+    expect(state.posts).toHaveLength(1);
+    expect(state.posts[0]?.path).toContain("r2");
+  });
+
+  const side = () => root.querySelector<HTMLElement>('.adm-queue-main [aria-label="The chosen request"]');
+  const inSide = (label: string) => [...(side()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent === label);
+
+  it("shows a device beside the list: who asks, since when, what they would get, and the two answers at the foot", async () => {
+    const device = (id: string, name: string, createdAt: number) => ({ id, name, userId: "u_k", ownerName: "Kofi", os: "Linux", miniVersion: "1.4", status: "pending", createdAt });
+    state.listings = []; state.agent = []; state.devices = [device("d1", "Linux box", Date.now() - 7_200_000), device("d2", "Spare Mac", Date.now() - 60_000)];
+    mount();
+    await vi.waitFor(() => expect(side()?.textContent).toContain("Linux box"));
+    expect(side()?.textContent).toContain("Kofi asked");
+    expect(side()?.textContent).toContain("Waiting 2 hours");
+    expect(side()?.textContent).toContain("with the access they already have");
+    // One pair of buttons on the page, not one in every row.
+    expect([...root.querySelectorAll("button")].filter((b) => b.textContent === "Approve")).toHaveLength(1);
+    await act(async () => { [...root.querySelectorAll<HTMLButtonElement>(".pt-queue-list button")].find((b) => b.textContent?.includes("Spare Mac"))?.click(); });
+    expect(side()?.textContent).toContain("Spare Mac");
+    await vi.waitFor(() => expect(inSide("Approve")?.disabled).toBe(false));
+    await act(async () => { inSide("Approve")?.click(); });
+    await vi.waitFor(() => expect(state.posts.map((p) => p.path)).toEqual(["/orgs/acme/devices/d2/approve"]));
+  });
+
+  it("shows a request to rejoin a project beside the list, and says what each answer means", async () => {
+    state.listings = []; state.agent = []; state.devices = [];
+    state.project = [{ id: "r1", projectId: "p1", projectName: "Billing", requester: { userId: "r1", name: "Sara" }, createdAt: Date.now() - 86_400_000 }];
+    mount();
+    await vi.waitFor(() => expect(side()?.textContent).toContain("Sara wants back into Billing"));
+    expect(side()?.textContent).toContain("Sara rejoins Billing as a member.");
+    expect(side()?.textContent).toContain("Sara stays out of Billing. They can ask again.");
+    await act(async () => { inSide("Deny")?.click(); });
+    expect(dialog()?.textContent).toContain("Deny Sara's request?");
+    await answer("Deny");
+    await vi.waitFor(() => expect(state.posts).toHaveLength(1));
+  });
 });

@@ -5,7 +5,8 @@
 //     Your question was answered         since you last had the session open
 //     2 questions open                   asked by others, or by Builder, and not answered by anyone
 //     4 new cards since you looked       written by others
-//     12 cards                           a session you never opened, when nothing above waits there
+//     3 decided, 5 actions               what it came to, quietly, when nothing above waits there (`resultOf`)
+//     12 cards                           when it has come to nothing yet
 //
 // What you wrote yourself never counts. A line never quotes a card. When you last had a session open is kept on this device
 // (`markLooked`); a trace you left from another one, a card, a vote or an answer of yours, moves that on.
@@ -20,9 +21,12 @@ import { onDevice } from "./kept";
 import type { Landing } from "./landing";
 import { roomOf, validItem, type Entry, type Item, type Kind, type Listed, type SessionList } from "./model";
 import { pinsRoomOf, readSeen, threadsOf, validPin, type PinEntry, type PinItem } from "./pins";
+import { count, resultOf } from "./result";
 import { ME } from "./rooms";
 import { downOf, roundOf, withoutDown } from "./round";
 import { roomSettled } from "./trail";
+
+export { resultOf } from "./result";
 
 /** At most this many sessions are read, the newest. */
 export const WAITING_SESSIONS = 8;
@@ -30,7 +34,7 @@ export const WAITING_SESSIONS = 8;
 const AT_ONCE = 2;
 
 /** The line, and where in the session it is about, when that is one place (landing.ts). */
-export interface Waiting { text: string; to?: Landing }
+export interface Waiting { text: string; to?: Landing; /** Nothing waits: the line says what the session came to. */ quiet?: true }
 
 export interface WaitingIn {
   entries: readonly Entry<Item>[];
@@ -44,7 +48,6 @@ export interface WaitingIn {
   now: number;
 }
 
-const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 /** When this person was last in the session: open on this device, or the latest thing they wrote there. Null: never. */
 function lastThere(entries: readonly Entry<Item>[], me: string, looked: number | null): number | null {
@@ -92,9 +95,11 @@ export function waitingIn({ entries, pins = [], read = {}, kind, me, looked, now
   const theirs = cards.filter((e) => e.value.by?.id !== me).sort((a, b) => a.value.at - b.value.at);
   const open = openIn(q, theirs), first = theirs.find((e) => openIn(q, [e]) > 0);
   if (first) return { text: count(open, "question open", "questions open"), to: { card: first.id } };
-  if (since === null) return cards.length > 0 ? { text: count(cards.length, "card", "cards") } : null;
-  const fresh = theirs.filter((e) => e.value.at > since).length;
-  return fresh > 0 ? { text: `${count(fresh, "new card", "new cards")} since you looked` } : null;
+  const fresh = since === null ? 0 : theirs.filter((e) => e.value.at > since).length;
+  if (fresh > 0) return { text: `${count(fresh, "new card", "new cards")} since you looked` };
+  // Cards still face down are nobody's result yet.
+  const result = resultOf(up, kind, me);
+  return result ? { text: result, quiet: true } : null;
 }
 
 // ------------------------------------------------------------------ when this person last looked

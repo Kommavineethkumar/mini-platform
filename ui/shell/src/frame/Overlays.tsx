@@ -44,10 +44,11 @@ import { StainHint } from "../pages/common/StainHint";
 import { validateWorkspace } from "../pages/settings/workspacesLogic";
 import { current as environment } from "../state/environments";
 import { CLICK_GUARD_MS, kindLabel, alwaysLimits, cardFor, cardKey, decideRefusal, detailMasked, inPlace, isNetAsk, linesMasked, narrowForRefusal, ownAddressesOf, placeIsSite, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
+import { appWords, askSentence, askingApp } from "../state/askWords";
 import { summaryShown } from "../state/summaryShown";
 import { redactSecrets } from "../pages/common/redact";
-import { activeBindings, shortcutOs } from "../state/shortcuts";
-import { ARRANGE_CHORDS, DEFAULT_KEYS, EXTRA_COMMANDS, formatChord, spokenChord } from "../state/shortcutsModel";
+import { activeBindings, chordLabel, shortcutOs } from "../state/shortcuts";
+import { ARRANGE_CHORDS, DEFAULT_KEYS, EXTRA_COMMANDS, formatChord, spokenChord, TOAST_GO } from "../state/shortcutsModel";
 import { SaidWhenSettled } from "../pages/common/said";
 import { buildSheet, filterSheet, type Keys, type RegistryEntry, type SheetRow } from "../state/shortcutsSheetModel";
 import { loadCommands } from "./commandsLoader";
@@ -57,6 +58,7 @@ import { useStainCopies } from "./useStainCopies";
 import { decidedLedgerAction } from "./decidedLedger";
 import { useStainPlaces } from "./useStainPlaces";
 import { readStainPlaces, rereadStainPlaces } from "../state/stainPlaces";
+import "./toastRow.css";
 
 // ---------------------------------------------------------------- occlusion snapshots (CONTRACT § 5)
 /** Pictures of the native pages, painted exactly where the pages are while an overlay holds occlusion.
@@ -137,7 +139,7 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
   // Under Tide each toast's Approve is guarded from the moment it shows, and again when another request takes its place.
   const cardOf = (r: ApprovalRequest) => (r.kind === "question" ? undefined : cardFor(r));
   const audience = glanceAudience.value;
-  const wordsOf = (r: ApprovalRequest) => glanceRequest({ summary: r.summary, actor: actorName(r.actor), kindLabel: KIND_LABEL[r.kind] ?? r.kind }, audience);
+  const wordsOf = (r: ApprovalRequest) => glanceRequest({ summary: askSentence(r), actor: actorName(r.actor), kindLabel: KIND_LABEL[r.kind] ?? r.kind }, audience);
   // Tide: Go to the pane the request belongs to, when it is on screen and not in focus (frame/tideAskGoTo.ts). Its coming
   // or going starts the Approve guard again, as a change of place does.
   const goOf = (r: ApprovalRequest) => (cells ? askGoToFor(r, !wordsOf(r).reduced) : null);
@@ -298,7 +300,7 @@ export function Toasts() {
   useToastLift(ref, items.map((t) => t.id).join("\n"));
   return (
     <div ref={ref} class="toasts">
-      <ToastStack items={items} label="Notifications" {...(tide ? TIDE_TOAST_PROPS : {})} onDismiss={(id, reason) => {
+      <ToastStack items={items} label="Notifications" goShortcut={chordLabel(TOAST_GO)} {...(tide ? TIDE_TOAST_PROPS : {})} onDismiss={(id, reason) => {
         // Requests are never timed and never collect in the tide line.
         if (typeof id === "string" && id.startsWith("req:")) dismissedRequests.value = new Set([...dismissedRequests.value, id.slice(4)]);
         else if (reason === "timeout") toastTimedOut(id as number);
@@ -329,11 +331,11 @@ export const SHORTCUTS: [string, [string, Keys][]][] = [
 /** Said under the Ctrl+Alt rows: they are a fixed accessibility spec, so Settings › Shortcuts does not list them (docs/design/collaborative-sdk-and-accessibility.md § 6.2). */
 export const ARRANGE_FIXED_NOTE = "The Ctrl+Alt keys are fixed. They cannot be changed in Settings.";
 /** Palette rows that only exist with a lab on: "Copy as call" (labs.copycall) adds its show-calls chord. */
-export const COPY_CALL_ROWS: [string, Keys][] = [["Show or hide call lines (Copy as call)", sc(SHOW_CALLS_KEY)]];
+export const COPY_CALL_ROWS: [string, Keys][] = [["Show or hide the command behind each action", sc(SHOW_CALLS_KEY)]];
 /** Pinned results (SRC-15) live in the window's bar, so they are listed while "The bar knows the pane" (labs.bar) is on. */
 export const PIN_ROWS: [string, Keys][] = [["Pin or unpin the selected result", sc(PIN_KEY)], ["Open the selected result's menu", "Shift+F10, the menu key, or a right click"]];
 /** "Cue sheet" (labs.cuesheet) adds its own key: open the sheet, then the next cue. */
-export const CUE_SHEET_ROWS: [string, Keys][] = [["Cue sheet: open, then next cue (in a Room)", sc(CUE_SHORTCUT)]];
+export const CUE_SHEET_ROWS: [string, Keys][] = [["Meeting plan: open, then next step (in a Room)", sc(CUE_SHORTCUT)]];
 /** The sheet's rows, with `palette` added to the Palette group. */
 const withPaletteRows = (palette: [string, Keys][]): [string, [string, Keys][]][] =>
   palette.length ? SHORTCUTS.map(([g, rows]): [string, [string, Keys][]] => [g, g === "Palette" ? [...rows, ...palette] : rows]) : SHORTCUTS;
@@ -421,8 +423,8 @@ export function ShortcutsSheet() {
 const actorName = (a: Actor): string => {
   switch (a.kind) {
     case "user": return "You";
-    case "app": return appById.value.get(a.appId)?.manifest.name ?? a.appId;
-    case "agent": return agentAskerName(appById.value.get(a.appId)?.manifest.name ?? a.appId);
+    case "app": return askingApp(a.appId);
+    case "agent": return agentAskerName(appWords(a.appId));
     case "external": return a.name;
     default: return "Mini";
   }
@@ -543,7 +545,9 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [sheet, setSheet] = useState<Offer | undefined>();
-  // Back or Escape on the scope sheet steps back to the card: the focus returns to "Always for this…", which comes back with
+  // Simple first: the longer ways to allow wait behind "More ways to allow"; once shown they stay, also after the scope sheet.
+  const [moreWays, setMoreWays] = useState(false);
+  // Back or Escape on the scope sheet steps back to the card: the focus returns to "Always allow…", which comes back with
   // the card's buttons, instead of falling to the page with the sheet. A focus is not a press, so the click guard is untouched.
   const sheetBack = useRef(false);
   const closeSheet = () => { sheetBack.current = true; setSheet(undefined); };
@@ -576,7 +580,8 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const places = placesOf ? { of: placesOf } : undefined;
   const placesSeen = useRef<{ of?: typeof placesOf; n: number }>({ n: 0 });
   if (placesSeen.current.of !== placesOf) placesSeen.current = { of: placesOf, n: placesSeen.current.n + 1 };
-  const armed = useClickGuard(card, keptClosed * 2 + placesSeen.current.n);
+  // The longer ways take the place of the button that showed them, so a second press meant for it never lands on one of them.
+  const armed = useClickGuard(card, keptClosed * 2 + placesSeen.current.n + (moreWays ? 0.5 : 0));
   const key = cardKey(card);
   // Initial focus (spec 5.10): Don't allow at high risk; the primary button at low and medium, once the guard lets it be pressed.
   // A Stain swap changes the send, so the card's key, and this runs again: where the person is working on the marked values
@@ -602,7 +607,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
       await decideShown(r, d, limits); await refreshRequests();
       // Round two hundred and fifty-six: a yes that leaves a line in the Trust ledger offers Open the Trust ledger, at that line.
       const ledger = decidedLedgerAction(r.id, d);
-      toast(d === "deny" ? `Denied. ${card.who.name} was told no.` : d === "allow_always" ? (isNetAsk(r) ? "Always allowed. You can take it back in Settings." : "Allowed for a while. You can strike it in Settings.") : "Allowed.", { private: true, icon: d === "deny" ? "x" : "check", ...(ledger ?? {}) });
+      toast(d === "deny" ? `Denied. ${card.who.name} was told no.` : d === "allow_always" ? (isNetAsk(r) ? "Always allowed. You can take it back in Settings." : "Allowed for a while. You can take it back in Settings.") : "Allowed.", { private: true, icon: d === "deny" ? "x" : "check", ...(ledger ?? {}) });
       close();
     } catch (e) {
       const no = decideRefusal(e);
@@ -640,14 +645,14 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
       footer={<>
         {hasPage && <Button kind="ghost" size="sm" onClick={() => { close(); navigate("requests"); }}>All requests</Button>}
         <span style={{ flex: 1 }} />
-        {!sheet && <ApprovalCardButtons card={card} busy={busy} armed={armed} onPick={pick} />}
+        {!sheet && <ApprovalCardButtons card={card} busy={busy} armed={armed} onPick={pick} more={moreWays} onMore={() => setMoreWays(true)} />}
       </>}>
       <ApprovalCardBody card={card} refusal={refused.at(-1)?.text} swap={swap} kept={kept} copies={copies} places={places}
         extra={sheet && place ? <ScopeSheet card={card} offer={sheet} action={r.action ?? r.capability ?? ""} place={place} isSite={placeIsSite(r)} busy={busy}
           onCancel={closeSheet} onConfirm={(ms, parent) => void decide("allow_always", alwaysLimits(sheet, ms, !base.guest, parent))} /> : null} />
       <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
         {org && <Pill kind="private" icon="org">Routed to your organisation</Pill>}
-        <span>Waits until <time dateTime={new Date(r.expiresAt).toISOString()}>{new Date(r.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>.</span>
+        <span>Waits until <time dateTime={new Date(r.expiresAt).toISOString()}>{new Date(r.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time>.</span>
       </div>
       {raw && <details class="ac-raw"><summary>Request details</summary><div class="mono-box" role="region" tabIndex={0} aria-label="Request details">{raw}</div></details>}
       {org && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Your organisation's rules send this to its admins. You can still answer for your own device if your role allows it.</div>}

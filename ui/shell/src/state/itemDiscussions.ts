@@ -6,20 +6,21 @@
 // Nothing here makes a channel: that takes a message somebody sends. The index changes with a message, a button somebody presses, or
 // the new name of an item it has (state/titleFollow.ts).
 import { computed, effect, signal, untracked } from "@preact/signals";
-import type { CollabScope, Context, MiniEvent } from "@mini/types";
+import type { CollabScope, Context, Message, MiniEvent } from "@mini/types";
 import { discussionEntryId, discussionTitle, parseDiscussionTitle } from "@mini/types/itemDiscussion";
 import { SHARED_PARAM, type SharedInfo } from "@mini/types/sharedItem";
 import { api } from "../api/client";
 import { scopeFor } from "./collabScope";
+import { resolveContext } from "./contextSwitch";
 import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom } from "./coreRooms";
 import {
-  afterRead, applyChange, entryValue, infoFor, keepInfos, markSeq, marksKey, missedOps, parseEntry, parseMarks, patchIndex,
+  DECISIONS_MAX, applyChange, decisionsFull, entryValue, infoFor, keepInfos, markSeq, marksKey, missedOps, parseEntry, parseMarks, patchIndex, afterRead,
   type DiscussedItem, type DiscussionChange, type DiscussionEntry, type Marks,
 } from "./itemDiscussionsLogic";
 import type { InboxItem, NoteWords } from "./inboxLogic";
 import { CORE } from "./layout";
 import { selfWindowId } from "./runtimeBus";
-import { openShared, sharedAsked, sharedInfos, sharedRef, sharedViews, type SharedView } from "./sharedItems";
+import { onShowIn, openShared, sharedAsked, sharedInfos, sharedRef, sharedViews, type SharedView } from "./sharedItems";
 import { appById, contexts, eventTaps, openView } from "./store";
 
 const enc = encodeURIComponent;
@@ -31,13 +32,13 @@ export const orgPath = (scope: CollabScope, path: string): string => `orgs/${enc
 // ---------------------------------------------------------------- the sheet
 
 export type DiscussionSheet =
-  /** One item's discussion. `hand`: with "Hand to a teammate" open. `back`: it was opened from the list. */
-  | { mode: "item"; item: DiscussedItem; hand?: boolean; back?: boolean }
+  /** One item's discussion. `hand`: with "Hand to a teammate" open. `back`: it was opened from the list. `mention`: this person is put into the comment being written. */
+  | { mode: "item"; item: DiscussedItem; hand?: boolean; back?: boolean; mention?: { id: string; name: string } }
   | { mode: "list"; scope: CollabScope };
 export const discussionSheet = signal<DiscussionSheet | null>(null);
 export const closeDiscussions = (): void => { discussionSheet.value = null; };
 
-export function openDiscussion(v: Pick<SharedView, "appId" | "key" | "title" | "scope"> & { viewId?: string }, o: { hand?: boolean; back?: boolean } = {}): void {
+export function openDiscussion(v: Pick<SharedView, "appId" | "key" | "title" | "scope"> & { viewId?: string }, o: { hand?: boolean; back?: boolean; mention?: { id: string; name: string } } = {}): void {
   discussionSheet.value = { mode: "item", item: { appId: v.appId, ...(v.viewId ? { viewId: v.viewId } : {}), key: v.key, title: v.title, scope: v.scope }, ...o };
 }
 
@@ -157,7 +158,10 @@ export async function changeEntry(item: DiscussedItem, conversation: string, cha
   let current: DiscussionEntry | null = untracked(() => entryOf(item)) ?? null;
   let ifSeq = current?.seq ?? 0;
   for (let i = 0; i < TRIES; i++) {
+    if (change.kind === "decide" && decisionsFull(current, change.decision.id)) throw new Error(`This item has ${DECISIONS_MAX} decisions already. Take one off first.`);
     const next = applyChange(current, base, change), value = entryValue(next);
+    // Nobody's Mini reads an entry without a name, so writing one would hide the discussion.
+    if (!next.title) throw new Error("Mini does not know this item's name yet. Open the item, then try again.");
     if (current && JSON.stringify(value) === JSON.stringify(entryValue(current))) return;
     const r = await writeCoreRoom(item.scope, "items", session, [{ op: "set", id: next.id, value, ifSeq }]);
     const done = r?.applied[0];
@@ -177,6 +181,8 @@ export async function changeEntry(item: DiscussedItem, conversation: string, cha
 const infos = computed<ReadonlyMap<string, SharedInfo>>(() => {
   const out = new Map<string, SharedInfo>();
   for (const v of sharedViews.value.values()) {
+    // The app has its own place to talk about this item. Nothing on offer here: no button, count, menu row or hand-over.
+    if (v.discussion === false) continue;
     const e = entryOf(v);
     out.set(sharedRef(v.scope.key, v.appId, v.key), infoFor(e, v.scope.capabilities.canWrite, e ? readSeq(v.scope, e.conversation) : 0, v.scope.self?.id));
   }
@@ -185,8 +191,17 @@ const infos = computed<ReadonlyMap<string, SharedInfo>>(() => {
 
 // ---------------------------------------------------------------- opening an item from its discussion
 
-/** Bring up the item itself, when its app is here. What names it came from a teammate, so it goes through `openShared`. */
-export function openItemOf(item: Pick<DiscussedItem, "appId" | "key" | "viewId">): boolean {
+/**
+ * Bring up the item itself, when its app is here. What names it came from a teammate, so it goes through `openShared`. `scope`:
+ * where it is. A key means nothing in another workspace, so an item of one that is not in front opens there.
+ */
+export function openItemOf(item: Pick<DiscussedItem, "appId" | "key" | "viewId">, scope?: CollabScope): boolean {
+  if (scope?.account && scope.workspaceId && scope.key !== activeTeamScope.peek()?.key) {
+    const at = { account: scope.account, ...(scope.orgId ? { org: scope.orgId } : {}), workspace: scope.workspaceId, ...(scope.projectId ? { project: scope.projectId } : {}) };
+    if (!appById.peek().has(item.appId)) return false;
+    openShared(item.appId, item.key, item.viewId, at);
+    return true;
+  }
   return appById.peek().get(item.appId)?.enabled === true && openShared(item.appId, item.key, item.viewId) !== null;
 }
 
@@ -211,6 +226,17 @@ export async function openDiscussed(title: string, where: Context): Promise<bool
   return true;
 }
 
+/** Who the item a mention in a discussion is about is with now: null when with nobody, undefined when that cannot be read here. */
+export async function withNow({ account, org, note }: InboxItem): Promise<DiscussionEntry["with"] | null | undefined> {
+  const tree = contexts.peek(), at = bareId(note.workspaceId ?? "");
+  const where = at ? resolveContext(tree, { account, org: bareId(org), workspace: `${account}/${at}`, ...(note.projectId ? { project: bareId(note.projectId) } : {}) }) : null;
+  const scope = tree && where && (!note.projectId || where.project) ? scopeFor({ ...tree, active: where }, "team") : null;
+  if (!scope || scope.kind === "personal") return undefined;
+  await loadIndex(scope);
+  const index = untracked(() => indexOf(scope)), entry = index?.status === "ready" ? entryFor(index.entries, note.title ?? "") : undefined;
+  return entry && (entry.with ?? null);
+}
+
 /** An entry by its channel's title: under its own id when the title has the key, else by looking. */
 function entryFor(entries: ReadonlyMap<string, DiscussionEntry>, title: string): DiscussionEntry | undefined {
   const ref = parseDiscussionTitle(title);
@@ -218,18 +244,34 @@ function entryFor(entries: ReadonlyMap<string, DiscussionEntry>, title: string):
   return ref.key ? entries.get(discussionEntryId(ref.appId, ref.key)) : [...entries.values()].find((e) => discussionTitle(e.app, e.key) === title);
 }
 
+/** The item a mention in a discussion is about, where the index of its workspace has it. */
+function discussedIn({ account, org, note }: InboxItem): { scope: CollabScope; entry: DiscussionEntry } | undefined {
+  if (typeof note.title !== "string" || !parseDiscussionTitle(note.title)) return undefined;
+  for (const { scope: s, entries } of indexes.value.values()) {
+    const here = s.kind === "project" ? bareId(note.projectId ?? "") === bareId(s.projectId) : !note.projectId;
+    if (s.account !== account || bareId(s.orgId) !== bareId(org) || bareId(note.workspaceId ?? "") !== bareId(s.workspaceId) || !here) continue;
+    const entry = entryFor(entries, note.title);
+    return entry && { scope: s, entry };
+  }
+  return undefined;
+}
+
 /** The words the inbox uses for a mention in a discussion: the item's name where the index of its workspace has it. */
 export const noteWords: NoteWords = {
   app: (id) => appById.value.get(id)?.manifest.name,
-  item: ({ account, org, note }: InboxItem) => {
-    if (typeof note.title !== "string" || !parseDiscussionTitle(note.title)) return undefined;
-    for (const { scope: s, entries } of indexes.value.values()) {
-      const here = s.kind === "project" ? bareId(note.projectId ?? "") === bareId(s.projectId) : !note.projectId;
-      if (s.account === account && bareId(s.orgId) === bareId(org) && bareId(note.workspaceId ?? "") === bareId(s.workspaceId) && here) return entryFor(entries, note.title)?.title;
-    }
-    return undefined;
-  },
+  item: (it) => discussedIn(it)?.entry.title,
+  me: (account) => bareId(contexts.value?.accounts.find((a) => a.id === account)?.user.id) || undefined,
 };
+
+/** A reply given from the inbox, put in the index so everyone's counts have it. Where the index is not here, the next person to open the discussion puts it right. */
+export async function noteSaid(it: InboxItem, m: Pick<Message, "seq" | "at" | "conversation">): Promise<void> {
+  const at = untracked(() => discussedIn(it));
+  if (!at?.scope.self || at.entry.conversation !== m.conversation) return;
+  const { scope, entry } = at;
+  markRead(scope, m.conversation, m.seq);
+  await changeEntry({ appId: entry.app, ...(entry.view ? { viewId: entry.view } : {}), key: entry.key, title: entry.title, scope }, m.conversation,
+    { kind: "said", seq: m.seq, at: m.at, by: { id: at.scope.self.id, name: at.scope.self.name || "A teammate" } }).catch(() => {});
+}
 
 /** An item's name as it is known now: what its view says, else what the index has. Empty when nobody said. */
 export function titleOf(item: DiscussedItem): string {
@@ -297,7 +339,7 @@ export function wireDiscussions(): void {
     untracked(() => {
       const sheet = discussionSheet.peek();
       const at = sheet && (sheet.mode === "item" ? sheet.item.scope.key : sheet.scope.key);
-      if (at && at !== now && ![...sharedViews.peek().values()].some((v) => v.scope.key === at)) closeDiscussions();
+      if (at && at !== now && !onShowIn(at)) closeDiscussions();
     });
   });
 }

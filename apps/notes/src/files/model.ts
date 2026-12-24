@@ -6,25 +6,32 @@ import { carriedPath } from "@mini/sdk/fileDrop";
 import type { Edit } from "../insert/rules";
 import { pictureLink, pictureName, picturePath, placePictures } from "../pictures/model";
 
-/** The Markdown for a file. A colon in the first name would read as a web address: "./" in front says it is a place. */
-export function fileLink({ path, name }: Pick<CarriedFile, "path" | "name">): string {
-  const said = name.replace(/([\\[\]])/g, "").trim() || "File";
+/** The first name reads as a website: `example.com`, and so do `acme.inc/plan.md` and `README.md`. */
+const LIKE_A_SITE = /^(?:[\p{L}\p{N}_-]+\.)+\p{L}{2,}(?:\/|$)/u;
+/** A file's address in a note. One that could be read as a web address begins with "./", which says it is a place here. */
+const fileAddress = (path: string): string => {
   const at = path.replace(/[\s%()<>[\]#?"`|]/g, (c) => (c === "(" ? "%28" : c === ")" ? "%29" : encodeURIComponent(c)));
-  return `[${said}](${/^[^/]*:/.test(at) ? "./" : ""}${at})`;
-}
+  return /^[^/]*:/.test(at) || LIKE_A_SITE.test(at) ? `./${at}` : at;
+};
+const fileWords = (name: string): string => name.replace(/([\\[\]])/g, "").trim() || "File";
+/** The Markdown for a file. */
+export const fileLink = ({ path, name }: Pick<CarriedFile, "path" | "name">): string => `[${fileWords(name)}](${fileAddress(path)})`;
 
-/** The workspace path a link's address names, or null for a web address, a place outside the workspace and a hidden file. */
+/** The workspace path a link's address names when it is written as `fileLink` writes one, else null: so `[Shop](example.com/cart)` is no file. */
 export function linkedFile(url: unknown): string | null {
-  if (typeof url !== "string" || url.startsWith("#") || (!url.startsWith("./") && /^[^/]*:/.test(url))) return null;
+  if (typeof url !== "string") return null;
   let path: string;
   try { path = decodeURIComponent(url).replace(/^\.\//, ""); } catch { return null; }
-  return carriedPath(path) && path.split("/").every((p) => !p.startsWith(".")) ? path : null;
+  return carriedPath(path) && path.split("/").every((p) => !p.startsWith(".")) && url === fileAddress(path) ? path : null;
 }
+
+/** A picture's address, in the same way. One name alone ends as a picture does, and no website does. */
+const siteOfPicture = (url: string): boolean => url.includes("/") && LIKE_A_SITE.test(url);
 
 /** The edit that puts `files` at `at`: pictures side by side, then the other files, one to a line. `pictures`: notes show pictures (Labs, Pictures in notes). */
 export function placeFiles(text: string, at: number, files: readonly CarriedFile[], pictures: boolean): Edit {
   const shown = pictures ? files.filter((f) => f.kind === "picture" && picturePath(f.path)) : [], rest = files.filter((f) => !shown.includes(f));
-  const pics = shown.map((f) => pictureLink(pictureName(f.path), f.path)), links = rest.map(fileLink);
+  const pics = shown.map((f) => pictureLink(pictureName(f.path), siteOfPicture(f.path) ? `./${f.path}` : f.path)), links = rest.map(fileLink);
   const inLine = placePictures(text, at, [...pics, ...links]);
   // In a line of a list, a quote or a table they stay in that line.
   if (!inLine.insert.includes("\n")) return inLine;
@@ -53,10 +60,12 @@ export function fileRefusal(s: { trash: boolean; open: boolean; shared: boolean;
   return s.full;
 }
 
-const LINK = /(!?)\[([^\]\n]*)\]\(([^)\s]+)\)/g;
+/** Code in the line, which stays as written, or a link or picture. */
+const CODE_OR_LINK = /(`+)[^\n]*?\1|(!?)\[([^\]\n]*)\]\(([^)\s]+)\)/g;
 /**
  * The text for other people to read (a page for the organisation, a brief, a board): a link to a file is its name alone, since where a
  * file is on this computer is the person's own business. A picture out of the Pictures folder goes on as it did. Lines keep their numbers.
+ * Only what `fileLink` and `pictureLink` write is touched, also with other words for its name: never a web link, code, or `[1](note)`.
  */
 export function withoutFilePlaces(text: string): string {
   if (!text.includes("](")) return text;
@@ -64,9 +73,12 @@ export function withoutFilePlaces(text: string): string {
   return text.split("\n").map((line) => {
     const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
     if (mark && (!fence || mark.startsWith(fence))) { fence = fence ? "" : mark; return line; }
-    return fence ? line : line.replace(LINK, (all, picture: string, label: string, url: string) => {
-      const path = picture ? picturePath(url) : linkedFile(url);
-      return path && !(picture && path.startsWith("Pictures/")) ? label.trim() || pictureName(path) : all;
+    return fence ? line : line.replace(CODE_OR_LINK, (all: string, code?: string, picture?: string, label = "", url = "") => {
+      if (code) return all;
+      if (picture) { const path = siteOfPicture(url) ? null : picturePath(url); return path && !path.startsWith("Pictures/") ? label.trim() || pictureName(path) : all; }
+      const path = linkedFile(url);
+      // One bare word is a file only when the link says its name.
+      return path && (/[/.]/.test(path) || label === fileWords(path)) ? label.trim() || path.slice(path.lastIndexOf("/") + 1) : all;
     });
   }).join("\n");
 }

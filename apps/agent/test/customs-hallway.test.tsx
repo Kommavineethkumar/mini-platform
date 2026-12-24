@@ -75,7 +75,7 @@ describe("the hallway (pure)", () => {
   });
 
   it("tells the model the hallway's way, and the sidebar may show what a hallway run found", () => {
-    expect(customsNote({ roomName: "Client Birch" }, true)).toBe("Something matching this is kept in another room (Client Birch). The hallway reads only what belongs to no room, so suggest the person ask in that room.");
+    expect(customsNote({ roomName: "Client Birch" }, true)).toBe("Something matching this is kept in another room (Client Birch). A run outside their rooms reads only what belongs to no room, so suggest the person ask in that room.");
     expect(customsNote({ roomName: "Client Birch" })).toContain("Ask the person to bring it here.");
     const run = (context: unknown) => ({ id: "r", conversationId: "c", steps: [], sources: [], context }) as unknown as Parameters<typeof runMayShare>[0];
     expect(runMayShare(run({ room: HALLWAY }))).toBe(true);
@@ -153,7 +153,7 @@ describe("a chat carried from Birch through the hallway into Atlas", () => {
     const all = sent(p);
     expect(all).toContain("Orion");
     expect(all).not.toContain("3 March");
-    expect(all).toContain("The hallway reads only what belongs to no room");
+    expect(all).toContain("A run outside their rooms reads only what belongs to no room");
     expect(r.run.steps.some((s) => s.customs?.room === BIRCH.id && !s.customs.kind)).toBe(true);
   });
 });
@@ -195,7 +195,7 @@ describe("the Agent's view in the hallway", () => {
     const labels = [...root.querySelectorAll("button")].map((b) => b.textContent);
     expect(labels).toContain("Ask in Client Birch instead");
     expect(labels.some((l) => l?.startsWith("Bring"))).toBe(false);
-    expect(root.textContent).toContain("The hallway reads only what belongs to no room.");
+    expect(root.textContent).toContain("A run outside your rooms reads only what belongs to no room.");
     expect(await c.openBring("run_1", "step_1")).toBe(false);
     expect(await c.bringAcross("run_1", "step_1")).toMatchObject({ status: "refused", reason: HALLWAY_REFUSAL });
     // Asking there still goes through Mini's own card, from the hallway too.

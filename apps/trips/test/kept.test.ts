@@ -39,6 +39,6 @@ describe("Trips on Notes' shelf", () => {
   });
   it("is found by Notes", () => {
     expect(findKeptProviders({ actions: manifest.actions.map((a) => ({ ...a, appId: manifest.id, appName: manifest.name })) })).toHaveLength(1);
-    expect(manifest.provides).toEqual([{ id: "kept.items", version: "1.0.0", features: ["list"] }]);
+    expect(manifest.provides).toContainEqual({ id: "kept.items", version: "1.0.0", features: ["list"] });
   });
 });

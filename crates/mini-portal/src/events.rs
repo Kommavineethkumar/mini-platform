@@ -2012,9 +2012,41 @@ impl EventHub {
 
     /// `message.created`: numbered, published by the route after its transaction committed (messages are not audited).
     pub fn publish_message_created(&self, d: MessageDraft) {
+        self.publish_about_message("message.created", d);
+    }
+
+    /// `message.reacted`: a mark on a message changed. It says which message, not which mark or whose words.
+    pub fn publish_message_reacted(&self, d: MessageDraft) {
+        self.publish_about_message("message.reacted", d);
+    }
+
+    /// `message.changed`: its author corrected a message or took it back. It says which message, not what it says now. The
+    /// old words also leave the log: whoever replays its `message.created` is told to read the message, as for a long one.
+    pub fn publish_message_changed(&self, d: MessageDraft) {
+        self.forget_words(&d.org_id, &d.conversation_id, d.seq);
+        self.publish_about_message("message.changed", d);
+    }
+
+    fn forget_words(&self, org_id: &str, conversation: &str, seq: i64) {
+        let bus = self.org_log(org_id);
+        let mut log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
+        for ev in log.buf.iter_mut().filter(|e| e.kind == "message.created") {
+            if !matches!(&ev.audience, Audience::Message(c, s) if c == conversation && *s == seq) {
+                continue;
+            }
+            let mut quiet = Event::clone(ev);
+            if let Some(data) = quiet.data.as_object_mut() {
+                data.remove("message");
+            }
+            quiet.sse_frame = std::sync::OnceLock::new();
+            *ev = Arc::new(quiet);
+        }
+    }
+
+    fn publish_about_message(&self, kind: &'static str, d: MessageDraft) {
         self.publish(Draft {
             org_id: d.org_id,
-            kind: "message.created",
+            kind,
             audience: Audience::Message(d.conversation_id.clone(), d.seq),
             at: now_ms(),
             actor_id: Some(d.actor_id),
@@ -2416,6 +2448,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "task.approval.decide" => "task.approval.decided",
         "task.review_link" => "task.review_link",
         "task.review_unlink" => "task.review_unlink",
+        "org.update" => "org.updated",
         "workspace.create" => "workspace.created",
         "workspace.update" => "workspace.updated",
         "project.create" => "project.created",
@@ -2484,6 +2517,8 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "project.created" | "project.imported" => one(
             org, kind, Audience::Project(a.target_id.clone()), ws, Some(a.target_id.clone()), json!({}),
         ),
+        // A new name, colour or logo: every member's Mini draws them, and each re-reads its own copy.
+        "org.updated" => one(org, kind, Audience::Org, None, None, json!({})),
         // A former reader cannot pass a scope check after deletion or removal. Ask org members to
         // re-read their own tree without revealing which scope, person, or operation changed it.
         "org.tree_changed" => Draft {

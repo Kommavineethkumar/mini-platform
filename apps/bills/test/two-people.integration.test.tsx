@@ -2,11 +2,14 @@
 // Two people and one who may only look, with a real Portal and a real Mini each: what one does with a subscription of the team, and
 // what the others then read. Skipped without MINI_E2E_BINARY (tools/e2e/two-people.ts says how to run it).
 import type { Mini } from "@mini/sdk";
+import type { WorkerCtx } from "@mini/sdk/worker";
 import { expect, it, vi } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
+import type { Value } from "../src/teamSubs";
 
 const APP = "dev.mini.bills";
-const words = (e: Element | null) => (e?.textContent ?? "").replace(/\u00a0/g, " ");
+/** A screen reader hears a comma where a dot is drawn. */
+const words = (e: Element | null) => (e?.textContent ?? "").replace(/\u00a0/g, " ").replaceAll(" · , ", " · ");
 
 /** Bills' own page, on this person's `mini`. Every page has its own copy of the app. */
 async function openApp(mini: Mini) {
@@ -40,7 +43,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
   const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
   try {
     const open = async (who: string) => { const mini = await t.of(who).mini(APP); return { mini, ...(await openApp(mini)) }; };
-    await t.of("Asha").action("bills.currency.set.v1", { currency: "EUR" });
+    for (const who of ["Asha", "Ben"]) await t.of(who).action("bills.currency.set.v1", { currency: "EUR" });
     await t.of("Asha").action("bills.add.v1", { name: "Hosting", amount: 240, howOften: "1 year", next: day(20), cancelDaysBefore: 7, paidWith: "Visa 4242", note: "On my own card" });
     const asha = await open("Asha"), ben = await open("Ben"), vic = await open("Vic");
     const teamTab = async (p: typeof asha) => { const tab = await until("the team's tab", () => [...p.root.querySelectorAll<HTMLElement>("[role=tab]")].pop()); tab.click(); };
@@ -81,6 +84,42 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
     await room.update(key, { ...(seen.value as object), about: "Cancel under Billing" }, { ifSeq: seen.seq });
     await expect(other.update(key, { ...(seen.value as object), name: "Other" }, { ifSeq: seen.seq })).rejects.toMatchObject({ collabCode: "collab_conflict" });
     await vic.says("Cancel under Billing");
+
+    // It costs more from now on: everyone reads what it was.
+    await asha.says("Cancel under Billing");
+    await asha.press("More for Hosting");
+    await asha.anywhere("Change what");
+    await asha.fill("Amount (€)", "300");
+    await until("why the amount changes", () => words(document.body).includes("sees that it was €240 until today."));
+    await asha.anywhere("Save changes");
+    for (const p of [ben, vic]) await p.says("up from €240");
+    expect(room.get(`p:${key.slice(2)}`)?.value).toMatchObject({ kind: "prices", past: [{ amount: 24000, currency: "EUR" }] });
+
+    // What Mini on Asha's computer keeps of the list is enough for her morning reminder, which runs without the page.
+    const [{ readCopies }, { entryProblem }] = await Promise.all([import("../src/teamCopy"), import("../src/teamSubs")]);
+    const copy = await until("Asha's copy", async () => {
+      const [c] = await readCopies<Value>({ cap: asha.mini.cap } as unknown as WorkerCtx, "subscriptions", entryProblem, new Date().toISOString().slice(0, 10));
+      return c?.entries.some((e) => e.id === key && (e.value as { about?: string }).about === "Cancel under Billing") && c.entries.some((e) => e.value.kind === "prices") ? c : undefined;
+    });
+    expect(copy.me).toBe(t.of("Asha").id);
+    // And for an answer about it: the worker finds the same copy by the workspace it is asked in.
+    expect(await t.of("Asha").action("bills.team.v1", {})).toMatchObject({ count: 1, subscriptions: [{ name: "Hosting", state: "to cancel", cost: 300, costBefore: [{ cost: 240, currency: "EUR" }], lookedAfterBy: "You", notNeededBy: ["Ben"] }] });
+
+    // Ben asks for one that nobody pays for yet. Asha would use it, and pays for it from then on.
+    await ben.press("Add a subscription");
+    (await until("the choice", () => [...document.querySelectorAll<HTMLElement>("[role=radio]")].find((r) => words(r).includes("Ask for it first")))).click();
+    await ben.fill("Name", "Figma");
+    await ben.fill("Amount (€)", "15");
+    await ben.anywhere("Ask Studio");
+    for (const p of [asha, vic]) await p.says("Ben asked for it today · 1 would use it");
+    expect(vic.find("I would use Figma")).toBeUndefined();
+    await asha.press("I would use Figma");
+    await ben.says("2 would use it");
+    await asha.press("Figma, ");
+    await asha.press("We pay for it now");
+    await asha.fill("Renews next", day(30));
+    await asha.anywhere("Add it");
+    for (const p of [ben, vic]) await p.says("Asha looks after it · 2 use it");
 
     // It is done: over for everyone, and no longer in what the team pays.
     await asha.press("Hosting is cancelled");
