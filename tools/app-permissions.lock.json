@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.74.0",
+    "version": "1.75.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -119,7 +119,7 @@
     }
   },
   "dev.mini.builder": {
-    "version": "1.15.0",
+    "version": "1.16.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -199,7 +199,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.34.0",
+    "version": "0.34.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -318,7 +318,7 @@
     }
   },
   "dev.mini.habits": {
-    "version": "0.15.0",
+    "version": "0.15.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -336,7 +336,7 @@
     "permissions": {}
   },
   "dev.mini.keepintouch": {
-    "version": "0.8.0",
+    "version": "0.9.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -349,7 +349,7 @@
     }
   },
   "dev.mini.moldable": {
-    "version": "0.24.0",
+    "version": "0.25.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -365,7 +365,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.60.0",
+    "version": "1.60.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -406,11 +406,12 @@
     }
   },
   "dev.mini.people": {
-    "version": "0.9.0",
+    "version": "0.10.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
           "schedule.events.list.v1",
+          "schedule.time.open.v1",
           "schedule.with.person.v1",
           "notes.search.v1",
           "notes.get.v1",
@@ -428,7 +429,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.37.0",
+    "version": "1.38.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -572,7 +573,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.67.0",
+    "version": "0.68.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},

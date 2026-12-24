@@ -3,6 +3,8 @@
 .msg-list { width: clamp(280px, 32%, 360px); flex: none; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--hair); }
 .msg-root[data-narrow] .msg-list { width: 100%; border-right: 0; }
 .msg-list-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--pt-page-y) var(--sp-35) var(--sp-15) var(--pt-page-x); }
+/* One column: the list ends where every other page ends, not at a split's edge. */
+.msg-root[data-narrow] :is(.msg-list-head, .msg-list-tools) { padding-right: var(--pt-page-x); }
 .msg-h1 { margin: 0; flex: none; }
 .msg-list-head > .btn { margin-inline-start: auto; }
 .msg-sum { min-width: 0; font-size: var(--fs-sm); }
@@ -171,6 +173,8 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 .msg-members code { font-size: var(--fs-meta); white-space: normal; overflow-wrap: anywhere; }
 .msg-members-add { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-3); }
 
+.msg-root[data-narrow] .msg-rows { padding-right: calc(var(--pt-page-x) - var(--sp-2)); }
+
 @media (pointer: coarse) {
   .msg-row { min-height: 56px; }
   .msg-pick { min-height: 44px; }
@@ -192,7 +196,7 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 }
 
 /* Message bubbles, as the vision draws them (.bub p): others on a neutral fill, your own on the accent, right-aligned. */
-.msg-body { width: fit-content; max-width: 100%; box-sizing: border-box; padding: var(--sp-15) var(--sp-25); border-radius: var(--c-card-r, var(--r-xl)); background: var(--fill2); }
+.msg-body { width: fit-content; max-width: min(100%, 76ch); unicode-bidi: plaintext; box-sizing: border-box; padding: var(--sp-15) var(--sp-25); border-radius: var(--c-card-r, var(--r-xl)); background: var(--fill2); }
 .msg-item[data-mine] .msg-meta { justify-content: flex-end; }
 .msg-item[data-mine] .msg-body { margin-left: auto; background: var(--accent-fill); color: var(--on-accent); }
 /* A name inside your own bubble: the bubble's white ink with an underline. --wash behind it was near white on light (1.10:1). */
@@ -221,7 +225,8 @@ button.msg-card:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .msg-picker .msg-search > .inp { width: 100%; padding-left: calc(var(--sp-25) + var(--sp-5)); }
 .msg-pick-group { display: flex; flex-direction: column; gap: var(--sp-1); }
 .msg-pick-head { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
-.msg-pick { width: 100%; }
+.msg-pick { width: 100%; align-items: flex-start; }
+.msg-pick > svg { margin-top: var(--sp-05); } /* level with the first line of a long name */
 .msg-pick-main { min-width: 0; display: flex; flex-direction: column; }
 .msg-pick-title { font-size: var(--fs-body); overflow-wrap: anywhere; }
 .msg-pick-sub { font-size: var(--fs-meta); overflow-wrap: anywhere; }
