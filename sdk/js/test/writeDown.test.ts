@@ -1,6 +1,6 @@
-// Write it down: which place Enter picks, the day a line names, and what each place is given (core/capture.ts).
+// Write it down: which place Enter picks, the day a line names, and what each place is given (writeDown.ts).
 import { describe, expect, it } from "vitest";
-import { dataFor, suggest, titled, tooLong, whenIn } from "../src/core/capture";
+import { dataFor, suggest, titled, tooLong, whenIn } from "../src/writeDown";
 
 const now = new Date(2026, 11, 24, 9, 30).getTime(); // Thursday, December 24, 2026
 

@@ -20,7 +20,7 @@ import { readBase, type TeamBase } from "./teamBase";
 import { type HandValue, readHandEntry, type TakeValue, type TeamHands, teamHands } from "./teamHand";
 import { type PickValue, readPick, type TeamPicks, type TeamVersion, teamPicks } from "./teamPicks";
 import { dropTry, openTeamTry, type TeamTry } from "./teamTry";
-import { isRecord, line, newId, ownerOf, words } from "./teamText";
+import { isRecord, line, newId, ownerOf, readPart, type TeamPart, words } from "./teamText";
 
 export const APPS_ROOM = "team-apps";
 /** The most that a comment and a question to the team may say, in characters. */
@@ -62,7 +62,7 @@ export interface TeamApp {
   waiting?: true;
 }
 /** The part of the app that a comment is about: its words ("Button: Add habit") and its place in the page. */
-export interface TeamPart { label: string; path: string }
+export type { TeamPart };
 export interface TeamComment {
   id: string;
   app: string;
@@ -167,11 +167,6 @@ function readCard(raw: unknown): CardValue | undefined {
 function readMark(raw: unknown): AppMark | undefined {
   const mark = reviveMark(raw), drawn = mark && isRecord(raw) && raw.drawn !== undefined ? readIcon(raw.drawn) : undefined;
   return mark && { ...mark, ...(drawn?.ok ? { drawn: drawn.art } : {}) };
-}
-function readPart(raw: unknown): TeamPart | undefined {
-  if (!isRecord(raw) || typeof raw.path !== "string" || !raw.path || raw.path.length > 600) return undefined;
-  const label = line(raw.label, 80);
-  return label ? { label, path: raw.path } : undefined;
 }
 function readComment(raw: unknown): CommentValue | undefined {
   if (!isRecord(raw) || raw.v !== 1 || typeof raw.app !== "string" || typeof raw.version !== "string" || !SHA.test(raw.version)) return undefined;
