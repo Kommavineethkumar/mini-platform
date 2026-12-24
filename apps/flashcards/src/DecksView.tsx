@@ -6,6 +6,7 @@ import { capital, counted, grouped } from "./days";
 import type { DeckRow } from "./decks";
 import { useChanged } from "./motion";
 import { More, Words } from "./parts";
+import { moveRows, useRowStops } from "./rowStops";
 
 const about = (d: DeckRow) => [counted(d.cards, "card"), d.paused ? `${grouped(d.paused)} paused` : ""].filter(Boolean).join(" · ");
 
@@ -17,6 +18,7 @@ export function DecksView({ library, focusDeck, limit, tell, onReview, onOpen, o
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
   useKeepFocus(root);
+  useRowStops(root);
   const shown = library !== null;
   // A deck deleted, or put back by Undo. The screen itself settles in App.tsx.
   useListMotion(root, library?.decks.map((d) => d.id) ?? [], { ready: shown, still: useChanged(!library?.decks.length) });
@@ -60,12 +62,12 @@ export function DecksView({ library, focusDeck, limit, tell, onReview, onOpen, o
         </div>
         {!nothing && <Button kind="primary" size="lg" onClick={() => onReview()}>{`Review ${counted(library.ready, "card")}`}</Button>}
       </section>
-      <ul class="rows decks" ref={list} aria-label="Decks">
+      <ul class="rows decks" ref={list} onKeyDown={moveRows} aria-label="Decks">
         {library.decks.map((d) => (
           <li key={d.id} data-flip-key={d.id}>
-            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={about(d)} data-deck={d.id} onClick={() => onOpen(d.id)}
+            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={about(d)} data-deck={d.id} data-col="open" onClick={() => onOpen(d.id)}
               meta={d.ready ? undefined : d.next ? capital(d.next) : undefined}
-              actions={d.ready ? <Button size="sm" label={`Review ${counted(d.ready, "card")} in ${d.name}`} onClick={() => onReview(d.id)}>{`Review ${grouped(d.ready)}`}</Button> : undefined} />
+              actions={d.ready ? <span data-col="act"><Button size="sm" label={`Review ${counted(d.ready, "card")} in ${d.name}`} onClick={() => onReview(d.id)}>{`Review ${grouped(d.ready)}`}</Button></span> : undefined} />
           </li>
         ))}
       </ul>

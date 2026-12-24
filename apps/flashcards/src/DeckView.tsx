@@ -8,6 +8,7 @@ import { at, type Card, type DeckRow, findCards, MORE_NEW } from "./decks";
 import { EditCard, ExportDeck, MoveCard, RenameDeck } from "./dialogs";
 import { Counted, useScrolledOn } from "./motion";
 import { More, Top, Words } from "./parts";
+import { moveRows, useRowStops } from "./rowStops";
 import { comesBack } from "./schedule";
 
 type Open = { kind: "edit" | "move"; card: Card } | { kind: "rename" | "export" } | null;
@@ -25,6 +26,7 @@ export function DeckView({ id, stamp, decks, tell, refresh, onBack, onReview, on
   const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLDivElement>(null);
   useKeepFocus(root);
+  useRowStops(root);
 
   useEffect(() => {
     let live = true;
@@ -96,17 +98,17 @@ export function DeckView({ id, stamp, decks, tell, refresh, onBack, onReview, on
             {cards.length >= SEARCH_FROM && <Field icon="search" type="search" ariaLabel="Search this deck" placeholder="Search this deck" value={query} onInput={setQuery} />}
           </div>
           {found.length === 0 && <EmptyPanel size="compact" announce title="No card has those words" secondary={{ label: "Clear search", onClick: () => { setQuery(""); search.current?.querySelector("input")?.focus(); } }} />}
-          <ul class="rows cards" aria-label={`Cards in ${deck.name}`}>
+          <ul class="rows cards" onKeyDown={moveRows} aria-label={`Cards in ${deck.name}`}>
             {found.slice(0, chunk.shown).map((c) => (
               <li key={c.id} data-flip-key={c.id}>
-                <ListRow size="lg" title={<Words>{c.front}</Words>} sub={<Words>{c.back}</Words>} tip={`${c.front}\n${c.back}`} meta={c.paused ? "Paused" : capital(comesBack(c.plan, now))}
+                <ListRow size="lg" data-col="open" title={<Words>{c.front}</Words>} sub={<Words>{c.back}</Words>} tip={`${c.front}\n${c.back}`} meta={c.paused ? "Paused" : capital(comesBack(c.plan, now))}
                   onClick={() => setOpen({ kind: "edit", card: c })}
-                  actions={<More label={`More for ${c.front}`} items={[
+                  actions={<span data-col="menu"><More label={`More for ${c.front}`} items={[
                     { label: "Edit card", icon: "edit", onSelect: () => setOpen({ kind: "edit", card: c }) },
                     { label: c.paused ? "Show again" : "Pause card", icon: c.paused ? "play" : "pause", onSelect: () => pause(c) },
                     ...(others.length ? [{ label: "Move to another deck", icon: "move" as const, onSelect: () => setOpen({ kind: "move", card: c }) }] : []),
                     { label: "Delete card", icon: "trash", danger: true, onSelect: () => remove(c) },
-                  ]} />} />
+                  ]} /></span>} />
               </li>
             ))}
           </ul>
