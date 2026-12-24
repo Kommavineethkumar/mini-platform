@@ -9,7 +9,7 @@
 import { AppIcon, Button, Icon, ago } from "@mini/kit";
 import type { ApprovalRequest } from "@mini/types";
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api/client";
 import { audienceContext, lockedNow } from "../state/audience";
 import { deskHourOn } from "../state/deskHourStore";
@@ -61,15 +61,25 @@ function askHere(column: number, text: string): boolean {
 
 function AskLine({ column }: { column: number }) {
   const [text, setText] = useState("");
+  const box = useRef<HTMLTextAreaElement>(null);
+  // As tall as what is typed, up to the most home.css allows; from there it scrolls.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    if (text) el.style.height = `${el.scrollHeight}px`;
+  }, [text]);
   const agent = agentApp.value;
   if (!agent) return null;
   const name = agent.manifest.name;
   const ready = text.trim() !== "";
+  const ask = () => { if (ready && askHere(column, text.trim())) setText(""); };
   return (
-    <form class="home-ask" onSubmit={(e) => { e.preventDefault(); if (ready && askHere(column, text.trim())) setText(""); }}>
+    <form class="home-ask" onSubmit={(e) => { e.preventDefault(); ask(); }}>
       <span class="home-ask-icon"><AppIcon src={api.iconUrl(agent.id)} size={18} fallback="agent" /></span>
-      <input class="home-ask-input" type="text" value={text} aria-label={`Ask the ${name}`} placeholder={`Ask the ${name} to do something`} autocomplete="off" enterkeyhint="send"
-        onInput={(e) => setText(e.currentTarget.value)} />
+      <textarea ref={box} class="home-ask-input" rows={1} value={text} aria-label={`Ask the ${name}`} placeholder={`Ask the ${name} to do something`} autocomplete="off" enterkeyhint="send"
+        onInput={(e) => setText(e.currentTarget.value)}
+        onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.isComposing) { e.preventDefault(); ask(); } }} />
       <Button type="submit" kind={ready ? "primary" : ""} size="sm" class="home-ask-go" disabled={!ready}>Ask</Button>
     </form>
   );
@@ -203,8 +213,10 @@ function onPageKey(ev: KeyboardEvent): void {
   const page = ev.currentTarget as HTMLElement;
   const stops = [...page.querySelectorAll<HTMLElement>(".home-ask-input, .home-row, .home-app")];
   const at = stops.indexOf(ev.target as HTMLElement);
-  // In the question, Left and Right move the caret.
-  if (at < 0 || (stops[at] instanceof HTMLInputElement && (ev.key === "ArrowLeft" || ev.key === "ArrowRight"))) return;
+  if (at < 0) return;
+  // In the question the arrows are the caret's, until it is at the end it is going to.
+  const box = stops[at];
+  if (box instanceof HTMLTextAreaElement && box.selectionStart !== (ev.key === "ArrowDown" ? box.value.length : ev.key === "ArrowUp" ? 0 : -1)) return;
   const to = nextStop(stops.map((el) => el.getBoundingClientRect()), at, ev.key);
   if (to === null) return;
   ev.preventDefault();

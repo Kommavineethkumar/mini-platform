@@ -23,13 +23,13 @@
 .home-date { margin: var(--sp-1) 0 0; font-size: var(--fs-title); color: var(--muted); }
 
 /* The question */
-.home-ask { display: flex; align-items: center; gap: var(--sp-25); min-height: var(--sp-12); box-sizing: border-box; padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-35); border-radius: var(--r-2xl); background: var(--field); box-shadow: var(--home-edge); transition: box-shadow var(--dur-fast) var(--ease); }
+.home-ask { display: flex; align-items: flex-end; gap: var(--sp-25); min-height: var(--sp-12); box-sizing: border-box; padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-35); border-radius: var(--r-2xl); background: var(--field); box-shadow: var(--home-edge); transition: box-shadow var(--dur-fast) var(--ease); }
 .home-ask:hover { box-shadow: var(--hover-shadow); }
 .home-ask:focus-within { box-shadow: 0 0 0 var(--bw-strong) var(--focus-ring); }
-.home-ask-icon { display: inline-flex; flex: none; }
-.home-ask-input { flex: 1; min-width: 0; min-height: var(--hit); padding: 0; border: 0; outline: none; background: transparent; color: var(--ink); font-size: max(var(--fs-lead), var(--field-fs)); }
+.home-ask-icon { align-self: flex-start; display: inline-flex; align-items: center; flex: none; height: calc(var(--sp-12) - 2 * var(--sp-15)); }
+.home-ask-input { flex: 1; min-width: 0; box-sizing: border-box; max-height: calc(var(--sp-12) * 3); margin: 0; padding: calc((var(--sp-12) - 2 * var(--sp-15) - 1lh) / 2) 0; resize: none; overflow: auto; font-family: inherit; line-height: 1.4; border: 0; outline: none; background: transparent; color: var(--ink); font-size: max(var(--fs-lead), var(--field-fs)); }
 .home-ask-input::placeholder { color: var(--muted); opacity: 1; }
-.home-ask-go { flex: none; min-height: var(--hit); padding-inline: var(--sp-35); border-radius: var(--r-md); }
+.home-ask-go { flex: none; min-height: var(--hit); margin-block: max(0px, calc((var(--sp-12) - 2 * var(--sp-15) - var(--hit)) / 2)); padding-inline: var(--sp-35); border-radius: var(--r-md); }
 
 /* Sections and rows */
 .home-sec { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
@@ -99,6 +99,9 @@
   .home-main:has(> .home-side > .home-sec) .home-pairs .home-row:active { background: var(--press); }
   .home-main:has(.home-sec) ~ .home-sec .home-apps { grid-template-columns: repeat(auto-fit, minmax(calc(var(--sp-12) * 1.5 * var(--text-scale)), 1fr)); }
 }
+/* Compact density, for a mouse: the same page, closer. */
+:root[data-density="compact"][data-pointer="fine"] .home-row { padding-block: var(--sp-1); }
+:root[data-density="compact"][data-pointer="fine"] :is(.home-col, .home-main, .home-side) { gap: var(--sp-5); }
 @container home (max-width: 460px) {
   .home-col { padding: var(--sp-5) var(--sp-4); }
   .home-col, .home-main, .home-side { gap: var(--sp-5); }
