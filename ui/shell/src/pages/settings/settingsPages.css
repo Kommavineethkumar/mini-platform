@@ -47,6 +47,11 @@
 .vault-hides { font-size: var(--fs-sm); }
 .vault-hides-soon { color: var(--ink); }
 .vault-secret { display: flex; align-items: center; gap: var(--sp-3); }
+/* Setting it up and unlocking it: the form sits under its picture, with as much room under it as over. */
+.vault-open { padding: 0 0 var(--sp-8); }
+.vault-open > .mini-empty { padding-bottom: var(--sp-2); }
+/* The mark of a note that runs to two lines stands level with the first. */
+.vault-note-i { flex: none; height: 1lh; display: inline-flex; align-items: center; }
 /* The switch between kinds, and in the same place (so the list under it does not jump) what a search found in all of them. */
 .vault-switch { min-height: calc(var(--seg-h) + var(--sp-1)); display: flex; align-items: center; min-width: 0; }
 .vault-found { font-size: var(--fs-sm); }
@@ -115,5 +120,5 @@
 /* A quiet button that ends a row ends where the row does: its words, not the padding it keeps for its hover. */
 .set-list .tbl td:last-child > .btn.ghost, .set-long-bulk > .btn.ghost:last-child, .rcpt-act > .btn.ghost { margin-inline-end: calc(-1 * var(--sp-2)); }
 
-/* Widgets: a name over its app, with air above and below, as in the servers' table. */
-.set-table .tbl td { height: 48px; } /* style-ok: two lines and their air, as .mcp-list */
+/* A cell of two lines (a widget over its app, a key over its date) keeps air between its words and the row's lines. */
+:is(.set-table, .set-list) .tbl td { padding-block: var(--sp-15); }
