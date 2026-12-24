@@ -666,7 +666,7 @@ export const watchActions = {
       await follow(ctx);
       await syncSchedule(ctx, await readWatches(ctx), checked < due.length).catch(() => {});
     }
-    return { checked, matched, waiting: Math.max(0, due.length - checked) };
+    return { checked, matched, waiting: Math.max(0, due.length - checked), ...(due.length ? {} : { nothingToDo: true }) };
   },
 
   /** Pages with news the person has not looked at, one row a page, the newest first. What Mini's screens show and the summary counts. */
