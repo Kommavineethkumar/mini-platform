@@ -67,6 +67,7 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
 - They settle only once the Portal has the change. When it cannot be reached, nothing is changed, then or later, and they say so.
 - Scheduled work reads the shared copy. If it would change records, nothing is saved and the run says why. Every person's Mini
   runs the same job, so each would add its own copy. **Run now** in the open app works: that is one person's change.
+  Mini does not count such a run as failed, so the app's other jobs are not paused with it.
 
 ## What is enforced, and where
 
