@@ -26,7 +26,7 @@ export function NoteDialogs({ deleteShown, current, setConfirmDelete, remove, ro
       {confirmPurge && (
         <Dialog title={confirmPurge.kind === "all" ? "Empty Trash?" : "Delete permanently?"} sub={confirmPurge.kind === "all" ? `${confirmPurge.reviewed.length} ${confirmPurge.reviewed.length === 1 ? "note" : "notes"}` : confirmPurge.title} width={380} onClose={() => setConfirmPurge(null)}
           footer={<><Button onClick={() => setConfirmPurge(null)}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void purge(confirmPurge)}>{confirmPurge.kind === "all" ? "Empty Trash" : "Delete permanently"}</Button></>}>
-          <span class="muted">{confirmPurge.kind === "all" ? "The reviewed notes and their history" : "This note and its history"} will be removed from this device and cannot be recovered.</span>
+          <span class="muted">{confirmPurge.kind === "all" && confirmPurge.reviewed.length !== 1 ? "These notes and their history" : "This note and its history"} will be removed from this device and cannot be recovered.</span>
         </Dialog>
       )}
       {createLink && (

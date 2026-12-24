@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { EmptyPanel, Icon, Kbd, formatShortcut } from "@mini/kit";
+import { fileIcon } from "./fileIcon";
 import { rankFiles } from "./fuzzy";
 import { basename, dirname } from "./paths";
 
@@ -75,7 +76,7 @@ export function QuickOpen({ files, open, truncated, loading, error, onRetry, hel
             const pos = new Set(r.positions);
             return (
               <div key={r.path} class="res" role="option" id={`${listId}-${n}`} aria-selected={n === selected} onMouseMove={() => setI(n)} onClick={() => pick(r.path)}>
-                <Icon name="file" size={14} />
+                <Icon name={fileIcon(name)} size={14} />
                 <span class="n"><Hl text={name} pos={pos} offset={off} /></span>
                 <span class="d">{dir}</span>
               </div>
