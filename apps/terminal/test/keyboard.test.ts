@@ -28,7 +28,7 @@ describe("the row of tabs", () => {
     expect(tabStep("ArrowRight", -1, 0)).toBeNull();
   });
   it("shows a tab's close button while the keyboard is on the tab or the button", () => {
-    expect(css).toMatch(/\.tabs \.tab:is\(:hover, :focus-within\) \.tclose[^{]*\{ opacity: 1; \}/);
+    expect(css).toMatch(/\.tabs \.tab-cell:is\(:hover, :focus-within\) \.tclose[^{]*\{ opacity: 1; \}/);
   });
 });
 
