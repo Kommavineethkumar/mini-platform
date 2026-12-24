@@ -36,6 +36,9 @@ export function RegionLasso() {
   return <Layer key={st.tabId + st.url} focusFrom={captureFocus.current} />;
 }
 
+/** How much of the page the part covers, as one number: "9% of the page". */
+const partOfPage = (r: { w: number; h: number }, b: { w: number; h: number }) => `${Math.min(100, Math.max(1, Math.round((r.w * r.h * 100) / Math.max(1, b.w * b.h))))}% of the page`;
+
 function Layer({ focusFrom }: { focusFrom?: Element | null }) {
   const st = regionLasso.value;
   useLayoutEffect(() => occlude("Lasso a region"), []);
@@ -87,7 +90,7 @@ function Layer({ focusFrom }: { focusFrom?: Element | null }) {
       {st.phase === "picked" && (
         <div ref={card} class="region-card" role="dialog" aria-label="Region selected" tabIndex={-1} onPointerDown={(e) => e.stopPropagation()}
           style={{ left: Math.max(8, Math.min(st.rect.x - b.x, b.w - 300)), top: Math.max(8, Math.min(st.rect.y - b.y + st.rect.h + 8, b.h - 176)) }}>
-          <h4 class="region-title">Region selected <span class="muted">· {st.share} of the page</span></h4>
+          <h4 class="region-title">Part selected <span class="muted">· {partOfPage(st.rect, b)}</span></h4>
           <div class="region-acts">
             <Button kind="primary" size="sm" icon="agent" busy={!!st.asking} disabled={!!st.reading || !!st.copying} onClick={() => void askAboutRegion()}>Ask about it</Button>
             <Button size="sm" icon="copy" busy={!!st.copying} disabled={!!st.asking || !!st.reading} onClick={() => void copyRegion()}>Copy image</Button>
