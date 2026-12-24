@@ -987,11 +987,13 @@ function useScrollStop(ref: RefObject<HTMLElement>, label: string) {
       for (const a of ["tabindex", "role", "aria-label"]) el.removeAttribute(a);
     };
     mark();
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(mark);
+    let frame = 0; // at most once a frame, however fast the body fills
+    const soon = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; mark(); }); };
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(soon);
     ro?.observe(el);
-    const mo = typeof MutationObserver === "undefined" ? null : new MutationObserver(mark);
+    const mo = typeof MutationObserver === "undefined" ? null : new MutationObserver(soon);
     mo?.observe(el, { childList: true, subtree: true, characterData: true });
-    return () => { ro?.disconnect(); mo?.disconnect(); };
+    return () => { cancelAnimationFrame(frame); ro?.disconnect(); mo?.disconnect(); };
   }, [label]);
 }
 
