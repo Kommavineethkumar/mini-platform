@@ -322,7 +322,7 @@ export type LabId =
   | "whatholds"
   | "dayparts"
   | "notetodos"
-  | "bring"
+  | "bring" | "restofday"
   | "plannednext"
   | "saidanddone"
   | "nexttotasks"
@@ -1902,6 +1902,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Put notes, files, pages and apps on an event and open them all with one press when it starts. Only you see the list, also on a team's event. For a repeating event, a thing can come every time.",
     where: "Schedule, in an event: \"Have ready\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsBring" },
+  },
+  {
+    id: "restofday",
+    name: "Move the rest of the day",
+    sentence: "When a block goes on longer or a meeting lands on it, see where the rest of today would go, then move it in one press. Only time you set aside moves; meetings stay.",
+    where: "Schedule, More menu: Running late…",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsRestOfDay" },
   },
   {
     id: "todos",

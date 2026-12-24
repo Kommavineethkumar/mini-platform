@@ -30,8 +30,8 @@ function When({ row, now, hour12 }: { row: Row; now: number; hour12: boolean }) 
   const stops = placed?.stops;
   if (placed?.goesOn) {
     return <>
-      <span class="rest-to">Goes on until {clock(end.end, hour12)}</span>
-      {stops ? <span>{quoted(stops.for)} starts then. {shortLength(stops.open * MINUTE)} after it stay open, to finish.</span> : <span class="rest-was">was {clock(b.end, hour12)}</span>}
+      <span><span class="rest-to">Goes on until {clock(end.end, hour12)}</span>{moves(b, end) && <> <span class="rest-was">was {clock(b.end, hour12)}</span></>}</span>
+      {stops && <span>{quoted(stops.for)} starts then. {shortLength(stops.open * MINUTE)} after it stay open, to finish.</span>}
     </>;
   }
   return <>

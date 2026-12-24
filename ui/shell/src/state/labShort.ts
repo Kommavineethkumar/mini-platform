@@ -390,6 +390,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   testcompare: "Send the same requests to two servers and read what differs in their answers.",
   testwatch: "Runs a set of tests every so often, and tells you only when it starts failing or works again.",
   bring: "Keeps notes, files and pages on an event, for you alone, and opens them all with one press.",
+  restofday: "Shows where the rest of today would go when a block runs over, and moves it in one press.",
   // Articles
   newsshort: "Reads your new posts as one line each, and tells a story once when several sites have it.",
   // Notes
