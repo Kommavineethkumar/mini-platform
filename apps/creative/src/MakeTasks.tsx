@@ -54,7 +54,7 @@ export function MakeTasks({ cards, board, onSend, onClose }: {
   const where = board?.making.where, all = rest.length === 0;
   const again = !running && picked.length > 0 && picked.every((c) => state(c)?.is === "refused");
   return (
-    <Dialog title="Make tasks" sub={!board || all ? undefined : where === null ? "They go on your own Board, on this device." : `They go on the Board in ${where}.`} class="creative-offer" width={board && where !== null ? 560 : 480} onClose={onClose}
+    <Dialog title="Make tasks" sub={!board || all ? undefined : where === null ? "They go on your own Board, on this device." : `They go on the Board in ${where}, where everyone can see them.`} class="creative-offer" width={board && where !== null ? 560 : 480} onClose={onClose}
       footer={<>
         <span class="grow" />
         <Button onClick={onClose}>{all || running ? "Close" : "Cancel"}</Button>
@@ -120,7 +120,7 @@ function BoardRows({ cards, board, isOn, held, count, onPick }: { cards: readonl
         })}
       </ul>
       {people === "failed" && <p class="muted offer-count" role="status">The people here could not be read. You can still make the tasks, for nobody yet. <LinkButton size="inline" onClick={load}>Try again</LinkButton></p>}
-      {shared && <p class="muted offer-count">Everyone in {making.where} can see them on the Board.{told ? " Whoever you pick will be told it is theirs." : ""}</p>}
+      {shared && told && <p class="muted offer-count">Whoever you pick will be told it is theirs.</p>}
     </fieldset>
   );
 }

@@ -90,7 +90,7 @@ const byBen = async (id: string, task: string, columnId = "todo") => { tasks.pus
 it("makes the ticked cards into linked tasks on the session's Board, each for whom the person says", async () => {
   await open();
   await fromRecap();
-  expect(sheet()?.textContent).toContain("They go on the Board in Team.");
+  expect(sheet()?.textContent).toContain("They go on the Board in Team, where everyone can see them.");
   expect(buttons()).toEqual(["Cancel", "Send to…", "Make 2 tasks"]);
   // Who: only beside a ticked card, me first.
   expect(line("Hack week")?.querySelector("select")).toBeNull();
