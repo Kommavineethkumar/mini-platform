@@ -10,6 +10,8 @@ export const KEYS = {
   help: "?",
   /** Anywhere outside a field, while a card is on screen: Full view. */
   full: "f",
+  /** On the list, outside a field: the title of a new session. */
+  create: "n",
   /** On a card. */
   vote: "v",
   edit: "e",
@@ -71,6 +73,7 @@ export const HOME_SHORTCUTS: readonly ShortcutGroup[] = [
   {
     title: "The list of sessions",
     rows: [
+      { keys: [shown(KEYS.create)], what: "Go to New session, to name one", writes: true },
       { keys: [KEYS.find], what: "Go to Search sessions, when it shows" },
       { keys: ["Escape"], what: "Clear the search" },
       { keys: ["Arrow keys"], what: "Choose another kind of session" },

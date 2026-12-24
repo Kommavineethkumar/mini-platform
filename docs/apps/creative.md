@@ -13,7 +13,7 @@ The first screen is headed `Creative`, with `Live sessions in <project or worksp
 - **Sections.** `On now` (sessions from the Schedule whose time is now), `Coming up` (soonest first) and `Earlier` (most recent first). A session started here has no times and counts from when it was made.
 - **Rows.** Each row shows the title, the kind with its icon, and when. A session on now also says `Live`, how long it has left (`12 min left`) and `Join`. The `x` at the end of a row removes it from the list; view-only members have no `x`.
 - **Long lists.** A section shows 8 rows, then `Show N more`. Once the list holds more than 8 sessions a `Search sessions` field appears. It matches every word of the query in a title, in any order, ignoring case and accents; a search that leaves 16 rows or fewer shows them all. Escape clears it.
-- **Starting a session.** Type a title in `New session`, choose the kind under it and press `Open session` (`Starting…` while it works). The field's placeholder suggests a title such as `Brainstorm · Dec 16`; pressing `Open session` with the field empty uses it. The kind last chosen is remembered on this device.
+- **Starting a session.** Type a title in `New session`, choose the kind under it and press `Open session` (`Starting…` while it works). The field's placeholder suggests a title such as `Brainstorm · Dec 16`; pressing `Open session` with the field empty uses it. The kind last chosen is remembered on this device. N outside a field goes to the title, which shows a small `N` while it is empty.
 - **Keyboard shortcuts.** The keyboard button in the header, or `?` outside a field, opens a sheet listing this screen's keys.
 - **An empty list.** `No sessions yet` offers four start cards, one per kind (`Open Brainstorm` and so on). One press starts a session of that kind, with the title typed above, or with the suggested title. The keyboard starts in the title field.
 - **When a start fails.** `Could not start. Try again.` shows beside the form, with a second sentence when the cause is known (offline, no access, or a list that takes no more sessions). What was typed stays.
@@ -273,6 +273,7 @@ Under reduced motion (the system setting or Mini's own), nothing slides, eases o
 
 | Key | What it does |
 | --- | --- |
+| N | Go to the title in `New session`, to name one |
 | `/` | Go to `Search sessions` (only when the search shows) |
 | `?` | Show the keyboard shortcuts |
 | Escape | In the search, clear it |

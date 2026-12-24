@@ -124,7 +124,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .filter-chip[aria-pressed="true"] { border-color: transparent; background: var(--k-wash, var(--sel)); color: var(--k-ink, var(--ink)); }
 .creative-app .filter-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .creative-app .filter-chip .n { font-variant-numeric: tabular-nums; font-weight: var(--fw-regular); }
-.creative-app .session-search:focus-within .search-key { opacity: 0; }
+.creative-app .session-search:focus-within .search-key, .creative-app .new:focus-within .new-key { opacity: 0; }
 .creative-app .sessions ul { display: flex; flex-direction: column; gap: var(--sp-15); }
 .creative-app .session-row { display: flex; align-items: center; gap: var(--sp-15); padding-inline-end: var(--sp-15); border: 1px solid var(--hair); border-inline-start: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
 .creative-app .session-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; border-radius: var(--c-row-r, var(--r-sm)); }

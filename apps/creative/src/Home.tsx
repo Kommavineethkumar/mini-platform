@@ -307,6 +307,24 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
   // A personal workspace is named by its id, which says nothing to the person reading it.
   const place = !room ? "" : room.scope.kind === "personal" ? "on this device" : `in ${room.scope.label.project ?? room.scope.label.workspace}`;
 
+  // "N" on Home goes to the title of a new session, for someone who can start one; its field says so with a small key hint.
+  const canStart = !!room && !rs.readOnly;
+  useEffect(() => {
+    if (!canStart) return;
+    titleInput()?.setAttribute("aria-keyshortcuts", KEYS.create.toUpperCase());
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== KEYS.create || e.defaultPrevented || e.isComposing || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || typingIn(e.target)) return;
+      if (document.querySelector('[role="menu"], [role="dialog"], [role="alertdialog"]')) return;
+      const input = titleInput();
+      if (!input) return;
+      e.preventDefault();
+      input.focus();
+      input.scrollIntoView?.({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [canStart]);
+
   // With no sessions yet, the only thing to do is name one: the pointer starts in that field, once per list, and only
   // when nothing else on the page has the keyboard.
   const form = useRef<HTMLFormElement>(null);
@@ -536,7 +554,8 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
           {/* The placeholder suggests a title for the chosen kind; Open session with the field empty uses it, as a start
               card does. */}
           <Field label="New session" value={title} onInput={(v) => { setTitle(v.slice(0, LIMITS.title)); setFailed(false); }} placeholder={defaultTitle(kind, now)}
-            invalid={failed} describedBy={failedId} />
+            invalid={failed} describedBy={failedId}
+            trailing={title === "" ? <span class="kbd key-hint new-key" aria-hidden="true" title="Press N to name a new session">N</span> : undefined} />
           {/* While it starts, the button says so with a spinner in the icon's place; both words share one slot, so its width holds. */}
           <Button kind="primary" type="submit" class="start-go" busy={busy} disabled={busy}>
             <span class="start-go-icon" aria-hidden="true">{busy ? <Spinner size={14} color="currentColor" /> : <Icon name="plus" size={14} />}</span>
