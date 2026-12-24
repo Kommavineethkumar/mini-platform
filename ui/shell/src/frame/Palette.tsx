@@ -1390,6 +1390,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const firstKey = fields.find((f) => !paneFilled.includes(f.key) && !(wordsSaid && f.key === wordsNow?.key))?.key ?? fields[0]?.key;
   // A confirm step belongs to its row: moving to another row or typing puts it away.
   useEffect(() => { setConfirm((c) => (c && c.itemId === cur?.id ? c : null)); setAsk((c) => (c && c.itemId === cur?.id ? c : null)); }, [cur?.id]);
+  // Nor for another workspace: a yes, a form or a menu that was up belongs to the one it was asked in.
+  const askedIn = useRef(ws);
+  useEffect(() => {
+    const was = askedIn.current;
+    askedIn.current = ws;
+    if (!was || was === ws) return;
+    if (confirm || ask) input.current?.focus();
+    setConfirm(null); setAsk(null); setPlaces([]); setRowActions(null);
+  }, [ws]);
   useEffect(() => { setConfirm(null); setAsk(null); setSaid(""); setRefusedLong(false); setRowMenu(null); }, [q]);
   // The confirm step takes focus on its Run button, so a second Return (or Space) is the press that runs it. A
   // destructive step takes focus on Back instead: Return then cancels, and running it takes a Tab or a click.

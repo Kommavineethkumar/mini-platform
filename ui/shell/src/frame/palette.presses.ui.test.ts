@@ -115,3 +115,25 @@ describe("a Return that ends a word in an input method", () => {
     expect(ran()).toEqual(["notes.rename.v1"]);
   });
 });
+
+describe("a question that is up when another workspace comes to the front", () => {
+  it("goes: the yes was for the workspace it was asked in", async () => {
+    await mount(); await find("Send the digest");
+    await press("Enter");
+    expect(root.querySelector(".pal-confirm")).not.toBeNull();
+    await act(async () => { contexts.value = { active: { workspace: "w2" }, local: [], accounts: [], orgs: [] } as never; });
+    await flush();
+    expect(root.querySelector(".pal-confirm")).toBeNull();
+    expect(ran()).toEqual([]);
+    expect(document.activeElement).toBe(field());
+  });
+  it("and so do the actions of a row", async () => {
+    await mount(); await find("Send the digest");
+    await press("k", { ctrlKey: true });
+    expect(root.querySelector(".lp-actions")).not.toBeNull();
+    await act(async () => { contexts.value = { active: { workspace: "w2" }, local: [], accounts: [], orgs: [] } as never; });
+    await flush();
+    expect(root.querySelector(".lp-actions")).toBeNull();
+    expect(document.activeElement).toBe(field());
+  });
+});
