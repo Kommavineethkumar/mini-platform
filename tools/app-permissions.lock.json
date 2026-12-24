@@ -516,7 +516,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.9.1",
+    "version": "0.10.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
