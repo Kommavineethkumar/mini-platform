@@ -452,7 +452,10 @@ const SNIPPET_LEAD = 14;
 export function snippetFor(text: string, ws: string[], radius = 48): string {
   const title = titleSpan(text);
   const under = previewOf(title ? `T\n${text.slice(title.end)}` : text, text.length + radius * 2);
-  const flat = under || text.split("\n").map(plainLine).filter(Boolean).join(" ");
+  const plain = (t: string) => t.split("\n").map(plainLine).filter(Boolean).join(" ");
+  // The words may be a picture's label, which the line under the title leaves out: then all of the note is looked through.
+  const has = (t: string) => { const low = t.toLowerCase(); return ws.some((w) => low.includes(w)); };
+  const flat = under && (has(under) || !has(plain(text.slice(title?.end ?? 0)))) ? under : plain(text);
   const low = flat.toLowerCase();
   let at = -1;
   for (const w of ws) { const i = low.indexOf(w); if (i >= 0 && (at < 0 || i < at)) at = i; }

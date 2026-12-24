@@ -23080,14 +23080,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.13.0",
+    "version": "1.14.0",
     "sha256": "12024caae0fcee082a5ad9250cfc62fe9d4c1e4bc840a8c3040b9c0c8b3bae6d",
     "size": 316869,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.13.0",
+      "version": "1.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -24493,14 +24493,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.9.0",
+    "version": "1.10.0",
     "sha256": "43d2fda409a6bf3fe382eff7487f730c76a453ed0d48053bebee8b60a7ba8d0c",
     "size": 356837,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.9.0",
+      "version": "1.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27568,14 +27568,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.10.0",
+    "version": "0.11.0",
     "sha256": "55bc147cc9a266cc4b9522d50d31db0fee1399b351b74ef6602939af082f394f",
     "size": 205504,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.10.0",
+      "version": "0.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27863,6 +27863,36 @@
             "kind": "text",
             "template": "Gives the focus block that is on 5 more minutes, or as many as you say, or ends it at the time you give"
           },
+          "handler": "worker"
+        },
+        {
+          "id": "focus.session.rename.v1",
+          "title": "Say what a focus block is about",
+          "description": "Changes the name of the running or paused focus block. Its time, its length and its linked task stay as they are.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "What the block is about, on one line."
+              },
+              "expectedWorkspace": {
+                "type": "string"
+              },
+              "expectedTimer": {
+                "type": "object",
+                "description": "The timer as you last saw it; the action refuses if it has changed since."
+              }
+            },
+            "required": [
+              "title"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
           "handler": "worker"
         },
         {
@@ -34587,14 +34617,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.18.0",
+    "version": "1.19.0",
     "sha256": "0e68b1922013861fdffef1ed6617ca82f64b5777aadfb474c291c12becf99d2e",
     "size": 458152,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.18.0",
+      "version": "1.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -41020,14 +41050,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.14.1",
+    "version": "0.15.0",
     "sha256": "b8714a576910aa1318f878fac3d4174e2363029c8ff8a183608e4f217983fb23",
     "size": 283167,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.14.1",
+      "version": "0.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -52228,14 +52258,14 @@
   },
   {
     "packageId": "dev.mini.vault",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "sha256": "20508116c9b61790c59b7f894016386810483a4f5a1e4230798f5e5d089a5e20",
     "size": 184559,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
       "name": "Vault",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
