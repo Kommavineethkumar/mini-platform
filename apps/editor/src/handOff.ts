@@ -28,6 +28,8 @@ export async function putCommandIn(dir: string, command: string, steps?: string)
   try { return (await mini.intents.send({ intent: "open.terminal", data: { cwd: sentPath(dir), command, ...(steps ? { steps } : {}) } })).ok; }
   catch { mini.ui.toastError("Could not put the command in Terminal. Try again."); return false; }
 }
+/** `command` at a prompt in Terminal, never run. `folder`: absolute, where it ran before; else the workspace folder. */
+export const putAtPrompt = (command: string, folder?: string, how: Send = viaShell) => send("open.terminal", { cwd: folder || sentPath(""), command }, "Could not put the command in Terminal. Try again.", how);
 
 /**
  * "src/a.ts:12", or "src/a.ts:12-18" for a selection: what Quick open, compilers and other editors read. A selection that ends

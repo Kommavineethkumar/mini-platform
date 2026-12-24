@@ -900,6 +900,13 @@
       "default": false
     },
     {
+      "key": "labsBranchWork",
+      "type": "boolean",
+      "title": "Labs: Files for each branch",
+      "description": "When you change branch, the Editor offers the files you had open on it, with the cursor where it was. Files that are not on the branch are left out, and files with unsaved changes always stay open. The branch in the status bar lists your other branches: choose one and the command that changes to it waits in Terminal, for you to start. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsComments",
       "type": "boolean",
       "title": "Labs: Comments on a line",

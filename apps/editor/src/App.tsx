@@ -104,6 +104,9 @@ import { placesToOpen, usePlaces } from "./pasted/usePlaces";
 import { useReplaceFiles } from "./replace/useReplaceFiles";
 import { backKey, forwardKey, useTrail } from "./trail/useTrail";
 import { useLeftOff } from "./leftoff/useLeftOff";
+import { BranchLine } from "./branchfiles/BranchLine";
+import { BranchMenu } from "./branchfiles/BranchMenu";
+import { useBranchFiles } from "./branchfiles/useBranchFiles";
 import type { Indent } from "./indent/detect";
 import { ConflictStatus } from "./conflicts/ConflictStatus";
 import { useClash, useConflicts } from "./conflicts/useConflicts";
@@ -1249,7 +1252,7 @@ export function App() {
           const st = await fsx.stat(t.path);
           if (seq !== contextSeq.current) return;
           const now = tabsRef.current.find((x) => x.path === t.path); // as it is after the wait: saved, edited or closed meanwhile
-          if (!now || st.mtime === now.mtime) return;
+          if (!now || st.exists === false || st.mtime === now.mtime) return; // deleted: the tab stays as it is
           if (now.dirty || isEdited(now.path)) patchTab(now.path, { external: true, mtime: st.mtime }); else await reload(now.path, true);
         } catch { /* deleted or unreadable: leave the tab as is */ }
       }));
@@ -2416,6 +2419,7 @@ export function App() {
     if (listingMoved) reloadTree(false);
     void checkExternal();
     if (commits.on) commits.look(); else void git.refresh(); // one of them asks git for both
+    branchFiles.look();
   };
   useEffect(() => {
     let timer: number | undefined, listingMoved = false;
@@ -2530,6 +2534,25 @@ export function App() {
     open: (path) => openFile(path), addTab: addLiveTab, show: (path) => activate(path), closeTab: doClose,
     saveCopy: (path) => setSaveAs({ token: Symbol(), path, name: tabsRef.current.find((t) => t.path === path)?.name ?? "", closeAfter: false, copy: true }),
   }, active);
+
+  /** Files for each branch (Labs, ./branchfiles): what was open on each git branch, offered again when the folder is back on it. */
+  const branchFiles = useBranchFiles({
+    work: lastWork, workspace: () => wsRef.current, restored, taken: folderGone || storageTaken, shown: tabs, front: active, tabs: () => tabsRef.current, cursor,
+    at: (p) => { const st = stateOf(p); return st && { doc: st.doc, head: st.selection.main.head }; }, busy: (p) => isEdited(p) || saves.current.has(p) || !!together.now.current?.shares(p), close: doClose,
+    reopen: async (files, front) => {
+      const seq = contextSeq.current, ws = wsRef.current, had = new Set(tabsRef.current.map((t) => t.path));
+      for (const f of files) if (f.line) left.keep(ws, f.path, { line: f.line, column: f.column ?? 1, hash: f.hash }, false); // loadTabRecord puts the cursor there
+      const loaded = (await Promise.all(files.filter((f) => !had.has(f.path)).map((f) => loadTabRecord(f.path, seq, true).catch((e) => { if (e instanceof EditorCoreError) throw e; return null; })))).filter((t): t is Tab => !!t);
+      if (!live(seq)) return 0;
+      const order = new Map(files.map((f, i) => [f.path, i])), list = [...tabsRef.current, ...loaded.filter((t) => !tabsRef.current.some((x) => x.path === t.path))];
+      tabsRef.current = [...list.filter((t) => !order.has(t.path)), ...list.filter((t) => order.has(t.path)).sort((a, b) => (order.get(a.path) ?? 0) - (order.get(b.path) ?? 0))];
+      setTabs(tabsRef.current);
+      for (const f of files) { const st = f.line && had.has(f.path) && !isEdited(f.path) ? stateOf(f.path) : undefined; if (st) { const at = spotNow({ line: f.line ?? 1, column: f.column ?? 1, hash: f.hash }, st.doc); if (activeRef.current === f.path) activate(f.path, at, true); else states.current.set(f.path, cursorAt(st, at)); } }
+      const to = front && tabsRef.current.some((t) => t.path === front) ? front : loaded[0]?.path, at = files.find((f) => f.path === to), doc = to ? stateOf(to)?.doc : undefined;
+      if (to) { activate(to, at?.line && doc ? spotNow({ line: at.line, column: at.column ?? 1, hash: at.hash }, doc) : undefined, true); revealInTree(to); }
+      return files.filter((f) => !tabsRef.current.some((t) => t.path === f.path)).length;
+    },
+  });
   /** The last commit is a choice only where there is one. */
   const diffBase = diffAgainst === "commit" && (!git.ready || !frontFile) ? "saved" : diffAgainst;
   const picked = view.current?.state.selection.main;
@@ -2742,6 +2765,7 @@ export function App() {
     </Banner>,
   );
   if (tab?.sourceUrl) notices.push(<Banner key="source" class="ed-ext" layout="bleed" role="note" icon="link">Source: <bdi>{tab.sourceUrl}</bdi></Banner>);
+  if (branchFiles.offer) notices.push(<BranchLine key="branch" work={branchFiles} />);
   const noTable = grid.reason(gridTab);
   if (noTable && showEditor) notices.push(<Banner key="table" class="ed-ext" layout="bleed" role="note" icon="info">{noTable}</Banner>);
   // Stain (labs): one calm line, last of all, and not while a review is open over the file.
@@ -2876,7 +2900,7 @@ export function App() {
             </div></div>
           )}
 
-          {tab && leftOff.about && <LazyLeftOff corner left={leftOff} allChanges={git.offered ? git.show : undefined} />}
+          {tab && leftOff.about && !branchFiles.offer && <LazyLeftOff corner left={leftOff} allChanges={git.offered ? git.show : undefined} />}
           {tab && shown === "preview" && (
             <div class="ed-pane">
               <div class="pane-body" role="region" aria-label={`Preview of ${tab.name}`} tabIndex={0}>
@@ -2950,6 +2974,7 @@ export function App() {
         {/* Not a live region: the line and column change with every key, and a save says its own words. */}
         <div class="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
           {commits.on && !folderGone && <BranchCount view={commits} />}
+          <BranchMenu work={branchFiles} beside={commits.on} />
           {showEditor ? <><CursorPos tracker={cursor} />{KindItems && <KindItems key={tab.path} tab={tab} now={indents.now()?.now(tab.path) ?? null} view={() => view.current} crlf={crlf.current.has(tab.path)} onIndent={(to) => indents.now()?.choose(tab.path, to)} onLang={(lang) => { speak(tab.path, lang); }} />}<ConflictStatus conflicts={conflicts} onFile={(p) => void openFile(p).then(() => conflicts.arrive(p), () => {})} onMark={commits.on && clash.files.includes(tab.path) ? () => { commits.memory.at = tab.path; commits.show(); } : undefined} /><ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><NamesBack names={names} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : shown === "log" ? <span class="sb">Log · read-only</span> : isText ? <span class="sb">{shown === "diff" ? "Diff · read-only" : shown === "outline" ? "Outline · read-only" : "Preview"}</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
           <LastRunStatus runs={runErrors} onPick={run.on ? run.openPicker : undefined} />
           <PlacesStatus places={places} />
