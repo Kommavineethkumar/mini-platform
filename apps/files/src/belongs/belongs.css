@@ -1,0 +1,7 @@
+/* Where files belong: the places offered in the folder chooser, and the sheet (which wears tidy.css). */
+.likely { display: flex; flex-direction: column; margin-top: var(--sp-2); padding-bottom: var(--sp-15); border-bottom: 1px solid var(--hair); }
+.likely h3 { margin: 0; padding: 0 var(--sp-2) var(--sp-05); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.likely .file-row { content-visibility: visible; flex: none; }
+.away-why { margin: 0 0 var(--sp-05) calc(var(--sp-4) + var(--sp-15)); color: var(--muted); font-size: var(--fs-meta); }
+.away-note { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: auto; color: var(--muted); font-size: var(--fs-meta); }
+.tidy-head h3.away-folder { flex: 0 1 auto; max-width: none; }

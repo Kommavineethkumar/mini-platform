@@ -2366,9 +2366,14 @@ export function App() {
     .map((g) => ({ ...g, planned: g.items.length > 0 || g.allDay.length > 0 || g.timed.length > 0 || g.marks.length > 0 || g.away.length > 0 }))
     .filter((g) => g.planned || (g.says && !q));
 
-  const agendaEmptyTitle = scope.kind !== "personal" && room.status === "offline"
+  const agendaOffline = scope.kind !== "personal" && room.status === "offline";
+  const agendaEmptyTitle = agendaOffline
     ? "Shared events can’t be confirmed while offline."
     : only && !q ? `Nothing of ${project.name} is planned this week.` : q ? `Nothing this week matches “${query.trim()}”.` : "Nothing is planned this week.";
+
+  /** The Agenda has nothing to show. When nothing is planned at all, its New event is the one that stands out, not the bar's. */
+  const agendaEmpty = view === "agenda" && !agenda.some((g) => g.planned), offersNew = agendaEmpty && canCreate && agendaEmptyTitle === "Nothing is planned this week.";
+  const newEvent = () => (labs.typeEvent ? setOpen({ mode: "line" }) : openNew(plainDraft(now)));
 
   const agendaKey = countedKeys();
 
@@ -2855,7 +2860,7 @@ export function App() {
             }} />
           {unavailableShown.length > 0 && <span class="more-dot" aria-hidden="true" />}
         </span>}
-        <Button kind={(fitShown && fit.open) || restOpen ? undefined : "primary"} size="sm" icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event"} onClick={() => (labs.typeEvent ? setOpen({ mode: "line" }) : openNew(plainDraft(now)))}><span class="new-ev-t">New event</span></Button>
+        <Button kind={(fitShown && fit.open) || restOpen || offersNew ? undefined : "primary"} icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event"} onClick={newEvent}><span class="new-ev-t">New event</span></Button>
       </header>
 
       {view !== "river" && gathered?.state.board === "access-denied" && OVERLAY_SOURCES.some((s) => shownSources[s]) &&
@@ -2986,7 +2991,9 @@ export function App() {
         />
       ) : view === "agenda" ? (
         <section class="agenda" aria-label="Agenda" ref={agendaRoot}>
-          {!agenda.some((g) => g.planned) && <EmptyPanel size="compact" icon={null} title={agendaEmptyTitle} body={canCreate && !q && agendaEmptyTitle === "Nothing is planned this week." ? "Choose New event to add one." : undefined} />}
+          {agendaEmpty && <EmptyPanel fill={agenda.length === 0} icon={agendaOffline ? "cloudoff" : q ? "search" : "cal"} title={agendaEmptyTitle}
+            action={offersNew ? { label: "New event", icon: "plus", onClick: newEvent } : undefined}
+            secondary={q ? { label: "Clear search", onClick: clearSearch } : undefined} />}
           {agenda.map((g) => (
             <div key={g.day} class="agenda-day" data-day={dayKey(g.day)}>
               <h2 data-flip-key={`day/${g.day}`}>{dayWord(g.day, now)}{todayStart === g.day || addDays(todayStart, 1) === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>

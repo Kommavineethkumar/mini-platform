@@ -43,7 +43,7 @@ export function unresolvedSteps(steps: readonly Step[], readOnly: (action: strin
     const partial = s.input === undefined || (s.input as { _truncated?: unknown } | null)?._truncated === true;
     last.set(partial ? s : `${s.action}\0${stableStringify(s.input)}`, s);
   }
-  return [...last.values()].filter(s => s.status !== "ok" || s.unsettled || s.check);
+  return [...last.values()].filter(s => s.status !== "ok" || (!s.takenBack && (s.unsettled || s.check)));
 }
 
 const UNKNOWN = "(outcome unknown)";
@@ -96,7 +96,7 @@ export function unresolvedSentences(labels: readonly string[], lead: string, sho
 export function changesMade(steps: readonly Step[]): string[] {
   const counts = new Map<string, number>();
   for (const s of steps) {
-    if (s.kind !== "tool" || s.status !== "ok" || s.virtual || s.simulated || s.blocked || s.unsettled || s.check?.state === "nothing") continue;
+    if (s.kind !== "tool" || s.status !== "ok" || s.virtual || s.simulated || s.blocked || s.unsettled || s.takenBack || s.check?.state === "nothing") continue;
     if (!s.risk || s.risk === "read") continue;
     counts.set(s.title, (counts.get(s.title) ?? 0) + 1);
   }
