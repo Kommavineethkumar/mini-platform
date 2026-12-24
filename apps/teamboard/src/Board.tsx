@@ -8,6 +8,8 @@ import { Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Ico
 import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, bare, canForce, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, readBoardForInspection, whoAmI } from "./api";
+import { tellRecipes } from "./tellRecipes";
+import { telling } from "./tellRoutines";
 import { viewStore } from "./viewStore";
 import { AssignedAgentPlanReview, type ReadPlanFeedbackDraft } from "./AssignedAgentPlanReview";
 import type { CompletionReference, TaskReview } from "./portal";
@@ -210,7 +212,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // in a local workspace there is no portal: the board is the personal one, kept in storage.kv on this device
   const personal = !inOrganisation(ctx);
   const local = useMemo(() => (personal ? personalBoard(viewStore(ctx.workspace), ctx) : null), [personal, ctx.workspace]);
-  const api = useMemo(() => local?.api ?? apiFor(ctx), [local, ctx.account, ctx.workspace, ctx.project]);
+  const api = useMemo(() => telling(local?.api ?? apiFor(ctx), tellRecipes), [local, ctx.account, ctx.workspace, ctx.project]);
   // One surface (labs): a linked card's words come from a note or a sticky, so they are written as One surface's, not the owner's
   const linkApi = useMemo(() => (personal ? personalBoard(viewStore(ctx.workspace), ctx, Date.now, SURFACE_WRITER).api : null), [personal, ctx.workspace]);
   const [data, setData] = useState<BoardData | null>(null);

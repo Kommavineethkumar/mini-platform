@@ -5,6 +5,7 @@
 // marks that leave as you reach each card are Mini's own. Nothing here is sent anywhere: when you were last here is
 // kept on this device only.
 import { peerHue, peerInitials } from "@mini/kit";
+import { onDevice } from "./kept";
 import { hashOf } from "./lightUp";
 import { wroteHere, type Board, type Entry, type Item } from "./model";
 
@@ -22,14 +23,12 @@ const KEY = (scope: string, session: string) => `creative.seen.${scope}.${sessio
 
 /** When this person last had the session open on this device, or null for the first visit (or no storage). */
 export function lastSeen(scope: string, session: string): number | null {
-  try {
-    const v = Number(localStorage.getItem(KEY(scope, session)));
-    return Number.isFinite(v) && v > 0 ? v : null;
-  } catch { return null; }
+  const v = Number(onDevice.getItem(KEY(scope, session)));
+  return Number.isFinite(v) && v > 0 ? v : null;
 }
 /** Remembers now (or `at`) as the last time this person had the session open. */
 export function markSeen(scope: string, session: string, at = Date.now()): void {
-  try { localStorage.setItem(KEY(scope, session), String(Math.round(at))); } catch { /* no storage: every visit is a first */ }
+  onDevice.setItem(KEY(scope, session), String(Math.round(at)));
 }
 
 /** What came in since you were here: the new cards, the cards with new votes (how many each), and who. */
