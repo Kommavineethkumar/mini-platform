@@ -75,7 +75,6 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
           {bill.payMyself && bill.group !== "over" && <Button haspopup={bill.changesEachTime ? "dialog" : undefined} onClick={() => onPaid(bill)}>{bill.waiting ? "Paid" : "Paid already"}</Button>}
           <Button haspopup="dialog" onClick={() => onEdit(bill)}>Edit</Button>
         </>}
-        <span class="bi-grow" />
         <IconButton icon="more" label={`More for ${bill.name}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); onMenu({ x: r.right - 210, y: r.bottom + 4, bill }); }} />
       </div>
       {bill.payMyself && !bill.cancelled && bill.next && <AsideTime host={mini} date={{ id: payId(bill.id, bill.next), title: bill.name, day: bill.next < today ? today : bill.next, open: { view: "main", params: { bill: bill.id } } }} />}

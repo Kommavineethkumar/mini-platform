@@ -8,6 +8,7 @@ import { discussable } from "../frame/discussionCommands";
 import { openTeam, teamScope } from "./aboutStore";
 import { canGoAway, openAway } from "./coverStore";
 import { openGoals } from "./goalsStore";
+import { openRules } from "./teamRulesOpen";
 import { openPolls } from "./pollsStore";
 import { activeTeamScope, openDiscussion, openDiscussionList } from "./itemDiscussions";
 import { labSetId } from "./labSets";
@@ -38,6 +39,7 @@ export const teamJobs = computed<JobGroup[]>(() => {
         : { id: "talk", title: "Find what your team talks about", sub: "Every item with comments, open questions and decisions", icon: "chat", open: openDiscussionList },
       { id: "here", title: "See who is here now", sub: "Go to what a teammate has open, or follow along", icon: "users", open: openPeopleHere },
       { id: "keep", title: "Open what your team works from", sub: "The team shelf holds the things your team keeps for each other", icon: "bookmark", open: () => openShelf(scope) },
+      self && { id: "rules", title: "Let the next step happen by itself", sub: "Team rules: when a task is finished, tell somebody or add the next one", icon: "zap", open: () => openRules(scope) },
       self && { id: "poll", title: "Ask everyone a question", sub: "A poll on Home that takes one press to answer", icon: "chat", open: () => openPolls(scope) },
     ] },
     { title: "Keep up", jobs: [

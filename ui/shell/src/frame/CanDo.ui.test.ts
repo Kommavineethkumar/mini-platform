@@ -7,6 +7,7 @@ import { closeTeam, teamSheet } from "../state/aboutStore";
 import { rankItems } from "../state/rank";
 import { canDoSheet, closeCanDo, openCanDo, teamJobs } from "../state/canDoStore";
 import { awaySheet, closeAway } from "../state/coverStore";
+import { rulesSheet } from "../state/teamRulesOpen";
 import { closeGoals, goalsSheet } from "../state/goalsStore";
 import { closeDiscussions, discussionSheet } from "../state/itemDiscussions";
 import { peopleOpen } from "../state/peopleHere";
@@ -58,14 +59,14 @@ describe("What your team can do", () => {
     act(() => { runCommand("canDo"); });
     expect([paletteOpen.value, must(dialog()).getAttribute("aria-label")]).toEqual([false, "What your team can do in Design"]);
     expect(groups()).toEqual([
-      ["Work together", "Find what your team talks about", "See who is here now", "Open what your team works from", "Ask everyone a question"],
+      ["Work together", "Find what your team talks about", "See who is here now", "Open what your team works from", "Let the next step happen by itself", "Ask everyone a question"],
       ["Keep up", "See what changed", "See what you are working toward", "Say you are going away"],
       ["Know your team", "Meet your team", "Find out who to ask", "Check who can see this"],
     ]);
   });
 
   it.each<[string, () => boolean]>([
-    ["Find what your team talks about", () => discussionSheet.value?.mode === "list"], ["See who is here now", () => peopleOpen.value], ["Open what your team works from", () => shelfSheet.value !== null], ["Ask everyone a question", () => pollsSheet.value !== null],
+    ["Find what your team talks about", () => discussionSheet.value?.mode === "list"], ["See who is here now", () => peopleOpen.value], ["Open what your team works from", () => shelfSheet.value !== null], ["Let the next step happen by itself", () => rulesSheet.value !== null], ["Ask everyone a question", () => pollsSheet.value !== null],
     ["See what changed", () => activitySheet.value !== null], ["See what you are working toward", () => goalsSheet.value !== null], ["Say you are going away", () => awaySheet.value !== null],
     ["Meet your team", () => teamSheet.value !== null], ["Find out who to ask", () => askSheet.value !== null], ["Check who can see this", () => seeSheet.value !== null],
   ])("%s opens it and puts the list away", (title, up) => {
