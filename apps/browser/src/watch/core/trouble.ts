@@ -41,12 +41,15 @@ const WORDS: Record<ProblemCode, Words> = {
   too_large: ["This page is too large to check", "The page is too large to check.", LOOK, "open"],
   empty: ["The page came back empty", "The page came back without any words on it.", "Mini keeps trying. Open the page to see if it works for you.", "open"],
   looks_wrong: ["Much of the page is missing", "The page came back with much less on it than usual.", "Mini keeps trying. Open the page to see if it works for you.", "open"],
-  part_gone: ["The part you watch is not on the page", "The page opens, but the part you picked is not there. The page may have changed.", "Open the page and pick the part again.", "pick"],
+  part_gone: ["The part you watch is not on the page", "The page opens, but the part you picked is not there, or Mini can’t tell which it is.", "Open the page and pick the part again.", "pick"],
   not_public: ["This page is not on the public web", "This address is not on the public web.", "Mini checks only public pages by itself. Open this one to look for yourself.", "open"],
   blocked: ["Your organisation does not allow this page", "Your organisation’s rules do not let Mini open this page.", "If you need it, ask your organisation."],
   not_allowed: ["Mini may not open pages by itself", "The Browser is not allowed to read web pages in the background.", "Allow it in the Browser’s permissions, and checks go on.", "settings"],
   mini_error: ["Mini could not read the page", "Something went wrong in Mini while it read the page.", "Mini keeps trying. Open the page to look for yourself.", "open"],
   no_model: ["Mini needs an AI service for this", "Mini needs an AI service to understand what to look for.", "Choose one in Settings, or put the exact words to look for in quotes.", "model"],
+  no_price: ["Mini can’t tell which price it is", "Mini doesn’t find the price, or finds more than one that could be it.", LOOK, "open"],
+  no_stock: ["Mini can’t tell if it can be bought", "The page doesn’t say whether it can be bought.", LOOK, "open"],
+  other_money: ["{site} shows another currency", "The shop shows its price in another currency now, so Mini can’t compare it.", LOOK, "open"],
   model_failed: ["Your AI service did not answer", "Your AI service did not answer.", KEEPS, "again"],
 };
 /** One sentence for a person, and for an agent that tells them. */
@@ -114,7 +117,7 @@ const REMIND = 7 * DAY;
 export function worthNotice(w: Watch, now: number): boolean {
   const p = w.problem;
   // Without a connection no page can be reached, and the person sees that for themselves.
-  if (!p || p.code === "no_connection" || w.status !== "on" || w.tell !== "notice") return false;
+  if (!p || p.code === "no_connection" || w.status !== "on" || w.tell === "quiet") return false;
   const stays = lasting(p.code), sure = stays ? p.code === "blocked" || p.n >= 2 : w.fails >= 3 && now - p.first >= patience(w.every);
   if (!sure) return false;
   const n = w.noticed;
@@ -129,6 +132,6 @@ export function troubleNotice(watches: readonly Watch[]): string {
   const first = watches[0];
   if (!first?.problem) return "";
   const name = (w: Watch, max: number) => `“${cut((w.title || hostName(w.url)).replace(/[“”]/g, '"'), max)}”`;
-  if (watches.length === 1) { const t = troubleOf(first.problem, first.url); return `Mini can’t check ${name(first, 60)}. ${t.title}.`; }
+  if (watches.length === 1) { const t = troubleOf(first.problem, first.url); return `Mini can’t check ${first.part ? `“${cut(first.part.name.replace(/[“”]/g, '"'), 40)}” on ${name(first, 40)}` : name(first, 60)}. ${t.title}.`; }
   return `Mini can’t check ${watches.length} pages you watch: ${watches.slice(0, 3).map((w) => name(w, 30)).join(", ")}${watches.length > 3 ? " and more" : ""}.`;
 }

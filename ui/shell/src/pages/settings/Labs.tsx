@@ -8,10 +8,12 @@ import { Button, Chip, EmptyPanel, Field, Icon, Toggle } from "@mini/kit";
 import { api, HostError } from "../../api/client";
 import { quietDays } from "../../state/labUse";
 import { LABS, appLabOn, labById, labCameOn, labNeeds, labOn, labPlaceOf, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
-import { LAB_SETS, findsSet, type LabSetInfo } from "../../state/labSets";
+import { findsSet, setsFor, type LabSetInfo } from "../../state/labSets";
+import { asItCame, LABS_ALL_KEY, readAllOn, saveAllOn, saveLabs, type AllOn, type Moves } from "../../state/labsAll";
 import { labShelves } from "../../state/labShelves";
 import { labShort } from "../../state/labShort";
 import { apps, boot, readSetting } from "../../state/store";
+import { sharedPlace } from "../../state/teamSize";
 import { offerFor, recentUpdates, refreshUpdates, startUpdate, updatingApps } from "../../state/updates";
 import { humanError } from "../common/errors";
 import { useLoad } from "../common/hooks";
@@ -20,6 +22,7 @@ import type { PageProps } from "../common/shell";
 import { saveSetting } from "./core";
 import { SeamsThisSession } from "./LabSeams";
 import { LabSet } from "./LabSet";
+import { LabsAll } from "./LabsAll";
 import { CablesNow } from "./LabCables";
 import { FledgeApps } from "./LabFledge";
 import { StainHealth } from "./LabStain";
@@ -64,15 +67,15 @@ const old = (lab: Lab, is: boolean) => { staleLabs.value = { ...staleLabs.peek()
  * presses Undo. Pressing a switch again while it waits changes nothing.
  */
 const waiting = new Map<Lab, { on: boolean | null; asker: Asker; batch?: Batch }>();
-let saving = false;
+const saving = signal(false);
 /** The Labs pages on screen: each reads its switches again after a save, whichever visit asked for it. */
 const pages = new Set<() => Promise<void>>();
 const readAgain = () => Promise.all([...pages].map((read) => read()));
 
 /** Save what is waiting, one switch at a time. One pass runs at once; a press meanwhile joins it. */
 async function saveWaiting(): Promise<void> {
-  if (saving) return;
-  saving = true;
+  if (saving.peek()) return;
+  saving.value = true;
   try {
     for (const [lab, { on, asker, batch }] of waiting) {
       said(lab, undefined);
@@ -96,7 +99,30 @@ async function saveWaiting(): Promise<void> {
         if (batch && --batch.left === 0) { await readAgain(); batch.end(batch.done, batch.failed); }
       }
     }
-  } finally { saving = false; }
+  } finally { saving.value = false; }
+}
+
+/**
+ * Save many switches as one job (the one switch for all of Labs), in the same turn as the queue above: a switch pressed meanwhile waits
+ * for it. A switch that stayed says why on its row, as one pressed by itself does.
+ */
+async function saveTogether(moves: Moves, all: AllOn | null): Promise<{ done: Lab[]; failed: Lab[] }> {
+  saving.value = true;
+  try {
+    const { done, failed } = await saveLabs(moves, all, appTooOld);
+    failedLabs.value = {};
+    for (const lab of done) old(lab, false);
+    for (const { lab, error } of failed) {
+      if (lab.switch.kind === "app" && appTooOld(error)) old(lab, true);
+      else said(lab, `${lab.name} is still ${moves.get(lab) ? "off" : "on"}. ${humanError(error)}`);
+    }
+    if (failed.some(({ lab }) => staleLabs.peek()[lab.id])) void refreshUpdates();
+    // What did not turn on is not the switch's to turn off again.
+    const stayed = new Set(failed.map((f) => f.lab.id));
+    if (all?.turned.some((id) => stayed.has(id))) await saveAllOn({ turned: all.turned.filter((id) => !stayed.has(id)) });
+    await readAgain();
+    return { done, failed: failed.map((f) => f.lab) };
+  } finally { saving.value = false; void saveWaiting(); }
 }
 
 /** The one line for the apps whose switches cannot be used now. */
@@ -109,9 +135,10 @@ function opens(lab: Lab): { id: string; name: string } | undefined {
   return group?.app && apps.peek().some((a) => a.id === group.app && a.enabled !== false) ? { id: group.app, name: group.name } : undefined;
 }
 
+const NONE: ReadonlySet<LabId> = new Set();
 type Switches = Partial<Record<LabId, boolean>>;
 /** Every lab's switch, and the ones a person moved themselves among those that come with another lab. */
-type Read = { on: Switches; own: ReadonlySet<LabId> };
+type Read = { on: Switches; own: ReadonlySet<LabId>; /** What the switch for all of Labs turned on, while it is on. */ all: AllOn | null };
 
 /**
  * Every lab's switch, from one read of core settings and one per app that owns a lab (not one per lab). A lab whose
@@ -137,7 +164,7 @@ async function readSwitches(installed: ReadonlySet<string> | null): Promise<Read
       if (l.comesWith && typeof s[l.switch.key] === "boolean") own.add(l.id);
     }
   }
-  return { on: out, own };
+  return { on: out, own, all: readAllOn(core && readSetting<unknown>(core, LABS_ALL_KEY, null)) };
 }
 
 /**
@@ -168,6 +195,8 @@ export function Labs(props: PageProps) {
     return () => { pages.delete(again); failedLabs.value = {}; staleLabs.value = {}; };
   }, []);
   const failed = failedLabs.value, stale = staleLabs.value;
+  const wasOn = useRef<Set<LabId>>(new Set());
+  const [, setSeen] = useState(0);
   // Labs to turn on once their app's update lands, by app id, with when it was asked (an older update does not count).
   const afterUpdate = useRef(new Map<string, { lab: Lab; at: number }>());
 
@@ -178,6 +207,26 @@ export function Labs(props: PageProps) {
       if (app) props.toast(text, { label: `Open ${app.name}`, run: () => props.openApp(app.id) });
       else props.toast(text);
     },
+  };
+
+  /** The switch for all of Labs, with one Undo that also puts back what it remembered. */
+  const turnAll = async (moves: Moves, to: boolean, asCame = !load.data?.all) => {
+    if (saving.peek()) return;
+    const before = load.data?.all ?? null, was = new Map([...moves.keys()].map((l) => [l, l.comesWith && !load.data?.own.has(l.id) ? null : isOn(l)])), one = (n: number) => (n === 1 ? "1 feature" : `${n} features`);
+    const kept = to ? { turned: [...new Set([...(before?.turned ?? []), ...[...moves.keys()].map((l) => l.id)])] } : null;
+    try {
+      const { done, failed } = await saveTogether(moves, kept);
+      // What was just turned off all at once does not stay behind under Turned on.
+      if (!to) { wasOn.current = new Set(); setSeen((n) => n + 1); }
+      const not = failed.length ? ` ${one(failed.length)} could not be turned ${to ? "on" : "off"}: see Turn on one by one.` : "";
+      props.toast(`${to ? `${one(done.length)} turned on.` : asCame ? "Your switches are back to how Mini came." : "Your switches are back as they were."}${not}`, done.length ? {
+        label: "Undo",
+        run: () => void saveTogether(new Map(done.map((l) => [l, was.get(l) ?? null])), before).then(({ failed: stuck }) => {
+          if (to) { wasOn.current = new Set(); setSeen((n) => n + 1); }
+          props.toast(stuck.length ? `${one(stuck.length)} could not be changed back. Look in Settings › Labs.` : "Your switches are as you had them.");
+        }).catch((e) => props.toast(`Nothing was changed back. ${humanError(e)}`)),
+      } : undefined);
+    } catch (e) { props.toast(`Nothing was changed. ${humanError(e)}`); }
   };
 
   const flip = async (lab: Lab, on: boolean) => {
@@ -195,17 +244,20 @@ export function Labs(props: PageProps) {
     return free.length > 0;
   };
   const [putting, setPutting] = useState(false);
-  /** Every switch a person moved goes back to how Mini came, with one Undo for all of them. */
-  const putBack = (labs: readonly Lab[]) => {
+  /** Switches a person moved go back to how Mini came, with one Undo for all of them. `off`: all of them go off, so it says that. */
+  const putBack = (labs: readonly Lab[], off = false) => {
     if (putting) return;
+    // With everything on that is hundreds of switches, so they go in one job, and the switch for all of them goes off with them.
+    if (load.data?.all) { void turnAll(new Map(labs.map((l) => [l, asItCame(l)])), false, true); return; }
     const was = new Map(labs.map((l) => [l.id, isOn(l)]));
-    setPutting(flipAll(labs, (l) => (l.comesWith ? null : l.defaultOn === true), (done, left) => {
+    setPutting(flipAll(labs, asItCame, (done, left) => {
       setPutting(false);
       // One that stayed as it was says why on its row, so its row has to be in sight.
       if (left.length) setOnlyOn((prev) => prev && new Set([...prev, ...left.map((l) => l.id)]));
       const not = left.length ? `${switches(left.length)} could not be put back.` : "";
       if (!done.length) { if (not) props.toast(not); return; }
-      props.toast([done.length === 1 ? `${done[0]?.name} is back to how it came.` : `${done.length} switches are back to how they came.`, not].filter(Boolean).join(" "),
+      const now = off ? "off" : `back to how ${done.length === 1 ? "it" : "they"} came`;
+      props.toast([`${done.length === 1 ? done[0]?.name : `${done.length} switches`} ${done.length === 1 ? "is" : "are"} ${now}.`, not].filter(Boolean).join(" "),
         { label: "Undo", run: () => flipAll(done, (l) => was.get(l.id) === true, (undone, stuck) => {
           if (stuck.length) props.toast(`${switches(stuck.length)} could not be changed back. Look in Settings › Labs.`);
           else if (undone.length) props.toast("Your switches are as you had them.");
@@ -320,6 +372,9 @@ export function Labs(props: PageProps) {
   const [onlyNew, setOnlyNew] = useState(false);
   const moved = LABS.filter((l) => now?.[l.id] !== undefined && !labNeeds(l, installed) && (!l.comesWith || load.data?.own.has(l.id)) && isOn(l) !== labCameOn(l));
 
+  // The ones the person turned on. Turn all off leaves what Mini came with alone.
+  const mine = moved.filter(isOn);
+
   // Offered only to a person who has not moved a switch, and it stays for the visit, so it does not vanish under the first press.
   // A tool that is already on is not one to try.
   const [starter, setStarter] = useState<readonly Lab[] | null>(null);
@@ -328,7 +383,6 @@ export function Labs(props: PageProps) {
 
   // What is turned on, in sight as the page opens: the ones the person turned on first, then those Mini came with. One turned off
   // here stays for the visit, so a slip can be put right.
-  const wasOn = useRef<Set<LabId>>(new Set());
   for (const l of LABS) if (isOn(l)) wasOn.current.add(l.id);
   const trying = new Set(tryFirst.map((l) => l.id));
   const turnedOn = LABS.filter((l) => wasOn.current.has(l.id) && !trying.has(l.id)).sort((a, b) => Number(labCameOn(a)) - Number(labCameOn(b)));
@@ -359,7 +413,8 @@ export function Labs(props: PageProps) {
       flip={flipAll} was={(l) => (l.comesWith && !load.data?.own.has(l.id) ? null : isOn(l))} toast={props.toast} row={(l) => row(l, true)} />
   );
   // A set shows under the find field when its name is typed, over the switches that match.
-  const setsFound = LAB_SETS.filter((s) => findsSet(s, q));
+  const sets = setsFor(!!sharedPlace.value);
+  const setsFound = sets.filter((s) => findsSet(s, q));
   const setsHere = (list: readonly LabSetInfo[]) => list.length > 0 && <SettingGroup id="labs-sets" title="Sets" sub="Switches that work together, turned on at once.">{list.map(labSet)}</SettingGroup>;
 
   const finding = !!q.trim() || !!onlyOn || onlyNew;
@@ -369,6 +424,8 @@ export function Labs(props: PageProps) {
   return (
     <>
       <SectionHead title="Labs" sub="New ideas you can try. Turn any of them on or off at any time." />
+      {!finding && <LabsAll labs={LABS} ready={!!now} busy={saving.value} stale={stale} all={load.data?.all ?? null} own={load.data?.own ?? NONE} isOn={isOn}
+        here={(l) => !labNeeds(l, installed) && now?.[l.id] !== undefined} turn={(moves, to) => void turnAll(moves, to)} row={(l) => row(l, true)} />}
       <div class="lab-find" data-setting="labs" ref={bar}>
         {/* biome-ignore lint/a11y/noStaticElementInteractions: Escape in the field inside clears it, as in Settings search; the box itself is not a control */}
         <div class="lab-find-f" onKeyDown={(e) => { if (e.key === "Escape" && q) { e.preventDefault(); e.stopPropagation(); setQ(""); } }}>
@@ -389,9 +446,10 @@ export function Labs(props: PageProps) {
       ) : (
         <>
           {tryFirst.length > 0 && <SettingGroup title="Good ones to try first" sub="Easy to see at work, and easy to turn off again.">{tryFirst.map((l) => row(l, true))}</SettingGroup>}
-          {setsHere(LAB_SETS)}
+          {setsHere(sets)}
           {turnedOn.length > 0 && (
             <SettingGroup id="labs-on" title="Turned on">
+              {(mine.length > 1 || putting) && <div class="lab-off"><span>{mine.length > 1 ? `You turned on ${mine.length} of these.` : ""}</span><Button size="sm" busy={putting} onClick={(e) => { handOn(e, () => bar.current?.parentElement?.querySelector<HTMLElement>('[data-setting="labs-on"] [role="switch"]')); putBack(mine, true); }}>Turn all off</Button></div>}
               <LongList rows={turnedOn} idOf={(l) => l.id} words={(l) => l.name} noun={["switch", "switches"]} find={false}>{(l) => row(l, true)}</LongList>
             </SettingGroup>
           )}

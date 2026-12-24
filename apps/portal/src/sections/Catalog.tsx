@@ -5,7 +5,7 @@ import * as api from "../portal";
 import { mini, publishPackage, toPortalError, type PortalError, type PublishResult, uploadPackage } from "../host";
 import { Async, EmptyState, Note, Page, SaidWith, SearchBox, StatusPill, confirmDialog, toast, useResource, PageHead, QuietSelect } from "../kitx";
 import { mayTry } from "../perms";
-import { useNarrow } from "../fitTable";
+import { FitTable, useNarrow } from "../fitTable";
 import { useSession } from "../session";
 import { Fold } from "../fold";
 import { bare, fmtDate, midName, plural } from "../util";
@@ -755,7 +755,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
           : <Note>This is not the same reviewed template. Reopen this target to edit the current template.</Note>}
       </Section>}
       {items.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{existing ? "This template has no apps." : "No template yet. Add apps below and save to create one."}</div> : (
-        <TableRows keys={items.map((i) => i.packageId)}><Table label="Apps in this template" rows={items} columns={[
+        <TableRows keys={items.map((i) => i.packageId)}><FitTable at={560} label="Apps in this template" rows={items} columns={[
           { key: "app", title: "App", render: (i) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}>
             <Tile icon="box" size={24} />
             <span>
@@ -763,8 +763,8 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
               <small class="muted" style={{ display: "block" }}>{templateVersionLabel(i.version)}</small>
             </span>
           </span> },
-          { key: "req", title: "Template setting", width: 210, render: (i) => <Segmented kind="choice" label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => { if (!editLocked()) setItems(activeItems.current.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x))); }} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
-          { key: "rm", title: <span class="sr-only">Remove</span>, width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} disabled={busy} onClick={() => { if (!editLocked()) setItems(activeItems.current.filter((x) => x.packageId !== i.packageId)); }}>Remove</Button> },
+          { key: "req", title: "Template setting", width: 210, narrow: "bare", render: (i) => <Segmented kind="choice" label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => { if (!editLocked()) setItems(activeItems.current.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x))); }} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
+          { key: "rm", narrow: "keep", title: <span class="sr-only">Remove</span>, width: 90, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} disabled={busy} onClick={() => { if (!editLocked()) setItems(activeItems.current.filter((x) => x.packageId !== i.packageId)); }}>Remove</Button> },
         ]} /></TableRows>
       )}
       {target !== "org" && existing?.scopeKind === "workspace" && bare(existing.scopeId) === target &&

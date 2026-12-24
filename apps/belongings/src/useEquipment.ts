@@ -10,11 +10,12 @@ import { CARE_MAX, type Care, careDone, careKey, careOf, type CareTold } from ".
 import { CHECK_KEY, type Check, checkOf, type Seen, seenKey } from "./check";
 import { type Offer, offerKey } from "./keeper";
 import { askKey, askOf, type AskRow, backBy, book, bookProblem, type Booking, broken, clean, entryProblem, handTo, inOrder, itemKey, leftOver, lookedAfterBy, type Me, type Person, pictureKey, ROOM, type Row, rowsOf, sameItem, sameWords, setDown, tell, type Told, type Item, type Value, newId, unbook, works } from "./equipment";
-import { type Recall, recallKey } from "./recall";
-import { problem } from "./thing";
+import { type Recall, recallKey, recallOf } from "./recall";
+import { NAME_MAX, problem } from "./thing";
 import { bookAllProblem, type Group, groupKey, groupsOf } from "./together";
 import { useNews } from "./useNews";
 import { placeName, useTeam, useTeamRoom } from "./useTeamRoom";
+import { type Want, wantKey, type WantRow, wantsOf } from "./wanted";
 
 /** After this long without an answer the page says so. */
 const SLOW_MS = 10_000;
@@ -80,6 +81,12 @@ export interface Equipment {
   takeAll: (rows: readonly Row[]) => Promise<{ done: Row[]; back: Back }>;
   returnedAll: (rows: readonly Row[]) => Promise<{ done: Row[]; back: Back }>;
   bookAll: (rows: readonly Row[], from: string, to: string) => Promise<{ done: Row[]; back: Back }>;
+  /** What somebody looks for, and nobody shared before. */
+  wants: WantRow[];
+  want: (what: string, by: string) => Promise<Back>;
+  endWant: (row: WantRow) => Promise<Back>;
+  /** I have one: it is shared, and whoever looks for it is told. */
+  answer: (row: WantRow, told: Told) => Promise<{ key: string; back: Back }>;
   /** What it needs every so often; null: nothing more. */
   setCare: (row: Row, told: CareTold | null) => Promise<Back>;
   /** It was done today, by me. */
@@ -121,7 +128,7 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
   const self = scope?.self, name = clean(self?.name ?? "", 120) || "A teammate";
   const me = useMemo<Me>(() => ({ id: self?.id ?? "", name, manages: !!scope && MANAGES.includes(scope.role) }), [self?.id, name, scope?.role]);
   const entries = here ? rs.entries : [];
-  const rows = useMemo(() => rowsOf(entries, me.id, today), [entries, me.id, today]), check = checkOf(entries, today);
+  const rows = useMemo(() => rowsOf(entries, me.id, today), [entries, me.id, today]), check = checkOf(entries, today), wants = useMemo(() => wantsOf(entries, rows, me.id, today), [entries, rows, me.id, today]);
 
   const waits = !!scope && !unopened && (!here || rs.status === "loading" || rs.status === "closed");
   const [slow, setSlow] = useState(false);
@@ -135,7 +142,7 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
   const viewOnly = here && rs.status !== "access-removed" && rs.readOnly, live = here && rs.status === "live", can = live && !viewOnly;
   useNews(here ? scope?.key : undefined, live, entries, me, today, scope ? placeName(scope) : "");
   // My asks that are over go away by themselves: only I may say that I no longer ask.
-  const over = can ? leftOver(entries, me.id).map((e) => e.id).join("\n") : "";
+  const over = can ? leftOver(entries, me.id, today).map((e) => e.id).join("\n") : "";
   useEffect(() => { if (room) for (const id of over.split("\n").filter(Boolean)) void room.remove(id).catch(() => { /* the next time it is read */ }); }, [room, over]);
   /** Changes whose own answer is still awaited: they say themselves what went wrong. */
   const awaited = useRef(0), lost = useRef(onLost);
@@ -214,6 +221,13 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
     if (!done.length) throw wrong;
     return { done, back: async () => { let failed: unknown; for (const b of backs) try { await b(); } catch (e) { failed ??= e; } if (failed) throw failed; } };
   };
+  const share = (told: Told, thing?: string): Promise<{ key: string; back: Back }> => run(async (r) => {
+    if (entries.length >= COLLAB_LIMITS.roomEntries) throw Object.assign(new Error(), { collabCode: "collab_too_large" });
+    const key = itemKey(thing ?? newId()), value = tell({ owner: { id: me.id, name: me.name } }, told);
+    const seq = await both(r, { op: "set", id: key, value, ifSeq: r.get(key)?.seq ?? 0 }, showing(r, key, told.picture));
+    did(key, value, "shared it");
+    return { key, back: () => run(async (q) => { await gone(q, key, seq); did(key, value, UNDID); }) };
+  });
   const mine = (row: Row) => row.mine ?? row.asks.find((a) => a.id === me.id);
 
   return {
@@ -221,13 +235,31 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
     me, rows, viewOnly, can, stale: here && rs.status === "offline",
     state: unopened ? "offline" : here && rs.status === "access-removed" ? "removed" : waits ? (slow ? "slow" : "opening") : "ready",
     rowOf: (key) => rows.find((r) => r.key === key),
-    share: (told, thing) => run(async (r) => {
+    share,
+    wants,
+    want: (what, by) => run(async (r) => {
       if (entries.length >= COLLAB_LIMITS.roomEntries) throw Object.assign(new Error(), { collabCode: "collab_too_large" });
-      const key = itemKey(thing ?? newId()), value = tell({ owner: { id: me.id, name: me.name } }, told);
-      const seq = await both(r, { op: "set", id: key, value, ifSeq: r.get(key)?.seq ?? 0 }, showing(r, key, told.picture));
-      did(key, value, "shared it");
-      return { key, back: () => run(async (q) => { await gone(q, key, seq); did(key, value, UNDID); }) };
+      const id = wantKey(newId()), value: Want = { kind: "want", id: me.id, name: me.name, what: clean(what, NAME_MAX), on: today, by };
+      const { seq } = await r.update(id, value, { ifSeq: 0 });
+      mini.shared?.did?.(`asked who has this: ${value.what}`);
+      return () => run(async (q) => { await q.remove(id, { ifSeq: seq }); });
     }),
+    endWant: ({ key }) => run(async (r) => {
+      const was = r.get(key)?.value;
+      if (was) await r.remove(key);
+      return async () => { if (was) await run((q) => q.update(key, was, { ifSeq: 0 })); };
+    }),
+    // The thing is shared either way. An ask that was taken back or answered meanwhile stays as it is.
+    answer: async (row, told) => {
+      const { key, back } = await share(told), id = row.key;
+      await run(async (r) => {
+        const e = r.get(id), v = e?.value;
+        if (v?.kind !== "want" || (v.have && r.get(itemKey(v.have.thing)))) return;
+        await r.update(id, { ...v, have: { id: me.id, name: me.name, thing: key.slice(2) } }, { ifSeq: e?.seq ?? 0 });
+      }).catch(() => { /* the thing is on the list */ });
+      // Once it is no longer shared the ask is open again by itself.
+      return { key, back };
+    },
     // Someone may have taken the thing while its words were being typed: that is no reason to type them again.
     change: (row, told) => {
       const n = now(row), from = sameWords(n.item, row.item) ? n : row;
@@ -252,10 +284,10 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
     broken: (row, note) => put(now(row), (item) => broken(item, me, note, today), "said it does not work"),
     works: (row) => put(now(row), works, "said it works again"),
     stop: (row) => run(async (r) => {
-      const cared = r.get(careKey(row.key))?.value;
+      const beside = [careKey(row.key), recallKey(row.key)].flatMap((id): Op[] => { const value = r.get(id)?.value; return value ? [{ op: "set", id, value }] : []; });
       await gone(r, row.key, seqOf(r, row));
       did(row.key, row.item, "stopped sharing it");
-      return () => run(async (q) => { await both(q, { op: "set", id: row.key, value: row.item, ifSeq: q.get(row.key)?.seq ?? 0 }, [...showing(q, row.key, row.picture ?? ""), ...(cared ? [{ op: "set" as const, id: careKey(row.key), value: cared }] : [])]); did(row.key, row.item, UNDID); });
+      return () => run(async (q) => { await both(q, { op: "set", id: row.key, value: row.item, ifSeq: q.get(row.key)?.seq ?? 0 }, [...showing(q, row.key, row.picture ?? ""), ...beside]); did(row.key, row.item, UNDID); });
     }),
     ask: (row, note) => run(async (r) => {
       const { id, value } = askOf(row, me, note);
@@ -310,14 +342,15 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
       await room?.remove(offerKey(row.key)).catch(() => { /* it counts no longer */ });
       return async () => { await back(); if (was) await run((q) => q.update(offerKey(row.key), was)); };
     },
-    // What came back while the day was picked is not asked for any more.
+    // What came back while the day was picked, or a teammate asked for by then, is not asked for any more.
     recall: (all, by) => run(async (r) => {
-      const rest = all.filter((row) => { const v = r.get(row.key)?.value; return v?.kind === "item" && v.holder && v.holder.id === row.item.holder?.id; }), [one] = rest, seqs: number[] = [];
+      const rest = all.filter((row) => { const v = r.get(row.key)?.value; const asked = r.get(recallKey(row.key))?.value; return v?.kind === "item" && v.holder && v.holder.id === row.item.holder?.id && !(asked?.kind === "recall" && recallOf(v, asked)); }), [one] = rest, seqs: number[] = [];
       if (!one) throw Object.assign(new Error(), { collabCode: "collab_conflict" });
-      const ops = rest.map((row) => ({ op: "set" as const, id: recallKey(row.key), value: { kind: "recall", id: me.id, name: me.name, on: today, by, of: row.item.holder?.id ?? "" } satisfies Recall }));
-      await r.batch(ops, { onApplied: (i, seq) => { seqs[i] = seq; } });
+      const ops = rest.map((row) => ({ op: "set" as const, id: recallKey(row.key), value: { kind: "recall", id: me.id, name: me.name, on: today, by, of: row.item.holder?.id ?? "" } satisfies Recall, ifSeq: r.get(recallKey(row.key))?.seq ?? 0 }));
+      // Of several, the ones that a teammate asked for in the same moment are asked for as well.
+      await r.batch(ops, { onApplied: (i, seq) => { seqs[i] = seq; } }).catch((e) => { if (codeOf(e) !== "collab_conflict" || !seqs.some(Boolean)) throw e; });
       if (rest.length === 1) did(one.key, one.item, "asked for it back"); else mini.shared?.did?.(`asked for ${rest.length} things back`);
-      return () => run(async (q) => { for (const [i, { id }] of ops.entries()) if (q.get(id)?.seq === seqs[i]) await q.remove(id, { ifSeq: seqs[i] }); if (rest.length === 1) did(one.key, one.item, UNDID); });
+      return () => run(async (q) => { for (const [i, { id }] of ops.entries()) if (seqs[i] && q.get(id)?.seq === seqs[i]) await q.remove(id, { ifSeq: seqs[i] }); if (rest.length === 1) did(one.key, one.item, UNDID); });
     }),
     endRecall: (row) => run(async (r) => {
       const id = recallKey(row.key), was = r.get(id)?.value;

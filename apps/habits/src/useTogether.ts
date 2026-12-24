@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { HabitView } from "./core";
 import { dateText, mondayOf, parseDate } from "./days";
 import { type Change, changeOf, seenNext } from "./changed";
-import { type Away, awayId, type Cheer, cheerId, cleanPerson, countFor, type End, endId, entryProblem, type Goal, goalId, type Group, groups, isAwayOn, linked, LINKS, type Link, type Links, type Member, type Op, type Person, newsOf, ROOM, type Row, type SharedHabit, type Sum, unlinked, wanted, type Words, wordsId } from "./together";
+import { type Away, awayId, type Cheer, cheerId, cleanPerson, countFor, type End, endId, entryProblem, type Goal, goalId, type Group, groups, isAwayOn, linked, LINKS, type Link, type Links, type Member, type Op, type Person, newsOf, ROOM, type Row, sinceOf, type Start, type SharedHabit, type Sum, unlinked, wanted, type Words, wordsId } from "./together";
 import { type In, inId, type Meet, meetId, type Suggested } from "./meet";
 import { newTag, useKept, useTeam, useTeamRoom } from "./teamRoom";
 import { mini } from "@mini/sdk";
@@ -14,7 +14,7 @@ import type { Actions } from "./worker";
 
 const actions = mini.typed<Actions>();
 
-type Value = SharedHabit | Member | Cheer | Goal | End | Words | Away | Suggested | In | Row;
+type Value = SharedHabit | Member | Cheer | Goal | End | Words | Away | Suggested | In | Row | Start;
 /** A write that was refused is tried again when the room is next live, or the page next shown; never in a circle. */
 const nothing = "[]";
 
@@ -78,7 +78,7 @@ export function useTogether(lists: Lists | null): Together | undefined {
   const all = useMemo(() => groups(rs.entries, me), [rs.entries, me]);
   // What a last day adds up is read from the habit's own days, which go back further than what the lists hold.
   const [counts, setCounts] = useState<ReadonlyMap<string, Sum>>(new Map());
-  const counted = JSON.stringify(all.flatMap((g) => { const l = g.end && links?.list.find((x) => x.place === place && x.id === g.id); return l && g.end ? [[l.habit, l.id, l.since, g.end.from, g.end.until] as const] : []; }));
+  const counted = JSON.stringify(all.flatMap((g) => { const l = g.end && links?.list.find((x) => x.place === place && x.id === g.id); return l && g.end ? [[l.habit, l.id, sinceOf(l, g.start === undefined ? undefined : dateText(g.start)), g.end.from, g.end.until] as const] : []; }));
   useEffect(() => {
     const ends = JSON.parse(counted) as [string, string, string, number, number][];
     if (!lists || today === undefined || !ends.length) return;

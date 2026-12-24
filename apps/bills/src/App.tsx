@@ -5,7 +5,7 @@ import { useBrought, windowOpen } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
-import { asksFirstStep, Badge, Button, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, markActed, Popover, Sheet, Skeleton, type StackToast, Tabs, ToastStack } from "@mini/kit";
+import { asksFirstStep, Badge, Button, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, markActed, pickReceipt, Popover, Sheet, Skeleton, type StackToast, Tabs, ToastStack, RollingFigures } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AmountsProvider, sayAmount } from "./amounts";
 import { asksFirst } from "./asking";
@@ -21,7 +21,7 @@ import { ImportBills } from "./ImportBills";
 import { MonthsView } from "./MonthsView";
 import { localDay } from "./days";
 import { sameKeeper } from "./keeper";
-import { Figures, useBeside, useShown } from "./motion";
+import { useBeside, useShown } from "./motion";
 import { asText, averageText, type BillOut, billsWord, type Decision, nextText, type PastPayment, type PriceChange, type Say, toComeText } from "./outlook";
 import { type PaymentChange, PaymentDialog } from "./PaymentDialog";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
@@ -113,7 +113,7 @@ export function App() {
     setToasts((all) => all.filter((x) => x.id !== id));
   }
   /** Says what was done, with a way back. A bill has one such message: only its last change can be undone. */
-  function say(text: string, about: { sub?: string; undo?: Undo; of?: string; holds?: boolean; also?: { label: string; run: () => Promise<void> } } = {}) {
+  function say(text: string, about: { sub?: string; undo?: Undo | null; of?: string; holds?: boolean; also?: { label: string; run: () => Promise<void> } } = {}) {
     const { sub, undo, of, holds, also } = about, id = ++toastId.current;
     const back = undo && (async () => {
       let said: string | undefined, left: string | undefined;
@@ -147,7 +147,7 @@ export function App() {
 
   const next = (b: BillOut) => (b.group === "over" ? undefined : nextText(b));
   /** Says that a payment is marked, and offers to write it into Spending while that is there. Undo takes both back. */
-  function sayPaid(b: BillOut, r: { bill: BillOut; dates: string[]; undo: Undo; spending?: string }, holds?: boolean) {
+  function sayPaid(b: BillOut, r: { bill: BillOut; dates: string[]; undo: Undo | null; spending?: string }, holds?: boolean) {
     const text = `Marked as paid: ${b.name}`, about = { undo: r.undo, of: b.id, holds };
     const add = async () => {
       try { await bills.call("bills.spending.set.v1", { id: b.id, dates: r.dates }); say(text, { ...about, sub: "It is in Spending now." }); await reload(); } catch (e) { failed(e); }
@@ -352,8 +352,8 @@ export function App() {
           </> : <>
             <header class="bi-head">
               <div class="bi-sum">
-                <p class="bi-to-come">{running ? <Figures text={toComeText(list, inWords)} /> : "No bills are running now"}</p>
-                {running && <p class="muted"><Figures text={averageText(list, inWords)} /></p>}
+                <p class="bi-to-come">{running ? <RollingFigures text={toComeText(list, inWords)} /> : "No bills are running now"}</p>
+                {running && <p class="muted"><RollingFigures text={averageText(list, inWords)} /></p>}
               </div>
               <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => add()}>Add bill</Button>
               <IconButton icon="more" label="More" haspopup="menu" onClick={openMore} />
@@ -391,6 +391,7 @@ export function App() {
         <MenuItem icon="bell" sub={reminder.on ? clock(reminder.at) : undefined} onClick={pick(() => setDialog({ kind: "remind" }))}>Remind me in the morning</MenuItem>
         <MenuItem icon="globe" sub={list.currency.code} onClick={pick(() => setDialog({ kind: "currency" }))}>Currency</MenuItem>
         <MenuSep />
+        <MenuItem icon="image" onClick={pick(() => pickReceipt((ask) => mini.intents.send(ask), (m) => failed(new Error(m))))}>Add from a receipt</MenuItem>
         <MenuItem icon="upload" onClick={pick(() => setDialog({ kind: "import" }))}>Import bills</MenuItem>
         <MenuItem icon="download" onClick={pick(() => exportAs("csv"))}>Export as CSV</MenuItem>
         {running && <MenuItem icon="cal" onClick={pick(() => exportAs("ics"))}>Export to a calendar</MenuItem>}

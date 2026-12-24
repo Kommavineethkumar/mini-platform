@@ -100,8 +100,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("keep a habit together in a team workspa
 
     // Ben says he is away: his habit rests, Asha reads when he is back, and it ends when he says so.
     await ben.press("More", ben.root); await ben.menu("Say you are away"); await ben.confirm("Say I am away");
-    await asha.says("Ben is away, back on"); await ben.says("You are away, back on"); expect((await act("Ben", "habits.list.v1", {})).habits[0]?.status).toBe("paused");
-    await ben.press("I am back"); await until("Ben back for Asha", () => !asha.root.textContent?.includes("is away")); await until("Ben's habit on", async () => (await act("Ben", "habits.list.v1", {})).habits[0]?.status === "active");
+    await asha.says("Away, back on"); await ben.says("You are away, back on"); expect((await act("Ben", "habits.list.v1", {})).habits[0]?.status).toBe("paused");
+    await ben.press("I am back"); await until("Ben back for Asha", () => !asha.root.textContent?.includes("Away, back on")); await until("Ben's habit on", async () => (await act("Ben", "habits.list.v1", {})).habits[0]?.status === "active");
     await asha.press("Back");
 
     // What is in the room: who wrote each entry, and not a word of the other habit.
@@ -122,6 +122,14 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("keep a habit together in a team workspa
     await until("an empty room", () => room.entries().length === 0);
     await until("nothing left for Vic", () => !vic.root.textContent?.includes("Together in"));
     expect((await act("Ben", "habits.list.v1", {})).habits.map((h) => h.name)).toEqual(["Read"]);
+
+    // Ben's next one starts in some days. Asha joins before it does, and hers starts on the same day.
+    const later = new Date(); later.setDate(later.getDate() + 5);
+    const from = `${later.getFullYear()}-${String(later.getMonth() + 1).padStart(2, "0")}-${String(later.getDate()).padStart(2, "0")}`;
+    await act("Ben", "habits.add.v1", { name: "Walk", from }); await ben.press("Back"); await ben.says("Walk"); await ben.press("More for Walk"); await ben.menu("Keep it together"); await ben.confirm("Keep it together");
+    await again.says("Ben starts on"); await vic.says("Ben starts on"); await again.press("Keep Walk too"); await again.confirm("Keep it too");
+    await until("Asha's on that day too", async () => { const walk = (await act("Asha", "habits.list.v1", {})).habits.find((h) => h.name === "Walk"); return walk?.status === "later" && walk.from === from; });
+    await ben.press("Walk, "); await ben.says("You start together in 5 days");
     room.close();
     for (const p of [again, ben, vic]) p.close();
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }

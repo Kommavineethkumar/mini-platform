@@ -8,6 +8,7 @@ import type { ActionInfo, Context } from "@mini/types";
 import { api } from "../../api/client";
 import type { CrossHit } from "../../state/crossSearch";
 import { PORTAL_APP } from "../../state/inboxLogic";
+import { lettingGo } from "../../state/letGo";
 import { CARD_NAMES, CARD_REACH, EVENTS_LIST, KEPT_GET, KEPT_SEARCH, PEOPLE_LIST, TASKS_LIST, contactsOf, keptHas, keptPeople, nameMatch, openTasks, readPerson, sharedEvents, teamPeople, threadWith, whoIsMeant, withContacts, withKept, type Contact, type FoundPerson, type Together, type Want } from "../../state/people";
 import { peopleHere } from "../../state/peopleHere";
 import { placeOf } from "../../state/peopleHereLogic";
@@ -17,6 +18,7 @@ import { dateValue } from "../../state/snoozePick";
 import { appById, contexts } from "../../state/store";
 import { PEOPLE_PREFIX, runPeopleCommand } from "../peopleCommands";
 import type { RowAction } from "../picker/Actions";
+import { teamKnown } from "../../state/teamFindLive";
 import type { PaletteGroup } from "./bar";
 import { CONTACTS_APP, KEPT_APP, canList, personItem, personOf, personVerbs, placePeople, taskFor, type PeopleHave, type PersonRow, type PersonVerb } from "./people";
 
@@ -31,9 +33,9 @@ let opening = 0;
 function forgetPeople(): void { opening++; asking.clear(); if (known.peek().size) known.value = new Map(); }
 
 /** An app's answer to one of its read-only actions, or null: not installed, refused, failed or too slow. */
-async function read(actions: readonly ActionInfo[], id: string, input: Record<string, unknown>, context: Context | undefined): Promise<unknown> {
+async function read(actions: readonly ActionInfo[], id: string, input: Record<string, unknown>, context: Context | undefined, invoke = api.invoke): Promise<unknown> {
   if (!canList(actions, id)) return null;
-  return soon(api.invoke({ action: id, input, ...(context ? { context } : {}) }).then((r) => (r.status === "ok" ? r.output ?? null : null)));
+  return soon(invoke({ action: id, input, ...(context ? { context } : {}) }).then((r) => (r.status === "ok" ? r.output ?? null : null)));
 }
 async function soon<T>(p: Promise<T>): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -116,10 +118,11 @@ export function usePeople({ on, standalone, q, actions, context, session, before
   useEffect(() => {
     if (!name) return;
     let live = true;
+    const asked = lettingGo(api.invoke);
     const t = setTimeout(() => {
-      void read(actions, KEPT_SEARCH, { query: name, limit: 20, ...(theirMail ? { emails: theirMail.split("\n") } : {}) }, context).then((out) => { if (live) { before(); setKept({ ws, name, list: keptPeople(out) }); } });
+      void read(actions, KEPT_SEARCH, { query: name, limit: 20, ...(theirMail ? { emails: theirMail.split("\n") } : {}) }, context, asked.invoke).then((out) => { if (live) { before(); setKept({ ws, name, list: keptPeople(out) }); } });
     }, AFTER_MS);
-    return () => { live = false; clearTimeout(t); };
+    return () => { live = false; clearTimeout(t); asked.stop(); };
   }, [name, theirMail, ws, actions]);
 
   // Contacts are the same in every workspace.
@@ -129,10 +132,11 @@ export function usePeople({ on, standalone, q, actions, context, session, before
   useEffect(() => {
     if (!called) return;
     let live = true;
+    const asked = lettingGo(api.invoke);
     const t = setTimeout(() => {
-      void read(actions, CARD_NAMES, { query: called, ...(theirMail ? { emails: theirMail.split("\n") } : {}) }, context).then((out) => { if (live) { before(); setCards({ name: called, list: contactsOf(out) }); } });
+      void read(actions, CARD_NAMES, { query: called, ...(theirMail ? { emails: theirMail.split("\n") } : {}) }, context, asked.invoke).then((out) => { if (live) { before(); setCards({ name: called, list: contactsOf(out) }); } });
     }, AFTER_MS);
-    return () => { live = false; clearTimeout(t); };
+    return () => { live = false; clearTimeout(t); asked.stop(); };
   }, [called, theirMail, actions]);
   const list = useMemo(() => withContacts(withKept(mates, kept.ws === ws && name ? kept.list : []), called ? cards.list : []), [mates, kept, ws, name, called, cards]);
   const meant = useMemo(() => whoIsMeant(ask, list), [ask, list]);
@@ -161,7 +165,7 @@ export function usePeople({ on, standalone, q, actions, context, session, before
   const all = known.value;
   const togetherWith = (p: FoundPerson): Together | null => { const t = all.get(keyOf(p)), too = inKept(p), k = too && all.get(keyOf(too)); return t ? { ...k, ...t } : null; };
   const portal = on && team && portalHere();
-  const have = (): PeopleHave => ({ actions, portal, standalone, now: Date.now() });
+  const have = (): PeopleHave => ({ actions, portal, standalone, now: Date.now(), did: (id) => !!teamKnown.peek()?.did.has(id) });
   const items = useMemo(() => (meant && !tasks.length ? meant.people.flatMap(({ p }) => personItem(rowFor(p, meant.ask.want, !!only, togetherWith(p)), togetherWith(p), have()) ?? []) : []), [meant, tasks, all, actions, portal]);
   const theirs = only && meant?.ask.want === "tasks" ? togetherWith(only)?.tasks ?? null : null;
   const place = useCallback((groups: PaletteGroup[], keep = 0) => placePeople(groups, meant, items, theirs, q, keep), [meant, items, theirs, q]);

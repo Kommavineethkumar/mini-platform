@@ -85,6 +85,22 @@ it("one line above Commit; its list opens the place, each can be waved off, and 
   await lineSays("1 thing to look at: a console.log");
 });
 
+it("Esc steps back one thing at a time: the list to its line, the question to the message, then Changes closes", async () => {
+  h().put("src/db.ts", `export const m = 1;\n${PASS}`);
+  await start(); await lineSays("1 thing to look at: what looks like a password");
+  // Said beside the button: inside one a screen reader hears it only on the button itself.
+  expect([line()?.querySelector("[role=status]"), line()?.previousElementSibling?.getAttribute("role"), line()?.previousElementSibling?.textContent]).toEqual([null, "status", line()?.textContent]);
+  await press(line());
+  const row = root.querySelector<HTMLElement>(".lo-list .run-row"); row?.focus();
+  await key(row as Element, { key: "Escape" });
+  expect([rows(), !!view(), document.activeElement]).toEqual([[], true, line()]);
+  await write("Connect"); await goCommit(); await soon(() => expect(document.activeElement?.textContent).toBe("Don't commit yet"));
+  await key(document.activeElement as Element, { key: "Escape" });
+  expect([ask(), !!view(), document.activeElement?.className, log()[0]]).toEqual([null, true, "inp gc-msg", "start"]);
+  await key(document.activeElement as Element, { key: "Escape" });
+  await soon(() => expect(view()).toBeNull());
+});
+
 it("fixed on disk, or the file unticked: the line goes", async () => {
   h().put("src/cart.ts", `${CART}debugger;\n`); h().put("src/db.ts", "export const m = 2;\n"); h().put(".env", "PORT=1\n");
   await start(); await lineSays("2 things to look at: a debugger line and a file that usually stays out of git");

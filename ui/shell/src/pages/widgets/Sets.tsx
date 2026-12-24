@@ -46,7 +46,7 @@ function MoreOfSet({ s, busy, onDashboard }: { s: SetState; busy: boolean; onDas
   );
 }
 
-function SetCard({ s, busy, onAdd, onGet, onDashboard }: { s: SetState; busy: boolean; onAdd: () => void; onGet: (w: GalleryWidget) => void; onDashboard: () => void }) {
+function SetCard({ s, busy, main, onAdd, onGet, onDashboard }: { s: SetState; busy: boolean; /** The one set with the page's main button. */ main: boolean; onAdd: () => void; onGet: (w: GalleryWidget) => void; onDashboard: () => void }) {
   const id = `wset-${s.set.id}`;
   const missing = missingNote(s);
   const next = s.missing[0];
@@ -76,7 +76,7 @@ function SetCard({ s, busy, onAdd, onGet, onDashboard }: { s: SetState; busy: bo
         <p class="wset-note" ref={said} tabIndex={-1}>{setNote(s)}{missing && ` ${missing}`}</p>
         <div class="wset-actions">
           {s.done && <span class="wset-done"><Icon name="check" size={13} /> Added</span>}
-          {s.add.length > 0 && <Button size="sm" kind="primary" disabled={busy} label={`${setAddLabel(s)} from ${s.set.title} to the sidebar`} onClick={() => { pressed.current = true; onAdd(); }}>{setAddLabel(s)}</Button>}
+          {s.add.length > 0 && <Button size="sm" kind={main ? "primary" : ""} disabled={busy} label={`${setAddLabel(s)} from ${s.set.title} to the sidebar`} onClick={() => { pressed.current = true; onAdd(); }}>{setAddLabel(s)}</Button>}
           {next && s.room > 0 && <Button size="sm" disabled={busy} onClick={() => onGet(next)}>{next.availability === "disabled" ? `Turn on ${next.appName}` : `Install ${next.appName}`}</Button>}
         </div>
       </div>
@@ -98,6 +98,9 @@ export function WidgetSets({ widgets, tree, toast, onPlaced, q = "" }: { widgets
   });
   if (!all.length) return null;
   const shown = more || q.trim() ? all : all.slice(0, SETS_FIRST);
+
+  // One main button on the page (docs/dev/SIMPLE_FIRST.md): the first set that still has something to add.
+  const main = shown.find((s) => s.add.length > 0)?.set.id;
 
   const place = (ws: GalleryWidget[]) => {
     const ids = addAllToSidebar(ws.map((w) => ({ app: w.appId, widget: w.widget, size: sideSize(w) })));
@@ -128,7 +131,7 @@ export function WidgetSets({ widgets, tree, toast, onPlaced, q = "" }: { widgets
   return (
     <section class="wsets" aria-labelledby="wsets-h" data-testid="widget-sets">
       <h2 id="wsets-h">Ready-made sets</h2>
-      <div class="wsets-grid">{shown.map((s) => <SetCard key={s.set.id} s={s} busy={busy} onAdd={() => place(s.add)} onGet={(w) => void get(w)} onDashboard={() => void toDashboard(s)} />)}</div>
+      <div class="wsets-grid">{shown.map((s) => <SetCard key={s.set.id} s={s} busy={busy} main={s.set.id === main} onAdd={() => place(s.add)} onGet={(w) => void get(w)} onDashboard={() => void toDashboard(s)} />)}</div>
       {!q.trim() && all.length > SETS_FIRST && (
         <div><Button size="sm" kind="ghost" icon={more ? undefined : "down"} expanded={more} onClick={() => setMore(!more)}>{more ? "Fewer sets" : "More sets"}</Button></div>
       )}

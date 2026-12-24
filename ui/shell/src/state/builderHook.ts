@@ -157,8 +157,8 @@ export function openAgentToBuild(): boolean {
 /** The Builder can request the shell's normal install review, never grant itself permissions. */
 export const builderInstallRequest = signal<{name:string;base64:string;naming?:true;/** The app's row in Builder (`app:<id>`), for the projects that hold it. */row?:string}|null>(null);
 const APP_ID = /^[a-z0-9.-]{3,100}$/;
-/** Tells the open Builder where a version of its app went, so it can say which one people have. Never to whom. */
-export function tellBuilderSent(appId: string, version: string, to: "shared" | "file"): void {
+/** Tells the open Builder where a version of its app went, so it can say which one people have. Never to whom. `asked`: it waits for an admin. */
+export function tellBuilderSent(appId: string, version: string, to: "shared" | "file" | "asked"): void {
   for (const frame of document.querySelectorAll<HTMLIFrameElement>("iframe[data-item]")) {
     if (!layout.peek().items.some((item) => item.id === frame.dataset.item && item.appId === BUILDER_APP)) continue;
     try { frame.contentWindow?.postMessage({ type: "mini.builder.sent", appId, version, to }, "*"); } catch { /* frame gone */ }

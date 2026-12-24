@@ -391,7 +391,7 @@ describe("Model step: zero-config", () => {
     await act(() => { render(h(ModelStep, ctx()), root); });
     await settle();
     expect(text()).toContain("Nothing found on this computer");
-    expect(button("Skip for now")).toBeTruthy();
+    expect(button("Do it later")).toBeTruthy();
   });
 });
 

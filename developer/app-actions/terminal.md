@@ -2,12 +2,13 @@
 
 <!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
 
-Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed, one of your snippets, or a runbook: the steps of a task, which the team ticks off as they are done. A runbook can be made from commands you ran: tick the ones that did the job and add the words. People can leave a note on a step, and what happened the last few times stays with the runbook: when, who did it, what was left out and the notes. Teammates can suggest another command for one that went wrong, and whoever shared it marks the one that worked. Nothing goes before you see it and press Share, and nothing a teammate shared runs by itself. Its id is `dev.mini.terminal`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed, one of your snippets, or a runbook: the steps of a task, which the team ticks off as they are done. A runbook can be made from commands you ran: tick the ones that did the job and add the words. People can leave a note on a step, and what happened the last few times stays with the runbook: when, who did it, what was left out and the notes. Plan a time for it, and the runbook says who will do it and when, with an event in Schedule if you want one. Teammates can suggest another command for one that went wrong, and whoever shared it marks the one that worked. Nothing goes before you see it and press Share, and nothing a teammate shared runs by itself. Its id is `dev.mini.terminal`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
 
 | Action | What it does | |
 | --- | --- | --- |
 | [List terminal sessions](#list-terminal-sessions) | Lists open shell sessions with their folder, process id, whether they are still running and whether a command runs in them now, and the coding agent running in each (Claude Code, Codex and so on) with what it is doing. | Reads |
 | [Read terminal output](#read-terminal-output) | The visible text and recent scrollback of a terminal session (the active one by default). | Reads |
+| [Whether a note can be opened as steps](#whether-a-note-can-be-opened-as-steps) | Tells Notes whether the experiment “Work through a note's commands” is on, so that it offers a note's commands to Terminal only then. | Reads |
 | [Follow a project command](#follow-a-project-command) | Waits up to waitSeconds (default 30, at most 55) for a command started with terminal.task.run.v1 to finish. | Reads |
 | [Open a terminal session](#open-a-terminal-session) | Starts a shell session and shows it in the Terminal view (open the view first), in a new tab or split beside the focused pane. | Changes |
 | [Clear the terminal screen](#clear-the-terminal-screen) | Clears the visible screen of the active terminal session (the shell keeps running). | Changes |
@@ -80,6 +81,26 @@ const out = await ctx.invoke("terminal.output.v1", {});
 | `sessionId` | string |  |
 | `title` | string |  |
 | `text` | string |  |
+
+## Whether a note can be opened as steps
+
+`terminal.steps.ready.v1`
+
+Tells Notes whether the experiment “Work through a note's commands” is on, so that it offers a note's commands to Terminal only then. For the Notes app; it answers nothing to an agent.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("terminal.steps.ready.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` | boolean |  |
 
 ## Follow a project command
 
