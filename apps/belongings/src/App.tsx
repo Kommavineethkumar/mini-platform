@@ -3,11 +3,11 @@ import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { mineId, mineKey } from "@mini/sdk/linked";
 import { onStartWith } from "@mini/sdk/startWith";
-import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, pickReceipt, Popover, Segmented, Select, Sheet, SETTLE_SM, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast } from "@mini/kit";
+import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, pickReceipt, Popover, Segmented, Select, Sheet, SETTLE_SM, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast, textPx } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { belongings, copyText, explain } from "./api";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { CurrencyDialog, DeletedDialog, InsuranceDialog, LendDialog, MorningDialog } from "./dialogs";
 import { ExportDialog } from "./ExportDialog";
 import { ExampleLine, exampleThing, FirstThing, focusFirst, isExample } from "./FirstThing";
@@ -339,7 +339,7 @@ export function App() {
   return (
     <main ref={all} class="mini-root belongings" data-beside={wide && shownPage ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
-      {!list ? (error ? <ErrorNote error={error} /> : <div class="bl-main" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
+      {!list ? (error ? <EmptyPanel fill kind="error" level={2} title="Your things could not be opened" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="bl-main" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
         : <div ref={first} class="bl-main">
           {team && <Segmented label="Whose things" value={teamTab ? "team" : "mine"} onChange={(v) => setOnTeam(v === "team")} items={[{ value: "mine", label: "Yours" }, { value: "team", label: <span class="bl-tab">{team}{forMe > 0 && <><Badge>{forMe}</Badge><span class="sr-only"> for you</span></>}</span> }]} />}
           {error && <ErrorNote error={error} />}
@@ -356,13 +356,13 @@ export function App() {
             </header>
             {(searching || list.places.length > 1 || chips.length > 0) && <div class="bl-filters">
               {searching && <Field ariaLabel="Search your things" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />}
-              {list.places.length > 1 && <Select ariaLabel="Place" width={140} value={place} onChange={setPlace} options={[{ value: "", label: "All places" }, ...list.places.map((p) => ({ value: p, label: p }))]} />}
+              {list.places.length > 1 && <Select ariaLabel="Place" width={textPx(140)} value={place} onChange={setPlace} options={[{ value: "", label: "All places" }, ...list.places.map((p) => ({ value: p, label: p }))]} />}
               {chips.length > 0 && <ChipGroup label="Show only">{chips.map(([f, words]) => <Chip key={f} pressed={filter === f} count={list.counts[f]} onClick={() => setFilter(filter === f ? undefined : f)}>{words}</Chip>)}</ChipGroup>}
             </div>}
             {/* Nothing found is said by the panel below. */}
             <p class="sr-only" role="status">{narrowed && shown.length > 0 ? `${shown.length} ${shown.length === 1 ? "thing" : "things"} found` : ""}</p>
             {shown.length === 0
-              ? <EmptyPanel size="compact" icon="search" announce title="Nothing fits" action={{ label: "Show all things", onClick: () => { setQuery(""); setPlace(""); setFilter(undefined); } }} />
+              ? <EmptyPanel size="compact" icon="search" announce title={query.trim() ? `Nothing fits “${query.trim()}”` : "Nothing fits"} action={{ label: "Show all things", onClick: () => { setQuery(""); setPlace(""); setFilter(undefined); } }} />
               : <ThingList rows={shown} today={today} narrowed={narrowed} version={version} openId={wide ? openId : null} onOpen={(r, keyboard) => openThing(r.id, keyboard)} onBack={(r) => void isBack(r)} />}
             {example && <ExampleLine onRemove={() => void remove(example)} />}
           </>}

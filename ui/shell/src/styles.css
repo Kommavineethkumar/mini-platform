@@ -549,6 +549,8 @@ a.btn { text-decoration: none; }
   .set-layout .set-row .tx { flex-basis: 100%; }
 }
 .set-layout > nav { background: var(--fill); }
+/* The list grows with larger text, so its longest name is read whole. */
+@container (min-width: 760px) { .set-layout > nav { min-width: calc(204px * var(--text-scale)); } }
 .set-layout > nav:has(.set-hits) > .mini-subnav-items { display: none; }
 .set-layout > nav:has(.set-hits) .set-search { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .set-layout > nav:has(.set-hits) .set-search-f { flex: none; }

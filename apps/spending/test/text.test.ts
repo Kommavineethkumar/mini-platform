@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CURRENCIES, guessCurrency } from "../src/currencies";
+import { CURRENCIES, guessCurrency } from "@mini/types/currencies";
 import { addDays, addMonths, dayInWords, dayOf, daysInMonth, dayTitle, isDay, isMonth, makeDay, monthName } from "../src/days";
 import { readEntry, readMoney, takeDay } from "../src/entryText";
 import { type Cash, decimalsToShow, fromDecimal, plainMoney, readDigits, toDecimal } from "../src/money";
@@ -111,6 +111,15 @@ describe("the entry line", () => {
     expect(line("₹5 parking 42", INR)).toBe("5|parking 42|2026-12-24");
     expect(line("2.50 bus 42", INR)).toBe("2.5|bus 42|2026-12-24");
     expect(line("2 coffees 340", USD)).toBe("2|coffees 340|2026-12-24");
+  });
+  it("never takes the number of a day it does not use for the amount", () => {
+    expect(line("lunch 120 dec 30", INR)).toBe("120|lunch dec 30|2026-12-24");
+    expect(line("parking 40 until dec 3")).toBe("40|parking until dec 3|2026-12-24");
+    expect(line("parking 40 until 3 dec 2026")).toBe("40|parking until 3 dec 2026|2026-12-24");
+    expect(line("lunch 120 3 dec 25", INR)).toBe("120|lunch 3 dec 25|2026-12-24");
+    expect(line("dinner 1200 feb 30", JPY)).toBe("1200|dinner feb 30|2026-12-24");
+    // With no other number, or with its currency beside it, it is the amount.
+    expect([line("coffee dec 30"), line("2 coffees dec €30")]).toEqual(["30|coffee dec|2026-12-24", "30|2 coffees dec|2026-12-24"]);
   });
   it("asks for the whole amount instead of taking 2 lakh for 2", () => {
     for (const t of ["2 lakh car", "1.5 lakh deposit", "car 2 lakhs", "3 lac", "₹2 crore flat", "5 thousand sofa", "1.5k shoes", "shoes 2K", "₹3k"]) expect(line(t, INR), t).toBe("Write the whole amount in figures, like 150000.");

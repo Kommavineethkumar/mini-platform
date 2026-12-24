@@ -1,0 +1,12 @@
+/* From a file to its tests: the short list, and the line in Changes about the tests for what changed. */
+.ed .near-pick { width: min(520px, calc(100% - 24px)); }
+.ed .near-pick .qo-in h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .near-pick .qo-list { outline: none; }
+.ed .near-pick .qo-list:focus-visible [aria-selected="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ed .near-ask { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3) var(--sp-3); text-align: center; }
+.ed .near-ask p { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+.ed .near-line { display: flex; flex-direction: column; gap: var(--sp-1); }
+.ed .near-line p { margin: 0; display: flex; align-items: center; gap: var(--sp-15); }
+.ed .near-line p > svg { flex: none; color: var(--muted); }
+.ed .near-line p > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ed .near-line .btn { flex: none; }

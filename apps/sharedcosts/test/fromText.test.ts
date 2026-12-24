@@ -65,7 +65,7 @@ describe("the amount", () => {
     ["Split €40 and €12", ""], ["Dinner 40 for 4", ""], ["Beer 3 120", ""],
     ["40€", "40 EUR"], ["40 €", "40 EUR"], ["EUR 40", "40 EUR"], ["40eur", "40 EUR"], ["Coffee 3 €12.50", "12.50 EUR"], ["Coffee 3 € 12.50", ""],
     ["¥1200", "1200 JPY"], ["$40 CAD", "40 CAD"], ["US$40", "40 USD"], ["KWD 1.250", "1.250 KWD"], ["1'234.50 CHF", "1'234.50 CHF"], ["1,23,456.50", "1,23,456.50"], ["1 250,00 zł", "1 250,00 PLN"],
-    ["Deposit ₹2 lakh", "200000 INR"], ["₹1.5 lakhs", "150000 INR"], ["2 lakh rupees", "200000 INR"], ["$1.2 million", "1200000 USD"], ["Rent 40 thousand", "40000"], ["Flat 1.25 crore", "12500000"], ["₹500 Cr", ""], ["€900 billion", ""],
+    ["Deposit ₹2 lakh", "200000 INR"], ["₹1.5 lakhs", "150000 INR"], ["2 lakh rupees", "200000 INR"], ["$1.2 million", "1200000 USD"], ["Rent 40 thousand", "40000"], ["Flat 1.25 crore", "12500000"], ["₹500 Cr", ""], ["Deposit ₹1.250 lakh", ""], ["House $1.125 million", ""], ["€900 billion", ""],
     // A price for one is not what was paid.
     ["₹1,250, ₹312.50 each", "1,250 INR"], ["€40 per person", ""], ["€40/night", ""], ["2 x 12.50", ""], ["Refund -€40", ""], ["20% off, 80", "80"],
   ])("%s", (text, is) => { expect(sum(text)).toBe(is); });

@@ -100,6 +100,8 @@ checked more than once an hour or the last go did not get to everything, and the
 * **Private tabs are never watched.** `private: true` or a `tabId` the worker cannot see is refused.
 * **Sites whose pages Mini never keeps** (mail, sign-in, bank, health, and the person's own "Never keep this site") are refused.
 * **Addresses on the person's own network** are refused, by the watcher and again by the host.
+  A page whose own script leads there, or to a site the organisation blocks, is closed at once and nothing of it is read.
+* **Links that may let somebody in** (a one-time part, a token in the query) are refused: a check would use them up.
 * The page's text stays on the device. It goes to a model only for a `meaning` watch with `allowModel`, at most 24 times a day, at most
   12,000 characters.
 * `title`, `quote`, `added` and `gone` are the page's own words wherever they appear. Draw them as text, and in a prompt quote them as data.
@@ -324,6 +326,7 @@ what is worth a row and how it reads; `log/log.ts` keeps the rows and sends them
 
 * **Setting it up** is one choice: a new table, a new note, or one the person has. The new ones carry the page's name. What the page says
   now is the first row. Only the person starts, moves or stops a log; no action does it, so no agent and no other app can.
+  A table needs the workspace's folder: where there is none the row offers "Set up a folder", and the log starts by itself once it is there.
 * **What a row says.** Three lines or fewer are a value of their own (a rate, a place in a ranking), also a bare figure that is no "change"
   for the watch. Of a longer page it is what is new on it, or gone; with a question, the words that made it true.
 * **When.** "Only when it changes" (the default), or "At every check", which also writes "No change" and "Not yet". A check that could not
@@ -359,3 +362,12 @@ once before it takes this version.
 * The sentences are read in English. In other languages words in quotes are not enough by themselves unless they stand alone; the rest is `meaning`.
 * The built-in engine on macOS and Windows does not hold downloads, so a page that starts one by itself while it is opened out of sight
   would put a file in Downloads.
+
+From a review of every way Mini opens or passes on a page by itself:
+
+* **A redirect is followed before it is judged.** The plain request goes on to a blocked site, without cookies; what comes back is not read.
+* **The hidden page makes one request before it is closed** when its own script leads to an address on the person's own network. Stopping
+  that request needs a guard in the host.
+* **"Never keep this site" is asked of the first address only,** not of where a redirect ends.
+* Not reviewed: how a recipe hands a page's title to a bot or a command, whether a notice keeps the title of a private tab, and the
+  redirects of `openPdf`, `pageFiles` and `pagecheck`.

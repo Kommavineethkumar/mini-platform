@@ -1,6 +1,7 @@
 // "Answer here" (⌘K): which typed words read as a question or a request for words, what is sent to the model for them, and what
 // is said when no answer comes. Pure. The model gets the words, the selected text when the row named it, and nothing else; it has
 // no tools (`textOnly`, which the host enforces). palette/answerAsk.ts asks, picker/AnswerPlace.tsx shows the reply.
+import { headOf } from "../../state/headOf";
 import { HostError, explain } from "../../api/client";
 import type { PaletteItem } from "../../state/rank";
 import { askWithSelection, type BarSelection } from "./barRows";
@@ -151,7 +152,7 @@ export function exchangeText(asked: Asked, turns: readonly Turn[], max = 20_000)
   let left = max - head.length - 2;
   const kept: string[] = [];
   for (const p of [...parts].reverse()) {
-    if (p.length + 2 > left) { if (!kept.length) kept.unshift(`${p.slice(0, Math.max(0, left - 1))}…`); break; }
+    if (p.length + 2 > left) { if (!kept.length) kept.unshift(`${headOf(p, Math.max(0, left - 1))}…`); break; }
     kept.unshift(p);
     left -= p.length + 2;
   }

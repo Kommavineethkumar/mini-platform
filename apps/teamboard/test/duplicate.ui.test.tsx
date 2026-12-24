@@ -3,15 +3,16 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { moment } from "./freshAsks";
 import { setOverlayHold, setOverlayReady } from "@mini/kit";
 import type { Ctx } from "../src/core";
 import { type PersonalState, personalApi, personalKey } from "../src/personal";
 
-const h = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn(), kv: new Map<string, unknown>(), broken: false, actions: [] as string[], openView: vi.fn() }));
+const h = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn(), kv: new Map<string, unknown>(), broken: false, actions: [] as string[], openView: vi.fn(), besideItem: vi.fn(() => () => {}) }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
   view: { id: "main" }, context: { workspace: "local:ws_1" }, settings: {},
   kv: { get: async (k: string) => structuredClone(h.kv.get(k)), set: async (k: string, v: unknown) => { if (h.broken) throw new Error("The disk is full."); h.kv.set(k, structuredClone(v)); }, delete: async () => {} },
-  call: async () => ({}), ui: { toast: h.toast, toastError: h.toastError, openView: h.openView },
+  call: async () => ({}), ui: { toast: h.toast, toastError: h.toastError, openView: h.openView, besideItem: h.besideItem },
   cap: async () => ({ actions: h.actions.map((id) => ({ id })) }),
   on: () => () => {}, onActive: () => () => {}, activeInterval: () => () => {}, portal: { request: async () => ({}) }, request: async () => ({ comments: [] }),
 } }));
@@ -82,10 +83,17 @@ it("Run a recipe on this… opens Recipes with the task's id and title alone, an
   await more();
   expect(row("Run a recipe on this…")).toBeUndefined();
   await act(async () => render(null, root));
-  h.actions = ["recipes.run.v1"];
+  h.actions = ["recipes.run.v1"]; moment();
   const t = await openReport();
   await more();
   await press(row("Run a recipe on this…"));
   expect(h.openView).toHaveBeenCalledWith({ app: "dev.mini.recipes", view: "main", params: { forThing: { kind: "task", id: t.id, title: "Send the report" } } });
   h.actions = [];
+});
+
+it("tells Mini which task is open, by its id and title, and none once it is closed", async () => {
+  const t = await openReport();
+  expect(h.besideItem).toHaveBeenLastCalledWith({ kind: "task", id: t.id, title: "Send the report" });
+  await press(document.querySelector<HTMLElement>('.mini-sheet [aria-label="Close"]'));
+  await vi.waitFor(() => expect(h.besideItem).toHaveBeenLastCalledWith(null));
 });

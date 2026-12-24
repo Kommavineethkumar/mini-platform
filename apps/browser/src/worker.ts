@@ -13,8 +13,9 @@ import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { readAcross, readReceipt, receiveTabs, takeBack } from "./core/across";
 import { dissolveConflict, planGroupEdits, type GroupEdit } from "./core/groupEdit";
 import { STORE_PREFIX, profileNameOf, readProfiles, type ProjectProfile } from "./core/identity";
+import { openedJustNow, readyWords, setTabs, setsDue } from "./core/pageSets";
 import { backWords, returnsAt, validSnoozeUntil } from "./core/snooze";
-import { changedWords, keepsDateWords } from "./core/snoozeChange";
+import { keepsDateWords } from "./core/snoozeChange";
 import { emptyTabs, tabsReducer } from "./core/tabs";
 import { EXPORT_CHARS_AGENT, EXPORT_CHARS_PERSON, tabsMarkdown } from "./core/tabsMarkdown";
 import { duplicateOf } from "./core/sameTabs";
@@ -35,10 +36,13 @@ import { TEAM_PAGES_ROOM, teamUrl } from "./core/teamPages";
 import { teamRoomProblem } from "./core/teamRoom";
 import { readTeamCopy } from "./teamCopy";
 import { tendWaits } from "./snoozeWatch";
+import { keepBack } from "./watch/updates";
+import { tellDue } from "./watch/worker";
 import { cleanAsk } from "./core/teamWatches";
 import { firstLook, teamLooker } from "./teamWatchLook";
 import { runTeamWatches } from "./teamWatchRun";
 import { tellRoutines } from "@mini/sdk/routineEvents";
+import { answerActions } from "./pageAnswer/worker";
 import { watchActionsForAll } from "./watch/agents";
 import { watchChoices } from "./watch/recipes";
 
@@ -209,13 +213,12 @@ async function wakeChanged(ctx: Ctx, state: TabsState): Promise<{ state: TabsSta
     return { state: hit.length ? tabsReducer(current, { type: "snoozeChanged", items: hit.map(({ id, since, back }) => ({ id, since, ...(back ? { back } : {}) })), now }) : current, result: hit };
   });
   await finish();
-  const back = hit.filter((h) => h.back), first = back[0];
-  if (first?.back) {
+  const back = hit.filter((h) => h.back);
+  if (back.length) {
     await showBack(ctx, next, back.map((h) => h.id), now);
-    const one = back.length === 1, view = { appId: "dev.mini.browser", viewId: "main", params: { tabId: first.id } };
-    const text = one ? changedWords(pageTitle(first.tab).slice(0, 40), first.back) : backWords(back.map((h) => pageTitle(h.tab)));
-    // The person waits for this one, so it also goes out as a system notification when no Mini window is in front.
-    await ctx.cap("notify", "toast", { text, action: "Open", view, deliver: true }).catch(() => {});
+    // The tab is back now. The person is told when their quiet hours let Mini, and once if they also watch the page.
+    await keepBack(ctx, back.map((h) => ({ id: h.id, since: h.since, at: h.back?.at ?? now })));
+    await tellDue(ctx).catch((e) => ctx.log?.("snooze until a change: telling comes later", String((e as { code?: string })?.code ?? "error")));
   }
   for (const h of hit) if (h.why && h.tab.snoozedUntil) await ctx.cap("notify", "toast", { text: keepsDateWords(pageTitle(h.tab).slice(0, 40), h.why, h.tab.snoozedUntil) }).catch(() => {});
   return { state: next, back: back.length };
@@ -288,6 +291,8 @@ function historyWindowOf(input: { since?: unknown; until?: unknown } | undefined
 export default {
   /** Page watches ("Tell me when"): src/watch/, documented in docs/design/page-watch.md. */
   ...watchActionsForAll,
+  /** "Get one thing from a page": src/pageAnswer/, documented in docs/design/page-answers.md. */
+  ...answerActions,
   ...watchChoices,
   "browser.checks.list.v1": (_input: unknown, ctx: Ctx) => listPageChecks(ctx),
   /**
@@ -449,23 +454,29 @@ export default {
   },
 
   /**
-   * Runs every minute while a tab is snoozed (the Browser sets the schedule). Brings back tabs whose time has come, even
-   * with no Browser view open: the tab list and the sidebar entries are fixed up here, and a toast says what came back.
+   * Runs every minute while a tab is snoozed or a set of pages opens by itself (the Browser sets the schedule). Brings back tabs
+   * whose time has come and opens the sets that are due (core/pageSets.ts), even with no Browser view open: the tab list and the
+   * sidebar entries are fixed up here, and a toast says what came back.
    */
   async "browser.snooze.wake.v1"(_input: unknown, ctx: Ctx) {
     const now = Date.now();
     let { state: next, result: due } = await updateSharedTabs(ctx, (current) => {
       const due = current.tabs.filter((t) => !t.private && (returnsAt(t) ?? Infinity) <= now);
-      return { state: due.length ? tabsReducer(current, { type: "wakeDue", now }) : current, result: due };
+      return { state: due.length || setsDue(current.sets, now) ? tabsReducer(current, { type: "wakeDue", now }) : current, result: due };
     });
-    if (due.length) {
-      await showBack(ctx, next, due.map((t) => t.id), now);
-      await ctx.cap("notify", "toast", { text: backWords(due.map(pageTitle)) }).catch(() => {});
+    // A set speaks for its pages, and one that nobody has looked at for days says nothing.
+    const opened = (next.sets ?? []).filter((set) => set.opened?.at === now), ofSets = new Set(opened.flatMap((set) => setTabs(next, set).map((t) => t.id)));
+    // Not those of a set whose day has passed: its tabs are gone again.
+    const back = due.filter((t) => !ofSets.has(t.id) && next.tabs.some((x) => x.id === t.id));
+    if (back.length || opened.length) {
+      await showBack(ctx, next, [...back.map((t) => t.id), ...ofSets], now);
+      const said = [readyWords(openedJustNow(next, now)), back.length ? backWords(back.map(pageTitle)) : ""].filter(Boolean);
+      if (said.length) await ctx.cap("notify", "toast", { text: said.join(". ") }).catch(() => {});
     }
     // Timed returns are done; pages that wait for a change may have to be read, which takes a while.
-    const { state: after, back } = await wakeChanged(ctx, next);
+    const { state: after, back: changed } = await wakeChanged(ctx, next);
     next = after;
-    const hasSnoozed = (state: TabsState | undefined) => state?.tabs.some((t) => !t.private && !!t.snoozedUntil);
+    const hasSnoozed = (state: TabsState | undefined) => !!state?.sets?.length || state?.tabs.some((t) => !t.private && !!t.snoozedUntil);
     if (!hasSnoozed(next)) {
       try {
         if (!hasSnoozed(await get<TabsState>(ctx, KV.tabs))) {
@@ -477,7 +488,7 @@ export default {
         }
       } catch { /* the Browser also manages this schedule while its view is open */ }
     }
-    return { woken: due.length + back };
+    return { woken: back.length + ofSets.size + changed };
   },
 
   /**

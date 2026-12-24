@@ -33,7 +33,7 @@ export async function dropWakeScheduleIfIdle(): Promise<void> {
   waited ||= tabs.value.tabs.some((t) => t.snoozeChange);
   // The worker takes the schedule away itself, once it has let go of the pages that waited.
   if (waited && !tabs.value.tabs.some((t) => t.snoozeChange)) return tendNow();
-  if (tabs.value.tabs.some((t) => t.snoozedUntil)) return;
+  if (tabs.value.sets?.length || tabs.value.tabs.some((t) => t.snoozedUntil)) return;
   try { await mini.cap("schedule", "remove", { id: WAKE_SCHEDULE }); } catch { /* none */ }
 }
 

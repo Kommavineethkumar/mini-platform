@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps, paletteOpen, paletteScoped, paletteSeed, toasts } from "../../state/store";
 import { protection } from "../../state/lock";
+import { launcherChanges } from "../../state/launcherUndo";
 import { launcherSettings, loadLauncherSettings } from "../../state/launcherSettings";
 import { paletteSession } from "../../state/desktopBridge";
 import { NO_LAUNCHER_SETTINGS } from "@mini/types/launcherSettings";
@@ -30,13 +31,13 @@ let answer: (input: any) => unknown;
 const calls: { action: string; input: any }[] = [];
 /** The questions that still hold a connection to Mini. */
 const out = new Set<string>();
-let stored: Record<string, unknown> = {};
+let stored: Record<string, unknown> = {}, cantSave = false;
 vi.mock("../../api/client", async (orig) => {
   const m = await orig<typeof import("../../api/client")>();
   return { ...m, api: {
     ...m.api, actions: async () => ACTIONS, iconUrl: () => "",
     coreSettings: async () => stored,
-    saveCoreSettings: async (s: Record<string, unknown>) => { stored = { ...stored, ...s }; },
+    saveCoreSettings: async (s: Record<string, unknown>) => { if (cantSave) throw new Error("The disk is full."); stored = { ...stored, ...s }; },
     invoke: async (r: { action: string; input: any }, init?: { signal: AbortSignal }) => { calls.push({ action: r.action, input: r.input }); if (r.input?.query) { out.add(r.input.query); init?.signal.addEventListener("abort", () => out.delete(r.input.query)); } return { status: "ok", invocation: "i", output: r.action === "books.find.v1" ? await answer(r.input) : {} }; },
   } };
 });
@@ -158,6 +159,17 @@ describe("an app that came with Mini", () => {
     expect(finds()).toHaveLength(n);
     await act(async () => { toasts.value.at(-1)!.onAction!(); }); await flush(10);
     expect(launcherSettings.value).toMatchObject({ hidden: [], shown: [] });
+  });
+  it("keeps an Undo that did not work, so it can be tried again", async () => {
+    launcherChanges.value = [];
+    await typed("dune"); await point("Dune"); await key("k", { ctrlKey: true }); await press("Don't show things from Books here"); await flush(230);
+    expect(launcherChanges.value).toHaveLength(1);
+    cantSave = true;
+    await act(async () => { toasts.value.at(-1)!.onAction!(); }); await flush(10);
+    cantSave = false;
+    expect([launcherSettings.value.hidden, launcherChanges.value.length]).toEqual([[ROW], 1]);
+    await act(async () => { await launcherChanges.value[0]!.back!(); });
+    expect([launcherSettings.value.hidden, launcherChanges.value]).toEqual([[], []]);
   });
 });
 

@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { type BroughtFile, onBroughtFiles } from "@mini/sdk/broughtFile";
 import { DATES_LIMITS } from "@mini/sdk/dates";
-import { addToProject, Banner, Button, Kbd, CollabStatusPill, Dialog, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuGroup, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, useCanAddToProject, useCollabRoom, useListMotion, useMenuGroups, useSettle } from "@mini/kit";
+import { addToProject, Banner, Button, Kbd, CollabStatusPill, Dialog, EmptyPanel, Field, Icon, IconButton, MenuGroup, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, useCanAddToProject, useCollabRoom, useListMotion, useMenuGroups, useSettle, actionsHere, oneRead } from "@mini/kit";
 import { EventDialog, type Doing, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
@@ -126,8 +126,8 @@ import { eventBack, eventText, eventToTask, onDay, whenWords } from "./sendOut";
 import { SeveralEvents } from "./SeveralEvents";
 import { PastePlan } from "./PastePlan";
 import { pasteIsOurs, readPasted, type Pasted } from "./pasted";
-import { findMany, isMany, type Many } from "./sentMany";
-import { pageDraft, pageNotes, pageRows, readFromPage, sentFromPage, type FromPage } from "./fromPage";
+import { findMany, isMany, type Many, type ManyRow } from "./sentMany";
+import { pageDraft, pageNotes, pageRows, readFromPage, sentFromPage, withTicks, type FromPage, type KeptTicks } from "./fromPage";
 import { DONE_KEY, handoffKey, readDone, readSent, sentDraft, withDone, type Sent } from "./sentIn";
 import { liveDraft, readLivePlan, type LivePlan } from "./planLive";
 import {
@@ -193,7 +193,7 @@ const ARRIVALS_MAX = 10;
 type TimingReview = { id: string; scope: string; occurrence?: Span };
 /** `line`: "Type an event" (Labs), before there is a form. `ask`: asking which time suits, from the form it goes back to; `which`: such a question.
  *  `ready`: which meeting something sent here is for (Labs), from the form it came in. */
-type Open = NewEvent | { mode: "many"; key: string; sent: Sent; many: Many; /** Pasted here, and not sent by an app. */ pasted?: true; /** The dates of a web page. */ page?: true } | { mode: "paste" } | { mode: "line" } | { mode: "ask"; from: NewEvent; chosen: Span } | { mode: "which"; id: string } | { mode: "ready"; from: NewEvent; thing: ReadyThing } | { mode: "edit"; reviewed: Stored; day: string; at: Span; seq: number; timing?: TimingReview };
+type Open = NewEvent | { mode: "many"; key: string; sent: Sent; many: Many; /** Pasted here, and not sent by an app. */ pasted?: true; /** The dates of a web page. */ page?: true; /** Keeps its ticks when it is closed by mistake. */ keep?: (rows: ManyRow[]) => void } | { mode: "paste" } | { mode: "line" } | { mode: "ask"; from: NewEvent; chosen: Span } | { mode: "which"; id: string } | { mode: "ready"; from: NewEvent; thing: ReadyThing } | { mode: "edit"; reviewed: Stored; day: string; at: Span; seq: number; timing?: TimingReview };
 /** A series was just moved by dragging one of its dates (or not moved at all: it is there every day anyway). Until something else
  *  happens it can still be that one date alone that goes to `to`. `value` is the series as it was, `seq` its version now. */
 type OnlyThis = { room: Room; private: boolean; id: string; value: ScheduleEvent; before: number; seq: number; from: number; to: ScheduleEvent; undo?: Undoable<Room> };
@@ -469,6 +469,7 @@ export function App() {
   /** Where the events others see were made from, which only this device knows (origin.ts). */
   const [origins, setOrigins] = useState<Origins>([]);
   useEffect(() => {
+    if (!room) return;
     let alive = true;
     mini.cap<{ value?: unknown }>("storage.kv", "get", { key: ORIGINS_KEY }).then((r) => { if (alive) setOrigins(readOrigins(r?.value)); }, () => { /* the lines are not shown */ });
     return () => { alive = false; };
@@ -750,8 +751,9 @@ export function App() {
     const currentRoom = () => alive && ownsOverlayRoom();
     const client: OverlayClient = {
       ...overlayClient,
-      // The app list can finish after changing scope. Don't dispatch old reads in the new scope.
-      invoke: (action, input) => currentRoom() ? overlayClient.invoke(action, input) : Promise.reject(new Error("Schedule scope changed.")),
+      // The app list can finish after changing scope. Don't dispatch old reads in the new scope. Other parts want the Board's tasks
+      // at the same moment (useBoardTasks.ts), so that read is shared with them.
+      invoke: (action, input) => currentRoom() ? oneRead<never>(mini, action, input) : Promise.reject(new Error("Schedule scope changed.")),
       installed: async () => {
         const list = await mini.request<unknown>("GET", APPS_PATH);
         if (currentRoom()) setApps(appsHere(list));
@@ -779,8 +781,9 @@ export function App() {
         });
       });
     };
-    // Asks at once, then every OVERLAY_REFRESH_MS while shown; showing it again asks at once only if a refresh is due.
-    const stop = mini.activeInterval(ask, OVERLAY_REFRESH_MS, { immediate: true });
+    // Asks at once, then every OVERLAY_REFRESH_MS while shown, and each time it is shown again: what was finished, moved or planned
+    // in another app a moment ago should show here now and not at the next refresh.
+    const stop = mini.activeInterval(ask, OVERLAY_REFRESH_MS, { immediate: true, resume: "always" });
     return () => { alive = false; stop(); };
   }, [shownLoaded, room]);
 
@@ -839,13 +842,11 @@ export function App() {
     readSource(s, started);
   };
 
-  // To-dos from your notes: asked for when the switch goes on, and again each time the schedule is back in view, since a tick or a
-  // new line in Notes a moment ago should show here now and not at the next refresh.
+  // To-dos from your notes: asked for as soon as the switch goes on.
   const readNotes = useRef(() => {});
   readNotes.current = () => { if (shownLoaded && gathered && gathered.state.notes !== "missing" && gathered.state.notes !== "access-denied" && asked("notes")) readSource("notes", ++overlayReads.current.notes); };
   const notesWaiting = labs.noteTodos && gathered?.state.notes === "off";
   useEffect(() => { if (notesWaiting) readNotes.current(); }, [notesWaiting]);
-  useEffect(() => (labs.noteTodos ? mini.on("visibility", (v) => { if (v) readNotes.current(); }) : undefined), [labs.noteTodos]);
 
   // Another version of the app may have written something this one cannot read: it is left alone, not shown.
   const shared = !!room && room.scope.kind !== "personal";
@@ -1231,6 +1232,12 @@ export function App() {
     },
   });
 
+  // An Agent beside the schedule can offer the open event (CONTRACT § 5, `beside.item`): its id, day and title, never an Only me event's.
+  const besideDay = openShared && open?.mode === "edit" ? open.day : null;
+  useEffect(() => {
+    try { return mini.ui?.besideItem?.(openShared && besideDay ? { kind: "event", id: openShared.id, day: besideDay, title: openShared.value.title } : null); } catch { return undefined; /* not hosted */ }
+  }, [openShared?.id, openShared?.value.title, besideDay]);
+
   // The shell's list of things to start: `{ startWith: "week" }` opens "Block out my week" once the events are read.
   const [weekAsked, setWeekAsked] = useState(false);
   useEffect(() => { try { return mini.onViewParams((p) => { if ((p as { startWith?: unknown } | null)?.startWith === "week") setWeekAsked(true); }); } catch { return undefined; } }, []);
@@ -1313,11 +1320,9 @@ export function App() {
   const waiting = !!(toLookOver || open || daysAway.open || moving || sharing || teamAwayOpen || meetsOpen || keptOpen || repeating || wentOpen || stepsOpen);
   useEffect(() => { if (arrivals.length) arrive.current?.(); }, [arrivals, waiting, room, rs.status, rs.readOnly, privateRoom, ps.status, privateRecovery, stored]);
 
-  if (openFailure && !room) return <main class="schedule-app"><div class="boot">
-    <ErrorNote error={openFailure.message} />
-    {openFailure.retry && <Button size="sm" kind="primary" onClick={openFailure.retry}>Retry opening Schedule</Button>}
-  </div></main>;
-  if (!room) return <main class="schedule-app"><div class="boot" role="status"><Spinner /> Opening the schedule…</div></main>;
+  if (openFailure && !room) return <main class="schedule-app"><EmptyPanel fill kind="error" title="The schedule could not be opened" body={openFailure.message}
+    action={openFailure.retry ? { label: "Retry opening Schedule", onClick: openFailure.retry } : undefined} /></main>;
+  if (!room) return <main class="schedule-app"><EmptyPanel fill kind="loading" title="Opening the schedule…" /></main>;
 
   const scope = room.scope;
   const me: Person = { id: scope.self?.id ?? "me", name: scope.self?.name ?? "You" };
@@ -1507,6 +1512,7 @@ export function App() {
     setAnchor(dayFromKey(filled.draft.date) ?? startOfDay(t));
     setOpen({ mode: "new", id: crypto.randomUUID(), ...early(filled.draft, filled.exact), sent: { key, said: filled.said, from: sent, ...(isMany(many) ? { many } : {}) } });
   };
+  const keptTicks = useRef<KeptTicks | null>(null);
   /** The dates of a web page (fromPage.ts): one as the filled form, several as a list of which the person ticks the ones they want. */
   const openPage = (key: string, page: FromPage, t: number) => {
     const sent = sentFromPage(page), many = pageRows(page, { now: t, weekStart, hour12, stored, origins }), [first] = many.rows;
@@ -1521,7 +1527,11 @@ export function App() {
       setOpen({ mode: "new", id: crypto.randomUUID(), ...early(one.draft, one.exact), sent: { key, said: one.said, from: sent } });
       return;
     }
-    setOpen({ mode: "many", key, sent, many: { ...many, rows: many.rows.map((r) => ({ ...r, notes: pageNotes(r, page.url) })) }, page: true });
+    // Closed by a press beside it, the list comes back as it was left. Only the last page, and only until the view closes.
+    const found = many.rows.map((r) => ({ ...r, notes: pageNotes(r, page.url) })), place = `${scope.workspaceId}/${scope.projectId}/${page.url}`;
+    const rows = page.url ? withTicks(found, keptTicks.current, place) : found;
+    keptTicks.current = null;
+    setOpen({ mode: "many", key, sent, many: { ...many, rows }, page: true, ...(page.url ? { keep: (now: ManyRow[]) => { keptTicks.current = { page: place, was: found, rows: now }; } } : {}) });
   };
   /** What was pasted here (pasted.ts): several events as the list, one as the filled form. */
   const openPasted = ({ sent, many }: Pasted) => {
@@ -2602,7 +2612,7 @@ export function App() {
     const context = mini.context;
     return {
       call: (action, input, timeoutMs) => mini.call(action as never, input as never, { ...(context ? { context } : {}), ...(timeoutMs ? { timeoutMs } : {}) }) as Promise<unknown>,
-      here: async () => new Set(((await mini.cap<{ actions?: { id?: string }[] }>("actions.invoke", "list", {}))?.actions ?? []).flatMap((a) => (a.id ? [a.id] : []))),
+      here: async () => new Set(((await actionsHere<{ actions?: { id?: string }[] }>(mini))?.actions ?? []).flatMap((a) => (a.id ? [a.id] : []))),
       openView: (o) => mini.ui.openView(o),
       current: () => m.workspace === mini.context?.workspace && (m.project ?? "") === (mini.context?.project ?? ""),
     };
@@ -3229,7 +3239,7 @@ export function App() {
       )}
       {open?.mode === "paste" && <PastePlan stored={stored} now={now} weekStart={weekStart} onOpen={openPasted} onClose={() => setOpen(null)} />}
       {open?.mode === "many" && (
-        <SeveralEvents key={open.key} pasted={open.pasted} page={open.page} many={open.many} title={open.sent.title} from={open.sent.origin ?? undefined} me={me} apps={apps}
+        <SeveralEvents key={open.key} pasted={open.pasted} page={open.page} onKeep={open.keep} many={open.many} title={open.sent.title} from={open.sent.origin ?? undefined} me={me} apps={apps}
           visibility={defaultVisibility} chooseVisibility={chooseVisibility} audienceOf={audienceOf} onOpenOrigin={openOrigin} onAdd={addSent}
           onOne={open.page ? undefined : () => openSent(open.key, open.sent, open.many, true)} onClose={() => { settleArrival(open.key); setOpen(null); }} />
       )}

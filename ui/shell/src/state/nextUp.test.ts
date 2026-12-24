@@ -48,7 +48,7 @@ describe("a reminder that came", () => {
     try {
       let now = T0; Date.now = () => now;
       const notices = signal<{ id: number }[]>([{ id: 1 }, { id: 2 }]);
-      noteWentOff("Read", 1, notices, T0); noteWentOff("Missed", 2, notices, T0); noteWentOff("Quiet", 3, notices, T0);
+      noteWentOff({ text: "Read" }, 1, notices, T0); noteWentOff({ text: "Missed" }, 2, notices, T0); noteWentOff({ text: "Quiet" }, 3, notices, T0);
       now = T0 + 5_000; notices.value = [{ id: 2 }];
       now = T0 + 60_000; notices.value = [];
       expect(said()).toEqual(["Missed", "Quiet"]);
@@ -56,7 +56,7 @@ describe("a reminder that came", () => {
   });
   it("still waits when newer notices pushed its own away", () => {
     const notices = signal([{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }]);
-    noteWentOff("Pushed", 1, notices);
+    noteWentOff({ text: "Pushed" }, 1, notices);
     notices.value = [{ id: 2 }, { id: 3 }, { id: 4 }, { id: 5 }];
     expect(said()).toEqual(["Pushed"]);
   });
