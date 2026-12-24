@@ -2,6 +2,7 @@
 // type, and one press asks their model for a command. The answer is there to be read; "Put at the prompt" types it, and never Enter.
 import { Button, Icon, IconButton, Kbd, Spinner, formatShortcut, useFocusScope } from "@mini/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { riskOf } from "../copilot";
 import { maskedText } from "../secretCover";
 import { REPLY_TOKENS, WORDS_MAX, askFailed, readSuggestion, sayRequest, sentWith, type Suggestion } from "./ask";
 import { matchNote, matchesFor, type Match } from "./find";
@@ -93,6 +94,9 @@ export function SayView({ pane }: { pane: Pane }) {
   };
 
   const cover = (t: string) => (pane.session.covering ? maskedText(t) : t);
+  // The keyboard stays in the field while the model answers, so the answer is said: the command, what it does, and its warning.
+  const risk = step.at === "ready" ? riskOf(step.got.command, pane.os) : null;
+  const spoken = step.at === "asking" ? `Asking ${ready?.model.name ?? "your model"}…` : step.at === "ready" ? [`The command is “${cover(step.got.command)}”.`, step.got.does, risk && `${risk.level === "danger" ? "Check this one." : "Take care."} ${risk.why}`].filter(Boolean).join(" ") : "";
   const field = (
     <div class="say-field">
       <Icon name="term" size={16} />
@@ -135,7 +139,7 @@ export function SayView({ pane }: { pane: Pane }) {
           <p>It answers with a command for you to read. Nothing runs until you press Enter in the terminal.</p>
         </Consent>
       )}
-      {step.at === "asking" && <div class="say-wait" role="status"><Spinner /><span>{`Asking ${ready?.model.name ?? "your model"}…`}</span><Button size="sm" onClick={back}>Cancel</Button></div>}
+      {step.at === "asking" && <div class="say-wait"><Spinner /><span>{`Asking ${ready?.model.name ?? "your model"}…`}</span><Button size="sm" onClick={back}>Cancel</Button></div>}
       {step.at === "failed" && (
         <div class="say-failed">
           <p role="alert">{step.refused && <b>The answer was not used. </b>}{step.why}</p>
@@ -149,7 +153,7 @@ export function SayView({ pane }: { pane: Pane }) {
         <div class="say-got">
           <p class="say-words">{`“${sofar?.words.join("”, then “") ?? ""}”`}</p>
           <Command pane={pane} line={step.got.command} main onNote={setNote} extra={<Button size="sm" kind="ghost" onClick={fresh}>Start again</Button>}>
-            {step.got.does && <p class="say-does" role="status">{step.got.does}</p>}
+            {step.got.does && <p class="say-does">{step.got.does}</p>}
           </Command>
           <PaneNote pane={pane} note={note} />
           {step.got.parts.length > 0 && <dl class="say-parts">{step.got.parts.map((x) => <div key={x.text}><dt><code>{x.text}</code></dt><dd>{x.means}</dd></div>)}</dl>}
@@ -165,7 +169,7 @@ export function SayView({ pane }: { pane: Pane }) {
   return (
     <Frame pane={pane} label="Say what you want done" near onKeyDown={key}>
       {/* Above the prompt the field is drawn as the lowest line (sayit.css), so it stays where it is while what is over it grows. */}
-      <div class="say-in" ref={box}>{field}{body}{foot}</div>
+      <div class="say-in" ref={box}>{field}{body}{foot}<div class="sr-only" role="status">{spoken}</div></div>
     </Frame>
   );
 }

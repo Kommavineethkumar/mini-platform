@@ -804,6 +804,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .du-write { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); }
 .du-write > :first-child { flex: 1 1 200px; min-width: 0; }
 .du-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-left: calc(-1 * var(--sp-2)); }
+/* "Catch up on meetings" (CatchUpDialog.tsx): each meeting is a small heading with its lines under it. */
+.catch-up { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); }
+.cu-list { align-self: stretch; margin: 0; padding: 0; list-style: none; }
+.cu-meeting { padding: var(--sp-3) 0; }
+.cu-meeting + .cu-meeting { border-top: 1px solid var(--hair-0); }
+.cu-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-1); }
+.cu-title { flex: 1 1 200px; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: 600; overflow-wrap: anywhere; }
+.cu-day { color: var(--muted); font-size: var(--fs-sm); font-weight: 400; }
 /* What a search found in what was written down in meetings (SaidLines.tsx). */
 .said-found { flex: none; display: flex; flex-direction: column; padding: var(--sp-2) var(--sp-35); border-bottom: 1px solid var(--hair); }
 .said-head { margin: 0; color: var(--muted); font-size: var(--fs-sm); }

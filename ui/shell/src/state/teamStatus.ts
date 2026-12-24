@@ -11,14 +11,14 @@ import { scopeFor } from "./collabScope";
 import type { Cover } from "./cover";
 import { parseCoreDoc, readCoreRoom, writeCoreRoom, type CoreOp } from "./coreRooms";
 import { bareId, eventIn } from "./itemDiscussions";
-import { missedOps, patchEntries } from "./itemDiscussionsLogic";
+import { missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
 import { CORE } from "./layout";
 import { PREVIEW } from "./packPreview";
 import { peopleHere } from "./peopleHere";
 import { selfWindowId } from "./runtimeBus";
 import { contexts, eventTaps } from "./store";
 import { reachable } from "./teamShelf";
-import { cleanStatus, isOver, parseStatus, statusEntryId, statusSays, statusValue, whoSees, type End, type TeamStatus } from "./teamStatusLogic";
+import { cleanStatus, isAway, isOver, parseStatus, statusEntryId, statusSays, statusValue, whoSees, type End, type TeamStatus } from "./teamStatusLogic";
 import { visibleInterval } from "./visibleInterval";
 
 const enc = encodeURIComponent;
@@ -26,6 +26,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 
 /** The form in "Here now" is open. */
 export const statusForm = signal(false);
+/** "Before you go" (frame/BeforeYouGo.tsx) is offered under the person's own row: for the place in front when they said that they are away. `up`: it has something to show. */
+export const beforeGo = signal<{ scope: CollabScope; up: boolean } | null>(null);
 
 // ---------------------------------------------------------------- where
 
@@ -63,6 +65,8 @@ const current = computed<ReadonlyMap<string, TeamStatus>>(() => new Map([...(roo
 /** What a teammate in the workspace in front says of themselves now. */
 export const statusOf = (userId: string): TeamStatus | undefined => current.value.get(userId);
 export const myStatus = computed<TeamStatus | undefined>(() => { const me = statusScope.value?.self?.id; return me ? current.value.get(me) : undefined; });
+/** The person says that they are away. Undefined while nobody can tell. */
+export const amAway = computed<boolean | undefined>(() => (room.value?.status !== "ready" ? undefined : !!myStatus.value && isAway(myStatus.value)));
 const statusIn = (scope: CollabScope | undefined, id: string): TeamStatus | undefined => { const at = room.value?.scope; return !scope || (scope.account === at?.account && bareId(scope.workspaceId) === bareId(at?.workspaceId)) ? statusOf(id) : undefined; };
 /** "Leo says: Back on Monday", for a choice about a person in `scope`; "" when they say nothing, or it is another workspace's. */
 export function statusHint(scope: CollabScope | undefined, person: { id: string; name: string }): string {
@@ -84,15 +88,20 @@ function load(scope: CollabScope): Promise<void> {
   const under = reads.get(scope.key);
   if (under) return under;
   const read = (async () => {
-    const have = room.peek(), whole = have?.status !== "ready";
+    const have = room.peek(), whole = have?.status !== "ready", since = whole ? 0 : have.head;
+    const lost = () => { const now = room.peek(); return now?.scope.key === scope.key && startedOver(since, now); };
+    let again = false;
     try {
-      const doc = await readCoreRoom(scope, "status", whole ? 0 : have.head), cur = room.peek();
-      if (!doc || cur?.scope.key !== scope.key) return;
+      const doc = await readCoreRoom(scope, "status", since), cur = room.peek();
+      again = lost();
+      if (again || !doc || cur?.scope.key !== scope.key) return;
       put(scope, { status: "ready", head: whole ? doc.head : Math.max(cur.head, doc.head), entries: patchEntries(whole ? new Map() : cur.entries, doc, parse) });
     } catch (e) {
+      again = lost();
+      if (again) return;
       const closed = e instanceof HostError && (e.status === 403 || e.status === 404);
       put(scope, { status: "failed", ...(closed ? { entries: new Map() } : {}) });
-    } finally { reads.delete(scope.key); }
+    } finally { reads.delete(scope.key); if (again) await load(scope); }
   })();
   reads.set(scope.key, read);
   return read;
@@ -270,7 +279,7 @@ export function wireStatus(): void {
         untracked(() => {
           const r = room.peek();
           if (key !== was) {
-            was = key; tidied = 0; asked = new Set(); statusForm.value = false;
+            was = key; tidied = 0; asked = new Set(); statusForm.value = false; beforeGo.value = null;
             room.value = scope && { scope, head: 0, status: "loading", entries: new Map() };
             if (scope) void load(scope);
             if (now) void tellOthers();
@@ -302,5 +311,5 @@ export function wireStatus(): void {
 export function resetStatusForTests(): void {
   for (const stop of stops ?? []) stop();
   stops = null; asked = new Set(); freshAt = 0; reads.clear();
-  batch(() => { room.value = null; names.value = { key: "", of: new Map() }; statusForm.value = false; clock.value = Date.now(); });
+  batch(() => { room.value = null; names.value = { key: "", of: new Map() }; statusForm.value = false; beforeGo.value = null; clock.value = Date.now(); });
 }
