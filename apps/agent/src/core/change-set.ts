@@ -47,7 +47,7 @@ export function waiting(p: Platform, onAsk?: () => void): Platform {
       const expired = w.status === "expired";
       return {
         status: "denied", invocation: "",
-        error: { code: expired ? "request_expired" : "request_denied", message: expired ? "The request expired before anyone answered." : w.note ? `Denied: ${w.note}` : "Denied in Requests." },
+        error: { code: expired ? "request_expired" : "request_denied", message: expired ? "The request expired before anyone answered." : w.note ? `Not allowed: ${w.note}` : "Not allowed in Requests." },
       };
     }
     return res;

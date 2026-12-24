@@ -72,9 +72,9 @@ const allow = (yes: string, no: string, noForYou?: string, yesForYou?: string): 
 
 /** One writer per policy key. A key without a writer still reads, as "Title: value." (see `fallback`). */
 const WRITERS: Record<string, Writer> = {
-  "agent.allowAsk": allow("You may let the agent work with “Ask first”: it asks before changing anything.", "You can't choose “Ask first” for the agent.", "It is not offered when you start the agent."),
+  "agent.allowAsk": allow("You may let the agent work with “Ask first”, where it asks before changing anything.", "You can't choose “Ask first” for the agent.", "It is not offered when you start the agent."),
   "agent.allowFull": allow("You may let the agent make changes in Mini without asking. It still asks before anything leaves Mini or is deleted.", "You can't let the agent make changes without asking.", "The agent asks before it changes anything, or only reads."),
-  "agent.allowRead": allow("You may set the agent to “Look only”: it changes nothing.", "You can't choose “Look only” for the agent."),
+  "agent.allowRead": allow("You may set the agent to “Look only”, where it changes nothing.", "You can't choose “Look only” for the agent."),
   "agent.fullModeForGuests": (on: boolean) => on ? { text: "Guests may let the agent make changes in Mini without asking too.", forYou: "This matters only if your role is guest." } : { text: "For guests the agent asks first, or only looks.", forYou: "This matters only if your role is guest.", locks: true },
   "agent.stain": (v: unknown) => {
     const r = asStain(v);

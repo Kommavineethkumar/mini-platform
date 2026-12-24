@@ -115,7 +115,7 @@ export function ScheduleForm({ recipe, inputs, current, shared, busy, onSave, on
         <summary>More about this schedule</summary>
         <ul class="run-sched-facts">
           <li>{`What runs: a copy of ${parts} as the note is now. Editing the note changes nothing until you update the schedule.`}</li>
-          <li>{`${mode.name} mode: ${mode.what}`}</li>
+          <li>{`${mode.name}: ${mode.what}`}</li>
           {asking.length > 0 && <li>{asking.length === 1 ? `Step ${asking[0]} asks you first, so it is skipped when the note runs on its own.` : `Steps ${asking.join(", ")} ask you first, so they are skipped when the note runs on its own.`}</li>}
           {recipe.prompt && <li>The Agent part runs in the background; its answer shows under Recent runs.</li>}
           {given.length > 0 && <li>{`With ${given.map((i) => `${i.label}: ${inputs[i.name]}`).join(", ")}.`}</li>}
