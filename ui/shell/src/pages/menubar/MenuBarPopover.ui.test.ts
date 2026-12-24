@@ -364,6 +364,21 @@ describe("the menu bar popover", () => {
     expect(text()).toContain("Focus block complete");
   });
 
+  it("says a newer Focus's live entry once too, and how long is left of what counts down", async () => {
+    const now = Date.now();
+    const entry = (key: string, o: object) => ({ key, appId: "dev.mini.schedule", appName: "Schedule", title: "Your meeting is on", subtitle: "Counting down to the end", actions: [{ id: "join.t", label: "Join" }], ...o });
+    const focus = { ...entry("dev.mini.focus/block", { endsAt: now + 600_000 }), appId: "dev.mini.focus", appName: "Focus", title: "Focus" };
+    const row = { appId: "dev.mini.focus", widget: "active", title: "Focus", text: "10 min left" };
+    const counts = { requests: 0, urgent: 0, activities: 2 };
+    await show(model({ ...ASK, activities: [focus, entry("dev.mini.schedule/meeting-reminder", { endsAt: now + 11.5 * 60_000 })], widgets: [row], counts }));
+    const rows = () => [...root.querySelectorAll("[aria-label='Working now'] .mb-act")].map((x) => x.textContent);
+    expect(rows()).toEqual(["Your meeting is on12 min leftJoin"]);
+    await show(model({ ...ASK, activities: [focus, entry("dev.mini.schedule/meeting-reminder", { endsAt: now + 30_000 })], counts }));
+    expect(rows()).toEqual(["Focus10 min leftJoin", "Your meeting is onUnder a minute leftJoin"]);
+    await show(model({ ...ASK, activities: [entry("dev.mini.schedule/meeting-reminder", { title: "The planned time is up", subtitle: "Your event was planned to end now", ended: true, actions: [] })], counts }));
+    expect(rows()).toEqual(["The planned time is upYour event was planned to end now"]);
+  });
+
   it("announces a request that arrives while it is open, once", async () => {
     const live = () => root.querySelector("[aria-live=polite]")?.textContent;
     await show(model());
