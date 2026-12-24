@@ -11,8 +11,16 @@ figure, sort, and nothing of that is lost when the page changes.
 | Reading the table, when, and what is said when the page cannot be read | The Browser's page watcher ([page-watch.md](page-watch.md)): a watch with a `table`, as `part` makes one of a part | The page's address and which table on it |
 | Putting it into the file | Tables: `tables.page.start.v1` and `tables.page.update.v1` (`apps/tables/src/pageMerge.ts`, `pageLink.ts`) | The file, the page's table as it was the last time, and the page's name and address to say where it is from |
 
-The Browser sends the whole table after every check that could read it, so Tables never asks the Browser for anything. Tables compares three tables: the page the last time, the page
-now, and the file as it is now.
+The Browser sends the whole table after every check that could read it, so Tables never asks the Browser for anything. Tables compares three
+tables: the page the last time, the page now, and the file as it is now.
+
+The watch is the person's, so it stands in Watched pages like any other, with the page's troubles, quiet hours and pace. Its `table`
+(`apps/browser/src/watch/table/ref.ts`) says which table of the page it is: its name, its columns and its place. It is found again by those
+(`findTable`), and when two fit equally well none is taken. A table in the page's own HTML is read from there; one that a script fills in is
+read from the page opened out of sight.
+
+`browser.table.keep.v1` `{url, title, table, take, every}` sets it up: a first look, the file, and only then the watch goes on. It is for the
+Browser's own window alone. No agent, no recipe and no other app can start, move or end such a table.
 
 ## What changes in the file
 
@@ -40,9 +48,9 @@ now, and the file as it is now.
 ## When it pauses
 
 Wrong data is worse than old data. The update stops, writes nothing, says why in one sentence, and goes on only when the person says so
-("Use it as it is now") or the page is as before again:
+("Go on with the page as it is now") or the page is as before again:
 
-* the table is not on the page (`part_gone` in the watcher, told after two checks);
+* the table is not on the page (`table_gone` in the watcher, told after two checks);
 * a column that is followed is not there: `The table has no column “Price” any more. It has “Cost” now.`;
 * a table without names for its columns has more or fewer of them;
 * a column held numbers and now holds words, or the other way round: a column was put in, or two changed places under the same names;
@@ -50,16 +58,32 @@ Wrong data is worse than old data. The update stops, writes nothing, says why in
 * fewer than one in five of the rows are ones it had (five rows or more), or most of its rows are no longer in the file.
 
 It **waits**, and tries again at the next check, while the file has changes in Tables that are not saved, another program has it open, or
-somebody saved it at that very moment (after four tries). The page's table is kept meanwhile, so it goes in as soon as the way is free. Nothing of the page is lost meanwhile, because it is always compared with the last time that was
+somebody saved it at that very moment (after four tries). The page's table is kept meanwhile, so it goes in by itself right after the save. Nothing of the page is lost meanwhile, because it is always compared with the last time that was
 written.
+
+A pause is told once, all such tables in one notice.
+
+## The screens
+
+| Where | What | Code |
+| --- | --- | --- |
+| Get a table from this page | The tick "Keep it up to date in Tables" and how often. The panel's buttons become one, "Make the table". Without a folder it asks for one and goes on by itself | `apps/browser/src/ui/KeepTable.tsx` |
+| Over the table in Tables | One line: which page, what changed last and when, with **Show them** for those rows alone; or why it is paused, with **Open the page** and **Go on with the page as it is now**. Stop following is in its menu, with Undo | `apps/tables/src/Followed.tsx` |
+| Watched pages | The row names the file and says when it is paused. Its panel has the file, the pace, Update now, what rows go by, and Stop | `apps/browser/src/ui/WatchTable.tsx` |
+
+"Show them" looks for the moment of the last change in the ordinary search. When a later change comes, that search is cleared, since it would hide rows.
 
 ## Two people in one file
 
 Only the file as it is at that moment counts. It is read, changed cell by cell and put in place in one step, only if it is still byte for byte what
-was read (`replaceFile`); otherwise all of it is done again from the new file. A table shared in the team's rooms is no file and cannot follow a page.
+was read (`replaceFile`); otherwise all of it is done again from the new file. The host looks at the file's size and time once more right before
+it puts the new one in place (`was` of `host.fs rename`), because between a worker's look and its next call somebody else can save. A table shared in the team's rooms is no file and cannot follow a page.
 
 ## Limits
 
 Pages out of a private tab are never followed. The page is read signed in nowhere, so what only a signed-in person sees cannot be followed, and that is
 said at the start. A page's table is read up to 2,000 rows, 60 columns and 600 KB; of a longer one (or of a list that loads as it scrolls) no row is
-called gone. The file may be up to 4 MB. CSV and TSV only: Mini's workers cannot open a zip. An agent cannot start or change such a link.
+called gone. Reading 2,000 rows out of a page
+takes about half a second in a worker, and putting them in the file as much. The file may be up to 4 MB. A program that had the file open all the while and saves its old copy over it
+has, for Mini, the person's own edits in it: those cells stay as they are and are marked "Yours kept". A file that was renamed or moved pauses
+the table, with the way to stop it. CSV and TSV only: Mini's workers cannot open a zip. An agent cannot start or change such a link.
