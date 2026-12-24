@@ -250,11 +250,14 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.20.0",
+    "version": "1.21.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
-          "agent.ask.v1"
+          "agent.ask.v1",
+          "notes.search.v1",
+          "notes.update.v1",
+          "teamboard.work.tasks.v1"
         ]
       },
       "host.fs": {
@@ -547,7 +550,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.57.0",
+    "version": "0.58.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -601,7 +604,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.34.0",
+    "version": "1.35.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},

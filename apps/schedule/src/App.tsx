@@ -134,6 +134,8 @@ import { isTeamWorkspace } from "@mini/types/workspace";
 import { ME_KEY, readMeIds, remindersOn, withMe } from "./reminders";
 import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
 import { OpenFocus } from "./OpenFocus";
+import { OnTasks } from "./OnTasks";
+import { ADD_WORDS, addEvent, canAddEvent } from "./addToTask";
 import { StripNotes } from "./TakeNotes";
 import type { EventMeeting, Fold } from "./EventKnown";
 import { comingSaid, leadSaid, talkSaid } from "./foldSaid";
@@ -446,6 +448,8 @@ export function App() {
   const noteTodosRef = useRef(labs.noteTodos);
   noteTodosRef.current = labs.noteTodos;
   const asked = (s: (typeof OVERLAY_SOURCES)[number]) => shownRef.current[s] && (s !== "notes" || noteTodosRef.current);
+  /** Whether the open event shows its line about Board tasks (OnTasks.tsx): then its More menu leaves out "Add to a task…". */
+  const [taskLine, setTaskLine] = useState(false);
   const { clock: secondClock, dialog: clockDialog } = useSecondClock(labs.secondClock, now, hour12);
   // Which way the river runs, remembered on this device (a narrow pane always runs down, whatever is chosen).
   const [riverLayout, setRiverLayout] = useState<RiverLayout>("vertical");
@@ -2331,6 +2335,16 @@ export function App() {
     const kept = bring.of(to.event), n = kept ? broughtTo(kept, to).length : 0;
     return [{ id: "ready", title: "Have ready", said: n > 0 ? countSaid(n) : undefined, body: <BringList key={`${to.event}@${to.day ?? ""}`} store={bring} to={to} last={lastEnded(s.value, day)} title={s.value.title} shared={!s.private && scope.kind !== "personal"} current={() => roomFor(s.private) === source} /> }];
   };
+  /** "Meetings on Board tasks" (Labs, addToTask.ts): only for an event that everyone on this place's Board sees, and not for time set aside for a task, which names it already. */
+  const onTasks = (s: Stored, day: string): ComponentChildren => {
+    const allowed = () => canAddEvent({ at: mini.context, scope: room.scope, onlyMe: s.private }) && roomFor(false) === room;
+    if (!labs.eventTasks || boardTaskOf(s.value) || !allowed()) return undefined;
+    const back = { eventId: s.id, day: oneOff(s.value) ? dayKey(s.value.start) : day };
+    return <OnTasks back={back} current={allowed} onShown={setTaskLine} work={() => {
+      const saved = room.get(s.id);
+      return !saved ? ADD_WORDS.gone : saved.pending ? ADD_WORDS.onItsWay : addEvent(back, saved.value.title, Date.now()) ?? ADD_WORDS.badId;
+    }} />;
+  };
   // "Find a time" (Labs, findTime.ts): goes by what is on this schedule and in the Only me room, never the event being edited.
   // Without it the form still says when someone on the event shares that they are busy then.
   const finderFor = (id: string, folded = false): EventDialogProps["finder"] => labs.findTime ? (value, onPick, series) => (
@@ -2882,12 +2896,13 @@ export function App() {
           meeting={meetingFor(editing, open.day)}
           landed={(changed) => <LandedLine landed={landed} now={now} hour12={hour12} inSight={() => true} dialog={{ changed, onMoved: () => setOpen(null) }}
             moves={landed.moves.filter((m) => m.block.private === editing.private && m.block.eventId === editing.id && (!m.block.repeating || m.block.day === open.day))} />}
+          onTasks={onTasks(editing, open.day)}
           about={shared && !editing.private ? undefined : forTodos(editing.value) ?? forDate(editing.value) ?? forTask(editing.value.about, labs.fitTasks
             ? <TaskBlockMore value={editing.value} tasks={fit.tasks} focusHere={fit.focusHere} now={now} /> : undefined)}
           elsewhere={elsewhere}
           apps={apps} onOpenOrigin={openOrigin}
           doing={doingFor(editing, open.at, open.day)}
-          onSend={(value) => void sendEvent(editing, value, open.day)} onToTask={(value) => void eventOnTask(editing, value.title, open.day)}
+          onSend={(value) => void sendEvent(editing, value, open.day)} onToTask={taskLine ? undefined : (value) => void eventOnTask(editing, value.title, open.day)}
           alsoThen={askingWho?.mine?.answer === "no" ? undefined : alsoThen(editing.private)}
           onClose={() => setOpen(null)}
         />

@@ -314,7 +314,6 @@ export type LabId =
   | "termsexplained"
   | "pagebeside"
   | "copytable"
-  | "pdfreferences"
   | "pdfreviewmarks"
   | "teammarks"
   | "jsonview"
@@ -468,7 +467,12 @@ export type LabId =
   | "tablemath"
   | "pdfechoes"
   | "learnwords"
-  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps" | "findSaid" | "catchUp";
+  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps" | "findSaid" | "catchUp" | "eventtasks"
+  | "hourtargets"
+  | "filestory"
+  | "filestable"
+  | "smallpdf"
+  | "coverpdf";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -1438,6 +1442,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Fill in a form or a contract on its own pages: type in its boxes or on its lines, tick, put today's date and your signature, then save a filled copy beside the original.",
     where: "Reader, with a PDF open: More, \"Fill in and sign\", or the line it shows on a form",
     switch: { kind: "app", app: READER_APP, key: "labsFillSign" },
+  },
+  {
+    id: "coverpdf",
+    name: "Cover details in a PDF",
+    sentence: "Cover names, account numbers, addresses or a part of a page, and save a copy they are really gone from. Mini finds what people usually cover, and looks through the copy before it is saved.",
+    where: "Reader, with a PDF open: More, \"Cover details…\"",
+    switch: { kind: "app", app: READER_APP, key: "labsCoverPdf" },
   },
   // Frontier (frontier.html#quiet-hour): a timed Do Not Disturb with an honest account at the end.
   {
@@ -2674,6 +2685,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsCatchUp" },
   },
   {
+    id: "eventtasks",
+    name: "Meetings on Board tasks",
+    sentence: "Add an event to a task on the Board. The task lists the meeting with when it is next, and says so when it comes after the due date; the event says which tasks it is on. An Only me event in a team stays off the Board.",
+    where: "Schedule, an open event: \"Add to a task…\"",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsEventTasks" },
+  },
+  {
     id: "todos",
     name: "To-dos in one place",
     sentence: "Every open checkbox from all your notes on one page, grouped by the date in the line. Tick one there and it is ticked in its note, with Undo for a few seconds; press its words to open the note at that line.",
@@ -3036,6 +3054,27 @@ export const LABS: readonly Lab[] = [
     sentence: "Puts several PDFs and pictures into one, takes pages out, turns them, changes their order or splits a PDF up, on this device. It always makes a new file, and the text in it can still be searched.",
     where: "Files: a PDF's More, \"Arrange pages…\", or with PDFs picked, their More: \"Put into one PDF…\"",
     switch: { kind: "app", app: FILES_APP, key: "labsPdfPages" },
+  },
+  {
+    id: "filestory",
+    name: "About this file",
+    sentence: "Says where a file came from and what uses it: the page it was saved from, the notes, tasks and files that point to it, its copies. When you rename or move a linked file, one press updates the link.",
+    where: "Files: a file's More, \"About this file\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsFileStory" },
+  },
+  {
+    id: "filestable",
+    name: "Make a table from these files",
+    sentence: "Reads a folder of invoices, receipts, letters or orders on this device and makes a table with a row for each file. Press a cell to see the place it came from. What Mini is not certain of, it asks.",
+    where: "Files: a folder's More, \"Make a table from these files…\", or with files picked, their More",
+    switch: { kind: "app", app: FILES_APP, key: "labsFilesTable" },
+  },
+  {
+    id: "smallpdf",
+    name: "Make a PDF smaller",
+    sentence: "Makes a small copy of a heavy PDF on this device: for a screen, or under the size a form allows. It says what makes the file heavy, and you can compare each page with its copy.",
+    where: "Files: a PDF's More, \"Make it smaller…\", or with PDFs picked, their More: \"Make PDFs smaller…\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsSmallPdf" },
   },
   {
     id: "grid",
