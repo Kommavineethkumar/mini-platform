@@ -13,7 +13,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- head */
 .bl-head > :not(.bl-sum) { flex: none; }
 .bl-head { display: flex; align-items: center; gap: var(--sp-2); }
-.bl-sum { flex: 1; min-width: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+.bl-sum { flex: 1; min-width: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); }
 .bl-filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .bl-filters > :first-child:has(input) { flex: 1 1 120px; }
 .bl-filters > .mini-chips { flex-basis: 100%; }

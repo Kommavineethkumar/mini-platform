@@ -38,9 +38,10 @@ afterEach(() => { act(() => render(null, root)); root.remove(); __resetRoomsForT
 const draw = () => act(() => render(h(RoomsList, { onMenu: vi.fn() }), root));
 
 describe("the Rooms sidebar", () => {
-  it("first run: the Loose arrangement, one sentence and one button", () => {
+  it("first run: the panes on screen, one sentence and one button", () => {
     draw();
-    expect(root.querySelector('[role="group"][aria-label="Loose arrangement"]')).not.toBeNull();
+    expect(root.querySelector(".rm-here.loose .rm-name")?.textContent).toBe("On screen now");
+    expect(root.querySelector('[role="group"][aria-label="Panes on screen, not saved as a room"]')).not.toBeNull();
     expect(root.textContent).toContain("Rooms remember how you arrange your panes.");
     const save = root.querySelector<HTMLButtonElement>(".rm-here.loose .rm-save")!;
     expect(save.textContent).toBe("Save as room");
@@ -115,12 +116,14 @@ describe("the Rooms sidebar", () => {
     expect(document.activeElement?.classList.contains("rm-add") || document.activeElement?.classList.contains("rm-name")).toBe(true);
   });
 
-  it("puts tabs in no room in the hallway", () => {
+  it("lists tabs in no room under those words, never the spec's names for them", () => {
     sidebarEntries.value = [entry("term", "build log")];
     draw();
     const head = root.querySelector<HTMLButtonElement>(".rm-hall-head .t")!;
-    expect(head.textContent).toContain("Hallway");
+    expect(head.textContent).toContain("Not in a room");
     expect(root.querySelector('[aria-label^="build log"]')).not.toBeNull();
+    const heard = [...root.querySelectorAll("[aria-label], [title]")].map((el) => `${el.getAttribute("aria-label") ?? ""} ${el.getAttribute("title") ?? ""}`).join(" ");
+    expect(`${root.textContent} ${heard}`).not.toMatch(/hallway|loose/i);
   });
 });
 
