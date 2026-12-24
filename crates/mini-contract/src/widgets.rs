@@ -582,8 +582,8 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
         check_open(f.get("open"), "footer")?;
     }
     if let Some(c) = o.get("chosen").filter(|c| !c.is_null()) {
-        if !c.as_object().is_some_and(|c| text_or_none(c, "text") && text_or_none(c, "gone")) {
-            return Err(inv("chosen needs text or gone"));
+        if !c.as_object().is_some_and(|c| text_or_none(c, "text") && text_or_none(c, "gone") && text_or_none(c, "ask")) {
+            return Err(inv("chosen needs text, gone or ask"));
         }
     }
     Ok(())
@@ -681,8 +681,8 @@ mod tests {
     #[test]
     fn what_was_chosen_is_checked() {
         let with = |c: Value| validate_data(&json!({"kind": "metric", "value": 1, "chosen": c}));
-        assert!(with(json!({"text": "Website"})).is_ok() && with(json!({"gone": "note"})).is_ok() && with(Value::Null).is_ok());
-        assert!(with(json!({"text": 3})).is_err() && with(json!("Website")).is_err());
+        assert!(with(json!({"text": "Website"})).is_ok() && with(json!({"gone": "note"})).is_ok() && with(json!({"ask": "note"})).is_ok() && with(Value::Null).is_ok());
+        assert!(with(json!({"text": 3})).is_err() && with(json!({"ask": true})).is_err() && with(json!("Website")).is_err());
     }
 
     #[test]

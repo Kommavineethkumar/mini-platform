@@ -92,7 +92,7 @@ export function checkWidgetData(v: unknown): string | null {
     if (!isObj(v.footer) || typeof v.footer.text !== "string") return "footer needs text";
     if (!goodOpen(v.footer.open)) return "footer.open needs app";
   }
-  if (v.chosen !== undefined && v.chosen !== null && !(isObj(v.chosen) && optStr(v.chosen, "text") && optStr(v.chosen, "gone"))) return "chosen needs text or gone";
+  if (v.chosen !== undefined && v.chosen !== null && !(isObj(v.chosen) && optStr(v.chosen, "text") && optStr(v.chosen, "gone") && optStr(v.chosen, "ask"))) return "chosen needs text, gone or ask";
   return null;
 }
 

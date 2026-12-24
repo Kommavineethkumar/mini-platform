@@ -2,7 +2,7 @@
 // the options (`widgets[].options`), the placement keeps the answers in its `input`, and the widget's own data says what was chosen.
 // Which sheet is open is here; frame/WidgetChoices.tsx draws it, for the sidebar, the top bar and the Widget Gallery alike.
 import { signal } from "@preact/signals";
-import { readWidgetChoices, withWidgetOption, type WidgetChoice, type WidgetData, type WidgetOption } from "@mini/types";
+import { readWidgetChoices, readWidgetNone, withWidgetOption, type WidgetChoice, type WidgetData, type WidgetOption } from "@mini/types";
 import { api } from "../api/client";
 import { appById, dismissToast, toast } from "./store";
 import { audienceFilter } from "./widgetAudience";
@@ -39,25 +39,35 @@ export function titleWithChoice(w: Ref, title: string): string {
 }
 
 const lower = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
-/** The line of a widget whose chosen note, event or board is gone: it shows what it shows by default, and says so. */
-export function goneLine(w: Ref): StatusLine | null {
-  const gone = chosenOf(w)?.gone;
-  const o = gone ? optionsOf(w).find((x) => x.id === gone) : undefined;
-  if (!o) return null;
-  const shows = o.choices?.find((c) => c.value === (o.default ?? o.choices?.[0]?.value))?.label;
-  return { tone: "info", text: `That ${lower(o.label)} is not here.${shows ? ` Showing: ${shows}.` : ""}`, ...(canChoose(w) ? { action: "choose" as const, actionLabel: "Choose" } : {}) };
+/** "Choose a recipe": the name of an option as the thing to choose. */
+const chooseOne = (o: WidgetOption): string => `Choose ${/^[aeiou]/i.test(o.label) ? "an" : "a"} ${lower(o.label)}`;
+/**
+ * The line of a widget whose chosen note, event or board is gone: it shows what it shows by default, and says so. And of one that has
+ * nothing to show until something is chosen ("One note"): its button opens the sheet.
+ */
+export function choiceLine(w: Ref): StatusLine | null {
+  const chosen = chosenOf(w), find = (id?: string) => (id ? optionsOf(w).find((x) => x.id === id) : undefined);
+  const gone = find(chosen?.gone), ask = find(chosen?.ask);
+  const button = (label: string) => (canChoose(w) ? { action: "choose" as const, actionLabel: label } : {});
+  if (gone) {
+    const shows = ask ? undefined : gone.choices?.find((c) => c.value === (gone.default ?? gone.choices?.[0]?.value))?.label;
+    return { tone: "info", text: `That ${lower(gone.label)} is not here.${shows ? ` Showing: ${shows}.` : ""}`, ...button(ask ? "Choose another" : "Choose") };
+  }
+  return ask ? { tone: "info", text: "Nothing chosen yet", ...button(chooseOne(ask)) } : null;
 }
 
 /** Where a widget on screen is placed, to open its sheet from its own card. */
 export function placeOf(w: SidebarWidget): ChoicePlace { return topbarWidgets.peek().includes(w) ? "topbar" : "sidebar"; }
 export const openChoices = (place: ChoicePlace, id: string): void => { choiceAsk.value = { kind: "placed", place, id }; };
 
+/** What `from` answered: the choices, and with none of them what makes there be some, in the app's words. */
+export interface Choices { list: WidgetChoice[]; none?: string }
 /** What `from` answers for a widget that is set like this. Refused or failed is an error in words. */
-export async function askChoices(app: string, o: WidgetOption, input: Ref["input"]): Promise<WidgetChoice[]> {
-  if (!o.from || !buttonAllowed(appById.peek().get(app), o.from)) return [];
+export async function askChoices(app: string, o: WidgetOption, input: Ref["input"]): Promise<Choices> {
+  if (!o.from || !buttonAllowed(appById.peek().get(app), o.from)) return { list: [] };
   const r = await api.invoke({ action: o.from, input: input ?? {} });
   if (r.status === "denied") throw new Error(r.error.message);
-  return r.status === "pending" ? [] : readWidgetChoices(r.output);
+  return r.status === "pending" ? { list: [] } : { list: readWidgetChoices(r.output), none: readWidgetNone(r.output) };
 }
 
 export const SAME_THERE = "You have one that shows this already.";
