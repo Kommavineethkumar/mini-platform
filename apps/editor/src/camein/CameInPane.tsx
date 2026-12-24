@@ -52,7 +52,7 @@ export function CameInPane({ between, title, onOpen, onClose }: { between: Betwe
     const el = root.current;
     if (!el) return;
     if (file) { left.current = file.path; body.current?.scrollTo?.({ top: 0 }); body.current?.focus({ preventScroll: true }); return; }
-    const rows = [...el.querySelectorAll<HTMLElement>(".ci-list button")];
+    const rows = [...el.querySelectorAll<HTMLElement>(".ci-list [data-path]")];
     (rows.find((r) => r.dataset.path === left.current) ?? el.querySelector<HTMLElement>(".ci-find") ?? rows[0] ?? body.current)?.focus({ preventScroll: true });
   }, [file, !!all, error]);
 
@@ -69,7 +69,7 @@ export function CameInPane({ between, title, onOpen, onClose }: { between: Betwe
       if (k === "j") done(() => step(1)); else if (k === "k") done(() => step(-1));
       return;
     }
-    const rows = [...(root.current?.querySelectorAll<HTMLElement>(".ci-list button") ?? [])], n = rows.indexOf(el);
+    const rows = [...(root.current?.querySelectorAll<HTMLElement>(".ci-list [data-path]") ?? [])], n = rows.indexOf(el);
     if (typing && e.key === "ArrowDown") { if (rows[0]) done(() => rows[0]?.focus()); return; }
     const to = n < 0 ? null : listStep(e.key, n, rows.length);
     if (to !== null) done(() => rows[to]?.focus());
@@ -78,7 +78,7 @@ export function CameInPane({ between, title, onOpen, onClose }: { between: Betwe
   const words = q.trim().toLowerCase(), found = words ? files.filter((f) => f.path.toLowerCase().includes(words)) : files;
   const row = (f: GitDiffFile) => {
     const name = basename(f.path), dir = dirname(f.path);
-    return <li key={f.path}><ListRow icon={fileIcon(name)} title={name} sub={f.oldPath ? `${dir ? `${dir} · ` : ""}was ${f.oldPath}` : dir || undefined} meta={f.binary ? undefined : <Count added={f.additions} removed={f.deletions} />} tip={f.path} data-path={f.path} aria-label={`${f.path}, ${f.additions} added, ${f.deletions} removed`} onClick={() => setAt(f.path)} /></li>;
+    return <li key={f.path}><ListRow icon={fileIcon(name)} title={<>{name}{(dir || f.oldPath) && <span class="ci-dir">{f.oldPath ? `${dir ? `${dir}, ` : ""}was ${f.oldPath}` : dir}</span>}</>} meta={f.binary ? undefined : <Count added={f.additions} removed={f.deletions} />} tip={f.path} data-path={f.path} aria-label={`${f.path}, ${f.additions} added, ${f.deletions} removed`} onClick={() => setAt(f.path)} /></li>;
   };
   const name = file ? basename(file.path) : "";
   return (
@@ -97,7 +97,7 @@ export function CameInPane({ between, title, onOpen, onClose }: { between: Betwe
           <span class="rv-acts"><Button size="sm" onClick={onClose}>Done</Button></span>
         </>}
       </div>
-      {file && <div class="rv-what">{is?.is && <><span>{is.is.says}</span>{is.is.rows.length > 0 && <Count added={is.is.added} removed={is.is.removed} />}</>}<span class="s">{title}</span></div>}
+      {file && <div class="rv-what">{is?.is && <><span>{is.is.says}</span>{is.is.rows.length > 0 && <Count added={is.is.added} removed={is.is.removed} />}</>}</div>}
       <section ref={body} class="rv-body" tabIndex={-1} aria-label={file ? `What came in for ${name}` : "Files that came in"}>
         {error ? <div class="center"><Empty icon="warn" title={error} action={<Button size="sm" icon="refresh" onClick={() => again((n) => n + 1)}>Try again</Button>} /></div>
           : !all || (file && !is) ? <Waiting class="center"><Spinner color="var(--muted)" /></Waiting>
@@ -105,7 +105,7 @@ export function CameInPane({ between, title, onOpen, onClose }: { between: Betwe
             : is?.is?.rows.length ? <DiffView rows={is.is.rows} note={is.is.note} label={`What came in for ${name}`} />
             : <div class="center"><Empty icon="info" title={is?.is?.note ?? ""} /></div>)
           : <div class="ci-list">
-            {all.commits.length > 0 && <Disclosure title={all.more ? `The newest ${many(all.commits.length, "commit")}` : many(all.commits.length, "commit")}>
+            {all.commits.length > 0 && <Disclosure defaultOpen={all.commits.length <= 5} title={all.more ? `The newest ${many(all.commits.length, "commit")}` : many(all.commits.length, "commit")}>
               <ul class="ci-commits">{all.commits.slice(0, 50).map((c) => <li key={c.sha}><span class="w">{c.subject}</span><span class="d">{c.author}, {whenWords(c.at, Date.now())}</span></li>)}{all.commits.length > 50 && <li class="d">and {many(all.commits.length - 50, "more commit")}</li>}</ul>
             </Disclosure>}
             {files.length > FILTER_FROM && <input class="ci-find" type="search" aria-label="Find a file that came in" placeholder="Type part of a file's name" value={q} spellcheck={false} autocomplete="off" onInput={(e) => setQ(e.currentTarget.value)} />}

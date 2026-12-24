@@ -27,7 +27,7 @@ const io = (dir: string, editor = true, deny: string[] = []): PullIo => ({
     asked.push(a);
     if (!editor) return null;
     const files = git(dir, "diff", "--name-only", a.from, a.to).split("\n").filter(Boolean);
-    const names = a.examples.flatMap((e) => { const at = (rev: string) => { try { return git(dir, "show", `${rev}:${e}`).match(/^\w+(?==)/gm) ?? []; } catch { return []; } }; const was = at(a.from); return at(a.to).filter((n) => !was.includes(n)); });
+    const names = a.examples.flatMap((e): string[] => { const at = (rev: string): string[] => { try { return git(dir, "show", `${rev}:${e}`).match(/^\w+(?==)/gm) ?? []; } catch { return []; } }; const was = at(a.from); return at(a.to).filter((n) => !was.includes(n)); });
     return { files: files.length, commits: shas(dir, a), changed: a.paths.filter((p) => files.some((f) => f === p || f.startsWith(`${p}/`))), names };
   },
 });
