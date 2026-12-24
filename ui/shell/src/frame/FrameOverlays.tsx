@@ -29,6 +29,7 @@ import { askSheet, wireAsk } from "../state/whoToAskStore";
 import { goalsSheet } from "../state/goalsStore";
 import { shapeSheet, starterSheet, storySheet } from "../state/starters";
 import { activitySheet, wireActivity } from "../state/teamActivity";
+import { rulesSheet, wireRules } from "../state/teamRulesOpen";
 import { linkedSheet, wireLinkedItems } from "../state/linkedItems";
 import { shelfSheet, wireShelf } from "../state/teamShelf";
 import { wireAlone } from "../state/teamSize";
@@ -125,6 +126,7 @@ const AwayDialog = lazyComponent(() => import("./AwayDialog").then((m) => m.Away
 const KickOffDialog = lazyComponent(() => import("./KickOffDialog").then((m) => m.KickOffDialog));
 const WrapUpDialog = lazyComponent(() => import("./WrapUpDialog").then((m) => m.WrapUpDialog));
 const WeekDialog = lazyComponent(() => import("./WeekDialog").then((m) => m.WeekDialog));
+const RulesDialog = lazyComponent(() => import("./RulesDialog").then((m) => m.RulesDialog));
 const GoalsDialog = lazyComponent(() => import("./GoalsDialog").then((m) => m.GoalsDialog));
 const StoryDialog = lazyComponent(() => import("./StoryDialog").then((m) => m.StoryDialog));
 const KeepShapeDialog = lazyComponent(() => import("./KeepShapeDialog").then((m) => m.KeepShapeDialog));
@@ -170,6 +172,12 @@ function ActivityMount() {
   return activitySheet.value ? <TeamActivity /> : null;
 }
 
+/** The team's rules: heard in every window, and looked at in the one that asks. */
+function RulesMount() {
+  useEffect(() => whenIdle(wireRules), []);
+  return rulesSheet.value ? <RulesDialog /> : null;
+}
+
 /** The two always-present live regions `announce()` writes to (state/announce.ts). */
 function LiveRegions() {
   return (
@@ -200,6 +208,7 @@ export function Overlays() {
       <ShelfMount />
       <LinkedMount />
       <ActivityMount />
+      <RulesMount />
       {starterSheet.value && <StarterDialog />}
       {shapeSheet.value && <KeepShapeDialog />}
       {storySheet.value && <StoryDialog />}

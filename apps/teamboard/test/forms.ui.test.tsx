@@ -1,0 +1,200 @@
+// @vitest-environment happy-dom
+// Request forms on the real shared board with real rooms: the window is Ana's, then Asha's or a view-only person's.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Ctx, Task } from "../src/core";
+import type { FormEntry } from "../src/forms";
+import { followNet } from "./followNet";
+import { device, teamNet, teamScope } from "./team";
+
+const h = vi.hoisted(() => ({ request: vi.fn(), collab: undefined as unknown, messages: undefined as unknown, who: vi.fn(), toast: vi.fn(), toastError: vi.fn(), command: new Set<(c: unknown) => void>() }));
+vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
+  view: { id: "main" }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }, settings: {},
+  get collab() { return h.collab && Object.assign(h.collab, { who: h.who }); }, get messages() { return h.messages; },
+  kv: { get: async () => undefined, set: async () => {}, delete: async () => {} }, call: async () => ({}), ui: { toast: h.toast, toastError: h.toastError, openView() {} },
+  on: (name: string, cb: (c: unknown) => void) => { if (name === "command") h.command.add(cb); return () => { h.command.delete(cb); }; },
+  onActive: () => () => {}, activeInterval: () => () => {}, portal: { request: h.request }, request: async () => ({}),
+} }));
+vi.mock("../src/live", async (original) => ({ ...(await original<object>()), useLiveSync: () => false }));
+vi.mock("../src/sidebar", () => ({ syncSidebar: vi.fn(async () => {}), onSidebarActivate: () => () => {} }));
+
+import { Board } from "../src/Board";
+
+const ANA = { id: "ana", name: "Ana" }, ASHA = { id: "asha", name: "Asha" }, PRIYA = { id: "priya", name: "Priya" };
+const FORMS = "board.forms", REQUESTS = "board.requests", ID = "form.design-1", SHARED: Ctx = { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" };
+const DESIGN: FormEntry = { v: 1, name: "Design request", about: "For anything that needs a designer", asks: [{ id: "q1", kind: "line", label: "What do you need?", need: true }, { id: "q2", kind: "choice", label: "How big?", need: true, choices: ["Small", "Large"] }, { id: "q3", kind: "text", label: "What is it for?" }], give: PRIYA, by: ASHA, at: 5 };
+const root = document.body.appendChild(document.createElement("div"));
+let net = teamNet(), portal = followNet(), me = ANA, canWrite = true, tasks: Task[] = [], fields: unknown[] = [], failing: Error | null = null;
+const open: { close(): void }[] = [];
+const task = (id: string, o: Partial<Task> = {}): Task => ({
+  id, title: `Task ${id}`, order: 1, boardId: "b1", workspaceId: "ws_1", projectId: "prj_1", column: "todo", notes: "", assignee: null, assigneeLabel: null, due: null, labels: [], fields: {},
+  createdBy: { id: "u1", name: "Teammate" }, via: null, createdAt: 1, updatedAt: 10, commentCount: 0, ...o,
+});
+
+beforeEach(() => {
+  net = teamNet(); portal = followNet(); me = ANA; canWrite = true; failing = null; fields = []; h.command.clear();
+  tasks = [task("a")];
+  h.collab = device(net, teamScope(ANA)); h.messages = portal.api("ana");
+  h.request.mockImplementation(async (_a: string, method: string, path: string, body?: Record<string, unknown>) => {
+    if (method === "GET" && path.endsWith("/board")) return {
+      board: { id: "b1", orgId: "org_1", workspaceId: "ws_1", projectId: "prj_1", workspace: { id: "ws_1", name: "Team" }, project: { id: "prj_1", name: "Launch" }, onboarded: true, fields,
+        columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }], doneColumn: "done" },
+      tasks, people: [ANA, ASHA, PRIYA].map((p) => ({ ...p, email: `${p.id}@x.test`, role: "member" })), can: { write: canWrite, columns: false },
+    };
+    if (method === "GET" && path.replace(/^\//, "") === "me") return { user: me };
+    if (method === "POST" && path.endsWith("/tasks")) {
+      if (failing) throw failing;
+      const made = task(`n${tasks.length}`, { ...(body as Partial<Task>), createdBy: me, order: 9 });
+      tasks = [...tasks, made];
+      return { task: made };
+    }
+    return path.includes("/milestones") ? { milestones: [] } : {};
+  });
+});
+afterEach(async () => { for (const r of open.splice(0)) r.close(); await act(() => render(null, root)); h.request.mockReset(); h.toast.mockReset(); h.toastError.mockReset(); h.who.mockReset(); });
+
+const settle = async () => { for (let i = 0; i < 12; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const mount = async () => { await act(async () => render(<Board ctx={SHARED} />, root)); await vi.waitFor(() => expect(root.querySelector("[data-task]")).toBeTruthy()); await settle(); };
+const as = async (who: typeof ANA, role: "member" | "viewer" = "member") => { await act(() => render(null, root)); me = who; canWrite = role === "member"; h.collab = device(net, teamScope(who, role)); h.messages = portal.api(who.id); await mount(); };
+const keep = async (o: Partial<FormEntry> = {}, id = ID) => { const r = await device(net, teamScope(ASHA)).room<FormEntry>(FORMS); open.push(r); await act(async () => { await r.update(id, { ...DESIGN, ...o }); }); await settle(); return r; };
+const press = async (el: Element | null | undefined) => { if (!el) throw new Error("not there"); await act(async () => { (el as HTMLElement).focus(); (el as HTMLElement).click(); }); await settle(); };
+const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text);
+const labelled = (label: string) => document.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+const row = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.startsWith(text));
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+const field = (label: string) => { const l = [...document.querySelectorAll("label")].find((x) => x.textContent?.startsWith(label)); const el = l?.htmlFor ? document.getElementById(l.htmlFor) : l?.querySelector("input"); if (!el) throw new Error(`no field ${label}`); return el as HTMLInputElement; };
+const type = async (label: string, value: string) => { const el = field(label); await act(async () => { el.value = value; el.dispatchEvent(new InputEvent("input", { bubbles: true })); }); await settle(); };
+const choose = async (el: HTMLElement | null, value: string) => { if (!el) throw new Error("no list"); await act(async () => { (el as HTMLSelectElement).value = value; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(); };
+const pick = async (text: string) => { const el = [...document.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((x) => x.value === text); await press(el); };
+const menu = async () => { await press(labelled("More")); await press(row("Request forms")); await vi.waitFor(() => expect(dialog()).toBeTruthy()); await settle(); };
+const undo = async () => { await act(async () => { for (const cb of [...h.command]) cb({ name: "toast.action", args: { action: "Undo" } }); }); await settle(); };
+const made = () => h.request.mock.calls.filter((c) => c[1] === "POST" && String(c[2]).endsWith("/tasks")).map((c) => c[3] as Record<string, unknown>);
+
+it("makes a form with a few questions, for everyone on the board", async () => {
+  await mount();
+  expect(button("Make a request")).toBeUndefined();
+  await menu();
+  expect(dialog()?.textContent).toContain("No request forms yet");
+  await press(button("Make a form"));
+  await press(button("Save form"));
+  expect(dialog()?.textContent).toContain("Give the form a name.");
+  await type("Name", "Design request");
+  await press(button("Add a question"));
+  expect(document.activeElement).toBe(field("Question 2"));
+  await type("Question 2", "How big?");
+  await choose(labelled("Kind of answer for question 2"), "choice");
+  await press(button("Save form"));
+  expect(dialog()?.textContent).toContain("Give at least two choices");
+  await type("Choices", "Small\nLarge");
+  await press(field("Needs an answer"));
+  await press(button("Where requests go") ?? [...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Where requests go")));
+  await choose(field("Give them to"), "priya");
+  await press(button("Save form"));
+  expect(Object.values(net.stored(FORMS))).toMatchObject([{ name: "Design request", by: ANA, give: PRIYA, asks: [{ label: "What do you need?", need: true }, { label: "How big?", kind: "choice", need: true, choices: ["Small", "Large"] }] }]);
+  expect(dialog()?.textContent).toContain("Design request");
+  await press(button("Close"));
+  expect(button("Make a request")).toBeTruthy();
+});
+
+it("moves and removes questions without losing the keyboard, and leaves the first where it is", async () => {
+  await mount(); await keep(); await menu();
+  await press(labelled("More for Design request")); await press(row("Change this form"));
+  expect(labelled("Move question 2 up")?.hasAttribute("disabled")).toBe(true);
+  await press(labelled("Move question 3 up"));
+  expect(field("Question 2").value).toBe("What is it for?");
+  await press(labelled("Remove question 2"));
+  expect([field("Question 2").value, document.activeElement === field("Question 2")]).toEqual(["How big?", true]);
+  await press(button("Save changes"));
+  expect(Object.values(net.stored(FORMS))).toMatchObject([{ asks: [{ id: "q1" }, { id: "q2" }], by: ANA }]);
+});
+
+it("makes a task of the answers, that whoever asked follows until it is done", async () => {
+  await mount(); await keep();
+  await press(button("Make a request"));
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain("Design request"));
+  await press([...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Design request")));
+  expect(dialog()?.textContent).toContain("It goes to To do and Priya gets it. Everyone who can open the Launch board will see your answers, guests and view-only people included.");
+  expect(document.activeElement).toBe(field("What do you need?"));
+  await press(button("See who that is"));
+  expect(h.who).toHaveBeenCalledWith({ item: "Design request" });
+  await press(button("Send request"));
+  expect(made()).toEqual([]);
+  expect(dialog()?.textContent).toContain("This one needs an answer.");
+  await vi.waitFor(() => expect(document.activeElement).toBe(field("What do you need?")));
+  await type("What do you need?", "A logo for the launch");
+  await pick("Small");
+  await press(button("Send request"));
+  expect(made()).toEqual([{ title: "A logo for the launch", notes: "How big?\nSmall\n\nAsked with the form “Design request”.", column: "todo", assignee: "user:priya" }]);
+  expect(dialog()?.textContent).toContain("Your request is on the board");
+  expect(Object.values(net.stored(REQUESTS))).toMatchObject([{ task: "n1", person: "ana", form: { id: ID, name: "Design request" } }]);
+  expect(Object.keys(net.stored("board.follows"))).toEqual(["f:n1:ana"]);
+  await press(button("Done"));
+  await press(button("Make a request"));
+  expect(dialog()?.textContent).toMatch(/Your requests.*A logo for the launch.*Design request.*To do/);
+  expect(dialog()?.textContent).toContain("1 open");
+});
+
+it("keeps the answers when the task could not be made, and says why", async () => {
+  await mount(); await keep(); await menu();
+  failing = Object.assign(new Error("Too many tasks."), { status: 422 });
+  await press([...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Design request")));
+  await type("What do you need?", "A logo"); await pick("Large"); await press(button("Send request"));
+  expect(dialog()?.textContent).toContain("Too many tasks.");
+  expect(field("What do you need?").value).toBe("A logo");
+  failing = null;
+  await press(button("Send request"));
+  expect(dialog()?.textContent).toContain("Your request is on the board");
+});
+
+it("asks for a day and a yes, and for the fields this board needs on every task", async () => {
+  fields = [{ id: "area", name: "Area", type: "text", required: true }];
+  await mount(); await keep({ asks: [...DESIGN.asks, { id: "q4", kind: "due", label: "When do you need it?" }, { id: "q5", kind: "yes", label: "Customers will see it" }] }); await menu();
+  await press([...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Design request")));
+  await type("What do you need?", "A logo"); await pick("Large"); await type("When do you need it?", "2100-01-02"); await press(field("Customers will see it")); await press(button("Send request"));
+  expect(dialog()?.textContent).toContain("This board asks for this on every task.");
+  await type("Area", "Web"); await press(button("Send request"));
+  expect(made()[0]).toMatchObject({ fields: { area: "Web" }, due: "2100-01-02", notes: expect.stringContaining("Customers will see it\nYes") });
+});
+
+it("lets a view-only person read a form and ask for access, and send nothing", async () => {
+  await keep(); await as(ASHA, "viewer");
+  expect(button("Make a request")).toBeUndefined();
+  await menu();
+  await vi.waitFor(() => expect(dialog()).toBeTruthy());
+  expect(button("New form")).toBeUndefined();
+  expect(labelled("More for Design request")).toBeNull();
+  await press([...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Design request")));
+  expect([button("Send request"), field("What do you need?").disabled]).toEqual([undefined, true]);
+  expect(dialog()?.textContent).toContain("You can view this board but not add to it");
+  await press([...(dialog()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Ask for access…"));
+  expect(h.who).toHaveBeenCalledWith({ item: "the Launch board", ask: true });
+});
+
+it("keeps what was typed when a teammate stops or removes the form meanwhile", async () => {
+  await mount(); const theirs = await keep(); await menu();
+  await press([...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Design request")));
+  await type("What do you need?", "A logo");
+  await act(async () => { await theirs.update(ID, { ...DESIGN, shut: true, at: 6 }); }); await settle();
+  expect(dialog()?.textContent).toContain("takes no requests for now");
+  await act(async () => { await theirs.remove(ID); }); await settle();
+  expect(dialog()?.textContent).toContain("Somebody removed this form");
+  expect([field("What do you need?").value, button("Send request")?.disabled]).toEqual(["A logo", true]);
+});
+
+it("stops, takes up and removes a form, each with an Undo, and writes over no teammate's change", async () => {
+  await mount(); const theirs = await keep(); await menu();
+  await press(labelled("More for Design request")); await press(row("Stop taking requests"));
+  expect(Object.values(net.stored(FORMS))).toMatchObject([{ shut: true }]);
+  await undo();
+  expect(Object.values(net.stored(FORMS))[0]).not.toHaveProperty("shut");
+  await press(labelled("More for Design request")); await press(row("Remove for everyone"));
+  expect(Object.values(net.stored(FORMS))).toEqual([]);
+  await undo();
+  expect(Object.values(net.stored(FORMS))).toHaveLength(1);
+  await press(labelled("More for Design request")); await press(row("Change this form"));
+  await act(async () => { const now = theirs.get(ID); if (now) await theirs.update(ID, { ...now.value, name: "Ask design", at: now.value.at + 9 }); }); await settle();
+  await press(button("Save changes"));
+  expect(h.toastError).toHaveBeenCalledWith(expect.stringContaining("Somebody changed this form"));
+  expect(Object.values(net.stored(FORMS))).toMatchObject([{ name: "Ask design" }]);
+});

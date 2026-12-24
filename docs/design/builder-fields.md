@@ -13,6 +13,7 @@ a list of one's own.
 - The app runs with the changes as they are made, so its form can be tried. **Keep** makes all of them one step in the chat, with Undo;
   **Cancel** puts the app back. Another tool waits until one of the two is pressed.
 - A field the app's own script reads keeps its kind, or one that reads the same (text to long text). One that was added by hand can be any kind.
+- A new field can be **worked out** from others: "Price times Amount" ([builder-worked-out](builder-worked-out.md)).
 - What names a record, joins two lists, has a screen go by it, or must always be there for the app stays, and the menu says so.
 
 ## What happens to what people put in

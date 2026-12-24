@@ -13,6 +13,7 @@ import { agentsOnlyRead, kindOf, titleOf, type AgentAccess, type NoteKind, type 
 import { KIND_ICON } from "../kinds";
 import { copyWords, linkTo } from "../noteLink";
 import type { Surface } from "../labs/useSurface";
+import type { OpenTogether } from "../openTogether";
 import { SESSION_ICON, SESSION_ONE_LABEL } from "../sessionAbout";
 import type { GoWay } from "../gothrough/useGoThrough";
 import type { TemplateMenu } from "../templates/useTemplates";
@@ -37,7 +38,7 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, onCopyNote, onChecklist, files, find, comments, onAskRead, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, boardWords, onRunRecipe, onSteps, onSources, onAddToTask, onStickies, layOut, onSession, onMakeApp, onMakeCards, onGather, support, onArrange, onTemplate, onConnections, onBringBack, onMoveWords, going, selected, sendTo, onForSomeone }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, onCopyNote, onChecklist, files, find, comments, onAskRead, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, boardWords, onRunRecipe, onSteps, onSources, openTogether, onAddToTask, onStickies, layOut, onSession, onMakeApp, onMakeCards, onGather, support, onArrange, onTemplate, onConnections, onBringBack, onMoveWords, going, selected, sendTo, onForSomeone }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
@@ -64,6 +65,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   onBoard?: () => void; boardWords?: string;
   /** "Sources in this note" (sources/): offered once the note names two. */
   onSources?: () => void;
+  /** Open the note's web links as one tab group (labs, openTogether.ts): absent with fewer than two, or while the switch is off. */
+  openTogether?: OpenTogether;
   /** Put the note's words on a board as stickies (sources/board.ts). Absent when nothing stands under its title: not offered. */
   onStickies?: () => void;
   /** Lay the note out on a board and keep the two in step, or open the board it is on (OnBoards.tsx, Canvas's Labs). It stands in for "Put on a board", which copies the same words once. */
@@ -135,7 +138,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
     count(canKind, true, setAgentAccess && current && !locked, true, true, true, true, slides, files.pick, layOut ?? onStickies, onSession, onMakeApp, onMakeCards, link, onChecklist),
     count(canAlso, canShare, onAddToTask, onBoard || (board && !onAddToTask)),
     count(onFollowUp, onTemplate, onRunRecipe, onSteps, onSources, onPublish && current),
-    count(onSentence, onArrange, onMoveWords, onBringBack, onConnections, files.print),
+    count(onSentence, onArrange, openTogether, onMoveWords, onBringBack, onConnections, files.print),
   ];
   const front = count(going, find, onGather, comments, onAskRead, onForSomeone, true, true, locked, canDelete);
   let wait = 0;
@@ -202,6 +205,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   const moveRow = onMoveWords && <MenuItem icon="move" shortcut={formatShortcut(MOVE_KEY)} onClick={() => { close(); setTimeout(onMoveWords, 0); }}>Move to another note…</MenuItem>;
   const bringBackRow = onBringBack && <MenuItem icon="clock" onClick={() => { close(); setTimeout(onBringBack, 0); }}>Bring back…</MenuItem>;
   const arrangeRow = onArrange && <MenuItem icon="list" onClick={() => { close(); onArrange(); }}>Arrange the parts…</MenuItem>;
+  const togetherRow = openTogether && <MenuItem icon="popout" onClick={() => { close(); openTogether.run(); }}>{openTogether.label}</MenuItem>;
   const connectionsRow = onConnections && <MenuItem icon="link" onClick={() => { close(); setTimeout(onConnections, 0); }}>Show connections</MenuItem>;
   // The menu closes first, so it is not on the paper.
   const printRow = files.print && <MenuItem icon="print" shortcut={formatShortcut("Mod+P")} disabled={!draft.trim()} onClick={() => { close(); setTimeout(() => files.print?.(), 0); }}>Print or save as PDF</MenuItem>;
@@ -217,6 +221,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {onGather && <MenuItem icon="bookmark" shortcut={formatShortcut(GATHER_KEYS)} onClick={() => { close(); setTimeout(onGather, 0); }}>Add from your sources…</MenuItem>}
           {wait < 4 && supportRow}
           {wait < 4 && arrangeRow}
+          {wait < 4 && togetherRow}
           {wait < 4 && moveRow}
           {wait < 4 && bringBackRow}
           {comments && <MenuItem icon="chat" onClick={() => { close(); setTimeout(comments, 0); }}>Comments on the text</MenuItem>}
@@ -242,7 +247,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {wait < 2 && boardRow}
           {(!long || locked) && agentRow}
           {!long && kindRow}
-          {long && (all ? <div ref={revealed} style={{ display: "contents" }}>{wait > 3 && <>{supportRow}{arrangeRow}{moveRow}{bringBackRow}{connectionsRow}{printRow}</>}{wait > 2 && sourcesRow}{kindRow}{markdownRow}{!locked && agentRow}{noteRows}{fileRows}{wait > 2 && makeRows}{stickyRow}{sessionRow}{makeCardsRow}{makeAppRow}{wait > 1 && placeRows}{wait > 2 && publishRow}{wait > 1 && <>{taskRow}{boardRow}</>}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>)}
+          {long && (all ? <div ref={revealed} style={{ display: "contents" }}>{wait > 3 && <>{supportRow}{arrangeRow}{togetherRow}{moveRow}{bringBackRow}{connectionsRow}{printRow}</>}{wait > 2 && sourcesRow}{kindRow}{markdownRow}{!locked && agentRow}{noteRows}{fileRows}{wait > 2 && makeRows}{stickyRow}{sessionRow}{makeCardsRow}{makeAppRow}{wait > 1 && placeRows}{wait > 2 && publishRow}{wait > 1 && <>{taskRow}{boardRow}</>}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>)}
           {canDelete && <MenuSep />}
           {canDelete && <MenuItem icon="trash" danger disabled={!current || deleting !== null} onClick={() => { close(); onDelete(); }}>Delete note</MenuItem>}
         </Popover>

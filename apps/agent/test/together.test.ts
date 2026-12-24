@@ -257,7 +257,7 @@ it("puts half a group back, once, when Mini was closed in the middle of it", asy
   await vi.waitFor(() => expect(did(p)).toContain("bills.add.v1"));
   hang = false;
   const q = new FakePlatform({ actions: ACTIONS, script: [[text("Put back."), done()]], invoke });
-  q.store = p.store;
+  q.store = Object.create(p.store) as typeof p.store; // another Mini: the first one is gone, not at work here
   q.answerWith(() => { throw new Error("It asked what to do"); });
   const [found] = await findInterruptedRuns(new AgentStore(q.store), Date.now() + OWNER_TIMEOUT_MS + 1);
   expect(found).toBeDefined();

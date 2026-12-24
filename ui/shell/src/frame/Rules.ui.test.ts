@@ -1,0 +1,192 @@
+// @vitest-environment happy-dom
+// Team rules, in the shell against a small stand-in for the Portal: what the dialog says to each person, and what adding, changing,
+// switching and taking out a rule writes. state/teamRulesRun.test.ts has what rules do; teamRules.e2e.test.ts has several real people.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { ruleId, ruleValue, runValue, type RuleWords } from "@mini/types/teamRules";
+import { contexts, status, toasts } from "../state/store";
+import { openRules, rulesHeard, rulesSheet } from "../state/teamRulesOpen";
+import { forgetRules } from "../state/teamRulesStore";
+import { paletteCommands } from "./commands";
+import { RulesDialog } from "./RulesDialog";
+
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
+type Entry = { value: unknown; seq: number; by: string; at: number };
+const portal = vi.hoisted(() => ({ answers: {} as Record<string, unknown>, rooms: {} as Record<string, Record<string, Entry>>, seq: 0, writes: 0, down: false }));
+vi.mock("../api/client", async (orig) => {
+  const m = await orig<typeof import("../api/client")>();
+  // A room, by its name, that takes ops as the Portal does.
+  const req = async (method: string, path: string, body?: { ops: { op: string; id: string; value?: unknown; ifSeq?: number }[] }) => {
+    await Promise.resolve();
+    if (portal.down) throw new m.HostError(502, { code: "upstream_error", message: "down" } as never);
+    const name = /\/([a-z-]+)(?:\/ops)?(?:\?|$)/.exec(path)?.[1] ?? "";
+    portal.rooms[name] ??= {};
+    const room = portal.rooms[name];
+    if (method === "GET") return { head: portal.seq, entries: structuredClone(room) };
+    portal.writes++;
+    const applied: object[] = [], rejected: object[] = [];
+    (body?.ops ?? []).forEach((op, i) => {
+      if (op.ifSeq !== undefined && op.ifSeq !== (room[op.id]?.seq ?? 0)) { rejected.push({ i, code: "conflict" }); return; }
+      portal.seq++;
+      if (op.op === "set") room[op.id] = { value: op.value, seq: portal.seq, by: "u_me", at: Date.now() }; else delete room[op.id];
+      applied.push({ i, seq: portal.seq });
+    });
+    return { applied, rejected };
+  };
+  return { ...m, req, api: { ...m.api, portal: async (_a: string, _m: string, path: string) => { await Promise.resolve(); if (portal.down) throw new m.HostError(502, { code: "upstream_error", message: "down" } as never); return structuredClone(portal.answers[path.split("?")[0]] ?? {}); } } };
+});
+
+let root: HTMLElement;
+const flush = (ms = 8) => act(async () => { await new Promise((r) => setTimeout(r, ms)); for (let i = 0; i < 40; i++) await Promise.resolve(); });
+const dialog = () => document.querySelector<HTMLElement>("[role=dialog]");
+const button = (name: string, from: ParentNode | null = dialog()) => [...must(from).querySelectorAll("button")].find((b) => b.textContent === name || b.getAttribute("aria-label") === name);
+const click = async (el: HTMLElement | null | undefined) => { await act(async () => { must(el).click(); }); await flush(); };
+const named = <T extends Element>(name: string) => [...must(dialog()).querySelectorAll<HTMLElement>("select, input")].find((e) => e.getAttribute("aria-label") === name || (e as HTMLInputElement).labels?.[0]?.textContent === name) as unknown as T | undefined;
+const type = async (name: string, v: string) => { const el = must(named<HTMLInputElement>(name)); await act(async () => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
+const choose = async (name: string, v: string) => { const el = must(named<HTMLSelectElement>(name)); expect([...el.options].map((o) => o.value)).toContain(v); await act(async () => { el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); }); };
+const offered = (name: string) => [...must(named<HTMLSelectElement>(name)).options].map((o) => o.textContent);
+const says = () => dialog()?.querySelector(".rules-says")?.textContent;
+const list = () => [...must(dialog()).querySelectorAll(".rules-one h3")].map((e) => e.textContent);
+const tree = (role = "member") => ({
+  active: { account: "acc", org: "org", workspace: "acc/ws" }, local: [{ id: "local:me", name: "Mine" }],
+  accounts: [{ id: "acc", status: "online", user: { id: "u_me", name: "Ben" }, orgs: [{ id: "org", name: "Acme", role: "member", workspaces: [{ id: "acc/ws", name: "Design", role, projects: [] }] }] }],
+}) as never;
+const open = async (did = false) => { await act(async () => { render(h(RulesDialog, {}), root); openRules(undefined, did); }); await flush(); };
+const ASHA = { id: "u_asha", name: "Asha" }, ME = { id: "u_me", name: "Ben" };
+const put = (room: string, id: string, value: unknown, by = "u_asha") => { portal.rooms[room] ??= {}; portal.rooms[room][id] = { value, seq: ++portal.seq, by, at: Date.now() }; };
+const rule = (id: string, r: Partial<RuleWords> = {}, on = true) => put("rules", ruleId(id), ruleValue({ when: { on: "done" }, does: [{ do: "shelf" }], ...r, on, by: ASHA, pos: portal.seq }));
+const kept = () => Object.entries(portal.rooms.rules ?? {}).filter(([id]) => id.startsWith("rule-")).map(([, e]) => e.value as Record<string, unknown>);
+
+beforeEach(() => {
+  root = document.createElement("div"); document.body.appendChild(root);
+  localStorage.clear(); forgetRules(); rulesSheet.value = null;
+  Object.assign(portal, { rooms: {}, seq: 0, writes: 0, down: false });
+  portal.answers = { "workspaces/ws/board": { board: { columns: [{ id: "todo", name: "To do" }, { id: "review", name: "Review" }, { id: "done", name: "Done" }] }, tasks: [], people: [ME, { id: "u_priya", name: "Priya" }] } };
+  status.value = "online" as never; toasts.value = []; contexts.value = tree();
+});
+afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); });
+
+describe("setting a rule", () => {
+  it("fills in the parts, says it in words before it is kept, and can be undone", async () => {
+    await open();
+    expect(dialog()?.textContent).toContain("No rules here yet");
+    await click(button("Add a rule"));
+    expect(button("Save rule")?.disabled).toBe(true);
+    await choose("What starts the rule", "moved"); await choose("Which column", "review");
+    await type("Name of the new task", "Check it"); await choose("For", "u_priya"); await choose("Due", "1");
+    expect(says()).toBe("When a task is moved to Review, add a task “Check it” for Priya, due the next day.");
+    await click(button("And then…"));
+    expect((document.activeElement as HTMLElement | null)?.getAttribute("aria-label")).toBe("What the rule does, step 2");
+    expect(button("Save rule")?.disabled).toBe(true);
+    await choose("What the rule does, step 2", "shelf");
+    expect(portal.writes).toBe(0);
+    await click(button("Save rule"));
+    expect(kept()).toEqual([{ v: 1, when: { on: "moved", column: { id: "review", name: "Review" } }, does: [{ do: "task", title: "Check it", to: { id: "u_priya", name: "Priya" }, days: 1 }, { do: "shelf" }], on: true, by: ME, pos: 1 }]);
+    expect(list()).toEqual(["When a task is moved to Review, add a task “Check it” for Priya, due the next day and put it on the team shelf"]);
+    expect((document.activeElement as HTMLElement | null)?.tagName).toBe("H3");
+    await act(async () => { must(toasts.value.at(-1)?.onAction)(); }); await flush();
+    expect(kept()).toEqual([]);
+  });
+  it("starts from a rule many teams want", async () => {
+    await open();
+    await click([...must(dialog()).querySelectorAll<HTMLElement>(".rules-ideas button")][1]);
+    expect(says()).toBe("When a task is moved to Review, write “This is ready for you to look at” on it.");
+    await click(button("Back"));
+    expect(list()).toEqual([]);
+  });
+  it("never offers to finish a task: that is a person's to say", async () => {
+    await open(); await click(button("Add a rule"));
+    await choose("What the rule does", "move");
+    expect(offered("Which column it goes to")).toEqual(["Choose a column", "To do", "Review"]);
+  });
+  it("does not add the same rule twice", async () => {
+    await open(); rule("a");
+    await click(button("Add a rule")); await choose("What the rule does", "shelf"); await click(button("Save rule"));
+    expect(dialog()?.querySelector("[role=alert]")?.textContent).toContain("Your team has this rule already.");
+    expect(kept()).toHaveLength(1);
+  });
+});
+
+describe("the rules a team has", () => {
+  it("switches one off for everybody, and back on", async () => {
+    rule("a"); await open();
+    const it = () => must(dialog()).querySelector<HTMLElement>("[data-rule=a] [role=switch]");
+    expect(it()?.getAttribute("aria-label")).toBe("When a task is finished, put it on the team shelf: on");
+    await click(it());
+    expect([kept()[0]?.on, it()?.getAttribute("aria-checked"), document.activeElement === it()]).toEqual([false, "false", true]);
+    expect(kept()[0]?.by).toEqual(ASHA);
+    await act(async () => { must(toasts.value.at(-1)?.onAction)(); }); await flush();
+    expect(kept()[0]?.on).toBe(true);
+  });
+  it("changes one, takes it out, and does not write over a teammate", async () => {
+    rule("a"); await open();
+    await click(button("Change the rule: When a task is finished, put it on the team shelf"));
+    expect(button("Save rule")?.disabled).toBe(true);
+    await choose("What starts the rule", "added");
+    rule("a", { when: { on: "given" } });
+    await click(button("Save rule"));
+    expect(dialog()?.querySelector("[role=alert]")?.textContent).toContain("A teammate changed this rule");
+    await click(button("Save rule"));
+    expect(kept()[0]).toMatchObject({ when: { on: "added" }, by: ASHA });
+    await click(button("Change the rule: When a task is added, put it on the team shelf"));
+    await click(button("Take this rule out"));
+    expect(kept()).toEqual([]);
+  });
+  it("says when a column or a person a rule names is gone, and what a newer Mini wrote", async () => {
+    rule("a", { does: [{ do: "give", to: { id: "u_zoe", name: "Zoe" } }] });
+    put("rules", "rule-b", { v: 2, on: true, by: ASHA, pos: 9 });
+    await open();
+    expect(dialog()?.querySelector("[data-rule=a] .rules-gone")?.textContent).toBe("Zoe is no longer here. That part does not go through.");
+    expect(dialog()?.querySelector("[data-rule=b]")?.textContent).toContain("It does not run in this Mini until you update it.");
+    // Switching it off still works, and loses nothing of what it says.
+    await click(must(dialog()).querySelector<HTMLElement>("[data-rule=b] [role=switch]"));
+    expect(portal.rooms.rules?.["rule-b"]?.value).toEqual({ v: 2, on: false, by: ASHA, pos: 9 });
+  });
+  it("lets a person have no rules run for what they do", async () => {
+    rule("a"); await open();
+    const box = () => must(dialog()).querySelector<HTMLInputElement>("input[type=checkbox]");
+    expect(box()?.checked).toBe(true);
+    await click(box());
+    expect(portal.rooms.rules?.["off-u_me"]?.value).toEqual({ v: 1, off: true });
+    await click(box());
+    expect(portal.rooms.rules?.["off-u_me"]).toBeUndefined();
+  });
+  it("shows a teammate's change while it is open", async () => {
+    await open(); rule("a");
+    await act(async () => { rulesHeard.value++; }); await flush(340);
+    expect(list()).toHaveLength(1);
+  });
+});
+
+describe("what they did", () => {
+  const run = (id: string, who: typeof ME, title: string, o: object = {}) => put("ruleruns", `run-${id}`, runValue({ rule: "a", words: "When a task is finished, put it on the team shelf", item: { app: "dev.mini.teamboard", key: id, title }, steps: [{ words: "Put it on the team shelf", ok: true, back: { kind: "shelf" } }], state: "done", who, at: 0, ...o }), who.id);
+  it("lists what each did and who set it off, and offers to take back only your own", async () => {
+    rule("a"); run("t1", ASHA, "Launch page"); run("t2", ME, "Beta", { steps: [{ words: "Not given to Priya: you may not do that here", ok: false }, { words: "Put it on the team shelf", ok: true, back: { kind: "shelf" } }] });
+    await open(true);
+    expect(list()).toEqual(["Beta", "Launch page"]);
+    expect(dialog()?.querySelector("[data-run=run-t2]")?.textContent).toMatch(/Not given to Priya: you may not do that herePut it on the team shelfYou set it off/);
+    expect(dialog()?.querySelector("[data-run=run-t1]")?.textContent).toContain("Asha set it off");
+    expect(button("Take back what the rule did for “Launch page”")).toBeUndefined();
+    await click(button("Take back what the rule did for “Beta”"));
+    expect(portal.rooms.ruleruns?.["run-t2"]?.value).toMatchObject({ state: "undone" });
+  });
+});
+
+describe("who may do what", () => {
+  it("shows everything to somebody who may only look, and nothing they could press for nothing", async () => {
+    rule("a"); contexts.value = tree("viewer"); await open();
+    expect(list()).toHaveLength(1);
+    expect(dialog()?.querySelector("[data-rule=a]")?.textContent).toContain("On");
+    expect([dialog()?.querySelector("[role=switch]"), dialog()?.querySelector("input"), button("Add a rule")]).toEqual([null, null, undefined]);
+    expect(dialog()?.textContent).toContain("People who can change this workspace set its rules.");
+  });
+  it("can be found by name, and says when the team cannot be reached", async () => {
+    portal.down = true; await open();
+    expect(dialog()?.textContent).toContain("Mini could not read the rules");
+    portal.down = false;
+    await click(button("Try again"));
+    expect(dialog()?.textContent).toContain("No rules here yet");
+    expect(paletteCommands().some((c) => c.name === "teamRules")).toBe(true);
+  });
+});
