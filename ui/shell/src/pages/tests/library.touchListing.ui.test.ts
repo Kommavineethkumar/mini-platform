@@ -44,7 +44,7 @@ describe("a listing's map", () => {
     await open({ ...entry(), capabilities: undefined, manifest: { capabilities: [{ id: "storage.kv" }, { id: "host.pty", reason: "Run your build" }] } } as unknown as RichEntry);
     expect(must(q("[data-testid=capability-map]"), "the capability map").getAttribute("data-mode")).toBe("review");
     expect(tile("host.pty")?.getAttribute("data-state")).toBe("lit");
-    expect(tile("net.fetch")?.getAttribute("data-state")).toBe("dim");
+    expect(tile("net.fetch")).toBeNull(); // out of reach: named under the map, lit by "Show everything it can't reach"
   });
 
   it("shows the plain list with the lab off", async () => {
@@ -62,7 +62,7 @@ describe("a listing's map", () => {
     expect(map.getAttribute("data-form")).toBe("compact");
     expect(tile("host.pty")?.getAttribute("data-state")).toBe("lit");
     expect(tile("host.pty")?.hasAttribute("data-amber")).toBe(true);
-    expect(tile("vault")?.getAttribute("data-state")).toBe("dim");
+    expect(tile("vault")).toBeNull(); // out of reach: named under the map, lit by "Show everything it can't reach"
     expect(map.querySelectorAll("button.cmap-tile")).toHaveLength(0);
     expect(q('[data-says="host.pty"]')?.textContent).toContain(hereWords("Terminal Buddy could open terminal sessions on this computer."));
     expect(q("[data-says-off]")).toBeNull();

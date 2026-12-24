@@ -8,6 +8,7 @@ import { guessCurrency, isCurrency } from "./currencies";
 import { dayInWords, dayOf } from "./days";
 import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, tally } from "./group";
 import { toDecimal } from "./money";
+import { comingUp, nextOf } from "./monthly";
 import { owed, type OwedOut } from "./owed";
 import { follow, putThere, type SpendingState, stateOf, takeAway, takeOut } from "./spending";
 import { change, create, type Draft, keepMyName, listGroups, myName, notRead, open, refuse, sweep, whichGroup } from "./store";
@@ -30,6 +31,7 @@ export type Actions = {
   "sharedcosts.export.v1": { input: InGroup; output: { name: string; csv: string; rows: number } };
   "sharedcosts.cost.add.v1": { input: InGroup & CostFields; output: Saved };
   "sharedcosts.cost.update.v1": { input: { id: string } & CostFields; output: Saved };
+  "sharedcosts.cost.again.v1": { input: { id: string }; output: Saved };
   "sharedcosts.cost.question.v1": { input: { id: string; text?: string; open?: boolean }; output: Saved };
   "sharedcosts.cost.answer.v1": { input: { id: string; right?: boolean }; output: Saved };
   "sharedcosts.payment.add.v1": { input: InGroup & PaymentFields; output: Saved };
@@ -158,9 +160,9 @@ export default defineWorker<Actions>({
   },
 
   async "sharedcosts.costs.list.v1"(input, ctx) {
-    const d = await look(ctx, input?.group), entries = d.entries;
+    const d = await look(ctx, input?.group), entries = d.entries, coming = comingUp(entries);
     const limit = typeof input?.limit === "number" && input.limit >= 1 ? Math.floor(input.limit) : LIST_USUAL;
-    return { ...groupOut(d.group, entries), entries: entries.slice(0, limit).map((e) => entryOut(e, d.group)), more: Math.max(0, entries.length - limit), lastPayer: d.group.people.find((p) => p.id === d.group.last)?.name ?? null };
+    return { ...groupOut(d.group, entries), entries: entries.slice(0, limit).map((e) => { const next = coming.get(e.id); return { ...entryOut(e, d.group), ...(next ? { next } : {}) }; }), more: Math.max(0, entries.length - limit), lastPayer: d.group.people.find((p) => p.id === d.group.last)?.name ?? null };
   },
 
   async "sharedcosts.explain.v1"(input, ctx) {
@@ -200,10 +202,23 @@ export default defineWorker<Actions>({
       const was = d.entry(id);
       if (isPayment(was)) throw refuse("That is a payment. Change it with sharedcosts.payment.update.v1.");
       const before = fieldsOf(was, d.group.currency);
-      const cost: Cost = must(costFrom(changedFields(before, fields), d.group, today(), { id, at: was.at, ...(was.by ? { by: was.by } : {}), ...(was.spent ? { spent: was.spent } : {}) }));
+      const cost: Cost = must(costFrom(changedFields(before, fields), d.group, today(), { id, at: was.at, ...(was.by ? { by: was.by } : {}), ...(was.spent ? { spent: was.spent } : {}), ...(was.monthly ? { monthly: was.monthly } : {}) }));
       d.take(was);
       d.put(cost);
       return saved(d, cost, "Saved", { action: "sharedcosts.cost.update.v1", input: { id, ...before }, title: `Put ${was.what} back as it was` });
+    }));
+  },
+
+  async "sharedcosts.cost.again.v1"(input, ctx) {
+    const id = input?.id, at = Date.now();
+    return withSpending(ctx, await change(ctx, groupOfEntry(id), (d) => {
+      inUse(d);
+      const was = d.entry(id), next = isPayment(was) ? null : nextOf(was);
+      if (!next) throw refuse("That does not come every month.");
+      if (d.entries.some((e) => e.id === next.id)) throw refuse(`${next.what} is there already for that month.`, "conflict");
+      const cost: Cost = { ...next, at };
+      d.put(cost);
+      return saved(d, cost, "Added", deleting(cost, cost.what));
     }));
   },
 
