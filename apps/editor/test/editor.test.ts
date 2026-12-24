@@ -29,7 +29,7 @@ describe("paths", () => {
     expect(extname("Makefile")).toBe(""); expect(extname(".gitignore")).toBe(""); expect(extname("a.TS")).toBe("ts");
   });
   it("picks languages by extension", () => {
-    expect(["a.rs", "b.tsx", "c.json", "d.md", "e.css", "f.html", "g.mjs", "h.txt"].map(langOf)).toEqual(["rust", "tsx", "json", "markdown", "css", "html", "javascript", null]);
+    expect(["a.rs", "b.tsx", "c.json", "d.md", "e.css", "f.html", "g.mjs", "h.txt"].map((n) => langOf(n))).toEqual(["rust", "tsx", "json", "markdown", "css", "html", "javascript", null]);
   });
   it("detects binary content", () => { expect(looksBinary("abc\0def")).toBe(true); expect(looksBinary("plain text é")).toBe(false); });
 });

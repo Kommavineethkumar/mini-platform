@@ -4,7 +4,7 @@ import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
-import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, fileNameProblem, formatShortcut, isWindowsPath, keepLineEndings as keepWindowsEndings, platformKind, usesCrlf, inShell, isApplePlatform, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useListMotion, useScrollEdges } from "@mini/kit";
+import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, fileNameProblem, formatShortcut, isWindowsPath, platformKind, usesCrlf, inShell, isApplePlatform, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useListMotion, useScrollEdges } from "@mini/kit";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
 import { checkpointShown, collapse, diffLines, diffStats, diskShown, parseUnified, type DiffRow } from "./diff";
 import { DraftSaver, DraftStore, browserStorage } from "./drafts";
@@ -22,7 +22,7 @@ import { LazyLinesPanel, useLines } from "./lines/useLines";
 import { LazyParts } from "./parts/LazyParts";
 import { followSet, watchFolders } from "./liveWatch";
 import { lazyModule } from "./lazy";
-import { LANG_LABEL, type Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, folderHints, isMarkdownPath, join, kindLabel, langOf, looksBinary, relCandidates, relPath, toHostPath, wrapsLines } from "./paths";
+import { type Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, folderHints, isMarkdownPath, join, kindLabel, langNamed, langOf, looksBinary, relCandidates, relPath, toHostPath, wrapsLines } from "./paths";
 import { Reviews, parseReview, wrongProject, type Review } from "./review";
 import { GHOST_REDRAW_MS, ghostDraw, ghostDrawnText } from "./rewindGhost";
 import type { ResultTarget, SearchOptions } from "./search";
@@ -58,7 +58,7 @@ import { readKept, sweepKept, undoKey } from "./undo";
 import { useGridMode } from "./grid/link";
 import { LazyGrid } from "./grid/LazyGrid";
 import { GridStatus } from "./grid/GridStatus";
-import { isGridPath, keepLineEndings } from "./grid/eol";
+import { endingsForSave, isGridPath, keepLineEndings } from "./grid/eol";
 import { labSwitchOn } from "./labSwitch";
 import { fileMarks, marksTeller, type MarksTeller } from "./placeMarks";
 import { useBeside } from "./beside/useBeside";
@@ -67,6 +67,9 @@ import { useTwoFiles } from "./twofiles/useTwoFiles";
 import { ProblemCount } from "./problems/ProblemCount";
 import { useProblems } from "./problems/useProblems";
 import { useReplaceFiles } from "./replace/useReplaceFiles";
+import type { Indent } from "./indent/detect";
+import { useGuides } from "./guides/useGuides";
+import { useIndent } from "./indent/useIndent";
 import { afterComeBack, cameBack, FOLDER_CAP, folderTakenBanner, folderTakenLine, type AccessWord, type Held, libraryTarget, nextTaken, STORAGE_CAP, storageTakenLine } from "./accessTaken";
 
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
@@ -77,6 +80,8 @@ const LazyReviewPanel = lazyModule(() => import("./ReviewPanel").then((m) => m.R
 const LazyBesidePane = lazyModule(() => import("./beside/BesidePane").then((m) => m.BesidePane));
 /** Keep a second file in view (Labs, ./twofiles): loads the first time a file is kept beside. */
 const LazySecondFile = lazyModule(() => import("./twofiles/SecondFile").then((m) => m.SecondFile));
+/** The Editor's keys (./keys), listed from More. */
+const LazyShortcuts = lazyModule(() => import("./keys/ShortcutsDialog").then((m) => m.ShortcutsDialog));
 /** The Markdown renderer serves only Preview and agent answers, so it loads with the first Markdown tab or question, not with the editor. */
 const LazyMarkdown = lazyModule<{ text: string; onLink: (href: string) => void; stain?: readonly StainMark[] }>(() => import("./markdown").then((m) => function Markdown({ text, onLink, stain }) {
   const link = useRef(onLink);
@@ -295,6 +300,8 @@ export function App() {
   const changes = useChanges(view, activeRef, active, textShows);
   /** Say what is wrong in this file (Labs, ./problems): for the kinds of file it can be sure of, the one in front. */
   const problems = useProblems(view, activeRef, active, tabs.find((t) => t.path === active && t.kind === "text")?.name);
+  /** See how code is nested (Labs, ./guides): lines down each step, the names around, stray white space. */
+  useGuides(view, activeRef, active);
   /** Living seams (labs): this frame's session ids for files, so a copy's place names its file without its path (seams.ts). */
   const fileRefs = useRef(new FileRefs());
   /** Living seams (labs): what landed here from another pane and what was lifted out of here, followed through this pane's edits (seams.ts). */
@@ -322,6 +329,9 @@ export function App() {
   const takenRef = useRef<string[]>([]);
   const setTaken = useCallback((next: string[]) => { takenRef.current = next; paintTaken(next); }, []);
   const folderGone = taken.includes(FOLDER_CAP);
+  /** How each open file is indented, and what the project's .editorconfig says (./indent). */
+  const indents = useIndent({ view, active: activeRef, states, tabs, dirs, taken: folderGone });
+  const [keysOpen, setKeysOpen] = useState(false);
   const folderTaken = (): boolean => takenRef.current.includes(FOLDER_CAP);
   /**
    * Counts each time the folder was taken back or put back. A read begun under one count (Quick Open's index, Find in Files, a
@@ -415,6 +425,9 @@ export function App() {
     onSave: () => { void save(); },
     onQuickOpen: () => { void openQuick(); },
     onFormat: () => { formatDocument(); },
+    onNoComment: () => { const t = tabsRef.current.find((x) => x.path === activeRef.current); mini.ui.toast(`${t ? kindLabel(t.name, t.lang) : "This kind of file"} has no comments`); },
+    onTurned: (_v: EditorView, to: Indent) => { if (activeRef.current) indents.now()?.choose(activeRef.current, to); },
+    onFilled: (v: EditorView) => { const t = tabsRef.current.find((x) => x.path === activeRef.current); if (t) indents.now()?.again(t.path, v.state.doc.toString(), t.lang); },
     onTabOut: (leaves: boolean) => { mini.ui.toast(leaves ? "Tab now leaves the code" : "Tab now indents"); },
   });
 
@@ -423,15 +436,29 @@ export function App() {
   const fileMenu = useFileMenu(two);
 
   const newState = (core: EditorCore, doc: string | Text, lang: Lang, path: string): EditorState => {
+    const st = core.EditorState.create({ doc, extensions: core.baseExtensions({ ...cbs.current, onSave: () => void save(), onQuickOpen: () => void openQuick() }, { wrap: wrapLinesOn() || wrapsLines(path), indent: indents.keep(core).start(path, typeof doc === "string" ? doc.replace(/\r\n?/g, "\n") : doc.toString(), lang) }) });
+    colour(core, lang, path);
+    return st;
+  };
+  /** The language each open file was last given: one that loads after another was chosen is left out. */
+  const coloured = useRef(new Map<string, Lang>());
+  const colour = (core: EditorCore, lang: Lang, path: string) => {
     const seq = contextSeq.current;
-    const st = core.EditorState.create({ doc, extensions: core.baseExtensions({ ...cbs.current, onSave: () => void save(), onQuickOpen: () => void openQuick() }, { wrap: wrapLinesOn() || wrapsLines(path) }) });
+    coloured.current.set(path, lang);
     void loadLang(lang).then((ext) => {
-      if (!ext || !live(seq)) return;
-      const eff = core.langCompartment.reconfigure(ext);
+      if (!live(seq) || coloured.current.get(path) !== lang) return;
+      const eff = core.langCompartment.reconfigure(ext ?? []);
       if (activeRef.current === path && view.current) view.current.dispatch({ effects: eff });
       else { const s = states.current.get(path); if (s) states.current.set(path, s.update({ effects: eff }).state); }
-    });
-    return st;
+    }, () => { /* its colours did not load: the text is there, and the next open asks again */ });
+  };
+  /** Another language for an open file: chosen in the status bar, or the one its new name says. */
+  const speak = (path: string, lang: Lang) => {
+    const core = loadedEditorCore(), t = tabsRef.current.find((x) => x.path === path);
+    if (!core || !t || t.lang === lang) return;
+    patchTab(path, { lang });
+    indents.now()?.again(path, stateOf(path)?.doc.toString() ?? "", lang);
+    colour(core, lang, path);
   };
 
   const stash = () => { gridLink.commit(); const p = activeRef.current; if (p && view.current && states.current.has(p)) states.current.set(p, view.current.state); };
@@ -507,7 +534,7 @@ export function App() {
     if (typeof d.text !== "string") return;
     const path = `draft:${crypto.randomUUID()}`;
     const name = typeof d.title === "string" && d.title.trim() ? d.title.trim() : "Untitled snippet";
-    const lang = typeof d.language === "string" && Object.hasOwn(LANG_LABEL, d.language) ? d.language as Lang : langOf(name);
+    const lang = (typeof d.language === "string" ? langNamed(d.language) : null) ?? langOf(name, d.text);
     const tab: Tab = { path, name, lang, dirty: true, mtime: 0, kind: "text", draft: true, sourceUrl: typeof d.sourceUrl === "string" ? d.sourceUrl : undefined };
     const text = d.text, seq = contextSeq.current;
     const add = (core: EditorCore) => {
@@ -562,7 +589,8 @@ export function App() {
   /** Read a tab from disk, preserving a recovery draft even when the disk version is no longer readable. */
   const loadTabRecord = useCallback(async (path: string, seq: number, silent = false): Promise<Tab | null> => {
     const checkContext = () => { if (!live(seq)) throw new Error("Workspace changed while opening the file."); };
-    const name = basename(path), lang = langOf(name);
+    const name = basename(path);
+    let lang = langOf(name);
     // The editor chunk travels while the file is looked at and read. Whether it arrived only matters once there is text to show,
     // so a failure is left for that await below (and a folder, a binary or an oversized file never asks about it).
     const coreLoad = loadEditorCore();
@@ -582,6 +610,7 @@ export function App() {
       const core = loadedEditorCore() ?? await coreLoad;
       checkContext();
       if (tabsRef.current.some((t) => t.path === path)) return null;
+      lang = langOf(name, draft.text);
       states.current.set(path, newState(core, draft.text, lang, path));
       saved.current.delete(path);
       return { path, name, lang, dirty: true, mtime: draft.mtime, kind: "text", restored: draft.at, external: true, unavailable: true };
@@ -610,6 +639,7 @@ export function App() {
     const restore = draft && draft.text !== text ? draft : null;
     const changed = restore && (restore.external || toMs(restore.mtime) !== toMs(st.mtime) || (restore.base !== undefined && restore.base !== baseRevision(text)));
     if (draft && !restore) store.clear(ws, path);
+    lang = langOf(name, text);
     const s = newState(core, restore ? restore.text : text, lang, path);
     const disk = restore ? core.Text.of(text.split(/\r\n?|\n/)) : s.doc;
     const dirty = !s.doc.eq(disk);
@@ -816,6 +846,8 @@ export function App() {
     const auto = autoPath !== undefined;
     if (!auto) gridLink.commit();
     const p = auto ? autoPath : activeRef.current, v = view.current;
+    // An edited file is first made what its project asks for (./indent): spaces at line ends, a last line that ends.
+    if (p && isEdited(p) && !folderTaken() && !tabsRef.current.find((x) => x.path === p)?.external) indents.now()?.tidy(p, auto);
     const t = tabsRef.current.find((x) => x.path === p);
     // What is saved: the text in front as the view holds it, or for an autosave the file's own buffer, in front or not.
     const doc = auto ? (p ? stateOf(p) : undefined)?.doc : v?.state.doc;
@@ -855,9 +887,11 @@ export function App() {
         if (seq !== contextSeq.current || !currentTab()) return false;
         if (currentTab()?.external || disk.replace(/\r\n?/g, "\n") !== base.toString()) return keepDraft();
         wrote = true;
-        // Tables as a grid (Labs): a table keeps the line endings it had on disk, which the document does not hold. On Windows every file does.
-        await fsx.write(p, labSwitchOn("labsGrid") && isGridPath(t.name) ? keepLineEndings(disk, doc.toString()) : keepWindowsEndings(doc.toString(), disk, platformKind()));
-        noteEnding(p, disk);
+        // Every file keeps the line endings it had on disk, which the document does not hold; in a table (Labs, grid/) a break inside a cell is its own kind.
+        const out = labSwitchOn("labsGrid") && isGridPath(t.name) ? keepLineEndings(disk, doc.toString()) : endingsForSave(disk, doc.toString(), indents.now()?.eol(p));
+        await fsx.write(p, out);
+        noteEnding(p, out);
+        if (t.name === ".editorconfig") indents.now()?.check();
         if (seq !== contextSeq.current || !tabsRef.current.some((tab) => tab.path === p)) return false;
         saved.current.set(p, doc);
         const st = await fsx.stat(p).catch(() => null);
@@ -902,7 +936,7 @@ export function App() {
     const list = tabsRef.current; const i = list.findIndex((t) => t.path === path);
     if (i < 0) return;
     const next = list.filter((t) => t.path !== path);
-    states.current.delete(path); saved.current.delete(path); changes.end(path);
+    states.current.delete(path); saved.current.delete(path); changes.end(path); indents.now()?.end(path);
     saver.discard(wsRef.current, path); // closed without saving: the edits were given up
     autosaver.cancel(path); autoFailed.current.delete(path); grid.forget(path);
     if (activeRef.current === path) { activeRef.current = null; stash(); }
@@ -953,6 +987,7 @@ export function App() {
       saved.current.set(path, tr.state.doc);
       if (isActive) view.current!.dispatch(tr); else states.current.set(path, tr.state);
       changes.begin(path, tr.state.doc); // what came from the disk is the new starting point
+      indents.now()?.again(path, tr.state.doc.toString(), tabsRef.current.find((t) => t.path === path)?.lang ?? null);
       saver.discard(wsRef.current, path);
       patchTab(path, { dirty: false, mtime: st.mtime, external: false, restored: undefined });
       setRev((r) => r + 1);
@@ -965,6 +1000,7 @@ export function App() {
     if (takenRef.current.includes(FOLDER_CAP)) return Promise.resolve(); // nothing is read from a folder taken back on the map
     const seq = contextSeq.current;
     two.check();
+    indents.now()?.check();
     return flights.run("external", async () => {
       const targets = tabsRef.current.filter((t) => t.kind === "text" && !t.draft);
       await Promise.all(targets.map(async (t) => {
@@ -1092,6 +1128,7 @@ export function App() {
         tabsRef.current = tabsRef.current.map((t) => t.path === draftPath ? { ...t, path, name: basename(path), draft: false, dirty: !clean } : t);
         setTabs(tabsRef.current);
         if (activeRef.current === draftPath) { activeRef.current = path; setActive(path); }
+        indents.now()?.renamed(draftPath, path); speak(path, langOf(basename(path), current.doc.toString()) ?? tabsRef.current.find((t) => t.path === path)?.lang ?? null);
         if (!clean) { const ws = wsRef.current; saver.schedule(ws, path, () => draftSource(ws, path)); }
         if (closeAfter && clean) doClose(path);
       }
@@ -1595,7 +1632,7 @@ export function App() {
     setAskMenu(null);
     const v = view.current, t = tabsRef.current.find((x) => x.path === activeRef.current);
     if (!v || !t || t.kind !== "text") return;
-    const s = selectionOf(v.state, t.path, extname(t.name) || undefined);
+    const s = selectionOf(v.state, t.path, extname(t.name) || t.lang || undefined);
     if (!s) { mini.ui.toast("Select the code to ask about first."); return; }
     const seq = contextSeq.current, mine = ++askSeq.current;
     const current = () => live(seq) && askSeq.current === mine;
@@ -1861,7 +1898,7 @@ export function App() {
       if (nextWs !== wsRef.current) { setTaken([]); setHeld(null); }
       wsRef.current = nextWs;
       askSeq.current++;
-      tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); changes.clear(); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
+      tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); changes.clear(); indents.now()?.clear(); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
       flights.clear(); // work of the workspace being left must not be shared with the new one
       setDirs({}); setExpanded(new Set()); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = "";
       pinKnown.current.clear(); // what pinned files were found to be belongs to the workspace being left
@@ -2087,6 +2124,8 @@ export function App() {
   const hints = useMemo(() => folderHints(tabs.filter((t) => !t.draft).map((t) => t.path)), [tabs]);
   const dirtyTab = tab?.dirty;
   textShows.current = showEditor;
+  /** "Spaces: 4" and "Python" in the status bar, which come with the text editor (./langs/KindItems.tsx). */
+  const KindItems = loadedEditorCore()?.KindItems;
   const closingTab = tabs.find((t) => t.path === confirmClose?.path), closingName = closingTab?.name ?? "file";
   // The title already has the name; two files can share one, so the line under it says which folder.
   const closingDir = closingTab && !closingTab.draft ? dirname(closingTab.path) : "";
@@ -2350,13 +2389,14 @@ export function App() {
 
         {/* Not a live region: the line and column change with every key, and a save says its own words. */}
         <div class="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
-          {showEditor ? <><CursorPos tracker={cursor} /><span class="sb lang" title={platformKind() === "windows" ? `UTF-8, ${crlf.current.has(tab.path) ? "Windows (CRLF)" : "Unix (LF)"} line endings` : "UTF-8"}>{kindLabel(tab.name, tab.lang)}</span><ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
+          {showEditor ? <><CursorPos tracker={cursor} />{KindItems && <KindItems key={tab.path} tab={tab} now={indents.now()?.now(tab.path) ?? null} view={() => view.current} crlf={crlf.current.has(tab.path)} onIndent={(to) => indents.now()?.choose(tab.path, to)} onLang={(lang) => { speak(tab.path, lang); }} />}<ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
           <span class="grow" />
           {tab && isText && (dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
         </div>
       </main>
 
       {showEditor && <ChangesCard changes={changes} />}
+      {keysOpen && <LazyShortcuts onClose={() => { setKeysOpen(false); view.current?.focus(); }} />}
       {askMenu && (
         <Popover x={askMenu.x} y={askMenu.y} width={Math.min(330, window.innerWidth - 16)} label="Ask Agent" onClose={() => setAskMenu(null)}>
           <MenuItem icon="info" agent shortcut={formatShortcut("Mod+Shift+E")} sub="What this code does" onClick={() => void ask("explain")}>Explain</MenuItem>
@@ -2389,6 +2429,7 @@ export function App() {
             <MenuSep />
             <MenuItem icon="pin" check={pinnedNow} onClick={() => { setMoreMenu(null); void togglePin(); }}>{pinnedNow ? "Unpin this file" : "Pin this file"}</MenuItem>
           </>}
+          {showEditor && <MenuItem icon="keyboard" onClick={() => { setMoreMenu(null); setKeysOpen(true); }}>Keyboard shortcuts</MenuItem>}
           {runnable.length > 0 && <MenuSep />}
           {runnable.length > ROWS_INLINE
             ? <MenuItem icon="plus" sub={String(runnable.length)} onClick={() => { setAddOnMenu(moreMenu); setMoreMenu(null); }}>Commands from add-ons…</MenuItem>

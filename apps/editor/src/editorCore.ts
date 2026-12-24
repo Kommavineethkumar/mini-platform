@@ -9,3 +9,9 @@ export { changesNow, linesBefore, markChangesFrom, putChangeBack } from "./chang
 export { goToProblem, showProblems } from "./problems/problemsField";
 export { endPlaceLitIn, placeLitEffect } from "./placeLitField";
 export { rewindGhostEffect, rewindGhostShows } from "./rewindGhostField";
+export { defaultIndent, detectIndent } from "./indent/detect";
+export { guidesSlot } from "./guides/slot";
+export { indentExtension } from "./indent/indentField";
+export { keepIndents } from "./indent/keep";
+export { KindItems } from "./langs/KindItems";
+export { loadColours } from "./langs/load";
