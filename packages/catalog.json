@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.40.0",
+    "version": "1.41.0",
     "sha256": "f95c23ffdeecb6f51583bfd0e826daf39065b0bdbfce7a48c222b3d8e0f37aed",
     "size": 1964575,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.40.0",
+      "version": "1.41.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -28073,14 +28073,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.14.0",
+    "version": "1.15.0",
     "sha256": "8e86a660ff466274bd290ad2072bfde25d221af19d86012928c6b35af145c317",
     "size": 1067072,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.14.0",
+      "version": "1.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -28593,6 +28593,11 @@
           "view": "main"
         },
         {
+          "intent": "find.text",
+          "title": "Find in files",
+          "view": "main"
+        },
+        {
           "intent": "share.text",
           "title": "Edit as a draft",
           "view": "main"
@@ -28983,7 +28988,7 @@
           "key": "labsRunErrors",
           "type": "boolean",
           "title": "Labs: Errors from your last run, in the code",
-          "description": "When a command in Terminal fails and names lines in your files, those lines are marked here, and the status bar says how many errors there are. Press it, or F8, to go from one to the next, also in other files. Point at a mark to read what is wrong. The list behind it puts the command back at its prompt in Terminal, or takes the errors to the Agent. Off by default; also in Settings › Labs.",
+          "description": "When a command in Terminal fails and names lines in your files, those lines are marked here, and the status bar says how many errors there are. Press it, or F8, to go from one to the next, also in other files. Point at a mark to read what is wrong. The list behind it puts the command back at its prompt in Terminal, or takes the errors to the Agent. After a run of tests, each test in a file shows a check or a cross for how it went. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -29026,6 +29031,13 @@
           "type": "boolean",
           "title": "Labs: Where you left off in the code",
           "description": "When you come back to the Editor after a few hours or on a new day, a small card says where you stopped: the line you edited last, files not committed or not saved, and your pins. Carry on takes you to that line, and one button puts your changes in the Agent's box so it can catch you up. At most once a day. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsBranchWork",
+          "type": "boolean",
+          "title": "Labs: Files for each branch",
+          "description": "When you change branch, the Editor offers the files you had open on it, with the cursor where it was. Files that are not on the branch are left out, and files with unsaved changes always stay open. The branch in the status bar lists your other branches: choose one and the command that changes to it waits in Terminal, for you to start. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -29200,14 +29212,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.15.0",
+    "version": "1.16.0",
     "sha256": "1587fb87896c626a7cfa83b81dc938471183354c3a41dc8b273a1d904849f031",
     "size": 540817,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.15.0",
+      "version": "1.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -29302,7 +29314,7 @@
         {
           "id": "files.search.v1",
           "title": "Search workspace files",
-          "description": "Finds workspace paths by name or text within bounded depth and byte budgets.",
+          "description": "Finds workspace paths by name or text within bounded depth and byte budgets. Give since and/or until to look only at files last changed in that time, newest first; the query may then be empty.",
           "input": {
             "type": "object",
             "properties": {
@@ -29320,6 +29332,14 @@
               },
               "includeHidden": {
                 "type": "boolean"
+              },
+              "since": {
+                "type": "number",
+                "description": "Only files last changed at or after this time, in milliseconds."
+              },
+              "until": {
+                "type": "number",
+                "description": "Only files last changed at or before this time, in milliseconds."
               }
             },
             "required": [
@@ -29327,7 +29347,58 @@
             ]
           },
           "output": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "results": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "description": "file"
+                    },
+                    "size": {
+                      "type": "number",
+                      "description": "bytes"
+                    },
+                    "match": {
+                      "type": "string",
+                      "enum": [
+                        "name",
+                        "text"
+                      ],
+                      "description": "what the query was found in"
+                    },
+                    "snippet": {
+                      "type": "string",
+                      "description": "the words around a text match"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "kind",
+                    "size",
+                    "match"
+                  ]
+                }
+              },
+              "bytesScanned": {
+                "type": "number"
+              },
+              "truncated": {
+                "type": "boolean",
+                "description": "true when not everything was looked at"
+              }
+            },
+            "required": [
+              "results",
+              "bytesScanned",
+              "truncated"
+            ]
           },
           "sideEffect": "none",
           "handler": "worker"
@@ -29335,6 +29406,7 @@
         {
           "id": "files.read.v1",
           "title": "Preview a workspace file",
+          "description": "Reads one file of the workspace: its text, or the rows of a csv file. A picture, a PDF, a file that is not text and one over the limit answer their kind and size with no content. Read pictures with files.picture.read.v1.",
           "input": {
             "type": "object",
             "properties": {
@@ -29354,7 +29426,91 @@
             ]
           },
           "output": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "size": {
+                "type": "number",
+                "description": "bytes"
+              },
+              "preview": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "text",
+                      "markdown",
+                      "code",
+                      "json",
+                      "csv",
+                      "html",
+                      "image",
+                      "pdf",
+                      "binary",
+                      "oversize"
+                    ]
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "the text, where there is any"
+                  },
+                  "rows": {
+                    "type": "array",
+                    "description": "a csv or tsv file's rows of cells",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "tree": {
+                    "description": "a json file's parsed value"
+                  },
+                  "summary": {
+                    "type": "string",
+                    "description": "a line on what is not shown"
+                  },
+                  "outline": {
+                    "type": "array",
+                    "description": "a markdown file's headings",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "language": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string",
+                    "description": "the raw text of json or html"
+                  },
+                  "size": {
+                    "type": "number",
+                    "description": "bytes"
+                  },
+                  "hint": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "size"
+                ]
+              },
+              "revision": {
+                "type": "string",
+                "description": "A mark of this text, which files.write.v1 can check. Left out when the text was not read."
+              }
+            },
+            "required": [
+              "path",
+              "size",
+              "preview"
+            ]
           },
           "sideEffect": "none",
           "handler": "worker"
@@ -29682,7 +29838,42 @@
             "properties": {}
           },
           "output": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "from": {
+                      "type": "string",
+                      "description": "the path it had"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "description": "file or dir"
+                    },
+                    "size": {
+                      "type": "number",
+                      "description": "bytes"
+                    },
+                    "trashedAt": {
+                      "type": "number",
+                      "description": "ms time"
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "items"
+            ]
           },
           "sideEffect": "none",
           "handler": "worker"
@@ -30827,7 +31018,19 @@
             "properties": {}
           },
           "output": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "bookmarks": {
+                "type": "array",
+                "description": "The folders' paths",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "bookmarks"
+            ]
           },
           "sideEffect": "none",
           "handler": "worker"
@@ -61409,14 +61612,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.23.0",
+    "version": "1.24.0",
     "sha256": "3df3e5c7297b863033eaf85339eed32907329f6d645257db8ef98b35f80b7998",
     "size": 579042,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.23.0",
+      "version": "1.24.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -62868,7 +63071,7 @@
           "key": "labsAfterFail",
           "type": "boolean",
           "title": "Labs: What to do after a command fails",
-          "description": "When a command fails, one line at the foot of its terminal says how long it ran and offers what comes next: open the errors it named one after the other in the Editor, ask the Agent, or run it again. Run the same command again and it says how many errors are left, or that it passes now. The line goes when the next command starts. Nothing runs or is sent until you press it, and what it remembers stays in memory only. Needs shell integration. Off by default; also in Settings › Labs.",
+          "description": "When a command fails, one line at the foot of its terminal says how long it ran and offers what comes next: open the errors it named one after the other in the Editor, ask the Agent, or run it again. Run the same command again and it says how many errors are left, or that it passes now. After a run of tests it says how many failed, lists them, and can run only those again. The line goes when the next command starts. Nothing runs or is sent until you press it, and what it remembers stays in memory only. Needs shell integration. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -62959,7 +63162,7 @@
       "provides": [
         {
           "id": "coding.lastrun",
-          "version": "1.1.0"
+          "version": "1.2.0"
         },
         {
           "id": "coding.checks",
@@ -62969,6 +63172,11 @@
       "consumes": [
         {
           "id": "editor.saved",
+          "range": "^1.0.0",
+          "optional": true
+        },
+        {
+          "id": "editor.front",
           "range": "^1.0.0",
           "optional": true
         }

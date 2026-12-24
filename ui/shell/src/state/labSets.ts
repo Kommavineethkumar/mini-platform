@@ -17,7 +17,7 @@ export const LAB_SETS: readonly LabSetInfo[] = [
   {
     id: "coding", name: "Coding", icon: "code",
     gives: "Run your project, go from an error to its line, run it again, then review and commit, across Terminal, Editor and Files.",
-    labs: ["scripts", "runandfix", "afterfail", "runerrors", "repeatrun", "gitchanges", "commitfiles", "filesgit", "codeleftoff"],
+    labs: ["scripts", "runandfix", "afterfail", "runerrors", "repeatrun", "gitchanges", "commitfiles", "filesgit", "codeleftoff", "branchwork"],
   },
 ];
 
