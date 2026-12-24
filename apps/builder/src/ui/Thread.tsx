@@ -172,7 +172,7 @@ function PlanView({ plan }: { plan?: string }) {
   if (parts.length === 0) return null;
   return (
     <details class="bd-turn-plan">
-      <summary><Icon name="right" size={12} />See the plan</summary>
+      <summary>See the plan</summary>
       <div class="bd-turn-plan-body">
         {parts.map((part) => (
           <section key={part.label}>

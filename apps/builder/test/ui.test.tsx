@@ -260,7 +260,7 @@ describe("the side nav", () => {
     expect(nav).toBeTruthy();
     expect(nav.querySelector(".bd-org")!.textContent).toContain(draftOf("focus").name);
     expect(nav.querySelector(".bd-me")!.textContent).toBe(`DraftVersion ${draftOf("focus").version}`);
-    expect(nav.querySelector(".bd-me")!.getAttribute("title")).toContain(draftOf("focus").id);
+    expect(nav.querySelector(".bd-me")?.getAttribute("title")).toContain(draftOf("focus").id);
     const items = [...nav.querySelectorAll("button")].map((b) => b.textContent?.trim().replace(/\d+$/, ""));
     expect(items).toEqual(["Compose", "Code", "Widget", "Visual", "Problems", "Readiness", "Bot", "Ship"]);
     expect([...nav.querySelectorAll("[aria-current]")].map((b) => b.textContent?.trim())).toEqual(["Compose"]);
