@@ -32,7 +32,7 @@ The cards other labs put on the start page (Seasons, Mise en place, The next thi
 * **The page does not repeat itself.** A request the page shows has no toast on top of it, as on the Requests page
   (`state/homeShown.ts`); a screen reader hears "1 waiting on you" instead.
 * **The keyboard and the pointer get the same.** The arrow keys go between the question, the rows and the tiles by where they are.
-  A row's right-click or menu key opens the menu it has in the sidebar.
+  With nothing focused, typing starts the question. A row's right-click or menu key opens the menu it has in the sidebar.
 * **Tokens only,** so every theme, material and contrast setting carries it. The one ornament, the light of the hour, is the lab's.
 
 ## Why it looks like this

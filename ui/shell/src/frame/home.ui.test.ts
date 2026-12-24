@@ -186,3 +186,19 @@ it("the arrow keys move between the question and what is under it", () => {
   input.setSelectionRange(7, 7);
   expect(press("ArrowDown")).toBe(true);
 });
+
+it("typing with nothing focused starts the question; a chord, or a key pressed elsewhere, does not", () => {
+  show();
+  const input = root.querySelector(".home-ask-input");
+  const press = (init: KeyboardEventInit) => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })); };
+  (document.activeElement as HTMLElement | null)?.blur();
+  press({ key: "k", metaKey: true }); press({ key: " " }); press({ key: "Escape" });
+  expect(document.activeElement).not.toBe(input);
+  const other = root.querySelector<HTMLElement>(".home-app");
+  other?.focus();
+  press({ key: "a" });
+  expect(document.activeElement).toBe(other);
+  other?.blur();
+  press({ key: "a" });
+  expect(document.activeElement).toBe(input);
+});

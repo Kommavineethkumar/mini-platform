@@ -59,6 +59,9 @@ function askHere(column: number, text: string): boolean {
   return true;
 }
 
+/** A plain letter, number or mark: not a chord, Space (it scrolls), or a key something else has used. */
+const startsQuestion = (e: KeyboardEvent) => !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && [...e.key].length === 1 && e.key.trim() !== "";
+
 function AskLine({ column }: { column: number }) {
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
@@ -69,6 +72,15 @@ function AskLine({ column }: { column: number }) {
     el.style.height = "auto";
     if (text) el.style.height = `${el.scrollHeight}px`;
   }, [text]);
+  // With nothing focused, typing starts the question: the box takes the focus as the key goes down, so the letter lands in it.
+  useEffect(() => {
+    const onType = (e: KeyboardEvent) => {
+      const el = box.current;
+      if (el && startsQuestion(e) && document.activeElement === document.body && !document.querySelector("[aria-modal=true], dialog[open]")) el.focus();
+    };
+    document.addEventListener("keydown", onType);
+    return () => document.removeEventListener("keydown", onType);
+  }, []);
   const agent = agentApp.value;
   if (!agent) return null;
   const name = agent.manifest.name;
