@@ -7,7 +7,7 @@ export const TOOLBAR_ITEMS_PREFIX = "toolbar.items.";
 /** Core setting: keep the address bar in the band while several panes are open (follows the focused Browser). */
 export const TOOLBAR_MULTIPANE_KEY = "toolbar.multipane";
 
-export const TOOLBAR_LIMITS = { url: 2048, text: 200, items: 24, menu: 60, suggestions: 12, id: 80, color: 64 } as const;
+export const TOOLBAR_LIMITS = { url: 2048, text: 200, items: 24, menu: 64, suggestions: 12, id: 80, color: 64 } as const;
 
 /** A page colour the app may hand over: hex or rgb()/hsl() only, no names, no `var()`, no `url()`. Anything else is dropped. */
 const TOOLBAR_COLOR = /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgb|hsl)a?\([0-9a-z.,%\s/+-]{1,48}\))$/i;
