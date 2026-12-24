@@ -175,11 +175,11 @@ export function quitPrep(): Promise<void> {
 /**
  * The person closed an app from the sidebar while its views wait hidden: each is told to save and then goes, as a view that is
  * let go to save memory does (an Editor that cannot save stays, and says so). Views in the layout are the store's to close.
- * Returns the ones told to go.
+ * Returns the ones told to go. `only`: that one view, not every hidden view of the app.
  */
-export function closeParked(appId: string): string[] {
+export function closeParked(appId: string, only?: string): string[] {
   const ctx = activeContext.peek();
-  const ids = parked.peek().filter((p) => p.item.appId === appId && (!p.context || sameContext(p.context, ctx))).map((p) => p.item.id);
+  const ids = parked.peek().filter((p) => p.item.appId === appId && (!only || p.item.id === only) && (!p.context || sameContext(p.context, ctx))).map((p) => p.item.id);
   discard(ids);
   return ids;
 }
