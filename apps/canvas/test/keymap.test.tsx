@@ -416,6 +416,7 @@ describe("zoom keys", () => {
 });
 
 describe("find a layer", () => {
+  // The first import of the board takes its time on a busy machine.
   it("keeps the layers whose name has every word typed", async () => {
     const { filterLayers } = await import("../src/BoardView");
     const shapes = new Map<ShapeId, { kind: string; text?: string }>([[A, { kind: "sticky", text: "Launch plan" }], [B, { kind: "sticky", text: "Budget" }]]);
@@ -423,7 +424,7 @@ describe("find a layer", () => {
     expect(filterLayers([A, B], "", get)).toEqual([A, B]);
     expect(filterLayers([A, B], "PLAN launch", get)).toEqual([A]);
     expect(filterLayers([A, B], "nothing", get)).toEqual([]);
-  });
+  }, 20_000);
 });
 
 describe("Frame hop (Labs) keys", () => {
