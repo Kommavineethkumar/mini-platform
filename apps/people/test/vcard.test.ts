@@ -79,7 +79,7 @@ describe("reading 2.1", () => {
     const out = read(card("VERSION:2.1", "FN:Asha", "PHOTO;JPEG;BASE64:", "    /9j/4AAQ", "SkZJRgABAQ", "", "AGENT:", "BEGIN:VCARD", "FN:Someone Else", "TEL:555-0199", "END:VCARD", "TEL:555-0100"));
     expect(out.drafts).toHaveLength(1);
     expect(out.drafts[0]).toMatchObject({ name: "Asha", phones: [{ value: "555-0100" }] });
-    expect(out.left).toEqual({ photo: 1, "related person": 1 });
+    expect(out.left).toEqual({ photo: 1, "assistant's card": 1 });
   });
   it("reads the days and nickname Android keeps under a name of its own", () => {
     const d = one("FN:Asha", "X-ANDROID-CUSTOM:vnd.android.cursor.item/nickname;Ash;1;;;;;;;;;;;;;", "X-ANDROID-CUSTOM:vnd.android.cursor.item/contact_event;2012-06-12;1;;;;;", "X-ANDROID-CUSTOM:vnd.android.cursor.item/contact_event;--03-09;0;Moved in;;;;");
@@ -97,7 +97,7 @@ describe("reading 4.0", () => {
       phones: [{ value: "+1-555-555-0100 ext. 12", label: "home" }, { value: "+15550101", label: "mobile" }], birthday: { month: 5, day: 4 },
       dates: [{ month: 6, day: 12, year: 2010, label: "Anniversary" }], addresses: [{ value: "1 Main St, Pune", label: "work" }], links: [{ value: "xmpp:asha@example.com" }],
     });
-    expect(out.left).toEqual({ photo: 1, sound: 1, logo: 1, key: 1, "related person": 1 });
+    expect(out.left).toEqual({ photo: 1, sound: 1, logo: 1, key: 1, "unnamed connection": 1 });
   });
   it("skips a photo whose parameters are folded", () => {
     const out = read(card("FN:Asha", "PHOTO;X-ABCROP-RECTANGLE=ABClipRect_1&0&0&100&100&aaaaaaaaaaaaaaaa;ENCODING=b;TY", " PE=JPEG:/9j/4AAQ", " SkZJRg", "TEL:555-0100"));

@@ -7,11 +7,14 @@ import {
 } from "./core";
 import { currencyOf, guessCurrency, isCurrency } from "./currencies";
 import { addDays, compareDays, dateText, daysBetween, isDay, localDay, whenText } from "./days";
+import { paymentsText } from "./forNote";
 import { upcomingScreen, upcomingWidget } from "./glances";
 import { type Cash, plainMoney, toDecimal } from "./money";
 import { swap, TRIES, values } from "./kv";
 import { add, averageText, type BillOut, billOut, type BillPage, billPage, type CurrencyOut, currencyOut, type Decision, type MonthOut, type Overview, overview, paymentsWord, reminderText, type Say, toComeText, year } from "./outlook";
 import { remind } from "./remind";
+import { readCopies } from "./teamCopy";
+import { entryProblem, ROOM, type Value, waiting } from "./teamSubs";
 import { follow, putThere, readSpent, SPENT, type SpendingState, stateOf, takeAway, takeOut, writeDue, written } from "./spending";
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
@@ -22,7 +25,7 @@ interface Which { id?: string; name?: string }
 interface UpcomingPayment { id: string; name: string; date: string; when: string; amount: number; estimated: boolean; waiting: boolean }
 
 export type Actions = {
-  "bills.upcoming.v1": { input: { days?: number }; output: { today: string; until: string; summary: string; currency: string; total: number; estimated: boolean; payments: UpcomingPayment[]; decisions: Decision[] } };
+  "bills.upcoming.v1": { input: { days?: number }; output: { today: string; until: string; summary: string; currency: string; total: number; estimated: boolean; payments: UpcomingPayment[]; decisions: Decision[]; count: number; text: string } };
   "bills.list.v1": { input: Record<string, never>; output: Overview & { summary: string } };
   "bills.bill.v1": { input: Which; output: { bill: BillOut } & BillPage };
   "bills.year.v1": { input: Record<string, never>; output: { currency: string; months: MonthOut[] } };
@@ -119,7 +122,8 @@ export default defineWorker<Actions>({
       return [...waiting, ...paymentsIn(b, day, until).filter((p) => !dates.has(p.date) && !b.log[p.date]?.paid)]
         .map((p) => ({ id: b.id, name: b.name, date: p.date, when: p.date < day ? `was due ${dateText(p.date, day)}` : whenText(p.date, day), amount: toDecimal(p.amount, cash), estimated: p.estimated, waiting: dates.has(p.date) }));
     }).sort((a, b) => compareDays(a.date, b.date) || a.name.localeCompare(b.name));
-    return { today: day, until, summary: `${toComeText(all, sayIn(cash))}.`, currency: cash.code, total: add(payments.map((p) => p.amount), cash), estimated: payments.some((p) => p.estimated), payments, decisions: all.decisions };
+    const total = add(payments.map((p) => p.amount), cash), { decisions } = all;
+    return { today: day, until, summary: `${toComeText(all, sayIn(cash))}.`, currency: cash.code, total, estimated: payments.some((p) => p.estimated), payments, decisions, count: payments.length + decisions.length, text: paymentsText(payments, total, decisions, sayIn(cash)) };
   },
 
   async "bills.list.v1"(_input, ctx) {
@@ -255,7 +259,11 @@ export default defineWorker<Actions>({
   },
 
   async "bills.remind.v1"(_input, ctx) {
-    const sent = await remind(ctx, async (day) => { const { bills, cash, decided } = await readAll(ctx); return reminderText(overview(bills, cash, decided, day)); });
+    const sent = await remind(ctx, async (day) => {
+      // What the team's list says must not keep the person from hearing about their own bills.
+      const [{ bills, cash, decided }, teams] = await Promise.all([readAll(ctx), readCopies<Value>(ctx, ROOM, entryProblem, day).catch(() => [])]);
+      return reminderText(overview(bills, cash, decided, day), teams.flatMap((t) => waiting(t.entries, t.me, day)));
+    });
     // The payments that go into Spending by themselves go now too. What fails here is tried again when Bills is opened.
     const { bills, cash } = await readAll(ctx);
     await writeDue(ctx, bills, cash, today()).catch(() => {});

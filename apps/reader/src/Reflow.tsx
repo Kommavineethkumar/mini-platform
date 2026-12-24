@@ -43,7 +43,8 @@ export function Spans({ spans, query }: { spans: Span[]; query?: string }): JSX.
       if (b <= cursor || a >= end) continue;
       const from = Math.max(a, cursor), to = Math.min(b, end);
       if (from > cursor) parts.push(s.t.slice(cursor - start, from - start));
-      parts.push(<mark class="hit">{s.t.slice(from - start, to - start)}</mark>);
+      // A match over two styles is two marks: the second says it goes on from the first (markCurrent).
+      parts.push(<mark class="hit" data-on={from > a ? "" : undefined}>{s.t.slice(from - start, to - start)}</mark>);
       cursor = to;
     }
     if (cursor < end) parts.push(s.t.slice(cursor - start));
@@ -205,6 +206,24 @@ export function scrollWithin(el: HTMLElement, target: HTMLElement) {
   el.scrollTop = target.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - READING_LINE;
 }
 
+/** Shows which match Find is at: the `nth` one of its block gets `current`, in every mark it is drawn with. */
+export function markCurrent(el: HTMLElement, at: { blockId: string; nth: number } | null) {
+  for (const old of el.querySelectorAll("mark.hit.current")) old.classList.remove("current");
+  if (!at) return;
+  let n = -1;
+  for (const mark of el.querySelectorAll<HTMLElement>(`[data-block-id="${CSS.escape(at.blockId)}"] mark.hit`)) {
+    if (!mark.hasAttribute("data-on")) n++;
+    if (n === at.nth) mark.classList.add("current");
+  }
+}
+
+/** A jump places its block by the first line. A match further down a long paragraph would stay out of sight, so the pane goes
+ *  on until the match is a third of the way down it. */
+export function bringCurrent(el: HTMLElement, block: HTMLElement) {
+  const box = block.querySelector("mark.hit.current")?.getBoundingClientRect(), pane = el.getBoundingClientRect();
+  if (box && box.bottom + box.height > pane.bottom) el.scrollTop += box.top - pane.top - pane.height / 3;
+}
+
 /** Frames without a size change of the reading view after which a jump's layout counts as settled (about 170 ms at
  *  60 Hz). Counted in frames, not time: a busy main thread delays frames and layout alike, so a shrink still pending
  *  cannot be outlasted by the count, while a timer could fire before the frame that shrinks. */
@@ -243,7 +262,7 @@ export function useReflowScroll(scroller: { current: HTMLElement | null }, enabl
     const onPage = (b: HTMLElement | null) => (b?.closest(".rpage[data-page]")?.matches(section) ? b : null);
     const find = () => (block && onPage(el.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(block)}"]`))) || el.querySelector<HTMLElement>(section);
     let held = true, quiet = 0, age = 0, raf = 0;
-    const go = () => { const t = find(); if (held && t) scrollWithin(el, t); };
+    const go = () => { const t = find(); if (held && t) { scrollWithin(el, t); bringCurrent(el, t); } };
     const observer = new ResizeObserver(() => { quiet = 0; go(); });
     const tick = () => { if (++quiet >= QUIET_FRAMES || ++age >= HOLD_MAX_FRAMES) release(); else raf = requestAnimationFrame(tick); };
     const onKey = (e: KeyboardEvent) => {

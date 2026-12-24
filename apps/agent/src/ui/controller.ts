@@ -851,6 +851,7 @@ export class Controller {
       // Round one hundred and fifty-eight: and the Agent's other views of this origin hear it too (`stainKept`).
       ...(cfg.labsStain ? { onStainKept: (workspace: string) => this.stainKept(workspace) } : {}),
       labsGenUi: cfg.labsGenUi,
+      labsCompare: cfg.labsCompare,
       // Labs (Wake me later): a bot's run here may set its next one; the host takes the change at once
       ...(cfg.labsWakeLater ? { labsWakeLater: true, onBotWakesChanged: async () => { await registerBotSchedules(this.mini); } } : {}),
       ...(liveBoard ? { liveBoard: { ...liveBoard, model: modelFor(this.state.models, pm.provider, pm.model)?.id } } : {}),
@@ -2330,6 +2331,7 @@ export class Controller {
 
   /** Add a skill from a file: shown in the Skills sheet to read first, saved on the person's press (see `SkillAddActions`). */
   addSkillFile(found: Parameters<SkillAddActions["open"]>[0]): Promise<void> { return this.skillAdd.open(found); }
+  pickSkillAdd(index: number): void { this.skillAdd.pick(index); }
   cancelSkillAdd(): void { this.skillAdd.cancel(); }
   saveSkillAdd(name: string, steps: string, replace?: boolean): Promise<void> { return this.skillAdd.save(name, steps, replace); }
 
