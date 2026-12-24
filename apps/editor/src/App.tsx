@@ -4,7 +4,7 @@ import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
-import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, fileNameProblem, formatShortcut, isWindowsPath, keepLineEndings as keepWindowsEndings, platformKind, usesCrlf, inShell, isApplePlatform, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useListMotion, useScrollEdges } from "@mini/kit";
+import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, fileNameProblem, formatShortcut, keepLineEndings as keepWindowsEndings, platformKind, usesCrlf, inShell, isApplePlatform, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useListMotion, useScrollEdges } from "@mini/kit";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
 import { checkpointShown, collapse, diffLines, diffStats, diskShown, parseUnified, type DiffRow } from "./diff";
 import { DraftSaver, DraftStore, browserStorage } from "./drafts";
@@ -22,7 +22,9 @@ import { LazyLinesPanel, useLines } from "./lines/useLines";
 import { LazyParts } from "./parts/LazyParts";
 import { followSet, watchFolders } from "./liveWatch";
 import { lazyModule } from "./lazy";
-import { LANG_LABEL, type Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, folderHints, isMarkdownPath, join, kindLabel, langOf, looksBinary, relCandidates, relPath, toHostPath, wrapsLines } from "./paths";
+import { isFullPath } from "@mini/kit/src/workspacePath";
+import { fileToOpen, openPath } from "./openPath";
+import { LANG_LABEL, type Lang, MAX_OPEN_BYTES, basename, dirname, extname, fileUrlPath, folderHints, isMarkdownPath, join, kindLabel, langOf, looksBinary, relPath, toHostPath, wrapsLines } from "./paths";
 import { Reviews, parseReview, wrongProject, type Review } from "./review";
 import { GHOST_REDRAW_MS, ghostDraw, ghostDrawnText } from "./rewindGhost";
 import type { ResultTarget, SearchOptions } from "./search";
@@ -121,17 +123,6 @@ function createCursorTracker(): CursorTracker {
       return () => { listeners.delete(fn); };
     },
   };
-}
-
-/** The path inside the workspace of a file named by its full path: the same file, by size and time. Throws when it is not in there. */
-async function workspaceRel(abs: string): Promise<string> {
-  const [root, target] = await Promise.all([mini.fs.stat(WORKSPACE), mini.fs.stat(abs)]);
-  if (!target.exists) throw new Error(`${abs} does not exist.`);
-  for (const rel of relCandidates(abs, typeof root.name === "string" ? root.name : "")) {
-    const st = await fsx.stat(rel).catch(() => null);
-    if (st?.exists && st.size === target.size && st.mtime === target.mtime) return rel;
-  }
-  throw new Error(`${abs} is not inside your workspace folder.`);
 }
 
 /** Why this computer would refuse a new file at this path (a `:` or a name such as `aux` on Windows), or undefined. */
@@ -642,7 +633,7 @@ export function App() {
   const openFile = useCallback(async (input: string, at?: Pos): Promise<string> => {
     const seq = contextSeq.current;
     let path: string;
-    try { path = isWindowsPath(input) ? await workspaceRel(input) : relPath(input); if (!live(seq)) throw new Error("Workspace changed while opening the file."); if (!path) throw new Error("That is the workspace folder, not a file."); } catch (e) { setError((e as Error).message); throw e; }
+    try { path = isFullPath(input) ? await openPath(input, (p) => mini.fs.stat(p)) : relPath(input); if (!live(seq)) throw new Error("Workspace changed while opening the file."); if (!path) throw new Error("That is the workspace folder, not a file."); } catch (e) { setError((e as Error).message); throw e; }
     setQuick(false); setFind(null);
     // Recent files (recent.ts): only the path, and not while the person has taken the Editor's storage back on Mini's map.
     const noteOpened = () => { if (!takenRef.current.includes(STORAGE_CAP)) void recentFiles.opened(wsRef.current, path); };
@@ -1101,13 +1092,11 @@ export function App() {
     } finally { savingCopy.current = false; setCreating(false); }
   };
 
-  /** A file: URL → the workspace-relative path of the same file (same size and time), then open it. */
+  /** A file: URL of a file in the workspace folder. */
   const openFileUrl = async (url: unknown) => {
     const abs = fileUrlPath(url);
     if (!abs) { setError("Editor opens files on this computer (file: links) only."); return; }
-    let rel: string;
-    try { rel = await workspaceRel(abs); } catch (e) { setError(explain(e)); return; }
-    await openFile(rel).catch(() => {}); // it says itself what went wrong
+    await openFile(abs).catch(() => {}); // it says itself what went wrong
   };
 
   /** `{ path, line, column }` as view params (at open and on later hand-offs): open the file there. */
@@ -1812,8 +1801,11 @@ export function App() {
     const launch = mini.view.params;
     // The remembered tabs come back first; a file asked for at launch then lands in front of them.
     // The pinned files' sidebar rows are read and published after that, so the remembered tabs are not kept waiting.
-    if ((launch as { draft?: unknown } | null | undefined)?.draft) { act.current.openParams(launch); void loadDir("").then(() => act.current.restoreTabs(true)).finally(() => void act.current.refreshPlaces()); }
-    else void loadDir("").then(() => act.current.restoreTabs(false)).then(() => act.current.openParams(launch)).finally(() => void act.current.refreshPlaces());
+    // So does a file from an intent (`tabsBack`): its listener below hears the one this view was opened with too.
+    const draft = !!(launch as { draft?: unknown } | null | undefined)?.draft;
+    if (draft) act.current.openParams(launch);
+    const tabsBack = loadDir("").then(() => act.current.restoreTabs(draft)).catch(() => {});
+    void tabsBack.then(() => { if (!draft) act.current.openParams(launch); }).finally(() => void act.current.refreshPlaces());
     // Nothing is looked at while hidden; showing the app again catches up on everything missed.
     let hidden = false;
     // Open files are always probed on show (a change made while parked must show); the folder listings only when it was parked long enough for them to have moved.
@@ -1876,9 +1868,10 @@ export function App() {
       openedFrom.current.clear(); // so does where its files were opened from
       void loadDir("").then(() => act.current.restoreTabs(false)).finally(() => void act.current.refreshPlaces());
     });
-    // open.url with a file: URL (CONTRACT § 3.8): open it here when it is inside the workspace folder.
+    // open.file, and open.url with a file: URL (CONTRACT § 3.8): open it here when it is inside the workspace folder.
     const offIntent = mini.on("intent", (i) => {
-      if (i.intent === "open.url") void act.current.openFileUrl((i.data as { url?: unknown }).url);
+      if (i.intent === "open.url") void tabsBack.then(() => act.current.openFileUrl((i.data as { url?: unknown }).url));
+      else if (i.intent === "open.file") void tabsBack.then(() => act.current.openParams({ ...i, ...fileToOpen(i.data) })); // `i` itself says who sent it (Kin)
       else if (i.intent === "share.text") act.current.openDraft(i.data);
     });
     // New params for a view that is already open (the shell's search, another app's "open at line").
@@ -2268,7 +2261,7 @@ export function App() {
           {both && <LazyBesidePane key={tab.path} name={tab.name} view={() => view.current} beside={beside} onLink={(url) => openLink(url, pinsRef.current.has(tab.path) ? tab.path : undefined)} stain={stainMarks.length ? stainMarks : undefined} />}
           {two.second && <LazySecondFile file={two.second} two={two} front={active} onSwap={() => void two.swap(openFile)} onClose={() => { two.close(); view.current?.focus(); gridLink.focus(); }} />}
           {tab && tab.kind !== "text" && <div class="center"><Empty icon={fileIcon(tab.name)} title={tab.name} sub={tab.kind === "binary" && fileIcon(tab.name) === "image" ? "This is a picture, and the Editor shows only text." : tab.note}
-            action={<Button size="sm" icon="folder" onClick={() => mini.ui.openView({ app: "dev.mini.files", view: "main", params: { path: tab.path } })}>Open in Files</Button>} /></div>}
+            action={<Button size="sm" icon="folder" onClick={() => void mini.intents.send({ intent: "show.file", data: { path: toHostPath(tab.path) } }).catch(() => {})}>Open in Files</Button>} /></div>}
           {!tab && (
             <div class="center"><div class="welcome">
               <span class="welcome-icon" aria-hidden="true"><Icon name="code" size={20} /></span>
