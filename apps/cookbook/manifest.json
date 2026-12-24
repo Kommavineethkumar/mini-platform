@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.cookbook",
   "name": "Cookbook",
-  "version": "0.2.0",
+  "version": "0.6.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Keep the dishes you cook, plan a few dinners for the week, and get one shopping list out of it.",
+  "description": "Keep the dishes you cook, plan a few dinners for the week, and get one shopping list out of it. In a team, share dishes, plan dinners and keep one shopping list together.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
@@ -1006,6 +1006,10 @@
             "description": "A line instead of a dish.",
             "maxLength": 120
           },
+          "match": {
+            "type": "boolean",
+            "description": "true: when text is exactly the name of one dish, plan that dish."
+          },
           "servings": {
             "type": "integer",
             "minimum": 1,
@@ -1506,6 +1510,129 @@
           "left",
           "ticked",
           "text"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.shopping.needed.v1",
+      "title": "See what to buy for some days",
+      "description": "Returns everything to buy for the coming days: what is left on the shopping list, with what the planned dinners need that is not on it yet, added up. Changes nothing: to put it on the list use cookbook.shopping.add.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "The first day, like 2026-12-24. Without it, today."
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31,
+            "description": "How many days (7 without it)."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "dinners": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The dishes planned for these days, like Dal (Friday)"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "amount": {
+                        "type": "string",
+                        "description": "Like 700 g or 200 g + 1 cup. Empty when none was given."
+                      },
+                      "ticked": {
+                        "type": "boolean"
+                      },
+                      "group": {
+                        "type": "string",
+                        "description": "veg, dairy, grain, meat, spice, home or other."
+                      },
+                      "for": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "What it is for, one line for each dish or thing typed."
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "amount",
+                      "ticked",
+                      "group",
+                      "for"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "items"
+              ]
+            }
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many things there are to buy"
+          },
+          "text": {
+            "type": "string",
+            "description": "The things in their groups, as a list with boxes. Empty when there is nothing to buy"
+          },
+          "leftOut": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Basics the person always has, which are not added."
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "dinners",
+          "groups",
+          "count",
+          "text",
+          "leftOut"
         ]
       },
       "sideEffect": "none",
@@ -2325,6 +2452,20 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "cookbook.widget.shopping.v1",
+      "title": "Shopping list widget",
+      "description": "What the “Shopping list” widget shows. To read the list, use cookbook.shopping.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "launcher": {
@@ -2391,6 +2532,7 @@
       "preview": {
         "kind": "list",
         "title": "Tonight",
+        "unit": "planned",
         "glance": {
           "text": "Dinner is planned",
           "icon": "clock"
@@ -2412,6 +2554,158 @@
               "tab": "shopping"
             }
           }
+        }
+      }
+    },
+    {
+      "id": "shopping",
+      "title": "Shopping list",
+      "description": "What is still to buy, to tick off as you go, and a box to add to it",
+      "action": "cookbook.widget.shopping.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 120,
+      "placements": [
+        "sidebar",
+        "dashboard",
+        "menubar"
+      ],
+      "privacy": "private",
+      "detail": {
+        "view": "main",
+        "params": {
+          "tab": "shopping"
+        }
+      },
+      "preview": {
+        "kind": "list",
+        "title": "Shopping list",
+        "value": 9,
+        "subtitle": "to buy",
+        "glance": {
+          "text": "9 to buy",
+          "icon": "list"
+        },
+        "items": [
+          {
+            "id": "line-1",
+            "title": "Onions",
+            "badge": "3",
+            "action": {
+              "id": "cookbook.shopping.tick.v1",
+              "label": "Bought",
+              "icon": "check",
+              "input": {
+                "id": "line-1",
+                "ticked": true
+              },
+              "done": "Ticked off",
+              "undo": {
+                "id": "cookbook.shopping.tick.v1",
+                "input": {
+                  "id": "line-1",
+                  "ticked": false
+                }
+              }
+            }
+          },
+          {
+            "id": "line-2",
+            "title": "Lemons",
+            "badge": "2",
+            "action": {
+              "id": "cookbook.shopping.tick.v1",
+              "label": "Bought",
+              "icon": "check",
+              "input": {
+                "id": "line-2",
+                "ticked": true
+              },
+              "done": "Ticked off",
+              "undo": {
+                "id": "cookbook.shopping.tick.v1",
+                "input": {
+                  "id": "line-2",
+                  "ticked": false
+                }
+              }
+            }
+          },
+          {
+            "id": "line-3",
+            "title": "Red lentils",
+            "badge": "300 g",
+            "action": {
+              "id": "cookbook.shopping.tick.v1",
+              "label": "Bought",
+              "icon": "check",
+              "input": {
+                "id": "line-3",
+                "ticked": true
+              },
+              "done": "Ticked off",
+              "undo": {
+                "id": "cookbook.shopping.tick.v1",
+                "input": {
+                  "id": "line-3",
+                  "ticked": false
+                }
+              }
+            }
+          },
+          {
+            "id": "line-4",
+            "title": "Milk",
+            "action": {
+              "id": "cookbook.shopping.tick.v1",
+              "label": "Bought",
+              "icon": "check",
+              "input": {
+                "id": "line-4",
+                "ticked": true
+              },
+              "done": "Ticked off",
+              "undo": {
+                "id": "cookbook.shopping.tick.v1",
+                "input": {
+                  "id": "line-4",
+                  "ticked": false
+                }
+              }
+            }
+          },
+          {
+            "id": "line-5",
+            "title": "Bread",
+            "action": {
+              "id": "cookbook.shopping.tick.v1",
+              "label": "Bought",
+              "icon": "check",
+              "input": {
+                "id": "line-5",
+                "ticked": true
+              },
+              "done": "Ticked off",
+              "undo": {
+                "id": "cookbook.shopping.tick.v1",
+                "input": {
+                  "id": "line-5",
+                  "ticked": false
+                }
+              }
+            }
+          }
+        ],
+        "add": {
+          "id": "cookbook.shopping.add.v1",
+          "label": "Add to the list",
+          "field": "text",
+          "placeholder": "Add 2 onions, milk",
+          "done": "On the shopping list"
         }
       }
     }

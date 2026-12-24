@@ -1,0 +1,33 @@
+/* Publish and About this app, in the look of App first (AppFirst.css): a card tinted with the app's own colour, with the app's
+   screens standing on its lower edge, and the parts of the app as pictures and chips. */
+.bd-hero { overflow: hidden; border-radius: var(--r-xl); background: radial-gradient(90% 120% at 50% 0, color-mix(in srgb, var(--bd-tint, var(--muted)) 20%, transparent), color-mix(in srgb, var(--bd-tint, var(--muted)) 7%, transparent)); }
+:root[data-material="liquid"] .bd-hero { background: var(--field); }
+@media (forced-colors: active) { .bd-hero { border: 1px solid ButtonText; background: Canvas; } }
+.bd-hero-band { position: relative; height: 124px; overflow: hidden; }
+.bd-hero-shot { position: absolute; top: var(--sp-4); left: 50%; transform: translateX(-50%); }
+.bd-hero-shot[data-side="left"] { transform: translate(calc(-50% - 74px), var(--sp-3)) scale(.86); }
+.bd-hero-shot[data-side="right"] { transform: translate(calc(-50% + 74px), var(--sp-3)) scale(.86); }
+.bd-hero-shot:not([data-side="front"]) > .bd-shot { opacity: .72; }
+.bd-hero-shot[data-side="front"] > .bd-shot { box-shadow: var(--card-lift); }
+
+/* Publish: the app, then what it will do, then the one press. */
+.bd-pub > .bd-hero > .bd-pub-head { position: relative; padding: var(--sp-25) var(--sp-3); background: color-mix(in srgb, var(--sheet) 72%, transparent); }
+.bd-pub:has(.bd-hero-band) { --bd-pub-name-top: calc(124px + var(--sp-2) + var(--sp-3)); }
+.bd-pub > .bd-pub-name { top: var(--bd-pub-name-top, calc(var(--sp-2) + var(--sp-3))); right: calc(var(--sp-2) + var(--sp-2)); }
+.bd-pub:has(> .bd-pub-name) .bd-pub-head { padding-right: 76px; /* style-ok: room for the button placed over this corner */ }
+.bd-pub > :is(p, .bd-pub-since, .bd-about-rows, .bd-pub-older) { margin-inline: var(--sp-1); }
+
+/* About this app. */
+.bd-about-hero { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-4); }
+.bd-about-hero > .grow { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-25); min-width: 0; }
+.bd .bd-about-screens { display: grid; grid-template-columns: repeat(auto-fill, var(--bd-about-shot)); justify-content: space-between; gap: var(--sp-4) var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.bd-about-screens > li { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.bd-about-screens .bd-map-foot { align-items: flex-start; }
+.bd-about-kept > div:has(.bd-about-fields) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-15) var(--sp-3); padding: var(--sp-25) var(--sp-3); }
+.bd-about-kept > div:has(.bd-about-fields) > dd { display: contents; }
+.bd-about-kept > div:has(.bd-about-fields) .btn { grid-area: 1 / 2; margin: 0 calc(-1 * var(--sp-15)) 0 0; }
+.bd .bd-about-fields { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.bd-about-fields > li { padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--sel); color: var(--ink2); }
+.bd-about-offers > .btn { border-radius: var(--r-pill); }
+.bd-about-acts { width: 100%; box-sizing: border-box; padding: 0 var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-panel); }
+.bd-about-acts > .bd-about-act { padding: var(--sp-25) 0; }

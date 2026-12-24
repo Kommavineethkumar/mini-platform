@@ -46,7 +46,7 @@ import { playbookRunOptions } from "../core/playbook-run";
 import { pageFrom, pdfFrom } from "../core/sources";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview } from "../core/resilience";
 import type { PreparedPlaybookRun } from "../core/playbooks";
-import { MAX_ATTACHMENTS, MAX_PREFILL, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
+import { MAX_ATTACHMENTS, MAX_PREFILL, NEW_CHAT, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
 import { bookmarkPicksFrom, fileMatchesFrom, historyPicksFrom, linkChipText, pageMatches, fileNameOf, fileSearchQuery, fileSearchSource, currentPage, openTabsFrom, openPdfError, openPdfName, pdfAttachText, pdfSource, tabReadError, tabReadErrors, tabReadRetryable, tabText, videoChipText, videoReadError, PAGE_SUMMARY_PROMPT, VIDEO_SUMMARY_PROMPT, type FileMatch, type OpenTab, type TabFailure, type PagePick } from "./composerAdd";
 import { answerIcons, iconSourceOf } from "./answerIcons";
 import { keptMemoryParam, notesMemoryView } from "../core/kept";
@@ -69,6 +69,7 @@ import type { ImportSummary, MemoryContext, MemoryType, SaveResult, ScopeKind } 
 import { importWords } from "../core/memory/importText";
 import { readSettings, type FollowUpChoice } from "../core/settings";
 import { liveBoardOptions, requestBoard } from "../core/liveboard";
+import type { LiveBoardOptions } from "../core/liveboard/types";
 import { boardForgetter } from "../core/liveboard/forget";
 import { boardStatus } from "../core/liveboard/view";
 import { boardPane, CANVAS_APP, choiceOf, CONTINUE_TEXT, hasChoice, runLive, stripRun, type BoardChoice } from "./boardModel";
@@ -81,14 +82,17 @@ import { setHintState, toolActions, type HintState, type HintStore, type SkillOf
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { BRING_WORDS, bringChat } from "../core/chatBring";
+import { carryChat } from "../core/team/carry";
+import type { SharedChat, SharedCopy } from "../core/team/shared";
 import { readChatWithRuns } from "../core/recall";
+import { dropAnswer, dropChatAnswers, keepAnswer, keptWords, readKeptAnswers, type KeptAnswer } from "../core/kept-answers";
 import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, parseGoalCommand, savedPrompt, savedPromptOf } from "../core/templates";
 import { stableStringify } from "../core/stall";
 import { CHAT_PRESETS, type ChatMode } from "../core/chat-mode";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PlanArtifact, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunOwnerView, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
 import { SIDE_CONTEXT_MAX, type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
 import { type AsideWall, asideHeldLine, asideWall } from "../core/customs-aside";
-import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
+import { asActions, asModels, asProviderGroups, modelFor, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
 import type { ControllerMail } from "./controllerMail";
@@ -97,6 +101,8 @@ import { HealthActions, type NoticeRead } from "./controllerHealth";
 import { SkillAddActions } from "./controllerSkillAdd";
 import { SetupActions } from "./controllerSetups";
 import type { ModelCheckActions } from "./controllerModelCheck";
+import type { DiagnoseActions } from "./controllerDiagnose";
+import type { TeamBotActions } from "./controllerTeamBots";
 import { prices, type PriceTable } from "../core/pricing";
 import { usageAdvice, usageQuestion, type UsageAdvice } from "../core/usage-advice";
 import { BOT_NAME_MAX } from "../core/bot-limits";
@@ -162,6 +168,7 @@ import { answerStainMoved, watchStainMoved, type StainMoved } from "./stainMoved
 import { watchStainShellForgot } from "./stainShellForgot";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { foreignLiveRun, foreignRunWords, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
+import { askPair, askProjectNames, projectNamesOn } from "./projectNames";
 import { chatKinFrom } from "./sidebar";
 
 export * from "./uiState";
@@ -219,6 +226,8 @@ const ADMITTED_SEND = "A run had already started on this message, so it may have
 
 /** The person's own prompt templates (this app's storage for the person). */
 const TEMPLATES_KEY = "ui:promptTemplates";
+/** The answers the person kept (core/kept-answers.ts). */
+const KEPT_ANSWERS_KEY = "ui:keptAnswers";
 const MAX_TEMPLATES = 50;
 const MAX_PINS = 20;
 const MAX_RULES = 100;
@@ -478,6 +487,9 @@ export class Controller {
   private backgroundLoading: Promise<BackgroundActions> | undefined;
   /** "Move to another model" (controllerModelCheck.ts), once loaded. */
   private modelCheckLoaded: ModelCheckActions | undefined;
+  /** "What went wrong?" about a finished run (controllerDiagnose.ts), once loaded. */
+  private diagnoseLoaded: DiagnoseActions | undefined;
+  private teamBotsLoaded: TeamBotActions | undefined;
   /** Project playbooks: capture, publish, list, prepare and review (controllerPlaybooks.ts; Prompt 42), once loaded (`loadPlaybooks`). */
   private playbooksLoaded: PlaybookActions | undefined;
   private playbooksLoading: Promise<PlaybookActions> | undefined;
@@ -621,6 +633,7 @@ export class Controller {
     this.progressPreviewScope = this.graphContextKey();
     const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal), mail: this.mailPort });
     platform.stainWashes = (runId) => this.stainRecord(runId);
+    platform.projectNames = { offered: projectNamesOn, look: askProjectNames, pair: (o, signal) => askPair(o, signal) };
     platform.surfaceAction = (surfaceId, signal) => this.surfaceWaits.wait(surfaceId, signal);
     this.platform = platform;
     // Stain (labs, round seventy-seven): a copy out of the Agent that holds marked values carries them in a private flavour.
@@ -844,9 +857,10 @@ export class Controller {
       // Round one hundred and fifty-eight: and the Agent's other views of this origin hear it too (`stainKept`).
       ...(cfg.labsStain ? { onStainKept: (workspace: string) => this.stainKept(workspace) } : {}),
       labsGenUi: cfg.labsGenUi,
+      labsCompare: cfg.labsCompare,
       // Labs (Wake me later): a bot's run here may set its next one; the host takes the change at once
       ...(cfg.labsWakeLater ? { labsWakeLater: true, onBotWakesChanged: async () => { await registerBotSchedules(this.mini); } } : {}),
-      ...(liveBoard ? { liveBoard } : {}),
+      ...(liveBoard ? { liveBoard: { ...liveBoard, model: modelFor(this.state.models, pm.provider, pm.model)?.id } } : {}),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: this.maxSteps(),
       thinking: picked.thinking,
@@ -931,10 +945,15 @@ export class Controller {
     return onScreen ? this.state.mode : this.sentPermission.get(sess);
   }
 
+  /** Labs (Live board): a chat's own session answers what the person sends, so asking for a drawing there may move the chat to Canvas. */
+  private asked<O extends { liveBoard?: LiveBoardOptions }>(o: O): O {
+    return o.liveBoard ? { ...o, liveBoard: { ...o.liveBoard, asks: true } } : o;
+  }
+
   private makeSession(conversationId?: string): AgentSession {
     const sess: AgentSession = new AgentSession(
       this.platform,
-      (reviewedModelRoute) => this.runOptions(conversationId, reviewedModelRoute, this.sessionPermission(sess, conversationId), conversationId ? undefined : !this.shows(sess)),
+      (reviewedModelRoute) => this.asked(this.runOptions(conversationId, reviewedModelRoute, this.sessionPermission(sess, conversationId), conversationId ? undefined : !this.shows(sess))),
       conversationId,
       (st) => this.onSession(sess, st),
       this.slots,
@@ -1223,6 +1242,7 @@ export class Controller {
     // here, as soon as the chats are listed; its watcher is fetched now, apart from the view's own code.
     const bgBoot = Promise.allSettled([
       this.loadTemplates(),
+      this.loadKeptAnswers(),
       this.setups.load(),
       this.startSchedules(),
       this.startMail().catch((e: unknown) => console.warn("[agent] bots' mail did not start", e)),
@@ -1436,7 +1456,28 @@ export class Controller {
     if ((!can && !bot) || !open()) return;
     this.skillOfferSeq++;
     this.set({ skillOffer: { convId, hintId: offer.hintId, title: offer.title, count: offer.count, runIds: offer.runIds, phase: "offer", ...(bot ? { bot } : {}), ...(can ? {} : { canSkill: false }) } });
+    if (bot?.kind === "new") void this.lookForTeamBot().catch(() => undefined); // the card is up: this can only add to it
   }
+
+  /** A team's published bot that does this already (controllerTeamBots.ts), loaded and asked for only when a new bot is on offer. */
+  private async lookForTeamBot(): Promise<void> {
+    const { TeamBotActions } = await import("./controllerTeamBots");
+    this.teamBotsLoaded ??= new TeamBotActions({
+      mini: this.mini,
+      getState: () => this.state, set: (patch) => this.set(patch),
+      isDisposed: () => this.disposed,
+      ownBots: async () => (await Promise.all(this.state.convs.filter((b) => b.bot).map((b) => this.store.getConversation(b.id)))).filter((b): b is Conversation => !!b),
+      taken: (hintId) => this.markHint(hintId, "saved"),
+      show: async (id, suggest) => {
+        await this.chatsChanged();
+        if (id && suggest) this.set({ botSuggestion: { convId: id, ...suggest } });
+        if (id) await this.open(id);
+      },
+    });
+    await this.teamBotsLoaded.look();
+  }
+  /** A press on the card that introduces a team's bot. */
+  teamBotAct(act: (a: TeamBotActions) => void | Promise<void>): void { if (this.teamBotsLoaded) void act(this.teamBotsLoaded); }
 
   /** The bot this repeated task could be, worked out from its runs with no model call (core/bot-offer.ts). */
   private async botFor(offer: SkillOffer): Promise<BotProposal | BotMatch | undefined> {
@@ -1824,6 +1865,24 @@ export class Controller {
     }
     const chip: ContextAttachment = { kind: "page", label: tabText(p.title, 40) || p.host, refId, text: linkChipText(p) };
     this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "page" && a.refId === refId)), chip] });
+  }
+
+  /**
+   * Adds the one chip `read` gives (yourwork/: the last errors, what changed, a place in a file), read at the press. The same thing
+   * pressed again takes the place of its older chip, also of one that another app handed over (Terminal's "Ask the Agent about it").
+   * What `read` throws is said as it is: whoever reads writes plain words.
+   */
+  async attachRead(kind: AttachSource["kind"], read: () => Promise<ContextAttachment>): Promise<void> {
+    const reading = this.startAttachmentRead(kind);
+    let error: string | undefined;
+    try {
+      const chip = await read();
+      if (reading.current()) this.set({ attachments: [...this.state.attachments.filter((a) => (a.refId ? a.refId !== chip.refId : a.kind !== chip.kind || a.label !== chip.label)), chip] });
+    } catch (e) {
+      error = errMessage(e);
+    } finally {
+      reading.finish(error);
+    }
   }
 
   /**
@@ -2260,6 +2319,45 @@ export class Controller {
     this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1 } } : {}) });
   }
 
+  /** The chat a hand-off names (`Launch.chat`), when it is on this device and still in use; else undefined, and it starts a new one. */
+  async chatOfLaunch(l: Launch): Promise<string | undefined> {
+    if (!l.chat || l.chat === NEW_CHAT) return undefined;
+    const conv = await this.store.getConversation(l.chat).catch(() => undefined);
+    return conv && !conv.archived ? conv.id : undefined;
+  }
+
+  /** What is said when the chat a hand-off names can no longer take it. */
+  sayNewChat(l: Launch) {
+    if (l.chat && l.chat !== NEW_CHAT) this.set({ info: "The chat that worked on this is archived or gone, so this is a new one." });
+  }
+
+  /** What was last said of a command in a chat's box ("It still fails: …"), so the next word on it is not added under the old one. */
+  private readonly saidOf = new Map<string, string>();
+
+  /** How a command went, as a draft in the open chat. */
+  applyResult(l: Launch) {
+    const id = this.state.conv?.id ?? "", before = this.saidOf.get(id);
+    this.applyLaunch(l);
+    if (l.prefill) this.saidOf.set(id, l.prefill);
+    if (before && before !== l.prefill && this.state.prefill?.text === l.prefill) this.set({ prefill: { ...this.state.prefill, instead: before } });
+  }
+
+  /** A hand-off for one chat (`ask.agent` with `chat`): opens that chat with the draft after what is typed there, or starts a new one. */
+  private async launchInChat(l: Launch): Promise<void> {
+    const id = await this.chatOfLaunch(l);
+    if (!id) {
+      this.enterNewChat(false);
+      void this.loadTemplates();
+      void this.restoreReview(undefined);
+      this.applyLaunch(l);
+      this.sayNewChat(l);
+      return;
+    }
+    const shown = this.state.conv?.id === id || (await this.open(id, undefined, { fresh: true }).catch(() => false));
+    if (shown && this.state.conv?.id === id) this.applyResult(l);
+    else this.set({ error: "The chat this was for could not be opened, so nothing was added." });
+  }
+
   /**
    * Customs (labs), round fifty-nine: a crossing is used once. A hand-off whose crossing was already used here (the Room's
    * saved arrangement reopened with the Agent pane's old params) is no hand-off: the chat list opens as it would, and the
@@ -2322,6 +2420,7 @@ export class Controller {
 
   /** Add a skill from a file: shown in the Skills sheet to read first, saved on the person's press (see `SkillAddActions`). */
   addSkillFile(found: Parameters<SkillAddActions["open"]>[0]): Promise<void> { return this.skillAdd.open(found); }
+  pickSkillAdd(index: number): void { this.skillAdd.pick(index); }
   cancelSkillAdd(): void { this.skillAdd.cancel(); }
   saveSkillAdd(name: string, steps: string, replace?: boolean): Promise<void> { return this.skillAdd.save(name, steps, replace); }
 
@@ -2472,12 +2571,13 @@ export class Controller {
         } else if (parseReplayRunLaunch(args.params)) {
           // Replay (labs): the Trust ledger's "See it in Replay" names a run, not a chat; the Agent finds its chat.
           void this.openReplayRun(args.params);
-        } else if (launch.source === "customs") {
+        } else if (launch.source === "customs" || launch.source === "project") {
           // Customs (labs): a question the person took to this Room starts a new chat here, so the chat on screen (perhaps
           // the other Room's, in a view this window kept) goes with it in no form; it waits as a draft and is never sent.
           // (No message kept aside is restored into it: the question is the draft.)
           // Round fifty-nine: a crossing is used once; a fresh start (no question) opens an empty new chat the same way.
           // A hand-off with no crossing (an older shell) is taken at once, as before.
+          // Projects (labs): "New chat" inside a project is a new chat too, whatever chat this view shows.
           const take = (l: Launch) => {
             if (!hasLaunch(l)) return;
             this.enterNewChat(false);
@@ -2487,7 +2587,8 @@ export class Controller {
           };
           if (launch.crossing) void this.claimArrival(launch).then(take);
           else take(launch);
-        } else this.applyLaunch(launch);
+        } else if (launch.chat) void this.launchInChat(launch);
+        else this.applyLaunch(launch);
       }
     });
   }
@@ -2883,6 +2984,23 @@ export class Controller {
   }
   modelCheckAct(act: (a: ModelCheckActions) => void | Promise<void>): void { if (this.modelCheckLoaded) void act(this.modelCheckLoaded); }
   closeModelCheck(): void { this.modelCheckLoaded?.close(); }
+  /** Open "What went wrong?" on a finished run. It reads and shows; a model is asked only on its own press. */
+  async openDiagnose(runId: string): Promise<void> {
+    try {
+      const { DiagnoseActions } = await import("./controllerDiagnose");
+      if (this.disposed) return;
+      this.diagnoseLoaded ??= new DiagnoseActions({
+        mini: this.mini, store: this.store, kv: this.platform.store, complete: (req, signal) => this.platform.complete(req, signal),
+        getState: () => this.state, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
+        loadModels: () => this.loadModels(), runNotice: (run) => this.runNotice(run), background: () => this.loadBackground(),
+        openBotStudio: (id) => this.openBotStudio(id, "builder"),
+      });
+      await this.diagnoseLoaded.open(runId);
+    } catch (e) {
+      this.set({ error: `Could not open this: ${errMessage(e)}` });
+    }
+  }
+  diagnoseAct(act: (a: DiagnoseActions) => unknown): void { if (this.diagnoseLoaded) void act(this.diagnoseLoaded); }
 
   /** Run a bot action once the actions are loaded. */
   private async bots<R>(act: (b: BotActions) => R): Promise<Awaited<R>> {
@@ -3333,6 +3451,8 @@ export class Controller {
     // Stain (labs): the chat's kept washes and vouches go with it, from storage too (lab on or off).
     this.stainKeptStore.update((l) => forgetStainKeptChat(l, id));
     this.set({ stainKept: this.stainKeptStore.list });
+    // Its kept answers go too: their first words must not outlast it.
+    void this.changeKeptAnswers((l) => dropChatAnswers(l, id)).catch((e: unknown) => console.warn("[agent] a deleted chat's kept answers could not be removed", e));
   }
 
   // ---------------------------------------------------------------- the chat list (H1c)
@@ -6745,6 +6865,7 @@ export class Controller {
   private boardOptions(choice: BoardChoice | undefined) {
     if (!hasChoice(choice)) return undefined;
     return liveBoardOptions(readSettings(this.mini.settings), {
+      asks: true,
       ...(choice.draw ? { draw: true } : {}),
       ...(choice.draw !== undefined && !choice.chat ? { canvas: choice.draw } : {}),
       ...(choice.board ? { board: choice.board } : {}),
@@ -8698,6 +8819,69 @@ export class Controller {
     return prompt.name;
   }
 
+  /** Remove a saved prompt, with Undo: it comes back as it was, in its place in the "/" list. */
+  async removePrompt(id: string): Promise<void> {
+    const at = this.state.templates.findIndex((t) => t.id === id);
+    const was = this.state.templates[at];
+    if (!was) return;
+    await this.deleteTemplate(id);
+    this.offerUndo("Removed from saved prompts", async () => {
+      if (this.state.templates.some((t) => t.name === was.name)) throw new Error("Another prompt has that name now, so this one was not put back.");
+      const templates = [...this.state.templates.slice(0, at), was, ...this.state.templates.slice(at)];
+      await this.mini.kv.set(TEMPLATES_KEY, templates.filter((t) => !t.id.startsWith("file:")));
+      this.set({ templates });
+    });
+  }
+
+  // ---------------------------------------------------------------- kept answers (core/kept-answers.ts)
+
+  private undoCount = 0;
+  private offerUndo(text: string, undo: () => Promise<void>) {
+    this.set({ undoNote: { id: ++this.undoCount, text, undo } });
+  }
+
+  private async loadKeptAnswers(): Promise<void> {
+    try {
+      this.set({ keptAnswers: readKeptAnswers(await this.mini.kv.get<unknown>(KEPT_ANSWERS_KEY)) });
+    } catch { /* The list is read again before it is changed. */ }
+  }
+
+  private keptWork: Promise<unknown> = Promise.resolve();
+  /** One change at a time, each on the list as stored now: another window of the Agent may have changed it. */
+  private changeKeptAnswers(change: (list: KeptAnswer[]) => KeptAnswer[]): Promise<void> {
+    const work = this.keptWork.catch(() => {}).then(async () => {
+      const was = readKeptAnswers(await this.mini.kv.get<unknown>(KEPT_ANSWERS_KEY));
+      const next = change(was);
+      if (next.length !== was.length) await this.mini.kv.set(KEPT_ANSWERS_KEY, next);
+      this.set({ keptAnswers: next });
+    });
+    this.keptWork = work;
+    return work;
+  }
+
+  /** Mark an answer of the open chat to find it again under Kept in the chat list. */
+  async keepAnswer(item: string, plain: string): Promise<void> {
+    const chat = this.state.conv?.id;
+    if (!chat) throw new Error("Open the chat first.");
+    await this.changeKeptAnswers((l) => keepAnswer(l, { chat, item, text: keptWords(plain), at: Date.now() }));
+  }
+
+  /** Take the mark off, with Undo. The answer stays in its chat. */
+  async unkeepAnswer(k: Pick<KeptAnswer, "chat" | "item">): Promise<void> {
+    const was = this.state.keptAnswers?.find((x) => x.chat === k.chat && x.item === k.item);
+    if (!was) return;
+    await this.changeKeptAnswers((l) => dropAnswer(l, was));
+    const { chat, item, text, at } = was;
+    this.offerUndo("Removed from kept answers", () => this.changeKeptAnswers((l) => keepAnswer(l, { chat, item, text, at })));
+  }
+
+  /** Open the chat a kept answer is in; the thread then scrolls to it (Chat.tsx). */
+  async openKeptAnswer(k: Pick<KeptAnswer, "chat" | "item">): Promise<void> {
+    if (!this.state.convs.some((x) => x.id === k.chat)) throw new Error("That chat is no longer here.");
+    if (this.state.conv?.id !== k.chat && !(await this.open(k.chat))) return;
+    this.set({ keptOpen: { chat: k.chat, item: k.item } });
+  }
+
   async deleteTemplate(id: string): Promise<void> {
     const templates = this.state.templates.filter((t) => t.id !== id);
     if (templates.length === this.state.templates.length) return;
@@ -8731,6 +8915,30 @@ export class Controller {
     const chip: ContextAttachment = { kind: "chat", label: brought.label, refId: chatId, text: brought.text, untrusted: true };
     if (brought.cut) this.cutAttachments.set(chip, brought.length);
     this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chatId)), chip] });
+  }
+
+  /**
+   * Go on with a chat a teammate shared: a chip with its words on a new chat of this person's own (or the new one that is open),
+   * with this person's own model, mode and permissions. Nothing is sent until they write. Untrusted, like any page.
+   */
+  continueShared(chat: SharedChat, copy: SharedCopy): void {
+    if (this.disposed) return;
+    if (this.openId()) this.newChat();
+    const { chip, cutFrom } = carryChat(chat, copy, ATTACH_MAX_CHARS);
+    if (cutFrom) this.cutAttachments.set(chip, cutFrom);
+    this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chip.refId)), chip] });
+  }
+
+  /** A message a teammate suggested for this person's own chat, put in its message box after what is there. Never sent. */
+  async useSuggestion(chatId: string, text: string): Promise<void> {
+    if (this.openId() !== chatId) await this.open(chatId);
+    if (this.disposed || this.openId() !== chatId) return;
+    this.applyLaunch({ prefill: text, attachments: [], send: false, source: "team" });
+  }
+
+  /** Put a prompt the team shares in the open chat's message box, after what is typed there. It is never sent from here. */
+  usePrompt(text: string): void {
+    this.applyLaunch({ prefill: text, attachments: [], send: false, source: "team" });
   }
 
   /** Hand the next message to a bot: an `@bot` chip, which `send` turns into the message's target. One bot at a time. */
@@ -9257,7 +9465,7 @@ export class Controller {
   }
 
   closeBotStudio() {
-    this.set({ studioOpen: false });
+    this.set({ studioOpen: false, studioFix: undefined });
   }
 
   /** Open a bot's profile: who it is, what it can do, what makes it run and how it is doing. */
@@ -10299,6 +10507,11 @@ export class Controller {
           if (c.lastStatus !== "running" && c.lastStatus !== "waiting") void this.markSeen(c);
         }
         this.tasksChanged();
+        break;
+      }
+      case "canvas": {
+        const moved = <T extends { id: string; canvas?: boolean }>(x: T): T => (x.id === ev.conversationId ? { ...x, canvas: true } : x);
+        this.set({ convs: this.state.convs.map(moved), ...(this.state.conv ? { conv: moved(this.state.conv) } : {}) });
         break;
       }
       case "queue": {

@@ -60,7 +60,7 @@ export function defaultReason(id: string): string {
     case "actions.invoke": return "Use actions that other apps offer.";
     case "shell.views": return "Open other apps and hand them work.";
     case "model": return "Ask your connected AI models.";
-    case "condense": return "Shorten long text on screen when you pinch or ask.";
+    case "condense": return "Shorten long text on screen, or translate it, when you ask.";
     default: return "";
   }
 }

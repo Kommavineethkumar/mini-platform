@@ -2,8 +2,8 @@ import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import {
   addGift, addNote, addTalk, byHello, byName, changeTalk, circlesOf, COMING_DAYS, comingAll, findByName, fold, fromFile, gone, matches, newPerson, notNowUntil, parseIdea, parseNote, parsePast, parseSaid,
-  cardOf, problem, reminderText, removeEntry, rowOf, summaryText, withFields, wordsOf,
-  type Card, type Coming, type Gift, type Incoming, type NewPerson, type Note, type NotNow, type OtherDate, type Person, type PersonFields, type PersonRow, type Talk,
+  cardOf, passedAll, problem, reminderText, removeEntry, rowOf, summaryText, withFields, withoutTalk, wordsOf,
+  type Card, type Coming, type Gift, type Incoming, type NewPerson, type Note, type NotNow, type OtherDate, type Passed, type Person, type PersonFields, type PersonRow, type Talk,
 } from "./core";
 import { dateText, localDay, weekday } from "./days";
 import { comingWidget, findScreen, PAGE_ROWS } from "./glances";
@@ -16,7 +16,7 @@ export interface Contact { phone?: string; email?: string; address?: string }
 /** One person whole. `contact` only when it was asked for; `has` always says what there is. */
 export interface PersonOut extends PersonRow { dates: OtherDate[]; notes: Note[]; gifts: Gift[]; talks: Talk[]; talksInAll: number; has: ("phone" | "email" | "address")[]; contact?: Contact }
 export interface Changed { person: PersonRow; undo?: Undo }
-export interface Home { today: string; summary: string; coming: Coming[]; people: PersonRow[]; circles: { name: string; count: number }[]; deleted: number }
+export interface Home { today: string; summary: string; coming: Coming[]; /** Birthdays of the last week with no talk since. */ passed: Passed[]; people: PersonRow[]; circles: { name: string; count: number }[]; deleted: number }
 export interface Found extends PersonRow { /** The note or gift idea the words were found in. */ found?: string }
 interface Which { id?: string; name?: string }
 interface Many { ids?: string[] }
@@ -28,7 +28,7 @@ export type Actions = {
   "keepintouch.coming.v1": { input: { days?: number }; output: { today: string; days: number; coming: Coming[]; hello: PersonRow[] } };
   "keepintouch.people.search.v1": { input: { query?: string; circle?: string; limit?: number }; output: { people: Found[]; total: number } };
   "keepintouch.person.get.v1": { input: Which & { contact?: boolean; talks?: number }; output: { person: PersonOut } };
-  "keepintouch.talked.v1": { input: Which & { date?: string; note?: string }; output: Changed & { date: string; already: boolean } };
+  "keepintouch.talked.v1": { input: Which & { date?: string; note?: string; talked?: boolean }; output: Changed & { date: string; already: boolean } };
   "keepintouch.person.add.v1": { input: NewPerson & { sameName?: boolean }; output: Changed };
   "keepintouch.person.update.v1": { input: PersonFields & { id: string }; output: Changed };
   "keepintouch.notnow.v1": { input: Which & { for?: NotNow; clear?: boolean }; output: Changed };
@@ -111,7 +111,7 @@ export default defineWorker<Actions>({
   async "keepintouch.home.v1"(_input, ctx) {
     const day = today(), [cards, deleted] = await Promise.all([readCards(ctx), countDeleted(ctx, day)]);
     const coming = comingAll(cards, day, COMING_DAYS);
-    return { today: day, summary: summaryText(coming, cards.length), coming, people: cards.map((c) => rowOf(c, day)).sort(byName), circles: circlesOf(cards), deleted };
+    return { today: day, summary: summaryText(coming, cards.length), coming, passed: passedAll(cards, day), people: cards.map((c) => rowOf(c, day)).sort(byName), circles: circlesOf(cards), deleted };
   },
 
   async "keepintouch.coming.v1"(input, ctx) {
@@ -132,6 +132,8 @@ export default defineWorker<Actions>({
   async "keepintouch.talked.v1"(input, ctx) {
     const day = today(), date = input?.date ? parsePast(input.date, day) : day, note = parseSaid(input?.note), id = await idOf(ctx, input);
     let already = false;
+    // The way back from one press on a widget, which cannot know the entry's id.
+    if (input?.talked === false) return { ...(await change(ctx, id, (p) => withoutTalk(p, date), (p) => `Note again that you talked to ${p.name}`)), date, already };
     const r = await change(ctx, id, (p) => { const t = addTalk(p, newId(), date, note); already = t.already; return t.person; }, (p) => `Take back that you talked to ${p.name} ${date === day ? "today" : `on ${dateText(date, day)}`}`);
     return { ...r, date, already };
   },

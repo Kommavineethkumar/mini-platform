@@ -17,7 +17,7 @@ describe("the next free hour", () => {
     const at9 = hour("a", "2026-12-25", "09:00");
     expect(freeTime([], "2026-12-25", now)).toBe("09:00");
     expect(freeTime([at9], "2026-12-25", now)).toBe("10:00");
-    expect(freeTime([at9], "2026-12-25", now, "a")).toBe("09:00");
+    expect(freeTime([at9], "2026-12-25", now, { except: "a" })).toBe("09:00");
   });
   it("has none late in the evening or for a date that is not one", () => {
     expect(freeTime([], "2026-12-24", new Date(2026, 11, 24, 23, 10))).toBeNull();

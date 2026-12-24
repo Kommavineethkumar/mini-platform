@@ -4,6 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { App } from "../src/App";
+import { makeShared, type SharedRuntime } from "../../../sdk/js/src/shared";
 import { type Answer, type Ask, ASKS_ROOM, dayOf } from "../src/shelf/asks";
 import { copyRoom, MAX_SHARED_BYTES, newToken, piecesFor, sha256, type SharedFile, SHELF_ROOM, splitPieces, pieceId, talkRoom } from "../src/shelf/shelf";
 import { fakeCtx } from "./fake-ctx";
@@ -33,12 +34,12 @@ vi.mock("../src/api", async () => {
 });
 const sdk = vi.hoisted(() => ({
   toast: vi.fn(), settings: {} as Record<string, unknown>, context: { workspace: "fixture" }, params: {} as Record<string, unknown>,
-  listeners: new Map<string, Set<(value: unknown) => void>>(), collab: undefined as unknown, handlers: new Map<string, unknown>(),
+  listeners: new Map<string, Set<(value: unknown) => void>>(), collab: undefined as unknown, shared: undefined as unknown, handlers: new Map<string, unknown>(),
 }));
 vi.mock("@mini/sdk", () => {
   const cap = (capability: string, op: string, args: unknown) => disk.fake.ctx.cap<{ entries: unknown[]; content: string; value: unknown; keys: string[] }>(capability, op, args);
   return { mini: {
-    get context() { return sdk.context; }, get settings() { return sdk.settings; }, get collab() { return sdk.collab; },
+    get context() { return sdk.context; }, get settings() { return sdk.settings; }, get collab() { return sdk.collab; }, get shared() { return sdk.shared; },
     view: { get params() { return sdk.params; }, slot: "full-page" },
     on: (event: string, fn: (value: unknown) => void) => { const all = sdk.listeners.get(event) ?? new Set(); sdk.listeners.set(event, all.add(fn)); return () => { all.delete(fn); }; },
     handle: (id: string, fn: unknown) => { sdk.handlers.set(id, fn); return () => {}; },
@@ -62,7 +63,7 @@ globalThis.ResizeObserver = class { constructor(private cb: (entries: unknown[])
 const root = document.body.appendChild(document.createElement("div"));
 let server: FakeRooms, amy: FakeClient;
 const AMY = { id: "u-amy", name: "Amy" }, BEN = { id: "u-ben", name: "Ben" };
-afterEach(async () => { await act(() => render(null, root)); sdk.toast.mockClear(); sdk.settings = {}; sdk.params = {}; sdk.context = { workspace: "fixture" }; size.width = 1000; });
+afterEach(async () => { await act(() => render(null, root)); sdk.toast.mockClear(); sdk.shared = undefined; sdk.settings = {}; sdk.params = {}; sdk.context = { workspace: "fixture" }; size.width = 1000; });
 // The dialogs are fetched when first opened. Once they are here, opening one takes no longer than a turn.
 beforeAll(async () => { await Promise.all([import("../src/shelf/ShelfSheet"), import("../src/shelf/ShareDialog"), import("../src/shelf/ShareMany"), import("../src/shelf/ChooseFile")]); });
 const settle = async (turns = 8) => { for (let i = 0; i < turns; i++) await act(async () => { await new Promise((done) => setTimeout(done, 0)); }); };
@@ -708,4 +709,256 @@ it("stops when the person cancels or the connection drops, and nothing goes out 
   await press(button(many(), "Cancel")); await settle(40);
   expect(many()?.textContent).toContain("You stopped before this one.");
   expect(listed().length).toBeLessThan(3);
+});
+
+// ------------------------------------------------------------------ What the team gathers around, and what is new
+
+/** The SDK's own `mini.shared`, and a shell that keeps what it is told. `answers`: whether Mini has discussions. */
+function shell(answers = true) {
+  const heard: { type: string; payload: Record<string, unknown> }[] = [];
+  const shared: SharedRuntime = makeShared({ post: (type, payload) => {
+    heard.push({ type, payload });
+    const item = payload.item as { key: string } | null | undefined;
+    if (type === "shared.show" && item && answers) queueMicrotask(() => { void act(() => info({ key: item.key })); });
+    return true;
+  } });
+  const info = (more: Record<string, unknown>) => shared.heard({ available: true, comments: 0, unread: 0, resolved: false, ...more });
+  sdk.shared = shared.api;
+  const shows = () => heard.filter((m) => m.type === "shared.show").map((m) => m.payload.item);
+  return { heard, shows, last: () => shows().at(-1) ?? null, asked: () => heard.filter((m) => m.type === "shared.ask").map((m) => m.payload.act), info, go: async (key: string) => { await act(() => shared.open(key)); await settle(12); }, open: shared.open };
+}
+const marks = () => [...(sheet()?.querySelectorAll(".shelf-row .shelf-mark") ?? [])].map((el) => el.textContent);
+const close = async () => { await press(button(sheet(), "Close")); await settle(); };
+/** What the folder's More button says on top of its name. */
+const moreSays = () => { const title = root.querySelector('[aria-label="More"]')?.getAttribute("title"); return title === "More" ? "" : title; };
+const toBirch = async () => { await act(() => { sdk.context = { workspace: "other" }; amy.setScope({ key: "ws2", label: { workspace: "Birch" } }); for (const fn of sdk.listeners.get("context") ?? []) fn(sdk.context); }); await settle(12); };
+
+it("names a shared file to Mini only while it is open, by its share and never by a place on disk", async () => {
+  const mini = shell();
+  await mount();
+  const file = await bens("Agenda.md", "# Agenda"), other = await bens("Other.md", "x");
+  await press(row("Plan.md")); await settle();
+  await openShelf();
+  // Files's own file is open behind the sheet, and nobody hears of it.
+  expect(mini.shows().filter(Boolean)).toEqual([]);
+  await pick("Agenda.md");
+  expect(mini.last()).toEqual({ key: file.id, title: "Agenda.md" });
+  await pick("Other.md");
+  expect(mini.last()).toEqual({ key: other.id, title: "Other.md" });
+  await act(() => { server.drop("ws1", SHELF_ROOM, other.id); }); await settle();
+  expect(mini.last()).toBeNull();
+  await pick("Agenda.md");
+  await close();
+  expect(mini.last()).toBeNull();
+  expect(JSON.stringify(mini.heard)).not.toContain("Plan");
+});
+
+it("says nothing is open at the very moment the workspace changes", async () => {
+  const mini = shell();
+  await mount();
+  await bens("Agenda.md", "# Agenda");
+  await openShelf(); await pick("Agenda.md");
+  expect(mini.last()).not.toBeNull();
+  // Before any painting: the scope alone has changed.
+  amy.setScope({ key: "ws2", label: { workspace: "Birch" } });
+  expect(mini.last()).toBeNull();
+  await settle(12);
+  expect(mini.last()).toBeNull();
+});
+
+it("opens a teammate's file when Files was closed before, and says when it is gone", async () => {
+  const mini = shell(), rooms = new FakeRooms();
+  server = rooms;
+  const file = await bens("Agenda.md", "# Agenda");
+  mini.open(file.id);
+  await mount({ rooms }); await settle(12);
+  expect(pane()?.querySelector("h3")?.textContent).toBe("Agenda.md");
+  expect(mini.last()).toEqual({ key: file.id, title: "Agenda.md" });
+  await close();
+
+  const gone = newToken();
+  await mini.go(gone);
+  expect(pane()?.textContent).toContain("This file is no longer shared with Acme");
+  expect(mini.last()).toBeNull();
+  // Where the list is open already, the next one shows in it.
+  await mini.go(file.id);
+  expect(pane()?.querySelector("h3")?.textContent).toBe("Agenda.md");
+});
+
+it("opens nothing for a key that is no share, with the switch off, or alone", async () => {
+  const mini = shell();
+  await mount();
+  for (const key of ["Plan.md", "../../etc/passwd", "docs/Notes.txt", "x".repeat(24).toUpperCase(), "__proto__"]) {
+    await mini.go(key);
+    expect(sheet()).toBeNull();
+    expect(sdk.toast).toHaveBeenLastCalledWith("That link doesn't lead to a shared file.");
+  }
+  await act(() => amy.setScope({ kind: "personal", key: "personal:ws1", self: undefined })); await settle();
+  await mini.go(newToken());
+  expect(sheet()).toBeNull();
+  expect(sdk.toast).toHaveBeenLastCalledWith("Shared files needs a team workspace. This one is only yours.");
+  await act(() => render(null, root));
+  await mount({ on: false });
+  await mini.go(newToken());
+  expect(sdk.toast).toHaveBeenLastCalledWith("Shared files is off. Turn it on in Settings › Labs.");
+  expect(server.opened).toEqual([]);
+  expect(mini.shows().filter(Boolean)).toEqual([]);
+});
+
+it("finds a teammate's file that came just ahead of the switch into its workspace", async () => {
+  const mini = shell();
+  await mount();
+  const file = await bens("Agenda.md", "# Agenda");
+  const id = newToken();
+  server.put("ws2", SHELF_ROOM, id, { ...file, id, name: "Birch plan.md" }, BEN.id);
+  await mini.go(id);
+  expect(pane()?.textContent).toContain("no longer shared with Acme");
+  await toBirch();
+  expect(pane()?.querySelector("h3")?.textContent).toBe("Birch plan.md");
+  expect(mini.last()).toEqual({ key: id, title: "Birch plan.md" });
+});
+
+it("keeps a half done share, and opens the teammate's file after it", async () => {
+  const mini = shell();
+  await mount();
+  const file = await bens("Agenda.md", "# Agenda");
+  await openShare("Plan.md");
+  await type(share()?.querySelector("input") ?? null, "Is Tuesday right?");
+  await mini.go(file.id);
+  expect(share()?.querySelector("input")?.value).toBe("Is Tuesday right?");
+  expect(sdk.toast).toHaveBeenLastCalledWith("Finish or close this first. The shared file opens after that.");
+  await press(button(share(), "Cancel")); await settle(12);
+  expect(pane()?.querySelector("h3")?.textContent).toBe("Agenda.md");
+});
+
+it("says offline that a teammate's file waits, and shows it once it can", async () => {
+  const mini = shell();
+  await mount();
+  await act(() => amy.setOnline(false)); await settle();
+  const file = await bens("Agenda.md", "# Agenda");
+  await mini.go(file.id);
+  expect(pane()?.textContent).toContain("This file isn't on your list yet. It opens here when you're connected.");
+  await act(() => amy.setOnline(true)); await settle(12);
+  expect(pane()?.querySelector("h3")?.textContent).toBe("Agenda.md");
+});
+
+it("sends new words to Mini's discussion, with its count, and keeps the earlier comments to read", async () => {
+  const mini = shell();
+  await mount();
+  const file = await bens("Agenda.md", "# Agenda");
+  await openShelf(); await pick("Agenda.md");
+  expect(pane()?.querySelector(".shelf-talk")).toBeNull();
+  await press([...(pane()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent === "Discuss"));
+  expect(mini.asked()).toEqual(["discuss"]);
+  await act(() => mini.info({ key: file.id, comments: 3, unread: 1 }));
+  const discuss = [...(pane()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.startsWith("Discuss"));
+  expect(discuss?.textContent).toBe("Discuss · 3, 1 new");
+  expect(discuss?.getAttribute("aria-label")).toBe("Discuss Agenda.md, 3 comments, 1 new");
+
+  const id = newToken(), mine = newToken();
+  await act(() => { server.put("ws1", talkRoom(file.id), id, { v: 1, id, text: "From before", by: BEN, at: server.clock }, BEN.id); server.put("ws1", talkRoom(file.id), mine, { v: 1, id: mine, text: "Mine", by: AMY, at: server.clock + 1 }, AMY.id); }); await settle();
+  expect(pane()?.querySelector(".shelf-talk h4")?.textContent).toBe("Earlier comments");
+  expect(pane()?.textContent).toContain("From before");
+  expect(pane()?.querySelector("textarea")).toBeNull();
+  // One's own words can still be taken back.
+  expect(pane()?.querySelectorAll('button[aria-label^="Delete your comment"]')).toHaveLength(1);
+});
+
+it("keeps its own comments where Mini has no discussion, and shows no box before that is clear", async () => {
+  const mini = shell(false);
+  await mount();
+  const file = await bens("Agenda.md", "# Agenda");
+  await openShelf(); await pick("Agenda.md");
+  expect(pane()?.querySelector("textarea")).toBeNull();
+  await vi.waitFor(() => expect(pane()?.querySelector("textarea")).not.toBeNull(), { timeout: 2000 });
+  expect(button(pane(), "Discuss")).toBeNull();
+  await type(pane()?.querySelector("textarea") ?? null, "Half a thought");
+  // Mini has one after all: what was typed is not lost, and is not written here either.
+  await act(() => mini.info({ key: file.id })); await settle();
+  expect(pane()?.querySelector("textarea")).toBeNull();
+  expect(pane()?.textContent).toContain("Half a thought");
+  expect(server.room("ws1", talkRoom(file.id)).size).toBe(0);
+});
+
+it("marks what others shared or updated since the person looked, until it is opened", async () => {
+  await mount();
+  const file = await bens("Agenda.md", "# Agenda"); server.clock += 1;
+  await bens("Other.md", "x");
+  await settle();
+  expect(moreSays()).toBe("2 new shared files");
+  expect(root.querySelector(".more-news > i")).not.toBeNull();
+  await openShelf();
+  expect(marks()).toEqual(["New", "New"]);
+  await pick("Agenda.md");
+  expect(marks()).toEqual(["New"]);
+  await close();
+  // Seeing the list is not opening the file.
+  expect(moreSays()).toBe("1 new shared file");
+  await openShelf(); await pick("Other.md"); await close();
+  expect(moreSays()).toBe("");
+  expect(root.querySelector(".more-news > i")).toBeNull();
+
+  server.clock += 1;
+  await act(async () => { await bens("Agenda.md", "# Agenda 2", { id: file.id, version: 2 }); }); await settle();
+  expect(moreSays()).toBe("1 new shared file");
+  await openShelf();
+  expect(marks()).toEqual(["Updated"]);
+  await pick("Agenda.md");
+  expect(marks()).toEqual([]);
+  // An update that arrives while it is open and on screen has been looked at.
+  await act(async () => { await bens("Agenda.md", "# Agenda 3", { id: file.id, version: 3 }); }); await settle(12);
+  expect(sheet()?.querySelector('[role="status"]')?.textContent).toBe("Ben updated Agenda.md");
+  expect(marks()).toEqual([]);
+  // Nothing of it leaves this device.
+  expect(server.names().filter((n) => !n.startsWith("shelf-copy-"))).toEqual([SHELF_ROOM]);
+});
+
+it("does not count as looked at what arrives while the page is hidden", async () => {
+  const state = vi.spyOn(document, "visibilityState", "get");
+  try {
+    await mount();
+    const file = await bens("Agenda.md", "# Agenda");
+    await openShelf(); await pick("Agenda.md");
+    expect(marks()).toEqual([]);
+    state.mockReturnValue("hidden");
+    await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await act(async () => { await bens("Agenda.md", "# Agenda 2", { id: file.id, version: 2 }); }); await settle(12);
+    expect(marks()).toEqual(["Updated"]);
+    state.mockReturnValue("visible");
+    await act(() => { document.dispatchEvent(new Event("visibilitychange")); }); await settle();
+    expect(marks()).toEqual([]);
+  } finally { state.mockRestore(); }
+});
+
+it("clears every file mark with one press once there are more than three, and keeps it for the next time and place", async () => {
+  await mount();
+  for (let i = 1; i <= 3; i++) await bens(`Report ${i}.txt`, "x");
+  await openShelf();
+  expect(button(sheet(), "Mark all as seen")).toBeNull();
+  await act(async () => { await bens("Report 4.txt", "x"); }); await settle();
+  expect(marks()).toHaveLength(4);
+  await press(button(sheet(), "Mark all as seen")); await settle();
+  expect(marks()).toEqual([]);
+  expect(button(sheet(), "Mark all as seen")).toBeNull();
+  expect(sheet()?.contains(document.activeElement)).toBe(true);
+  expect([...(sheet()?.querySelectorAll('[role="status"]') ?? [])].map((el) => el.textContent)).toContain("All files marked as seen");
+  await close(); await openShelf();
+  expect(marks()).toEqual([]);
+  await close(); await toBirch();
+  // Another workspace has its own.
+  await act(async () => { const file = await bens("Report 5.txt", "x"); server.put("ws2", SHELF_ROOM, file.id, file, BEN.id); }); await settle();
+  expect(moreSays()).toBe("1 new shared file");
+});
+
+it("marks a new request until it was on screen, and never the person's own", async () => {
+  await mount();
+  asks("The March budget"); asks("My own", { by: AMY });
+  await settle();
+  expect(moreSays()).toBe("1 new request for a file");
+  await openShelf();
+  expect([...(needed()?.querySelectorAll(".shelf-mark") ?? [])].map((el) => el.textContent)).toEqual(["New"]);
+  await close();
+  expect(moreSays()).toBe("");
+  await openShelf();
+  expect(needed()?.querySelector(".shelf-mark")).toBeNull();
 });

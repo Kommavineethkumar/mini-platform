@@ -94,8 +94,9 @@ try {
 
   await check("Creative: Put on a board and Make an app from this are in the recap and in the session's More", async () => {
     await creative.locator("button.recap-toggle").click();
-    await creative.locator("section.recap").getByRole("button", { name: "Put on a board" }).waitFor();
-    await creative.locator("section.recap").getByRole("button", { name: "Make an app from this" }).waitFor();
+    await (await menuRow(page, creative, creative.locator("section.recap").getByRole("button", { name: "What next" }), "Put on a board")).waitFor();
+    await creative.getByRole("menuitem", { name: "Make an app from this" }).waitFor();
+    await page.keyboard.press("Escape");
     await creative.locator("button.recap-toggle").click();
     await (await menuRow(page, creative, creative.locator('header.bar button[aria-label="More"]'), "Put on a board")).click();
   });
