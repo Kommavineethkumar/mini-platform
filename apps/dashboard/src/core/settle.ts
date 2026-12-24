@@ -94,7 +94,7 @@ export const CARRY_AHEAD = 15;
  * Where a task can go: the next working day, named when that is not tomorrow; tomorrow all the same; and the start of next week. A
  * day is offered once. `known`: the person's own working days, where they set them in Schedule; else the weekend where they are counts.
  */
-export function carryDays(now: number, locale: readonly number[] = daysOff(), known?: WorkingDays): CarryDay[] {
+export function carryDays(now: number, locale: readonly number[] = daysOff(), known?: WorkingDays): [CarryDay, ...CarryDay[]] {
   const today = dayOf(now), tomorrow = after(today);
   const own = known?.size ? [...new Set([...known].flatMap(([d, w]) => (w.off ? [noon(d).getDay() || 7] : [])))] : null;
   const off = own ?? locale, weekend = own ? weekendOf(own, locale) : locale;
@@ -107,12 +107,12 @@ export function carryDays(now: number, locale: readonly number[] = daysOff(), kn
   for (let i = 0; i < 6 && isOff(week, off); i++) week = after(week);
   const sub = (day: string) => noon(day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
   const name = noon(next).toLocaleDateString(undefined, { weekday: "long" });
-  const all: CarryDay[] = [
-    next === tomorrow ? { id: "next", day: next, label: "Tomorrow", to: "tomorrow", sub: sub(next) } : { id: "next", day: next, label: name, to: name, sub: sub(next) },
+  const first: CarryDay = next === tomorrow ? { id: "next", day: next, label: "Tomorrow", to: "tomorrow", sub: sub(next) } : { id: "next", day: next, label: name, to: name, sub: sub(next) };
+  const more: CarryDay[] = [
     { id: "tomorrow", day: tomorrow, label: "Tomorrow", to: "tomorrow", sub: sub(tomorrow) },
     { id: "week", day: week, label: "Next week", to: "next week", sub: sub(week) },
   ];
-  return all.filter((d, i) => all.findIndex((x) => x.day === d.day) === i);
+  return [first, ...more.filter((d, i) => d.day !== first.day && more.findIndex((x) => x.day === d.day) === i)];
 }
 
 /** "Due today", "Was due yesterday", "Was due Monday", "Was due Dec 3", "Due Friday". */

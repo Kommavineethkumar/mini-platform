@@ -117,7 +117,7 @@ function Card({ store, wrap, now, from, onDone }: { store: Store; wrap: WrapUp; 
   const working = wrap.working.value;
   const days = useMemo(() => carryDays(now, undefined, working), [today, working]);
   // What is left open goes to the next day they work, and so does the line they write: one day for both. It is first in the list.
-  const next = days[0]!;
+  const [next] = days;
   // Their own working days are known once they were read: until then nothing already kept is moved.
   useEffect(() => { if (input) wrap.noteFor(next.day); }, [next.day, !!input]);
   const [chosen, setChosen] = useState<ReadonlyMap<string, Choice>>(() => new Map());

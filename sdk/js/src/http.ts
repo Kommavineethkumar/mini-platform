@@ -58,7 +58,8 @@ export class HostClient {
   private async renewed(used: string): Promise<string | null> {
     if (this.tok !== used) return this.tok; // the shell already sent a new one while the call was on its way
     if (!this.renew) return null;
-    try { await (this.asking ??= this.renew().finally(() => { this.asking = null; })); } catch { return null; }
+    this.asking ??= this.renew().finally(() => { this.asking = null; });
+    try { await this.asking; } catch { return null; }
     return this.tok !== used ? this.tok : null;
   }
 

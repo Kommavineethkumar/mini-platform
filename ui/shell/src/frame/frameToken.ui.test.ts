@@ -153,7 +153,8 @@ describe("an open app after the computer slept", () => {
   afterEach(() => { act(() => render(null, root)); root.remove(); });
   const open = async (): Promise<FrameCtx> => {
     await act(async () => { render(h(AppFrame, { item, app }), root); await settle(); });
-    const frame = frameById(item.id)!;
+    const frame = frameById(item.id);
+    if (!frame) throw new Error("The frame is not registered.");
     markReady(frame);
     post.mockClear(); issue.mockClear();
     return frame;

@@ -200,14 +200,15 @@ describe("a token that ended while the computer slept", () => {
   async function asleep(give: string | null, handler: Parameters<typeof makeFetch>[0]) {
     const r = await readyMini(handler);
     const asked: string[] = [];
-    r.shell.bridge.parent = ((parent) => ({ postMessage(m: unknown) {
-      parent.postMessage(m, "*");
+    const { parent } = r.shell.bridge;
+    r.shell.bridge.parent = { postMessage(m: unknown) {
+      parent?.postMessage(m, "*");
       const d = m as { type?: string; id?: string };
       if (d.type !== "token.refused") return;
       asked.push(JSON.stringify(d));
       if (give) r.shell.send({ type: "token", token: give });
       r.shell.send({ type: "token.refused.result", re: d.id, ok: !!give });
-    } }))(r.shell.bridge.parent!);
+    } };
     return { ...r, asked };
   }
   const onlyNew = (c: { headers: Record<string, string> }) => (auth(c) === `Bearer ${NEW}` ? { json: { value: { present: true, value: 1 } } } : REFUSED);
