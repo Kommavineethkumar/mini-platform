@@ -1,6 +1,6 @@
 // Records an app made in Builder shares with a workspace (docs/design/builder-team-data.md): off until someone turns it on,
 // each person chooses, roles, offline, conflicts, someone removed, and turning it off again.
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CollabRole, CollabScope } from "@mini/types";
 import { MiniApiError } from "../src/errors";
 import { openTeamRecords, type RecordRow, type RecordStore, type TeamRecords } from "../src/teamRecords";
@@ -47,7 +47,9 @@ function office() {
         if (state.full && method === "POST" && name.includes(".t-")) throw new MiniApiError("invalid_input", "This room is full (2000 entries, 4 MB).", 413, { entries: 2001, maxEntries: 2000 });
         room.reject = (op) => state.refuse?.(name, op) ?? null;
         if (method === "DELETE") { room.drop(); announce(name, { deleted: true, head: 0, roomGeneration: room.roomGeneration }); return { ok: true, deleted: true }; }
+        room.who = id;
         const res = await room.request(method, path, body);
+        if (path.includes("/presence")) for (const p of people) p.host.hostEmit("portal.collab.presence", { orgId: "org_1", account: "acc_1", scope: { kind: "workspace", workspaceId: "ws_1" }, target: { kind: "collab", id: `dev.test.app/${name}` }, data: { peer: body } });
         if (method === "POST" && path.includes("/ops")) announce(name, { head: room.head, roomGeneration: room.roomGeneration, session: (body as { session?: string }).session });
         return res;
       },
@@ -272,11 +274,84 @@ describe("who uses the shared records", () => {
     const kim = await o.person("kim").open();
     await kim.join(); await settle();
     expect(heard).toBeGreaterThan(0);
-    const before = sam.host.requests.filter((r) => r.method === "POST").length;
+    const writes = () => sam.host.requests.filter((r) => r.method === "POST" && r.path.includes("/ops")).length, before = writes();
     s.close();
     const again = await sam.open(); await settle();
     expect(again.people().map((p) => p.name)).toEqual(["Kim", "Sam"]);
-    expect(sam.host.requests.filter((r) => r.method === "POST")).toHaveLength(before);
+    expect(writes()).toBe(before);
+  });
+});
+
+describe("what is new since this person was last here", () => {
+  const MIN = 60_000;
+  beforeEach(() => { vi.useFakeTimers({ now: 1_000_000 }); });
+  afterEach(() => { vi.useRealTimers(); });
+  const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  const said = (t: TeamRecords) => t.news().map((c) => `${c.by} ${c.added ? "added" : "changed"} ${String(c.value.name)}`);
+  /** Sam and Kim use the same records; Sam closes the app after a look at them. */
+  async function two() {
+    const o = office(), sam = o.person("sam"), kim = o.person("kim");
+    const s = await sam.open(), k = await kim.open();
+    await s.share({ copy: false });
+    await s.store("deals").set("a", { name: "Acme", createdAt: 1 });
+    await pass(10);
+    await k.join(); await pass(5000);
+    return { o, sam, kim, s, k };
+  }
+  /** The Portal's clock in this test counts changes; a record made after them has a later time than any. */
+  const NOW = 5000;
+
+  it("nothing is new to someone who just joined, and one's own changes never are", async () => {
+    const { s, k } = await two();
+    expect(said(k)).toEqual([]);
+    await s.store("deals").set("b", { name: "Beta", createdAt: NOW }); await pass(10);
+    expect(said(s)).toEqual([]);
+    expect(k.state().news).toBe(1);
+    expect(said(k)).toEqual(["Sam added Beta"]);
+  });
+  it("names who added and who changed, newest first, until it is read", async () => {
+    const { s, k } = await two();
+    await s.store("deals").set("b", { name: "Beta", createdAt: NOW }); await pass(10);
+    await s.store("deals").set("a", { name: "Acme Ltd", createdAt: 1 }); await pass(10);
+    expect(said(k)).toEqual(["Sam changed Acme Ltd", "Sam added Beta"]);
+    await k.readNews();
+    expect(k.state().news).toBe(0);
+  });
+  it("closing it for a moment keeps what is new; after a while away only what came since then is", async () => {
+    const { kim, s, k } = await two();
+    await s.store("deals").set("b", { name: "Beta", createdAt: NOW }); await pass(5000);
+    k.close();
+    await s.store("deals").set("c", { name: "Cedar", createdAt: NOW }); await pass(MIN);
+    const soon = await kim.open(); await pass(10);
+    expect(said(soon)).toEqual(["Sam added Cedar", "Sam added Beta"]);
+    await pass(5000); soon.close();
+    await s.store("deals").set("d", { name: "Delta", createdAt: NOW }); await pass(45 * MIN);
+    const later = await kim.open(); await pass(10);
+    expect(said(later)).toEqual(["Sam added Delta"]);
+  });
+  it("what arrived while the app was out of sight does not count as seen", async () => {
+    const { kim, s, k } = await two();
+    kim.host.setVisible(false); await pass(10);
+    await s.store("deals").set("b", { name: "Beta", createdAt: NOW }); await pass(60 * MIN);
+    kim.host.setVisible(true); await pass(10);
+    expect(said(k)).toEqual(["Sam added Beta"]);
+  });
+  it("sharing again starts afresh", async () => {
+    const { s, k } = await two();
+    await s.store("deals").set("b", { name: "Beta", createdAt: NOW }); await pass(10);
+    expect(k.state().news).toBe(1);
+    await s.stop({}); await pass(10);
+    expect(k.state().news).toBe(0);
+    await s.share({ copy: false }); await pass(10); await k.join(); await pass(5000);
+    expect(k.state().news).toBe(0);
+  });
+  it("says who else has the app open, and nobody once they closed it", async () => {
+    const { s, k } = await two();
+    await pass(20_000);
+    expect(s.state().here).toEqual(["Kim"]);
+    expect(k.state().here).toEqual(["Sam"]);
+    k.close(); await pass(3 * MIN);
+    expect(s.state().here).toEqual([]);
   });
 });
 

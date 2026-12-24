@@ -160,9 +160,9 @@ await check("the key is nowhere: not in an answer, not in storage, not in the pa
   for (const f of files(join(dirname(t.host.workspace), "profile"))) none(readFileSync(f).toString("latin1"), f);
 });
 
-await check("the lasting yeses are in the Trust ledger, in words", async () => {
+await check("the lasting yeses are in What you've allowed, in words", async () => {
   await page.getByRole("button", { name: "Settings", exact: true }).first().click();
-  await page.getByPlaceholder("Search settings").fill("trust ledger"); await page.getByRole("button", { name: /Trust ledger/ }).first().click();
+  await page.getByPlaceholder("Search settings").fill("trust ledger"); await page.getByRole("button", { name: /What you've allowed/ }).first().click();
   await page.getByText(/Let Tests send your saved “/).first().waitFor();
   await snap(page, "keys-ledger");
 });
