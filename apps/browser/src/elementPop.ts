@@ -46,7 +46,7 @@ export const pickScript = (tip: string): string => `(function(){
   box.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;border:2px solid #3b82f6;background:rgba(59,130,246,.16);border-radius:4px;left:0;top:0;width:0;height:0;will-change:transform,width,height;transition:transform .06s,width .06s,height .06s";
   var tip = document.createElement("div");
   tip.textContent = ${JSON.stringify(tip)};
-  tip.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;left:50%;top:12px;transform:translateX(-50%);padding:6px 12px;border-radius:999px;background:rgba(17,24,39,.92);color:#fff;font:12px/1.3 system-ui,sans-serif";
+  tip.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;left:50%;top:12px;transform:translateX(-50%);padding:6px 12px;border-radius:999px;background:rgba(17,24,39,.92);color:#fff;font:12px/1.3 -webkit-system-font,system-ui,sans-serif";
   var root = document.documentElement;
   root.appendChild(box); root.appendChild(tip);
   var cur = null, raf = 0;

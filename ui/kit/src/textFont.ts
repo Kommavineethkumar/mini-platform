@@ -117,6 +117,19 @@ export function fontInstalled(family: string, doc: Document | undefined = typeof
   return ["monospace", "serif"].some((generic) => width(`"${family}", ${generic}`) !== width(generic));
 }
 
+/**
+ * The name of the font the Linux desktop is set to, when it is one of {@link FONT_FAMILIES}: the page cannot read the name, so a
+ * sample in `-webkit-system-font` is compared with the same sample in each. Null when none matches or it cannot be measured.
+ */
+export function desktopFontName(doc: Document | undefined = typeof document === "undefined" ? undefined : document, installed: (family: string) => boolean = (f) => fontInstalled(f, doc)): string | null {
+  const width = measurer(doc);
+  if (!width) return null;
+  // A second fallback tells an engine without the keyword (both samples then follow the fallback) from one that has it.
+  const own = width("-webkit-system-font, monospace");
+  if (own !== width("-webkit-system-font, serif")) return null;
+  return FONT_FAMILIES.find((f) => width(`"${f}", monospace`) === own && installed(f)) ?? null;
+}
+
 export interface FontOption { readonly value: TextFont; readonly label: string }
 
 /**
@@ -124,11 +137,11 @@ export interface FontOption { readonly value: TextFont; readonly label: string }
  * `current` is always listed, so a stored choice that is no longer installed still shows as selected. The system
  * font's own family is not listed twice.
  */
-export function fontOptions(current: TextFont = getTextFont(), installed: (family: string) => boolean = fontInstalled, p: PlatformKind = platformKind()): FontOption[] {
+export function fontOptions(current: TextFont = getTextFont(), installed: (family: string) => boolean = fontInstalled, p: PlatformKind = platformKind(), desktop: string | null = p === "linux" ? desktopFontName() : null): FontOption[] {
   const system = systemFontName(p);
   const families = FONT_FAMILIES.filter((f) => f !== system && (f === current || installed(f)));
   return [
-    { value: "default", label: system ? `${system} (Default)` : "System font (Default)" },
+    { value: "default", label: system ? `${system} (Default)` : desktop ? `System font, ${desktop} (Default)` : "System font (Default)" },
     { value: "google", label: WEB_FONT_NAME },
     ...families.map((f) => ({ value: f, label: f })),
   ];

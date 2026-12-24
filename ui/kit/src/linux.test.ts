@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FONT_FAMILIES, fontStackOf, LINUX_STACK } from "./textFont";
-import { applyPlatform, skipUiMonospace } from "./platform";
+import { desktopFontName, FONT_FAMILIES, fontOptions, fontStackOf, LINUX_STACK } from "./textFont";
+import { applyPlatform } from "./platform";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const css = readFileSync(join(here, "linux.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -43,6 +43,16 @@ describe("the desktop's own font", () => {
     for (const p of ["mac", "windows"] as const) for (const f of ["google", "Inter"]) expect(fontStackOf(f, p)).not.toContain("-webkit-system-font");
   });
 
+  it("names the desktop's font in Settings when it is a known one", () => {
+    // A measurer where each family has its own width and an unknown one falls through to the next.
+    const canvas = (known: Record<string, number>) => ({ createElement: () => ({ getContext: () => { const c = { font: "", measureText: () => ({ width: c.font.replace(/^72px /, "").split(", ").map((f) => known[f.replace(/"/g, "")]).find((w) => w !== undefined) ?? 0 }) }; return c; } }) }) as unknown as Document;
+    const base = { monospace: 10, serif: 11, "Ubuntu Sans": 20, Cantarell: 30 };
+    expect(desktopFontName(canvas({ ...base, "-webkit-system-font": 20 }))).toBe("Ubuntu Sans");
+    expect(desktopFontName(canvas({ ...base, "-webkit-system-font": 77 }))).toBeNull(); // a font not in the list
+    expect(desktopFontName(canvas(base))).toBeNull(); // an engine without the keyword
+    expect(fontOptions("default", () => false, "linux", "Ubuntu Sans")[0]).toEqual({ value: "default", label: "System font, Ubuntu Sans (Default)" });
+  });
+
   it("limits the colour emoji face to the emoji blocks, so text symbols stay text", () => {
     const range = css.match(/unicode-range: ([^;]+);/)![1]!;
     const spans = range.split(",").map((r) => r.trim().slice(2).split("-").map((n) => Number.parseInt(n, 16)) as [number, number]);
@@ -60,23 +70,8 @@ describe("the desktop's own font", () => {
     }
   });
 
-  it("does not name ui-monospace, which WebKitGTK answers with a proportional font", () => {
-    expect(valueOf("--mono")).toMatch(/^"Google Sans Code", monospace/);
-    expect(css).not.toContain("ui-monospace");
-  });
-
-  it("makes WebKit on Linux skip ui-monospace in a page's own stack, and nowhere else", () => {
-    const add = vi.fn();
-    const doc = { fonts: { add } } as unknown as Document;
-    vi.stubGlobal("FontFace", class { constructor(public family: string, public src: string) {} });
-    vi.stubGlobal("CSS", { supports: () => true });
-    expect(skipUiMonospace(doc, "mac")).toBe(false);
-    expect(skipUiMonospace(doc, "windows")).toBe(false);
-    expect(add).not.toHaveBeenCalled();
-    expect(skipUiMonospace(doc, "linux")).toBe(true);
-    expect(add.mock.calls[0]![0]).toMatchObject({ family: "ui-monospace" });
-    vi.stubGlobal("CSS", { supports: () => false }); // Chromium and Firefox know the word
-    expect(skipUiMonospace(doc, "linux")).toBe(false);
+  it("puts the desktop's monospaced face ahead of the Chinese ones, whose box-drawing characters are twice as wide", () => {
+    expect(valueOf("--mono")).toBe('"Google Sans Code", monospace, var(--cjk-mono), var(--cjk)');
   });
 });
 

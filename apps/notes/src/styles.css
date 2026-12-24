@@ -126,6 +126,8 @@ body { overflow: hidden; background: var(--ground); }
 .notes.compact .panes.mode-split { flex-direction: column; }
 .notes.compact .panes.mode-split textarea.body { border-right: 0; border-bottom: 1px solid var(--hair); }
 .notes .preview { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 18px 26px var(--sp-6); color: var(--ink); overflow-wrap: anywhere; font: calc(14px * var(--text-scale))/1.65 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Helvetica Neue", Arial, sans-serif; }
+/* That stack has no name for a Linux desktop's font: the preview takes the same one as the editor beside it. */
+:root[data-platform="linux"] .notes .preview { font-family: var(--font); }
 .notes.compact .preview { padding: var(--sp-35) var(--sp-4) var(--sp-5); }
 .notes .preview:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .notes .preview.solo .md { max-width: 760px; }

@@ -15,8 +15,8 @@
 }
 :root[data-platform="linux"] {
   --sans: "Mini Emoji", -webkit-system-font, system-ui, var(--cjk), sans-serif;
-  /* `ui-monospace` is a plain name to WebKitGTK too, and it answers with the default sans, so a box-drawing character or an arrow that
-     Google Sans Code lacks came from a proportional face and broke the columns. `monospace` is the desktop's own choice. */
+  /* The Chinese faces also carry box-drawing characters, arrows and ticks, a full square wide: `monospace` (the desktop's own choice)
+     goes ahead of them, or a table drawn in a terminal's output loses its columns. */
   --mono: "Google Sans Code", monospace, var(--cjk-mono), var(--cjk);
   /* The faces a Linux system has for Chinese, Japanese and Korean: Noto (the same files are also sold as Source Han), then the older ones. */
   --cjk: "Noto Sans CJK SC", "Source Han Sans SC", "Noto Sans SC", "WenQuanYi Micro Hei", "Noto Sans CJK JP", "Noto Sans CJK KR", "IPAPGothic", "NanumGothic";

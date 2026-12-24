@@ -205,24 +205,9 @@ export function applyPlatform(doc: Document | undefined = typeof document === "u
   } catch { /* a stubbed DOM */ }
 }
 
-/**
- * WebKitGTK reads `ui-monospace` as a font's name and fontconfig answers it with the default sans, so `ui-monospace, Menlo, monospace`
- * (a stack many pages carry) set code in proportional letters. An empty face of that name makes the engine go on to the next family.
- * Only in WebKit on Linux: elsewhere the word is a real system font or already skipped. A stylesheet cannot say that, so it is done here.
- */
-export function skipUiMonospace(doc: Document | undefined = typeof document === "undefined" ? undefined : document, p: PlatformKind = platformKind()): boolean {
-  if (p !== "linux") return false;
-  try {
-    if (!CSS.supports("-webkit-nbsp-mode", "space") || typeof FontFace !== "function" || !doc?.fonts) return false;
-    doc.fonts.add(new FontFace("ui-monospace", 'local("Mini: use the next family")'));
-    return true;
-  } catch { return false; }
-}
-
 function init(): void {
   if (typeof window === "undefined" || typeof document === "undefined") return;
   applyPlatform();
-  skipUiMonospace();
   try {
     // A convertible laptop can switch between mouse and touch while the page is open.
     const mq = typeof matchMedia === "function" ? matchMedia("(pointer: coarse)") : undefined;
