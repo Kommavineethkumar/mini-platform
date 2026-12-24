@@ -88,9 +88,11 @@ export async function putThere(ctx: WorkerCtx, b: Bill, cash: Cash, dates: reado
     return p;
   }) : last();
   if (!payments.length) throw problem(`“${b.name}” has no payment that is paid yet.`, "not_found");
-  try { return { dates: payments.map((p) => p.date), fresh: await write(ctx, b, cash, payments) }; } catch (e) { throw problem(whyNot(e), "conflict"); }
+  try { await takesKeys(ctx); return { dates: payments.map((p) => p.date), fresh: await write(ctx, b, cash, payments) }; } catch (e) { throw problem(whyNot(e), "conflict"); }
 }
 
+/** Asked before anything new is written. A Spending from before 0.2.0 has no such action: it would take the entry but not its key, so it could be written twice and never be taken out again. */
+const takesKeys = (ctx: WorkerCtx) => ctx.invoke("spending.linked.v1", {});
 const updateThere = async (ctx: WorkerCtx, id: string, date: string, to: Record<string, unknown>): Promise<Result> => (await ctx.invoke<{ result: Result }>("spending.linked.update.v1", { key: `${id}:${date}`, ...to })).result;
 
 /** Takes payments out again. Answers those that stay, because the person changed them there. */

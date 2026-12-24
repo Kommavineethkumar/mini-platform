@@ -34,6 +34,8 @@ export async function stateOf(ctx: WorkerCtx, group: Pick<Group, "id" | "currenc
   }
 }
 
+/** Asked before anything new is written. A Spending from before 0.2.0 has no such action: it would take the entry but not its key, so it could be written twice and never be taken out again. */
+const takesKeys = (ctx: WorkerCtx) => ctx.invoke("spending.linked.v1", {});
 const updateThere = async (ctx: WorkerCtx, key: string, to: Record<string, unknown>): Promise<Result> => (await ctx.invoke<{ result: Result }>("spending.linked.update.v1", { key, ...to })).result;
 async function addThere(ctx: WorkerCtx, id: string, s: NonNullable<Cost["spent"]>, g: Group): Promise<boolean> {
   return !(await ctx.invoke<{ already?: boolean }>("spending.add.v1", { key: id, amount: toDecimal(s.amount, g.currency), currency: g.currency, what: s.what, date: s.date, note: `My share, ${g.name}` })).already;
@@ -80,6 +82,7 @@ export async function follow(ctx: WorkerCtx, group: string, only?: string): Prom
   let said: string | undefined, added = 0;
   try {
     for (const id of over) { await updateThere(ctx, id, { remove: true }); out.add(id); }
+    if (due.some((e) => !e.spent)) await takesKeys(ctx);
     for (const e of due.slice(0, AT_ONCE)) {
       const now = shareOf(e, g);
       if (!e.spent && now) { if (await addThere(ctx, e.id, now, g)) added++; marks.set(e.id, now); said = WORDS.added; continue; }
@@ -113,7 +116,7 @@ export async function putThere(ctx: WorkerCtx, e: Cost, g: Group): Promise<boole
   const now = shareOf(e, g);
   if (!now) throw refuse(`You have no share in “${e.what}”.`, "conflict");
   let fresh: boolean;
-  try { fresh = await addThere(ctx, e.id, now, g); } catch (err) { throw refuse(whyNot(err), "conflict"); }
+  try { await takesKeys(ctx); fresh = await addThere(ctx, e.id, now, g); } catch (err) { throw refuse(whyNot(err), "conflict"); }
   await remember(ctx, g.id, new Map([[e.id, now]]));
   return fresh;
 }
