@@ -5,7 +5,7 @@ import { dayWords } from "../core/days";
 import type { Coming } from "../types";
 import { howSoon } from "./days";
 import { Face } from "./Photo";
-import { moveRows, useRowStops } from "./rowStops";
+import { moveRows, useRowStops } from "@mini/kit/src/rowStops";
 
 export const COMING_DAYS = 30;
 const MOST = 12;
