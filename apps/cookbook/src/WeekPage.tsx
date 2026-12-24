@@ -6,8 +6,8 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Desk, type Done, type ToastExtra, type WeekPlan, words } from "./api";
 import { addDays, dayAndMonth, rangeWords, weekName } from "./days";
-import type { Planned } from "./dinners";
-import { type DishRow, flat, LIMITS } from "./dish";
+import { isEatingOut, type Planned } from "./dinners";
+import { type DishRow, LIMITS } from "./dish";
 import { More, type MoreItem, Words } from "./parts";
 import { weekNote } from "./note";
 import { PlanDialog } from "./PlanDialog";
@@ -15,8 +15,6 @@ import { counted, leftOutText } from "./sentences";
 import { capital } from "./shopping";
 import type { NeededMeal } from "./worker";
 
-/** Nobody has to cook on a day out. */
-const EATING_OUT = flat("Eating out");
 /** Faces beside "Asha and Ben cook"; the words name everyone. */
 const FACES = 3;
 
@@ -42,7 +40,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
   const eats = (m: Planned, yes: boolean | null): Promise<void> => run(() => eat?.(m, yes) ?? Promise.reject(new Error("That did not work. Try again.")));
   const ahead = (m: Planned): boolean => mayWrite && m.date >= desk.today;
   /** One question to a row: first who cooks, then who eats along. Whoever cooks is in already. */
-  const asksCook = (m: Planned): boolean => !!takeOn && ahead(m) && !m.cooks?.people.length && flat(m.name) !== EATING_OUT;
+  const asksCook = (m: Planned): boolean => !!takeOn && ahead(m) && !m.cooks?.people.length && !isEatingOut(m.name);
   const asksEat = (m: Planned): boolean => !!eat && ahead(m) && !asksCook(m) && !m.cooks?.mine;
 
   function onKeyDown(e: KeyboardEvent): void {

@@ -179,6 +179,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   sitecards: "Rest on a website's tab to see what matters on its page. You choose what it shows.",
   projects: "Group pages, notes and chats into projects, and see one at a time in the sidebar.",
   tabcards: "Rest the pointer on a tab to see a small card about it.",
+  winpicture: "Add a picture of your screen to a message from Mini's tray icon. Only on Windows.",
   tabletrooms: "Rooms work by touch on a tablet.",
   // Panes and layout
   paper: "Lend, give or copy a pane to another person.",
@@ -236,6 +237,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   libblocked: "Says who blocked an app, when, and what that means for you.",
   addonperf: "Tells you when an app's add-ons may slow Mini down.",
   librollback: "Go back to an app's earlier version while the new one is on trial.",
+  wentto: "Mini remembers which app you sent a note, task or event to.",
   typedfields: "App settings check number ranges and structured text before you save.",
   molt: "An open app updates in place, with no blank screen.",
   // Privacy and what apps can reach
@@ -389,6 +391,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   repeatweek: "Makes last week's single events again in another week, the ones you tick.",
   appdates: "Trips, bills, chores and birthdays show beside your events, from the apps you pick.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
+  getready: "Says who is coming, what to talk about and what last time left, shortly before a meeting.",
   // Tests
   testrows: "Run a set of tests once for each row of a table, and see what the failing rows share.",
   testcompare: "Send the same requests to two servers and read what differs in their answers.",
