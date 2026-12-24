@@ -660,6 +660,9 @@ body {
 /* Start what you planned: the same card as a next step, with what comes later folded in it (PlannedCard.tsx). */
 .planned-when { color: var(--muted); }
 .planned-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+/* With the ring alone, the time it ends has its own line: hidden beside "Add 5 min", it pushed that off the middle. */
+.ends-row.ends-below { flex-direction: column; row-gap: var(--sp-05); }
+.ends-below .ends { order: 1; }
 .planned-list { display: grid; gap: var(--sp-1); margin: 0; padding: var(--sp-1) 0 0; list-style: none; }
 .planned-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--hit); }
 .planned-b { display: grid; min-width: 0; line-height: var(--lh-tight); }
