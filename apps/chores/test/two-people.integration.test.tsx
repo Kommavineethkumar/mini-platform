@@ -173,7 +173,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a correction or an Undo never takes awa
     await asha.press("I did it too"); await ben.says("Asha");
     await asha.press("Leave a note"); const words = await until("the box for the note", () => document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea'));
     words.value = "The lid is loose"; words.dispatchEvent(new Event("input", { bubbles: true })); await inDialog("Leave note"); await ben.says("The lid is loose");
-    await ben.press("Change "); await fill("Note (optional)", "New bags"); await inDialog("Save changes"); await asha.says("New bags");
+    await ben.press("Change "); await fill("Note (optional)", "New bags"); await inDialog("Save changes"); await quiet(); await asha.says("New bags");
     for (const p of pages) await p.says("The lid is loose");
     // He takes his entry off and thinks better of it: the note still is for next time.
     await ben.press("Change "); await inDialog("Remove"); await until("the bins not done", () => !asha.root.textContent?.includes("New bags")); await ben.says("Entry removed"); await ben.press("Undo"); await asha.says("New bags");
