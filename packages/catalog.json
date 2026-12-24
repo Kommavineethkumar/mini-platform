@@ -8203,8 +8203,8 @@
   {
     "packageId": "dev.mini.belongings",
     "version": "0.18.0",
-    "sha256": "298c12a79a769130e599bb4c8fb42e1ef165f1a278a7d4701784854474e07372",
-    "size": 341855,
+    "sha256": "3f945f4530a5e8c87b1709c1ca7ddf4a85b9384d1402980d9bb48adb351ac2bc",
+    "size": 349270,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
@@ -11512,14 +11512,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.22.0",
-    "sha256": "9b2d3a409dc772a204d0244aab471c4e9c3cdc5365444ac4854788f30871ef8d",
-    "size": 359571,
+    "version": "0.23.0",
+    "sha256": "7e9dc6ff3ee6897d03a9638ea7f996ff195ac4c20b39237e91e14401fa024b1f",
+    "size": 367023,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.22.0",
+      "version": "0.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -14522,7 +14522,10 @@
                 "description": "What was done, in a sentence"
               },
               "undo": {
-                "type": "object",
+                "type": [
+                  "object",
+                  "null"
+                ],
                 "properties": {
                   "action": {
                     "type": "string"
@@ -29409,8 +29412,8 @@
   {
     "packageId": "dev.mini.chores",
     "version": "0.21.0",
-    "sha256": "60e3fd6605745d7730b502a2f0c9fe718983db0e43773ed3216e052cf03ae286",
-    "size": 317643,
+    "sha256": "b22b1b55ec6c962cc01525f177b487674df41a6a26a1a297127c9cd08eb58035",
+    "size": 325101,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
@@ -30110,8 +30113,11 @@
                 "description": "It was marked done on that day before, so nothing was added"
               },
               "undo": {
-                "type": "object",
-                "description": "How to take this change back: one of Chores' own actions and its input, with what it does in a line.",
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "How to take this change back: one of Chores' own actions and its input, with what it does in a line. Null when nothing changed.",
                 "properties": {
                   "action": {
                     "type": "string"
@@ -30823,8 +30829,11 @@
                 ]
               },
               "undo": {
-                "type": "object",
-                "description": "How to take this change back: one of Chores' own actions and its input, with what it does in a line.",
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "How to take this change back: one of Chores' own actions and its input, with what it does in a line. Null when nothing changed.",
                 "properties": {
                   "action": {
                     "type": "string"
@@ -32228,14 +32237,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.21.0",
-    "sha256": "b2b9f04f6f313beddfdbb8683130023b87ce489fbde9305833327eb7cc7bab48",
-    "size": 373740,
+    "version": "0.22.0",
+    "sha256": "3e53b110bebe79bb2f25463900bc0a119cf848bb2d960265c95e27698bb3bc20",
+    "size": 381294,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.21.0",
+      "version": "0.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -34678,7 +34687,10 @@
                 "description": "What was done, as a sentence."
               },
               "undo": {
-                "type": "object",
+                "type": [
+                  "object",
+                  "null"
+                ],
                 "properties": {
                   "action": {
                     "type": "string"
@@ -35276,7 +35288,7 @@
         {
           "id": "cookbook.dates.list.v1",
           "title": "Give Schedule its dates",
-          "description": "For the person's Schedule: the planned dinners. Schedule asks only when the person picked Cookbook there; other apps and assistants are refused. To answer a question, use cookbook.week.get.v1 instead.",
+          "description": "For the person's Schedule: the planned dinners, and the shared ones they cook or are in for. Schedule asks only when the person picked Cookbook there; other apps and assistants are refused. To answer a question, use cookbook.week.get.v1 instead.",
           "input": {
             "type": "object",
             "properties": {
@@ -41783,14 +41795,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.20.0",
-    "sha256": "7674b6f27a77b9ede63116adb77187761bd1184bd65feeaa9effa6f3ba0010dd",
-    "size": 323039,
+    "version": "0.21.0",
+    "sha256": "22a66dafa3bb35e1d133ef38338e927ab05c2d830a0aca594ec6526972dfac78",
+    "size": 330583,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.20.0",
+      "version": "0.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -42405,7 +42417,10 @@
             "kind": "text",
             "template": "Adds the card “{front}” to the deck {deck}"
           },
-          "handler": "worker"
+          "handler": "worker",
+          "card": {
+            "kind": "other"
+          }
         },
         {
           "id": "flashcards.cards.update.v1",
@@ -44695,6 +44710,20 @@
               "text": "12 cards",
               "icon": "layers"
             },
+            "days": {
+              "text": "38 more reviews in the next 6 days, most on Monday",
+              "from": "2026-12-24",
+              "bars": [
+                12,
+                8,
+                3,
+                5,
+                14,
+                2,
+                6
+              ],
+              "today": 0
+            },
             "items": [
               {
                 "id": "1",
@@ -45841,8 +45870,8 @@
   {
     "packageId": "dev.mini.habits",
     "version": "0.14.0",
-    "sha256": "16e69a130173c2f72417b4449cedb9188814e3ff9ac9fe4887952756226bdc17",
-    "size": 304339,
+    "sha256": "31de8d66050c39acfcaf8899bcf5dc3057f759f712d1da7fb565c459b0f525e9",
+    "size": 310224,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
@@ -48151,8 +48180,10 @@
                 ]
               },
               "undo": {
-                "type": "object",
-                "description": "How to take this change back: one of Habits' own actions and its input, with what it does in a line. Left out when nothing changed.",
+                "type": [
+                  "object",
+                  "null"
+                ],
                 "properties": {
                   "action": {
                     "type": "string"
@@ -48166,8 +48197,14 @@
                       "date": {
                         "type": "string"
                       },
+                      "amount": {
+                        "type": "integer"
+                      },
                       "add": {
                         "type": "integer"
+                      },
+                      "skip": {
+                        "type": "boolean"
                       }
                     }
                   },
@@ -48179,7 +48216,8 @@
                   "action",
                   "input",
                   "title"
-                ]
+                ],
+                "description": "How to take this change back: one of Habits' own actions and its input. Null when it was so already."
               }
             },
             "required": [
@@ -48446,6 +48484,46 @@
                   "recent",
                   "note"
                 ]
+              },
+              "undo": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "date": {
+                        "type": "string"
+                      },
+                      "amount": {
+                        "type": "integer"
+                      },
+                      "add": {
+                        "type": "integer"
+                      },
+                      "skip": {
+                        "type": "boolean"
+                      }
+                    }
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ],
+                "description": "How to take this change back: one of Habits' own actions and its input. Null when it was so already."
               }
             },
             "required": [
@@ -49406,10 +49484,36 @@
               "text": "2 of 4",
               "icon": "check"
             },
+            "days": {
+              "text": "All habits done on 4 days of the last 7, today still open",
+              "from": "2026-12-18",
+              "marks": [
+                "done",
+                "partly",
+                "done",
+                "partly",
+                "done",
+                "done",
+                "today"
+              ]
+            },
             "items": [
               {
                 "title": "Practise the piano",
-                "subtitle": "12 times in a row",
+                "days": {
+                  "text": "4 of 5 days it was due in the last 7, today still open",
+                  "from": "2026-12-18",
+                  "marks": [
+                    "done",
+                    "off",
+                    "done",
+                    "done",
+                    "off",
+                    "done",
+                    "today"
+                  ]
+                },
+                "subtitle": "12 in a row",
                 "action": {
                   "id": "habits.tick.v1",
                   "label": "Mark done",
@@ -49449,7 +49553,20 @@
               },
               {
                 "title": "Drink water",
-                "subtitle": "5 of 8 glasses",
+                "days": {
+                  "text": "4 of the last 7 days, today still open",
+                  "from": "2026-12-18",
+                  "marks": [
+                    "done",
+                    "partly",
+                    "done",
+                    "partly",
+                    "done",
+                    "done",
+                    "partly"
+                  ]
+                },
+                "subtitle": "5 of 8",
                 "action": {
                   "id": "habits.tick.v1",
                   "label": "Add 1",
@@ -49488,12 +49605,39 @@
               },
               {
                 "title": "Walk",
-                "subtitle": "5 days in a row",
+                "days": {
+                  "text": "6 of the last 7 days",
+                  "from": "2026-12-18",
+                  "marks": [
+                    "done",
+                    "missed",
+                    "done",
+                    "done",
+                    "done",
+                    "done",
+                    "done"
+                  ]
+                },
+                "subtitle": "5 in a row",
                 "badge": "Done",
                 "tint": "ok"
               },
               {
                 "title": "Read",
+                "days": {
+                  "text": "6 of the last 7 days",
+                  "from": "2026-12-18",
+                  "marks": [
+                    "done",
+                    "done",
+                    "done",
+                    "missed",
+                    "done",
+                    "done",
+                    "done"
+                  ]
+                },
+                "subtitle": "3 in a row",
                 "badge": "Done",
                 "tint": "ok"
               }
@@ -49619,8 +49763,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.8.0",
-    "sha256": "1827a62dd222e231ee795ca5bef20e0228d55b4fc3a7494d8098d8ea7f5a9459",
-    "size": 291883,
+    "sha256": "d3b15ec702b51d61aba4784a927d6d5085d5678ee2a140a6c310e6e277d2a88a",
+    "size": 298163,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -50264,7 +50408,10 @@
                 "description": "It was noted before, so nothing was added"
               },
               "undo": {
-                "type": "object",
+                "type": [
+                  "object",
+                  "null"
+                ],
                 "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
                 "properties": {
                   "action": {
@@ -73625,8 +73772,8 @@
   {
     "packageId": "dev.mini.sharedcosts",
     "version": "0.19.0",
-    "sha256": "4f416ced8859eac05e404a2d468eb2f8585855558acc6ea70f55f61fbea48381",
-    "size": 375167,
+    "sha256": "c6f40ddbc8551fdc82f20a5d63b8ad80d6b9f588c12d026d26dd39cd8cb96a56",
+    "size": 386690,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
@@ -80837,8 +80984,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.5.0",
-    "sha256": "dcc49e11a4e810f2903661afa074e15142d2c9878de9d04d561e574da131a881",
-    "size": 298708,
+    "sha256": "9ce00dd74473f06be81169bc9c87eb58f0235399607e5c51d6afd79924e151ea",
+    "size": 304329,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -83033,6 +83180,44 @@
             },
             "value": "$1,240",
             "caption": "$760 left of $2,000, about $63 a day",
+            "days": {
+              "text": "$120 less than by this day in November",
+              "from": "2026-12-01",
+              "bars": [
+                380,
+                12,
+                0,
+                64,
+                28,
+                0,
+                9,
+                41,
+                0,
+                72,
+                35,
+                18,
+                0,
+                22,
+                96,
+                0,
+                54,
+                31,
+                8,
+                0,
+                120,
+                45,
+                62,
+                143,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "today": 23
+            },
             "footer": {
               "text": "Food $420 · Home $380 · Transport $160"
             },
@@ -89085,14 +89270,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.19.0",
-    "sha256": "d4a49aed781baef90ac7e33d74f8c0d5dfa2513ec387a588c9c272ee71e3ca03",
-    "size": 384186,
+    "version": "0.19.1",
+    "sha256": "a2ef7566336641db2029e301a49f5b2c203e80d3c951531d99f85bea7ebec55e",
+    "size": 392204,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.19.0",
+      "version": "0.19.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -92343,7 +92528,10 @@
                 ]
               },
               "undo": {
-                "type": "object",
+                "type": [
+                  "object",
+                  "null"
+                ],
                 "description": "How to take this back: run this action with this input",
                 "properties": {
                   "action": {
