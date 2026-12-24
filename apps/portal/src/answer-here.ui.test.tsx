@@ -4,7 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { OrgNotification } from "@mini/types";
-import { askHowBody, handoverBody, movedBody, stuckBody, takeBody, trackBody } from "@mini/briefs/handover";
+import { askHowBody, handoverBody, movedBody, readyBody, remindBody, stuckBody, takeBody, trackBody } from "@mini/briefs/handover";
 import { CollaborationInbox } from "./sections/CollaborationInbox";
 import { ProjectHome } from "./sections/ProjectHome";
 import { SessionProvider, type Session } from "./session";
@@ -506,4 +506,21 @@ it("offers no answer once it was answered elsewhere, the task moved on, or to a 
   task = { ...task, assignee: "user:ben" };
   await mount(session("member", "viewer", "member"));
   expect(names()).toEqual(["Open thread"]);
+});
+
+// ---------------------------------------------------------------- an ask with a reminder
+
+it("lists an ask and its reminder once, and one answer reads both", async () => {
+  const ask = mentioned(readyBody("ben", "The new prices")), again = say(ANA, remindBody("ben", "look"), ask.id);
+  notices.push(notice({ id: "n2", kind: "task", commentId: again.id, body: again.body, createdAt: again.createdAt }));
+  await mount();
+  expect(root.querySelectorAll("[data-need]")).toHaveLength(1);
+  expect(text()).toContain("The new prices");
+  expect(text()).toContain("Reminded ");
+  expect(text()).not.toContain("Still waiting");
+  await press("Reply");
+  await type("The second one is wrong");
+  await press("Send reply");
+  expect(comments.at(-1)).toMatchObject({ body: "@{ana} The second one is wrong", thread: { parentId: ask.id } });
+  expect(notices.map(n => !!n.readAt)).toEqual([true, true]);
 });
