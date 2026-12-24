@@ -5,6 +5,7 @@
 // drawn terminal moves up behind it by just that much (a transform: rows and columns are the same). It never takes the keyboard.
 import { Button, Icon, IconButton, useKeepClear } from "@mini/kit";
 import { platformKind } from "@mini/kit/src/platform";
+import type { FolderStat } from "@mini/kit/src/workspacePath";
 import { mini } from "@mini/sdk";
 import type { Terminal } from "@xterm/xterm";
 import { render } from "preact";
@@ -13,6 +14,7 @@ import type { Runs, Said } from "./afterFail";
 import type { CmdEntry } from "./cmdLog";
 import { cmdPill } from "./cmdStatus";
 import type { LastCommand } from "./lastCommand";
+import type { Clash } from "./clash";
 import type { Found } from "./problems";
 import { TELL_WORDS, type Tell } from "./sameChat";
 import { maskedText } from "./secretCover";
@@ -53,13 +55,13 @@ export interface AfterFailDeps {
   shown(): void;
 }
 
-type Rules = typeof import("./afterFail") & typeof import("./setAside");
+type Rules = typeof import("./afterFail") & typeof import("./setAside") & typeof import("./clash");
 type Tests = typeof import("./testTries") & typeof import("./testList");
-type Shown = { say: Said; entry: CmdEntry; ms: number; found: Found | null; /** The command ran tests: which failed, or which pass now. */ tests: TestTry | null; /** git did not change the branch, for the changes that are not committed. */ refused: Refused | null };
+type Shown = { say: Said; entry: CmdEntry; ms: number; found: Found | null; /** The command ran tests: which failed, or which pass now. */ tests: TestTry | null; /** git did not change the branch, for the changes that are not committed. */ refused: Refused | null; /** git stopped on files that both sides changed. */ clash: Clash | null };
 
-interface LineProps { shown: Shown; rules: Rules; at: number; canAsk: boolean; tell: Tell | null; cover: boolean; onStart(): void; onOpen(): void; onList: (() => void) | null; onAsk(): void; onAgain(): void; onPut(command: string): void; onClose(): void; tests: { words: string; open: boolean; toggle(): void } | null }
+interface LineProps { shown: Shown; rules: Rules; at: number; canAsk: boolean; tell: Tell | null; cover: boolean; onStart(): void; onOpen(): void; onList: (() => void) | null; onAsk(): void; onAgain(): void; onPut(command: string): void; onSettle(): void; onClose(): void; tests: { words: string; open: boolean; toggle(): void } | null }
 
-function AfterFailLine({ shown: { say, entry, ms, found, refused }, rules, at, canAsk, tell, cover, tests, onStart, onOpen, onList, onAsk, onAgain, onPut, onClose }: LineProps) {
+function AfterFailLine({ shown: { say, entry, ms, found, refused, clash }, rules, at, canAsk, tell, cover, tests, onStart, onOpen, onList, onAsk, onAgain, onPut, onSettle, onClose }: LineProps) {
   const line = useRef<HTMLElement | null>(null);
   // A notice of Mini's rests above it.
   useKeepClear(mini.ui, () => line.current);
@@ -74,11 +76,13 @@ function AfterFailLine({ shown: { say, entry, ms, found, refused }, rules, at, c
   // Several lines wait at the prompt for the person's own Enter, and the button says so.
   const several = /[\n\t]/.test(entry.command ?? "");
   const again = several ? "Put it at the prompt" : "Run again";
+  const git = refused ?? clash; // it says why in one line, and what to do instead of running it again
   const ended = cmdPill({ since: 0, took: ms, exit: entry.exit }, 0).tip;
   return (
     <section ref={(e) => { line.current = e; }} class="after-line" aria-label="After the last command">
-      <button type="button" class="after-said" data-kind="danger" title={`${refused ? `${refused.words}. ` : ""}${ended}. Show where it started.`} aria-label={`${refused?.words ?? ended}. Show where it started`} onClick={onStart}><Icon name="danger" size={12} /><span class="after-words">{refused?.words ?? rules.endedWords(ms)}</span></button>
+      <button type="button" class="after-said" data-kind="danger" title={`${git ? `${git.words}. ` : ""}${ended}. Show where it started.`} aria-label={`${git?.words ?? ended}. Show where it started`} onClick={onStart}><Icon name="danger" size={12} /><span class="after-words">{git?.words ?? rules.endedWords(ms)}</span></button>
       {refused && <Button size="sm" title={`Puts this at the prompt, for you to start: ${refused.command}. The Editor lists what is set aside, to bring back`} onClick={() => onPut(refused.command)}>Set them aside first</Button>}
+      {clash && <Button size="sm" title="Opens the first one in the Editor, at its first conflict" onClick={onSettle}>Settle them</Button>}
       {tests && <Button size="sm" class="after-count" expanded={tests.open} onClick={tests.toggle} title={tests.open ? "Close the list" : "Show which ones"}>{tests.words}<Icon name={tests.open ? "down" : "up"} size={12} /></Button>}
       {!tests && errors && next && (
         <Button size="sm" onClick={onOpen} title={`${next.file.name}, line ${next.problem.line}: ${message}`}
@@ -87,7 +91,7 @@ function AfterFailLine({ shown: { say, entry, ms, found, refused }, rules, at, c
       {!tests && onList && next && next.of > 1 && <IconButton icon="list" label="Show all of them in a list" size={14} onClick={onList} />}
       <span class="after-acts">
         {canAsk && <Button size="sm" kind="ghost" icon="agent" label={askWords} title={tell?.kind === "fails" ? "In the chat that worked on it. Nothing is sent until you send it" : "Ask the Agent about this command"} onClick={onAsk}><span class="after-fold">{askWords}</span></Button>}
-        {entry.command !== null && !refused && <Button size="sm" kind="ghost" icon={several ? "term" : "refresh"} label={again} title={again} onClick={onAgain}><span class="after-fold">{again}</span></Button>}
+        {entry.command !== null && !git && <Button size="sm" kind="ghost" icon={several ? "term" : "refresh"} label={again} title={again} onClick={onAgain}><span class="after-fold">{again}</span></Button>}
         <IconButton icon="x" label="Close" size={14} onClick={onClose} />
       </span>
     </section>
@@ -141,7 +145,7 @@ export class AfterFail {
   private async look(e: CmdEntry, ms: number): Promise<void> {
     // Nothing failed here before, and no chat waits for it: there is nothing to say.
     if (e.exit === 0 && !this.runs.size && !this.d.tell()) return;
-    const rules = this.rules ?? await Promise.all([import("./afterFail"), import("./setAside")]).then(([a, b]) => ({ ...a, ...b }), () => null);
+    const rules = this.rules ?? await Promise.all([import("./afterFail"), import("./setAside"), import("./clash")]).then(([a, b, c]) => ({ ...a, ...b, ...c }), () => null);
     if (!rules || this.disposed || this.last.entry !== e) return;
     this.rules = rules;
     const ok = e.exit === 0;
@@ -157,7 +161,7 @@ export class AfterFail {
     if (!say) return;
     this.at = this.went = -1;
     this.listed = false;
-    this.shown = { say, entry: e, ms, found, tests, refused: lines && rules.switchRefused(e.command, lines, platformKind() !== "windows") };
+    this.shown = { say, entry: e, ms, found, tests, refused: lines && rules.switchRefused(e.command, lines, platformKind() !== "windows"), clash: lines && !tests ? rules.clashOf(e.command, lines) : null };
     this.draw();
     this.d.shown();
     if (say.kind === "fixed") this.timer = setTimeout(() => this.clear(), tell ? FIXED_TELL_MS : FIXED_MS);
@@ -201,7 +205,7 @@ export class AfterFail {
     const list = this.d.list();
     const words = s.tests && this.tests?.tryWords(s.tests), rows = this.listProps(s), List = this.tests?.TestList;
     render(<>{rows && List && <List {...rows} />}<AfterFailLine shown={s} rules={rules} at={this.at} canAsk={this.d.canAsk()} tell={this.d.tell()} cover={this.d.covering()} onStart={() => { this.d.went(); this.d.start(); }} onOpen={() => this.open()} onList={list && (() => { this.d.went(); list(); })}
-      onAsk={() => { this.d.went(); this.d.ask(); }} onAgain={() => { this.d.went(); this.d.again(); }} onPut={(command) => { this.d.went(); this.d.put(command, s.entry.cwd); }} onClose={() => this.clear()}
+      onAsk={() => { this.d.went(); this.d.ask(); }} onAgain={() => { this.d.went(); this.d.again(); }} onPut={(command) => { this.d.went(); this.d.put(command, s.entry.cwd); }} onSettle={() => void this.settle()} onClose={() => this.clear()}
       tests={words ? { words, open: this.listed, toggle: () => { this.listed = !this.listed; this.draw(); } } : null} /></>, this.box);
     this.fit();
   }
@@ -213,6 +217,17 @@ export class AfterFail {
     this.d.went();
     this.d.open({ start: 0, end: 0, path: next.file.path, line: next.problem.line, ...(next.problem.col ? { col: next.problem.col } : {}) }, s.entry.cwd);
     this.draw();
+  }
+
+  /** To the first file that is still in conflict, whichever were settled since the command ended. */
+  private async settle(): Promise<void> {
+    const s = this.shown;
+    if (!s?.clash || !this.rules) return;
+    this.d.went();
+    const to = await this.rules.clashPlace(s.clash.files, s.entry.cwd, { stat: ((p) => mini.fs.stat(p)) as FolderStat, read: (p) => mini.fs.read(p) });
+    if (this.disposed) return;
+    if (to.at === "settled") mini.ui.toast("No conflicts are left in these files");
+    else this.d.open({ start: 0, end: 0, path: to.path, ...(to.line ? { line: to.line } : {}) }, s.entry.cwd);
   }
 
   /** Look again on the next frame: something was printed or typed, or the pane has another size. */
