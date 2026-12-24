@@ -15,7 +15,7 @@ const show = (text: string, e: Edit | null): string | null => {
 };
 /** In a note with a title over it, which is left out of what is shown. */
 const TITLE = "Title\n";
-const on = (s: string, mark: Mark) => { const { text, from, to } = read(TITLE + s), now = show(text, toggle(text, from, to, mark)); expect(now?.startsWith(TITLE) ?? true).toBe(true); return now && now.slice(TITLE.length); };
+const on = (s: string, mark: Mark) => { const { text, from, to } = read(TITLE + s), now = show(text, toggle(text, from, to, mark)); expect(now?.startsWith(TITLE) ?? true).toBe(true); return now?.slice(TITLE.length) ?? null; };
 const bold = (s: string) => on(s, "bold"), italic = (s: string) => on(s, "italic"), strike = (s: string) => on(s, "strike"), code = (s: string) => on(s, "code");
 const linked = (s: string, t: Target | null) => { const { text, from, to } = read(s); return show(text, link(text, from, to, t)); };
 const into = (s: string, b: Block) => { const { text, from, to } = read(s); return show(text, turnInto(text, from, to, b)); };
