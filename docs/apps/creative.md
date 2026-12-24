@@ -164,6 +164,18 @@ When the time is up, the face-down cards turn over into their lanes one after an
 
 The idea comes from vibrant.design's [Letterfield Lamp-Lit Writing](https://vibrant.design/feed/sfggeag-letterfield-lamp-lit-writing) by Anirudh Pareek, a warm writing surface where only the words being written are lit; nothing is copied. Mini takes it from one writer to a group: everyone writes on their own before anyone reads, so the first idea in the room does not pull the others towards it.
 
+### Labs: Reveal together
+
+Off by default, and it adds to the Writing round, so turn on both in Settings › Labs (`Reveal together`) or in Creative's own settings. Writing apart is only worth it if the ending is a moment the whole group shares, so this lab makes the round's end one.
+
+While a round is on, a strip under the round's line shows a face for each person here: lifted with a moving pen while they write, filled in with a tick once they are done, faint while they are not writing. A lane someone else is writing in shows a dashed ghost at its foot (`Someone is writing here`, `2 people are writing here`). Nobody sees a word, and a ghost never says who. Each window shares only the lane it is writing in and whether its person is done, through the live session's presence; nothing is saved.
+
+Anyone can press `I'm done`, and `Still writing` takes it back (so does starting to type again). When everyone here is done, at least two people, the round ends by itself: the person who started the round, or if they have gone whoever sorts first, ends it, as long as they can run the session. Otherwise `Everyone is done` waits for whoever runs it.
+
+Every ending, by the clock, by `Finish now` or by everyone being done, ends on the same count: `3`, `2`, `1` over the board, with the face-down piles shivering, and then the cards turn over as before. Finishing early moves the round's stored end to three seconds from now, so every screen counts to the same moment rather than to a message.
+
+Once the cards have turned over, cards from different people that say the same thing light up together for a few seconds, each set in its own colour, with one line naming them (`Asha and Ben both wrote about onboarding`, `4 people wrote about pricing`), and screen readers hear it once. One person's cards alone never make one, a card an app wrote is left out, and an anonymous card is counted, never named.
+
 ### Labs: Playful sessions
 
 Off by default. Turn it on in Settings › Labs (`Playful sessions`) or in Creative's own settings. It changes how a live session's reactions and greetings look; nothing new is saved to the board.

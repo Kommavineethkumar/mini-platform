@@ -1,0 +1,67 @@
+/* Reveal together (Labs, reveal.ts and RevealTogether.tsx). Durations come from the kit's motion tokens, so Mini's own Reduce
+   Motion setting and the system's both reach them. Nothing here takes the pointer from the board. */
+
+.creative-app { --echo-0: var(--peer-1); --echo-1: var(--peer-4); --echo-2: var(--peer-6); }
+
+/* ---------------------------------------------------------------- who is writing */
+
+.creative-app .draft-strip { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin: var(--sp-1) var(--sp-3) 0; padding: var(--sp-15) var(--sp-3); border-radius: var(--r-md); background: color-mix(in srgb, var(--warn) 5%, var(--raised)); font-size: var(--fs-sm); transition: background-color var(--dur-slow) var(--ease); }
+.creative-app .draft-strip.all-done { background: color-mix(in srgb, var(--warn) 16%, var(--raised)); }
+.creative-app .draft-faces { display: flex; align-items: center; margin: 0; padding: 0; list-style: none; }
+.creative-app .draft-face { --peer: var(--ink); position: relative; display: grid; place-items: center; width: 26px; height: 26px; margin-inline-end: calc(var(--sp-1) * -1); border-radius: var(--r-round); background: var(--raised); outline: 1.5px solid color-mix(in srgb, var(--peer) 35%, var(--hair)); outline-offset: -1.5px; font-size: var(--fs-micro); font-weight: var(--fw-semibold); color: var(--ink); transition: background-color var(--dur-slow) var(--ease), outline-color var(--dur-slow) var(--ease), translate var(--dur-slow) var(--ease-pop); }
+.creative-app .draft-face.quiet { opacity: .55; }
+.creative-app .draft-face.writing { outline-color: var(--peer); translate: 0 -2px; animation: draft-breathe var(--dur-loop) var(--ease-in-out) infinite; }
+.creative-app .draft-face.done { background: var(--peer); color: var(--on-peer, var(--ground)); outline-color: var(--peer); }
+.creative-app .draft-initials { line-height: var(--lh-flat, 1); letter-spacing: -.02em; }
+.creative-app .draft-pen { position: absolute; inset-inline-end: -4px; bottom: -3px; display: flex; gap: 1px; padding: 1px var(--sp-05); border-radius: var(--r-pill); background: var(--peer); }
+.creative-app .draft-pen i, .creative-app .writing-dots i { display: block; width: 3px; height: 3px; border-radius: var(--r-round); background: var(--on-peer, var(--ground)); animation: draft-dot var(--dur-loop-fast) var(--ease-in-out) infinite; }
+.creative-app .draft-pen i:nth-child(2), .creative-app .writing-dots i:nth-child(2) { animation-delay: calc(var(--dur-loop-fast) / 6); }
+.creative-app .draft-pen i:nth-child(3), .creative-app .writing-dots i:nth-child(3) { animation-delay: calc(var(--dur-loop-fast) / 3); }
+.creative-app .draft-tick { position: absolute; inset-inline-end: -4px; bottom: -3px; display: grid; place-items: center; width: 13px; height: 13px; border-radius: var(--r-round); background: var(--ink); color: var(--ground); animation: draft-pop var(--dur-slow) var(--ease-pop) both; }
+.creative-app .draft-more { margin-inline-start: var(--sp-2); font-size: var(--fs-micro); }
+.creative-app .draft-faces + .draft-words { margin-inline-start: var(--sp-2); }
+
+/* A lane's ghost: a card that is not there yet, being written. */
+.creative-app .writing-ghost { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2); border: 1px dashed color-mix(in srgb, var(--warn-ink) 30%, var(--hair)); border-radius: var(--r-sm); font-size: var(--fs-meta); animation: draft-ghost-in var(--dur-slow) var(--ease) both; }
+.creative-app .writing-dots { --on-peer: var(--warn-ink); display: flex; gap: var(--sp-05); padding: 0 var(--sp-1); }
+
+/* ---------------------------------------------------------------- the shared count */
+
+.creative-app .reveal-count { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; pointer-events: none; background: radial-gradient(40% 40% at 50% 50%, color-mix(in srgb, var(--warn) 22%, transparent), transparent 70%); animation: reveal-glow-in var(--dur-slow) var(--ease) both; } /* style-ok: local stacking, the count sits over these lanes' cards only */
+.creative-app .reveal-num { font-size: calc(var(--fs-title) * 3.2); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; line-height: var(--lh-flat, 1); color: var(--warn-ink); animation: reveal-num var(--dur-loop) var(--ease-pop) both; }
+/* The face-down piles shiver while the count runs, like cards about to be turned. */
+.creative-app:has(.reveal-count) .face-back { animation: reveal-shiver calc(var(--dur-slow) * 1.5) var(--ease-in-out) infinite alternate; }
+.creative-app:has(.reveal-count) .face-back:nth-child(2) { animation-delay: calc(var(--dur-base) * -1); }
+
+/* ---------------------------------------------------------------- the same idea, written apart */
+
+.creative-app [data-echo="0"] { --echo: var(--echo-0); }
+.creative-app [data-echo="1"] { --echo: var(--echo-1); }
+.creative-app [data-echo="2"] { --echo: var(--echo-2); }
+.creative-app .card[data-echo] { outline: 2px solid var(--echo); outline-offset: 2px; animation: reveal-echo var(--dur-loop) var(--ease-in-out) 3 alternate; }
+.creative-app .echo-line { flex: none; display: flex; align-items: flex-start; gap: var(--sp-2); margin: var(--sp-1) var(--sp-3) 0; padding: var(--sp-15) var(--sp-3); border-radius: var(--r-md); background: var(--raised); font-size: var(--fs-sm); animation: draft-ghost-in var(--dur-slow) var(--ease) both; }
+.creative-app .echo-spark { display: grid; place-items: center; color: var(--warn-ink); animation: draft-pop var(--dur-slow) var(--ease-pop) both; }
+.creative-app .echo-list { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.creative-app .echo-list li { display: flex; align-items: center; gap: var(--sp-1); }
+.creative-app .echo-list li::before { content: ""; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--echo); }
+
+@keyframes draft-breathe { 50% { outline-offset: 0; } }
+@keyframes draft-dot { 0%, 60%, 100% { translate: 0 0; opacity: .5; } 30% { translate: 0 -2px; opacity: 1; } }
+@keyframes draft-pop { from { scale: .2; opacity: 0; } to { scale: 1; opacity: 1; } }
+@keyframes draft-ghost-in { from { opacity: 0; translate: 0 4px; } to { opacity: 1; translate: none; } }
+@keyframes reveal-glow-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes reveal-num { 0% { opacity: 0; scale: .4; } 22% { opacity: 1; scale: 1.12; } 40% { scale: 1; } 80% { opacity: 1; } 100% { opacity: 0; scale: 1.3; } }
+@keyframes reveal-shiver { from { rotate: -2deg; translate: 0 0; } to { rotate: 2deg; translate: 0 -1px; } }
+@keyframes reveal-echo { from { outline-offset: 2px; } to { outline-offset: 5px; } }
+
+:root[data-motion="reduced"] .creative-app :is(.draft-face, .draft-pen i, .writing-dots i, .draft-tick, .writing-ghost, .reveal-count, .reveal-num, .face-back, .card[data-echo], .echo-line, .echo-spark),
+:root[data-frame-hidden] .creative-app :is(.draft-face, .draft-pen i, .writing-dots i, .draft-tick, .writing-ghost, .reveal-count, .reveal-num, .face-back, .card[data-echo], .echo-line, .echo-spark) { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .creative-app :is(.draft-face, .draft-pen i, .writing-dots i, .draft-tick, .writing-ghost, .reveal-count, .reveal-num, .face-back, .card[data-echo], .echo-line, .echo-spark) { animation: none; }
+}
+@media (forced-colors: active) {
+  .creative-app .draft-strip, .creative-app .echo-line { border: 1px solid CanvasText; }
+  .creative-app .draft-face.done { background: Highlight; color: HighlightText; }
+  .creative-app .card[data-echo] { outline-color: Highlight; }
+  .creative-app .reveal-num { color: CanvasText; }
+}
