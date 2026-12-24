@@ -2,6 +2,7 @@
 // that costs nothing, sends nothing anywhere and gives the same answer twice. Everything else is for a model (core/meaning.ts). Pure.
 //
 // Prices and stock have a file of their own (core/shop.ts). A reader of dates adds its own kind to `Rule`, a pattern to PATTERNS and a case to `judge`.
+import { postsWord } from "../posts/words";
 import { figureChange, meaningfulChanges, noiseKey, wordCount } from "../../core/lookAgain";
 import { clean, cut } from "./page";
 import { judgeShop, readShopRule, shopNow, shopRuleOf, shopRuleWords } from "./shop";
@@ -62,7 +63,7 @@ const plainWords = (s: string): boolean => s.length <= 60 && s.split(/\s+/).leng
 export function ruleWords(rule: Rule, ask = "", part = false): string {
   const page = part ? "the part you picked" : "the page";
   if (rule.kind === "change") return part ? "Tells you when the part you picked changes. The rest of the page does not count." : "Tells you when something on the page changes. Dates and counters do not count.";
-  if (rule.kind === "posts" && !part) return "Tells you when there are new posts. Goes by the site’s own feed, or by the list on the page.";
+  if (rule.kind === "posts" && !part) return `Tells you when there are new ${postsWord(ask)}. Goes by the site’s own feed, or by the list on the page.`;
   if (rule.kind === "posts") return "Tells you when there is something new in the part you picked.";
   if (rule.kind === "details") return `Tells you when a time, a gate or a status ${part ? "in the part you picked" : "on the page"} changes.`;
   if (rule.kind === "says") return rule.not ? `Tells you when ${page} no longer says “${rule.words}”.` : `Tells you when ${page} says “${rule.words}”.`;

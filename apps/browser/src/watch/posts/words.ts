@@ -19,9 +19,12 @@ const KINDS: readonly [RegExp, string, string][] = [
   [/\bjobs?\b|\bvacanc|\bopenings?\b|\broles?\b/i, "job", "jobs"], [/\bepisodes?\b/i, "episode", "episodes"], [/\bvideos?\b/i, "video", "videos"],
   [/\breleases?\b/i, "release", "releases"], [/\b(?:articles?|stories|story)\b/i, "article", "articles"],
 ];
+const kindOf = (ask: string): readonly [string, string] => { const k = KINDS.find(([re]) => re.test(ask)); return k ? [k[1], k[2]] : ["post", "posts"]; };
+/** "posts", "jobs", "episodes": what the person asked for. */
+export const postsWord = (ask: string): string => kindOf(ask)[1];
 /** "1 new post", "3 new jobs": in the word the person asked with. */
 export function newWords(found: Pick<PostsFound, "n">, ask: string): string {
-  const [, one, many] = KINDS.find(([re]) => re.test(ask)) ?? [null, "post", "posts"];
+  const [one, many] = kindOf(ask);
   return `${found.n} new ${found.n === 1 ? one : many}`;
 }
 const quoted = (s: string, max: number): string => `“${cut(s.replace(/[“”]/g, '"'), max)}”`;

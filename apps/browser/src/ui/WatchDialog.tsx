@@ -133,7 +133,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
     setBusy(true); setError("");
     const choice: WatchChoice = { ask: ask.trim(), every: Number(every), at: at || null, once: tellOnce, rightAway, allowModel: allow, ...(days ? { days: Number(days) } : {}), ...(isShopRule(rule) && (picked || watch?.shop?.size || watch?.shop?.pick) ? { shop: picked ? held : null } : {}) };
     try {
-      await (watch ? changeWatch(watch, choice, to) : startWatch({ url: to, title: to === url && rule.kind !== "posts" ? name : "", tabId }, choice)); // new posts go by the name the site has itself: the page may be one post of it
+      await (watch ? changeWatch(watch, choice, to) : startWatch({ url: to, title: to === url && rule.kind !== "posts" ? name : "", ...(to === url && rule.kind === "posts" ? { name } : {}), tabId }, choice)); // new posts go by the name the site has itself: the page may be one post of it
       watchAsk.value = null;
     } catch (e) {
       setError((e as Error).message || "Mini couldn’t save that. Try again.");
