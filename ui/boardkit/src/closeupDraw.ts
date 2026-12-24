@@ -25,10 +25,16 @@ const cut = (t: string, w: number, wide: (t: string) => number): string => {
 
 export function drawCloseup(c: Closeup, look: CloseupLook, measure: Measure): Drawing {
   const p = PAPER[look.dark ? "dark" : "light"], ink = look.dark ? "#0b0c0f" : C.ink, cell = look.dark ? "#34363f" : "#f1f2f6", mark = MARKED[look.dark ? "dark" : "light"], out: string[] = [];
-  const say = (n: number): string => { const digits = { maximumFractionDigits: Math.abs(n) < 1 ? 3 : Math.abs(n) < 100 ? 2 : 1 }; try { return n.toLocaleString(look.lang ?? "en-US", digits); } catch { return String(n); } };
+  /** A number below 1 keeps its first three digits, wherever they stand, so that 0.0004 is not 0. Cents are told as cents. */
+  const say = (n: number, money = false): string => {
+    const size = Math.abs(n);
+    if (n && size < 1e-9) return String(Number(n.toPrecision(3)));
+    const digits = size < 1 ? { maximumSignificantDigits: 3 } : money && !Number.isInteger(n) ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: size < 100 ? 2 : 1 };
+    try { return n.toLocaleString(look.lang ?? "en-US", digits); } catch { return String(n); }
+  };
   const long = (unit = ""): boolean => unit.length > 14;
   /** An amount with its unit: $48, 62%, 480 MB. A long unit stands above the drawing instead. */
-  const amountOf = (n: number, unit = ""): string => (!unit || long(unit) ? say(n) : /^\p{Sc}$/u.test(unit) ? `${n < 0 ? "-" : ""}${unit}${say(Math.abs(n))}` : `${say(n)}${unit === "%" ? "" : " "}${unit}`);
+  const amountOf = (n: number, unit = ""): string => (!unit || long(unit) ? say(n) : /^\p{Sc}$/u.test(unit) ? `${n < 0 ? "-" : ""}${unit}${say(Math.abs(n), true)}` : `${say(n)}${unit === "%" ? "" : " "}${unit}`);
   const wide = (size: number, weight: number) => (t: string): number => measure(t, size, weight);
   const fitted = (t: string, w: number, size: number, weight: number): string => cut(t, w, wide(size, weight));
   /** Words over a few lines, and no more than `most`: what is left over ends in a dot. */

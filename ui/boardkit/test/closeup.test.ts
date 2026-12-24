@@ -146,3 +146,82 @@ describe("a film from the cards alone", () => {
     expect(filmOf(board("trip")).some((s) => s.closeup)).toBe(false);
   });
 });
+
+describe("the exact words of a quote", () => {
+  it.each([
+    "x**2 + y**2", "a == b or c == d", "f(**kwargs, **more)", "(a+b)**2 + (c+d)**2", "(a)**(b)**(c)", "if (a === b === c)", "a ** b ** c", "snake_**case**_name",
+  ])("stay as they are: %s", (text) => {
+    expect(read({ is: "quote", text })).toEqual({ is: "quote", text });
+  });
+  it.each<[string, string, string[]]>([
+    ["Ends with **90 days**.", "Ends with 90 days.", ["90 days"]],
+    ["(==only here==), and **there**", "(only here), and there", ["there", "only here"]],
+    ["**All of it**", "All of it", ["All of it"]],
+    ["y = x**2, **always**", "y = x**2, always", ["always"]],
+    ["==a **b** c==", "a b c", ["b", "a b c"]],
+  ])("lose only the marks around words: %s", (sent, text, mark) => {
+    const c = read({ is: "quote", text: sent }) as { text: string; mark?: string[] };
+    expect(c.text).toBe(text);
+    expect([...(c.mark ?? [])].sort()).toEqual([...mark].sort());
+    expect(readCloseup(c)).toEqual(c);
+  });
+});
+
+describe("amounts, however they are written", () => {
+  const told = (closeup: object): { c: Closeup; notes: string } => { const notes: string[] = [], c = readCloseup(closeup, (n) => notes.push(n)); if (typeof c === "string") throw new Error(c); return { c, notes: notes.join("; ") }; };
+  const bar = (a: unknown, b: unknown = 7) => { const { c, notes } = told({ is: "bars", items: { A: a, B: b } }); return { n: (c as { items: [string, number][] }).items.find(([k]) => k === "A")?.[1], unit: (c as { unit?: string }).unit, notes }; };
+  it.each<[unknown, number]>([
+    ["1.234,50 €", 1234.5], ["1,234.50 €", 1234.5], ["2.000 €", 2000], ["€2.000", 2000], ["2.000 EUR", 2000], ["1.234.567", 1234567], ["1.234.567,89", 1234567.89], ["12,34,567", 1234567],
+    ["12,5 kg", 12.5], ["0,125", 0.125], ["0.125", 0.125], ["1234,56", 1234.56], ["1,234", 1234], ["2.000", 2], ["1 234,50 €", 1234.5], ["1\u202f234\u202f567", 1234567], ["1'234.50", 1234.5],
+    ["$2.345 million", 2345000], ["$1.9k", 1900], [".5", 0.5], ["$.50", 0.5], ["1.5e-7", 1.5e-7], ["€-5", -5], ["-€5", -5], [0.0004, 0.0004], ["about 3.5.", 3.5],
+  ])("%s is %d", (sent, n) => { expect(bar(sent).n).toBeCloseTo(n, 10); });
+  it("goes by how the others in the list are written", () => {
+    expect(bar("$3.459", "$3.50")).toMatchObject({ n: 3.459, notes: "" });
+    expect(bar("$3.459", "$1,200")).toMatchObject({ n: 3.459 });
+    expect(bar("2.000", "1.200,50")).toMatchObject({ n: 2000 });
+    expect(bar("2.000", "3.000 €")).toMatchObject({ n: 2000 });
+    expect((told({ is: "bars", items: { A: "2.000", B: "3.000" }, unit: "€" }).c as { items: unknown }).items).toEqual([["A", 2000], ["B", 3000]]);
+  });
+  it("tells how it read what could be read in two ways, and says nothing where there is only one", () => {
+    expect(bar("2.000").notes).toContain('"2.000" was read as 2');
+    expect(bar("2.000 €").notes).toContain('"2.000 €" was read as 2000');
+    for (const clear of ["1.234,50 €", "1,234", "$1,234", "12,5", "0.125", "1.234.567", "$2.345 million"]) expect(bar(clear).notes).toBe("");
+  });
+  it("leaves out what is no one number, and tells", () => {
+    for (const sent of ["1.2.3", "2027.03.14", "1,2,3"]) { const { c, notes } = told({ is: "bars", items: { A: sent, B: 1, C: 2 } }); expect((c as { items: unknown[] }).items).toHaveLength(2); expect(notes).toContain('"A" has no number'); }
+  });
+  it("keeps a currency sign that stands behind", () => {
+    const items = { Rent: "1.234,50 €", Food: "2.000 €" };
+    expect(read({ is: "parts", items })).toEqual({ is: "parts", items: [["Rent", 1234.5], ["Food", 2000]], unit: "€" });
+    expect(drawCloseup(read({ is: "parts", items }), { font: "x" }, measure).words).toBe("In all, €3,234.50: Rent €1,234.50, 38%; Food €2,000, 62%.");
+    expect(read({ is: "bars", items: { A: "5 €/month", B: "6 €/month" } })).toMatchObject({ unit: "€/month" });
+  });
+  it("draws a very small number as it is, and never as 0", () => {
+    const w = (items: object, unit?: string) => drawCloseup(read({ is: "bars", items, unit }), { font: "x" }, measure).words;
+    expect(w({ A: 0.00000015, B: 0.0004 })).toBe("A: 0.00000015. B: 0.0004.");
+    expect(w({ A: -0.00045678, B: 0 }, "$")).toBe("A: -$0.000457. B: $0.");
+    expect(w({ A: 1e-300, B: 0.5 })).toBe("A: 1e-300. B: 0.5.");
+  });
+  it("reads a share in oneIn as one in so many", () => {
+    const sample = (oneIn: unknown) => told({ is: "sample", take: 200, oneIn });
+    expect(sample("2%").c).toMatchObject({ oneIn: 50 });
+    expect(sample("2%").notes).toContain('"2%" was read as 1 in 50');
+    expect(sample("0,5 percent").c).toMatchObject({ oneIn: 200 });
+    expect(sample("1 in 50").c).toMatchObject({ oneIn: 50 });
+    expect(sample("1 in 50 (2%)").c).toMatchObject({ oneIn: 50 });
+    expect(told({ is: "lanes", count: 3, safe: "80%" }).notes).toContain("safe");
+    expect(sample("1/1,000").c).toMatchObject({ oneIn: 1000 });
+    for (const no of ["60%", "0%", "-2%", 0.02, "%"]) expect(readCloseup({ is: "sample", take: 200, oneIn: no })).toContain(CLOSEUPS.sample.example);
+    expect(readCloseup({ is: "sample", take: "5%", oneIn: 50 })).toContain(CLOSEUPS.sample.example);
+    expect(readCloseup({ is: "batches", total: 900, size: "10%" })).toContain(CLOSEUPS.batches.example);
+  });
+  it("tells each amount that is not in the whole", () => {
+    expect(told({ is: "parts", items: { Hall: 300, Food: 200, Refund: -50, Gift: 0 } }).notes).toMatch(/"Refund" is below 0.*"Gift" is 0/);
+    expect(told({ is: "parts", items: { Hall: 300, Food: 200 }, total: 400 }).notes).toContain("total");
+    expect(told({ is: "parts", items: { Hall: 300, Food: 200 }, total: "a lot" }).notes).toContain("total");
+    expect(told({ is: "parts", items: [["Hall", 300], ["Food", 200], ["", 100]] }).notes).toContain("without a name");
+    expect(told({ is: "parts", items: Array.from({ length: 45 }, (_, i) => [`P${i}`, 1]) }).notes).toContain("first 40");
+    expect(told({ is: "bars", items: { A: 1, B: 2 }, limit: "soon" }).notes).toContain("limit");
+    expect(readScenes([{ say: "x", closeup: { is: "parts", items: { Hall: 300, Food: 200, Refund: -50 } } }]).fixed.join()).toContain('Scene 1: "Refund"');
+  });
+});

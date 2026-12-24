@@ -39,6 +39,10 @@ const TEXTS = ["say", "simple", "more", "weighed"] as const;
 type Obj = Record<string, unknown>;
 type Board = Omit<BoardDoc, "title">;
 const words = (v: unknown): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
+/** One line out of text, or out of a list of texts. Nothing else has words: asking a wild value for its text can throw. */
+const line = (v: unknown): string => words(Array.isArray(v) ? v.slice(0, 40).filter((x) => typeof x === "string" || typeof x === "number").join(" ") : v);
+/** The id that something was given, as text. */
+const givenId = (x: unknown): string | undefined => { const id = isObj(x) ? (typeof x.id === "number" ? String(x.id) : x.id) : undefined; return isId(id) ? id : undefined; };
 /** Cut at the end of a sentence, or else of a word. */
 export function shorten(t: string, most: number): string {
   if (t.length <= most) return t;
@@ -91,22 +95,23 @@ export function readScenes(raw: unknown, board?: Board): Read {
   if (isObj(sent) && !("say" in sent) && Array.isArray(sent.scenes ?? sent.film)) sent = sent.scenes ?? sent.film;
   const list = Array.isArray(sent) ? sent : isObj(sent) ? [sent] : [];
   const cards = board ? cardsOf(board) : [], ids = new Set(cards.map((c) => c.id)), byTitle = new Map(cards.map((c) => [c.title.toLowerCase(), c.id]));
-  const taken = new Set<string>();
+  // The ids it gave are kept for its own scenes: a number given here never takes one.
+  const taken = new Set<string>(), theirs = new Set(list.slice(0, 40).map(givenId));
   list.slice(0, 40).forEach((item, at) => {
     const x: Obj = typeof item === "string" ? { say: item } : isObj(item) ? { ...item } : {};
     for (const [was, now] of Object.entries(SAME)) if (x[was] !== undefined && x[now] === undefined) { x[now] = x[was]; fixed.add(`"${was}" was read as "${now}"`); }
-    const where = `Scene ${at + 1}`, say = words(Array.isArray(x.say) ? x.say.join(" ") : x.say) || words(x.simple);
+    const where = `Scene ${at + 1}`, say = line(x.say) || line(x.simple);
     if (!say) { wrong.push(`${where} needs "say": one or two sentences.`); return; }
-    const own = isId(typeof x.id === "number" ? String(x.id) : x.id) && !taken.has(String(x.id));
-    let id = own ? String(x.id) : `s${at + 1}`;
-    for (let n = 2; taken.has(id); n++) id = `s${at + 1}-${n}`;
+    const gave = givenId(x), own = gave !== undefined && !taken.has(gave);
+    let id = own ? gave : `s${at + 1}`;
+    for (let n = 2; !own && (taken.has(id) || theirs.has(id)); n++) id = `s${at + 1}-${n}`;
     taken.add(id);
     if (own) given.add(id);
     const scene: Scene = { id, say };
     if (words(x.title)) scene.title = shorten(words(x.title), FILM_MAX.title);
-    for (const k of ["simple", "more", "weighed"] as const) { const t = words(Array.isArray(x[k]) ? (x[k] as unknown[]).join(" ") : x[k]); if (t && t !== say) scene[k] = t; }
+    for (const k of ["simple", "more", "weighed"] as const) { const t = line(x[k]); if (t && t !== say) scene[k] = t; }
     for (const k of TEXTS) { const t = scene[k]; if (t && t.length > FILM_MAX.say) { scene[k] = shorten(t, FILM_MAX.say); fixed.add(`${where}: "${k}" was cut to ${FILM_MAX.say} characters`); } }
-    const named = (Array.isArray(x.show) ? x.show : x.show == null ? [] : String(x.show).split(/\s*,\s*/)).map((s) => words(isObj(s) ? s.id : String(s))).filter(Boolean);
+    const named = (Array.isArray(x.show) ? x.show : typeof x.show === "string" ? x.show.slice(0, 1000).split(",") : [x.show]).slice(0, 40).map((s) => line([isObj(s) ? s.id : s])).filter(Boolean);
     const show = [...new Set(named.flatMap((n) => (!board || ids.has(n) ? [n] : byTitle.get(n.toLowerCase()) ?? [])))].slice(0, FILM_MAX.show);
     if (board && named.length && !show.length) wrong.push(`${where} shows "${named[0].slice(0, 40)}", and no card has that id. The cards are: ${[...ids].join(", ")}.`);
     if (show.length) scene.show = show;
@@ -137,9 +142,10 @@ export function readScenes(raw: unknown, board?: Board): Read {
  * Scenes sent to a film that is there. One with an id it had, or with the title of one, takes that scene's place. One or two others are
  * added; more than that, with nothing that was there, is a new film. `left`: how many found no room.
  */
-export function mergeScenes(have: readonly Scene[], sent: Pick<Read, "scenes" | "named">): { scenes: Scene[]; left: number } {
+export function mergeScenes(before: readonly Scene[], sent: Pick<Read, "scenes" | "named">): { scenes: Scene[]; left: number } {
+  const have = eachItsOwn(before);
   const place = (s: Scene): number => have.findIndex((x) => (sent.named.has(s.id) ? x.id === s.id : !!s.title && x.title?.toLowerCase() === s.title.toLowerCase()));
-  if (!sent.scenes.some((s) => place(s) >= 0) && sent.scenes.length > 2) return { scenes: [...sent.scenes], left: 0 };
+  if (!sent.scenes.some((s) => place(s) >= 0) && sent.scenes.length > 2) return { scenes: eachItsOwn(sent.scenes), left: 0 };
   const out = [...have];
   let left = 0;
   for (const s of sent.scenes) {
@@ -147,10 +153,33 @@ export function mergeScenes(have: readonly Scene[], sent: Pick<Read, "scenes" | 
     if (i >= 0) { out[i] = { ...s, id: have[i].id }; continue; }
     if (out.length >= FILM_MAX.scenes) { left++; continue; }
     let id = s.id;
-    for (let n = out.length + 1; out.some((x) => x.id === id); n++) id = `s${n}`;
+    for (let n = out.length + 1; out.some((x) => x.id === id) || (sent.named.has(id) && !sent.named.has(s.id)); n++) id = `s${n}`;
     out.push({ ...s, id });
   }
   return { scenes: out, left };
+}
+
+const GOAL = "auto-goal", DECISION = "auto-decision", SIDE = "auto-side", OWN: readonly string[] = [GOAL, DECISION, SIDE];
+/**
+ * The id of the scene made from a card. It depends on the card's id alone, so that it is the same each time and the player finds its
+ * place again. An id that is too long, or that is one of the kit's own, ends in a number worked out from all of it.
+ */
+function autoId(card: string): string {
+  const id = `auto-${card}`;
+  if (isId(id) && !OWN.includes(id)) return id;
+  let sum = 2166136261;
+  for (const c of card) sum = Math.imul(sum ^ (c.codePointAt(0) ?? 0), 16777619);
+  return `auto-${[...card].slice(0, 27).join("").replace(/[^\p{L}\p{M}\p{N}_.-]/gu, "-")}-${(sum >>> 0).toString(36)}`;
+}
+/** No two scenes with one id: a board refuses a film that has them. The first keeps it, and a later one gets a number behind it. */
+function eachItsOwn(film: readonly Scene[]): Scene[] {
+  const all = new Set(film.map((s) => s.id)), seen = new Set<string>();
+  return film.map((s) => {
+    let id = s.id;
+    for (let n = 2; seen.has(id) || (id !== s.id && all.has(id)); n++) id = `${[...s.id].slice(0, 36).join("")}-${n}`;
+    seen.add(id);
+    return id === s.id ? s : { ...s, id };
+  });
 }
 
 const sentence = (t: string | undefined): string => { const s = words(t); return !s ? "" : /[.!?…。]$/.test(s) ? s : `${s}.`; };
@@ -176,22 +205,22 @@ function sideBySide(b: Board): Scene | undefined {
   const names = (c: CardBase): string[] => Object.keys(c.facts ?? {}), like = b.picture.parts.find((p) => names(p).length > 1 && b.picture.parts.some((o) => o !== p && names(o).join() === names(p).join()));
   const parts = like ? b.picture.parts.filter((p) => names(p).join() === names(like).join()) : [];
   const closeup = like && readCloseup({ is: "table", columns: ["", ...names(like)], rows: parts.map((p) => [p.title, ...Object.values(p.facts ?? {})]) });
-  return closeup && typeof closeup !== "string" ? { id: "auto-side", title: "Side by side", show: parts.slice(0, FILM_MAX.show).map((p) => p.id), say: "The same facts for each, side by side.", closeup } : undefined;
+  return closeup && typeof closeup !== "string" ? { id: SIDE, title: "Side by side", show: parts.slice(0, FILM_MAX.show).map((p) => p.id), say: "The same facts for each, side by side.", closeup } : undefined;
 }
 /**
  * A film holds only so many scenes. The last ones are the checks, which say whether the work is right, so what gives way is the part
  * with the least to say, or that stands in a table, and a check only after those. The goal, the direction and what an agent wrote (`keep`) stay.
  */
 function fitScenes(b: Board, scenes: readonly Scene[], keep: readonly Scene[] = []): Scene[] {
-  const out = [...scenes], checks = new Set((b.checks?.items ?? []).map((c) => c.id)), told = new Set(out.find((s) => s.id === "auto-side")?.show);
-  const stays = new Set<Scene>([...keep, ...out.filter((s) => s.id === "auto-goal" || s.id === "auto-decision")]), worth = (s: Scene): number => (stays.has(s) ? Number.POSITIVE_INFINITY : s.say.length + (checks.has(s.show?.[0] ?? "") || s.closeup ? 1000 : told.has(s.show?.[0] ?? "") ? -1000 : 0));
+  const out = [...scenes], checks = new Set((b.checks?.items ?? []).map((c) => c.id)), told = new Set(out.find((s) => s.id === SIDE)?.show);
+  const stays = new Set<Scene>([...keep, ...out.filter((s) => s.id === GOAL || s.id === DECISION)]), worth = (s: Scene): number => (stays.has(s) ? Number.POSITIVE_INFINITY : s.say.length + (checks.has(s.show?.[0] ?? "") || s.closeup ? 1000 : told.has(s.show?.[0] ?? "") ? -1000 : 0));
   while (out.length > FILM_MAX.scenes) { const all = out.map(worth); out.splice(all.lastIndexOf(Math.min(...all)), 1); }
   return fitFilm(out);
 }
 function fromCards(b: Board): Scene[] {
-  const parts = new Map(b.picture.parts.map((p) => [p.id, p])), scenes: Scene[] = [{ id: "auto-goal", title: "The goal", say: sentence(b.goal) }];
-  if (b.decision) scenes.push({ id: "auto-decision", title: "The direction", show: ["decision"], say: cardSays({ ...b.decision, id: "decision" }, false) });
-  const from = (c: CardBase, isCheck = false): Scene => ({ id: `auto-${c.id}`.slice(0, 40), title: shorten(c.title, FILM_MAX.title), show: [c.id], say: cardSays(c, isCheck), ...(c.source ? { source: { name: c.source } } : {}) });
+  const parts = new Map(b.picture.parts.map((p) => [p.id, p])), scenes: Scene[] = [{ id: GOAL, title: "The goal", say: sentence(b.goal) }];
+  if (b.decision) scenes.push({ id: DECISION, title: "The direction", show: ["decision"], say: cardSays({ ...b.decision, id: "decision" }, false) });
+  const from = (c: CardBase, isCheck = false): Scene => ({ id: autoId(c.id), title: shorten(c.title, FILM_MAX.title), show: [c.id], say: cardSays(c, isCheck), ...(c.source ? { source: { name: c.source } } : {}) });
   for (const id of inOrder(b)) { const p = parts.get(id); if (p) scenes.push(from(p)); }
   const side = sideBySide(b);
   if (side) scenes.push(side);
@@ -204,17 +233,18 @@ export const filmOf = (b: Board): Scene[] => fitScenes(b, fromCards(b));
 
 /**
  * The film to show: what the agent wrote, with the cards it has said nothing about filled in from the cards themselves, each at its
- * place in the order of the work. An agent that wrote five scenes or more chose what to leave out, so nothing is added to those.
+ * place in the order of the work. A scene the agent gave an automatic id stands in for the automatic
+ * one. An agent that wrote five scenes or more chose what to leave out, so nothing is added to those.
  */
 export function compose(b: Board, written: readonly Scene[]): Scene[] {
   if (!written.length) return filmOf(b);
   if (written.length >= 5) return fitFilm(written.slice(0, FILM_MAX.scenes));
-  const auto = fromCards(b), covered = new Set(written.flatMap((s) => s.show ?? [])), rank = new Map(auto.map((s, i) => [s.show?.length === 1 ? s.show[0] : s.id, i]));
+  const theirs = new Set(written.map((s) => s.id)), auto = fromCards(b), covered = new Set(written.flatMap((s) => s.show ?? [])), rank = new Map(auto.map((s, i) => [s.show?.length === 1 ? s.show[0] : s.id, i]));
   const at = (s: Scene): number => (auto.includes(s) ? auto.indexOf(s) : s.show?.length ? Math.min(...s.show.map((id) => rank.get(id) ?? auto.length)) : -1);
   const out: Scene[] = [...written];
   const opens = written.some((s) => !s.show?.length || s.show.includes("goal"));
   for (const s of auto) {
-    if (s.show?.length ? s.show.some((id) => covered.has(id)) : opens) continue;
+    if (theirs.has(s.id) || (s.show?.length ? s.show.some((id) => covered.has(id)) : opens)) continue;
     const mine = at(s), i = out.findIndex((x) => at(x) > mine);
     if (i < 0) out.push(s); else out.splice(i, 0, s);
   }
@@ -224,21 +254,25 @@ export function compose(b: Board, written: readonly Scene[]): Scene[] {
 /** A film for a board that has steps and no picture yet: each step in turn, with what was found in it. */
 export function filmOfSteps(goal: string, steps: readonly { id: string; text: string; status: string; detail?: readonly string[] }[]): Scene[] {
   const scenes = steps.filter((s) => s.status !== "skipped" && isShown(s.id)).map((s, i): Scene => ({ id: `step-${i + 1}`, title: shorten(words(s.text), FILM_MAX.title), show: [s.id], say: shorten([sentence(s.text), sentence(s.detail?.[0])].filter(Boolean).join(" "), FILM_MAX.say) }));
-  return fitFilm([{ id: "auto-goal", title: "The goal", say: shorten(sentence(goal), FILM_MAX.say) }, ...scenes].filter((s) => s.say).slice(0, FILM_MAX.scenes));
+  return fitFilm([{ id: GOAL, title: "The goal", say: shorten(sentence(goal), FILM_MAX.say) }, ...scenes].filter((s) => s.say).slice(0, FILM_MAX.scenes));
 }
 /** A card's id, or a step's, which may hold a colon and be longer. */
-const isShown = (v: unknown): v is string => typeof v === "string" && /^\S{1,64}$/.test(v);
+const isShown = (v: unknown): v is string => typeof v === "string" && /^\S{1,64}$/u.test(v);
 const bytes = (v: unknown): number => new TextEncoder().encode(JSON.stringify(v)).length;
-/** The room that keeps a film takes only so much. What goes first is what only some ask for, from the end. */
+/** A film that a board takes: each id once, and no more than the room holds. What goes first is what only some ask for, from the end. */
 export function fitFilm(film: readonly Scene[]): Scene[] {
-  const out = film.map((s) => ({ ...s }));
+  const out = eachItsOwn(film).map((s) => ({ ...s }));
   for (const drop of ["more", "weighed", "diagram", "simple", "closeup", "code"] as const) for (let i = out.length - 1; i >= 0 && bytes(out) > FILM_MAX.size; i--) delete out[i][drop];
   while (out.length > 1 && bytes(out) > FILM_MAX.size) out.pop();
   return out;
 }
 
-/** Is this a film a board can play? For what comes out of a shared room, where anyone may have written it. Null when it is. */
+/** Is this a film a board can play? For what comes out of a shared room, where anyone may have written it. Null when it is. Never throws. */
 export function validFilm(v: unknown): string | null {
+  // Lists inside lists, thousands deep, are more than a page can even write out as text.
+  try { return wrongIn(v); } catch { return "the film cannot be read"; }
+}
+function wrongIn(v: unknown): string | null {
   if (!Array.isArray(v) || v.length > FILM_MAX.scenes) return "the film is not a list of scenes";
   // Before anything in it is read: what is read is then never long.
   if (bytes(v) > FILM_MAX.size) return "the film is too long";

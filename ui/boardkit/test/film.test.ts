@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { check, CLOSEUPS, compose, drawCloseup, drawCode, FILM_MAX, filmGuide, filmOf, mergeScenes, noticed, readCloseup, readScenes, shorten, trips, validFilm } from "../src/index";
+import { check, CLOSEUPS, compose, drawCloseup, drawCode, FILM_MAX, filmGuide, filmOf, filmOfSteps, mergeScenes, noticed, readCloseup, readScenes, shorten, trips, validFilm } from "../src/index";
 import type { BoardDoc, Closeup } from "../src/index";
 import { fixtures, orders } from "./boards";
 
@@ -133,3 +133,75 @@ it("changes a scene in place and adds a new one at the end", () => {
   expect(mergeScenes(full, readScenes("more"))).toEqual({ scenes: full, left: 1 });
 });
 it("shortens at a word when there is no sentence", () => { expect(shorten("alpha beta gamma delta", 14)).toBe("alpha beta…"); });
+
+describe("the ids of a film", () => {
+  const part = (id: string, facts?: object) => ({ id, kind: "option", title: `The ${id.slice(-6)} card`, ...(facts ? { facts } : {}) });
+  const on = (parts: object[]): BoardDoc => doc({ title: "T", goal: "G", picture: { parts } });
+  const ids = (film: { id: string }[]): string[] => film.map((s) => s.id);
+  const same = "a-long-name-that-many-cards-start-with", facts = { Price: "$1", Train: "2 h" };
+  it.each<[string, BoardDoc, unknown[]]>([
+    ["two cards whose long ids start alike", on([part(`${same}1`), part(`${same}2`)]), []],
+    ["long ids in letters that take two places each", on([part("𝒜".repeat(39) + "1"), part("𝒜".repeat(39) + "2")]), []],
+    ["a card named like the table of options", on([part("side", facts), part("other", facts)]), []],
+    ["cards named like the goal and the direction", { ...on([part("goal"), part("decision")]), decision: { title: "Go" } } as BoardDoc, []],
+    ["an agent's scene that has an automatic id and shows no card", on([part("menu"), part("hall")]), [{ id: "auto-menu", say: "The menu." }]],
+    ["an agent's scene that has the id of the table", on([part("a", facts), part("b", facts)]), [{ id: "auto-side", say: "Both." }]],
+  ])("are its own, and the same the next time: %s", (_name, b, sent) => {
+    const written = readScenes(sent, b).scenes, film = compose(b, written);
+    expect(validFilm(film)).toBeNull();
+    expect(new Set(ids(film)).size).toBe(film.length);
+    expect(film).toEqual(expect.arrayContaining(written));
+    expect(ids(compose(b, readScenes(sent, b).scenes))).toEqual(ids(film));
+    expect(validFilm(filmOf(b))).toBeNull();
+  });
+  it("do not change when another card comes to the board", () => {
+    const before = ids(filmOf(on([part(`${same}1`)]))), after = ids(filmOf(on([part(`${same}2`), part(`${same}1`)])));
+    expect(after).toEqual(expect.arrayContaining(before));
+  });
+  it("tell the table from a card with that name, so the card is still told", () => {
+    const film = filmOf(on([part("side", facts), part("other", facts)]));
+    expect(film.find((s) => s.closeup)?.id).toBe("auto-side");
+    expect(film.some((s) => s.show?.join() === "side" && !s.closeup)).toBe(true);
+  });
+  it("stay as the agent wrote them, also beside a scene that has none", () => {
+    const sent = readScenes([{ say: "First." }, { id: "s1", say: "Named." }]);
+    expect(sent.scenes.find((s) => s.say === "Named.")?.id).toBe("s1");
+    expect(new Set(ids(sent.scenes)).size).toBe(2);
+    const film = mergeScenes(readScenes(["1", "2", "3"]).scenes, readScenes([{ say: "New." }, { id: "s4", say: "Named." }])).scenes;
+    expect(film.find((s) => s.say === "Named.")?.id).toBe("s4");
+    expect(validFilm(film)).toBeNull();
+  });
+  it("are put right where a film that was kept has one twice", () => {
+    const twice = [{ id: "a", say: "1" }, { id: "a", say: "2" }];
+    for (const film of [mergeScenes(twice, readScenes("3")).scenes, compose(board, twice), compose(board, [...twice, ...twice, ...twice])]) expect(validFilm(film)).toBeNull();
+    expect(mergeScenes(twice, readScenes("3")).scenes[0].id).toBe("a");
+    expect(validFilm(filmOfSteps("G", [{ id: "x", text: "One", status: "done" }, { id: "x", text: "Two", status: "done" }]))).toBeNull();
+  });
+});
+
+describe("what is meant to break it", () => {
+  const nest = (n: number, wrap: (x: unknown) => unknown): unknown => { let v: unknown = "x"; for (let i = 0; i < n; i++) v = wrap(v); return v; };
+  const deep: [string, (x: unknown) => unknown][] = [["lists", (x) => [x]], ["objects", (x) => ({ a: x })], ["lists of objects", (x) => [{ a: x }]], ["objects with lists", (x) => ({ a: [x, 1] })]];
+  it.each(deep)("nested %s are read to a few levels and never throw", (_name, wrap) => {
+    const some = nest(2000, wrap);
+    for (const is of [...Object.keys(CLOSEUPS), "no"]) for (const key of ["items", "text", "rows", "columns", "pick", "mark", "limit", "total", "by", "unit", "count", "oneIn"]) expect(() => readCloseup({ is, items: { a: 1, b: 2 }, columns: ["a", "b"], rows: [["1", "2"]], [key]: some })).not.toThrow();
+    for (const is of Object.keys(CLOSEUPS)) expect(() => validFilm([{ id: "a", say: "x", closeup: { is, items: some } }])).not.toThrow();
+    for (const v of [some, nest(50_000, wrap)]) for (const k of ["id", "say", "title", "show", "more", "source", "code", "closeup", "diagram"]) expect(() => readScenes([{ say: "x", [k]: v }], board)).not.toThrow();
+    expect(typeof validFilm([{ id: "a", say: "x", closeup: { is: "steps", items: nest(50_000, wrap) } }])).toBe("string");
+  });
+  it("a value that cannot be written as text is no reason to throw", () => {
+    const odd = { toString: 1, valueOf: 1 }, ring: Record<string, unknown> = { id: "a", say: "x" };
+    ring.self = ring;
+    for (const v of [[ring], [{ id: "a", say: "x", closeup: 1n }], [{ id: "a", get say() { throw new Error("no"); } }]]) expect(typeof validFilm(v)).toBe("string");
+    for (const x of [odd, [odd], [[odd]]]) for (const k of ["show", "say", "more", "id", "title", "source", "code", "diagram"]) expect(() => readScenes([{ say: "x", [k]: x }], board)).not.toThrow();
+    for (const is of Object.keys(CLOSEUPS)) for (const k of ["by", "pick", "items", "is"]) expect(() => readCloseup({ is, columns: ["a", "b"], rows: [["1", "2"]], [k]: odd })).not.toThrow();
+  });
+  it("long runs of blanks take no longer than other text", () => {
+    const blank = " ".repeat(200_000), lines = "\n".repeat(200_000), t = performance.now();
+    for (const b of [blank, lines, `a${blank}b`, `1${blank}b`]) {
+      readScenes([{ say: `a${b}b`, show: `a${b}b`, code: `\`\`\`${b}b`, diagram: `\`\`\`${b}b`, more: b, title: b, source: b }], board);
+      for (const is of Object.keys(CLOSEUPS)) for (const items of [b, [b, b], { a: b, c: b }, { a: [b], c: { d: b } }]) readCloseup({ is, items, text: b, unit: b, total: b, take: b, oneIn: b, limit: b, whole: b, columns: [b, b], rows: [[b, b]] });
+    }
+    expect(performance.now() - t).toBeLessThan(1500);
+  });
+});
