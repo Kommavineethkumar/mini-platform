@@ -11,9 +11,10 @@ export function nextWidget(rows: readonly Row[]): WidgetData {
   const coming = rows.filter((r) => r.group === "coming"), next = coming[0];
   // The glance is on a shared screen, so it never holds a name.
   if (!next) return { kind: "empty", title: "Countdowns", empty: { text: rows.length ? "Nothing is coming up." : "Nothing to count yet. Open Countdowns to add a day." }, glance: { text: "Nothing coming up", icon: "clock" } };
+  // The time left stands in the title, because the small size shows nothing else of a row.
   return {
     kind: "list", title: "Countdowns", unit: "coming up", subtitle: "coming up", glance: { text: `Next: ${amount(next)}`, icon: "clock" },
-    items: coming.slice(0, SHOWN).map((r) => ({ id: r.id, title: r.name, subtitle: `${amount(r)} · ${r.when}`, icon: "cal", private: true, open: { app: APP, view: "main", params: { countdown: r.id } } })),
+    items: coming.slice(0, SHOWN).map((r) => ({ id: r.id, title: `${amount(r)} · ${r.name}`, subtitle: r.when, icon: "cal", private: true, open: { app: APP, view: "main", params: { countdown: r.id } } })),
     ...(coming.length > SHOWN ? { footer: { text: `${coming.length - SHOWN} more`, open: { app: APP, view: "main" } } } : {}),
   };
 }

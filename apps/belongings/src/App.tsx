@@ -7,7 +7,7 @@ import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButto
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { belongings, copyText, explain } from "./api";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { CurrencyDialog, DeletedDialog, InsuranceDialog, LendDialog, MorningDialog } from "./dialogs";
 import { ExportDialog } from "./ExportDialog";
 import { ExampleLine, exampleThing, FirstThing, focusFirst, isExample } from "./FirstThing";

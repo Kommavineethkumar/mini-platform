@@ -1,6 +1,7 @@
 // When a recipe runs by itself: what is chosen, and the routine it makes, for a routine's own sheet (RoutineSheet.tsx) and for the
 // line "When" at the end of the recipe editor (WhenRow.tsx). One form and one set of checks for both: what may start it, what it is
 // given each time, the question about events only the person sees, and what a run by itself leaves out.
+import { useMakesRoom } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { type BotRef, type Recipe, type Routine, type ScheduleForm, KNOWN_EVENTS, allowed, askSteps, defaultCatchUp, deviceTzOffset, formatWhen, localParts, newId, nextRuns, resolveInputs, runsFrom, stepName } from "../core";
@@ -172,13 +173,17 @@ export type RoutineForm = ReturnType<typeof useRoutineForm>;
 
 /** "At a time" or "When something happens", as it was picked: the few things each needs. `told`: said when it speaks only when it has to. */
 export function WhenChoice({ f, told }: { f: RoutineForm; told: string }) {
+  // A schedule and an event take each other's place; "Another recipe has finished" asks which one.
+  const whenBox = useRef<HTMLDivElement>(null), eventBox = useRef<HTMLDivElement>(null);
+  useMakesRoom(whenBox, f.when, ":scope > .rc-ev-in, :scope > .rc-parts");
+  useMakesRoom(eventBox, f.trigger === FINISHED ? "after" : f.trigger ? "event" : "", f.trigger === FINISHED ? ":scope > :not(:first-child)" : ":not(*)");
   const quiet = !f.routine && f.notify === WHEN_NEEDED && <div class="rc-sub">{told}</div>;
   return (
-    <>
+    <div ref={whenBox} class="rc-parts">
       {f.canWait && f.onEvent && <WhenFields w={f.wait} onKind={f.pickKind} start={f.ready} />}
-      {!f.onEvent ? <ScheduleFields s={f.sched} /> : f.own ? quiet : <div class="rc-ev-in"><EventTrigger main events={f.events} value={f.trigger} onChange={f.pickEvent} />{f.trigger === FINISHED && <AfterPick value={f.after} onChange={f.pickAfter} recipes={f.recipes} routines={f.routines} self={{ recipeId: f.recipe.id, ...(f.routine ? { routineId: f.routine.id } : {}) }} />}{f.trigger === PAGE_EVENT && <PagePick value={f.watch} onChange={f.setWatch} />}<BurstLine event={f.trigger} cooldown={f.cooldown} perDay={f.perDay} />
+      {!f.onEvent ? <ScheduleFields s={f.sched} /> : f.own ? quiet : <div ref={eventBox} class="rc-ev-in"><EventTrigger main events={f.events} value={f.trigger} onChange={f.pickEvent} />{f.trigger === FINISHED && <AfterPick value={f.after} onChange={f.pickAfter} recipes={f.recipes} routines={f.routines} self={{ recipeId: f.recipe.id, ...(f.routine ? { routineId: f.routine.id } : {}) }} />}{f.trigger === PAGE_EVENT && <PagePick value={f.watch} onChange={f.setWatch} />}<BurstLine event={f.trigger} cooldown={f.cooldown} perDay={f.perDay} />
         {quiet}</div>}
-    </>
+    </div>
   );
 }
 

@@ -2,7 +2,7 @@
 // or, for a person with a team, there: exact preview → share. The draft lives in a DebriefSession, which holds it in memory only.
 // In a team workspace the draft can go to the workspace itself, and what the team shared there is listed under the card (Handoffs.tsx).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Checkbox, Disclosure, Field, LinkButton, Pill, SettingRow, Spinner, TextArea, Toggle } from "@mini/kit";
+import { Banner, Button, Checkbox, Disclosure, Field, LinkButton, Pill, SettingRow, Spinner, TextArea, Toggle, SETTLE_SM, personActed, settle } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { emptyVoiceSession } from "@mini/sdk/voice-session";
 import type { AccessChange } from "@mini/types/accessChange";
@@ -150,6 +150,13 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
   const page = v?.team && open && free && !isMessageKey(open.key) ? { ...open, handoff: v.status === "access-removed" ? undefined : v.list.find((h) => h.key === open.key) } : null;
   const { message: one } = message ?? {};
   useNamed(!shown ? undefined : one ? { key: one.key, title: shortOf(one.text), waiting: one.waiting } : page?.handoff);
+  // Recording, the draft and its preview take each other's place, and a page that closes gives it back. A page that opens settles itself.
+  const root = useRef<HTMLDivElement>(null), step = message || page ? "page" : resting ? "start" : ["publishing", "publish_failed"].includes(st.phase) ? "previewing" : st.phase, stepWas = useRef(step);
+  useLayoutEffect(() => {
+    if (stepWas.current === step) return;
+    stepWas.current = step;
+    if (root.current && step !== "page" && personActed()) settle(root.current, SETTLE_SM);
+  }, [step]);
   // The page went and left the draft it was opened over: the keyboard goes back into it.
   const draftEl = useRef<HTMLElement>(null);
   useEffect(() => { if (left && drafting) draftEl.current?.focus(); }, [left]);
@@ -183,11 +190,11 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
   const player = (offer: boolean, foot = false) => said && said.phase !== "none" && shown && !recording && <Listening key="listening" v={said} handoffs={v} offer={offer} foot={foot} onAnswer={answer} />;
 
   if (said && message) {
-    return <div class="vbody debrief"><MessagePage key={message.key} at={message.key} v={said} message={message.message} hand={open?.hand} overDraft={drafting} onBack={(what = "") => { setLeft({ key: message.key, said: what }); setOpen(null); }} />{player(false, true)}</div>;
+    return <div ref={root} class="vbody debrief"><MessagePage key={message.key} at={message.key} v={said} message={message.message} hand={open?.hand} overDraft={drafting} onBack={(what = "") => { setLeft({ key: message.key, said: what }); setOpen(null); }} />{player(false, true)}</div>;
   }
   if (v && page) {
     return (
-      <div class="vbody debrief">
+      <div ref={root} class="vbody debrief">
         <HandoffPage key={page.key} at={page.key} v={v} people={said?.people ?? NOBODY} listen={said?.listen} speech={said?.speech ?? NO_SPEECH} handoff={page.handoff} point={page.point} answer={page.answer} overDraft={drafting} onBack={(said = "") => { setLeft({ key: page.key, point: page.point, said }); setOpen(null); }} />
         {player(false, true)}
       </div>
@@ -211,7 +218,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
   const list = listed && v && <HandoffList key="handoffs" v={v} quiet={!!said && said.status === "offline"} reading={said?.listen.at} said={cameFrom ? "" : left?.said ?? ""} back={cameFrom ? null : left} onOpen={openOne} />;
 
   return (
-    <div class="vbody debrief" data-phase={st.phase}>
+    <div ref={root} class="vbody debrief" data-phase={st.phase}>
       {/* One sentence per step, said here only; the clock beside "Recording" is never read out as it ticks. */}
       <div class="sr-only" role="status">{phaseSaid({ ...st, published }, waits, went)}</div>
       {taken && (

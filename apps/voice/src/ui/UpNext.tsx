@@ -1,7 +1,7 @@
 // Up next: the texts read after the one that is open. In the reader it is one line ("Next: …") that opens into the list; on the start
 // screen the list stands open with a way to begin. Order is changed by the handle of a row: dragged, or with the up and down keys on it.
-import { useEffect, useRef, useState } from "preact/hooks";
-import { ago, Button, Icon, IconButton, LinkButton, TextArea, useListMotion } from "@mini/kit";
+import { useEffect, useRef, useState, useLayoutEffect } from "preact/hooks";
+import { ago, Button, Icon, IconButton, LinkButton, TextArea, useListMotion, personActed, SETTLE_SM, settle, useMakesRoom } from "@mini/kit";
 import { appLabel, readPasted } from "../core/readAloud";
 import { KEPT_DAYS, type NextUp } from "../core/readKept";
 import type { Reader } from "./useReader";
@@ -16,7 +16,14 @@ export function UpNext({ reader, start = false, adding = false, onAdding }: { re
   const box = useRef<HTMLDivElement>(null);
   const shown = !inReader || open;
   useEffect(() => { if (adding) box.current?.querySelector("textarea")?.focus(); }, [adding]);
-  if (!next.length && !adding && !note) return null;
+  // The list and the box to add a text come in under what is there; when there was nothing yet, the whole part does.
+  const any = next.length > 0 || adding || !!note, had = useRef(any);
+  useMakesRoom(box, `${inReader && open ? "list" : ""}${adding ? "add" : ""}`, adding ? ":scope > .un-add" : ":scope > .un-list");
+  useLayoutEffect(() => {
+    if (any && !had.current && box.current && personActed()) settle(box.current, SETTLE_SM);
+    had.current = any;
+  }, [any]);
+  if (!any) return null;
   const stop = () => { onAdding?.(false); setText(""); };
   const add = () => { const what = readPasted(text); if (!what) return; stop(); void reader.add(what); };
   const min = next.reduce((n, x) => n + x.min, 0);
