@@ -64,6 +64,6 @@ describe("groupMenuOf", () => {
 
   it("names the actions only a header shows", () => {
     expect(GROUP_MENU_HEADER_ONLY).toEqual([UNGROUP_ACTION, READ_GROUP_LATER_ACTION]);
-    expect(groupMenuOf([tab("a", { actions: [{ id: READ_GROUP_LATER_ACTION, label: "Read this group later" }, ...only(UNGROUP_ACTION)] })])?.items.map((i) => i.label)).toEqual(["Read this group later", "Ungroup"]);
+    expect(groupMenuOf([tab("a", { actions: [{ id: READ_GROUP_LATER_ACTION, label: "Read this group later" }, { id: UNGROUP_ACTION, label: "Ungroup" }] })])?.items.map((i) => i.label)).toEqual(["Read this group later", "Ungroup"]);
   });
 });
