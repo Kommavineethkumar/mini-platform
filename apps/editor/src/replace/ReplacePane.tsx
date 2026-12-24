@@ -5,7 +5,8 @@
 // match as it is and as it will be with a tick, and one button that says what it will do; then how it went, with Undo.
 import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import type { ComponentChild } from "preact";
-import { Button, Icon, Kbd, ProgressLine } from "@mini/kit";
+import { Button, type DeskProject, Icon, Kbd, ProgressLine } from "@mini/kit";
+import { OfProject, otherWords } from "../desk/FindViews";
 import { fileIcon } from "../fileIcon";
 import { basename, dirname } from "../paths";
 import type { ResultTarget, SearchResult } from "../search";
@@ -29,11 +30,13 @@ const said = (m: Match, next: string) => `Line ${m.line}: ${m.old} ${next ? `bec
  * `res`: what the search found with the files' texts, or null while it looks. `onAgain`: search once more, after a job.
  * `focusList`: a count that goes up when the arrow keys in the search field ask for the list.
  */
-export function ReplacePane({ host, res, query, caseSensitive, focusList, onPick, onAgain, onClose, children }: {
+export function ReplacePane({ host, res, query, caseSensitive, otherOf, focusList, onPick, onAgain, onClose, children }: {
   host: ReplaceHost;
   res: SearchResult | null;
   query: string;
   caseSensitive: boolean;
+  /** The other project a file is in (./desk/finding.ts). */
+  otherOf?(path: string): DeskProject | null;
   focusList: number;
   onPick(target: ResultTarget): void;
   onAgain(): void;
@@ -97,7 +100,7 @@ export function ReplacePane({ host, res, query, caseSensitive, focusList, onPick
   };
   const fileRow = (path: string, note: ComponentChild, right: ComponentChild) => {
     const name = host.nameOf(path) ?? basename(path), dir = path.startsWith("draft:") ? "" : dirname(path);
-    return <><Icon name={fileIcon(name)} size={14} /><span class="n">{name}</span><span class="d">{dir}</span>{note}<span class="c">{right}</span></>;
+    return <><Icon name={fileIcon(name)} size={14} /><span class="n">{name}</span><span class="d">{dir}</span><OfProject of={otherOf?.(path)} />{note}<span class="c">{right}</span></>;
   };
 
   const summary = busy ? `${busy.undo ? "Putting back" : "Replacing"}: ${busy.done} of ${filesWord(busy.total)}`
@@ -130,8 +133,8 @@ export function ReplacePane({ host, res, query, caseSensitive, focusList, onPick
             {files.map((f) => {
               const on = f.matches.filter((m) => !off.has(m.id)).length, k = i++;
               return (
-                <div key={f.path} role="group" aria-label={f.path}>
-                  <div id={`${id}-${k}`} class="fif-file" role="option" aria-selected={k === here} aria-checked={on === f.matches.length ? "true" : on ? "mixed" : "false"} aria-label={`${f.path}, ${on} of ${f.matches.length} ticked${host.unsaved(f.path) ? ", has unsaved edits, will not be saved" : ""}`} onClick={() => { setAt(k); flip(f, null); }}>
+                <div key={f.path} role="group" aria-label={`${f.path}${otherWords(otherOf?.(f.path))}`}>
+                  <div id={`${id}-${k}`} class="fif-file" role="option" aria-selected={k === here} aria-checked={on === f.matches.length ? "true" : on ? "mixed" : "false"} aria-label={`${f.path}${otherWords(otherOf?.(f.path))}, ${on} of ${f.matches.length} ticked${host.unsaved(f.path) ? ", has unsaved edits, will not be saved" : ""}`} onClick={() => { setAt(k); flip(f, null); }}>
                     <Tick on={on === f.matches.length} part={on > 0 && on < f.matches.length} />
                     {fileRow(f.path, host.unsaved(f.path) && <span class="odd" title="This file has edits you have not saved. It is changed in its tab, and saving stays with you.">unsaved edits, won’t be saved</span>, on === f.matches.length ? on : `${on} of ${f.matches.length}`)}
                   </div>

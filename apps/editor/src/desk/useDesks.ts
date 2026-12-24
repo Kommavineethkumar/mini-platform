@@ -1,10 +1,11 @@
 // Which project's files the Editor shows (./model), the Editor's half: it hears the shell, puts the tabs on screen aside and brings the
 // others back. Nothing is closed and nothing is asked. A desk seen for the first time here comes back from storage (session.ts) the way
 // the workspace's tabs do at the start. With the switch off there is one desk, null, and everything is as it was before there were any.
-import { deskProjectOf, onProjectDesk, projectDeskNow, useProjectDesk, type DeskProject, type ProjectDesk } from "@mini/kit";
+import { goToProject, onProjectDesk, projectDeskNow, useProjectDesk, type DeskProject, type ProjectDesk } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { movedPath } from "../kinMoves";
 import { type OpenSession, type SessionStore, toSession } from "../session";
+import { projectsOf } from "./finding";
 import { Aside, type Asked, ASKED_MS, carried, countFiles, type Desk, type DeskId, type DeskTab, deskOf, joined, startWith } from "./model";
 
 interface OpenTab extends DeskTab { kind: string; dirty: boolean }
@@ -35,6 +36,8 @@ export interface DesksParts<T> {
   drop(path: string): void;
 }
 
+/** A project that was asked for shows within this long, or the file that was to open there is forgotten. */
+const THERE_MS = 5_000;
 const NEVER: Desk<never> = { tabs: [], front: null, owed: true };
 
 export function useDesks<T extends OpenTab>(parts: DesksParts<T>) {
@@ -52,6 +55,8 @@ export function useDesks<T extends OpenTab>(parts: DesksParts<T>) {
     let turn = 0, visit = 0, begun = false, switched = false, brought = false;
     let run: Promise<void> = Promise.resolve();
     let asked: Asked | null = null, heard = !!projectDeskNow();
+    /** What to open once this project shows: the shell is asked to go there, and its word comes a moment later. */
+    let there: { to: string; at: number; open(): void } | null = null;
     /** What was open where the person came from, for a project never opened here; undefined when that was not back yet itself. */
     let before: OpenSession | null | undefined;
     /** How many files the desks not seen in this view have, once it was asked. */
@@ -110,6 +115,9 @@ export function useDesks<T extends OpenTab>(parts: DesksParts<T>) {
       setShown({ id: to, coming: next.owed });
       // Before the first restore the Editor is still starting: that one brings back the desk it finds.
       if (!next.owed) p().look(); else if (begun) run = p().restore(next.front !== null);
+      // Last, so it comes in front of what the project remembers, also of what is still coming back.
+      const want = there; there = null;
+      if (want?.to === to && Date.now() - want.at <= THERE_MS) want.open();
     };
 
     /** The files of a desk never opened in this workspace: those open now that are in the project. */
@@ -140,7 +148,7 @@ export function useDesks<T extends OpenTab>(parts: DesksParts<T>) {
       clear: () => {
         aside.clear(); counts.clear();
         id = deskOf(projectDeskNow(), p().workspace.current) ?? null;
-        turn++; visit++; begun = switched = brought = false; asked = null; before = undefined;
+        turn++; visit++; begun = switched = brought = false; asked = there = null; before = undefined;
         setShown({ id, coming: false });
       },
 
@@ -153,6 +161,8 @@ export function useDesks<T extends OpenTab>(parts: DesksParts<T>) {
         if (asked?.path === path && Date.now() - asked.at <= ASKED_MS) return;
         asked = { path, at: Date.now(), was: has(path), front: p().front.current };
       },
+      /** Go to a project and open something there, never in the one being left. Forgotten when another one shows first, or none does. */
+      openThere: (to: string, open: () => void) => { if (to === id) { open(); return; } there = { to, at: Date.now(), open }; goToProject(to); },
       /** Whether `path` is open in a desk that is aside. */
       holds: (path: string): boolean => !!aside.tab(path),
       /** The open file `path`, on screen or aside. */
@@ -214,6 +224,7 @@ export function useDesks<T extends OpenTab>(parts: DesksParts<T>) {
     };
   }, []);
 
+  const projectOf = useMemo(() => projectsOf(word), [word]);
   useEffect(() => { api.hear(projectDeskNow()); return onProjectDesk(api.hear); }, [api]);
 
   return {
@@ -222,8 +233,10 @@ export function useDesks<T extends OpenTab>(parts: DesksParts<T>) {
     id: shown.id, coming: shown.coming, word,
     /** The project shown, for its name. */
     here: word?.here && word.here.id === shown.id ? word.here : null,
-    /** The other project a tab's file is in, or null: in its own project a file says nothing. */
-    otherOf: (path: string): DeskProject | null => { const of = deskProjectOf(word, path); return of && of.id !== shown.id ? of : null; },
+    /** The project a file is in, by hand or by its folder. */
+    projectOf,
+    /** The other project a file is in, or null: in its own project a file says nothing. */
+    otherOf: (path: string): DeskProject | null => { const of = projectOf(path); return of && of.id !== shown.id ? of : null; },
   };
 }
 export type Desks<T extends OpenTab> = ReturnType<typeof useDesks<T>>;

@@ -39,6 +39,7 @@ import { spotNow, spotOf } from "./sameLine";
 import { WelcomeFiles } from "./WelcomeFiles";
 import { DeskRow, nothingOpenIn, TabTile, TabWords, withProject } from "./desk/DeskViews";
 import { useDesks } from "./desk/useDesks";
+import { useFinding } from "./desk/useFinding";
 import { COMMENT_KEY, useComments } from "./comments/useComments";
 import type { FindMemory } from "./findMemory";
 import { pathWithLine, useNeighbours } from "./handOff";
@@ -379,7 +380,7 @@ export function App() {
   const contextSeq = useRef(0);
   const lastQuery = useRef("");
   const findPlace = useRef<FindMemory | null>(null);
-  const walked = useRef<{ at: number; ws: string; data: Awaited<ReturnType<typeof walkFiles>> } | null>(null);
+  const walked = useRef<{ at: number; ws: string; within?: string; data: Awaited<ReturnType<typeof walkFiles>> } | null>(null);
   const askSeq = useRef(0);
   const mounted = useRef(true);
   /** Counts the times a tab was asked for (a click, an open, a hand-off), so a result that lands late can tell whether it is still the newest wish. */
@@ -866,6 +867,9 @@ export function App() {
       return path;
     } catch (e) { if (live(seq)) setError(explain(e)); throw e; }
   }, [activate, loadTabRecord, owed, recentFiles, revealInTree]);
+
+  /** What the panels that find things know of the workspace's projects (Labs, ./desk). */
+  const finding = useFinding(desks, openFile);
 
   /**
    * Reopen the tabs remembered for the current workspace (a newer unsaved draft still comes back as a draft). A file
@@ -1649,22 +1653,24 @@ export function App() {
     const { searchWorkspace } = await import("./search");
     return searchWorkspace(query, opts, {
       // The Files app narrows the search to the files that contain the text; anything but a plain answer falls back to scanning here.
-      remote: async (q) => {
-        const r = await mini.invoke("files.search.v1", { query: q, maxDepth: 8, byteBudget: 5_000_000 });
+      remote: async (q, within) => {
+        const r = await mini.invoke("files.search.v1", { query: q, ...(within === undefined ? {} : { path: within }), maxDepth: 8, byteBudget: 5_000_000 });
         if (r.status !== "ok") return null;
         const out = r.output as { results?: { path?: unknown; kind?: unknown }[]; truncated?: unknown } | null;
         if (!Array.isArray(out?.results)) return null;
         return { paths: out.results.filter((x) => x.kind === "file" && typeof x.path === "string").map((x) => x.path as string), truncated: !!out.truncated };
       },
-      walk: async () => {
+      walk: async (within) => {
         const w = walked.current, ws = wsRef.current;
-        if (w && w.ws === ws && Date.now() - w.at < WALK_TTL_MS) return w.data;
-        const data = await walkFiles(undefined, undefined, () => !stale());
-        if (!stale()) walked.current = { at: Date.now(), ws, data };
+        if (w && w.ws === ws && w.within === within && Date.now() - w.at < WALK_TTL_MS) return w.data;
+        const data = await walkFiles(undefined, undefined, () => !stale(), within);
+        if (!stale()) walked.current = { at: Date.now(), ws, within, data };
         return data;
       },
       read: (path) => (stale() ? Promise.reject(new Error("not read")) : fsx.read(path)),
       buffers: new Map(desks.every().filter((t) => t.kind === "text").flatMap((t) => { const st = stateOf(t.path); return st ? [[t.path, st.doc.toString()] as [string, string]] : []; })),
+      // A text with no file yet belongs to the project it is open in.
+      also: [...finding?.scope?.also() ?? [], ...tabsRef.current.filter((t) => t.draft).map((t) => t.path)],
     }, stale);
   };
 
@@ -2825,7 +2831,7 @@ export function App() {
                 </div>
                 <Button kind="ghost" size="sm" onClick={places.ask}>Paste an error</Button>
                 {!tabs.length && !storageTaken && recentShown?.ws === wsRef.current && (
-                  <WelcomeFiles recent={recentShown.files.map((f) => f.path)} onOpen={(path) => void openFile(path).catch(() => {})} />
+                  <WelcomeFiles recent={recentShown.files.map((f) => f.path)} desk={finding} onOpen={(path) => void openFile(path).catch(() => {})} />
                 )}
               </>}
             </div></div>
@@ -2889,13 +2895,13 @@ export function App() {
 
           {dryRun && <BarDryRunView run={dryRun} />}
           {run.picker && <LazyRunPicker run={run} desk={run.desk} held={viewsHeld} onLibrary={openLibrary} />}
-          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} current={isText ? tab : undefined} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} onNames={names.on ? names.find : undefined} held={viewsHeld} onLibrary={openLibrary} onPlaces={(text) => places.read(text)} onPick={(p, at) => void openFile(p, at).catch(() => {})} onBeside={two.on ? (p) => { setQuick(false); two.keep(p); view.current?.focus(); } : undefined} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
+          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} current={isText ? tab : undefined} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} onNames={names.on ? names.find : undefined} held={viewsHeld} onLibrary={openLibrary} onPlaces={(text) => places.read(text)} onPick={(p, at) => void openFile(p, at).catch(() => {})} onBeside={two.on ? (p) => { setQuick(false); two.keep(p); view.current?.focus(); } : undefined} desk={finding} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
           {places.shown && <LazyPlacesPanel key={places.asking ? "ask" : "list"} places={places} error={index.error} onRetry={() => void loadIndex(true)} held={viewsHeld} onLibrary={openLibrary} onClose={() => { places.hide(); view.current?.focus(); gridLink.focus(); }} />}
-          <NamesPanel names={names} front={active} held={viewsHeld} onFiles={() => { names.close(); void openQuick(); }} />
+          <NamesPanel names={names} front={active} desk={finding} held={viewsHeld} onFiles={() => { names.close(); void openQuick(); }} />
           {git.shown && <LazyChangedFiles git={git} front={active} unsaved={dirtyPaths.size > 0} onLibrary={openLibrary} onCommit={goCommit} onOpen={(f) => void openChanged(f)} />}
           {versions !== null && versions === active && view.current && <LazyEarlierVersions key={versions} path={versions} view={view.current} unsaved={!!dirtyTab} onClose={() => setVersions(null)}
             onUsed={(when) => { setVersions(null); setMode("edit"); mini.ui.toast(`The version from ${when} is in the editor${autosaveOn() ? "" : ", not saved yet"}`); requestAnimationFrame(() => view.current?.focus()); }} />}
-          {find !== null && <LazyFindInFiles initial={find} memory={findPlace} run={runSearch} replace={replaceFiles} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); gridLink.focus(); }} />}
+          {find !== null && <LazyFindInFiles initial={find} memory={findPlace} run={runSearch} replace={replaceFiles} desk={finding} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); gridLink.focus(); }} />}
         </div>
 
         {commits.open && <LazyChangesView git={git.one ? git : undefined} host={commits.host} memory={commits.memory} unsaved={everyTab.filter((t) => t.dirty && t.kind === "text" && !t.draft && !t.unavailable).map((t) => t.path)} taken={folderGone}

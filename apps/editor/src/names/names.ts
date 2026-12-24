@@ -15,7 +15,8 @@ function inOrder(q: string, s: string): boolean {
   return i === q.length;
 }
 
-export function findNames(index: NameIndex, query: string, near: string, limit = MAX_FOUND): Found[] {
+/** `holds`: only names in these files, a project's (../desk/finding.ts). They are picked before the best are cut off. */
+export function findNames(index: NameIndex, query: string, near: string, limit = MAX_FOUND, holds?: (path: string) => boolean): Found[] {
   const q = query.trim().replace(/\s+/g, " "), small = q.toLowerCase();
   if (!small) return [];
   const best: { name: string; score: number; positions: number[] }[] = [];
@@ -27,9 +28,15 @@ export function findNames(index: NameIndex, query: string, near: string, limit =
   }
   best.sort((a, b) => b.score - a.score || a.name.length - b.name.length);
   const out: Found[] = [];
-  for (const b of best.slice(0, limit * 5)) for (const h of index.of(b.name)) {
-    if (h.weak && index.of(b.name).some((x) => !x.weak && x.kind === h.kind)) continue;
-    out.push({ name: h.name, kind: h.kind, path: h.path, from: h.from, positions: b.positions, ...(h.owner ? { owner: h.owner } : {}), score: b.score - BACK[h.kind] - (h.local ? 5 : 0) - (isTestPath(h.path) ? 6 : 0) - (isVendorPath(h.path) ? 6 : 0) - Math.min(distance(near, h.path), 10) * 0.15 });
+  let taken = 0;
+  for (const b of best) {
+    if (taken >= limit * 5) break;
+    const all = holds ? index.of(b.name).filter((h) => holds(h.path)) : index.of(b.name);
+    if (all.length || !holds) taken++;
+    for (const h of all) {
+      if (h.weak && all.some((x) => !x.weak && x.kind === h.kind)) continue;
+      out.push({ name: h.name, kind: h.kind, path: h.path, from: h.from, positions: b.positions, ...(h.owner ? { owner: h.owner } : {}), score: b.score - BACK[h.kind] - (h.local ? 5 : 0) - (isTestPath(h.path) ? 6 : 0) - (isVendorPath(h.path) ? 6 : 0) - Math.min(distance(near, h.path), 10) * 0.15 });
+    }
   }
   out.sort((a, b) => b.score - a.score || a.name.length - b.name.length || a.path.localeCompare(b.path) || a.from - b.from);
   const seen = new Set<string>();

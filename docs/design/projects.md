@@ -66,6 +66,11 @@ stands in front of the tabs and leads to the others; a tab whose file is in anot
 off, or the project deleted, its unsaved files come to the ones outside projects. Which files were open is kept on this device beside the
 workspace's own list, one entry a project (`apps/editor/src/desk/`, `session.ts`).
 
+A file is in the project it was put in by hand, else in the one whose folder holds it. Quick open lists the project's files first among
+equally good matches and says the project of every file from another one; Mod+Alt+Enter, or "Open in Shop" on the row, goes to that project
+with the file in front there. Find in files, its Replace and Find a name start in the project (its folder, and its files put there by hand)
+and have one choice beside it, "Everywhere", kept for each project while the Editor is open (`desk/finding.ts`).
+
 ### In Terminal
 
 * **What shows.** The project's tabs with their splits, and the one that was in front there. A tab is in a project because it was opened

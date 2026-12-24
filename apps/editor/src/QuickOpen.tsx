@@ -1,11 +1,17 @@
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
-import { EmptyPanel, Icon, Kbd, formatShortcut, useFocusScope, useExit } from "@mini/kit";
+import { EmptyPanel, Icon, Kbd, formatShortcut, isApplePlatform, useFocusScope, useExit } from "@mini/kit";
 import { fileIcon } from "./fileIcon";
 import { placesInText } from "@mini/kit/src/places";
+import { withProject } from "./desk/DeskViews";
+import { OfProject } from "./desk/FindViews";
+import type { Finding } from "./desk/finding";
 import { useGiveBack } from "./keyboard";
 import { FileName } from "./fileName";
-import { findFiles, type FileHit } from "./lineRef";
+import { filesFirst, findFiles, type FileHit } from "./lineRef";
 import { basename, dirname } from "./paths";
+
+/** Open the row's file in its own project. */
+const THERE = "Mod+Alt+Enter";
 
 /** Nothing found: with only a line typed, what is missing is an open file, or the number. */
 const noMatch = (typed: string, open: boolean): string => {
@@ -27,9 +33,10 @@ function Hl({ text, pos, offset }: { text: string; pos: Set<number>; offset: num
  * `held`: the folder was taken back on Mini's map (accessTaken.ts `folderTakenLine`), so the list shows that one calm line with
  * Open in Library (`onLibrary`) in place of the folder's index. The open tabs need no read of the folder, so they are still
  * listed under it and can be picked as usual; nothing else is.
+ * `desk`: the projects of the workspace (Labs, ./desk/finding.ts): the files of the one shown come first, and a file of another says so.
  * `current`: the file in front, which ":12" goes to. A place in what was typed or pasted ("src/a.ts:12", lineRef.ts) goes with the file.
  */
-export function QuickOpen({ files, open, current, truncated, loading, error, onRetry, onNames, held, onLibrary, onPlaces, onPick, onBeside, onClose }: { files: string[]; open: string[]; current?: { path: string; name: string }; truncated: boolean; loading: boolean; error?: string; onRetry?(): void; /** Find a name in the project instead (Labs): "@" as the first letter. */ onNames?(q: string): void; held?: string; onLibrary?(): void; /** Several lines were pasted that name places in files (./pasted): list those instead. */ onPlaces?(text: string): void; onPick(p: string, at?: { line: number; column?: number }): void; /** Keep it beside the file being edited (Labs): ⌘/Ctrl with Enter or a press. */ onBeside?(p: string): void; onClose(): void }) {
+export function QuickOpen({ files, open, current, truncated, loading, error, onRetry, onNames, held, onLibrary, onPlaces, onPick, onBeside, desk, onClose }: { files: string[]; open: string[]; current?: { path: string; name: string }; truncated: boolean; loading: boolean; error?: string; onRetry?(): void; /** Find a name in the project instead (Labs): "@" as the first letter. */ onNames?(q: string): void; held?: string; onLibrary?(): void; /** Several lines were pasted that name places in files (./pasted): list those instead. */ onPlaces?(text: string): void; onPick(p: string, at?: { line: number; column?: number }): void; /** Keep it beside the file being edited (Labs): ⌘/Ctrl with Enter or a press. */ onBeside?(p: string): void; desk?: Finding; onClose(): void }) {
   const [q, setQ] = useState("");
   const [i, renderSelection] = useState(0);
   const selection = useRef(0);
@@ -53,14 +60,14 @@ export function QuickOpen({ files, open, current, truncated, loading, error, onR
   useGiveBack(root);
   useEffect(() => { input.current?.focus(); }, []);
   const currentPath = current?.path;
+  const mine = desk?.mine;
   const results = useMemo((): FileHit[] => {
     // While held, only the open tabs: the folder's index is stale and is not read again until the folder is put back.
     const pool = held ? open : files;
-    if (q.trim()) return findFiles(pool, q, currentPath);
+    if (q.trim()) return findFiles(pool, q, currentPath, undefined, mine);
     if (held) return open.map((path) => ({ path, score: 0, positions: [] as number[] }));
-    const seen = new Set(open);
-    return [...open, ...files.filter((f) => !seen.has(f)).slice(0, 30)].map((path) => ({ path, score: 0, positions: [] as number[] }));
-  }, [q, files, open, held, currentPath]);
+    return filesFirst(files, open, undefined, mine).map((path) => ({ path, score: 0, positions: [] as number[] }));
+  }, [q, files, open, held, currentPath, mine]);
   const selected = Math.min(i, results.length - 1);
   const activeId = selected >= 0 ? `${listId}-${selected}` : undefined;
   const activePath = results[selected]?.path;
@@ -75,11 +82,14 @@ export function QuickOpen({ files, open, current, truncated, loading, error, onR
     return () => clearTimeout(t);
   }, [asked, count, waiting]);
 
-  const pick = ({ path, line, column }: FileHit, e: MouseEvent | KeyboardEvent) => {
+  /** `there`: in the project the file is in, for one of another project. Mini goes there with it. */
+  const pick = ({ path, line, column }: FileHit, e: MouseEvent | KeyboardEvent, there = e.altKey && (e.metaKey || e.ctrlKey)) => {
     // If typing reached the input before the menu repainted, the old row is not a reviewed result.
     if (dismissed.current || picked.current || composing.current || input.current?.value !== q) return;
     picked.current = true;
-    if (onBeside && (e.metaKey || e.ctrlKey)) onBeside(path); else if (line) onPick(path, { line, ...(column ? { column } : {}) }); else onPick(path);
+    const of = there ? desk?.otherOf(path) : null;
+    if (desk && of) { desk.openThere(of, path, line ? { line, ...(column ? { column } : {}) } : undefined); dismiss(); }
+    else if (onBeside && (e.metaKey || e.ctrlKey)) onBeside(path); else if (line) onPick(path, { line, ...(column ? { column } : {}) }); else onPick(path);
   };
   // A field drops the line breaks of what is pasted, so a trace or a log is caught before that.
   const paste = (e: ClipboardEvent) => {
@@ -107,12 +117,17 @@ export function QuickOpen({ files, open, current, truncated, loading, error, onR
         <div ref={list} class="qo-list" id={listId} role="listbox" aria-label="Files">
           {results.map((r, n) => {
             const name = r.path === current?.path ? current.name : basename(r.path), dir = dirname(r.path), off = r.path.length - name.length;
-            const pos = new Set(r.positions);
+            const pos = new Set(r.positions), of = desk?.otherOf(r.path);
             return (
-              <div key={r.path} class="res" role="option" title={r.path} id={`${listId}-${n}`} aria-selected={n === selected} onMouseMove={() => setI(n)} onClick={(e) => pick(r, e)}>
+              <div key={r.path} class="res" role="option" title={withProject(r.path, of ?? null)} data-of={of ? "" : undefined} aria-keyshortcuts={of ? `${isApplePlatform() ? "Meta" : "Control"}+Alt+Enter` : undefined} id={`${listId}-${n}`} aria-selected={n === selected} onMouseMove={() => setI(n)} onClick={(e) => pick(r, e)}>
                 <Icon name={fileIcon(name)} size={14} />
                 <span class="n"><FileName name={name} part={(text, at) => <Hl text={text} pos={pos} offset={off + at} />} /></span>
                 {dir && <span class="d"><bdi><Hl text={dir} pos={pos} offset={0} /></bdi></span>}
+                <OfProject of={of}>{of && n === selected ? (
+                  // Not a stop of its own: the row says the key, and this is for the pointer.
+                  <button type="button" class="desk-of-n desk-of-go" tabIndex={-1} aria-hidden="true" title={`Go to ${of.name || "its project"} and open it there`}
+                    onClick={(e) => { e.stopPropagation(); pick(r, e, true); }}><span>Open in {of.name || "its project"}</span> <Kbd>{formatShortcut(THERE)}</Kbd></button>
+                ) : undefined}</OfProject>
                 {r.line && <span class="at num">Line {r.line}</span>}
               </div>
             );

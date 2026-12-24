@@ -42,12 +42,12 @@ export async function indexFiles(isCurrent: () => boolean, limit = 8000, maxDept
 
 /**
  * Walk the workspace with file sizes, for Find in Files when the Files app cannot search. Same bounds as quick open, fewer files.
- * Stops asking once `isCurrent` says the walk no longer counts (the folder taken back), with what it has, marked truncated.
+ * `root`: only this folder of it, so what lies elsewhere takes none of the limit. Stops asking once `isCurrent` says the walk no longer counts (the folder taken back), with what it has, marked truncated.
  */
-export async function walkFiles(limit = 4000, maxDepth = 10, isCurrent: () => boolean = () => true): Promise<{ files: { path: string; size: number }[]; truncated: boolean }> {
+export async function walkFiles(limit = 4000, maxDepth = 10, isCurrent: () => boolean = () => true, root = ""): Promise<{ files: { path: string; size: number }[]; truncated: boolean }> {
   const files: { path: string; size: number }[] = [];
   let truncated = false;
-  const queue: [string, number][] = [["", 0]];
+  const queue: [string, number][] = [[root, 0]];
   while (queue.length) {
     if (!isCurrent()) return { files, truncated: true };
     const [dir, depth] = queue.shift()!;
