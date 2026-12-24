@@ -5,6 +5,7 @@
 //
 // A choice is offered only while the app that does it lists its action, so nothing here is a promise. A link that may hold a sign-in
 // code can be opened and is never kept (`carriesSignIn`; the Browser's action checks it again).
+import { headOf } from "../../state/headOf";
 import type { ActionInfo } from "@mini/types";
 import { carriesSignIn } from "@mini/types/pageAddress";
 import { clockSaid, dateOrder, parseQuickAdd, startOfDay } from "../../state/quickAdd";
@@ -83,7 +84,7 @@ export function readUntil(words: string, now: number): number | null {
 
 const row = (id: string, title: string, sub: string, icon: string, data: LinkRow): PaletteItem => ({ id: `${PREFIX}${id}`, kind: data.do === "snooze" || data.do === "watch" ? "verb" : "view", title, sub, icon, data });
 
-const clip = (s: string, max = 60): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+const clip = (s: string, max = 60): string => (s.length > max ? `${headOf(s, max - 1).trimEnd()}…` : s);
 /** An app's action for this link, or undefined: nobody here does it, or the link is not one to keep. */
 const actionFor = (id: string, url: string, actions: readonly ActionInfo[]): ActionInfo | undefined => (url.length > LINK_MAX || carriesSignIn(url) ? undefined : actions.find((a) => a.id === id));
 

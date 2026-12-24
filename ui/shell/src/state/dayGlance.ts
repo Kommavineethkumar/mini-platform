@@ -8,6 +8,7 @@
 // Free time goes by the Schedule's own rule (apps/schedule/src/freeTime.ts and lengths.ts `workDay`): Monday to Friday, 8 AM to
 // 6 PM on the clock, from the quarter hour on, or the person's own hours where they set them there ("My working hours", Labs). An event that Schedule says is not the person's takes none of their time; one it
 // cannot tell takes it, so a busy time is never offered as free.
+import { headOf } from "./headOf";
 import type { WorkingDays } from "@mini/kit";
 import { hitsFromTasks, type CrossHit } from "./crossSearch";
 import { callOf, eventsOf } from "./crossSources";
@@ -149,7 +150,7 @@ export function wantedKinds(g: Glance): ReadonlySet<ThingKind> {
 type Row = Record<string, unknown>;
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-const oneLine = (v: unknown, n = 120): string => { const t = str(v).replace(/[\s\p{Cc}]+/gu, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+const oneLine = (v: unknown, n = 120): string => { const t = str(v).replace(/[\s\p{Cc}]+/gu, " ").trim(); return t.length > n ? `${headOf(t, n - 1)}…` : t; };
 const rowsOf = (out: unknown, key: string): Row[] => {
   const list = (out as Row | null | undefined)?.[key];
   return Array.isArray(list) ? list.filter((x): x is Row => !!x && typeof x === "object" && (x as Row).private !== true) : [];
