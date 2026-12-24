@@ -769,10 +769,14 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
                 None => "Run helper programs in the background".into(),
             }
         }
-        "net.fetch" => format!(
-            "Connect to {}",
-            c.constraints.get("hosts").map(|v| v.to_string()).unwrap_or_else(|| "the internet".into())
-        ),
+        "net.fetch" => {
+            let hosts = c.constraints.get("hosts").map(|v| v.to_string()).unwrap_or_else(|| "the internet".into());
+            if c.constraints.get("askLocal").and_then(|v| v.as_bool()) == Some(true) {
+                format!("Connect to {hosts} and, if you say yes each time, addresses on your own network")
+            } else {
+                format!("Connect to {hosts}")
+            }
+        }
         "host.webview" => "Show web pages".into(),
         "host.metrics" if c.constraints.get("manage").and_then(|v| v.as_bool()) == Some(true) => {
             "See how much memory, processor and disk space Mini itself uses (never other programs), open the folder of its caches and clear the ones it can rebuild".into()
@@ -782,7 +786,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "host.desktop" => crate::desktop_gate::review_label(&c.constraints),
         "vault" => "Ask you each time before it fills or lists your saved passwords and keys, or generates verification codes".into(),
         "model" => "Use your AI models".into(),
-        "condense" => "Shorten text it shows you with your AI model, for display only (it cannot ask the model anything else)".into(),
+        "condense" => "Shorten or translate text it shows you with your AI model, for display only (it cannot ask the model anything else)".into(),
         "notify" => "Show notifications".into(),
         "speech" => "Download speech models to this computer when you ask, and remove them".into(),
         "portal.api" => "Act on your organization's portal".into(),
@@ -1520,6 +1524,12 @@ fn finish_authorized_install(
             created_at: now_ms(),
             expires_at,
         });
+    }
+    // Own-network addresses and saved keys the person said always to: an update of the same app from the same place keeps them.
+    if previous.as_ref().is_some_and(|p| p.source == app.source) {
+        for g in old_grants.iter().filter(|g| crate::net_ask::kept_by_update(g, &app.manifest)) {
+            candidate_grants.push(Grant { id: new_id("gr"), ..g.clone() });
+        }
     }
     // AK18: the person's answer to the "alerts in the top bar" line, kept like a capability grant (`proactive.rs` reads it).
     if mini_contract::topbar_activities::has_triggers(&app.manifest) && !is_first_party(&app) {

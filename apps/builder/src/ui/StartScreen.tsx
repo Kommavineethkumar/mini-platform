@@ -109,6 +109,8 @@ export interface StartScreenProps {
   /** The order of "Your apps" and the apps pinned to its top, and a way to change them. Absent: they last while Start is open. */
   prefs?: StartPrefs;
   onPrefs?: (change: (now: StartPrefs) => StartPrefs) => void;
+  /** The apps that teammates show while they make them (ui/TeamShelf.tsx), under "Your apps". */
+  team?: ComponentChildren;
   /** Opens the template picker (the studio's "What are you making?" sheet). */
   onTemplate?: () => void;
   /** A problem with the list (opening, renaming or deleting an app), in plain words. */
@@ -245,6 +247,7 @@ export function StartScreen(p: StartScreenProps) {
           fill(words);
           boxRef.current?.scrollIntoView?.({ block: "center", behavior: motionLevel() === "full" ? "smooth" : "auto" });
         }} />}
+        {p.team}
         <div class="bd-start-end muted small">
           {p.onTemplate && <button type="button" class="bd-start-end-btn" onClick={p.onTemplate}>Start from a template</button>}
           <button type="button" class="bd-start-end-btn" onClick={() => setKeysOpen(true)}>Keyboard shortcuts <span class="kbd" aria-hidden="true">?</span></button>

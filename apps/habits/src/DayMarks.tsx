@@ -6,8 +6,8 @@ import { type DayView, dayWords, type HabitView } from "./core";
 import { longDate, localDay, parseDate } from "./days";
 import { usePop } from "./motion";
 
-/** Sets a day right: done, skipped or not done, or one more or fewer of an amount. */
-export type OnDay = (h: HabitView, day: DayView, to: "done" | "skipped" | "notdone" | "more" | "less") => void;
+/** Sets a day right: done, skipped or not done, one more or fewer of an amount, or `enter` to type it. */
+export type OnDay = (h: HabitView, day: DayView, to: "done" | "skipped" | "notdone" | "more" | "less" | "enter") => void;
 
 function Mark({ day }: { day: Pick<DayView, "state"> }) {
   const mark = useRef<HTMLSpanElement>(null);
@@ -35,6 +35,7 @@ export function useDayMenu(habit: HabitView, find: (date: string) => DayView | u
           <MenuSep />
           <MenuItem icon="plus" sub={`${day.amount} of ${habit.amount}`} onClick={() => onDay(habit, day, "more")}>Add one</MenuItem>
           {day.amount > 0 && <MenuItem icon="minus" onClick={() => onDay(habit, day, "less")}>Take one away</MenuItem>}
+          <MenuItem icon="edit" onClick={() => { close(); onDay(habit, day, "enter"); }}>Enter an amount…</MenuItem>
         </>}
       </Popover>
     );

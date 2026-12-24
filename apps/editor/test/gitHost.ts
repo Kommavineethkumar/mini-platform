@@ -55,14 +55,14 @@ export function gitHost() {
   };
   const log = async (o: { paths?: string[]; limit?: number } = {}): Promise<GitCommit[]> => {
     check("log");
-    return run("log", `-n${o.limit ?? 50}`, "--format=%H", "--", ...(o.paths ?? [])).split("\n").filter(Boolean).map((sha) => ({ sha, short: sha.slice(0, 7), author: "t", email: "t@t", at: 0, parents: [], subject: "x" }));
+    return run("log", `-n${o.limit ?? 50}`, "--format=%H%x1f%s%x1f%at", "--", ...(o.paths ?? [])).split("\n").filter(Boolean).map((l) => l.split("\x1f")).map(([sha = "", subject = "", at]) => ({ sha, short: sha.slice(0, 7), author: "t", email: "t@t", at: Number(at) * 1000, parents: [], subject }));
   };
 
   return {
     dir, run, put, asked, refused,
     text: (path: string) => readFileSync(at(path), "utf8"),
     remove: (path: string) => rmSync(at(path)),
-    commit: () => { run("add", "-A"); run("commit", "-qm", "x"); },
+    commit: (subject = "x") => { run("add", "-A"); run("commit", "-qm", subject); },
     git: { status, diff, log },
     fs: {
       list: async (p: string) => readdirSync(at(p), { withFileTypes: true }).filter((e) => e.name !== ".git").map((e) => ({ name: e.name, path: e.name, kind: e.isDirectory() ? "dir" : "file", size: 1, mtime: 1 })),

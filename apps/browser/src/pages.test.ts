@@ -597,6 +597,29 @@ describe("webview events", () => {
     expect(await next).toBe(false);
   });
 
+  it("waits for an answer from a new address, and knows when Stop came before one", async () => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    expect(P.pages.value.a).toMatchObject({ loading: true, unanswered: true });
+    // Nothing ever showed in this tab: a card with Try again takes the empty page's place.
+    await P.control("a", "stop");
+    expect(P.pages.value.a).toMatchObject({ loading: false, stopped: true, failed: "You stopped it before the site answered." });
+    await P.retryPage("a");
+    expect(P.pages.value.a).toMatchObject({ loading: true, unanswered: true, failed: undefined, stopped: undefined });
+    emit({ type: "webview.event", id: "wv1", event: "navigated", url: "https://a.example/" });
+    expect(P.pages.value.a).toMatchObject({ loading: true, unanswered: undefined });
+    emit({ type: "webview.event", id: "wv1", event: "loaded" });
+    // The page before is still there when the next address is stopped, so no card covers it.
+    await P.navigate("a", "https://b.example/");
+    expect(P.pages.value.a?.unanswered).toBe(true);
+    await P.control("a", "stop");
+    expect(P.pages.value.a).toMatchObject({ stopped: true, failed: undefined });
+    // Asked for again, a page that is open stays one that answered.
+    emit({ type: "webview.event", id: "wv1", event: "navigated", url: "https://a.example/" });
+    await P.control("a", "reload");
+    expect(P.pages.value.a).toMatchObject({ loading: true, unanswered: undefined, stopped: undefined });
+  });
+
   it("reconciles a page that finished before create returned", async () => {
     wv.list.mockResolvedValue({ webviews: [{ id: "wv1", loading: false }] } as never);
     await open("a", "https://a.example/");
