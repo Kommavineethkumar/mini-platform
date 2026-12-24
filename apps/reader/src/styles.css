@@ -363,7 +363,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   flex-direction: column;
   background: var(--c-card-c, var(--raised));
   border-radius: var(--c-card-r, var(--r-lg));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   overflow: hidden;
 }
 .recent li + li { border-top: 1px solid var(--hair); }

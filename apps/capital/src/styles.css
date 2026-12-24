@@ -97,7 +97,7 @@ section {
   background: var(--c-card-c, var(--raised));
   border: 0;
   border-radius: var(--c-card-r, var(--r-lg));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   padding: 18px var(--sp-5);
   margin: var(--sp-3) 0;
 }

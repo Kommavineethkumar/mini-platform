@@ -26,7 +26,7 @@ html[data-in-shell="true"] .page-h { align-items: center; }
 html[data-in-shell="true"] .page-h p { margin-top: 0; }
 .row-gap { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
 
-.card { background: var(--c-card-c, var(--raised)); border: 0; border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); padding: var(--sp-35) var(--sp-4) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.card { background: var(--c-card-c, var(--raised)); border: 0; border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--sp-35) var(--sp-4) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .card-h { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
 .card-h .chart-peak { text-align: end; text-wrap: balance; }
 .card-h p { margin-top: var(--sp-05); font-size: var(--fs-sm); text-wrap: pretty; }
@@ -50,7 +50,7 @@ html[data-in-shell="true"] .page-h p { margin-top: 0; }
 /* The four tiles sit in one row of four, or two rows of two below 730px: never three and one left alone. */
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(clamp((100% - 3 * var(--sp-25)) / 4, (730px - 100%) * 999, (100% - var(--sp-25)) / 2), 1fr)); gap: var(--sp-25); margin: 0; }
 .tiles dd { margin: 0; }
-.tile { background: var(--c-card-c, var(--raised)); border: 0; border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); padding: var(--sp-3) var(--sp-35); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.tile { background: var(--c-card-c, var(--raised)); border: 0; border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--sp-3) var(--sp-35); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .tile-l, .c-l { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); line-height: 1.3; letter-spacing: 0; }
 .tile-v { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: calc(22px * var(--text-scale)); font-weight: var(--fw-semibold); letter-spacing: -.02em; line-height: 1.2; color: var(--ink); }
 .tile .t-meta { font-size: var(--fs-meta); color: var(--muted); }
@@ -143,7 +143,7 @@ body.compact-view { background: var(--side); }
 /* System Monitor as a pond (Labs, labsPond). Calm water in the series blue; creatures in blue (fish, using the processor)
    or grey (stones, resting); a heavy part sinks and glows in the warn colour. Ripples and the gentle drift are the only
    motion, and both stop under Reduce Motion: a still pond, no rings. */
-.pond-lead { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-3) var(--sp-35); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
+.pond-lead { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-3) var(--sp-35); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .pond-lead.warn { background: var(--warn-wash); }
 .pond-lead-t { font-size: var(--fs-lead); font-weight: var(--fw-medium); line-height: var(--lh-tight); color: var(--ink); text-wrap: balance; }
 .pond-card { gap: var(--sp-2); }

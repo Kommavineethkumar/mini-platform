@@ -133,7 +133,7 @@
   padding: var(--sp-3);
   border-radius: var(--c-row-r, var(--r-xl));
   background: var(--raised);
-  box-shadow: var(--c-card-sh, 0 0 0 var(--bw) var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   color: var(--ink);
   font: inherit;
   transition: background-color var(--dur-fast) var(--ease);
@@ -218,7 +218,7 @@
   min-width: 0;
   border-radius: var(--c-card-r, var(--r-lg));
   background: var(--c-card-c, var(--raised));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
 }
 .portal-table .tbl th {
   text-transform: none;
@@ -318,7 +318,7 @@
 .portal-orggrid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 30px; align-items: start; }
 
 /* Roadmap: lanes of projects over months. The track scrolls inside its own box, never the page. */
-.portal-roadmap { overflow-x: auto; min-width: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); padding: var(--sp-2) var(--sp-3) var(--sp-25) 0; scroll-padding-left: 210px; }
+.portal-roadmap { overflow-x: auto; min-width: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--sp-2) var(--sp-3) var(--sp-25) 0; scroll-padding-left: 210px; }
 .portal-roadmap-inner { display: flex; flex-direction: column; }
 .portal-roadmap-head, .portal-roadmap-lane { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: var(--sp-25); align-items: center; }
 /* The project names stay while the months scroll under them. */
@@ -441,7 +441,7 @@
   background: var(--c-card-c, var(--raised));
   border: 0;
   border-radius: var(--c-card-r, var(--r-lg));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
 }
 /* No card inside a card: an inner card is a plain group, set apart from its neighbours by a gap, not a second box. */
 .portal-page .card .card { background: transparent; box-shadow: none; border-radius: 0; padding: 0; }

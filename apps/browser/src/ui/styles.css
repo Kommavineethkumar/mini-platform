@@ -407,8 +407,8 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 
 /* Quick-access tiles: compact 8px-radius on --raised with 1px hairline and monochrome initial badge */
 .qgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr)); gap: var(--sp-2); }
-.qtile { border: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--c-tile-r, var(--r-md)); background: var(--raised); box-shadow: var(--c-tile-sh, 0 0 0 1px var(--hair)); display: flex; flex-direction: row; align-items: center; gap: 9px; font-size: var(--fs-body); min-width: 0; color: var(--ink); text-align: left; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.qtile:hover { background: var(--hover); box-shadow: var(--c-tile-sh, 0 0 0 1px var(--hair2)); }
+.qtile { border: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--c-tile-r, var(--r-md)); background: var(--raised); box-shadow: var(--c-tile-sh, var(--card-shadow)); display: flex; flex-direction: row; align-items: center; gap: 9px; font-size: var(--fs-body); min-width: 0; color: var(--ink); text-align: left; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.qtile:hover { background: var(--hover); box-shadow: var(--c-tile-sh, var(--card-lift)); }
 .qtile:focus-visible, .starter-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .qtile .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .qtile span.n { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); font-weight: var(--fw-medium); letter-spacing: -0.006em; }

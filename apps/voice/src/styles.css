@@ -89,7 +89,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   background: var(--c-card-c, var(--raised));
   border: 0;
   border-radius: var(--c-card-r, var(--r-lg));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   padding: var(--sp-35) var(--sp-4);
   display: flex;
   flex-direction: column;
@@ -179,7 +179,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   padding: 9px var(--sp-3);
   border-radius: var(--c-card-r, var(--r-md));
   background: var(--c-card-c, var(--raised));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   font-size: var(--fs-sm);
   color: var(--muted);
 }
@@ -191,14 +191,14 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   background: var(--c-card-c, var(--raised));
   border: 0;
   border-radius: var(--c-card-r, var(--r-md));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   padding: var(--sp-25) var(--sp-3);
   display: flex;
   flex-direction: column;
   gap: var(--sp-15);
   transition: box-shadow var(--t-swap, 0ms);
 }
-.voice .history li:hover { box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair2)); }
+.voice .history li:hover { box-shadow: var(--c-card-sh, var(--card-lift)); }
 .voice .history .q { font-size: var(--fs-body); color: var(--ink); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .voice .history .meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: calc(11.5px * var(--text-scale)); font-variant-numeric: tabular-nums; }
 .voice .foot { font-size: calc(11.5px * var(--text-scale)); margin: var(--sp-1) 0 0; }
