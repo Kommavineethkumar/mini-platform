@@ -36,7 +36,8 @@ afterEach(tearDown);
 it("offers notes for what is on now, after Join, says what comes along, and opens the one note it made", async () => {
   await start();
   const standup = () => cards().find((c) => c.textContent?.includes("Standup"));
-  expect(words(standup())).toEqual(["Join", "Take notes"]);
+  // Someone else is on it too, so the card also takes that you will be late.
+  expect(words(standup())).toEqual(["I’ll be late", "Join", "Take notes"]);
   expect(standup()?.querySelector(".card-said")?.textContent).toBe("2 to-dos from last time come along");
   expect(document.getElementById(button("Take notes, Standup")?.getAttribute("aria-describedby") ?? "")?.textContent).toContain("come along");
   // Time set aside for a task, and an event later today, are not asked about.
@@ -46,7 +47,7 @@ it("offers notes for what is on now, after Join, says what comes along, and open
   await act(async () => { b?.click(); b?.click(); await new Promise((r) => setTimeout(r, 5)); });
   expect(asked("notes.meeting.start.v1")).toEqual([expect.objectContaining({ key: "w@2024-02-07", title: "Standup", start: on(7, 10), carry: true, expectedWorkspace: "team:first" })]);
   expect(lab.openView.mock.calls).toEqual([[{ app: "dev.mini.notes", view: "main", params: { noteId: "n_new" } }]]);
-  expect(words(standup())).toEqual(["Join", "Open notes"]);
+  expect(words(standup())).toEqual(["I’ll be late", "Join", "Open notes"]);
   expect(standup()?.querySelector(".card-said")).toBeNull();
 });
 

@@ -215,7 +215,7 @@ export async function wholeText(chunks: AsyncIterable<Chunk>): Promise<string> {
 /** Why an ask failed, for the person. */
 export function askFailed(e: unknown, model: string): string {
   const x = (e ?? {}) as { code?: string; message?: string };
-  if (x.code === "capability_not_granted" || x.code === "capability_not_declared") return "Terminal is not allowed to use your models. Allow it for Terminal in Settings › Apps.";
+  if (x.code === "capability_not_granted" || x.code === "capability_not_declared") return "Terminal is not allowed to use your models. Allow it for Terminal in Library › Installed.";
   if (x.code === "network_error") return "Mini cannot be reached right now. Try again in a moment.";
   const said = plainText(x.message, 240);
   return `${model} did not answer.${said ? ` ${said}${/[.!?…]$/.test(said) ? "" : "."}` : ""}`;

@@ -25,7 +25,7 @@ If you don't have Mini yet, [install it](../README.md#install) first.
 1. **Start.** On **Welcome to Mini**, keep **For me** and press **Quick start**. Mini adds a set of apps.
 2. **Pick one thing to do.** Under **What do you want to do first?**, choose something like **Write something down**. Or press **Just look around**.
 3. **Look at the left side.** This is the sidebar. Your apps are the icons near the top. The last one, a small grid, is **All apps**.
-4. **Find anything.** Press **Search, open or ask** at the top of the sidebar, or press ⌘K on a Mac and Ctrl+K on Windows or Linux. Type what you want, such as `notes` or `18% of 240`.
+4. **Find anything.** Press **Search, open or ask** at the top of the sidebar, or press ⌘K on a Mac and Ctrl+K on Windows or Linux. This opens the **command bar**. Type what you want, such as `notes` or `18% of 240`.
 5. **Add an app.** Open **All apps**, press **Library** at the bottom, then press **Install** beside an app you like. Mini shows what the app can use. Press **Install** again to add it.
 6. **Make it yours.** Press the gear, **Settings**, at the bottom of the sidebar. **Appearance** has light, dark and text size.
 
@@ -43,6 +43,8 @@ Apps marked with a star (★) come with **Quick start**. The others are in the *
 - **Reader**: read PDFs.
 - **Files** ★: look through your files, and copy or move them.
 - **Tables**: open Excel and CSV files, and ask questions about them.
+- **Text tools**: tidy, sort, count and compare a longer text.
+- **QR codes**: make a QR code from a link, your Wi-Fi or a contact.
 - **Flashcards**: learn words, names and facts.
 
 ### Plan your time and get things done
@@ -53,6 +55,7 @@ Apps marked with a star (★) come with **Quick start**. The others are in the *
 - **Focus**: a quiet timer for one thing at a time.
 - **Capital**: plan your hours. It is about time, not money.
 - **Habits**: tick off what you want to do regularly.
+- **Countdowns**: count the days until something, or since something.
 
 ### Run your home and life
 
@@ -60,6 +63,7 @@ Apps marked with a star (★) come with **Quick start**. The others are in the *
 - **Cookbook**: keep dishes, plan dinners and make one shopping list.
 - **Trips**: keep the plan, bookings and packing list together.
 - **Belongings**: remember what you own, its warranty and who borrowed it.
+- **Car and bike**: remember fuel, service and which papers run out.
 - **People**: keep your contacts.
 - **Keep in touch**: remember birthdays and when you last talked.
 - **Workouts**: write down your exercise.
@@ -119,7 +123,7 @@ Looking something up usually needs no permission. Before the agent changes, send
 - **Allow once:** yes, this one time.
 - **Don't allow:** no. That step doesn't happen.
 - **Allow for this task:** yes, until this task is finished. It isn't offered for everything.
-- **More ways to allow:** longer permissions, when there are any. **Always allow…** lets you choose how long.
+- **More ways to allow:** longer permissions, when there are any. **Allow for a while…** lets you choose how many days.
 
 Not sure? Press **Don't allow**. You can ask the agent again later.
 
@@ -146,6 +150,6 @@ A backup is one locked file with what your apps keep. Make one now, and again fr
 
 ## If you get lost
 
-- Press ⌘K (Ctrl+K on Windows and Linux) and type what you are looking for. Type `?` to see examples.
+- Open the command bar with ⌘K (Ctrl+K on Windows and Linux) and type what you are looking for. Type `?` to see examples.
 - In **Settings**, use the search box.
 - **Settings › Advanced › Labs** holds new ideas that may still change. You can leave Labs alone. This guide doesn't cover it.

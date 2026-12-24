@@ -238,3 +238,21 @@ it("opens a lone view's options from the keyboard in the band", () => {
   act(() => { window.dispatchEvent(ev); });
   expect(document.querySelector('[role="menu"][aria-label="View options"]')).not.toBeNull();
 });
+
+it("names the project you are in, and the workspace it is in", () => {
+  const at = (project?: string) => act(() => {
+    contexts.value = {
+      active: { account: "account", org: "org", workspace: "ws", ...(project ? { project } : {}) }, local: [],
+      accounts: [{ id: "account", portalUrl: "https://portal.example", user: { id: "me", name: "Asha", email: "asha@example.com" },
+        orgs: [{ id: "org", name: "Team", role: "member", workspaces: [{ id: "ws", name: "Studio", role: "member", projects: [{ id: "p", name: "Website" }] }] }] }],
+    } as never;
+  });
+  const place = () => root.querySelector<HTMLElement>(".sidebar .ctx-btn");
+  at("p");
+  expect(place()?.querySelector(".t")?.textContent).toBe("Website");
+  expect(place()?.querySelector(".ctx-in")?.textContent).toBe("Studio");
+  expect(place()?.getAttribute("aria-label")).toBe("Project: Website in Studio. Switch workspace");
+  at();
+  expect(place()?.textContent).toBe("Studio");
+  expect(place()?.getAttribute("aria-label")).toBe("Workspace: Studio. Switch workspace");
+});

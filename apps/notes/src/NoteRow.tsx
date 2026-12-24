@@ -48,7 +48,7 @@ export class NoteRow extends Component<NoteRowProps> {
         <div class="top">
           {changed && <span class="since-dot" role="img" aria-label="Changed since you read it" title="Changed since you read it" />}
           {picked && <span class="sr-only">Picked, </span>}
-          <span class="title"><Highlight text={n.title} query={marked} /></span>
+          <span class="title" dir="auto" title={n.title}><Highlight text={n.title} query={marked} /></span>
           {asked && <span class="asked" role="img" aria-label={asked} title={asked}><Icon name="eye" size={12} /></span>}
           {kind !== "note" && <span class="kind" role="img" aria-label={KIND_LABEL[kind]} title={KIND_LABEL[kind]}><Icon name={KIND_ICON[kind]} size={11} /></span>}
           {agentsOnlyRead(n) && <span class="kind" role="img" aria-label="Agents can only read" title="Agents can only read"><Icon name="lock" size={11} /></span>}
@@ -56,7 +56,7 @@ export class NoteRow extends Component<NoteRowProps> {
           <span class="when" title={new Date(inTrash ? (n.trashedAt ?? n.updatedAt) : n.updatedAt).toLocaleString()}>{inTrash ? `deleted ${ago(n.trashedAt ?? n.updatedAt).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase())}` : ago(n.updatedAt)}</span>
         </div>
         <div class="second">
-          <div class="sub"><Highlight text={n.snippet || previewOf(n.text) || "No additional text"} query={marked} /></div>
+          <div class="sub" dir="auto"><Highlight text={n.snippet || previewOf(n.text) || "No additional text"} query={marked} /></div>
           {tasks > 0 && <span class="tasks" title="To-dos still open in this note">{tasks === 1 ? "1 to-do" : `${tasks} to-dos`}</span>}
           {back && <span class="back-mark" title={`Comes back ${back}`}><Icon name="clock" size={11} /><span class="sr-only">Comes back </span>{back}</span>}
         </div>

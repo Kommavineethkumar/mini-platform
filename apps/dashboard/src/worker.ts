@@ -35,7 +35,7 @@ interface Undo { action: string; input: Record<string, unknown>; title: string }
 
 export type Actions = {
   "dashboard.widget.add.v1": { input: WidgetSpec; output: { queued: boolean; id?: string; note?: string } };
-  "dashboard.tile.add.v1": { input: TileSpec; output: { queued: boolean; id?: string; note?: string } };
+  "dashboard.tile.add.v1": { input: TileSpec; output: { queued: boolean; id?: string; note?: string; undo?: Undo } };
   "dashboard.tile.remove.v1": { input: { ids: string[] }; output: { queued: boolean; note?: string; undo?: Undo } };
   "dashboard.tile.update.v1": { input: TileChange; output: { queued: boolean; note?: string; undo?: Undo } };
   "dashboard.tile.restore.v1": { input: { removal: string }; output: { queued: boolean; note?: string } };
@@ -81,7 +81,8 @@ export default defineWorker<Omit<Actions, "dashboard.widgets.available.v1">>({
     const r = queueTile([], input);
     if (r.error || !r.entry) throw Object.assign(new Error(r.error ?? "That tile is not valid."), { code: "invalid_input" });
     await ctx.cap("storage.kv", "set", { key: INBOX_PREFIX + r.entry.id, value: r.entry });
-    return { queued: true, id: (r.entry as { id?: string }).id, note: "It appears on the Dashboard the next time it is open, unless the same one is there already." };
+    return { queued: true, id: (r.entry as { id?: string }).id, note: "It appears on the Dashboard the next time it is open, unless the same one is there already.",
+      undo: { action: "dashboard.tile.remove.v1", input: { ids: [r.entry.id] }, title: "Take the widget off the Dashboard again" } };
   },
 
   // Any widget that is on the Dashboard, and the way back from the add above. Queued like it, because the open Dashboard is the only

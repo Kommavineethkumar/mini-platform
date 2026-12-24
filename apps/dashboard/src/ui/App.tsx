@@ -70,8 +70,8 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
   return (
     <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
       {!embedded && <h1>Dashboard</h1>}
-      {fixed && <span class="muted org-note" role="note"><Icon name="lock" size={13} /> Your organization sets this dashboard</span>}
-      {!fixed && startsHere && <span class="muted org-note" role="note"><Icon name="info" size={13} /> Your organization opens Mini here</span>}
+      {fixed && <span class="muted org-note" role="note"><Icon name="lock" size={13} /> Your organisation sets this dashboard</span>}
+      {!fixed && startsHere && <span class="muted org-note" role="note"><Icon name="info" size={13} /> Your organisation opens Mini here</span>}
       {editing && !fixed && <span class="muted org-note edit-hint" role="note">Drag to move · E to finish</span>}
       <span class="grow" />
       {calmOn && calmMod && <calmMod.CalmToggle store={store} />}
@@ -290,7 +290,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
             : doc.items.length === 0 && !store.editing.value ? (
               <EmptyPanel class="blank-start" icon="grid" level={2}
                 title={store.fixed.value ? "No team widgets are available" : "Your dashboard is empty"}
-                body={store.fixed.value ? "The widgets set by your organization aren't available in this workspace." : "Add widgets from your apps, or build your own."}
+                body={store.fixed.value ? "The widgets set by your organisation aren't available in this workspace." : "Add widgets from your apps, or build your own."}
                 action={store.fixed.value ? undefined : { label: "Add widget", icon: "plus", onClick: () => { store.editing.value = true; catalogOpen.value = true; } }}
                 secondary={store.fixed.value ? undefined : { label: "Use the default dashboard", onClick: () => store.resetToDefault() }} />
             ) : <Grid />}

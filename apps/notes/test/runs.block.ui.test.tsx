@@ -413,7 +413,7 @@ describe("a recipe note's schedule", () => {
     expect(facts).toEqual([
       "Runs every weekday at 8:00, while Mini is open. A run missed while Mini was closed runs once when it opens.",
       "What runs: a copy of the 2 steps and the part for the Agent as the note is now. Editing the note changes nothing until you update the schedule.",
-      "Ask mode: changes inside Mini go ahead; steps that send data out or delete are skipped, since nobody is there to say OK.",
+      "Make changes in Mini: changes inside Mini go ahead; steps that send data out or delete are skipped, since nobody is there to say OK.",
       "Step 2 asks you first, so it is skipped when the note runs on its own.",
       "The Agent part runs in the background; its answer shows under Recent runs.",
     ]);
@@ -440,7 +440,7 @@ describe("a recipe note's schedule", () => {
     await click(button("Schedule…"));
     const more = host.querySelector<HTMLDetailsElement>("details.run-sched-more");
     expect(more?.open).toBe(false);
-    expect(more?.textContent).toContain("Ask mode:");
+    expect(more?.textContent).toContain("Make changes in Mini:");
     expect(host.querySelector('[aria-label="What will run"]')?.textContent).toContain("Runs every weekday at 8:00");
   });
 

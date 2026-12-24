@@ -41,7 +41,7 @@ export function LabSet({ set, labs, ready, isOn, needs, flip, was, toast, row }:
       if (!done.length) { if (not) toast(not); return; }
       const all = !not && done.length === can.length;
       toast([`${set.name}: ${all ? "all" : countOf(done.length)} ${to ? "on" : "off"}.`, not].filter(Boolean).join(" "), { label: "Undo", run: () => flip(done, (l) => before.get(l.id) ?? null, (undone, stuck) => {
-        if (stuck.length) toast(`${countOf(stuck.length)} could not be changed back. Look in Settings › Labs.`);
+        if (stuck.length) toast(`${countOf(stuck.length)} could not be changed back. Look in Settings › Advanced › Labs.`);
         else if (undone.length) toast("Your switches are as you had them.");
       }) });
     });

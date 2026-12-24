@@ -65,5 +65,5 @@ it("shows the next one of today when none is on, says so when there is none, and
   await press("Open Schedule");
   expect(lab.openView).toHaveBeenLastCalledWith({ app: "dev.mini.schedule", view: "main", params: {} });
   await setLabs({});
-  expect(panel()?.textContent).toContain("Turn on “While a meeting is on” in Settings, under Labs.");
+  expect(panel()?.textContent).toContain("Turn on “While a meeting is on” in Settings › Advanced › Labs.");
 });

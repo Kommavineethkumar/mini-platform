@@ -24,7 +24,7 @@ beforeEach(async () => {
   document.body.append(root);
   calls.length = 0;
   const data = new Map<string, unknown>();
-  const actions = ["trips", "bills"].flatMap((a) => ["add", "delete"].map((v) => ({ id: `${a}.${v}.v1`, appId: `dev.mini.${a}`, appName: a, title: v, sideEffect: "local", handler: "worker" })));
+  const actions = ["trips", "bills", "notes"].flatMap((a) => ["add", "create", "delete"].map((v) => ({ id: `${a}.${v}.v1`, appId: `dev.mini.${a}`, appName: a, title: v, sideEffect: "local", handler: "worker" })));
   c = new Controller({
     context: { workspace: "test" }, settings: {}, on: () => () => undefined,
     kv: { get: async (k: string) => structuredClone(data.get(k)), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
@@ -83,6 +83,13 @@ describe("the card", () => {
     expect(button()).toBeNull();
     expect((await c.store.getRun("r1"))?.steps.filter((s) => s.takenBack)).toHaveLength(2);
   });
+  it("no longer counts a note as written once it was put back", async () => {
+    const note = { ...made(1, "notes"), action: "notes.create.v1", output: { id: "n_1", undo: { action: "notes.delete.v1", input: { id: "n_1" } } } };
+    const wrote = [{ action: "notes.create.v1", app: "Notes", id: "n_1", existed: false, at: 1 }, { action: "notes.create.v1", app: "Notes", id: "n_2", existed: false, at: 1 }];
+    await show(run([group([{ ...change(1, "Notes", "Create a note"), action: "notes.create.v1" }, change(2, "Bills", "Add a bill")]), note as Step, made(2, "bills")], { files: wrote } as Partial<Run>));
+    await act(() => button()!.click());
+    await vi.waitFor(() => expect(c.state.runs.r1!.files?.map((f) => f.id)).toEqual(["n_2"]));
+  });
   it("says what stays when one was changed since", async () => {
     answer = (a) => (a === "trips.delete.v1" ? { status: "denied", invocation: "", error: { code: "conflict", message: "Lisbon was changed since" } } : { status: "ok", output: {} });
     await show(run([group([change(1, "Trips", "Add a trip"), change(2, "Bills", "Add a bill")]), made(1, "trips"), made(2, "bills")]));
@@ -96,5 +103,10 @@ describe("the card", () => {
     await show(run([group([change(1, "Trips", "Add a trip"), change(2, "Bills", "Add a bill", { state: "making", stepId: undefined })], "making"), made(1, "trips")], { status: "interrupted" as Run["status"] }));
     expect(root.textContent).toContain("Check it");
     expect(button()).not.toBeNull();
+    // One that had not been answered was not made.
+    const { steps, status } = c.state.runs.r1!;
+    await show(run([...steps, { ...made(2, "bills"), status: "waiting", request: "req_1", toolUseId: "g:2" }], { status }));
+    expect(root.textContent).toContain("Waits for your yes");
+    expect(root.textContent).not.toContain("Check it");
   });
 });

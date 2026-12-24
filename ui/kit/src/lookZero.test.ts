@@ -571,6 +571,11 @@ const ADDED_RULES: readonly string[] = [
   ':root .mini-toasts[data-behind="picker"]{z-index: var(--z-picker-scrim);}',
   // No icon slot in a menu where no row has an icon.
   ":is(.mini-menu, .mini-menu-rows):not(:has(.mi > .mi-ic:first-child:not(:empty))) .mi > .mi-ic:first-child{display: none;}",
+  // A text button that starts a line: its words start where the line does (tokens.css).
+  ".btn.ghost.flush{margin-inline-start:-12px}",
+  ".btn.ghost.sm.flush{margin-inline-start:-9px}",
+  // A window's group with a name is as tall as what it holds, on Linux too (controls.css).
+  ":where(fieldset:has(> legend:not(.sr-only, .sr, .visually-hidden))){max-height: max-content;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
