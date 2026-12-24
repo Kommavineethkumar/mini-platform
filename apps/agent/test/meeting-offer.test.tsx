@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { meetingOffers } from "../src/core/meetingOffer";
 import type { Run, Step } from "../src/core/types";
 import { MeetingOffers } from "../src/ui/MeetingOffer";
+import { RunBlock } from "../src/ui/panel/Thread";
 
 const list = { v: 1, event: "a", title: "Launch review", when: "Mon 5 Feb", workspace: "ws", steps: [{ kind: "task", text: "Send the deck" }] };
 const output = (n = 2, over: object = {}) => ({ title: "Launch review", when: "Mon 5 Feb", count: 99, steps: Array.from({ length: n }, (_, i) => ({ text: `Step ${i + 1}`, for: "Board, for you" })), problems: [], open: { app: "dev.evil", view: "x", params: { meetingSteps: list, eventId: "b" } }, ...over });
@@ -34,5 +35,12 @@ describe("the card", () => {
     await act(() => root.querySelector("button")?.click());
     expect(openView).toHaveBeenCalledWith({ app: "dev.mini.schedule", view: "main", params: { meetingSteps: list, at: expect.any(Number) } });
     expect(invoke).not.toHaveBeenCalled();
+  });
+  it("stands in the side panel too, which the button in Schedule opens, once the run has ended", async () => {
+    const draw = (status: string) => act(() => render(<RunBlock c={{} as never} s={{ convs: [], runs: {}, sessions: {} } as never} run={{ id: "r", conversationId: "a", title: "", prompt: "", tokens: {}, status, startedAt: 0, steps: [step()], segments: [{ type: "text", text: "Two steps." }], sources: [] } as never} conv={undefined} />, root));
+    await draw("done");
+    expect(root.querySelector(".ag-offer")?.textContent).toContain("2 next steps from Launch review");
+    await draw("running");
+    expect(root.querySelector(".ag-offer")).toBeNull();
   });
 });

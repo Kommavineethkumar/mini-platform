@@ -864,6 +864,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .ns-row.done .ns-words, .talk-step-words.done { color: var(--muted); text-decoration: line-through; }
 .ns-late { color: var(--warn-ink); }
 /* The next steps the Agent found, to look over (MeetingStepsDialog.tsx). */
+/* The event it was asked from stays open under it, out of sight: two rows of buttons would read as one dialog. */
+.schedule-app:has(.ms-list) .mini-dialog:not(.ms-list) { visibility: hidden; }
 .ms-body { flex: 1; min-width: 0; }
 .ms-person { font-size: var(--fs-body); }
 .ms-sub { display: block; color: var(--muted); font-size: var(--fs-sm); }

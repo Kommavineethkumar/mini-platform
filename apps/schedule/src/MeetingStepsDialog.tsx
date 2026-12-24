@@ -112,7 +112,7 @@ export function MeetingStepsDialog({ steps, team, me, hour12, client, onClose }:
   };
   const list = rows ?? [], left = list.filter((r) => !done.has(r.key) && r.step.kind !== "person"), finished = rows !== null && left.length === 0;
   return (
-    <Dialog title={`Next steps from ${cut(steps.title, 60)}`} sub={steps.when || undefined} width={520} onClose={() => { if (!working.current) onClose(); }}
+    <Dialog title={`Next steps from ${cut(steps.title, 60)}`} sub={steps.when || undefined} width={520} class="ms-list" onClose={() => { if (!working.current) onClose(); }}
       footer={<>
         {rows && !finished && <span class="ms-reach grow">{reachSaid(waits, label, team)}</span>}
         <Button disabled={busy !== null} onClick={onClose}>{finished || done.size ? "Close" : "Cancel"}</Button>
@@ -120,7 +120,7 @@ export function MeetingStepsDialog({ steps, team, me, hour12, client, onClose }:
       </>}>
       <div class="next-steps">
         {!rows ? <p class="who-say" role="status"><Spinner /> Looking at the Board…</p> : <>
-          <p class="who-say">{finished ? "All of it is dealt with." : "Suggested by the Agent. Nothing is added until you press Add."}</p>
+          <p class="who-say">{!finished ? "Suggested by the Agent. Nothing is added until you press Add." : done.size ? "What you ticked is added." : "Suggested by the Agent."}</p>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
           <ul role="list" class="ns-list" aria-label="Next steps">
             {list.map((r) => {

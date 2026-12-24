@@ -2870,11 +2870,6 @@ export function App() {
         <CatchUpDialog list={caught} state={talk.state === "failed" ? "failed" : talk.state === "ready" ? "ready" : "opening"} me={me} onRetry={talk.retry} onClose={closeCaught}
           onOpenEvent={(o) => { closeCaught(); openOccurrence(o); }} />
       )}
-      {toLookOver && !open && (stepsClient(toLookOver.steps).current()
-        ? <MeetingStepsDialog key={toLookOver.key} steps={toLookOver.steps} team={scope.kind !== "personal"} me={[me.id]} hour12={hour12} client={stepsClient(toLookOver.steps)} onClose={closeLookOver} />
-        : <Dialog title="Next steps from another place" width={440} onClose={closeLookOver} footer={<Button kind="primary" onClick={closeLookOver}>Close</Button>}>
-            <p class="who-say">These next steps are from a meeting in another workspace or project. Open that one, then open them again from the chat.</p>
-          </Dialog>)}
       {stepsOpen && stepsShown && (
         <NextStepsDialog talk={talk} me={me} now={now} onClose={() => setStepsOpen(false)}
           onOpenEvent={(s) => { setStepsOpen(false); openMeeting(s); }} />
@@ -2974,6 +2969,12 @@ export function App() {
           onClose={() => setOpen(null)}
         />
       )}
+      {/* Last, so that it lies over an event that is still open: that event may be where the Agent was asked. */}
+      {toLookOver && (stepsClient(toLookOver.steps).current()
+        ? <MeetingStepsDialog key={toLookOver.key} steps={toLookOver.steps} team={scope.kind !== "personal"} me={[me.id]} hour12={hour12} client={stepsClient(toLookOver.steps)} onClose={closeLookOver} />
+        : <Dialog title="Next steps from another place" width={440} onClose={closeLookOver} footer={<Button kind="primary" onClick={closeLookOver}>Close</Button>}>
+            <p class="who-say">These next steps are from a meeting in another workspace or project. Open that one, then open them again from the chat.</p>
+          </Dialog>)}
     </main>
   );
 }

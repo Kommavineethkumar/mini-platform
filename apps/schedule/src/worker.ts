@@ -12,9 +12,9 @@ import { eventWhen, type EventWhen } from "./eventWhen";
 import { ORIGINS_KEY, readOrigins } from "./origin";
 import { originEvents, type OriginEvents } from "./originEvents";
 import { riverLab } from "./river";
-import { byRecipes, chatReadsPrivate, listEvents, mayReadPrivate, recipesReadPrivate } from "./agentEvents";
-import { withText } from "./eventsText";
-import { type EventAsk, type OneEvent, oneEvent, whenWords } from "./oneEvent";
+import { byRecipes, chatReadsPrivate, listEvents, localStamp, mayReadPrivate, recipesReadPrivate } from "./agentEvents";
+import { dayWords, withText } from "./eventsText";
+import { type EventAsk, type OneEvent, oneEvent } from "./oneEvent";
 import { gatherBrief, meetingAsked, notesTextOf, peopleOn, type BriefAsk, type BriefClient, type MeetingBrief } from "./meetingBrief";
 import { offerSteps, type StepsAnswer } from "./meetingSteps";
 import { readLeft } from "./cameOfIt";
@@ -433,7 +433,7 @@ export default defineWorker<ScheduleActions>({
     const { onlyMe, me, found } = await meetingFound(ctx, input && { ...input, when: input.when ?? "last" });
     const { value } = found.at, { workspace, project } = ctx.context;
     return offerSteps(input, {
-      event: found.key, title: clean(value.title, 120) || "An event", when: whenWords(value.start, value.end), onlyMe: onlyMe.has(found.s), isPrivate: found.s.private, people: peopleOn(value, found.s.private, me),
+      event: found.key, title: clean(value.title, 120) || "An event", when: dayWords(localStamp(value.start)), onlyMe: onlyMe.has(found.s), isPrivate: found.s.private, people: peopleOn(value, found.s.private, me),
       notes: await notesTextOf(briefClient(ctx), found), workspace, project: project ?? undefined,
     });
   },

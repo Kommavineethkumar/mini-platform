@@ -23,6 +23,7 @@ import { ReplyWithTable } from "../CompareCard";
 import type { Controller, UiState } from "../controller";
 import { useFlowedText } from "../flow";
 import { Markdown } from "../markdown";
+import { MeetingOffers } from "../MeetingOffer";
 import { useSentMotion } from "../motion";
 import { stepTitleMasked } from "../numbersShown";
 import { AskCard, LiveDur, QuietLiveSteps, RequestCard, STATUS_LABEL, StepsBlock } from "../parts";
@@ -378,6 +379,7 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
         : <Fragment key={p.stepId}><Answered lines={answered.get(p.stepId)} />{p.stepId === agentAt && used}</Fragment>))}
       {(writing || !agentAt || !placed.has(agentAt)) && used}
       {!writing && [...answered].filter(([id]) => !placed.has(id)).map(([id, lines]) => <Answered key={id} lines={lines} />)}
+      {!live && <MeetingOffers run={run} c={c} />}
       {needs}
       {run.status === "error" && run.error && <div class="pn-error" title={run.error}>{runFailureWords(run.error)?.text ?? run.error}</div>}
     </div>

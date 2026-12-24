@@ -3,7 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { asha, ben, button, click, handOver, lab, me, press, root, row, setUp, tearDown } from "./labsHarness";
+import { asha, ben, button, click, field, handOver, lab, me, press, root, row, setUp, tearDown, type } from "./labsHarness";
 
 vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
@@ -117,4 +117,18 @@ it("does not hand the Agent an event only the person sees until they let Chat re
   await press("Prepare me");
   expect(lab.openView).not.toHaveBeenCalled();
   expect(document.body.textContent).toContain("Let Chat read my Only me events");
+});
+
+it("lies over the event the Agent was asked from, which stays open with what was typed in it", async () => {
+  await start();
+  await handOver({ eventId: "a", day: "2024-02-05" });
+  await settle();
+  await type("Title", "Launch review, part 2");
+  await handOver(params());
+  await settle();
+  const dialogs = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')];
+  expect(dialogs.map((d) => !!d.querySelector(".ms-row"))).toEqual([false, true]);
+  await press("Cancel", dialogs[1]);
+  expect(rows()).toHaveLength(0);
+  expect(field("Title").value).toBe("Launch review, part 2");
 });
