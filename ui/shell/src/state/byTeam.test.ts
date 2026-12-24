@@ -147,6 +147,14 @@ describe("what it finds", () => {
       .toEqual(["launch", "ship it", "pricing", "", null, null, null]);
   });
 
+  it("offers a who without its time, then whatever anybody did", () => {
+    const wide = (typed: string) => { const b = readByTeam(typed, r, known); return b && widerTeam(b); };
+    expect(wide("who shared budget today")?.typed).toBe("who shared budget");
+    expect(wide("who shared budget")).toEqual({ typed: "who worked on budget", says: "everyone who did something with it" });
+    expect(wide("who worked on budget")).toBeNull();
+    for (const t of ["who shared budget", "who handed over budget", "who changed budget", "who worked on budget"]) expect(read(t), t).toContain("[budget] +each");
+  });
+
   it("leaves a who alone that names nothing of the team's", () => {
     expect(["who changed this", "who changed it", "who changed", "who is priya", "who shared anything", "who to call"].map(read)).toEqual([null, null, null, null, null, null]);
   });

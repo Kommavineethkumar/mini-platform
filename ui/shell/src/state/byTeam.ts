@@ -262,7 +262,11 @@ export const mayMiss = (b: ByTeam, index: TeamIndex): boolean => index.changesFr
 /** The phrase to offer when this one found nothing, without its time, app and words; null when it has none of them. */
 export function widerTeam(b: ByTeam): { typed: string; says: string } | null {
   if (!b.span && !b.app && !b.words) return null;
-  if (b.each && b.span) return { typed: `who ${b.what === "any" ? "worked on" : b.what === "handed" ? "handed over" : b.what} ${b.words || b.app?.name}`, says: "any time" };
+  if (b.each) {
+    // The same without its time, else whatever anybody did with it.
+    const it = b.words || b.app?.name || "", did = { any: "worked on", shared: "shared", handed: "handed over", changed: "changed", said: "discussed", decided: "decided" }[b.what];
+    return b.span ? { typed: `who ${did} ${it}`, says: "who did at any time" } : b.what === "any" ? null : { typed: `who worked on ${it}`, says: "everyone who did something with it" };
+  }
   const name = b.by.who === "people" ? b.by.names[0] : undefined, to = b.to?.who === "me" ? "me" : b.to?.who === "people" ? b.to.names[0] : "";
   if (to) return { typed: `handed to ${to}`, says: `everything handed to ${to === "me" ? "you" : to}` };
   if (name) return { typed: `from ${name}`, says: `everything from ${name}` };
