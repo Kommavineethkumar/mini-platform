@@ -20,7 +20,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- list */
 .bi-groups { display: flex; flex-direction: column; gap: var(--sp-5); }
-.bi-group { padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.bi-group { padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; }
 .bi-group[data-now] { color: var(--ink); }
 .bi-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
 /* A bill on its way to another card (the kit's useListMotion lifts it) is not cut off by the edge of the one it goes to. */
@@ -37,7 +37,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bi-fact { display: inline-block; max-width: 100%; }
 .bi-when { color: var(--ink2); }
 .bi-when[data-now] { font-weight: var(--fw-semibold); }
-.bi-amount { white-space: nowrap; color: var(--ink); }
+.bi-amount { white-space: nowrap; color: var(--ink); font-variant-numeric: tabular-nums; }
 .bi-cost { min-width: 5em; text-align: end; }
 .bi-cost .bi-amount { font-weight: var(--fw-medium); }
 .bi-about { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
@@ -71,10 +71,10 @@ button.bi-bar:hover { background: var(--c-row-hov-c, var(--hover)); }
 .bi-beside:focus { outline: none; }
 .bi-beside:focus-visible > .bi-beside-card { outline: 2px solid var(--focus-ring); }
 .bi-beside-head { display: flex; align-items: flex-start; gap: var(--sp-2); padding-bottom: var(--sp-2); }
-.bi-beside-head h2 { flex: 1; min-width: 0; font-size: var(--fs-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.bi-beside-head h2 { flex: 1; min-width: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
 .bi-page { display: flex; flex-direction: column; gap: var(--sp-4); }
 .bi-top { display: grid; gap: var(--sp-1); }
-.bi-price-now b { font-size: var(--fs-head); font-weight: var(--fw-semibold); }
+.bi-price-now b { font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); font-variant-numeric: tabular-nums; }
 .bi-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .bi-grow { flex: 1; }
 .bi-facts { display: grid; gap: var(--sp-15); }

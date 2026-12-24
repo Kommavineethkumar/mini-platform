@@ -6,6 +6,7 @@ import { childAskLine, shownRunStatus } from "./childRequests";
 import type { FamilyView } from "./agents/family";
 import { haltedSummary } from "./halted";
 import { plainTextOf } from "./MessageMenu";
+import { runFailureWords } from "./runFailure";
 import { shownMasked, stepTitleMasked } from "./numbersShown";
 import { numbersMasked } from "../core/stain-number";
 import { askedOf } from "./waitingCard";
@@ -58,6 +59,8 @@ export function runSaid(view: FamilyView, run: Run | undefined, name = "The agen
     return { key: `${id}:working`, text: `${name} is working.`, kind: "live" };
   }
   const end = (text: string): RunSaid => ({ key: `${id}:${status}`, text, kind: "end" });
+  const failure = status === "error" ? runFailureWords(run.error) : undefined;
+  if (failure) return end(`${name} could not answer. ${failure.text}`);
   if (status === "error") return end(sentence(`${name === "The agent" ? "The run" : `${name}'s run`} failed: ${cut(run.error ?? "unknown error")}`));
   if (status === "interrupted") return end("The run was interrupted. You can resume it.");
   if (status === "stopped") return end(`The run stopped. ${haltedSummary(run, 0, shownMasked)?.lead ?? ""}`.trim());

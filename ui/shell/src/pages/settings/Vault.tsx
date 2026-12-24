@@ -1,6 +1,6 @@
 // Vault (V1): status, items list, create / edit / delete, explicit reveal. Secrets stay hidden until Show.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, KV, Pill, Segmented, Select, TextArea, ago, textPx } from "@mini/kit";
+import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, KV, Pill, Segmented, Select, TextArea, ago } from "@mini/kit";
 import { api, type VaultItemMeta } from "../../api/client";
 import { vaultLocked, vaultTick } from "../../state";
 import { useAction, useLoad, useNow, useRowMotion, useSettlePicked, useWatch } from "../common/hooks";
@@ -195,8 +195,8 @@ function Detail({ item, onEdit, onDelete, toast }: { item: VaultItemMeta; onEdit
       <div class="vault-head">
         <Avatar name={item.title} size={40} />
         <div>
-          <div style={{ fontSize: textPx(17), fontWeight: 650, overflowWrap: "anywhere" }}>{item.title}</div>
-          <div class="muted" style={{ fontSize: textPx(12.5) }}>{kind?.label ?? item.kind} · updated {ago(item.updatedAt).replace("Just", "just").replace("Yesterday", "yesterday")}</div>
+          <div style={{ fontSize: "var(--fs-lg)", fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{item.title}</div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{kind?.label ?? item.kind} · updated {ago(item.updatedAt).replace("Just", "just").replace("Yesterday", "yesterday")}</div>
         </div>
         {item.kind === "portal_token" ? <Pill>Managed by Mini</Pill> : <><Button icon="edit" onClick={onEdit}>Edit</Button><Button kind="danger" onClick={onDelete}>Delete</Button></>}
       </div>

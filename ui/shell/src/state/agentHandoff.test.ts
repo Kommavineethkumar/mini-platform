@@ -126,3 +126,18 @@ describe("a link to put on a task is asked about once", () => {
     expect(withoutHandoff("dev.mini.notes", page)).toBe(page);
   });
 });
+
+describe("a session to begin in Creative fills its form once", () => {
+  const CREATIVE = "dev.mini.creative", begin = { begin: { title: "Pricing ideas", kind: "brainstorm" } };
+  it("leaves the pane once its frame has it, and is not kept in anything saved", () => {
+    expect(withoutHandoff(CREATIVE, begin)).toBeUndefined();
+    const l = toLayout({ mode: 1, items: [{ id: "a", appId: CREATIVE, viewId: "main", slot: "pane", params: begin }] });
+    expect(fromLayout(l).items[0]?.params).toBeUndefined();
+  });
+  it("does not touch the session that was open, or another app's params", () => {
+    const open = { session: "s1", title: "Offsite", kind: "review" };
+    expect(withoutHandoff(CREATIVE, open)).toBe(open);
+    expect(withoutHandoff("dev.mini.notes", begin)).toBe(begin);
+    expect(restingParams("dev.mini.notes", begin)).toBe(begin);
+  });
+});

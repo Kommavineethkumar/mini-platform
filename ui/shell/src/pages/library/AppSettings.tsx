@@ -1,7 +1,7 @@
 // App settings page (L3): grants with revoke, settings form from the manifest, exported actions, data, uninstall.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree, Manifest, SettingDef, TrustLine as HostTrustLine } from "@mini/types";
-import { Banner, Button, ErrorNote, Field, Icon, localKeys, Locked, Pill, Radio, reducedMotion, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
+import { Banner, Button, ErrorNote, Field, Icon, localKeys, Locked, Pill, Radio, reducedMotion, Section, SettingRow, Select, Table, TextArea, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { hereWords } from "../common/hereWords";
@@ -347,7 +347,7 @@ export function AppSettings(props: {
           <AppIcon appId={a.id} name={m.name} category={m.category} size={48} />
           <div style={{ flex: "1 1 200px", minWidth: 0 }}>
             <h1 class="t-head" style={{ margin: 0 }}>{m.name}</h1>
-            <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{kindLabel(rich as never)} · Made by {m.publisher.name} · Version {a.version}</div>
+            <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{kindLabel(rich as never)} · Made by {m.publisher.name} · Version {a.version}</div>
           </div>
           {a.source === "dev" && <Pill kind="progress">Dev</Pill>}
           {!a.enabled && <Pill>Disabled</Pill>}
@@ -403,7 +403,7 @@ export function AppSettings(props: {
           {labTouch.value && <ErrorNote error={dontAllow.error} />}
           <ErrorNote error={revoke.error} />
           <div class="lib-access"><Table
-            empty={<div class="muted" style={{ padding: "var(--sp-25) var(--sp-05)", fontSize: textPx(12.5) }}>It asks for nothing you need to allow.</div>}
+            empty={<div class="muted" style={{ padding: "var(--sp-25) var(--sp-05)", fontSize: "var(--fs-sm)" }}>It asks for nothing you need to allow.</div>}
             rows={access}
             columns={[
               // The plain name leads, with what it is for under it; the exact id is the name's tip, for whoever needs it. The cell
@@ -434,8 +434,8 @@ export function AppSettings(props: {
           {rich.updateError && <Banner tone="danger" role="note">The last update did not work: {rich.updateError.message}</Banner>}
           <div data-testid="update-history">
             <div class="cap" style={{ margin: "var(--sp-15) 0" }}>Update history</div>
-            {history.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No updates yet.</div>
-              : history.map((h, i) => <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: textPx(12.5), padding: "var(--sp-1) 0", borderTop: i ? "1px solid var(--hair)" : undefined }}><span style={{ flex: 1 }}>{historyText(h)}</span>{h.at && <span class="muted num">{new Date(h.at).toLocaleDateString()}</span>}</div>)}
+            {history.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No updates yet.</div>
+              : history.map((h, i) => <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-sm)", padding: "var(--sp-1) 0", borderTop: i ? "1px solid var(--hair)" : undefined }}><span style={{ flex: 1 }}>{historyText(h)}</span>{h.at && <span class="muted num">{new Date(h.at).toLocaleDateString()}</span>}</div>)}
           </div>
         </Section></div>
 
@@ -444,11 +444,11 @@ export function AppSettings(props: {
         <HostAddOns hostId={a.id} hostName={m.name} openApp={props.openApp} toast={props.toast} onChanged={() => { void app.reload(); }} />
         {(m.widgets?.length ?? 0) > 0 && <div data-app-section="widgets"><Section title="Widgets" sub="Small live views of this app. Add them to the top bar, the sidebar or the Dashboard."><AppWidgets appId={a.id} tree={props.tree} /></Section></div>}
         {shots.length > 0 && <Section title="Screenshots"><Screenshots shots={shots} /></Section>}
-        {inside.length > 0 && <Section title="Inside this app"><ul data-testid="inside-app" style={{ margin: 0, paddingLeft: "var(--sp-4)", fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul></Section>}
+        {inside.length > 0 && <Section title="Inside this app"><ul data-testid="inside-app" style={{ margin: 0, paddingLeft: "var(--sp-4)", fontSize: "var(--fs-sm)" }}>{inside.map((t) => <li>{t}</li>)}</ul></Section>}
 
         {/* Action ids are technical: the list sits behind one press, each action's title first and its id under it. */}
         <MoreOptions summary="Technical details" name="actions"><Section title="Actions it exports" sub="What people, agents and the CLI can call.">
-          {m.actions.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>It exports no actions.</div> : (
+          {m.actions.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>It exports no actions.</div> : (
             <div>
               {m.actions.map((act) => {
                 const acc = agentAccess(act.sideEffect);
@@ -493,7 +493,7 @@ export function AppSettings(props: {
           </div>
           <ErrorNote error={toggle.error} />
         </Section></div>
-        {m.capabilities.length > 0 && <Section title="What it asks to use"><p data-testid="capability-summary" style={{ margin: 0, fontSize: textPx(12.5) }}>{capabilitySummary(m.capabilities)}</p></Section>}
+        {m.capabilities.length > 0 && <Section title="What it asks to use"><p data-testid="capability-summary" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{capabilitySummary(m.capabilities)}</p></Section>}
         </>}
       </Body>
 

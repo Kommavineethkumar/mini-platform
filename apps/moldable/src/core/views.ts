@@ -48,6 +48,8 @@ export interface ViewDef {
   origin: "builtin" | "tool";
   when(v: unknown): boolean;
   build(v: unknown): ViewSpec | Promise<ViewSpec>;
+  /** The part of a script's view that people use together (core/together.ts). Such a view fits no value, so it is no tab. */
+  together?(team: unknown): unknown;
 }
 
 // --- describing values ---------------------------------------------------------------------------------------------------
