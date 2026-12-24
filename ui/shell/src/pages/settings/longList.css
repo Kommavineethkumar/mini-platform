@@ -3,7 +3,7 @@
 .set-long-f { flex: 1 1 200px; min-width: 0; max-width: 420px; }
 .set-long-n { font-size: var(--fs-sm); }
 .set-long-bulk { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-inline-start: auto; }
-.set-long-more { padding: var(--sp-1) 0 var(--sp-3); border-top: 1px solid var(--hair); }
+.set-long-more { padding: var(--sp-1) 0 var(--sp-3); border-top: 1px solid var(--hair-0); }
 /* Its words start on the rows' own edge, and the fill under the pointer reaches a little past them. */
 .set-long-more > .btn { margin-inline-start: calc(-1 * var(--sp-2)); }
 /* Quicklinks: rows of fields, spaced as their editor spaces them, with no lines between. */
@@ -16,7 +16,7 @@
 :is(.ql-row:focus-within, .ql-row:hover) .ql-try, :root[data-pointer="coarse"] .ql-try { opacity: 1; }
 .ql-ed > .set-long-more { padding: 0; border-top: 0; }
 /* The rows sit in a box of their own, so the first one needs its line back when something stands above it in the card. */
-.set-long + .set-long-rows > .set-row:first-child, .set-row + .set-long-rows > .set-row:first-child { border-top: 1px solid var(--hair); }
+.set-long + .set-long-rows > .set-row:first-child, .set-row + .set-long-rows > .set-row:first-child { border-top: 1px solid var(--hair-0); }
 /* Quicklinks: Add, a file in or out, and what was done; then the few to start with. */
 .ql-add, .ql-start { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .ql-start { margin: 0; padding: 0; border: 0; min-width: 0; font-size: var(--fs-sm); }
