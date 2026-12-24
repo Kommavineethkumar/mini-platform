@@ -10,7 +10,9 @@ import { relCandidates } from "../paths";
 import type { Problem } from "../problems/list";
 
 /** A command to run: one the project offers, a line the person typed (`typed`), or one test or group of tests (`test`, plan.ts). */
-export interface Runnable { name: string; command: string; folder: string; kind: CommandKind | "typed" | "test"; does?: string }
+export interface Runnable { name: string; command: string; folder: string; kind: CommandKind | "typed" | "test"; does?: string; /** What it covers, in a few words beside its name. */ count?: string }
+/** The name of the runs of ../neartests: the tests for the files changed since the last commit. */
+export const CHANGED_RUN = "Tests for what you changed";
 /** The same one for the same command in the same folder. */
 export const runKey = (r: Pick<Runnable, "command" | "folder">): string => `${r.folder}\n${r.command}`;
 export const sameRun = (a: Runnable | null | undefined, b: Runnable | null | undefined): boolean => !!a && !!b && a.command === b.command && a.folder === b.folder;

@@ -54,6 +54,8 @@ export const LAB_MORE_WORDS: Readonly<Record<string, string>> = {
   "Earlier versions of a file": "lab-gitchanges",
   "git history": "lab-filesgit",
   "Lint": "lab-runandfix",
+  "Test what I changed": "lab-runandfix",
+  "Tests for my changes": "lab-runandfix",
   "Run lint": "lab-runandfix",
   "Fix the next error": "lab-runandfix",
   "Build a project": "lab-scripts",

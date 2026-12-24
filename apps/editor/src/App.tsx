@@ -133,6 +133,7 @@ import { RunStatus } from "./run/RunStatus";
 import { type Run, useRun } from "./run/useRun";
 import { NameActions, NamesBack, NamesPanel } from "./names/NamesViews";
 import { type Names, useNames } from "./names/useNames";
+import { NEAR_KEY, nearWords, useNearTests } from "./neartests/useNearTests";
 import { afterComeBack, cameBack, FOLDER_CAP, folderTakenBanner, folderTakenLine, type AccessWord, type Held, libraryTarget, nextTaken, STORAGE_CAP, storageTakenLine } from "./accessTaken";
 
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
@@ -172,6 +173,8 @@ const LazySetAsideDialogs = lazyModule(() => import("./setaside/SetAsideDialogs"
 const LazyChangesView = lazyModule(() => import("./commit/ChangesView").then((m) => m.ChangesView));
 /** Run and fix (Labs, ./run): the list to pick from and the results load with the first press. */
 const LazyRunPicker = lazyModule(() => import("./run/RunPicker").then((m) => m.RunPicker));
+/** From a file to its tests (./neartests): the short list when several fit, loaded with the first one. */
+const LazyNearPanel = lazyModule(() => import("./neartests/NearPanel").then((m) => m.NearPanel));
 const LazyRunResults = lazyModule(() => import("./run/RunViews").then((m) => m.RunResults));
 /** From a part of a page to its code (./frompage): loads when a part arrives from the Browser. */
 const LazySaved = lazyModule(() => import("./site/SavedCard").then((m) => m.SavedCard));
@@ -2226,6 +2229,9 @@ export function App() {
   }, active, quick || find !== null || parts !== null);
   /** Errors from your last run, in the code (Labs, ./runerrors): what the last command in Terminal named, marked in the files. With Run and fix on too, the run that finished last is the one shown. */
   const runErrors = useRunErrors({ view, active: activeRef, front: active, files: tabs, desk: run.desk, saved: (p) => saved.current.get(p), docOf: (p) => stateOf(p)?.doc, shows: textShows, open: (p, at) => openFile(p, at) });
+  /** From a file to its tests and back, and the tests for what changed (./neartests). */
+  const near = useNearTests({ view, active: activeRef, tabs: tabsRef, docOf: (p) => stateOf(p)?.doc, openFile, ask: (a, title) => { void sendAsk(a, a.data.prompt, title); }, seq: contextSeq, turns: folderTurns, folderTaken,
+    clearWay: () => { setQuick(false); setFind(null); setParts(null); setAskMenu(null); setMoreMenu(null); if (names.panel) names.close(); } }, quick || find !== null || parts !== null || !!names.panel || run.picker);
   runSaved.current = run.saved;
   /** Your page, checked as you save (Labs, ./site): the errors of the page being built, which the Browser tells, marked in the files. */
   const page = useSite({ view, active: activeRef, front: active, files: tabs, saved: (p) => saved.current.get(p), docOf: (p) => stateOf(p)?.doc, open: (p, at) => openFile(p, at), all: allFiles });
@@ -3006,7 +3012,8 @@ export function App() {
   const runOver = commits.open ? { ...run, panel: false, setPanel: () => { commits.leave(); run.setPanel(true); } } : run;
   // Reached from the status bar with Changes open too. They stand over it then: what is under it takes no key and no press.
   const asks = <>
-    {run.picker && <LazyRunPicker run={run} desk={run.desk} held={viewsHeld} onLibrary={openLibrary} />}
+    {run.picker && <LazyRunPicker run={run} desk={run.desk} held={viewsHeld} onLibrary={openLibrary} changed={near.changedRuns} />}
+    {near.panel && <LazyNearPanel near={near} />}
     {places.shown && <LazyPlacesPanel key={places.asking ? "ask" : "list"} places={places} error={index.error} onRetry={() => void loadIndex(true)} held={viewsHeld} onLibrary={openLibrary} onClose={() => { places.hide(); view.current?.focus(); gridLink.focus(); }} />}
   </>;
   return (
@@ -3195,7 +3202,7 @@ export function App() {
           {find !== null && <LazyFindInFiles key={findTurn} initial={find} memory={findPlace} run={runSearch} replace={replaceFiles} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); gridLink.focus(); }} />}
         </div>
 
-        {commits.open && <LazyChangesView git={git.one ? git : undefined} aside={aside} host={commits.host} memory={commits.memory} unsaved={tabs.filter((t) => t.dirty && t.kind === "text" && !t.draft && !t.unavailable).map((t) => t.path)} taken={folderGone} places={{ index, loadIndex, take: places.take }}
+        {commits.open && <LazyChangesView git={git.one ? git : undefined} aside={aside} host={commits.host} memory={commits.memory} unsaved={tabs.filter((t) => t.dirty && t.kind === "text" && !t.draft && !t.unavailable).map((t) => t.path)} taken={folderGone} places={{ index, loadIndex, take: places.take }} tests={run.on ? { near, run: run.pick } : undefined}
           onOpen={(p, line) => { void openFile(p, { line }).catch(() => {}); }} onSave={(p) => { void save(false, p, true); }} onLibrary={openLibrary} onClose={() => { commits.leave(); view.current?.focus(); gridLink.focus(); }} />}
         {commits.open && asks}
         {run.on && run.desk && <LazyRunResults run={runOver} desk={run.desk} />}
@@ -3235,7 +3242,7 @@ export function App() {
         </Popover>
       )}
       {fileMenu.at && <FileMenu at={fileMenu.at} two={two} to={neighbours} draft={!!tabs.find((t) => t.path === fileMenu.at?.path)?.draft} onOpen={onTreeOpen} onRename={(path, folder) => openRename(path, folder, !fileMenu.at?.tab)} onCloseTab={closeTab} onCloseOthers={tabs.length > 1 ? closeOthers : undefined}
-        onNew={openNewFile} onTrash={neighbours.files ? trashRow : undefined} onClose={fileMenu.close} />}
+        onNear={folderGone ? undefined : near.go} onNew={openNewFile} onTrash={neighbours.files ? trashRow : undefined} onClose={fileMenu.close} />}
       {moreMenu && (
         <Popover x={moreMenu.x} y={moreMenu.y} width={272} label="More" onClose={() => setMoreMenu(null)}>
           {/* About ten rows at a time: past that the ones with a key or another place of their own wait behind More…, those first that are found most easily without it. */}
@@ -3257,6 +3264,7 @@ export function App() {
           <Rare n={11}>{showEditor && problems.on && problems.told.now().count > 0 && <MenuItem icon="warn" shortcut={formatShortcut("F8")} onClick={() => { setMoreMenu(null); problems.step(1); }}>Next problem</MenuItem>}</Rare>
           <Rare n={8}>{names.on && <MenuItem icon="code" shortcut={formatShortcut("Mod+T")} onClick={() => names.find()}>Find a name</MenuItem>}</Rare>
           <Rare n={4}>{names.on && !!renameHost.state().end?.canUndo && <MenuItem icon="undo" onClick={() => { setMoreMenu(null); void renameHost.undo().then(() => { const { end } = renameHost.state(); if (end) mini.ui.toast(end.line); }); }}>Undo the last rename</MenuItem>}</Rare>
+          <Rare n={15}>{tab && !tab.draft && !tab.unavailable && !folderGone && isText && nearWords(tab.path) && <MenuItem icon="code" shortcut={formatShortcut(NEAR_KEY)} onClick={() => { setMoreMenu(null); near.go(); }}>{nearWords(tab.path)}</MenuItem>}</Rare>
           <Rare n={5}>{lines.on && showEditor && isText && <MenuItem icon="sliders" onClick={() => { setMoreMenu(null); lines.show(); }}>Sort and tidy lines</MenuItem>}</Rare>
           {/* The status bar has it too, or the last run's list does ("Run something else…"). */}
           <Rare n={18}>{run.on && <MenuItem icon="play" shortcut={formatShortcut("Shift+F9")} onClick={() => { setMoreMenu(null); run.openPicker(); }}>Run…</MenuItem>}</Rare>

@@ -12,9 +12,10 @@ export interface CodingKeyRow extends KeyRow {
 }
 
 export const CODING_KEYS: readonly CodingKeyRow[] = [
-  { does: "Run a command of this project", keys: "Shift+F9", words: "tests test lint build script start npm", labs: ["labsRun"], lab: "Run and fix" },
+  { does: "Run a command of this project", keys: "Shift+F9", words: "tests test what i changed lint build script start npm", labs: ["labsRun"], lab: "Run and fix" },
   { does: "Run it again", keys: "F9", words: "rerun repeat command tests", labs: ["labsRun"], lab: "Run and fix" },
   { does: "Next error from your last run, or the one before", keys: "F8 Shift+F8", words: "go to failed tests fix type compile problem", labs: ["labsRunErrors", "labsRun"], lab: "Errors from your last run, in the code" },
+  { does: "Go to a file's tests, or from tests to the code", keys: "Shift+Alt+T", words: "test spec unit jump switch between implementation" },
   { does: "Changed files", keys: "Shift+Alt+G", words: "git diff status review changes since your last commit", labs: ["labsGitChanges"], lab: "Changes since your last commit" },
   { does: "Review and commit", keys: "Shift+Alt+C", words: "git stage commit message push send stash set aside discard put back changes", labs: ["labsCommit"], lab: "Review and commit" },
   { does: "Next file in Changes, or the one before", keys: "Alt+Down Alt+Up", words: "git review commit list", labs: ["labsCommit"], lab: "Review and commit" },
