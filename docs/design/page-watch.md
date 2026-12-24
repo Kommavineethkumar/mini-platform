@@ -81,11 +81,14 @@ away; any change waits for the daily summary, where the watch goes by the name o
 Under `mini serve`, which has no window, step 2 is not there and such a page is `empty` or `refused`.
 
 What a check may cost is [`core/backgroundLimits.ts`](../../apps/browser/src/core/backgroundLimits.ts): one page at a time, 30 seconds
-and 10 MB each, 500 MB a day, 15 minutes between checks. The watcher asks `admit` before each and keeps the ledger. Facts about the
-computer (battery, memory) go into `conditions` in `worker.ts`.
+and 10 MB each, 500 MB a day, 15 minutes between checks. The watcher asks `admit` before each and keeps the ledger. Before each
+check it asks the host how the computer is doing (`host.webview/conditions`): it waits while memory is short, the processor is busy, the
+battery is being saved or background work is paused, and on the battery no page is looked at more than once an hour. Between two opened
+pages it rests 15 seconds, unless the person asked for the check. The numbers, measured: [Pages loaded in the
+background](../performance/background-pages.md).
 
 The checks of all watches are one entry of the host's scheduler (`watch.tick`), every 15 minutes, or every 5 when something is
-checked more than once an hour, and there only while something is watched. "Pause background work" holds it as it does every routine.
+checked more than once an hour or the last go did not get to everything, and there only while something is watched. "Pause background work" holds it as it does every routine.
 
 ## The page is a stranger's text
 
@@ -214,7 +217,6 @@ Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.seen`, `.t
 | A tab that comes back | A `Sink` in a file of its own, added to `SINKS` in `tell.ts` |
 | Bills, Trips and other apps | `create` with `ref`, and `call` or `events` |
 | The agent | The actions as they are. Creating and checking ask first (`external`) |
-| Battery and memory | `conditions` in `worker.ts` |
 
 ## A log
 

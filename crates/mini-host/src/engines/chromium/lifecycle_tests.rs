@@ -1776,6 +1776,26 @@ async fn reap_idle_keeps_the_personal_browser_only_while_in_the_foreground() {
     assert!(a.stopping());
 }
 
+/// A private browser has nothing to keep warm: it goes half a minute after its last page, while the others wait out the idle time.
+#[tokio::test]
+async fn reap_idle_stops_a_private_browser_sooner() {
+    let f = Fixture::new().await;
+    *f.cr.idle.lock().unwrap() = Some(IDLE_DEFAULT);
+    let (private, private_done) = controlled_browser(&f, Store::Private, false);
+    let (agent, _agent_done) = controlled_browser(&f, Store::Agent, false);
+    private_done.send(true).unwrap();
+    let used = |ago: Duration| {
+        for b in [&private, &agent] {
+            *b.last_used.lock().unwrap() = Instant::now().checked_sub(ago).expect("a clock that has run for a minute");
+        }
+    };
+    used(IDLE_PRIVATE / 2);
+    assert_eq!(f.cr.reap_idle().await, 0, "a page closed a moment ago may be followed by another");
+    used(IDLE_PRIVATE);
+    assert_eq!(tokio::time::timeout(Duration::from_secs(5), f.cr.reap_idle()).await.expect("the private stop ends on exit"), 1);
+    assert!(private.stopping() && !agent.stopping());
+}
+
 #[tokio::test]
 async fn clear_store_deletes_only_that_project_profile() {
     let dir = tempfile::tempdir().unwrap();
