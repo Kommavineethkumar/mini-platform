@@ -102,7 +102,7 @@ export function App() {
   useEffect(() => { if (sharing && !sharingNow) setSharing(null); }, [sharing, sharingNow]);
   const held = useRef((): boolean => false);
   held.current = () => panelHeld.current || !!sharingNow;
-  const shareResult = (recipe: Recipe) => (run: RunRecord) => { if (team) setSharing({ team: team.id, recipe, run }); };
+  const shareResult = (recipe: Recipe, run: RunRecord) => { if (team) setSharing({ team: team.id, recipe, run }); };
   const [asking, setAsking] = useState(false);
   const onShow = panel.kind === "shared" ? team?.items.find((t) => t.key === panel.key) : panel.kind === "detail" ? team?.own(panel.id) : undefined;
   const result = panel.kind === "result" ? team?.results.find((r) => r.key === panel.key) : undefined;
@@ -387,7 +387,7 @@ export function App() {
             {week.on && !!d.routines?.length && <RoutineViewSwitch week={week} />}
             {week.view === "week" && d.routines?.length ? (
               <Week rows={d.routines} onOpen={week.openInList} onList={() => week.setView("list")} onRecipes={() => setTab("recipes")} />
-            ) : <Routines rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} historyVersion={historyVersion} tz={tz} refresh={d.refresh} dry={dryRoutine} runDetail={runDetail} actions={d.actions} shownRun={shownRun} onShowRun={setShownRun} share={(recipe, run) => <ShareResultButton run={run} team={team} onShare={shareResult(recipe)} />}
+            ) : <Routines rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} historyVersion={historyVersion} tz={tz} refresh={d.refresh} dry={dryRoutine} runDetail={runDetail} actions={d.actions} shownRun={shownRun} onShowRun={setShownRun} share={(recipe, run) => <ShareResultButton run={run} team={team} onShare={(r) => shareResult(recipe, r)} />}
               onEdit={(r) => {
                 // A note's schedule is changed where the note is: its copy, inputs and time are set from the note's run block.
                 if (r.note) mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId: r.note.noteId } });
@@ -406,7 +406,7 @@ export function App() {
       {panel.kind === "detail" && find(panel.id) && (
         <Detail key={panel.id} recipe={find(panel.id)!} presetInputs={panel.inputs} names={panel.names} routines={routinesByRecipe.get(panel.id)} actions={d.actions} onRunsChanged={d.refresh} installed={d.installed} catalogue={d.catalogue} onClose={close} onHeld={onHeld}
           team={team} onShared={(key, suggest) => setPanel({ kind: "shared", key, suggest })}
-          onShareResult={shareResult(find(panel.id)!)} onEdit={() => editRecipe(panel.id)}
+          onShareResult={shareResult} onEdit={() => editRecipe(panel.id)}
           onRoutine={(inputs) => setPanel({ kind: "routine", recipeId: panel.id, inputs })} />
       )}
       {panel.kind === "choose" && (
