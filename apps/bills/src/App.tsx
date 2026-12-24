@@ -236,7 +236,7 @@ export function App() {
   };
   const onSubPage = {
     onResume: (r: Row) => quick(() => subs.resume(r), `In use again: ${r.sub.name}`),
-    onAsk: (r: Row, on: boolean) => quick(() => subs.question(r, on), `${on ? "Asked everyone" : "No longer asked"}: ${r.sub.name}`, on ? `Who has not said lately whether they use it is asked in ${team}'s list.` : undefined),
+    onAsk: (r: Row, on: boolean) => quick(() => subs.question(r, on), `${on ? "Asked everyone" : "No longer asked"}: ${r.sub.name}`, on ? "Those who said so lately are not asked again." : undefined),
     onLookAfter: (r: Row) => quick(() => subs.lookAfter(r), `You look after ${r.sub.name}`),
     onEdit: (r: Row) => setDialog({ kind: "retell", row: r }),
     onStop: (r: Row) => quick(async () => { const back = await subs.stop(r); setSubOpen(null); return back; }, `Off ${team}'s list: ${r.sub.name}`),
