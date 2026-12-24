@@ -8,8 +8,8 @@ import { fetchCopy, OFFLINE, ShareProblem } from "../../core/team/copy";
 import { type Check, checkCheck, type Checks, CHECKS_ROOM, checksOf, NO_CHECKS } from "../../core/team/checks";
 import { type Device, type DeviceKv, deviceFor, type Mine } from "../../core/team/device";
 import { markOf } from "../../core/team/fresh";
-import { checkAnswer, clearChecks, clearParts, clearTips, type Desk, dropTip, dropTop, endShares, finishPart, follow, givePart, hush, keepTop, type ListRoom, markUsed, type Parcel, shareChat, stopSharing, suggest, sweep, sweepChecks, sweepDoing, sweepNext, sweepParts, sweepTips, sweepTop, takePart, tell, uncheckAnswer, unfollow, updateChat } from "../../core/team/jobs";
-import { checksNow } from "../../core/team/look";
+import { checkAnswer, clearChecks, clearParts, clearTips, clearWatches, type Desk, dropTip, dropTop, endShares, finishPart, follow, givePart, hush, keepTop, type ListRoom, markUsed, type Parcel, shareChat, stopSharing, suggest, sweep, sweepChecks, sweepDoing, sweepNext, sweepParts, sweepTips, sweepTop, sweepWatches, takePart, tell, uncheckAnswer, unfollow, updateChat, watchChat } from "../../core/team/jobs";
+import { checksNow, rowsNow } from "../../core/team/look";
 import { checkNext, NEXT_ROOM, startedFrom, trailOf } from "../../core/team/next";
 import { checkDoing, type DoingState, doingOf, NOW_ROOM } from "../../core/team/now";
 import { checkPart, type Part, partId, PARTS_ROOM, partsOf } from "../../core/team/parts";
@@ -17,9 +17,10 @@ import { chatRows, checkChat, CHATS_ROOM, type Choices, choicesOf, copyRoom, may
 import { newFrom, readTo } from "../../core/team/since";
 import { checkTip, NO_TIPS, type Tip, type Tips, TIPS_ROOM, tipsOf } from "../../core/team/tips";
 import { checkTop, type Top, TOP_ROOM, topOf } from "../../core/team/top";
+import { checkWatch, WATCH_ROOM, watchersOf } from "../../core/team/watch";
 import type { Controller } from "../controller";
 import { opener, teamName, useRoom } from "./rooms";
-import { tellLater, useClearTold } from "./told";
+import { tellFollowers, tellLater, useClearTold } from "./told";
 
 export type TeamState = "loading" | "failed" | "removed" | "offline" | "live";
 /** The person's own chat behind a share, compared with what they shared. */
@@ -82,6 +83,11 @@ export interface TeamHost {
   /** What is at the top can be changed now. */
   topLive: boolean;
   keep: (chat: SharedChat, on: boolean) => Promise<void>;
+  /** Who is told in their inbox when the chat is updated, those who asked first in front. */
+  watchers: (chat: SharedChat) => readonly Person[];
+  /** That can be asked for, and taken back, now. */
+  watchLive: boolean;
+  watch: (chat: SharedChat, on: boolean) => Promise<void>;
   used: (tip: Tip) => Promise<void>;
   drop: (tip: Tip) => Promise<void>;
   send: (parcel: Parcel, replaces: SharedChat | undefined, signal: AbortSignal) => Promise<SharedChat | undefined>;
@@ -111,6 +117,9 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
   const nextRoom = useRoom(mini, scope && following ? NEXT_ROOM : null, scopeKey, checkNext).room;
   const nextLive = useCollabRoom(nextRoom);
   const trail = useMemo(() => trailOf(nextLive.entries, rows), [nextLive.entries, rows]);
+  const watchRoom = useRoom(mini, scope && following ? WATCH_ROOM : null, scopeKey, checkWatch).room;
+  const watchLive = useCollabRoom(watchRoom);
+  const watchers = useMemo(() => watchersOf(watchLive.entries, rows), [watchLive.entries, rows]);
   const partRoom = useRoom(mini, scope && parting ? PARTS_ROOM : null, scopeKey, checkPart).room;
   const partLive = useCollabRoom(partRoom);
   const parts = useMemo(() => partsOf(partLive.entries, rows), [partLive.entries, rows]);
@@ -198,6 +207,12 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     void sweepTop(desk(visit.current.signal), topRoom as unknown as ListRoom).catch(() => {});
   }, [topRoom, device, topReady]);
 
+  const watchReady = !!watchRoom && watchLive.status === "live" && state === "live" && !readOnly;
+  useEffect(() => {
+    if (!watchReady || !device) return;
+    void sweepWatches(desk(visit.current.signal), watchRoom as unknown as ListRoom).catch(() => {});
+  }, [watchRoom, device, watchReady]);
+
   // A mark stays until the chat is read or the visit ends, while the device already knows these were seen.
   const [marks, setMarks] = useState<{ of: string | undefined; seen: Record<string, number> }>();
   useEffect(() => {
@@ -212,6 +227,10 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     void device.change("seen", (seen) => { for (const id of Object.keys(seen)) delete seen[id]; for (const r of rows) seen[r.id] = r.version; }).catch(() => {});
     void device.change("read", (to) => { for (const id of Object.keys(to)) if (!rows.some((r) => r.id === id)) delete to[id]; }).catch(() => {});
   }, [showing, settled, device, ids, marks?.of]);
+
+  // An update of a chat the person follows waits in their inbox for as long as it is marked here.
+  const mine = rows.flatMap((r) => { const own = watchers.get(r.id)?.find((w) => w.by.id === me?.id); return own ? [{ chat: r, name: own.by.name }] : []; });
+  useClearTold(c, scope, "follows", mine.map((m) => m.name), mine.filter((m) => markOf(m.chat, marks?.seen ?? {}, me?.id)).map((m) => m.chat.id), watchReady && showing && marks?.of === scopeKey);
 
   const copies = useRef(new Map<string, SharedCopy>());
   const news = useRef(new Map<string, number | undefined>());
@@ -291,6 +310,12 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
       if (!topRoom) throw new ShareProblem(OFFLINE);
       await (on ? keepTop : dropTop)(desk(visit.current.signal), topRoom as unknown as ListRoom, chat.id);
     },
+    watchers: (chat) => watchers.get(chat.id)?.map((w) => w.by) ?? [],
+    watchLive: watchReady,
+    watch: async (chat, on) => {
+      if (!watchRoom) throw new ShareProblem(OFFLINE);
+      await watchChat(desk(visit.current.signal), watchRoom as unknown as ListRoom, chat.id, on);
+    },
     used: async (tip) => markUsed(desk(visit.current.signal), tipDesk(), tip),
     drop: async (tip) => dropTip(desk(visit.current.signal), tipDesk(), tip),
     stop: async (chat) => {
@@ -300,6 +325,7 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
       if (topReady) await hush(topRoom as unknown as ListRoom, [chat.id]).catch(() => {});
       if (partsReady) await clearParts(partDesk(), chat.id);
       if (checksReady) await clearChecks(checkDesk(), chat.id);
+      if (watchReady) await clearWatches(watchRoom as unknown as ListRoom, chat.id);
       if (nextReady) await unfollow(nextRoom as unknown as ListRoom, [chat.id]).catch(() => {});
     },
     prepare: async (chatId) => {
@@ -321,7 +347,16 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
       const stop = new AbortController(), end = () => stop.abort(), ends = visit.current.signal;
       signal.addEventListener("abort", end);
       ends.addEventListener("abort", end);
-      try { return replaces ? await updateChat(desk(stop.signal), replaces.id, parcel) : await shareChat(desk(stop.signal), parcel); }
+      try {
+        if (!replaces) return await shareChat(desk(stop.signal), parcel);
+        const done = await updateChat(desk(stop.signal), replaces.id, parcel);
+        // Another name or note is no news to read. Nobody waits for this: the update is saved.
+        if (done && done.copy !== replaces.copy) void (async () => {
+          const people = watchReady ? watchers.get(done.id) : watchersOf(await rowsNow(open, WATCH_ROOM, checkWatch, scopeKey, ends) ?? [], [done]).get(done.id);
+          await tellFollowers(c, scope, (people ?? []).map((w) => w.by), done.id);
+        })();
+        return done;
+      }
       finally { signal.removeEventListener("abort", end); ends.removeEventListener("abort", end); }
     },
   };

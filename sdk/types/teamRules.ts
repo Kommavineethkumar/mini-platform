@@ -33,6 +33,7 @@ const RUNS_DAY_MAX = 1000;
 export const LATE_DAYS = 7;
 
 export interface Column { id: string; name: string }
+export type Milestone = Column;
 /** An app whose items a rule is for, with the name it had when the rule was written. */
 export interface App { id: string; name: string }
 /** A day that starts a rule, and nobody does. */
@@ -44,9 +45,12 @@ export type Day = "soon" | "late";
  *
  * `soon` and `late`: nobody does it. It is due the next day, or its day passed, it is not finished, and the Mini of whoever has it sees to
  * that. `label`: only for tasks that have it. `app`: only for items of that app.
+ *
+ * `all`: somebody finishes the last open task of a set, the ones with a label or the ones in a milestone.
  */
 export type When =
   | { on: "done"; label?: string } | { on: "added"; label?: string } | { on: "moved"; column: Column; label?: string } | { on: "given"; to?: Actor; label?: string } | { on: Day; label?: string }
+  | { on: "all"; label: string } | { on: "all"; milestone: Milestone }
   | { on: "kept" | "good" | "changes" | "decided" | "settled"; app?: App } | { on: "handed"; to?: Actor; app?: App };
 /** Who gets a new task: nobody yet, whoever did what started the rule, or this person. */
 export type For = "none" | "who" | Actor;
@@ -57,18 +61,24 @@ export type Step =
   | { do: "give"; to: Actor }
   | { do: "move"; column: Column }
   | { do: "label"; label: string }
+  /** For a task without one, counted from the day the rule runs. */
+  | { do: "due"; days: number }
+  /** Ask everybody how it went (lookBacks.ts). */
+  | { do: "look" }
   | { do: "hand"; to: Actor }
   | { do: "note"; title: string }
   | { do: "event"; title: string; /** From 1, the next day. */ days: number; /** Minutes from midnight, on the clock of whoever set it off. */ at: number };
 export type On = When["on"];
 export type Do = Step["do"];
-const TASK_ON: readonly On[] = ["done", "moved", "added", "given", "soon", "late"];
+const TASK_ON: readonly On[] = ["done", "all", "moved", "added", "given", "soon", "late"];
 /** The day it is due starts it, so it runs for whoever has the task. */
 export const startsByDay = (on?: On): on is Day => on === "soon" || on === "late";
 /** A task starts it, by the Portal's own word; anything else is an item in any app. */
 export const startsWithTask = (on: On): boolean => TASK_ON.includes(on);
-/** What a rule may do about what starts it: only a task has a column, and what was just handed over is not handed on. */
-export const stepsFor = (on: On): readonly Do[] => (startsWithTask(on) ? ["task", "say", "give", "move", "label", "shelf", "note", "event"]
+/** What a rule may do about what starts it: only a task has a column, and what was just handed over is not handed on. A set of tasks is no
+ *  one item: what is done about it is new. A day is for work to come, and a look back for what is behind the team. */
+export const stepsFor = (on: On): readonly Do[] => (on === "all" ? ["look", "task", "say", "note", "event"]
+  : startsWithTask(on) ? (["task", "say", "give", "move", "label", "due", "shelf", "look", "note", "event"] as const).filter((d) => (d !== "due" || on === "added" || on === "moved" || on === "given") && (d !== "look" || on === "done"))
   : (["task", "say", "hand", "shelf", "note", "event"] as const).filter((d) => !(on === "kept" && d === "shelf") && !(on === "handed" && d === "hand") && !(on === "settled" && d === "say")));
 /** Its data is a person's own, also where the app is used in a team: nothing done there starts a rule. */
 export const RULES_LEAVE: ReadonlySet<string> = new Set([MINI.vault, MINI.capital, MINI.spending, MINI.keepintouch, MINI.sysmon]);
@@ -85,7 +95,8 @@ export interface Rule extends RuleWords {
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 export const ruleLine = oneLine;
 const person = (v: unknown): Actor | null => (isObj(v) ? actor(v.id, v.name) : null);
-const column = (v: unknown): Column | null => (isObj(v) && typeof v.id === "string" && v.id.length > 0 && v.id.length <= 128 ? { id: v.id, name: ruleLine(v.name, 80) || "A column" } : null);
+const named = (v: unknown, or: string): Column | null => (isObj(v) && typeof v.id === "string" && v.id.length > 0 && v.id.length <= 128 ? { id: v.id, name: ruleLine(v.name, 80) || or } : null);
+const column = (v: unknown): Column | null => named(v, "A column");
 
 /** A label as the board keeps it. */
 export const cleanLabel = (v: unknown): string => ruleLine(v, LABEL_MAX);
@@ -93,6 +104,10 @@ const sameLabel = (a: string, b: string): boolean => a.toLowerCase() === b.toLow
 export const hasLabel = (labels: readonly string[] | undefined, label: string): boolean => !!labels?.some((l) => sameLabel(l, label));
 const APP = /^[a-z0-9][a-z0-9.-]{2,99}$/i;
 function parseWhen(v: unknown): When | null {
+  if (isObj(v) && v.on === "all") {
+    const label = cleanLabel(v.label), milestone = named(v.milestone, "A milestone");
+    return v.app != null || (v.label != null && v.milestone != null) ? null : label ? { on: "all", label } : milestone && { on: "all", milestone };
+  }
   const w = parseOn(v);
   if (!w || !isObj(v) || (v.label == null && v.app == null)) return w;
   const label = cleanLabel(v.label), app = isObj(v.app) && typeof v.app.id === "string" && APP.test(v.app.id) && !RULES_LEAVE.has(v.app.id) ? { id: v.app.id, name: ruleLine(v.app.name, 60) || "one app" } : null;
@@ -110,7 +125,8 @@ function parseOn(v: unknown): When | null {
 const whole = (v: unknown, min: number, max: number): number | null => (typeof v === "number" && Number.isInteger(v) && v >= min && v <= max ? v : null);
 function parseStep(v: unknown): Step | null {
   if (!isObj(v)) return null;
-  if (v.do === "shelf") return { do: "shelf" };
+  if (v.do === "shelf" || v.do === "look") return { do: v.do };
+  if (v.do === "due") { const days = whole(v.days, 0, DAYS_MAX); return days !== null ? { do: "due", days } : null; }
   if (v.do === "task") {
     const title = ruleLine(v.title, TITLE_MAX), to = v.to === "none" || v.to === "who" ? v.to : person(v.to);
     const days = whole(v.days, 0, DAYS_MAX);
@@ -154,6 +170,7 @@ export function whenWords(w: When): string {
   const label = whenLabel(w), task = label ? `a task labelled ${label}` : "a task", app = whenApp(w), it = app ? `something in ${app.name}` : "something";
   switch (w.on) {
     case "done": return `${task} is finished`;
+    case "all": return `all tasks ${label ? `labelled ${label}` : `in the milestone ${whenMilestone(w)?.name ?? ""}`} are finished`;
     case "added": return `${task} is added`;
     case "moved": return `${task} is moved to ${w.column.name}`;
     case "given": return `${task} is given to ${w.to?.name ?? "somebody"}`;
@@ -177,10 +194,12 @@ export function stepWords(s: Step, on?: On): string {
   switch (s.do) {
     case "task": return `add a task “${s.title}”${s.to === "none" ? "" : ` for ${s.to === "who" ? whoWords(on) : s.to.name}`}${s.days === undefined ? "" : `, due ${inDays(s.days)}`}`;
     case "shelf": return "put it on the team shelf";
-    case "say": return `write “${s.text}” on it${s.to ? ` and tell ${s.to.name}` : ""}`;
+    case "say": return `write “${s.text}” on ${on === "all" ? "the last one" : "it"}${s.to ? ` and tell ${s.to.name}` : ""}`;
     case "give": return `give it to ${s.to.name}`;
     case "move": return `move it to ${s.column.name}`;
     case "label": return `add the label ${s.label}`;
+    case "due": return `make it due ${inDays(s.days)} if it has no day yet`;
+    case "look": return `start a look back${on === "all" ? "" : " on it"}`;
     case "hand": return `hand it to ${s.to.name}`;
     case "note": return `start a note “${s.title}”`;
     case "event": return `put “${s.title}” on the Schedule ${inDays(s.days)} at ${clock(s.at)}`;
@@ -203,20 +222,25 @@ export const stepPerson = (s: Step): Actor | undefined => (s.do === "give" || s.
 export const whenPerson = (w: When): Actor | undefined => (w.on === "given" || w.on === "handed" ? w.to : undefined);
 /** The label a task has to have, if the rule asks for one. */
 export const whenLabel = (w: When): string | undefined => ("label" in w ? w.label : undefined);
+/** The milestone whose tasks have to be finished, if the rule asks for one. */
+export const whenMilestone = (w: When): Milestone | undefined => ("milestone" in w ? w.milestone : undefined);
 /** The app an item has to be in, if the rule asks for one. */
 export const whenApp = (w: When): App | undefined => ("app" in w ? w.app : undefined);
-/** What a rule names that is no longer here: its column, or somebody who has left. Null when it can do all it says. */
-export function missingIn(r: RuleWords, place: { columns: readonly Column[]; people: readonly Actor[] }): string | null {
+/** What a rule names that is no longer here: its column, its milestone, or somebody who has left. Null when it can do all it says. */
+export function missingIn(r: RuleWords, place: { columns: readonly Column[]; people: readonly Actor[]; milestones?: readonly Milestone[] }): string | null {
   const cols = new Set(place.columns.map((c) => c.id)), who = new Set(place.people.map((p) => p.id));
   const named = [r.when.on === "moved" ? r.when.column : null, ...r.does.map((s) => (s.do === "move" ? s.column : null))].filter((c) => c !== null);
   const people = [whenPerson(r.when), ...r.does.map(stepPerson)].filter((p) => p !== undefined);
   const c = named.find((x) => !cols.has(x.id)), p = people.find((x) => !who.has(x.id));
+  const m = whenMilestone(r.when);
+  if (m && place.milestones && !place.milestones.some((x) => x.id === m.id)) return `The milestone ${m.name} is no longer here.`;
   return c ? `${c.name} is no longer on the board.` : p ? `${p.name} is no longer here.` : null;
 }
-/** The rule with the names its columns, people and app have now, for a list that says them. */
-export function withNames<T extends RuleWords>(r: T, place: { columns: readonly Column[]; people: readonly Actor[]; apps?: readonly App[] }): T {
+/** The rule with the names its columns, people, milestone and app have now, for a list that says them. */
+export function withNames<T extends RuleWords>(r: T, place: { columns: readonly Column[]; people: readonly Actor[]; apps?: readonly App[]; milestones?: readonly Milestone[] }): T {
   const col = (c: Column): Column => place.columns.find((x) => x.id === c.id) ?? c, who = (a: Actor): Actor => place.people.find((x) => x.id === a.id) ?? a;
-  const app = whenApp(r.when), w = app ? ({ ...r.when, app: place.apps?.find((x) => x.id === app.id) ?? app } as When) : r.when;
+  const app = whenApp(r.when), m = whenMilestone(r.when);
+  const w: When = m ? { on: "all", milestone: place.milestones?.find((x) => x.id === m.id) ?? m } : app ? ({ ...r.when, app: place.apps?.find((x) => x.id === app.id) ?? app } as When) : r.when;
   return {
     ...r,
     when: w.on === "moved" ? { ...w, column: col(w.column) } : (w.on === "given" || w.on === "handed") && w.to ? { ...w, to: who(w.to) } : w,
@@ -229,7 +253,7 @@ export function withNames<T extends RuleWords>(r: T, place: { columns: readonly 
 /** What this person just did to a task, from the Portal's events of a few seconds, and the task as it is after them. */
 export interface TaskDid {
   added: boolean; moved: boolean; given: boolean;
-  now: { column: string; done: boolean; /** The person who has it. */ assignee: string | null; /** The bot that has it, by its address. */ bot?: string | null; labels?: readonly string[]; /** A rule added it. */ made?: boolean };
+  now: { column: string; done: boolean; /** The person who has it. */ assignee: string | null; /** The bot that has it, by its address. */ bot?: string | null; labels?: readonly string[]; milestone?: string | null; /** The day it is due. */ due?: string | null; /** A rule added it. */ made?: boolean };
 }
 /** A rule for one label leaves every task without it. */
 export const labelFits = (w: When, labels: readonly string[] | undefined): boolean => { const l = whenLabel(w); return !l || hasLabel(labels, l); };
@@ -239,10 +263,19 @@ export function fits(w: When, d: TaskDid): boolean {
   switch (w.on) {
     case "added": return d.added;
     case "done": return d.moved && d.now.done;
+    // Whether it was the last one is for the board to say (`wholeSet`).
+    case "all": return d.moved && d.now.done && (whenMilestone(w)?.id ?? d.now.milestone) === d.now.milestone;
     case "moved": return d.moved && d.now.column === w.column.id;
     case "given": return d.given && d.now.assignee !== null && (!w.to || w.to.id === d.now.assignee);
     default: return false;
   }
+}
+/** The tasks of the set a rule is for, when all of them are finished; null while one is open. The board as the Portal answers it. */
+export function wholeSet(w: When, raw: unknown): string[] | null {
+  const r = isObj(raw) ? raw : {}, b = isObj(r.board) ? r.board : {}, flow = isObj(b.reviewWorkflow) ? b.reviewWorkflow : {}, last = Array.isArray(b.columns) ? b.columns.at(-1) : null;
+  const end = typeof flow.doneColumn === "string" ? flow.doneColumn : isObj(last) ? last.id : null, label = whenLabel(w), of = whenMilestone(w)?.id;
+  const set = (Array.isArray(r.tasks) ? r.tasks : []).filter(isObj).filter((t) => (of ? t.milestoneId === of : !!label && Array.isArray(t.labels) && hasLabel(t.labels.filter((l): l is string => typeof l === "string"), label)));
+  return end && set.length && set.every((t) => t.column === end) ? set.flatMap((t) => text(t.id) ?? []).sort() : null;
 }
 /** What this person just did about an item a team has, a note or a page or a task, as Mini saw it done here. */
 export type Moment =
@@ -252,7 +285,7 @@ export const fitsMoment = (w: When, d: Moment, app: string): boolean => w.on ===
  * A step that would change nothing is not done, and not told: the task is there already, or has this person already. Nor does a task that a
  * rule added get another one from a rule: "Check it" finished would be checked, and that again, with no end.
  */
-export const needless = (s: Step, now: TaskDid["now"] | null): boolean => (!now ? false : s.do === "give" || s.do === "hand" ? s.to.id === now.assignee : s.do === "move" ? s.column.id === now.column : s.do === "label" ? hasLabel(now.labels, s.label) : s.do === "task" && !!now.made);
+export const needless = (s: Step, now: TaskDid["now"] | null): boolean => (!now ? false : s.do === "give" || s.do === "hand" ? s.to.id === now.assignee : s.do === "move" ? s.column.id === now.column : s.do === "label" ? hasLabel(now.labels, s.label) : s.do === "due" ? !!now.due : s.do === "task" && !!now.made);
 
 // ---------------------------------------------------------------- what a rule did
 
@@ -264,7 +297,10 @@ export type Back =
   | { kind: "note" | "event"; id: string; seq: number; link?: { id: string; seq: number } }
   | { kind: "give"; /** A person, or the address of a bot. */ was: string | null; to: string }
   | { kind: "move"; was: string; to: string }
-  | { kind: "label"; label: string };
+  | { kind: "label"; label: string }
+  | { kind: "due"; /** The day it was given. */ to: string }
+  /** Until somebody has written in it. */
+  | { kind: "look"; id: string };
 export interface StepDone { /** What was done, or why it was not: "Added “Check it: Launch page” for Priya". */ words: string; ok: boolean; back?: Back }
 export interface RunItem { app: string; key: string; title: string }
 export interface Run {
@@ -287,6 +323,8 @@ function parseBack(v: unknown): Back | undefined {
     const id = text(v.id), l = isObj(v.link) ? v.link : {}, link = text(l.id);
     return id && typeof v.seq === "number" ? { kind: v.kind, id, seq: v.seq, ...(link && typeof l.seq === "number" ? { link: { id: link, seq: l.seq } } : {}) } : undefined;
   }
+  if (v.kind === "due") { const to = text(v.to); return to ? { kind: "due", to } : undefined; }
+  if (v.kind === "look") { const id = text(v.id); return id ? { kind: "look", id } : undefined; }
   if (v.kind === "label") { const label = cleanLabel(v.label); return label ? { kind: "label", label } : undefined; }
   if (v.kind === "move") { const to = text(v.to), was = text(v.was); return to && was ? { kind: "move", was, to } : undefined; }
   return undefined;

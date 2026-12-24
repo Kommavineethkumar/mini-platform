@@ -75,6 +75,10 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
   teammate to take it on) and **Stop sharing…**. An owner or admin, or a
   manager in a project, can also stop one that someone else shared. Stopping asks first.
 
+- **Following a chat**: a teammate who can write turns on **Tell me when this is updated** on a chat that someone else shared. When its
+  sharer then changes what is in it, the messages or the checklist, the follower finds "Asha mentioned you in chats Ben follows" in Mini's
+  inbox, also while their Agent is closed. A new name or note alone tells nobody. The switch says that people in the workspace can see who
+  follows, and the sharer's dialog names the followers before the press that tells them. The notice is read once the chat was opened.
 - **Someone whose Agent is closed** finds it in Mini's inbox when a teammate suggests a message for their chat, finishes a part of its checklist,
   says an answer in it isn't right, or answers their question: "Ben mentioned you in chats shared by Asha". A press opens that chat or
   question. The dialog says so before the press that sends it. It is read in the inbox once it is dealt with in the Agent.
@@ -143,10 +147,10 @@ send theirs; there is no second kind of notice. Everyone there can read the chan
 thing happened and holds a link. The chat's name, the suggestion and the answer are never in it, and the link opens nothing for someone who
 can't see the chat, or once it is no longer shared. It goes out after the thing itself is saved. If it can't be sent, the thing stays and the
 writer is told that the other person will only see it in the Agent. An answer that is changed later tells nobody again.
-Each person has two channels of their own, "chats shared by Asha" and "questions from Asha": sending reads everything before it for the sender,
+Each person has three channels of their own, "chats shared by Asha", "questions from Asha" and "chats Asha follows": sending reads everything before it for the sender,
 so in one channel for all, telling a teammate something would clear one's own inbox. The Agent marks notices read up to the first one that still
 waits: a chat waits while it has a suggestion that is neither used nor dismissed, a question while it is open and has an answer that was not on
-screen in front of its owner.
+screen in front of its owner, a chat someone follows while it is still marked New or Updated for them.
 
 ## Data
 
@@ -160,6 +164,7 @@ screen in front of its owner.
 | `chat-parts` | the shared chat's id and a mark of the line: `id, by, at, is` (on it or done); never the line's words |
 | `chat-checks` | `c<token>`: `id, chat, on` (a mark of the answer, never its words), `by, at, is` (right or wrong)`, text?, tip?` (the suggestion it made) |
 | `chat-top` | the shared chat's id: `id, by, at` |
+| `chat-watch` | the shared chat's id and a mark of the person who follows it: `id, by, at` |
 | `chat-asks` | `q<token>`: `id, by, at, text, choices?, many?, closed?`; `r<token>`, one per person and question: `id, ask, by, at, picks?, text?` |
 | `chat-prompts` | one per prompt: `id, by, at, name, text` |
 | `chat-guide` | `guidelines`: `by, at, text`, changed only at the revision its writer had on screen |
@@ -178,14 +183,14 @@ Mini doesn't know is left out, so an older one shows the messages without the ch
 The device keeps, per workspace or project: which versions were seen or put away, which of the person's own chats is behind each share with the
 messages that went and those left out, and which rooms still need clearing. The guidelines a person turned on are kept beside it, as they read them. The chat's id on the device is never sent.
 
-The rooms open with the page or the dialog, and with a chat this device shared, to show what is suggested for it. When that chat has a checklist, the room of who does what opens with it. The room of checks opens with a shared chat that is being read, or taken along. The room
+The rooms open with the page or the dialog, and with a chat this device shared, to show what is suggested for it. When that chat has a checklist, the room of who does what opens with it. The room of who follows a chat opens with the list and with a chat this device shared. The room of checks opens with a shared chat that is being read, or taken along. The room
 of what is being worked on also opens while a chat the person chose to show is working. On the page a new chat starts on, the list and the questions open once the page has stood for a moment, and the list once a few words of the first message are typed. Any other chat opens no
 room. The prompts' room opens with their page and when `/` is typed in a team workspace. The room of the guidelines opens with their dialog, and while someone who turned them on has the Agent open. An agent that looks in shared chats opens the list and the copies it reads, and closes them. The room of questions opens with Shared chats and with a chat that asked one. An open question goes after 7 days, a closed one after a day.
-What a chat continues goes when either of the two is no longer shared. So does a place at the top. Checks go with their chat. Suggestions go when their chat is no longer shared, and 14 days after they were used.
+What a chat continues goes when either of the two is no longer shared. So does a place at the top. Checks go with their chat, and so does who follows it. Suggestions go when their chat is no longer shared, and 14 days after they were used.
 
 ## Limits
 
-512 KB and 2,000 messages a chat, 120 characters of name, 200 of note, 40 lines of checklist with 240 characters each, 2,000 of a suggestion, 1,000 of what isn't right, 100 checks a person and chat, 5 chats at the top. 100 prompts, 6,000 characters each. 3,000 characters of guidelines. 10 open questions a person, 1,500 characters and 12 choices each, 2,000 characters an answer. One look by an agent lists 10 chats, reads through the 24 that changed last, takes 12 seconds at most and reads 24,000 characters of one chat. An own chat
+512 KB and 2,000 messages a chat, 120 characters of name, 200 of note, 40 lines of checklist with 240 characters each, 2,000 of a suggestion, 1,000 of what isn't right, 100 checks a person and chat, 5 chats at the top. 20 followers told of one update, those who followed first. 100 prompts, 6,000 characters each. 3,000 characters of guidelines. 10 open questions a person, 1,500 characters and 12 choices each, 2,000 characters an answer. One look by an agent lists 10 chats, reads through the 24 that changed last, takes 12 seconds at most and reads 24,000 characters of one chat. An own chat
 takes what an attachment may hold (40,000 characters): the checklist first, then the newest messages, and the chip says it was cut.
 
 ## Known gaps

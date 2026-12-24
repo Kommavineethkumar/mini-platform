@@ -9,11 +9,11 @@ import { connectPreview } from "../src/ui/usePreview";
 
 /** Run a draft's worker in the pretend SDK, with no iframe: everything it posts is collected. */
 function boot(d: Draft, over: Partial<PreviewConfig> = {}) {
-  const posted: Record<string, any>[] = [];
-  let onMessage: (m: any) => void = () => {};
+  const posted: Record<string, unknown>[] = [];
+  let onMessage: (m: unknown) => void = () => {};
   const cfg = { ...previewConfig(d, { theme: "light", endpointUp: true }), ...over };
   const api = previewRuntime(cfg, { post: (m) => posted.push(m), globals: {}, onMessage: (f) => (onMessage = f) });
-  return { api, posted, send: (m: any) => onMessage(m), calls: () => posted.filter((p) => p.type === "call") };
+  return { api, posted, send: (m: unknown) => onMessage(m), calls: () => posted.filter((p) => p.type === "call") };
 }
 
 describe("the pretend SDK enforces the manifest like the host", () => {

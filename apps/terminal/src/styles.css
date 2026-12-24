@@ -188,6 +188,10 @@ b, strong { font-weight: var(--fw-semibold); }
 .term .overlay[data-ended-pane] > .mini-empty-panel { padding-inline: var(--sp-2); }
 /* The folder a new session opens in: its own line, in the terminal's letters, never broken at the middle of a name if it can be helped. */
 /* What was run there last, set as the folder above it is: a long command is cut, and whole in the title. */
+/* The foot of a pane whose shell has just ended (endedRun.tsx). It covers the last lines only when they reach down to it, and those still scroll. */
+.term .ended-here { position: absolute; z-index: 2; /* style-ok: over the terminal screen, under the lists that open over it (4) */ box-sizing: border-box; padding: var(--sp-3); pointer-events: none; }
+.term .ended-here > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--sheet); font-family: var(--sans); pointer-events: auto; }
+.term .ended-here p { flex: 1 1 200px; margin: 0; font-size: var(--fs-sm); color: var(--ink2); }
 .term .endrun { display: block; margin-top: var(--sp-2); }
 .term .endrun-cmd { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--fs-sm)/var(--lh) var(--mono); color: var(--ink2); }
 .term .endcwd { display: block; font: var(--fs-sm)/var(--lh) var(--mono); color: var(--ink2); overflow-wrap: anywhere; }
