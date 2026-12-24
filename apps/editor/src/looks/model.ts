@@ -20,6 +20,8 @@ export const OLD_MS = 30 * 86_400_000;
 
 /** What the lines were compared with. */
 export type Base = "saved" | "checkpoint" | "commit";
+/** A time in the middle of a line: "Just now" and "Yesterday" begin small there, a month does not. */
+export const mid = (when: string): string => when.replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase());
 export const BASE_WORDS: Record<Base, string> = { saved: "the saved file", checkpoint: "the last checkpoint", commit: "the last commit" };
 export type Says = "good" | "changes";
 export const SAYS: Record<Says, string> = { good: "Looks good", changes: "Needs changes" };

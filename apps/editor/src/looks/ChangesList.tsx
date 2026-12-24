@@ -4,7 +4,7 @@ import { ago, Button, LinkButton } from "@mini/kit";
 import { count, nameOf } from "../comments/model";
 import { useLooksSnap } from "./ChangePane";
 import type { Looks } from "./desk";
-import { answerWords, type Change, names, waits } from "./model";
+import { answerWords, type Change, mid, names, waits } from "./model";
 import "./looks.css";
 
 const FEW = 5;
@@ -15,10 +15,10 @@ export function ChangesList({ looks, onOpen }: { looks: Looks; onOpen(c: Change)
   const row = (c: Change) => {
     const mine = !snap.onlyLooks && waits(c, me) && names(c, me);
     return (
-      <li key={c.id}><button type="button" class="ed-cm-file ed-lk-item" title={c.path} aria-current={snap.open?.id === c.id ? "true" : undefined} data-change={c.id} onClick={() => onOpen(c)}>
+      <li key={c.id}><button type="button" class="ed-cm-file ed-lk-item" title={c.path === c.name ? undefined : c.path} aria-current={snap.open?.id === c.id ? "true" : undefined} data-change={c.id} onClick={() => onOpen(c)}>
         <span class="ed-lk-what">
           <span class="ed-lk-top"><b class="ed-lk-name">{c.name}</b>{c.n > 1 && <span class="ed-lk-ver">Version {c.n}</span>}{mine && <span class="ed-cm-tag">For you</span>}</span>
-          <span class="ed-lk-sub">{c.mine ? "You asked" : `From ${nameOf(c.by)}`}, {ago(c.closed ?? c.shared)}{c.pending ? ". Not sent yet" : ""}</span>
+          <span class="ed-lk-sub">{c.mine ? "You asked" : `From ${nameOf(c.by)}`}, {mid(ago(c.closed ?? c.shared))}{c.pending ? ". Not sent yet" : ""}</span>
           <span class="ed-lk-sub">{answerWords(c)}</span>
         </span>
       </button></li>

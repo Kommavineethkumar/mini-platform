@@ -78,7 +78,7 @@ export function AskDialog({ looks, people: desk, path, rows, ready, none, from, 
           {q && !shown.length && <p class="ed-cm-formnote" role="status">Nobody here has that name.</p>}
           {members === "asking" && <p class="ed-cm-formnote" role="status">Finding the people here…</p>}
           {members === "failed" && <p class="ed-cm-formnote" role="status">The people here could not be read. You can still ask everyone. <LinkButton size="inline" onClick={load}>Try again</LinkButton></p>}
-          {picked.size === 0 && members !== "asking" && <p class="ed-cm-formnote">{people.length ? "Choose nobody to ask everyone." : "Everyone is asked."}</p>}
+          {members !== "asking" && (people.length > 0 || picked.size === 0) && <p class="ed-cm-formnote">{people.length ? "Choose nobody to ask everyone." : "Everyone is asked."}</p>}
         </fieldset>
         <p class="ed-cm-formnote">Nobody gets a message. It shows under Comments in the Editor, for teammates with Comments on a line turned on in Settings › Labs.</p>
         {!snap.canWrite && <p class="ed-cm-formnote" role="status">{snap.onlyLooks ? "You can only look at changes here, so you can't share one." : snap.state === "loading" ? "Getting ready…" : "You are offline. You can share this when you are back online."}</p>}

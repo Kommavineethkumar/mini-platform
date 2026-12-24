@@ -11,7 +11,7 @@ import { dirname } from "../paths";
 import "../gitchanges/review.css";
 import "./looks.css";
 import type { Failed, Looks, Snap } from "./desk";
-import { type Answer, BASE_WORDS, type Change, LIMITS, type LineNote, names, placed, rowsOf, SAYS, type Side, visible } from "./model";
+import { type Answer, BASE_WORDS, type Change, LIMITS, type LineNote, mid, names, placed, rowsOf, SAYS, type Side, visible } from "./model";
 
 /** From this width of the pane on, the old and the new lines stand side by side. */
 const WIDE = 820;
@@ -69,7 +69,7 @@ function Pane({ looks, snap, change: c, onNext, onClosed }: { looks: Looks; snap
     <section ref={root} class="rv ed-lk" aria-label={`Change to ${c.name}`} onKeyDown={keys} data-mini-region="change-to-look-at" data-mini-region-label="Change to look at">
       <div class="rv-bar">
         <IconButton icon="left" label="Back" shortcut="Escape" onClick={back} />
-        <h2 ref={title} class="ed-lk-title" tabIndex={-1} title={c.path}><Icon name={fileIcon(c.name)} size={14} /><span class="n">{c.name}</span><span class="d">{visible(dir)}</span></h2>
+        <h2 ref={title} class="ed-lk-title" tabIndex={-1} title={c.path === c.name ? undefined : c.path}><Icon name={fileIcon(c.name)} size={14} /><span class="n">{c.name}</span><span class="d">{visible(dir)}</span></h2>
         {c.n > 1 && <span class="rv-of">Version {c.n}</span>}
         {c.mine && snap.canWrite && <span class="rv-acts">
           {c.closed ? <Button size="sm" disabled={snap.busy} onClick={() => setAsk("delete")}>Delete</Button> : <>
@@ -79,7 +79,7 @@ function Pane({ looks, snap, change: c, onNext, onClosed }: { looks: Looks; snap
         </span>}
       </div>
       <div class="rv-what">
-        <span>{c.mine ? "You asked" : `${nameOf(c.by)} asks you to look`}, {ago(c.shared)}{c.pending ? ". Not sent yet" : ""}</span>
+        <span>{c.mine ? "You asked" : `${nameOf(c.by)} asks you to look`}, {mid(ago(c.shared))}{c.pending ? ". Not sent yet" : ""}</span>
         {rows.length > 0 && <span class="num"><span class="add">+{stats.added.toLocaleString("en-US")}</span> <span class="del">−{stats.removed.toLocaleString("en-US")}</span></span>}
         {c.from && !c.closed && <span>Compared with {BASE_WORDS[c.from]}</span>}
         {c.left > 0 && !c.closed && <span>{count(c.left, "other changed part")} not shared</span>}
@@ -88,8 +88,8 @@ function Pane({ looks, snap, change: c, onNext, onClosed }: { looks: Looks; snap
         {snap.state === "away" && <p class="ed-lk-note" role="status">You are offline. This is what your Mini saw last. New answers show when you are back online.</p>}
         {c.words && <p class="ed-lk-words">{c.words}</p>}
         <Said change={c} me={snap.me} />
-        {c.closed ? <p class="ed-lk-note">{c.mine ? "You" : nameOf(c.by)} closed this, {ago(c.closed)}. Its lines are no longer shared.</p>
-          : <Lines {...talk} rows={rows} wide={wide} at={at} notes={here} />}
+        {c.closed ? <p class="ed-lk-note">{c.mine ? "You" : nameOf(c.by)} closed this, {mid(ago(c.closed))}. Its lines are no longer shared.</p>
+          : <>{may && <p class="ed-lk-note ed-lk-hint">Press a line number to comment on that line.</p>}<Lines {...talk} rows={rows} wide={wide} at={at} notes={here} /></>}
         {before.length > 0 && <Before notes={before} {...talk} />}
       </div>
       {error && <div class="ed-lk-foot"><ErrorNote error={error} /></div>}
