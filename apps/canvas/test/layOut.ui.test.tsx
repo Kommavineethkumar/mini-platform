@@ -500,6 +500,23 @@ describe("A table", () => {
     expect(under("Print the badges")).toBe("Doing");
   });
 
+  it("with only the first rows on the board it tells of no change, and the sheet lists a few of the others and counts the rest", async () => {
+    files.set("Seats.csv", { text: `Seat,Side\n${Array.from({ length: 200 }, (_, i) => `Row ${String.fromCharCode(97 + (i % 26))}${i},${i % 2 ? "Left" : "Right"}`).join("\n")}\n`, at: 2 });
+    await open();
+    await lay("Seats");
+    expect(bar()).toContain("with 150 sticky notes");
+    expect(sheet()?.textContent).toContain("so 50 rows stay in the table.");
+    await press(button("Put on the board"));
+    await eventually(() => expect(mark()?.textContent).toBe("In Tables"));
+    await tick(80);
+    expect(mark()?.textContent).toBe("In Tables");
+    await run("copies.table.changes", [(await kept())[0]?.frame as string]);
+    const s = dialog("Bring both up to date") as HTMLElement;
+    expect(s.querySelectorAll(".copy-row")).toHaveLength(30);
+    expect(s.textContent).toContain("20 more lines are in the table and not on the board.");
+    expect(button("Bring up to date", s).disabled).toBe(true);
+  });
+
   it("one that is here already is shown, never put twice", async () => {
     await open();
     await lay();

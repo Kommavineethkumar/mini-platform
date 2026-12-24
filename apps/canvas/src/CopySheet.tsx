@@ -7,7 +7,7 @@
 // they no longer say what this shows it answers with what they say now, which is shown in its place with a word about it.
 import { useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, ErrorNote, Icon, Segmented } from "@mini/kit";
-import { KIND_WORD, placeWords, rowSub, willDo, type KindWords } from "./copyWords";
+import { KIND_WORD, moreOutside, placeWords, rowSub, willDo, type KindWords } from "./copyWords";
 import { changeSign, firstPicks, goesTo, wordParts, type Change, type InStep, type Picks } from "./inStep";
 import "./copies.css";
 
@@ -76,6 +76,8 @@ function BothRow({ change: c, kind, chosen, readOnly, disabled, pick }: { change
   );
 }
 
+/** How many lines from a part that is not on the board are listed at once. */
+const FAR_ROWS = 30;
 const first = (words: string): string => words.split("\n", 1)[0] ?? "";
 /** The two papers behind the bar: the board with its first few notes, the note with its first lines or the table with its first rows. Only a picture of what the rest says. */
 function Papers({ now }: { now: SheetNow }) {
@@ -112,11 +114,16 @@ export function CopySheet({ now: opened, kind, frame, shared, readOnly, bring, o
     setNow(answer.now);
   };
   const what = frame ? "frame" : "board", tell = shared && board > 0 ? "Everyone on this board will see them." : left ? `${left === 1 ? "1 line is" : `${left} lines are`} waiting for your choice.` : "";
-  const group = (title: string, list: readonly Change[], none?: string) => (list.length > 0 || none) && (
-    <section class="copy-group"><h3>{title}</h3>{none && <p class="muted">{none}</p>}
-      <ul>{list.map((c) => <ChangeRow key={c.id} change={c} kind={kind} on={picks.has(c.id)} disabled={busy || !mayGo(c, readOnly)} pick={(on) => set(c.id, on ? true : undefined)} />)}</ul>
-    </section>
-  );
+  const group = (title: string, list: readonly Change[], none?: string) => {
+    // What was left out when only a part was laid out can be a thousand rows of a table: a few are enough to choose from, the next follow later.
+    const far = new Set(list.filter((c) => c.outside && !picks.has(c.id)).slice(FAR_ROWS));
+    return (list.length > 0 || none) && (
+      <section class="copy-group"><h3>{title}</h3>{none && <p class="muted">{none}</p>}
+        <ul>{list.filter((c) => !far.has(c)).map((c) => <ChangeRow key={c.id} change={c} kind={kind} on={picks.has(c.id)} disabled={busy || !mayGo(c, readOnly)} pick={(on) => set(c.id, on ? true : undefined)} />)}</ul>
+        {far.size > 0 && <p class="muted">{moreOutside(far.size, kind)}</p>}
+      </section>
+    );
+  };
   return (
     <Dialog class="copy-sheet" title="Bring both up to date" sub={`What changed on the ${what} and in its ${kind.one} since both were the same.`} width={600} onClose={onClose} first=".copy-bar .btn.primary:not(:disabled)">
       <Papers now={now} />

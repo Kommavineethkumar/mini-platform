@@ -76,6 +76,8 @@ export function rowSub(c: Change, w: KindWords): string {
   if (c.what === "place") return "";
   return c.where ? `In ${place(c.where)}` : c.kind === "new" ? "Outside the frames" : "";
 }
+/** Lines the sheet does not list one by one. */
+export const moreOutside = (n: number, w: KindWords): string => `${n.toLocaleString()} more ${n === 1 ? "line is" : "lines are"} in the ${w.one} and not on the board.`;
 export const placeWords = (title: string): string => title || "Outside the frames";
 
 /** Whether two marks under a frame this wide on screen would meet: below it, this one takes a row of its own. */
