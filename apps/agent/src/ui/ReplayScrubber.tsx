@@ -259,7 +259,7 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
     : "This is the chat as it is now. Move back to preview an earlier turn.";
   return (
     <div ref={root} class="ag-replay-scrub" role="region" aria-label="Replay this chat" onKeyDown={onKeyDown}
-      style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(max(240px, 40%), 1fr))" /* two columns at most: the full-width section below holds every track open */, gap: "var(--sp-3)", padding: "var(--sp-2) var(--sp-4)", borderBottom: "var(--bw) solid var(--hair)" }}>
+      style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, max(240px, 40%)), 1fr))" /* two columns at most: the full-width section below holds every track open */, gap: "var(--sp-3)", padding: "var(--sp-2) var(--sp-4)", borderBottom: "var(--bw) solid var(--hair)" }}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 0 }}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
         <RewindScrubber items={items} value={cur!.itemId} label="Turns of this chat" restoreLabel={busy ? "Rewinding…" : "Rewind to here"}

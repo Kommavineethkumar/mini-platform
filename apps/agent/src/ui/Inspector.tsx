@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { agoInline } from "./agoInline";
 import { FilesTree } from "./FilesTree";
 import { GraphHandoffOffer } from "./GraphHandoffOffer";
 import { costLabel } from "../core/pricing";
@@ -73,7 +74,7 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
     ["Steps", `${tools.length} action${tools.length === 1 ? "" : "s"} of ${run.maxSteps} allowed`],
     ["Tokens", `${kTokens(t.inputTokens)} in / ${kTokens(t.outputTokens)} out`],
     ["Cost", costLabel(run.cost, run.costBudgetUsd)],
-    ["Time", ended !== undefined ? dur(ended - run.startedAt) : `started ${ago(run.startedAt)}`],
+    ["Time", ended !== undefined ? dur(ended - run.startedAt) : `started ${agoInline(run.startedAt)}`],
   ];
   const cps = (conv?.checkpoints ?? []).slice().reverse();
   const restore = async (id: string) => {
@@ -128,7 +129,7 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
             {cps.map((cp) => (
               <li key={cp.id}>
                 <Icon name="history" size={12} />
-                <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{cp.label} <span class="muted ag-row-sub">{cp.files.length} file{cp.files.length === 1 ? "" : "s"} · {ago(cp.createdAt)}</span></span>
+                <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{cp.label} <span class="muted ag-row-sub">{cp.files.length} file{cp.files.length === 1 ? "" : "s"} · {agoInline(cp.createdAt)}</span></span>
                 {cp.files.length > 0 && <Button size="sm" kind="ghost" disabled={actions.busy || s.session.running} label={`Restore files of checkpoint ${cp.label}`} onClick={() => void restore(cp.id)}>{busy === cp.id ? "Restoring…" : "Restore files"}</Button>}
               </li>
             ))}
@@ -529,7 +530,7 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
                   <Icon name="doc" size={12} />
                   <span class="ag-ctx-file-text" title={f.path}>
                     <PathName path={f.path} />
-                    <span class="muted num">{f.bytes.toLocaleString("en-US")} bytes · loaded {ago(f.loadedAt)}</span>
+                    <span class="muted num ag-ctx-file-meta">{f.bytes.toLocaleString("en-US")} bytes · loaded {agoInline(f.loadedAt)}</span>
                   </span>
                   <IconButton icon="popout" size={12} label={`Open ${f.path} in Editor`} onClick={() => openFileAt(c, f.path, undefined, undefined, chatKinFrom(conv, s.runs))} />
                 </li>

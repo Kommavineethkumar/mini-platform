@@ -150,7 +150,7 @@ export function ReplayPanel({ c, itemId, locked, current, onDone, turn }: { c: C
                 // rewind still keeps or restores the file by its real path.
                 const row = <span class="ag-replay-file"><Pill kind={kind}>{label}</Pill><PathName class="p" path={shownMasked(st.path)} /></span>;
                 const reason = st.reason ? shownMasked(st.reason) : st.reason;
-                if (st.op === "skip") return <li key={st.path} title={reason}>{row}{reason && <span class="muted">{reason}</span>}</li>;
+                if (st.op === "skip") return <li key={st.path} title={reason}>{row}{reason && <span class="muted ag-rewind-why">{reason}</span>}</li>;
                 return (
                   <li key={st.path} title={keeping ? "Kept as it is now. Tick to put it back." : "Put back. Untick to keep it as it is now."}>
                     <Checkbox checked={!keeping} disabled={busy} onChange={(on) => choose(keptNow, st.path, on, setKeep)} label={row} />

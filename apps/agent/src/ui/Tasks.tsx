@@ -2,6 +2,7 @@
 // AGT-11: the header's "7-day use", Remove (with Undo) on a queued row, opening a run in a pane with the shell's Undo
 // toast, and the section titles of the flow (In progress, Queued for a slot, Last 7 days).
 // AGT-09: a going run's Pause, Take over, Hand back and Stop sit in one row menu with a help sentence each (`RunMenu`).
+import { agoInline } from "./agoInline";
 import { Button, Card, Empty, Icon, LinkButton, Pill, Popover, Skeleton, ago, textPx } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -115,7 +116,7 @@ function QueuedRow({ c, q, onRemove }: { c: Controller; q: QueuedTask; onRemove:
     <div class="trow" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
       <div style={{ flex: "1 1 180px", minWidth: 0 }}>
         <div class="t" title={q.title}>{q.title}</div>
-        <div class="s muted">{mine ? `Waits for a free slot. Queued ${ago(q.at)}.` : `Waits for a free slot in another Agent pane: remove it there. Queued ${ago(q.at)}.`}</div>
+        <div class="s muted">{mine ? `Waits for a free slot. Queued ${agoInline(q.at)}.` : `Waits for a free slot in another Agent pane: remove it there. Queued ${agoInline(q.at)}.`}</div>
       </div>
       <Pill kind="neutral" icon="clock">Queued</Pill>
       {removable && (
@@ -215,9 +216,9 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus, recoveryOpening, c
   // For interrupted runs endedAt can be the last saved heartbeat, not a finish time.
   const timing = r.status === "interrupted"
     ? r.endedAt !== undefined && Number.isFinite(r.endedAt) && r.endedAt > r.startedAt
-      ? `last recorded ${ago(r.endedAt)}` : `started ${ago(r.startedAt)}`
-    : going ? `started ${ago(r.startedAt)}`
-    : r.endedAt ? `took ${dur(r.endedAt - r.startedAt)}, ${ago(r.endedAt)}` : ago(r.startedAt);
+      ? `last recorded ${agoInline(r.endedAt)}` : `started ${agoInline(r.startedAt)}`
+    : going ? `started ${agoInline(r.startedAt)}`
+    : r.endedAt ? `took ${dur(r.endedAt - r.startedAt)}, ${agoInline(r.endedAt)}` : ago(r.startedAt);
   return (
     <div class="trow" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
       <div style={{ flex: "1 1 180px", minWidth: 0 }}>

@@ -83,7 +83,7 @@ export function TaskGraphCard({ graph, running, busy, onRun, onStop, onInspect, 
         <Pill kind={running ? "progress" : "neutral"} dot={running}>{running ? "Running" : "Task graph"}</Pill>
         <Segmented label="Show the steps as" items={VIEWS} value={view} onChange={setView} />
       </div>
-      {parked && <div>
+      {parked && <div class="ag-doc" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <p role="status" style={meta}>Parked for handoff at “{graph.nodes.find((n) => n.id === parked.reviewId)?.title ?? "review"}”. {parked.offering ? "Check the recorded offer in Portal." : "Nothing has been sent."} No steps can run while this plan is parked.</p>
         {!parked.offering && onReturnToReview && <Button size="sm" disabled={busy} onClick={() => onReturnToReview(parked.id)}>Return to local review</Button>}
         {handoffOffer}
@@ -253,7 +253,7 @@ function RecoveryCheck({ inspect, mini }: { inspect: () => Promise<GraphRecovery
     }
   };
   return (
-    <div>
+    <div class="ag-doc" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       <Button size="sm" disabled={busy} onClick={() => void check()}>{report ? "Check again" : "Check what ran"}</Button>
       {busy && <p role="status">Checking the worker records…</p>}
       {error && <p role="alert">{error}</p>}

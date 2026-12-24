@@ -1070,6 +1070,11 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 /* A fold's own children do not get the panel's gap: each step's diff stands off the one above it. */
 .ag-step-diffs > * { margin-block: var(--sp-2) 0; }
 .ag-step-diffs > summary { margin-block: 0; }
+/* An issue: its name, where and when, then what can be done with it, the first button's words under the lines above. */
+.ag-issue { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) 0; overflow-wrap: anywhere; }
+.ag-issue + .ag-issue { border-top: 1px solid var(--hair); }
+.ag-issue-line { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.ag-issue-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05); margin-inline-start: calc(var(--sp-2) * -1); }
 /* What the run left going: the command, the end of its output in a quiet box, and its button, task by task. */
 .ag-bgtasks, .ag-bgtasks > div:not(.cap) { display: flex; flex-direction: column; min-width: 0; }
 .ag-bgtasks { gap: var(--sp-2); }
@@ -1214,7 +1219,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .review-counts { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; font-size: var(--fs-meta); color: var(--muted); }
 .review-finding { padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); border-left: 2px solid var(--hair2); line-height: 1.45; }
 .review-finding.high, .review-finding.critical, .review-finding.bug { border-left-color: var(--danger); background: var(--danger-wash); }
-.review-finding.medium, .review-finding.risk { border-left-color: var(--warn-ink); background: var(--warn-wash); }
+.review-finding.warning, .review-finding.medium, .review-finding.risk { border-left-color: var(--warn-ink); background: var(--warn-wash); }
 .review-finding.low, .review-finding.suggestion { border-left-color: var(--agent-line); }
 .term-view, .read-view, .mcp-view { margin: var(--sp-1) 0; padding: var(--sp-2) var(--sp-25); max-height: 260px; overflow: auto; border-radius: var(--r-md); font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .term-view { background: var(--term-bg); color: var(--term-ink); box-shadow: inset 0 0 0 1px var(--hair); }
@@ -1573,7 +1578,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .out-trunc { font-size: var(--fs-meta); }
 .out-viewer { min-height: 0; }
 .out-search .inp { flex: 1; min-width: 0; }
-.out-count { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.out-count { min-width: 0; overflow-wrap: anywhere; }
 .out-body, .out-matches { max-height: min(60vh, 520px); overflow: auto; border-radius: var(--r-md); background: var(--term-bg); color: var(--term-ink); }
 .out-text { margin: 0; padding: var(--sp-2) var(--sp-25); font-family: var(--mono); font-size: var(--fs-meta); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The found words, in the wash Find in this chat uses. (--highlight is the white rim of raised surfaces: on this ground nothing showed.) */
@@ -1641,7 +1646,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-rewind ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; max-height: 180px; overflow: auto; }
 .ag-rewind li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); min-width: 0; }
 /* Why a file stays goes under its name: beside it, both were cut to a few letters. */
-.ag-rewind li > :is(.muted) { flex: 1 1 100%; overflow-wrap: anywhere; }
+.ag-rewind-why { flex: 1 1 100%; overflow-wrap: anywhere; }
 .ag-rewind li .p { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--fs-meta); }
 .ag-replay-file { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: 100%; }
 /* Replay stands over the thread and scrolls by itself: at its full height a chat of a few edits pushed the thread and the
@@ -1678,7 +1683,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-replay-peek-diff { margin: 0; padding: 0; border: 0; min-width: 0; }
 .ag-replay-peek-filetext { box-sizing: border-box; width: 100%; margin: 0; padding: var(--sp-15) var(--sp-2); border: 0; resize: vertical; color: inherit; overflow: auto; background: var(--wash); border-radius: var(--r-md); font-family: var(--mono); font-size: var(--fs-meta); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* AGT-22: the checkpoint picker under the header (ui/Checkpoints.tsx). */
-.ag-cp { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); border-bottom: var(--bw) solid var(--hair); font-size: var(--fs-sm); max-height: 60vh; overflow: auto; }
+.ag-cp { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); border-bottom: var(--bw) solid var(--hair); font-size: var(--fs-sm); max-height: 60vh; overflow: auto; overflow-wrap: anywhere; }
 .ag-cp-head, .ag-cp-name, .ag-cp-undo, .ag-cp-row, .ag-cp-mark { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .ag-cp-name .inp { flex: 1; min-width: 0; }
 .ag-cp-undo { padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: var(--agent-wash); }
@@ -1694,7 +1699,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-ctx-file { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); }
 .ag-ctx-file > :is(svg) { flex: none; }
 .ag-ctx-file-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
-.ag-ctx-file-text > :is(.muted) { font-size: var(--fs-meta); }
+.ag-ctx-file-meta { font-size: var(--fs-meta); }
 .explore-head:focus-visible, .out-match:focus-visible, .turn-branch button:focus-visible, button.todo-strip:focus-visible, .step:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 /* Secondary actions shown on hover or focus are always shown on touch (no hover) and in forced colours (below). */
 @media (hover: none), (pointer: coarse) { :is(.steps-trace, .step-chev, .sub-more, .fan-trace) { position: static; opacity: 1; pointer-events: auto; } }
@@ -2198,7 +2203,11 @@ button.todo-strip:hover { background: var(--hover); }
    washed or vouched value loses the hatch and keeps a plain outline. Calm warn tone, never danger. */
 .stain-values { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--warn-wash); color: var(--warn-ink); font-size: var(--fs-meta); }
 .stain-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
-.stain-item { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.stain-item { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); overflow-wrap: anywhere; }
+/* The list of kept values: its search stands off the words above it, and a row's Open buttons start under its value. */
+[data-stain-written-find] { margin-block: var(--sp-2) var(--sp-1); }
+[data-stain-written-spots] { margin-inline-start: calc(var(--sp-2) * -1); }
+.stain-item > :is(.stain-mark) { margin-top: var(--sp-05); }
 .stain-mark { flex: none; width: 14px; height: 10px; border-radius: var(--r-2xs);
   background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--warn) 45%, transparent) 0 2px, transparent 2px 4px);
   box-shadow: inset 0 0 0 var(--bw) color-mix(in srgb, var(--warn) 55%, transparent); }
