@@ -5,6 +5,8 @@ import { deriveCaps } from "./app/permissions";
 import { PREVIEW_ASK_MESSAGE, PREVIEW_ASK_WAIT_MS, PREVIEW_FETCH_MESSAGE, PREVIEW_SAMPLE_NOTE, type PreviewReachConfig, previewReach, SMOKE_ASK_MESSAGE, SMOKE_FETCH_MESSAGE } from "./app/reach";
 import { jobPageScripts } from "./app/jobs";
 import { readSamples } from "./app/samples";
+import { lockPage } from "./app/lockPage";
+import { bootRealUse } from "./app/realPreview";
 import { toolPageScripts } from "./app/tools";
 import { appBootSource } from "./app/runtime";
 import { runnableScript, sanitize } from "./app/sanitize";
@@ -193,6 +195,13 @@ export interface AppPreviewOptions {
    * and always in the smoke run: `mini.ask` rejects with a plain message, as `mini.fetch` always does here.
    */
   answers?: boolean;
+  /**
+   * Your own data in the preview (Labs, app/realPreview.ts): `mini.use` is answered by Builder over the preview channel, and the page is
+   * locked first (app/lockPage.ts). `answers` is off then, so nothing the page holds is put to a model. Never in the smoke run.
+   */
+  real?: boolean;
+  /** Builder says beside the app that other apps' data is a sample, so the page does not say it too. */
+  noted?: boolean;
 }
 
 /** How long a copy waits before its first picture, for an app that reads what it kept, and after opening each screen. */
@@ -213,6 +222,7 @@ export const DIALOG_LOOP_MESSAGE = "The app kept opening dialogs without a click
  */
 export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): string {
   const page = sanitize(html).html;
+  const real = Boolean(o.real) && !o.smoke;
   const derived = deriveCaps(page, [], []);
   const notify = derived.caps.includes("notify");
   const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, use: usesActions(page), uses: calledUses(page), loop: DIALOG_LOOP_MESSAGE };
@@ -221,14 +231,15 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
     channel,
     sites: derived.sites,
     ask: derived.caps.includes("model"),
-    answers: Boolean(o.answers) && !o.smoke,
+    answers: Boolean(o.answers) && !o.smoke && !real,
     away: o.smoke ? { fetch: SMOKE_FETCH_MESSAGE, ask: SMOKE_ASK_MESSAGE } : { fetch: PREVIEW_FETCH_MESSAGE, ask: PREVIEW_ASK_MESSAGE },
     waitMs: PREVIEW_ASK_WAIT_MS,
     // The smoke run's Started fresh pass (the dark one, smoke.ts `themeOf`) goes without: an app must cope when a site is away.
     samples: o.smoke && o.theme === "dark" ? [] : readSamples(page).samples,
-    sampleNote: o.smoke ? "" : PREVIEW_SAMPLE_NOTE,
+    sampleNote: o.smoke || (o.noted && !derived.sites.length) ? "" : PREVIEW_SAMPLE_NOTE,
   };
-  const reach = `(${inScript(previewReach.toString())})(window, ${asJson(reachConfig)})`;
+  const samples = `(${inScript(previewReach.toString())})(window, ${asJson(reachConfig)})`;
+  const reach = real ? `(${inScript(bootRealUse.toString())})(window, ${asJson({ channel })}, ${samples})` : samples;
   const together = o.together && !o.smoke ? `, (${inScript(bootTogether.toString())})(window, ${asJson({ channel, me: o.together, waitMs: TOGETHER_WAIT_MS })})` : "";
   const preview = `(${inScript(bootAppPreview.toString())})(window, ${asJson(config)}, ${reach}${together})`;
   const pointer = o.point && !o.smoke ? `\n(${inScript(bootPointer.toString())})(window, ${asJson({ channel })});` : "";
@@ -245,7 +256,8 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const views = o.views && !o.smoke ? `\n(${inScript(bootViews.toString())})(window, ${asJson(screens)}, ${inScript(screenTabs.toString())});` : "";
   const shots = o.shots && !o.smoke ? `\n(${inScript(bootShots.toString())})(window, ${asJson({ ...screens, settle: SHOT_SETTLE_MS, wait: SHOT_WAIT_MS })}, ${inScript(screenTabs.toString())});` : "";
   const boot = `${inScript(appBootSource(surfacesOf(page), page))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${spots}${watch}${pointAt}${fit}${views}${shots}`;
-  return appPage(page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
+  const doc = appPage(page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
+  return real ? lockPage(doc, CSP_META) : doc;
 }
 
 /**
@@ -283,6 +295,9 @@ function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" 
   const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean; reach?: unknown; use?: boolean; uses: string[] }): unknown; memory(seed: Record<string, unknown>, sampleUse?: unknown): object };
   const store = mb.memory(cfg.kv, (reach as { sampleUse?: unknown } | undefined)?.sampleUse);
   mb.kv(share ? { ...store, share } : store, { notify: cfg.notify, reach, use: cfg.use, uses: cfg.uses });
+  // Builder is the only one this page listens to: a copy of the app in another frame (the one with the person's own data, app/realPreview.ts)
+  // cannot hand it anything. The page's messages to itself are its own business.
+  win.addEventListener("message", (e) => { if (e.source && e.source !== win.parent && e.source !== win) e.stopImmediatePropagation(); }, true);
   const root = win.document.documentElement;
   const setTheme = (theme: "light" | "dark") => {
     root.classList.toggle("dark", theme === "dark");
