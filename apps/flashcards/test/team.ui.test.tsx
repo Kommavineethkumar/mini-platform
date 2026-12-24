@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 
-const h = vi.hoisted(() => ({ discussed: 0, did: [] as { words: string; item: unknown }[],
+const h = vi.hoisted(() => ({ discussed: 0, sent: [] as unknown[], hand: undefined as undefined | ((params: object) => void), did: [] as { words: string; item: unknown }[],
   host: null as unknown as TestHost, shown: undefined as unknown, open: (_key: string): unknown => undefined, collab: undefined as unknown, workspace: "w1", calls: [] as string[], apps: [] as object[], events: [] as object[],
   listeners: new Map<string, Set<(e: unknown) => void>>(),
 }));
@@ -17,7 +17,7 @@ vi.mock("@mini/sdk", async (orig) => {
   const on = (name: string, fn: (e: unknown) => void) => { const set = h.listeners.get(name) ?? new Set(); h.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
   return { ...(await orig<object>()), mini: {
     call: across, request: async () => h.apps, typed: () => ({ call }), on, settings: {}, get context() { return { workspace: h.workspace }; }, get collab() { return h.collab; },
-    onViewParams: () => () => {}, updateSettings: async () => ({}), ui: { setTitle: () => {} },
+    onViewParams: (fn: (params: object) => void) => { h.hand = fn; return () => {}; }, intents: { send: async (o: unknown) => { h.sent.push(o); return { ok: true, status: "opened" }; } }, updateSettings: async () => ({}), ui: { setTitle: () => {} },
     shared: { show: (item: unknown) => { h.shown = item; }, onOpen: (fn: (key: string) => unknown) => { h.open = fn; return () => {}; }, onInfo: (fn: (info: { available: boolean }) => void) => { fn({ available: true }); return () => {}; }, discuss: () => { h.discussed += 1; }, did: (words: string, item: unknown) => { h.did.push({ words, item }); } },
   } };
 });
@@ -61,7 +61,7 @@ const mineIs = () => team.entries("decks")[0]?.id.slice(2) ?? "";
 
 beforeEach(() => {
   h.host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10).getTime(), context: { workspace: "w1" } }); restore = h.host.clock.install();
-  h.listeners.clear(); h.shown = undefined; h.calls = []; h.did = []; h.apps = [{ id: "dev.mini.schedule", enabled: true }]; h.events = []; team.reset(); h.collab = team.collab; team.state.scope = team.team();
+  h.listeners.clear(); h.shown = undefined; h.calls = []; h.did = []; h.sent = []; h.apps = [{ id: "dev.mini.schedule", enabled: true }]; h.events = []; team.reset(); h.collab = team.collab; team.state.scope = team.team();
 });
 afterEach(async () => { await act(async () => { render(null, root); }); restore(); });
 
@@ -343,6 +343,43 @@ describe("ways to remember a card", () => {
   });
 });
 
+describe("the web page a card is from", () => {
+  const link = "Open the page about it: ", page = () => team.entries(ROOM.replace("deck", "ways")).find((e) => e.id === "s:card00")?.value;
+  const take = async () => { ashas(["uno"]); await open(); await press("Add Spanish to my decks"); await heard(); };
+  it("is set by anyone, opened from the answer, changed and taken away", async () => {
+    await take(); await press("More for uno"); await press("Add the web page it is from");
+    expect(text()).toContain("Everyone in Studio who has this deck can open it from the answer.");
+    await inDialog("Save"); expect(text()).toContain("Paste the address of the page.");
+    await write("Address", "javascript:alert(1)"); await inDialog("Save"); expect(text()).toContain("That is not the address of a web page.");
+    await write("Address", "www.example.com/numbers#uno"); await inDialog("Save");
+    expect(page()).toMatchObject({ url: "https://www.example.com/numbers", title: "" }); expect(h.did.at(-1)?.words).toBe("added the page a card is from");
+    await press("Review 1 card"); expect(has(`${link}example.com`)).toBe(false);
+    await press("Show answer"); await press(`${link}example.com`);
+    expect(h.sent).toEqual([{ intent: "open.url", data: { url: "https://www.example.com/numbers" } }]);
+    await press("Stop reviewing"); await press("More for uno"); await press("Change the web page"); await write("Address", ""); await inDialog("Remove");
+    expect(page()).toBeUndefined(); await press("Undo"); expect(page()).toMatchObject({ url: "https://www.example.com/numbers" });
+  });
+  it("shows its site beside a title, and drops an address that is not one of the web", async () => {
+    await take(); team.put(`ways-${S}`, "s:card00", { url: "https://evil.example/", title: "Your bank", who: "Asha" }); await settle();
+    await press("Review 1 card"); await press("Show answer"); expect(has(`${link}Your bank, evil.example`)).toBe(true);
+    await change(() => team.put(`ways-${S}`, "s:card00", { url: "file:///etc/passwd", title: "", who: "Asha" })); expect(has(link)).toBe(false);
+  });
+  it("is kept with a card made from a page in the Browser, when the person says so", async () => {
+    const sent = async (words: string) => { await act(async () => h.hand?.({ intent: "share.text", from: "dev.mini.browser", data: { text: words, url: "https://example.com/tres?x=1#top", sourceTitle: "Counting" } })); await settle(); };
+    const pages = () => team.entries(`ways-${S}`).filter((e) => e.id.startsWith("s:"));
+    await take(); await sent("Three."); expect(find("Keep the page it is from")).toHaveProperty("checked", false); expect(text()).toContain("Counting, example.com. Everyone in Studio");
+    await write("Front", "tres"); await press("Add card"); await heard(); expect(pages()).toEqual([]);
+    await sent("Four."); await write("Front", "cuatro"); await press("Keep the page it is from"); await press("Add card"); await heard(); await heard();
+    const four = team.entries(ROOM).find((e) => (e.value as { front?: string }).front === "cuatro")?.id.slice(2);
+    expect(pages()).toMatchObject([{ id: `s:${four}`, value: { url: "https://example.com/tres?x=1", title: "Counting" } }]);
+    expect(has("Keep the page it is from")).toBe(false);
+  });
+  it("is only read by someone who may only look, and not offered in a deck of one's own", async () => {
+    team.state.scope = team.team({ role: "viewer" }); team.put(`ways-${S}`, "s:card00", { url: "https://example.com/", title: "", who: "Asha" });
+    await take(); await press("More for uno"); expect(text()).not.toContain("web page"); await press("More for uno");
+    await press("Review 1 card"); await press("Show answer"); expect(has(`${link}example.com`)).toBe(true);
+  });
+});
 describe("asking if a card is still right", () => {
   const WAYS = `ways-${S}`, today = Math.round(Date.UTC(2026, 11, 24) / 86_400_000), asked = () => (team.entries("decks").find((e) => e.id === `q:${S}`)?.value as { asked: number } | undefined)?.asked;
   const start = async () => { ashas(["uno", "dos", "tres"]); await open(); await press("Add Spanish to my decks"); await heard(); };

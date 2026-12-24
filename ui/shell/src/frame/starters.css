@@ -5,6 +5,7 @@
 .starter-sets legend { padding: 0; }
 .starter-own { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .starter-asks { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 180px); gap: var(--sp-3); align-items: start; }
+.starter-asks .inp { text-overflow: ellipsis; }
 .starter-plan { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); padding-top: var(--sp-4); border-top: var(--bw) solid var(--hair); }
 .starter-plan fieldset { display: flex; flex-direction: column; gap: var(--sp-2); overflow-wrap: anywhere; }
 .starter-plan legend { display: flex; align-items: center; gap: var(--sp-2); padding: 0 0 var(--sp-2); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
