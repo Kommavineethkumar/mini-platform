@@ -34,6 +34,8 @@ export * from "./grid";
 export * from "./textScale";
 export * from "./textFont";
 export * from "./flip";
+export * from "./acted";
+export * from "./listMotion";
 export * from "./zoom";
 export * from "./collab";
 export * from "./live";

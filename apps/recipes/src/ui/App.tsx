@@ -1,5 +1,5 @@
 // A6 Recipes: gallery with categories, recipe detail (inputs, run), editor, routines with next run and history.
-import { Badge, Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Popover, Segmented, Skeleton, Tabs, Toggle, inShell, useSettle, SETTLE_SM } from "@mini/kit";
+import { Badge, Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Popover, Segmented, Skeleton, Tabs, Toggle, inShell, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Mode, type Recipe, CATEGORIES, KEY, appInfo, isHeartbeat, describeSchedule, deviceTzOffset, deviceZone, formatWhen, isZoned, runFailure } from "../core";
@@ -155,6 +155,8 @@ export function App() {
     if (s) l = l.filter((r) => `${r.title} ${r.description}`.toLowerCase().includes(s));
     return l;
   }, [d.recipes, cat, q]);
+  const grid = useRef<HTMLDivElement>(null);
+  useListMotion(grid, shown.map((r) => r.id), { view: `${cat}|${q}` });
 
   // Only the categories that hold a recipe are offered (and the selected one, so the person can go back to "All").
   // A choice needs two real options: with one category or none there is nothing to pick.
@@ -248,7 +250,7 @@ export function App() {
                     : q ? <Button icon="x" onClick={() => setQ("")}>Clear search</Button>
                     : <Button icon="plus" onClick={() => setPanel({ kind: "edit" })}>New recipe</Button>} />
               ) : (
-                <div class="rc-grid" data-mini-region="recipe-grid" data-mini-region-label="Recipes">
+                <div ref={grid} class="rc-grid" data-mini-region="recipe-grid" data-mini-region-label="Recipes">
                   {shown.map((r) => <RecipeCard key={r.id} r={r} routines={routinesByRecipe.get(r.id) ?? []} installed={d.installed} catalogue={d.catalogue} tz={tz} dry={dryRecipe === r.id}
                     onOpen={() => setPanel({ kind: "detail", id: r.id })} />)}
                 </div>
@@ -297,7 +299,7 @@ function RecipeCard({ r, routines, installed, catalogue, tz, dry, onOpen }: { r:
   const fresh = isNewRecipe(r, Date.now());
   const lastRun = lastRunLine(routines, Date.now());
   return (
-    <div class={`card rc-card${dry ? " dry-mark" : ""}`} role="button" tabIndex={0} aria-label={`${r.title}${fresh ? " (new)" : ""}. ${r.description}`} onClick={onOpen} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
+    <div data-flip-key={r.id} class={`card rc-card${dry ? " dry-mark" : ""}`} role="button" tabIndex={0} aria-label={`${r.title}${fresh ? " (new)" : ""}. ${r.description}`} onClick={onOpen} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
       <div class="top">
         <AppTiles recipe={r} installed={installed} catalogue={catalogue} />
         <span style={{ flex: 1 }} />
@@ -337,6 +339,9 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
   const toggling = useRef(new Set<string>());
   const [togglePending, setTogglePending] = useState<ReadonlySet<string>>(() => new Set());
   useLayoutEffect(() => () => { historyVersion.current++; }, [historyVersion]);
+  const listRef = useRef<HTMLDivElement>(null);
+  // A deleted routine leaves and the rest close up; opening one's history slides the ones under it down instead of dropping them.
+  useListMotion(listRef, (rows ?? []).map((r) => r.id), { selector: ":scope > .card", layout: open ?? "" });
   if (rows === null) return <div class="rc-list" aria-busy="true">{[0, 1].map((i) => <Card key={i}><Skeleton width="30%" height={12} /></Card>)}</div>;
   if (error && !rows.length) return <ErrorNote error={error} />;
   if (!rows.length) return <Empty icon="clock" title="No routines yet" sub="Open a recipe and choose “Make it a routine” to run it on a schedule while Mini is open." action={<Button kind="primary" icon="wand" onClick={onNew}>Browse recipes</Button>} />;
@@ -380,7 +385,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
 
   const otherBusy = busy;
   return (
-    <div class="rc-list" data-mini-region="routine-list" data-mini-region-label="Routines">
+    <div ref={listRef} class="rc-list" data-mini-region="routine-list" data-mini-region-label="Routines">
       {err && <ErrorNote error={err} />}
       {rows.map((r) => {
         const busy = runningRows.has(r.id) ? r.id : otherBusy;
@@ -435,7 +440,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
               </Popover>
             )}
             {expanded && failed && (
-              <section class="rc-fail" aria-label={`Why ${r.label} did not finish`}>
+              <section class="rc-fail mini-settle-sm" aria-label={`Why ${r.label} did not finish`}>
                 <div class="rc-fail-t">{failed.step ? `Step ${failed.step} ${failed.denied ? "was not allowed" : "failed"}: ${failed.label}` : "The run did not finish"}</div>
                 <div class="rc-fail-why">{failed.reason}</div>
                 {failed.action && failed.action !== failed.label && (
@@ -448,7 +453,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
               </section>
             )}
             {expanded && (
-              <div class="rc-hist" aria-label={`History of ${r.label}`}>
+              <div class="rc-hist mini-settle-sm" aria-label={`History of ${r.label}`}>
                 {(runs > 0 || createdBy) && <div class="rc-sub">{[runs > 0 ? plural(runs, "run") : "", createdBy].filter(Boolean).join(" · ")}</div>}
                 {r.history.length === 0 ? <div class="rc-sub">No runs yet.</div> : r.history.map((h) => (
                   <div class="h" key={h.id}>

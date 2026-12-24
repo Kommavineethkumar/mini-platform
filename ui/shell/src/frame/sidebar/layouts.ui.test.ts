@@ -61,7 +61,8 @@ it("only marks the focused view's row current across every layout, Rooms include
 it("folds earlier Source tabs and activates them after reopening", () => {
   sidebarEntries.value = [entry("Earlier tab", { lastActiveAt: new Date(2026, 10, 10, 9).getTime() })];
   act(() => render(h(ArcList, { onMenu: vi.fn() }), root));
-  expect(root.querySelector(".sb-sechead")?.textContent).toContain("Tabs");
+  // Its app is open, so the tabs are under the app's row and not in a section of their own.
+  expect(root.querySelector(".sb-openapp .t")?.textContent).toBe("Browser");
   const fold = root.querySelector<HTMLButtonElement>('[aria-label="Earlier today, 1 tab"]')!;
   expect(fold.getAttribute("aria-expanded")).toBe("true");
   act(() => fold.click());

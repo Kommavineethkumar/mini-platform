@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
-  assign, bindingOf, bindings, buildCatalog, canonical, conflicts, defaultKeyOf, dispatchFor, EXTRA_COMMANDS, groupOf, platformKeys,
+  assign, bindingOf, bindings, buildCatalog, canonical, conflicts, defaultKeyOf, dispatchFor, EXTRA_COMMANDS, groupOf, LAST_APP, platformKeys,
   reservedChords, resetTo, WORKSPACE_JUMPS, workspaceGoCommand, type Os,
 } from "./shortcutsModel";
 
 const OSES: Os[] = ["mac", "windows", "linux"];
 const palette = [{ name: "makeStack", title: "Make a stack from the picked tabs…", keywords: ["stack"] }];
 
-describe("platform defaults: make a stack and the workspace jumps", () => {
+describe("platform defaults: make a stack, back to the last app and the workspace jumps", () => {
   it("are the Mac's Control keys and the others' Alt keys", () => {
     expect(platformKeys("mac").makeStack).toBe("Ctrl+Mod+N");
     expect(platformKeys("mac")[workspaceGoCommand(3)]).toBe("Ctrl+3");
@@ -15,7 +15,8 @@ describe("platform defaults: make a stack and the workspace jumps", () => {
       expect(platformKeys(os).makeStack).toBe("Mod+Shift+S");
       expect(platformKeys(os)[workspaceGoCommand(9)]).toBe("Alt+9");
     }
-    expect(Object.keys(platformKeys("mac"))).toHaveLength(WORKSPACE_JUMPS + 1);
+    for (const os of OSES) expect(platformKeys(os)[LAST_APP]).toBe("Ctrl+`");
+    expect(Object.keys(platformKeys("mac"))).toHaveLength(WORKSPACE_JUMPS + 2);
   });
 
   it.each(OSES)("collide with no default key, no Hyper key and none of the system's on %s", (os) => {
