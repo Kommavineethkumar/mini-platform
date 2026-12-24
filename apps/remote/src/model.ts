@@ -14,6 +14,7 @@ import { takeDigest } from "./sayland";
 import { takeHandDigest } from "./remotehand";
 import { takeRunCardDigest } from "./runcard";
 import { takeToPhone } from "./tophone";
+import { takeTodayDigest } from "./today";
 import { takePadDigest } from "./phonepad";
 import { takeStatusDigest } from "./mystatus";
 import { takeTeamDigest } from "./teamcard";
@@ -156,7 +157,8 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
   const team = takeTeamDigest(pad.rest);
   const mystatus = takeStatusDigest(team.rest);
   const held = takeToPhone(mystatus.rest);
-  const status = { rest: held.rest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest, mystatus: mystatus.digest };
+  const day = takeTodayDigest(held.rest);
+  const status = { rest: day.rest, today: day.digest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest, mystatus: mystatus.digest };
   const relayRaw = isObj(s.relayShell) ? s.relayShell : null;
   const relayShell = relayRaw && typeof relayRaw.relaySession === "string" && relayRaw.relaySession
     ? {
@@ -193,6 +195,7 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
     remotehand: status.digest,
     runcard: status.runcard,
     tophone: status.tophone,
+    today: status.today,
     phonepad: status.phonepad,
     team: status.team, mystatus: status.mystatus,
   };

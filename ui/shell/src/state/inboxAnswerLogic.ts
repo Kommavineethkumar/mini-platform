@@ -1,7 +1,7 @@
 // Answering from the inbox, as pure functions (no signals, no fetch): what a row says, which answers it offers, who an answer
 // tells, and the words that are sent. `inboxAnswer.ts` does the reading and the sending; the Portal checks every rule again.
 import { canWrite, itemsWords, mentionToken, outsideHosts, splitItems, type Names } from "@mini/sdk/conversations";
-import { handoverState, isHandoverNote, outcomeNote, requestNote, takeBody, type HandoverComment } from "@mini/briefs/handover";
+import { giveBackBody, handoverState, isHandoverNote, outcomeNote, requestNote, takeBody, wantsBack, type HandoverComment } from "@mini/briefs/handover";
 import { addressParts, type Address, type MailItem, type Message, type OrgNotification } from "@mini/types";
 import { conversationWords, parseDiscussionTitle } from "@mini/types/itemDiscussion";
 import { withoutItemLinks } from "@mini/types/itemLink";
@@ -63,13 +63,26 @@ export function commentIn(v: unknown): HandoverComment | null {
   return { id: str(v.id), author: { id: id.slice(id.lastIndexOf("/") + 1), name: str(a.name) || "Someone" }, from: str(v.from) || null, body: str(v.body), createdAt: Number(v.createdAt) || 0, thread: t && { parentId: str(t.parentId) || null } };
 }
 
-/** Which answers a row offers. `take` is "I have this", for something that was given to the reader. */
-export function answersFor(n: OrgNotification, me: string | undefined): { reply: boolean; take: boolean } {
-  if (!me) return { reply: false, take: false };
-  if (n.kind === "message" || n.kind === "task") return { reply: true, take: handedOver(n, me) !== null };
+/** Whether a thumbs up is seen where it was written: on a task and in Portal's Messages, and not yet beside an item or in a Canvas room's chat. */
+const showsMarks = (n: OrgNotification): boolean => n.kind === "task" || (n.kind === "message" && !parseDiscussionTitle(n.title) && !n.title?.startsWith("canvas:"));
+
+/** Which answers a row offers. `take` is "I have this", for something that was given to the reader; `back` gives a task to whoever wants it back; `nod` is a thumbs up on what was written, in these words. */
+export interface Answers { reply: boolean; take: boolean; back: boolean; nod?: Nod }
+export type Nod = "Thanks" | "Got it";
+/** What a nod leaves on the comment or the message. The writer sees it there, and nobody is notified. */
+export const NOD = "👍";
+export const NO_ANSWERS: Answers = { reply: false, take: false, back: false };
+export function answersFor(n: OrgNotification, me: string | undefined): Answers {
+  if (!me) return NO_ANSWERS;
+  if (n.kind === "message" || n.kind === "task") {
+    const asked = askedOf(n, me)?.asks, came = outcomeOf(n, me)?.came, take = asked === "return" || handedOver(n, me) !== null;
+    // Only for words that ask nothing: a question, or work to take, needs more than a thumbs up.
+    const nod = asked || take || came === "taken" || came === "returned" || !showsMarks(n) ? undefined : came === "finished" ? "Thanks" as const : /[?？]\s*$/.test(n.body) ? undefined : "Got it" as const;
+    return { reply: true, take, back: asked === "return", ...(nod ? { nod } : {}) };
+  }
   const holder = n.kind === "task_assigned" ? addressParts(n.assignee) : null;
   const mine = holder?.kind === "user" && holder.id === me;
-  return { reply: mine, take: mine };
+  return { reply: mine, take: mine, back: false };
 }
 
 // ---------------------------------------------------------------- who an answer reaches
@@ -152,7 +165,9 @@ export function commentTarget(n: Extract<OrgNotification, { kind: "task" }>, com
   const c = comments.find((x) => x.id === n.commentId);
   if (!c) return { reads: "", closed: "This comment is no longer on the task." };
   const to = c.author.id && c.author.id !== me ? c.author : undefined;
-  return { to, reads: tells(to), parentId: c.id, taken: isHandoverNote(c.body) && handoverState(comments, me).answer === "taken" };
+  // Said after the giver asked for it back, "I have this" answers that; what was said before does not.
+  const about = wantsBack(c) ? comments.filter((x) => x.createdAt > c.createdAt) : isHandoverNote(c.body) ? comments : [];
+  return { to, reads: tells(to), parentId: c.id, taken: handoverState(about, me).answer === "taken" };
 }
 
 /** Answering a task that was given to the reader: whoever gave it is told. Closed once somebody else has it. */
@@ -177,6 +192,9 @@ export const answerBody = (n: OrgNotification, t: Target, text: string): string 
   t.to ? `${n.kind === "message" ? mentionToken(`user:${t.to.id}` as Address) : `@{${t.to.id}}`} ${text.trim()}` : text.trim();
 /** "I have this", as the discussion or the task's comments keep it. */
 export const haveBody = (n: OrgNotification, t: Target): string => (n.kind === "message" ? answerBody(n, t, "I have this.") : takeBody(t.to?.id));
+
+/** What goes with a task the reader gives back, for whoever wanted it. */
+export const backBody = (to: { id: string }): string => giveBackBody(to.id);
 
 /** A comment sent before whose answer was lost, if it did arrive. `known`: the comments that were there before it was sent. */
 export function arrived(comments: readonly HandoverComment[], me: string, sent: { body: string; known: readonly string[] }): boolean {

@@ -86,10 +86,21 @@ export function plannedToday(events: Stored[], now: number, incomplete = false):
 
 // ------------------------------------------------------------------ in the event's dialog
 
-/** The apps whose tasks an event can open, and what it says before the title. An event for any other app says nothing about it. */
-const SAID: Record<string, string> = { [BOARD_APP]: "For a task on Board:", "dev.mini.terminal": "For a command in Terminal:" };
+/** The apps whose things an event can open, as a person says them. An event for any other app says nothing about it. */
+export const CANVAS_APP = "dev.mini.canvas";
+const APPS: ReadonlyMap<string, { thing: string; place: string }> = new Map([
+  [BOARD_APP, { thing: "task", place: "on Board" }],
+  [CANVAS_APP, { thing: "note", place: "on Canvas" }],
+  ["dev.mini.terminal", { thing: "command", place: "in Terminal" }],
+]);
 
-export const aboutSaid = (about: EventAbout | undefined): string | null => (about && SAID[about.app]) ?? null;
+/** What the event was set aside for, in one word: "task", "note" for a shape on a Canvas board, "command" for one Terminal keeps. */
+export const aboutThing = (about: Pick<EventAbout, "app"> | undefined): string => (about && APPS.get(about.app)?.thing) ?? "task";
+
+export const aboutSaid = (about: EventAbout | undefined): string | null => {
+  const app = about && APPS.get(about.app);
+  return app ? `For a ${app.thing} ${app.place}:` : null;
+};
 
 /** The Board task a block of time is for, or null. */
 export const boardTaskOf = (e: ScheduleEvent): string | null => (e.about?.app === BOARD_APP ? e.about.task : null);

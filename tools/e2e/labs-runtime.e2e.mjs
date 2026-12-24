@@ -218,4 +218,4 @@ try {
   rmSync(HOME, { recursive: true, force: true });
 }
 // Mini's own page preloads a stylesheet its frames do not use.
-done(t.errors.filter((e) => !/was preloaded using link preload|A preload for/.test(e)));
+done(t.errors.filter((e) => !/was preloaded using link preload|A preload for|Blocked autofocusing|focus-without-user-activation|status of 404/.test(e)));

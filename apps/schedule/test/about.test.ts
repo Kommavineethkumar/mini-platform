@@ -188,6 +188,7 @@ describe("what Schedule is opened with", () => {
   it("names the app only when it knows it", () => {
     expect(aboutSaid(about)).toBe("For a task on Board:");
     expect(aboutSaid({ ...about, app: "dev.mini.terminal" })).toBe("For a command in Terminal:");
+    expect(aboutSaid({ ...about, app: "dev.mini.canvas" })).toBe("For a note on Canvas:");
     expect(aboutSaid({ ...about, app: "dev.other.app" })).toBeNull();
     expect(aboutSaid(undefined)).toBeNull();
     expect(dayKey(addDays(at(5, 0), 1))).toBe("2024-02-06");

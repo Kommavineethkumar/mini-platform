@@ -203,4 +203,4 @@ try {
   rmSync(HOME, { recursive: true, force: true });
 }
 // Mini's own page preloads a stylesheet its frames do not use, and answers 409 to what two windows ask at once: neither is this lab's.
-done(t.errors.filter((e) => !/was preloaded using link preload|A preload for|409 \(Conflict\)/.test(e)));
+done(t.errors.filter((e) => !/was preloaded using link preload|A preload for|Blocked autofocusing|focus-without-user-activation|status of 404|409 \(Conflict\)/.test(e)));

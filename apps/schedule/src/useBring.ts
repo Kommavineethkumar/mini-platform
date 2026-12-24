@@ -12,6 +12,8 @@ export interface BringStore {
   of: (event: string) => Kept | undefined;
   /** Reads it, once while it is held. `again`: also when it is. */
   load: (event: string, again?: boolean) => void;
+  /** What is kept for an event right now, straight from this device. */
+  read: (event: string) => Promise<Kept>;
   /** Changes it and answers what `fn` said. Throws, in plain words, when it cannot be kept. */
   change: <T>(event: string, fn: (kept: Kept) => { kept: Kept; said: T }) => Promise<T>;
   /** One date of an event became another event, or every date from it on did, or the event moved between Only me and everyone (`day` left out). */
@@ -66,5 +68,5 @@ export function useBring(scope: string | null): BringStore {
     if (go.items.length > 0) await write(to, () => ({ kept: go, said: undefined }));
   }, [scope, write]);
 
-  return { of: (event) => (scope && held.of === scope ? held.map.get(event) : undefined), load, change: write, follow };
+  return { of: (event) => (scope && held.of === scope ? held.map.get(event) : undefined), load, read: async (event) => (scope ? read(bringKey(scope, event)) : NOTHING_KEPT), change: write, follow };
 }
