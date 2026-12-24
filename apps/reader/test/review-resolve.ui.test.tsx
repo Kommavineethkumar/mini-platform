@@ -93,6 +93,26 @@ describe("resolving a comment", () => {
     expect(rows(asha)).toBe("dates title");
     expect(kept()).toHaveLength(1);
   });
+
+  it("takes the offline line away once a teammate dealt with that comment, or the connection is back", async () => {
+    const a = reviewMini(space, portal, "Asha"), asha = await open(a), told = (id: string) => row(asha, id)?.querySelector(".note-settle [role=alert]")?.textContent ?? "";
+    await asha.says("3 open");
+    await act(async () => { a.collab.become("offline"); });
+    await click(settled(asha, "dates"));
+    await until(() => expect(told("dates")).toContain("You are offline."));
+    await put("figures"); // another comment changes nothing here
+    expect(told("dates")).toContain("You are offline.");
+    await act(async () => { a.collab.become("live"); });
+    await until(() => expect(told("dates")).toBe(""));
+    // Refused for another reason, and then resolved by somebody else.
+    space.refuse("network_error");
+    await click(settled(asha, "title"));
+    await until(() => expect(told("title")).toBe("That did not go through. Try again."));
+    space.refuse(null);
+    await put("title");
+    await until(() => expect(row(asha, "title")?.querySelector(".note-state")?.textContent).toContain("Resolved by Ben"));
+    await until(() => expect(told("title")).toBe(""));
+  });
 });
 
 describe("what is still open", () => {

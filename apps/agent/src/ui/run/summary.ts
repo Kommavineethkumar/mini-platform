@@ -92,7 +92,7 @@ export function runChanges(run: ChangeRun, runs: Readonly<Record<string, ChangeR
         else out.unsure = true;
       }
       if (s.kind === "model") continue;
-      if (s.simulated || s.blocked) continue;
+      if (s.simulated || s.blocked || s.takenBack) continue;
       // A local agent works with its own access; stopped also covers calls that never reported their outcome.
       if (s.kind === "agent") { if (s.risk !== "read" && (s.status === "ok" || s.status === "running" || s.status === "stopped")) out.unsure = true; continue; }
       if (s.virtual || !s.action) continue;

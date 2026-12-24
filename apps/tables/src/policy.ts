@@ -6,15 +6,15 @@ const BLOCKED = new Set([".ssh", ".gnupg", ".aws", ".kube", "keychains", ".token
 
 /** A workspace-relative path; an absolute escape and any `..` are refused. */
 export function normalizePath(input: unknown): string {
-  if (typeof input !== "string" || !input) throw new Error("Choose a table file.");
-  if (/\p{Cc}/u.test(input)) throw new Error("This file's name has a character Mini cannot use.");
+  if (typeof input !== "string" || !input) throw Object.assign(new Error("Choose a table file."), { code: "invalid_input" });
+  if (/\p{Cc}/u.test(input)) throw Object.assign(new Error("This file's name has a character Mini cannot use."), { code: "invalid_input" });
   // A path is an exact name: trimming one could open another file.
-  if (input !== input.trim()) throw new Error("This path starts or ends with a space. Choose the file from the list instead.");
+  if (input !== input.trim()) throw Object.assign(new Error("This path starts or ends with a space. Choose the file from the list instead."), { code: "invalid_input" });
   let path = input.replace(/\\/g, "/");
   if (path.startsWith(`${WORKSPACE}/`)) path = path.slice(WORKSPACE.length + 1);
-  else if (/^(\/|[a-z]:\/|~)/i.test(path)) throw new Error("This file is outside your workspace folder.");
+  else if (/^(\/|[a-z]:\/|~)/i.test(path)) throw Object.assign(new Error("This file is outside your workspace folder."), { code: "forbidden" });
   const parts = path.split("/").filter((p) => p && p !== ".");
-  if (parts.includes("..")) throw new Error("This file is outside your workspace folder.");
+  if (parts.includes("..")) throw Object.assign(new Error("This file is outside your workspace folder."), { code: "forbidden" });
   return parts.join("/");
 }
 
@@ -43,22 +43,22 @@ export const wrongKind = (name: string): string => (isTablePath(name) ? "" : OTH
 /** A table file of the workspace, or an error that says in plain words what is wrong. */
 export function requireTable(input: unknown): string {
   const path = normalizePath(input);
-  if (isBlocked(path)) throw new Error("Mini does not open files where passwords and keys are kept.");
+  if (isBlocked(path)) throw Object.assign(new Error("Mini does not open files where passwords and keys are kept."), { code: "forbidden" });
   const wrong = wrongKind(basename(path));
-  if (wrong) throw new Error(wrong);
+  if (wrong) throw Object.assign(new Error(wrong), { code: "invalid_input" });
   return path;
 }
 
 /** A name for a copy as the person typed it, with the ending of the file it is a copy of. */
 export function copyName(typed: string, like: string): string {
   const name = typed.trim(), end = /\.[a-z]+$/i.exec(like)?.[0] ?? ".csv";
-  if (!name) throw new Error("Give the copy a name.");
-  if (/[\\/]/.test(name)) throw new Error("A name cannot contain / or \\.");
-  if (/[\p{Cc}<>:"|?*]/u.test(name)) throw new Error('A name cannot contain < > : " | ? or *.');
-  if (name.startsWith(".")) throw new Error("A name cannot start with a full stop.");
+  if (!name) throw Object.assign(new Error("Give the copy a name."), { code: "invalid_input" });
+  if (/[\\/]/.test(name)) throw Object.assign(new Error("A name cannot contain / or \\."), { code: "invalid_input" });
+  if (/[\p{Cc}<>:"|?*]/u.test(name)) throw Object.assign(new Error('A name cannot contain < > : " | ? or *.'), { code: "invalid_input" });
+  if (name.startsWith(".")) throw Object.assign(new Error("A name cannot start with a full stop."), { code: "invalid_input" });
   const full = name.toLowerCase().endsWith(end.toLowerCase()) ? name : `${name}${end}`;
-  if (new TextEncoder().encode(full).length > 200) throw new Error("This name is too long.");
-  if (isBlocked(full)) throw new Error("Choose another name. Mini keeps this one for passwords and keys.");
+  if (new TextEncoder().encode(full).length > 200) throw Object.assign(new Error("This name is too long."), { code: "invalid_input" });
+  if (isBlocked(full)) throw Object.assign(new Error("Choose another name. Mini keeps this one for passwords and keys."), { code: "invalid_input" });
   return full;
 }
 /** "Orders.csv" → "Orders copy.csv". */
