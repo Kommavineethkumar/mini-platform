@@ -13,6 +13,7 @@ import { gravityOn } from "../gravity";
 import { pagePlaceItems } from "../core/pagePlace";
 import { peekLink } from "../peekLink";
 import { saveLinkForLater } from "../readLater";
+import { canCollect, collectPicture, collectWords } from "../collect";
 import { pagePlace } from "../pagePlaceRun";
 import { automationOf, engineById, engines } from "../engines/registry";
 import { reportsUnsupported } from "../core/automation";
@@ -90,6 +91,10 @@ export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageM
   // Read later never holds a page of a private tab, so its links are not offered there either.
   const laterLinkRow = tab && !privateTab ? <MenuItem onClick={() => run(() => saveLinkForLater(hit.linkUrl ?? "", tab))}>Read link later</MenuItem> : null;
   const copyLinkRow = <MenuItem onClick={() => copy(hit.linkUrl!)}>Copy link address</MenuItem>;
+  // The picture, or the words, onto a collection: at rest where the menu has room for it. A picture goes before words selected elsewhere.
+  const collectable = canCollect(tab) && (!!imageSrc || !!hit.selectionText);
+  const collectAtRest = imageSrc ? !hit.selectionText : !hasLink;
+  const collectRow = collectable ? <MenuItem onClick={() => run(() => (imageSrc ? collectPicture(tabId, imageSrc, atPoint) : collectWords(tabId, hit.selectionText ?? "")))}>{imageSrc ? "Add image to collection…" : "Add selection to collection…"}</MenuItem> : null;
   return <Popup label="Page actions" x={menu.x} y={menu.y} width={280} onClose={claim}>
     <MenuItem disabled={info?.canBack === false} onClick={() => run(() => control(tabId, "back"))}>Back</MenuItem>
     <MenuItem disabled={info?.canForward === false} onClick={() => run(() => control(tabId, "forward"))}>Forward</MenuItem>
@@ -107,6 +112,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageM
       {canAddImageToChat(tab) && <MenuItem onClick={() => run(() => addPageImageToChat(tabId, { srcUrl: imageSrc }, atPoint))}>Add to chat</MenuItem>}
     </>}
     {!!hit.selectionText && <MenuItem onClick={() => copy(hit.selectionText!)}>Copy</MenuItem>}
+    {collectAtRest && collectRow}
     {placeItems.length > 0 && <>
       <MenuSep />
       {placeItems.map((p) => <MenuItem key={p.action} onClick={() => run(async () => {
@@ -119,6 +125,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageM
     <PageActions part="daily" tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
     {!more ? <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMoreFor(menu); }}>More…</MenuItem> : <>
     <span ref={revealed} hidden />
+    {!collectAtRest && collectRow}
     {linkedImage && <>
       {!linkOpenAtRest && openLinkRow}
       {previewRow}

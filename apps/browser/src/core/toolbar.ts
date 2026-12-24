@@ -22,6 +22,10 @@ export const LOGIN_SAVE_ITEM = "vaultSave";
 export const KEPT_ABOUT_ITEM = "menu:keptAbout";
 /** Get a table from this page (pageTables.ts): the same row in the band's menu and the Browser's own. */
 export const TABLES_ITEM = "menu:tables";
+/** Collections (collect.ts): the page in front onto one of them, and the page that shows them all. */
+export const COLLECT_ITEM = "menu:collect";
+export const COLLECTIONS_ITEM = "menu:collections";
+export const COLLECT_LABEL = "Add to collection…";
 export const TABLES_LABEL = "Get a table from this page…";
 /** Add this site's search, or change the one it has (siteSearches.ts): the same row in the band's menu and the Browser's own. */
 export const SITE_SEARCH_ITEM = "menu:siteSearch";
@@ -73,6 +77,8 @@ export interface ToolbarInput {
   markPage?: boolean;
   /** The tab's page can be read for its tables (pageTables.ts `canTakeTables`): the menu offers Get a table from this page. */
   tables?: boolean;
+  /** The page may go on a collection (collect.ts `canCollect`): never a private tab's or an agent's. */
+  collect?: boolean;
   /** This page's site can be searched from the address field, or already is (siteSearches.ts `siteMenuLabel`): the words of the menu row. */
   siteSearch?: string;
   /** Snooze: offered for a tab the person owns. */
@@ -128,6 +134,8 @@ const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Poin
 const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Select part of the page…", icon: "window" };
 const MENU_MARK_PAGE: ToolbarMenuEntry = { id: "menu:markPage", label: "Take a picture of this page…", icon: "image" };
 const MENU_TABLES: ToolbarMenuEntry = { id: TABLES_ITEM, label: TABLES_LABEL, icon: "grid" };
+const MENU_COLLECT: ToolbarMenuEntry = { id: COLLECT_ITEM, label: COLLECT_LABEL, icon: "layers" };
+const MENU_COLLECTIONS: ToolbarMenuEntry = { id: COLLECTIONS_ITEM, label: "Collections", icon: "layers" };
 const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
 const MENU_FIND_TABS: ToolbarMenuEntry = { id: "menu:findInTabs", label: "Find in all tabs…", icon: "search", shortcut: "Mod+Alt+F" };
 const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
@@ -232,6 +240,8 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web) m.push(MENU_COPY_LINK);
   m.push(MENU_SEP_7);
   m.push(MENU_FIND_TABS);
+  if (i.web && i.collect) m.push(MENU_COLLECT);
+  m.push(MENU_COLLECTIONS);
   m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);
   if (!i.standalone) {
     m.push(i.canShare ? MENU_SHARE_ON : MENU_SHARE_OFF, i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON);
