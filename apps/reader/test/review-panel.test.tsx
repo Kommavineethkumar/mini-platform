@@ -1224,7 +1224,7 @@ describe("review panel", () => {
     await type(field, "New public review comment");
     await submit(must(field.form));
     await vi.waitFor(() => expect(cleared).toBe(true));
-    await vi.waitFor(() => expect(host.textContent).toContain("Your organisation confirmed this comment"));
+    await vi.waitFor(() => expect(host.textContent).toContain("Comment added."));
     expect(host.textContent).not.toContain("couldn't clear this device's check");
     expect(control("Try clearing this device again")).toBeUndefined();
     expect(control("Check again")).toBeUndefined();
@@ -1614,7 +1614,7 @@ describe("review panel", () => {
     await press("Restore saved reply");
     await vi.waitFor(() => expect(field.value).toBe("Confirmed private reply"));
     await submit(must(field.form));
-    await vi.waitFor(() => expect(host.textContent).toContain("Your organisation confirmed this reply"));
+    await vi.waitFor(() => expect(host.textContent).toContain("Reply added."));
     expect(removed).toBe(true);
     expect(extraReads).toBe(0);
     expect(control("Retry reply cleanup")).toBeUndefined();

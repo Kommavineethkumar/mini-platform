@@ -32,7 +32,7 @@ export function stepFamily(step: Step): StepFamily {
 }
 
 const FAMILY_NOUN: Record<StepFamily, [string, string]> = {
-  read: ["read", "reads"], page: ["action on a page", "actions on pages"], edit: ["edit", "edits"], command: ["command", "commands"], mcp: ["MCP call", "MCP calls"], subagent: ["sub-task", "sub-tasks"],
+  read: ["read", "reads"], page: ["action on a page", "actions on pages"], edit: ["edit", "edits"], command: ["command", "commands"], mcp: ["MCP call", "MCP calls"], subagent: ["helper", "helpers"],
   question: ["question", "questions"], plan: ["plan", "plans"], review: ["review", "reviews"], escalate: ["escalation", "escalations"], other: ["other", "other"],
 };
 const FAMILY_ORDER: StepFamily[] = ["read", "page", "edit", "command", "mcp", "subagent", "question", "plan", "review", "escalate", "other"];

@@ -5,7 +5,7 @@ import type { LauncherItem, LauncherSection, WidgetItem } from "@mini/types";
 import { turnsAhead } from "./ahead";
 import { summaryText } from "./core";
 import { addDays, capital, dateText, fullDate } from "./days";
-import { lastText, partsText, readShared, type SharedChore, type SharedValue, turnText } from "./shared";
+import { lastText, partsText, readShared, type SharedChore, type SharedValue, turnText, waitsFor } from "./shared";
 import { type Copy, TEAM_WORDS } from "./teamCopy";
 
 const AHEAD = 28, NEXT = 6;
@@ -13,9 +13,9 @@ const APP = "dev.mini.chores";
 export type TeamCopy = Copy<SharedValue>;
 
 const listOf = (c: TeamCopy, today: string): SharedChore[] => readShared(c.entries, c.me, today);
-const isMine = (c: SharedChore, me: string): boolean => c.row.status === "due" && c.turn?.id === me;
+const isMine = waitsFor;
 /** Someone else asks for a hand with a chore that is due. */
-const asked = (c: SharedChore, me: string): boolean => c.row.status === "due" && !!c.asks && c.asks.by.id !== me;
+const asked = (c: SharedChore, me: string): boolean => c.row.status === "due" && !c.on && !!c.asks && c.asks.by.id !== me;
 const whose = (c: SharedChore, me: string): string => (!c.turn ? "" : c.turn.id === me ? "You" : c.turn.name);
 
 function item(c: SharedChore, me: string, today: string): LauncherItem {
@@ -39,7 +39,7 @@ export const teamWaiting = (c: TeamCopy, today: string): WidgetItem[] => ((all) 
 }));
 
 export interface TeamChore {
-  key: string; name: string; status: "due" | "soon" | "later"; when: string; howOften: string; due?: string; lastDone?: string; lastDoneBy?: string[]; turn?: string; asksForHand?: { name: string; note?: string }; doneFor?: string; notesForNext?: { name: string; note: string }[]; takeTurns?: string[]; next?: { day: string; who: string }[]; away?: { name: string; back: string }[]; parts?: { name: string; doneBy?: string[] }[]; place?: string; notes?: string;
+  key: string; name: string; status: "due" | "soon" | "later"; when: string; howOften: string; due?: string; lastDone?: string; lastDoneBy?: string[]; turn?: string; onItNow?: string; asksForHand?: { name: string; note?: string }; doneFor?: string; notesForNext?: { name: string; note: string }[]; takeTurns?: string[]; next?: { day: string; who: string }[]; away?: { name: string; back: string }[]; parts?: { name: string; doneBy?: string[] }[]; place?: string; notes?: string;
 }
 export interface TeamChores { summary: string; place?: string; readOn?: string; chores: TeamChore[]; count: number; untrusted?: typeof TEAM_WORDS }
 export function teamList(c: TeamCopy | "none" | null, today: string): TeamChores {
@@ -53,7 +53,7 @@ export function teamList(c: TeamCopy | "none" | null, today: string): TeamChores
     const { row } = x, by = x.history.filter((h) => h.day === row.lastDone).flatMap((h) => [...(h.by ? [name(h.by)] : []), ...(h.with ?? []).map(name)]), away = x.line.flatMap((p) => { const back = x.back.get(p.id); return back ? [{ name: name(p), back }] : []; });
     return {
       key: row.id, name: row.name, status: row.status === "paused" ? "later" : row.status, when: row.when, howOften: row.rhythm, ...(row.due ? { due: row.due } : {}), ...(row.lastDone ? { lastDone: row.lastDone } : {}), ...(by.length ? { lastDoneBy: by } : {}),
-      ...(x.turn ? { turn: name(x.turn) } : {}), ...(x.asks ? { asksForHand: { name: name(x.asks.by), ...(x.asks.note ? { note: x.asks.note } : {}) } } : {}), ...(x.helps ? { doneFor: name(x.helps) } : {}), ...(x.notes.length ? { notesForNext: x.notes.map((n) => ({ name: name(n.by), note: n.note })) } : {}), ...(x.line.length ? { takeTurns: x.line.map(name) } : {}), ...(x.line.length > 1 ? { next: next(row.id) } : {}), ...(away.length ? { away } : {}), ...(x.parts.length ? { parts: x.parts.map((p) => ({ name: p.name, ...(p.by.length ? { doneBy: p.by.map(name) } : {}) })) } : {}), ...(row.place ? { place: row.place } : {}), ...(row.notes ? { notes: row.notes } : {}),
+      ...(x.turn ? { turn: name(x.turn) } : {}), ...(x.on ? { onItNow: name(x.on) } : {}), ...(x.asks ? { asksForHand: { name: name(x.asks.by), ...(x.asks.note ? { note: x.asks.note } : {}) } } : {}), ...(x.helps ? { doneFor: name(x.helps) } : {}), ...(x.notes.length ? { notesForNext: x.notes.map((n) => ({ name: name(n.by), note: n.note })) } : {}), ...(x.line.length ? { takeTurns: x.line.map(name) } : {}), ...(x.line.length > 1 ? { next: next(row.id) } : {}), ...(away.length ? { away } : {}), ...(x.parts.length ? { parts: x.parts.map((p) => ({ name: p.name, ...(p.by.length ? { doneBy: p.by.map(name) } : {}) })) } : {}), ...(row.place ? { place: row.place } : {}), ...(row.notes ? { notes: row.notes } : {}),
     };
   });
   const told = list.length ? `${summaryText(list.map((x) => x.row), today).replace(/\.$/, "")}.${mine ? ` ${mine === 1 ? "1 waits" : `${mine} wait`} for the person, whose turn it is.` : ""}${hands ? ` Teammates ask for a hand with ${hands}.` : ""}` : `No chores are shared in ${c.name} yet.`;
