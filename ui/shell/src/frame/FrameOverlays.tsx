@@ -39,6 +39,7 @@ import { CueSheetMount } from "./CueSheet";
 import { PaletteEarly } from "./palette/early";
 import { FrameOpensOverlay } from "./FrameOpensOverlay"; // ?perf=1: the last app opens as a table
 import { WelcomeTourMount } from "./WelcomeTour"; // Replay tour (flow ONB-15)
+import { BringInMount } from "./bringIn/Mount"; // Bring something in: the sheet, and a file dropped on an empty pane
 import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted line's action lives (labs.copycall)
 import { PastedPerformMount } from "./PastedPerform"; // Copy as call: the hand that performs a pasted line on its button (labs.copycall)
 import { ProjectPickMount } from "./sidebar/ProjectPanels"; // Projects (labs.projects)
@@ -142,6 +143,7 @@ export function Overlays() {
       <PhoneHomeMount />
       <PaneFanMount />
       <CueSheetMount />
+      <BringInMount />
       {confirmDlg.value && <ConfirmDialog />}
       <RoomAskCardMount />
       <BuilderDialog />

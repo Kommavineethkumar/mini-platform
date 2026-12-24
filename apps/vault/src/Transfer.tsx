@@ -11,6 +11,20 @@ import { exportCsv, exportFileName, fileProblem, formatLabel, readLoginCsv, runI
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const SHOWN_ROWS = 30;
 
+/** Where each browser keeps its export, in its own words for the menus. */
+const WHERE: [string, string][] = [
+  ["Chrome", "open Google Password Manager, then Settings, then Download file next to Export passwords."],
+  ["Edge", "open Settings, then Passwords, then the three dots and Export passwords."],
+  ["Firefox", "open Passwords from the menu, then the three dots and Export passwords."],
+  ["Safari or the Passwords app on a Mac", "in the File menu, choose Export, and passwords."],
+];
+function HowToExport() {
+  return <details class="transfer-rows">
+    <summary>How do I get this file?</summary>
+    <ul>{WHERE.map(([browser, steps]) => <li key={browser}><b>{browser}</b>: {steps}</li>)}</ul>
+  </details>;
+}
+
 /** Which rows were left out, by line of the file and name. Folded: most people only need the counts above it. */
 function SkippedRows({ skipped }: { skipped: Skipped[] }) {
   const named = skipped.filter(s => s.reason !== "unreadable");
@@ -30,8 +44,14 @@ function SkipList({ skipped }: { skipped: Skipped[] }) {
 
 type ImportStage = { step: "choose"; error?: string } | { step: "review"; plan: ImportPlan } | { step: "running"; done: number; of: number } | { step: "done"; outcome: Omit<ImportOutcome, "created">; reused: number };
 
-export function ImportCard({ items, hideSignal, create, onAdded, onClose }: {
+export function ImportCard({ items, file, waitsFor, busyRef, hideSignal, create, onAdded, onClose }: {
   items: Item[];
+  /** A file chosen before the card opened (the person brought it into Mini): read at once, as if chosen here. */
+  file?: File | null;
+  /** The name of such a file while the vault cannot be read yet. */
+  waitsFor?: string;
+  /** True while logins are being saved, so nothing else opens over them. */
+  busyRef?: { current: boolean };
   /** Changes each time the app is hidden: a file waiting for review is dropped then. */
   hideSignal: number;
   create: (item: NewLogin) => Promise<{ id: string }>;
@@ -61,6 +81,14 @@ export function ImportCard({ items, hideSignal, create, onAdded, onClose }: {
     const input = e.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
+    await look(file);
+    // The same file can be chosen again after a fix: clear the control so the next choice fires `change`.
+    try { input.value = ""; } catch { /* some engines refuse; the control is redrawn anyway */ }
+  }
+
+  useEffect(() => { if (file && current.current.step !== "running") void look(file); }, [file]);
+
+  async function look(file: File) {
     const id = ++reading.current;
     const problem = fileProblem(file.name, file.size);
     if (problem) { setStage({ step: "choose", error: problem }); return; }
@@ -77,8 +105,6 @@ export function ImportCard({ items, hideSignal, create, onAdded, onClose }: {
       read = { ok: false, error: "This file could not be read. Check that it is still there and try again." };
     }
     if (id !== reading.current) return;
-    // The same file can be chosen again after a fix: clear the control so the next choice fires `change`.
-    try { input.value = ""; } catch { /* some engines refuse; the control is redrawn anyway */ }
     setStage(read.ok ? { step: "review", plan: read.plan } : { step: "choose", error: read.error });
   }
 
@@ -92,6 +118,8 @@ export function ImportCard({ items, hideSignal, create, onAdded, onClose }: {
   }
 
   const busy = stage.step === "running";
+  if (busyRef) busyRef.current = busy;
+  useEffect(() => () => { if (busyRef) busyRef.current = false; }, []);
   return <section ref={card} tabIndex={-1} class="create-card transfer-card" aria-labelledby="import-title" onKeyDown={e => { if (e.key === "Escape" && !busy) onClose(); }}>
     <div class="card-head">
       <h2 id="import-title">Import logins</h2>
@@ -103,10 +131,12 @@ export function ImportCard({ items, hideSignal, create, onAdded, onClose }: {
       : stage.step === "running" ? `Adding ${count(stage.of, "login", "logins")}…`
       : stage.step === "done" ? `Import finished. Added ${stage.outcome.added} of ${count(stage.outcome.total, "row", "rows")}.` : ""}</p>
 
-    {stage.step === "choose" && <>
+    {stage.step === "choose" && waitsFor && <p class="transfer-text" role="status">Vault reads {waitsFor} as soon as it can open your vault.</p>}
+    {stage.step === "choose" && !waitsFor && <>
       <p class="transfer-text">Choose the CSV file you exported from Chrome, Firefox, Bitwarden or 1Password. Vault shows what it found before anything is saved.</p>
       <label class="field">Password file<input type="file" accept=".csv,text/csv,text/plain" aria-invalid={!!stage.error} aria-describedby={stage.error ? "import-error" : undefined} onChange={e => void chosen(e)} /></label>
       {stage.error && <p id="import-error" class="error" role="alert">{stage.error}</p>}
+      <HowToExport />
     </>}
 
     {stage.step === "review" && <>
