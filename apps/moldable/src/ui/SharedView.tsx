@@ -47,7 +47,7 @@ export function SharedView({ view: latest, team, copyOf, talk, onAdd, onOpenCopy
         {newer && <Button kind="primary" onClick={() => onUpdate(view)}>{copy.edited ? "Replace my copy" : "Update my copy"}</Button>}
       </div>
       <div class="sf-shared-about">
-        <p class="sf-muted">{view.mine ? `Shared by you with ${team}.${latest.waiting ? " It is waiting for a connection." : ""}` : `Shared by ${view.by}. Read the script before you add it. It does not run here.`}</p>
+        <p class="sf-muted">{view.mine ? `Shared by you with ${team}.${latest.waiting ? " It is waiting for a connection." : ""}` : `Shared by ${view.by}.${children ? "" : " Read the script before you add it. It does not run here."}`}</p>
         {view.together && (
           <p class="sf-p">What people do in this view is seen by everyone in {team}, with their name.
             {children || onTogether || latest.waiting ? "" : !copy ? " Add a copy and turn it on to use it with them." : copy.on ? " Your copy has no part to use together." : " Turn your copy on to use it with them."}</p>

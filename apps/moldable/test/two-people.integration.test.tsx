@@ -445,7 +445,7 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
       await page.says("Add a copy and turn it on to use it with them.");
       expect(page.find("Open together")).toBeUndefined();
       await page.press("Add a copy");
-      (await until("the switch", () => page.root.querySelector<HTMLButtonElement>('[role="switch"][aria-checked="false"]'))).click();
+      (await until("the switch", () => page.root.querySelector<HTMLButtonElement>('[role="switch"][aria-label^="Picnic"]'))).click();
       await page.press("Open together");
       await page.says("Nothing here yet.");
       expect(page.named()).toEqual({ key, title: "Picnic" });

@@ -53,7 +53,7 @@ const row = async (title: string) => { await click(must(current).qa(".sf-tool-ti
 const panel = () => must(must(current).q("main")).textContent ?? "";
 const dialog = () => must(document.querySelector<HTMLElement>('[role="dialog"]'));
 const picks = () => must(current).qa(".sf-pick").map((p) => `${p.getAttribute("aria-pressed") === "true" || p.dataset.on ? "* " : ""}${p.querySelector(".sf-pick-label")?.textContent}${p.querySelector(".sf-pick-detail") ? ` | ${p.querySelector(".sf-pick-detail")?.textContent}` : ""}`);
-const pick = async (label: string) => { await click(must(current).qa<HTMLButtonElement>("button.sf-pick").find((b) => b.querySelector(".sf-pick-label")?.textContent === label)); await drawn(); };
+const pick = async (label: string) => { await click(must(current).qa("button.sf-pick").find((b) => b.querySelector(".sf-pick-label")?.textContent === label)); await drawn(); };
 const type = (v: string) => act(() => { const f = must(must(current).q(".sf-pick-ask input")) as HTMLInputElement; f.value = v; f.dispatchEvent(new Event("input", { bubbles: true })); });
 const shares = async (src = POLL, over: object = {}) => { await act(async () => { await kim.share(ID, { title: "Together", about: "", source: src, together: true, ...over }); }); await settle(); };
 const puts = async (over: Record<string, Json | null>) => { await act(async () => { await value.change(new Map(Object.entries(over))); }); await drawn(); };
@@ -105,6 +105,7 @@ describe("using a view together", () => {
     await press("Open together");
     expect(t.openValue.mock.calls).toEqual([[KIM]]);
     expect(t.items.named).toEqual({ key: KIM, title: "Together" });
+    expect(panel()).not.toContain("does not run here");
     expect(picks()).toEqual(["Monday", "Wednesday", "Friday"]);
     // Leaving it leaves the room.
     await press("Show the script");
@@ -138,7 +139,7 @@ describe("using a view together", () => {
     expect(must(current).q(".sf-picks b")).toBeNull();
     await pick("Plates");
     expect(picks()[1]).toBe("* Plates | You bring it");
-    const x = must(current).q<HTMLButtonElement>('[aria-label="Remove <b>Cake</b>"]'); act(() => x?.focus());
+    const x = must(current).q('[aria-label="Remove <b>Cake</b>"]'); act(() => x?.focus());
     await click(x); await drawn(); await drawn();
     expect(picks()).toEqual(["* Plates | You bring it"]);
     expect(document.activeElement?.className).toContain("sf-pick");

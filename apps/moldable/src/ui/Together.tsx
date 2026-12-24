@@ -21,7 +21,7 @@ export function Together({ script, place, title, onInspect }: { script: Script; 
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   const [words, setWords] = useKeptText(script, "words");
-  const root = useRef<HTMLDivElement>(null), typing = useRef(words);
+  const root = useRef<HTMLElement>(null), typing = useRef(words);
   typing.current = words;
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined, last = 0, took = 0;
@@ -61,7 +61,7 @@ export function Together({ script, place, title, onInspect }: { script: Script; 
   const waiting = place.rows.some((r) => r.waiting) && place.status !== "live", refused = problem || place.problem;
   const seen = new Map<string, number>();
   return (
-    <div ref={root} class="sf-together" role="group" aria-label={title}>
+    <section ref={root} class="sf-together" aria-label={title}>
       {refused && <Banner tone="danger" role="alert" onDismiss={() => { setProblem(""); place.dismiss(); }}>{refused}</Banner>}
       {waiting ? <p class="sf-muted" role="status">You are offline. Your changes wait for a connection.</p>
         : place.status === "offline" && <p class="sf-muted" role="status">{can ? "You are offline. What you do here goes to the team when you are back." : "You are offline. This is how it was last."}</p>}
@@ -91,7 +91,7 @@ export function Together({ script, place, title, onInspect }: { script: Script; 
         </form>
       )}
       {view && <ViewHost spec={view} onInspect={(v, label) => onInspect(lookedAt(v), label)} />}
-    </div>
+    </section>
   );
 }
 
