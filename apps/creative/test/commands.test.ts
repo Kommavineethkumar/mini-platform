@@ -20,7 +20,7 @@ function spies(): CommandDo {
   const f = () => vi.fn();
   return {
     add: f(), goTo: f(), goToLane: f(), addHere: f(), vote: f(), label: f(), move: f(), edit: f(), cardReact: f(), react: f(), hand: f(),
-    timer: f(), stopTimer: f(), start: f(), show: f(), wave: f(), people: f(), listPeople: f(), copy: f(), showVotes: f(), board: f(),
+    timer: f(), stopTimer: f(), start: f(), show: f(), wave: f(), people: f(), listPeople: f(), bring: f(), copy: f(), showVotes: f(), board: f(),
     app: f(), full: f(), keys: f(), round: f(), finishRound: f(),
   };
 }

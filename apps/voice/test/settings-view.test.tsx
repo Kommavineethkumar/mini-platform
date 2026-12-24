@@ -120,7 +120,7 @@ describe("Voice settings", () => {
       await act(() => fold(el).click());
       expect(rows(el, false)).not.toContain("Speaking rate");
       expect(rows(el, true)).toContain("When a session starts");
-      expect(el.textContent).toContain("Add a text-to-speech model in Settings › Models");
+      expect(el.textContent).toContain("Add one in Settings › Models");
     } finally { host.browserVoice = true; }
   });
 
