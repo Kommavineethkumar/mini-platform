@@ -1754,34 +1754,49 @@
         "dashboard"
       ],
       "preview": {
-        "kind": "progress",
+        "kind": "metric",
         "title": "Focus",
-        "subtitle": "12 min left",
-        "progress": {
-          "value": 13,
-          "max": 25,
-          "label": "12 min left"
+        "value": 50,
+        "unit": "min",
+        "caption": "focused today",
+        "days": {
+          "text": "4 h 40 min in 7 days, usually about 3 h 30 min",
+          "from": "2026-12-18",
+          "bars": [
+            50,
+            0,
+            25,
+            75,
+            25,
+            55,
+            50
+          ],
+          "values": [
+            "50 min",
+            "0 min",
+            "25 min",
+            "1 h 15 min",
+            "25 min",
+            "55 min",
+            "50 min"
+          ]
         },
         "actions": [
           {
-            "id": "focus.session.pause.v1",
-            "label": "Pause",
-            "icon": "pause"
+            "id": "focus.session.start.v1",
+            "label": "Start 25 min",
+            "icon": "play"
           },
           {
-            "id": "focus.session.extend.v1",
-            "label": "Add 5 min"
-          },
-          {
-            "id": "focus.session.complete.v1",
-            "label": "Finish"
+            "id": "focus.session.start.v1",
+            "label": "Start 50 min"
           }
         ],
         "glance": {
-          "text": "12 min left",
+          "text": "50 min today",
           "icon": "clock"
         },
-        "markdown": "Focus · 12m left"
+        "markdown": "Focus · Idle"
       },
       "privacy": "private",
       "options": [

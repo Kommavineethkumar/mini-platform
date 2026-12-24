@@ -120,6 +120,10 @@
             "type": "string",
             "description": "When the hour starts, as HH:MM on a 24-hour clock in the person's own time."
           },
+          "once": {
+            "type": "boolean",
+            "description": "Leave it out when the same intention is planned within that hour already. A widget sends it, so a second press on its card plans nothing."
+          },
           "expectedWorkspace": {
             "type": "string",
             "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."

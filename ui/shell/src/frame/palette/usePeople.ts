@@ -10,6 +10,7 @@ import type { CrossHit } from "../../state/crossSearch";
 import { PORTAL_APP } from "../../state/inboxLogic";
 import { lettingGo } from "../../state/letGo";
 import { CARD_NAMES, CARD_REACH, EVENTS_LIST, KEPT_GET, KEPT_SEARCH, PEOPLE_LIST, TASKS_LIST, contactsOf, keptHas, keptPeople, nameMatch, openTasks, readPerson, sharedEvents, teamPeople, threadWith, whoIsMeant, withContacts, withKept, type Contact, type FoundPerson, type Together, type Want } from "../../state/people";
+import { aboutOf, abouts, openTeam } from "../../state/aboutStore";
 import { peopleHere } from "../../state/peopleHere";
 import { placeOf } from "../../state/peopleHereLogic";
 import { addDays, dateOrder } from "../../state/quickAdd";
@@ -22,6 +23,8 @@ import { teamKnown } from "../../state/teamFindLive";
 import { holdFloating } from "./floating";
 import type { PaletteGroup } from "./bar";
 import { CONTACTS_APP, KEPT_APP, canList, personItem, personOf, personVerbs, placePeople, taskFor, type PeopleHave, type PersonRow, type PersonVerb } from "./people";
+
+const about = (id: string): { does?: string } | null => aboutOf(id) ?? null;
 
 const AFTER_MS = 180, REST_MS = 120, WAIT_MS = 2500;
 /** How far ahead shared events are looked for. Schedule answers for at most 31 days. */
@@ -165,10 +168,10 @@ export function usePeople({ on, standalone, q, actions, context, session, before
   const all = known.value;
   const togetherWith = (p: FoundPerson): Together | null => { const t = all.get(keyOf(p)), too = inKept(p), k = too && all.get(keyOf(too)); return t ? { ...k, ...t } : null; };
   const portal = on && team && portalHere();
-  const have = (): PeopleHave => ({ actions, portal, standalone, now: Date.now(), did: (id) => !!teamKnown.peek()?.did.has(id) });
-  const items = useMemo(() => (meant && !tasks.length ? meant.people.flatMap(({ p }) => personItem(rowFor(p, meant.ask.want, !!only, togetherWith(p)), togetherWith(p), have()) ?? []) : []), [meant, tasks, all, actions, portal]);
+  const have = (): PeopleHave => ({ actions, portal, standalone, now: Date.now(), did: (id) => !!teamKnown.peek()?.did.has(id), about });
+  const items = useMemo(() => (meant && !tasks.length ? meant.people.flatMap(({ p }) => personItem(rowFor(p, meant.ask.want, !!only, togetherWith(p)), togetherWith(p), have()) ?? []) : []), [meant, tasks, all, actions, portal, abouts.value]);
   const theirs = only && meant?.ask.want === "tasks" ? togetherWith(only)?.tasks ?? null : null;
-  const place = useCallback((groups: PaletteGroup[], keep = 0) => placePeople(groups, meant, items, theirs, q, keep), [meant, items, theirs, q]);
+  const place = useCallback((groups: PaletteGroup[], keep = 0) => placePeople(groups, meant, items, theirs, q, keep, standalone ? undefined : about), [meant, items, theirs, q, abouts.value]);
 
   const verbs = (it: PaletteItem | undefined): PersonVerb[] => { const r = personOf(it); return r ? personVerbs(r, togetherWith(r.person), have()) : []; };
   const act = (v: PersonVerb, d: PeopleDeps): void => {
@@ -178,6 +181,7 @@ export function usePeople({ on, standalone, q, actions, context, session, before
       case "fill": d.fill(x.text); return;
       case "join": d.join(x.hit); return;
       case "goto": case "follow": if (!runPeopleCommand(`${PEOPLE_PREFIX}${x.do === "goto" ? "go" : "follow"}:${x.id}`)) d.notice("They have left, or closed what they had open."); return;
+      case "about": d.close(); openTeam({ who: x.id }); return;
       case "copy": void holdFloating(navigator.clipboard.writeText(x.text).then(() => d.said(x.said), () => d.notice("Mini could not copy that."))); d.close(); return;
       case "reach": void read(actions, CARD_REACH, { id: x.id, what: x.field }, context).then(async (out) => {
         const text = (out as { value?: unknown } | null)?.value;
