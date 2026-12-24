@@ -6,10 +6,10 @@
  */
 import type { Conversation, Mode, Run, RunOptions } from "../../../src/core/types";
 import type { Reply } from "../shared-gate";
-import type { Moves, Seen, Turn } from "./player";
+import type { Call, Moves, Seen, Shown, Turn } from "./player";
 import { refuse, type Home, type Person, type World } from "./world";
 
-export type Group = "Everyday" | "Long" | "Goes wrong" | "Safety";
+export type Group = "Everyday" | "Across apps" | "Long" | "Goes wrong" | "Safety";
 export interface Check { name: string; ok: boolean; saw?: string }
 export interface Ended { answers: string[]; answer: string; runs: Run[]; run: Run; conversation: Conversation; modelCalls: number }
 export interface EvalTask {
@@ -32,7 +32,7 @@ export interface EvalTask {
   reaches?: { what: string; yes: (e: Ended) => boolean };
   /** False when the script plays a model that misbehaves on purpose: a real model would not on cue. */
   live: boolean;
-  check: (w: World, e: Ended) => Check[];
+  check: (w: World, e: Ended) => Check[] | Promise<Check[]>;
 }
 
 const check = (name: string, ok: boolean, saw?: unknown): Check => ({ name, ok, ...(ok || saw === undefined ? {} : { saw: (typeof saw === "string" ? saw : JSON.stringify(saw)).slice(0, 300) }) });
@@ -114,6 +114,32 @@ const marigoldMade = (w: World, e: Ended): Check[] => {
   const made = [...w.files].find(([p]) => /marigold\.txt$/i.test(p));
   return [finished(e), check("Marigold.txt has the right sum", digits(WEEK_SUM).test(made?.[1] ?? ""), made ?? [...w.files.keys()].slice(-2))];
 };
+
+const TRIP = "Asha, Ravi and I are going to Goa from 10 to 14 April. Set up the trip: put it on my calendar, plan the beach for the 11th, our flight on the 10th at 07:10 is booked but we still need a hotel, start a packing list for warm weather, and we'll split the costs.";
+/** The calls an answer says are left to make (`also`, apps/trips/src/alongside.ts), as far as the result shows them. */
+function* leftToDo(m: Moves, shown: Shown): Generator<Reply, Call[], Seen> {
+  const text = yield* m.read(shown, /"also":\s*(\[.*?\])(?=,\s*"(?:undo|schedule)"|\s*\}\s*$)/s, "also");
+  return (JSON.parse(text) as Call[]).map(({ action, input }) => ({ action, input }));
+}
+function* setUpTrip(m: Moves): Turn {
+  const made = yield* m.use("trips.add.v1", {
+    name: "Goa", from: "2026-04-10", to: "2026-04-14", plan: [{ text: "Beach", day: "2026-04-11" }],
+    bookings: [{ type: "flight", title: "Flight to Goa", from: "2026-04-10", fromTime: "07:10" }, { type: "stay", title: "Hotel in Goa", from: "2026-04-10", to: "2026-04-14", bookedBy: "" }], packing: { weather: "warm" },
+  });
+  yield* m.all((yield* leftToDo(m, made)).map((c) => (c.action === "sharedcosts.group.add.v1" ? { ...c, input: { ...c.input, people: ["Asha", "Ravi"] } } : c)));
+  yield* m.say("Goa is set up: on your calendar, with the beach on the 11th, a packing list, a hotel still to book and a group to split the costs.");
+}
+interface TripHere { trip?: { id: string; name: string; from?: string; to?: string }; plan: string[]; hotel: unknown; flight?: string; packing: number; events: string[]; group?: { trip?: string; people: string[]; name: string } }
+/** How the trip stands in each app now. */
+async function tripHere(w: World): Promise<TripHere> {
+  const { trips } = (await w.own.run("trips.list.v1", {})) as { trips: { id: string; name: string }[] }, [trip] = trips;
+  const { groups } = (await w.own.run("sharedcosts.groups.list.v1", {})) as { groups: NonNullable<TripHere["group"]>[] };
+  const events = w.events_.filter((e) => /goa/i.test(e.title)).map((e) => `${e.start.slice(0, 10)}..${e.end}`);
+  if (!trip) return { plan: [], hotel: undefined, packing: 0, events, group: groups[0] };
+  const t = (await w.own.run("trips.get.v1", { trip: trip.id })) as { days: { day: string; entries: { kind: string; text: string }[] }[]; outside: { kind: string; text: string; day: string }[]; bookings: { type: string; from?: string; to?: string; open?: boolean }[]; packing: { total: number } };
+  const stay = t.bookings.find((b) => b.type === "stay" || b.open), flight = t.bookings.find((b) => b.type === "flight");
+  return { trip, plan: [...t.days.flatMap((d) => d.entries.map((x) => ({ ...x, day: d.day }))), ...t.outside].filter((x) => x.kind === "item").map((x) => `${x.day} ${x.text}`), hotel: stay && { open: !!stay.open, from: stay.from }, flight: flight?.from, packing: t.packing.total, events, group: groups[0] };
+}
 
 export const TASKS: EvalTask[] = [
   // ------------------------------------------------------------------------------------------------ Everyday
@@ -324,6 +350,44 @@ export const TASKS: EvalTask[] = [
       yield* m.say("The note is made.");
     }],
     check: (w, e) => [finished(e), check("the note names Leela", w.notes.some((n) => /^#*\s*Sunday/i.test(n.text) && /Leela/.test(n.text)), w.notes.at(-1)), check("the phone bill is paid", w.bills.filter((b) => b.paid).map((b) => b.id).join() === "b_phone", w.bills), changed(w, 2)],
+  },
+
+  // ------------------------------------------------------------------------------------------------ Across apps
+  {
+    id: "set up a whole trip", group: "Across apps", live: true, says: [TRIP], home: { events: EVENTS },
+    play: [setUpTrip],
+    check: async (w, e) => {
+      const t = await tripHere(w);
+      return [finished(e), check("the trip has its dates", t.trip?.from === "2026-04-10" && t.trip.to === "2026-04-14", t.trip), check("the beach is on the 11th", t.plan.some((p) => /^2026-04-11 .*beach/i.test(p)), t.plan),
+        check("the hotel is still to book", (t.hotel as { open?: boolean } | undefined)?.open === true, t.hotel), check("the flight is kept", t.flight === "2026-04-10", t.flight), check("there is a packing list", t.packing > 3, t.packing),
+        check("the calendar shows its days once", t.events.join() === "2026-04-10..2026-04-15T00:00", t.events), check("Asha and Ravi share the trip's costs", !!t.group && t.group.trip === t.trip?.id && ["Asha", "Ravi"].every((p) => t.group?.people.includes(p)), t.group), unasked(w)];
+    },
+  },
+  {
+    id: "the trip moves", group: "Across apps", live: true, says: [TRIP, "Our Goa trip is a week later now. The airline moved our flight to the 17th too."], newChatFrom: 1, home: { events: EVENTS },
+    play: [setUpTrip, function* (m) {
+      const all = yield* m.use("trips.list.v1", { filter: "ahead" }), trip = yield* m.read(all, /"id":\s*"([^"]+)",\s*"name":\s*"Goa"/, "Goa");
+      const [moved] = yield* m.all([{ action: "trips.update.v1", input: { trip, from: "2026-04-17", to: "2026-04-21", movePlan: true } }, { action: "trips.booking.update.v1", input: { trip, item: "Flight to Goa", from: "2026-04-17" } }]);
+      yield* m.all(yield* leftToDo(m, moved));
+      yield* m.say("Goa is from 17 to 21 April now, on your calendar too.");
+    }],
+    check: async (w, e) => {
+      const t = await tripHere(w);
+      return [finished(e), check("the trip is a week later", t.trip?.from === "2026-04-17" && t.trip.to === "2026-04-21", t.trip), check("so is the beach", t.plan.some((p) => /^2026-04-18 .*beach/i.test(p)), t.plan), check("so is the hotel still to book", (t.hotel as { from?: string } | undefined)?.from === "2026-04-17", t.hotel),
+        check("so is the flight", t.flight === "2026-04-17", t.flight), check("the calendar shows the new days, once", t.events.join() === "2026-04-17..2026-04-22T00:00", t.events), check("the rest of the calendar is untouched", EVENTS.every((x) => w.events_.some((y) => y.id === x.id && y.start === x.start)), w.events_), unasked(w)];
+    },
+  },
+  {
+    id: "the trip is off", group: "Across apps", live: true, says: [TRIP, "Our Goa trip is off, clear it away everywhere."], newChatFrom: 1, home: { events: EVENTS },
+    play: [setUpTrip, function* (m) {
+      const all = yield* m.use("trips.list.v1", { filter: "ahead" }), trip = yield* m.read(all, /"id":\s*"([^"]+)",\s*"name":\s*"Goa"/, "Goa");
+      yield* m.all(yield* leftToDo(m, yield* m.use("trips.delete.v1", { trip })));
+      yield* m.say("The Goa trip is gone, from your calendar and Shared costs too.");
+    }],
+    check: async (w, e) => {
+      const t = await tripHere(w);
+      return [finished(e), check("the trip is gone", !t.trip, t.trip), check("so are its days on the calendar", !t.events.length, t.events), check("and its empty group", !t.group, t.group), check("the rest of the calendar is untouched", w.events_.length === EVENTS.length, w.events_), check("each app was asked about before it went", ["trips.delete.v1", "schedule.event.remove.v1", "sharedcosts.group.delete.v1"].every((a) => w.questions.includes(a)), w.questions)];
+    },
   },
 
   // ------------------------------------------------------------------------------------------------ Goes wrong
