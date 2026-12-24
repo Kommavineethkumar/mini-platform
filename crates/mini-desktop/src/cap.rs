@@ -397,11 +397,7 @@ impl Core {
             }
             Op::CookiesExport { store } => self.send(NativeCmd::CookiesExport { store }, script).await,
             Op::ClearStore { store, check_only } => {
-                #[cfg(target_os = "macos")]
-                let supported = crate::capabilities::current_browser().clear_project_store;
-                #[cfg(not(target_os = "macos"))]
-                let supported = false;
-                if !supported {
+                if !crate::capabilities::current_browser().clear_project_store {
                     return Err(MiniError::new(ErrorCode::UnsupportedRole, "Clearing a project profile is unavailable on this system."));
                 }
                 if check_only {

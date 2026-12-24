@@ -1,0 +1,231 @@
+// "Type / to add" (labs, `labsQuickInsert`): a menu at the caret for the things Markdown needs marks for, note titles after
+// "[[", and pastes that become a table or a link. Drawn only while the switch is on and the note's text box is there; it
+// listens to that box and lets go of it when it leaves. The keyboard never leaves the text box. The rules are in rules.ts;
+// every change goes in as typing does (textEdit.ts), so saving, History and Undo see nothing unusual.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Icon, Portal } from "@mini/kit";
+import { titleOf, type Note } from "../core";
+import { caretBox } from "../placeView";
+import type { Ref } from "../ui/types";
+import { ADD_CHOICES, asked, editFor, linkNote, matchChoices, matchTitles, pasteFor, type AddChoice, type Asked } from "./rules";
+import { applyEdit } from "./textEdit";
+import "./insert.css";
+
+const LIST = "note-insert";
+const WIDTH = { add: 240, note: 280 };
+const EDGE = 8;
+
+type Row = { key: string; label: string; choice?: AddChoice };
+type Place = { left: number; top: number; up: boolean; max: number };
+
+const todayWords = (month: "long" | "short" = "long") => new Date().toLocaleDateString(undefined, { day: "numeric", month, year: "numeric" });
+
+export interface QuickInsertProps {
+  taRef: Ref<HTMLTextAreaElement | null>;
+  notes: readonly Note[] | null;
+  /** The open note: it is not offered as a link to itself. */
+  noteId: string | null;
+  /** The text is not the person's to change now (view only, being deleted, or two versions to choose from). */
+  blocked: boolean;
+}
+
+export function QuickInsert({ taRef, notes, noteId, blocked }: QuickInsertProps) {
+  const [open, setOpen] = useState<Asked | null>(null);
+  const [index, setIndex] = useState(0);
+  const [place, setPlace] = useState<Place | null>(null);
+  const [said, setSaid] = useState("");
+  const menu = useRef<HTMLDivElement>(null);
+  const counted = useRef("");
+  const pointer = useRef<{ x: number; y: number } | null>(null);
+  const kind = open?.kind;
+
+  // Titles are read only once "[[" is typed, and again only when the library changes.
+  const titles = useMemo(() => (kind === "note" && notes
+    ? [...notes].filter((n) => n.id !== noteId && n.text.trim()).sort((a, b) => b.updatedAt - a.updatedAt).map((n) => titleOf(n.text)) : []), [kind, notes, noteId]);
+  const rows = useMemo((): Row[] => {
+    if (!open) return [];
+    if (open.kind === "note") return matchTitles(open.query, titles).map((t) => ({ key: t, label: t }));
+    return matchChoices(open.query, notes?.some((n) => n.id !== noteId) ? ADD_CHOICES : ADD_CHOICES.filter((c) => c.id !== "note")).map((c) => ({ key: c.id, label: c.label, choice: c }));
+  }, [open, titles, notes, noteId]);
+  const shown = open !== null && rows.length > 0 && !blocked;
+  const active = Math.min(index, rows.length - 1);
+
+  const pick = (row: Row | undefined) => {
+    const ta = taRef.current;
+    if (!ta || !row || blocked || ta.selectionStart !== ta.selectionEnd) return;
+    // Read again from the box itself: only the "/" or "[[" that is really there is replaced.
+    const caret = ta.selectionStart, now = asked(ta.value, caret);
+    setOpen(null);
+    if (!now || now.kind !== open?.kind || now.at !== open.at) return;
+    if (!row.choice) { applyEdit(ta, linkNote(ta.value, now.at, caret, row.label)); setSaid(`Linked to ${row.label}.`); return; }
+    const added = editFor(row.choice.id, ta.value, now.at, caret, todayWords());
+    applyEdit(ta, added);
+    reveal(ta);
+    if (row.choice.id === "note") { setIndex(0); setOpen(asked(ta.value, ta.selectionStart)); }
+    else setSaid(`${row.choice.label} added.`);
+  };
+
+  /** The pointer takes the lead by moving: a menu that opens or scrolls under a still one has not been pointed at. */
+  const point = (e: MouseEvent, i: number) => {
+    const was = pointer.current;
+    pointer.current = { x: e.clientX, y: e.clientY };
+    if (was && (was.x !== e.clientX || was.y !== e.clientY)) setIndex(i);
+  };
+
+  // The listeners are put on once per box; what they need of the latest render is here.
+  const live = useRef({ shown, rows, active, open, blocked, pick });
+  live.current = { shown, rows, active, open, blocked, pick };
+
+  useEffect(() => {
+    const ta = taRef.current;
+    if (!ta) return;
+    let composing = false, plainPaste = false;
+    const close = () => { live.current.open = null; setOpen(null); };
+    /** `typed`: the characters that came in, when they were typed. Only typing "/" or "[" opens the menu; the rest follows it. */
+    const follow = (typed: string | null | undefined) => {
+      if (composing || live.current.blocked || ta.selectionStart !== ta.selectionEnd) return close();
+      const now = asked(ta.value, ta.selectionStart);
+      const was = live.current.open;
+      if (!now) return close();
+      const fresh = !!typed && (now.kind === "add" ? typed.endsWith("/") : typed.endsWith("[")) && !now.query;
+      if (!fresh && !(was && was.kind === now.kind && was.at === now.at)) return close();
+      if (was && was.at === now.at && was.query === now.query) return;
+      setIndex(0);
+      live.current.open = now;
+      setOpen(now);
+    };
+    const onInput = (e: Event) => {
+      const { inputType, data, isComposing } = e as InputEvent;
+      if (isComposing || inputType === "historyUndo" || inputType === "historyRedo") return close();
+      follow(inputType === "insertText" ? data : null);
+    };
+    const onCompositionStart = () => { composing = true; close(); };
+    const onCompositionEnd = (e: CompositionEvent) => { composing = false; follow(e.data); };
+    /** The caret went somewhere else (a click, an arrow key): the menu belongs to the word it was typed at. */
+    const onSelection = () => {
+      const was = live.current.open;
+      if (!was) return;
+      const now = document.activeElement === ta && ta.selectionStart === ta.selectionEnd ? asked(ta.value, ta.selectionStart) : null;
+      if (!now || now.kind !== was.kind || now.at !== was.at) close();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      plainPaste = (e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "v";
+      const { shown: up, rows: list, active: at } = live.current;
+      if (!up || composing || e.isComposing || e.keyCode === 229 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") setIndex((at + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length);
+      else if (e.key === "Enter" || e.key === "Tab") live.current.pick(list[at]);
+      else if (e.key === "Escape") close();
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      const keep = plainPaste;
+      plainPaste = false;
+      if (keep || e.defaultPrevented || composing || live.current.blocked || ta.readOnly || ta.disabled) return;
+      const raw = e.clipboardData?.getData("text/plain");
+      const made = raw ? pasteFor(ta.value, ta.selectionStart, ta.selectionEnd, raw) : null;
+      if (!made) return;
+      e.preventDefault();
+      // Two steps, so the first Undo leaves what an ordinary paste would have put there.
+      applyEdit(ta, made.plain);
+      applyEdit(ta, made.rich);
+      reveal(ta);
+      setSaid(made.said);
+    };
+    ta.addEventListener("input", onInput);
+    ta.addEventListener("compositionstart", onCompositionStart);
+    ta.addEventListener("compositionend", onCompositionEnd);
+    ta.addEventListener("keydown", onKey);
+    ta.addEventListener("paste", onPaste);
+    ta.addEventListener("blur", close);
+    document.addEventListener("selectionchange", onSelection);
+    return () => {
+      ta.removeEventListener("input", onInput);
+      ta.removeEventListener("compositionstart", onCompositionStart);
+      ta.removeEventListener("compositionend", onCompositionEnd);
+      ta.removeEventListener("keydown", onKey);
+      ta.removeEventListener("paste", onPaste);
+      ta.removeEventListener("blur", close);
+      document.removeEventListener("selectionchange", onSelection);
+    };
+  }, [taRef]);
+  useEffect(() => { setOpen(null); }, [noteId, blocked]);
+
+  // The text box says which list it works and which row it is on, while the menu is up.
+  useLayoutEffect(() => {
+    const ta = taRef.current;
+    if (!ta || !shown) return;
+    ta.setAttribute("aria-autocomplete", "list");
+    ta.setAttribute("aria-controls", LIST);
+    ta.setAttribute("aria-activedescendant", `${LIST}-${active}`);
+    menu.current?.querySelector(`#${LIST}-${active}`)?.scrollIntoView?.({ block: "nearest" });
+    return () => { for (const a of ["aria-autocomplete", "aria-controls", "aria-activedescendant"]) ta.removeAttribute(a); };
+  }, [shown, active, rows, taRef]);
+  useEffect(() => {
+    // How the menu is worked is said once, as it opens; after that only how many rows a word leaves.
+    if (!shown) { setSaid((s) => (s === counted.current ? "" : s)); return; }
+    counted.current = `${rows.length} ${kind === "note" ? (rows.length === 1 ? "note" : "notes") : (rows.length === 1 ? "choice" : "choices")}.${open?.query ? "" : " Arrow keys to move, Enter to add, Escape to close."}`;
+    setSaid(counted.current);
+  }, [shown, rows, kind]);
+
+  // Under the "/" it was typed at, or above it where there is no room below; it follows the text as that scrolls.
+  useLayoutEffect(() => {
+    const ta = taRef.current;
+    if (!ta || !shown || !open) { setPlace(null); return; }
+    const put = () => {
+      const at = caretBox(ta, open.at, open.at + open.query.length + (open.kind === "note" ? 2 : 1));
+      const box = ta.getBoundingClientRect();
+      if (at.bottom < box.top || at.top > box.bottom) { setOpen(null); return; }
+      const height = rowsHeight(menu.current);
+      const below = window.innerHeight - at.bottom - 4 - EDGE, above = at.top - 4 - EDGE;
+      const up = height > below && above > below;
+      const max = Math.max(80, up ? above : below);
+      setPlace({
+        left: Math.max(EDGE, Math.min(at.left, window.innerWidth - WIDTH[open.kind] - EDGE)),
+        top: up ? at.top - 4 - Math.min(height, max) : at.bottom + 4, up, max,
+      });
+    };
+    put();
+    ta.addEventListener("scroll", put, { passive: true });
+    window.addEventListener("resize", put);
+    return () => { ta.removeEventListener("scroll", put); window.removeEventListener("resize", put); };
+  }, [shown, open, rows.length, taRef]);
+
+  return (
+    <>
+      <div class="sr-only" role="status" aria-live="polite">{said}</div>
+      {shown && open && (
+        <Portal>
+          <div ref={menu} class={`mini-menu insert-menu${place?.up ? " up" : ""}`} data-keys="" style={{ left: place?.left ?? 0, top: place?.top ?? 0, width: WIDTH[open.kind], maxHeight: place?.max, visibility: place ? undefined : "hidden" }}>
+            <div class="mini-menu-rows" id={LIST} role="listbox" aria-label={open.kind === "note" ? "Notes to link to" : "Add to the note"}>
+              {rows.map((row, i) => (
+                // biome-ignore lint/a11y/useFocusableInteractive: the keyboard stays in the text box, which names the row it is on (aria-activedescendant)
+                // biome-ignore lint/a11y/useKeyWithClickEvents: the text box's Enter picks the row it is on
+                <div key={row.key} id={`${LIST}-${i}`} class="mi" role="option" aria-selected={i === active} data-add={row.choice?.id}
+                  onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onMouseMove={(e) => point(e, i)} onClick={() => live.current.pick(row)}>
+                  <span class="mi-ic" aria-hidden="true">{row.choice?.glyph ? <span class="insert-glyph">{row.choice.glyph}</span> : <Icon name={row.choice?.icon ?? "note"} size={14} />}</span>
+                  <span class="t" title={row.choice ? undefined : row.label}>{row.label}</span>
+                  {row.choice?.id === "date" ? <span class="mi-sub">{todayWords("short")}</span> : row.choice?.hint && <span class="mi-k" aria-hidden="true">{row.choice.hint}</span>}
+                </div>
+              ))}
+            </div>
+          </div>
+        </Portal>
+      )}
+    </>
+  );
+}
+
+/** The whole menu's height, rows that scroll out of it included. */
+function rowsHeight(el: HTMLElement | null): number {
+  const rows = el?.firstElementChild;
+  return el && rows ? el.offsetHeight - rows.clientHeight + rows.scrollHeight : 0;
+}
+
+/** After a longer insert, bring the caret's line back into the box when it went below or above it. */
+function reveal(ta: HTMLTextAreaElement): void {
+  const at = caretBox(ta, ta.selectionStart), box = ta.getBoundingClientRect();
+  if (at.bottom > box.bottom) ta.scrollTop += at.bottom - box.bottom + box.height / 4;
+  else if (at.top < box.top) ta.scrollTop -= box.top - at.top + box.height / 4;
+}

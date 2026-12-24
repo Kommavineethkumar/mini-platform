@@ -34,4 +34,21 @@ describe("mini.sidebar", () => {
     await tick(20);
     expect(shell.fromApp.find((m) => m.re === "k3")?.output).toEqual({ ok: true });
   });
+
+  it("tells the shell which row this view shows, only when it changes", async () => {
+    const { mini, shell } = await readyMini(() => ({ json: { count: 1 } }));
+    const said = async () => { await tick(5); return shell.fromApp.filter((m) => m.type === "sidebar.shows").map((m) => m.id); };
+    const chat = (id: string, active = false, ownerInstance?: string) => ({ id, kind: "chat" as const, title: id, ...(active ? { state: { active } } : {}), ...(ownerInstance ? { ownerInstance } : {}) });
+    await mini.sidebar.set([chat("a"), chat("b")]);
+    expect(await said()).toEqual([]);
+    await mini.sidebar.set([chat("a", true), chat("b")]);
+    await mini.sidebar.set([chat("a", true), chat("b"), chat("c")]);
+    expect(await said()).toEqual(["a"]);
+    await mini.sidebar.upsert([chat("a"), chat("b", true)]);
+    await mini.sidebar.upsert([chat("c")]);
+    expect(await said()).toEqual(["a", "b"]);
+    await mini.sidebar.remove(["b"]);
+    await mini.sidebar.upsert([chat("c", true, "another-view"), chat("a", true, mini.view.instance)]);
+    expect(await said()).toEqual(["a", "b", null, "a"]);
+  });
 });

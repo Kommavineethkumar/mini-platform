@@ -3,7 +3,7 @@ import { h, render } from "preact";
 import { mini, workFeedbackSource, workHereSource, type MiniLink } from "@mini/sdk";
 import { DEFAULT_BLUEPRINT, draftOf } from "./core/blueprints";
 import { sentencePrefill } from "./core/draftCreate";
-import { HANDOFF_SEEN_KEY } from "./core/handoff";
+import { HANDOFF_SEEN_KEY, projectParam } from "./core/handoff";
 import { FEEDBACK_DONE_KEY } from "./core/feedback";
 import { BOARDS_KEY, SESSIONS_KEY } from "./core/inStep";
 import { SKETCHES_KEY } from "./core/arrivedSketch";
@@ -49,6 +49,9 @@ async function openInitialDraft(inside: boolean, store: Store) {
   try { draft = await store.open(); } catch { /* the studio opens on the first blueprint */ }
   if (inside) {
     const p = mini.view.params;
+    // Opened on one of the person's apps (its row in the sidebar): that app from the first frame, not the one used last.
+    const project = projectParam(p);
+    if (project) { try { draft = await store.project(project); } catch { /* gone since: App says so on Start */ } }
     if (p && typeof p === "object" && "source" in p && p.source === "shell") {
       const title = "appName" in p && typeof p.appName === "string" ? p.appName : "My widget";
       draft = await store.create(`${title} widget`, "live");
@@ -179,6 +182,8 @@ async function boot() {
       // The shell's install review takes it from here (ui/shell/src/state/builderHook.ts); it does not answer Builder.
       install: (name: string, base64: string) => { parent.postMessage({ type: "mini.builder.install", name, base64 }, "*"); },
       installed: installedApps,
+      side: { api: mini.sidebar, me: mini.view.instance, shown: () => mini.visible },
+      another: (params: Record<string, unknown>) => { mini.ui.openView({ view: "main", params, newInstance: true }); },
       share,
     } : {}),
     model: inside ? hostModel(mini.model) : null,

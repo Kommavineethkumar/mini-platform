@@ -5,8 +5,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api, type InstallReview } from "../../api/client";
-import { InstallFlow, LOCAL_BUILD } from "../library/InstallFlow";
+import { InstallFlow, LOCAL_BUILD, LocalDoneDialog } from "../library/InstallFlow";
 import { resetLabsForTest } from "../../state/labs";
+import { apps } from "../../state/store";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); resetLabsForTest(); vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 404 })); });
@@ -46,4 +47,17 @@ it("a package from anywhere else keeps the scope question", () => {
   act(() => render(h(InstallFlow, { target: { source: { kind: "bytes", base64: "AA==" }, name: "Focus timer" }, tree: undefined, onDone: () => {}, onClose: () => {}, toast: () => {} }), root));
   expect(text()).toContain("Who is this for?");
   expect(text()).not.toContain("Local build");
+});
+
+it("ends with a way to open the app once Mini lists it, and with Done alone before that", async () => {
+  const app = { id: "com.acme.focus", version: "0.1.0", enabled: true, scope: { kind: "user" }, manifest: { name: "Focus timer", capabilities: [], views: [{ id: "main", title: "Focus timer" }] } } as never;
+  const labels = () => [...document.body.querySelectorAll("button")].map((b) => b.textContent);
+  act(() => render(h(LocalDoneDialog, { app, name: "Focus timer", onDone: () => {} }), root));
+  expect(text()).toContain("Focus timer is ready");
+  expect(labels()).toContain("Done");
+  expect(labels()).not.toContain("Open Focus timer");
+  apps.value = [app];
+  await flush();
+  expect(labels()).toContain("Open Focus timer");
+  apps.value = [];
 });

@@ -4,10 +4,18 @@
 .wv-act { min-height: var(--hit-sm); }
 
 /* sidebar widget block */
-.sb-widgets { flex: none; margin: var(--sp-15) var(--sp-25) 0; display: flex; flex-direction: column; gap: var(--sp-1); max-height: 42%; min-height: 0; }
-.sw-head { display: flex; align-items: center; justify-content: space-between; padding: 0 var(--sp-05) 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .04em; text-transform: uppercase; color: var(--sb-label3); }
-.sw-list { display: flex; flex-direction: column; gap: var(--sp-15); overflow-y: auto; min-height: 0; padding-bottom: var(--sp-05); }
-.sw { border-radius: var(--r-2xl); background-color: var(--wg-fill); background-image: var(--wg-specular); box-shadow: var(--wg-rim), var(--card-shadow); color: var(--wg-ink); padding: 7px 9px 7px var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; flex: none; contain: layout style; }
+/* In a short window the open apps come first: their list keeps two rows and the cards below it scroll. */
+@media (max-height: 640px) { .sb-listwrap:has(~ .sb-widgets) { min-height: 80px; } }
+.sb-widgets { flex: 0 1 auto; margin: 0 var(--sp-25); display: flex; flex-direction: column; gap: var(--sp-1); max-height: 42%; min-height: 0; }
+/* The block's heading is a section heading of the list above (.sb-sechead), lined up with it; the add button stands at its end. */
+.sw-head { display: flex; align-items: center; flex: none; margin: 0 calc(-1 * var(--sp-25)); padding-right: var(--sp-2); }
+.sw-head > .sb-secrow { flex: 1; min-width: 0; }
+.sw-head .sb-sechead { padding: 0 var(--sp-1) 0 var(--sp-4); }
+.sw-plus { flex: none; width: max(24px, var(--hit-sm)); height: max(24px, var(--hit-sm)); display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label2); }
+.sw-plus:hover { background: var(--sb-fill2); color: var(--sb-label); }
+.sw-plus:focus-visible, .sw-fix:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.sw-list { display: flex; flex-direction: column; gap: var(--sp-1); overflow-y: auto; min-height: 0; padding-bottom: var(--sp-05); }
+.sw { border-radius: var(--r-2xl); background-color: var(--wg-fill); background-image: var(--wg-specular); box-shadow: var(--wg-rim), var(--card-shadow); color: var(--wg-ink); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-15); display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; flex: none; contain: layout style; }
 .sw[data-wtint] { background-image: var(--wg-specular), linear-gradient(150deg, color-mix(in srgb, var(--wg-tint) 24%, transparent), color-mix(in srgb, var(--wg-tint) 8%, transparent)); }
 .sw .wv { --wv-ink: var(--wg-ink); --wv-ink-2: var(--wg-ink-3); }
 :root[data-transparency="reduced"] .sw, :root[data-contrast="more"] .sw { background-color: var(--ground-solid); background-image: linear-gradient(var(--wg-fill-solid), var(--wg-fill-solid)); -webkit-backdrop-filter: none; backdrop-filter: none; }
@@ -24,17 +32,23 @@
 .sw-drop { flex: none; font-size: var(--fs-meta); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--ink); text-align: center; }
 .sb-widgets[data-drop="no"] .sw-drop, .sb-widgets[data-drop="full"] .sw-drop { background: var(--danger-wash); color: var(--danger-ink); }
 .sw-h { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
-.sw-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; border: 0; background: transparent; padding: 0; font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-medium); color: var(--wg-ink); text-align: left; border-radius: var(--r-sm); }
-.sw-icon { width: 26px; height: 26px; border-radius: var(--r-md); background: var(--wg-chip); box-shadow: var(--wg-pane-rim); display: grid; place-items: center; flex: none; }
+.sw-main { position: relative; flex: 1; min-width: 0; display: flex; }
+.sw-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; border: 0; background: transparent; padding: 0; font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-medium); color: var(--wg-ink); text-align: left; border-radius: var(--r-sm); }
+.sw-icon { width: 24px; height: 24px; border-radius: var(--r-md); background: var(--wg-chip); box-shadow: var(--wg-pane-rim); display: grid; place-items: center; flex: none; }
 .sw-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .sw-subtitle { font-size: var(--fs-meta); font-weight: var(--fw-regular); color: var(--wg-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sw-title[aria-expanded="true"] .sw-subtitle { white-space: normal; overflow-wrap: anywhere; }
 .sw-title .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sw-title:hover { color: var(--wg-ink); }
-.sw-more { width: 22px; height: 22px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label3); display: grid; place-items: center; padding: 0; opacity: 0; }
-.sw:hover .sw-more, .sw-more:focus-visible, .sw-more[aria-expanded="true"] { opacity: 1; }
+/* The options button takes no room at rest: it shows beside the arrow while the card has the pointer or the focus, and the text gives way.
+   Where nothing hovers (touch) it always shows. */
+.sw-more { position: absolute; right: 18px; top: 4px; width: 24px; height: 24px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label3); display: grid; place-items: center; padding: 0; opacity: 0; }
+.sw:hover .sw-more, .sw:focus-within .sw-more, .sw-more[aria-expanded="true"] { opacity: 1; }
+.sw:is(:hover, :focus-within) .sw-text { padding-right: var(--sp-6); }
+@media (hover: none) { .sw-more { opacity: 1; } .sw-text { padding-right: var(--sp-6); } }
 .sw-more:hover { background: var(--sb-fill2); color: var(--sb-label); }
 .sw-title:focus-visible, .sw-more:focus-visible, .sw-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sw-line.warn { color: var(--warn-ink); } .sw-line.danger { color: var(--danger-ink); }
 .sw-body { min-width: 0; padding-top: var(--sp-15); }
 .sw-open { min-height: var(--hit-sm); border: 0; border-radius: var(--r-sm); background: var(--sb-fill2); color: var(--sb-label); font: inherit; font-size: var(--fs-meta); padding: 3px var(--sp-2); margin-top: var(--sp-2); }
 .sw-open:hover { background: var(--sb-fill3); }
@@ -44,7 +58,8 @@
 .sw-status-wrap { align-items: flex-start; } .sw-status-wrap .t { white-space: normal; overflow: visible; }
 .sw-status.warn { color: var(--warn-ink); } .sw-status.danger { color: var(--danger-ink); }
 .sw-status button { min-height: var(--hit-sm); border: 0; background: var(--sb-fill2); color: var(--sb-label); border-radius: var(--r-sm); font: inherit; font-size: var(--fs-meta); padding: 1px 7px; flex: none; }
-.sw-status button:hover { background: var(--sb-fill3); }
+.sw-fix { min-height: var(--hit-sm); border: 0; background: var(--sb-fill2); color: var(--sb-label); border-radius: var(--r-sm); font: inherit; font-size: var(--fs-meta); padding: 1px 7px; flex: none; }
+.sw-status button:hover, .sw-fix:hover { background: var(--sb-fill3); }
 
 /* Widget Gallery: the same cards as the Dashboard's catalog */
 .wg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--sp-4); }

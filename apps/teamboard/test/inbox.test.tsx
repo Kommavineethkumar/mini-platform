@@ -266,6 +266,9 @@ describe("the unread Inbox", () => {
       await mount({ ...TEAM, project: "next-empty-project" });
       expect(host.querySelector(".tb-in-search-row button[aria-pressed]")).toBeNull();
       expect(host.textContent).toContain("No conversations yet");
+      // one empty state, not a second one asking to pick from a list that has nothing in it
+      expect(host.textContent).not.toContain("Pick a conversation");
+      expect(host.querySelector<HTMLElement>(".tb-in-tools")?.hidden).toBe(true);
     } finally { list.mockRestore(); }
   });
 });
