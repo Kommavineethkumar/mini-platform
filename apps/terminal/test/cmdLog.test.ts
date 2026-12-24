@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  asSteps, byFolder, CommandLog, endingLine, inRunOrder, listed, LOG_LIMIT, mergeReplay, ONLY_LAST, readLines, readOutput, shortCommand, type CmdEntry, type LineMark, type Rows, type Spot,
+  asSteps, byFolder, CommandLog, endingLine, inRunOrder, listed, LOG_LIMIT, mergeReplay, readLines, readOutput, shortCommand, type CmdEntry, type LineMark, type Rows, type Spot,
 } from "../src/cmdLog";
 
 const mark = (line: number): LineMark & { line: number; isDisposed: boolean } => ({ line, isDisposed: false, dispose() { this.isDisposed = true; this.line = -1; } });
@@ -221,27 +221,6 @@ describe("reading the output", () => {
     expect(readLines(buf, { from: 0, to: 4, endCol: 0, cut: false }, 3)).toEqual(["", "second"]);
     // Cut inside a wrapped line: the rest of that line is not a line of its own.
     expect(readLines(buf, { from: 0, to: 4, endCol: 0, cut: false }, 4)).toEqual(["", "second"]);
-  });
-});
-
-describe("for sharing alone", () => {
-  it("holds the last command and lets go of the one before, marks and all, as soon as the next starts", () => {
-    const log = new CommandLog();
-    const all = [run(log, "a", 0, 1), run(log, "b", 3, 1), run(log, "c", 6, 1)];
-    log.limit = ONLY_LAST;
-    const gone = (e: CmdEntry) => [e.prompt, e.start, e.end].every((m) => (m as ReturnType<typeof mark> | null)?.isDisposed !== false);
-    expect(log.entries.map((e) => e.command)).toEqual(["c"]);
-    expect(all.map(gone)).toEqual([true, true, false]);
-    log.prompt(spot(9)); log.named("d"); log.started(spot(10));
-    expect(log.entries.map((e) => e.command)).toEqual(["d"]);
-    expect(all.map(gone)).toEqual([true, true, true]);
-    log.wipe();
-    run(log, "d", 0, 1); run(log, "e", 2, 1);
-    log.replayed(); // a replay brings no more back
-    expect(log.entries).toHaveLength(1);
-    log.limit = LOG_LIMIT;
-    run(log, "f", 4, 1);
-    expect(log.entries).toHaveLength(2);
   });
 });
 

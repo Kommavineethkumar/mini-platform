@@ -8,6 +8,7 @@ import { normalizeWidgetStyle, type WidgetStyleMode, type WidgetStyleTint } from
 import { builtinSpec } from "../core/builtins";
 import { fieldsOf } from "../core/schemaForm";
 import { SIZES, type Instance, type Size } from "../core/types";
+import { teamLinks } from "../teamLinksState";
 import { modal, useStore } from "./ctx";
 import { PartField } from "./DayPartsLine";
 
@@ -30,6 +31,7 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
   const fields = useMemo(() => fieldsOf(schema), [inst.id]);
   const custom = store.custom(inst);
   const links = spec?.settings === "links";
+  const team = spec?.id === "team-links" && teamLinks(store).canWrite.value;
   const say = (t: string) => store.did(`${title}: ${t}.`);
   const left = Math.min(x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 312);
   return (
@@ -64,6 +66,7 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
         {inst.style && <div class="ew-row"><Button size="sm" kind="ghost" onClick={() => { store.styleTile(inst.id, null); say("default look"); }}>Reset look</Button></div>}
         </Disclosure>
         <div class="ew-row">
+          {team && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => { onClose(); modal.value = { t: "team-links" }; }}>Edit team links…</Button>}
           {(links || inst.ref.t !== "action") && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => { onClose(); modal.value = { t: "settings", instance: inst }; }}>
             {links ? "Edit links…" : fields.length > 0 ? "Rename and settings…" : "Rename…"}</Button>}
           {custom && <Button size="sm" kind="ghost" haspopup="dialog" label={`Rebuild ${title}`} onClick={() => { onClose(); modal.value = { t: "builder", edit: { custom, instanceId: inst.id } }; }}>Rebuild…</Button>}

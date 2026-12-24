@@ -1,6 +1,6 @@
-// One session's command log, fed from its terminal (cmdLog.ts holds the rules). live.ts makes one while Commands in this session,
-// Keep the command in sight, Errors you can open or another Lab that reads a command's output is on, or where the last command can be
-// shared with a workspace (teamShare.tsx), and disposes it when the last of them goes off. It never leaves this window's memory.
+// One session's command log, fed from its terminal (cmdLog.ts holds the rules). Labs only: live.ts makes one while Commands in
+// this session, Keep the command in sight, Errors you can open or another Lab that reads a command's output is on, and disposes it
+// when the last of them goes off.
 //
 // The marks come from the output itself: OSC 133 (prompt, start, end) and OSC 7771;cmd and ;nokeep (what the shell is about to
 // run, docs/terminal-agent-protocol.md). That is the same text the host sends as `pty.command`, but in order with the output, so
@@ -34,6 +34,14 @@ const decode = (b64: string): string | null => {
   try { return new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))); } catch { return null; }
 };
 
+/** What the shell says about the line it runs (the payload of OSC 7771), told to a log. */
+export function tellLog(log: CommandLog, data: string): void {
+  const at = data.indexOf(";");
+  const kind = at < 0 ? data : data.slice(0, at);
+  if (kind === "nokeep") log.noKeep();
+  else if (kind === "cmd") { const text = decode(data.slice(at + 1)); if (text !== null) log.named(text); }
+}
+
 export class SessionLog {
   readonly log = new CommandLog();
   /** Errors you can open: what the last command's output pointed at, until the next one starts. */
@@ -54,7 +62,7 @@ export class SessionLog {
   constructor(private readonly term: Terminal, private readonly deps: SessionLogDeps) {
     this.offs = [
       term.parser.registerOscHandler(133, (data) => { this.mark(data); return false; }),
-      term.parser.registerOscHandler(7771, (data) => { this.told(data); return false; }),
+      term.parser.registerOscHandler(7771, (data) => { tellLog(this.log, data); return false; }),
     ];
   }
 
@@ -95,12 +103,6 @@ export class SessionLog {
     return { now: Date.now(), cwd: this.deps.cwd(), col: b.cursorX, late: this.chunks[0] === true, mark: () => (b.type === "alternate" ? null : this.term.registerMarker(0) ?? null) };
   }
 
-  private told(data: string): void {
-    const at = data.indexOf(";");
-    const kind = at < 0 ? data : data.slice(0, at);
-    if (kind === "nokeep") this.log.noKeep();
-    else if (kind === "cmd") { const text = decode(data.slice(at + 1)); if (text !== null) this.log.named(text); }
-  }
 
   private mark(data: string): void {
     const m = parseOsc133(data);

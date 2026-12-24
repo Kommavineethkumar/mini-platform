@@ -135,8 +135,8 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   const compose = (next: Draft) => { void loadViews().then(() => setDraft(next), () => mini.ui.toastError("Could not open this. Try again.")); };
   const shareEntry = (e: CmdEntry) => compose(draftOfCommand(e, d.session()?.log?.output(e) ?? null, Date.now()));
   const shareLast = () => {
-    const e = d.session()?.log?.log.last;
-    if (e) shareEntry(e);
+    const last = d.session()?.last, e = last?.entry;
+    if (last && e) compose(draftOfCommand(e, last.output(e), Date.now()));
     else mini.ui.toast(d.shellIntegration() ? "There is no command to share yet. Run one first" : "Terminal can't see your commands. Turn on Shell integration in its settings, then open a new session");
   };
   const canShare = !!scope?.capabilities.canWrite && (room ? room.canWrite() : true);
