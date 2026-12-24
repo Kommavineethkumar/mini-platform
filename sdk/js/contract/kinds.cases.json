@@ -31,6 +31,7 @@
     {"name": "apps/vault", "file": "apps/vault/manifest.json", "kind": "app"},
     {"name": "apps/voice", "file": "apps/voice/manifest.json", "kind": "app"},
     {"name": "apps/belongings", "file": "apps/belongings/manifest.json", "kind": "app"},
+    {"name": "apps/testing", "file": "apps/testing/manifest.json", "kind": "app"},
     {"name": "apps/bills", "file": "apps/bills/manifest.json", "kind": "app"},
     {"name": "apps/chores", "file": "apps/chores/manifest.json", "kind": "app"},
     {"name": "apps/cookbook", "file": "apps/cookbook/manifest.json", "kind": "app"},

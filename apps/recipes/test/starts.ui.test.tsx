@@ -70,7 +70,7 @@ it("with no routines there is one list: what suits a schedule first, then what s
   await show();
   expect(document.querySelectorAll(".rc-tab .mini-empty")).toHaveLength(1);
   expect(cards().map((c) => c.textContent)).toEqual([
-    "All my open to-dos in one noteEvery day at 08:00", "Get ready for each meetingWhen an event starts in 10 minutes", "Put new files on your to-do listWhen a file arrives in a folder",
+    "All my open to-dos in one noteEvery day at 08:00", "Make a note for each meetingWhen an event starts in 10 minutes", "Put new files on your to-do listWhen a file arrives in a folder",
     "Keep a folder sortedWhen a file arrives in a folder", "Write up each transcriptWhen a transcript arrives in a folder. Uses the Agent", "Add bank files to SpendingWhen a CSV file arrives in a folder",
   ]);
   expect(document.querySelectorAll(".rc-tab .btn.primary")).toHaveLength(0);

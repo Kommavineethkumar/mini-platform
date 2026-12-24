@@ -8,8 +8,10 @@ import type { Recipe } from "../core";
 import { scheduleThese, usesAgent } from "../gallery";
 import type { Start } from "../ready/starts";
 import { scheduleWords } from "../routineWords";
+import { watchesPage } from "../watchPage";
 import { kindWords, whenWords } from "../when";
 import type { ActionInfo } from "./api";
+import { useLab } from "./useLab";
 
 interface Offer { id: string; title: string; says: string; agent: boolean; pick: () => void }
 /** In sight before "Show more". */
@@ -43,10 +45,11 @@ function Offers({ offers }: { offers: readonly Offer[] }) {
   );
 }
 
-export function RoutineOffers({ recipes, actions, starts, onOffer, onStart, onBrowse }: { recipes: readonly Recipe[]; actions: readonly ActionInfo[]; /** None with the lab off. */ starts: readonly Start[]; onOffer: (r: Recipe) => void; onStart: (s: Start) => void; onBrowse: () => void }) {
+export function RoutineOffers({ recipes, actions, starts = [], onOffer, onStart, onBrowse }: { recipes: readonly Recipe[]; actions: readonly ActionInfo[]; /** None with the lab off. */ starts?: readonly Start[]; onOffer: (r: Recipe) => void; onStart?: (s: Start) => void; onBrowse: () => void }) {
+  const watching = useLab("labsPageWatch");
   const offers: Offer[] = [
-    ...scheduleThese({ recipes, actions, routines: [] }).map((r) => ({ id: r.id, title: r.title, says: r.suggested ? scheduleWords(r.suggested) : "", agent: usesAgent(r), pick: () => onOffer(r) })),
-    ...startOffers(starts, onStart),
+    ...scheduleThese({ recipes: watching ? recipes : recipes.filter((r) => !watchesPage(r)), actions, routines: [] }).map((r) => ({ id: r.id, title: r.title, says: r.suggested ? scheduleWords(r.suggested) : "", agent: usesAgent(r), pick: () => onOffer(r) })),
+    ...(onStart ? startOffers(starts, onStart) : []),
   ];
   if (!offers.length) return <Empty icon="clock" title="No routines yet" sub="Open a recipe and choose “Make it a routine” to run it on a schedule while Mini is open." action={<Button kind="primary" icon="wand" onClick={onBrowse}>Browse recipes</Button>} />;
   return (

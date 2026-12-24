@@ -127,7 +127,7 @@ export function countStart(starts: unknown, now: number): number[] | null {
 
 // ---------------------------------------------------------------- an event on Schedule is about to start
 
-export interface Meeting { key: string; title: string; start: number; startText: string; endText?: string; people?: string; link?: string }
+export interface Meeting { key: string; /** As a recipe's input for an event holds it. */ id?: string; title: string; start: number; startText: string; endText?: string; people?: string; link?: string }
 
 /** `YYYY-MM-DDTHH:mm` on this device's clock (as Schedule writes its times), in ms. */
 function localTime(v: unknown): number | undefined {
@@ -156,10 +156,11 @@ export function meetingsIn(answer: unknown): Meeting[] | null {
     const start = isObj(e) ? localTime(e.start) : undefined;
     if (!isObj(e) || start === undefined || e.yours === false) return [];
     const people = Array.isArray(e.people) ? e.people.flatMap((p) => word(p, 100) ?? []).slice(0, 50) : [];
+    const id = word(e.id, 120), day = word(e.day, 10);
     const endText = word(e.end, 20), link = word(e.link, 2000);
     return [{
       key: `${word(e.id, 200) ?? `busy ${endText ?? ""}`}|${start}`, title: word(e.title, 200) ?? "An event", start, startText: String(e.start),
-      ...(endText ? { endText } : {}), ...(people.length ? { people: people.join(", ") } : {}), ...(link && /^https?:\/\//i.test(link) ? { link } : {}),
+      ...(id ? { id: `${e.private === true ? "me:" : ""}${id}${e.repeats && day ? `@${day}` : ""}` } : {}), ...(endText ? { endText } : {}), ...(people.length ? { people: people.join(", ") } : {}), ...(link && /^https?:\/\//i.test(link) ? { link } : {}),
     }];
   }).sort((a, b) => a.start - b.start);
 }
@@ -176,7 +177,7 @@ export function timeWords(startText: string, endText?: string): string {
 }
 
 export function meetingContext(m: Meeting, now: number): Happened {
-  const facts: EventFacts = { type: "meeting", at: now, title: m.title, start: m.startText, time: timeWords(m.startText, m.endText), ...(m.endText ? { end: m.endText } : {}), ...(m.people ? { people: m.people } : {}), ...(m.link ? { link: m.link } : {}) };
+  const facts: EventFacts = { type: "meeting", at: now, title: m.title, start: m.startText, time: timeWords(m.startText, m.endText), ...(m.id ? { eventId: m.id } : {}), ...(m.endText ? { end: m.endText } : {}), ...(m.people ? { people: m.people } : {}), ...(m.link ? { link: m.link } : {}) };
   return { facts, context: contextOf(MEETING_EVENT, facts, "app:dev.mini.schedule") };
 }
 

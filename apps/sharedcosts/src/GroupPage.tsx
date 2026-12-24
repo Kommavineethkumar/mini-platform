@@ -114,6 +114,8 @@ function Settle({ desk, group: g, fixed, onPaid, onAsk }: { desk: Desk; group: G
 }
 
 function Balances({ desk, group: g, onExplain }: { desk: Desk; group: GroupFull; onExplain: (person: string) => void }) {
+  const me = g.people.find((p) => p.me)?.name, say = (n: number): string => desk.say(n, g.currency);
+  const mine = g.entries.reduce((n, e) => n + (e.shares ?? []).reduce((m, s) => m + (s.person === me ? minorOf(s.part, g.currency) : 0), 0), 0);
   const most = Math.max(1, ...g.people.map((p) => Math.abs(p.balance)));
   return (
     <section class="part" aria-labelledby="balances">
@@ -131,6 +133,7 @@ function Balances({ desk, group: g, onExplain }: { desk: Desk; group: GroupFull;
           </li>
         ))}
       </ul>
+      {g.costs > 0 && <p class="all muted"><Figures text={`${say(minorOf(g.total, g.currency))} spent in all. Your share is ${say(mine)}.`} /></p>}
     </section>
   );
 }

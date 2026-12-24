@@ -13,7 +13,7 @@ schedule", "When something happens"), the same way to take an answer from what h
 | When | Told by | An answer can be |
 | --- | --- | --- |
 | A file arrives in a folder of this workspace | the host watches the folder (`schedule/set` with `when`) | the file, its name, the folder |
-| An event is about to start | Recipes reads Schedule and asks the host to wake it at the exact minute | title, day and time, start, people, link |
+| An event is about to start | Recipes reads Schedule and asks the host to wake it at the exact minute | which event it is, title, day and time, start, people, link |
 | A download finishes | the Browser (`recipes.trigger.event.v1`), never for a private tab | file name, site |
 | Something in an app | the app, as in cross-app-flow.md | what that app sends |
 
@@ -37,6 +37,8 @@ or `{on: "download", match?}`. Its `schedule` is then `{ kind: "event" }`, as fo
 
 * `eventInputs: { input: key }` says which answers are taken from what happened; `fillFor`, `suggestedFill`, `answersFromEvent` and
   `needsEvent` are the same functions. A file input takes only a file that arrived in the workspace, never a download.
+* An event starts soon also says which event it is, so Mini's own recipes for one event ("Get ready for a meeting",
+  `ready/plan.ts`) can wait for it. One only the person can see names itself only when Schedule lets routines read those.
 * `causes` holds too: a recipe that may make an event on Schedule is refused for "an event starts soon".
 * The three names are not in the list of app events: nobody could send the first two, and the third has a card of its own.
 * A message counts only from the app it is about (`eventStarts`), so a download only from the Browser.
@@ -124,7 +126,8 @@ the form's place in the same sheet, and Back, Close and Escape give the form bac
 * **An event:** what will start it in the next 7 days, from `schedule.events.list.v1` through the worker's own `meetingsIn` and
   `meetingSlots`, so an event that is not the person's is left out and a private one keeps the title Schedule gives it.
 * **A download, or something in an app:** nobody keeps a list to look back at. It says so and offers one made-up example. For an
-  app's event, every part it carries, and each `{{event.…}}` the recipe asks for, is filled with an example.
+  app's event, every part it carries, and each `{{event.…}}` the recipe asks for, is filled with an example. A made-up task or event is
+  not on the Board or Schedule, so it says that a step that looks it up finds nothing.
 * It says plainly when Mini would have paused it (a 13th start within 10 minutes), when it is often (50 or more in the 7 days),
   and when nothing fits, with a few of the names that are there.
 * A press on one shows what the recipe would do with it. That is the Preview (`practice.ts`) told what a routine's run is told
@@ -151,4 +154,4 @@ the form's place in the same sheet, and Back, Close and Escape give the form bac
 ## Later
 
 Page changes, and one note per meeting shared with "Take notes" in
-Schedule (`notes.meeting.start.v1` needs the event's id and exact times, and a list of people, which a step can't pass on yet).
+Schedule (`notes.meeting.start.v1` needs exact times and a list of people, which a step can't pass on yet).

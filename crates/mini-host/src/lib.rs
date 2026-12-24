@@ -57,6 +57,7 @@ pub mod logfile;
 mod logs_api;
 pub mod mcp_client;
 pub mod metrics;
+pub mod net_ask; // `net.fetch`: own-network addresses and saved keys, asked about one by one
 pub mod own_apps; // Labs "Fledge": a Mini app opened as an app of its own, with its own launcher (docs/design/fledge.md)
 pub mod os; // the operating system as a value, so product code branches at run time instead of with `#[cfg]`
 mod acp_registration;
@@ -404,6 +405,7 @@ impl HostBuilder {
             ended_tasks: Mutex::new(Default::default()),
             moving: Default::default(),
             app_sessions: Mutex::new(Default::default()),
+            net_asks: Default::default(),
             task_owners: Mutex::new(Default::default()),
             guest_sessions: Mutex::new(Default::default()),
             stain_origins: Mutex::new(Default::default()),

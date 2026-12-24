@@ -178,18 +178,20 @@ export function exampleName(match: string | undefined): string {
   return fits(match, name) ? name : "example.pdf";
 }
 
+const IDS: ReadonlySet<string> = new Set(["taskId", "eventId"]);
 const EVENT_FIELD = /\{\{\s*event\.([a-zA-Z][a-zA-Z0-9_]*)/g;
 /** What an app's event might carry, by the part's name. Any other part says that it is an example. */
-const EXAMPLE: Readonly<Record<string, string | number>> = { title: "An example", url: "https://example.com/", minutes: 25 };
+const EXAMPLE: Readonly<Record<string, string | number>> = { title: "An example", url: "https://example.com/", minutes: 25, taskId: "example", eventId: "example" };
 /** What a run would be told of something nobody keeps a list of. Each part the recipe asks for is there, and says it is an example. */
 export function madeUp(r: Answering, recipe: Pick<Recipe, "steps" | "prompt">, now: number): TryLook {
   const event = eventOf(r) ?? "", download = event === DOWNLOAD_EVENT;
   const parts = ["title", ...(knownEvent(event)?.things ?? []).map((t) => t.key), ...[...JSON.stringify([recipe.steps, recipe.prompt]).matchAll(EVENT_FIELD)].map((m) => m[1] as string)];
   const facts = appFacts(event, download ? { name: exampleName(r.when?.match), kind: "documents", site: "example.com" } : Object.fromEntries(parts.map((k) => [k, EXAMPLE[k] ?? `Example ${k}`])), now);
+  const looked = Object.values(r.eventInputs ?? {}).some((k) => IDS.has(k)) ? " A step that looks it up finds nothing." : "";
   return {
     starts: [{ key: "made-up", at: now, name: shown(download ? facts.name : facts.title, "An example"), more: 0, runs: 1, event: { facts, context: contextOf(event, facts, `app:${eventChoice(event).appId}`) } }],
     title: "Try it with an example", madeUp: true,
-    how: `Recipes keeps no list of ${download ? "past downloads" : `the times ${eventWhen(event)}`}, so there is nothing to look back at. This example is made up.`,
+    how: `Recipes keeps no list of ${download ? "past downloads" : `the times ${eventWhen(event)}`}, so there is nothing to look back at. This example is made up.${looked}`,
   };
 }
 

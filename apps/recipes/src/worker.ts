@@ -96,6 +96,8 @@ import {
   validateRecipe,
 } from "./core";
 import { inputsShape, type LastAnswers } from "./lastAnswers";
+import { findAnswer } from "./find";
+import { offerRecipe } from "./offer";
 import { recipesScreen, routinesScreen } from "./launcherScreen";
 import { labOn } from "./labs";
 import type { ListedAction } from "./practice";
@@ -108,6 +110,7 @@ import { type EachOutput, runEach } from "./runEach";
 import { fitInput, schemaOf } from "./fitInput";
 import { textList } from "./textList";
 import { watchAsSaved, watchSaid } from "./watchPage";
+import { plainWhy } from "./whyFailed";
 import { textJoin, textLines } from "./textParts";
 import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
 import { ONLY_YOU, checkUndoCaller, undoRun, undoTarget } from "./runUndo";
@@ -693,6 +696,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, f: Firing = {}): Promise<
   }
   if (manual) out = { ...out, via };
   if (event) out = { ...out, event: event.context.event };
+  out = { ...out, summary: plainWhy(out.summary) };
   // Whoever has not turned the lab on sees what a run says of its start as before.
   const lab = !!routine.when || labOn(ctx.settings, "labsWhen");
   if (lab && !held) out = { ...out, why: event ? (f.again ? ranAgain(event.facts) : whyWords(routine.when, event.context.event, event.facts)) : manual ? askedBy(firer) : onSchedule(routine, deferredRetry) };
@@ -1284,7 +1288,7 @@ async function notify(ctx: WorkerCtx, how: Routine["notify"], rec: RunRecord, la
   const ok = rec.status === "ok" || rec.status === "handoff";
   // A run that went on without a step, as it was told to, did finish.
   const finished = ok || (rec.status === "partial" && !runFailed(rec) && rec.steps.some((s) => s.passedOver || s.times));
-  const text = finished ? `${label}: ${rec.summary}` : `${label} did not finish: ${rec.summary}`;
+  const text = finished ? `${label}: ${rec.summary}` : `${label} did not finish: ${rec.summary.replace(/^Failed: /, "")}`;
   try {
     // Its button opens the routine's history at this run ("What this run did", ui/RunDid.tsx).
     const see = rec.routineId && rec.status !== "skipped" ? { action: "See the run", view: { viewId: "main", params: { tab: "routines", routineId: rec.routineId, runId: rec.id } } } : {};
@@ -1312,6 +1316,17 @@ export default defineWorker<RecipesActions>({
     const q = (input?.q ?? "").trim().toLowerCase();
     if (q) list = list.filter((r) => `${r.title} ${r.description}`.toLowerCase().includes(q));
     return { recipes: list };
+  },
+
+  /** The ready-made recipes that do what is asked for (find.ts), and one of them filled in for the person to open (offer.ts). Both only read. */
+  async "recipes.find.v1"(input, ctx) {
+    return findAnswer(await allRecipes(ctx), input);
+  },
+  async "recipes.offer.v1"(input, ctx) {
+    const id = String(input?.recipeId ?? "").trim();
+    const recipe = id ? await findRecipe(ctx, id) : undefined;
+    if (!recipe) throw Object.assign(new Error(`There is no recipe “${id.slice(0, 80)}”. Take the id from recipes.find.v1.`), { code: "not_found" });
+    return offerRecipe(recipe, input);
   },
 
   async "recipes.save.v1"(input, ctx) {

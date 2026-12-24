@@ -10,13 +10,14 @@ const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => [] as unknown[]), search: vi.fn(async () => []), create: vi.fn(), update: vi.fn(), remove: vi.fn(),
   revisions: vi.fn(async () => [] as unknown[]), restoreRevision: vi.fn(),
 }));
-const sdk = vi.hoisted(() => ({ toast: vi.fn(async () => {}), toastError: vi.fn() }));
+const sdk = vi.hoisted(() => ({ toast: vi.fn(async () => {}), toastError: vi.fn(), openView: vi.fn(), request: vi.fn(async () => [] as unknown[]) }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
-vi.mock("@mini/sdk", () => ({
+vi.mock("@mini/sdk", async () => ({
+  ...(await import("../../../sdk/js/src/source")), ...(await import("../../../sdk/js/src/boardHandoff")), ...(await import("../../../sdk/js/src/boardMarkdown")),
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { params: { noteId: "n_1" }, slot: "pane" },
     on: () => () => {}, handle: () => () => {}, sidebar: { on: () => () => {} },
-    ui: { setTitle: vi.fn(), toast: sdk.toast, toastError: sdk.toastError, openView: vi.fn() },
+    ui: { setTitle: vi.fn(), toast: sdk.toast, toastError: sdk.toastError, openView: sdk.openView }, request: sdk.request,
   },
 }));
 import { App } from "../src/App";
@@ -32,6 +33,8 @@ const more = () => must(host.querySelector<HTMLButtonElement>('.editor .bar [ari
 const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More"] [role="menuitem"]')];
 const row = (name: string) => rows().find((b) => b.querySelector(".t")?.firstChild?.textContent === name);
 const open = async () => { await act(async () => { more().click(); }); await tick(); };
+/** The menu with the rows "More…" keeps, when it is long enough to have one. */
+const openAll = async () => { await open(); const rest = row("More…"); if (rest) await act(async () => { rest.click(); }); await tick(); };
 
 describe("the note editor's More menu", () => {
   it("leaves a plain note's bar with the mode switch, Pin, History and More", async () => {
@@ -48,7 +51,7 @@ describe("the note editor's More menu", () => {
     await mount();
     await open();
     expect(more().getAttribute("aria-expanded")).toBe("true");
-    expect(rows().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Change kind…", "Copy with formatting", "Copy as Markdown", "Export as Markdown", "Export as web page", "Import Markdown files…", "Add to a task…", "Agents can only read", "Delete note"]);
+    expect(rows().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Change kind…", "Add from your sources…", "Copy with formatting", "Copy as Markdown", "Export as Markdown", "Add to a task…", "Agents can only read", "More…", "Delete note"]);
     const menu = must(document.querySelector('[role="menu"][aria-label="More"]'));
     const kids = [...menu.querySelectorAll('[role="menuitem"], [role="separator"]')].map((e) => e.getAttribute("role"));
     expect(kids).toEqual(["menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "separator", "menuitem"]);
@@ -65,6 +68,27 @@ describe("the note editor's More menu", () => {
     await tick();
     expect(rows()).toEqual([]);
     expect(document.activeElement).toBe(more());
+  });
+
+  it("Put on a board opens Canvas with the note's words and the way back to it, says when Canvas is not here, and is not offered for a bare title", async () => {
+    await mount();
+    await openAll();
+    await act(async () => { must(row("Put on a board")).click(); });
+    await tick();
+    expect(sdk.openView).not.toHaveBeenCalled();
+    expect(sdk.toastError).toHaveBeenCalledWith("Canvas is not installed here. Install it from the Library, then try again.");
+    sdk.request.mockResolvedValue([{ id: "dev.mini.canvas", enabled: true }]);
+    await openAll();
+    await act(async () => { must(row("Put on a board")).click(); });
+    await tick();
+    expect(sdk.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ app: "dev.mini.canvas", view: "main", params: { handoff: expect.objectContaining({
+      v: 1, from: "notes", title: "Plan", groups: [{ title: "Plan", items: [{ text: "now text", from: { kind: "note", id: "n_1", title: "Plan" } }] }] }) } }));
+    render(null, host);
+    apiMocks.list.mockResolvedValue([{ ...NOTE, text: "# Plan\n" }]);
+    await act(async () => { render(<App />, host); });
+    await tick(); await openAll();
+    expect(row("Copy as Markdown")).toBeDefined();
+    expect(row("Put on a board")).toBeUndefined();
   });
 
   it("Change kind… opens the kind picker in its place, and focus comes back to More when it closes", async () => {

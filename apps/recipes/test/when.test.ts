@@ -1,7 +1,7 @@
 // "When this happens, do that" in the worker: what is registered with the host, what starts a routine and what does not, what a
 // step gets, and that nothing somebody else named reaches the agent as words of the person's.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { KEY, KNOWN_EVENTS, type Recipe, type Routine, describeWhen, eventGroups, hostOn, nextRoutinesWidget, nextRuns, prevRun, validateSchedule } from "../src/core";
+import { BUILTIN, KEY, KNOWN_EVENTS, type Recipe, type Routine, describeWhen, eventGroups, hostOn, nextRoutinesWidget, nextRuns, prevRun, validateSchedule } from "../src/core";
 import { DOWNLOAD_EVENT, FILE_EVENT, MEETING_EVENT, answersFromEvent, fillFor, needsEvent, suggestedFill, thingsFor } from "../src/events";
 import { eventStarts } from "../src/eventStart";
 import { recipesDryRun } from "../src/barPreview";
@@ -9,6 +9,7 @@ import { routinesScreen } from "../src/launcherScreen";
 import { nextRunOf, skipChoices } from "../src/skip";
 import { planWeek } from "../src/week";
 import { FLOOD_REASON, type When, cleanWhen, fits, whenWords, whyWords } from "../src/when";
+import { offerRecipe, readRoutineStart } from "../src/offer";
 import { eventAnswers, fileContext, fileFacts, hideEvent, meetingContext, meetingSlots, meetingsIn } from "../src/whenFire";
 import { TICK } from "../src/whenHost";
 import worker from "../src/worker";
@@ -105,6 +106,13 @@ describe("the words and the rules", () => {
     expect(() => answersFromEvent(MEETING_EVENT, {}, [ask("page", "url", true)], {}, { page: "link" })).toThrow("uses the link to join, and Schedule did not say");
     const link = `https://meet.example/${"x".repeat(400)}`;
     expect(answersFromEvent(MEETING_EVENT, { link }, [ask("words", "text")], {}, { words: "link" })).toEqual({ words: link }); // an address cut short leads nowhere
+  });
+  it("a recipe is offered on an app's event by its name; the lab's three need a folder or a time, so a link or an agent can't name one", () => {
+    const log = BUILTIN.find((r) => r.id === "daily-log") as Recipe;
+    for (const event of [FILE_EVENT, MEETING_EVENT, DOWNLOAD_EVENT]) {
+      expect(readRoutineStart({ event })).toEqual({});
+      expect(() => offerRecipe(log, { recipeId: log.id, triggerOnEvent: event })).toThrow("There is no event");
+    }
   });
   it("only the Browser tells of a download, and nobody of a file or a meeting", () => {
     const app = (appId: string) => ({ kind: "app", appId });
@@ -391,6 +399,13 @@ describe("an event on Schedule is about to start", () => {
     vi.setSystemTime(NOW + 14 * MIN);
     await worker["recipes.routine.fire.v1"]({ routineId: "rt_1", scheduledFor: NOW }, g.ctx);
     expect(g.made()).toEqual([]);
+  });
+  it("a meeting hands over which event it is, as a recipe's input for an event holds it", () => {
+    const at = NOW + 10 * MIN;
+    const ids = meetingsIn(agendaOf(event("a", at), event("b", at, { repeats: "Every week" }), event("c", at, { private: true }), event("", at, { busy: true })).current)?.map((m) => meetingContext(m, NOW).facts.eventId);
+    expect(ids).toEqual(["a", `b@${stamp(at).slice(0, 10)}`, "me:c", undefined]);
+    const asks = [{ name: "event", label: "Event", type: "event" as const, required: true }];
+    expect(suggestedFill(MEETING_EVENT, asks, {})).toEqual({ event: "eventId" });
   });
   it("looking again changes nothing with the host while the minutes are the same", async () => {
     const f = setup([brief()], { agenda: agendaOf(event("a", NOW + 60 * MIN)) });

@@ -51,21 +51,21 @@ export const EVENTS: Readonly<Record<string, KnownEvent>> = {
   },
   "schedule.event.starting": {
     appId: "dev.mini.schedule", app: "Schedule", label: "An event is about to start", when: "an event is about to start", past: "an event was about to start", cooldown: 60,
-    needs: "Works while meeting reminders are on in Schedule's settings.",
-    things: [TITLE("what the event is called")],
+    needs: "Runs 5 minutes before, while “Remind me before my events” is on in Schedule's settings. To use the names of events only you can see, turn on “Let Chat and routines read my Only me events” there too.",
+    things: [{ key: "eventId", types: ["event"], use: "the event that is about to start" }, TITLE("what the event is called")],
     causes: ["schedule.event.create.v1"],
   },
   "teamboard.task.assigned": {
     appId: "dev.mini.teamboard", app: "Board", label: "A task is given to a bot", when: "a task is given to a bot", past: "a task was given to a bot", cooldown: 30,
-    things: [TITLE("what the task is called")],
+    things: [{ key: "taskId", types: ["task"], use: "the task it is about" }, TITLE("what the task is called")],
   },
   "teamboard.task.done": {
     appId: "dev.mini.teamboard", app: "Board", label: "A task is done", when: "a task is done", past: "a task was done", cooldown: 60,
-    things: [TITLE("what the task is called")],
+    things: [{ key: "taskId", types: ["task"], use: "the task it is about" }, TITLE("what the task is called")],
   },
   "teamboard.task.moved": {
     appId: "dev.mini.teamboard", app: "Board", label: "A task moves to another column", when: "a task moves to another column", past: "a task moved to another column", cooldown: 60,
-    things: [TITLE("what the task is called"), { key: "column", types: ["text"], use: "the column it moved to" }],
+    things: [{ key: "taskId", types: ["task"], use: "the task it is about" }, TITLE("what the task is called"), { key: "column", types: ["text"], use: "the column it moved to" }],
   },
 };
 
@@ -85,7 +85,7 @@ const WHEN_EVENTS: Readonly<Record<string, KnownEvent>> = {
   [MEETING_EVENT]: {
     appId: "dev.mini.schedule", app: "Schedule", label: "An event starts soon", when: "an event is about to start", past: "an event was about to start", cooldown: 0,
     things: [
-      TITLE("what the event is called"), { key: "time", types: ["text"], use: "its day and time" }, { key: "start", types: ["text"], use: "when it starts" },
+      { key: "eventId", types: ["event"], use: "the event that is about to start" }, TITLE("what the event is called"), { key: "time", types: ["text"], use: "its day and time" }, { key: "start", types: ["text"], use: "when it starts" },
       { key: "people", types: ["text"], use: "who is coming", max: 2000 }, { key: "link", types: ["url", "text"], use: "the link to join", max: 2000, maybe: true },
     ],
     causes: ["schedule.event.create.v1"],
@@ -103,6 +103,8 @@ const RETIRED: Readonly<Record<string, { label: string; when: string }>> = {
 };
 
 export const knownEvent = (event: string | undefined): KnownEvent | undefined => (!event ? undefined : Object.hasOwn(EVENTS, event) ? EVENTS[event] : Object.hasOwn(WHEN_EVENTS, event) ? WHEN_EVENTS[event] : undefined);
+/** An app's own event, which a recipe can be offered on by its name alone. The lab's three need more: which folder, how long before. */
+export const isAppEvent = (event: string): boolean => Object.hasOwn(EVENTS, event);
 export const isRetired = (event: string): boolean => Object.hasOwn(RETIRED, event);
 export const eventLabel = (event: string): string | undefined => knownEvent(event)?.label ?? (isRetired(event) ? RETIRED[event]?.label : undefined);
 /** "a page is bookmarked"; an event typed in by hand is named as it is. */

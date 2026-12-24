@@ -93,6 +93,9 @@ describe("an example for what nobody keeps a list of", () => {
     for (const m of [undefined, "*.zip", "report*", "inv?ice", "budget", "*.pdf, *.csv"]) expect(fits(m, exampleName(m))).toBe(true);
     const d = madeUp({ when: { on: "download", match: "*.zip" }, inputs: {} }, { steps: [], prompt: "" }, NOW);
     expect([d.madeUp, d.starts[0]?.name, d.starts[0]?.event.context.from, d.how]).toEqual([true, "example.zip", "app:dev.mini.browser", "Recipes keeps no list of past downloads, so there is nothing to look back at. This example is made up."]);
+    // a task that is not there: an id the recipe takes, and a word on what its first step will say
+    const t = madeUp({ triggerOnEvent: "teamboard.task.done", inputs: {}, eventInputs: { task: "taskId" } }, { steps: [], prompt: "" }, NOW);
+    expect([t.starts[0]?.event.context.payload, t.how]).toEqual([expect.objectContaining({ taskId: "example" }), expect.stringContaining("made up. A step that looks it up finds nothing.")]);
     const a = madeUp({ triggerOnEvent: "browser.bookmarked", inputs: {} }, { steps: [{ action: "x.y.v1", input: { t: "{{event.folderName}}" } }], prompt: "" }, NOW);
     expect(a.starts[0]?.event.facts).toMatchObject({ type: "app", folderName: "Example folderName", title: "An example", url: "https://example.com/" });
     expect(a.how).toBe("Recipes keeps no list of the times a page is bookmarked, so there is nothing to look back at. This example is made up.");

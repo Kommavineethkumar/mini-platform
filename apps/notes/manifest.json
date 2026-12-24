@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.26.0",
+  "version": "1.27.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2142,7 +2142,7 @@
   "capabilities": [
     {
       "id": "shell.views",
-      "reason": "Hand action items to the Agent, open Board, and open the page or PDF a quote came from when you press it. Add to a task sends Board the note's title and a link back to it"
+      "reason": "Hand action items to the Agent, open Board, put a note on a board in Canvas, and open the page or PDF a quote came from when you press it. Add to a task sends Board the note's title and a link back to it"
     },
     {
       "id": "model",
@@ -2164,7 +2164,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, nothing is copied into Notes. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to-dos to Board, and add tasks there only when you press Add. Ask Board which of its tasks the note you have open is on, to show them under the note. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
+      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to-dos to Board, and add tasks there only when you press Add. Ask Board which of its tasks the note you have open is on, to show them under the note. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
       "actions": [
         "*.kept.list.v1",
         "*.kept.about.v1",
@@ -2281,6 +2281,34 @@
       "type": "boolean",
       "title": "Labs: Pictures in notes",
       "description": "Paste or drop a picture into a note and it shows there. The picture is kept in your Pictures folder, and the note holds one short line that names it, so the note stays plain text. Press a picture to see it large. Pictures on the web stay links, and nothing is fetched from there. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPickNotes",
+      "type": "boolean",
+      "title": "Labs: Pick several notes",
+      "description": "Pick several notes in the list with the tick box on a row, with ⌘ or Ctrl, or with Shift, then pin them, add or take off a tag, join them into one note, save them as Markdown files or move them to Trash together. One Undo takes the whole job back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTags",
+      "type": "boolean",
+      "title": "Labs: Tidy your tags",
+      "description": "Adds Tags to the notes list: every tag you use, how many notes have it, and tags that are nearly the same. Rename a tag everywhere, join two into one, or take one off all its notes, after seeing the lines that change, with one Undo. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsNoteParts",
+      "type": "boolean",
+      "title": "Labs: Move and split parts of a note",
+      "description": "Adds \"Arrange the parts…\" to the More menu of a note with headings. Move a part up or down with everything under it, make a part its own note with a link left in its place, or copy it. In Preview, a heading folds what is under it. One Undo takes back each step. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFormat",
+      "type": "boolean",
+      "title": "Labs: Format the words you choose",
+      "description": "Choose some words in an open note and a small bar beside them offers bold, italic, strikethrough, code, a link, a heading, a list or to-dos. The usual keys work too: Cmd+B, Cmd+I and Cmd+Shift+X, with Ctrl on Windows and Linux. Cmd+U makes a link, since Cmd+K searches Mini. Pressing one again takes it off, and Undo works as always. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],
