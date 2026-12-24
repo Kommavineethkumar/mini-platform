@@ -57,8 +57,9 @@ export function headLine(o: { locked: boolean; pausedUntil: number | null; now: 
   if (o.locked) return "Locked";
   const left = pauseLeft(o.pausedUntil, o.now);
   if (left) return `Paused · ${left}`;
-  const parts = [o.waiting > 0 && `${o.waiting} waiting for you`, o.running > 0 && `${o.running} running`].filter(Boolean);
-  return parts.length ? parts.join(" · ") : QUIET_LINE;
+  // Both together leave out "for you", so neither is cut off beside the buttons.
+  if (o.waiting > 0 && o.running > 0) return `${o.waiting} waiting · ${o.running} running`;
+  return o.waiting > 0 ? `${o.waiting} waiting for you` : o.running > 0 ? `${o.running} running` : QUIET_LINE;
 }
 
 /** How many things are at work: activities, runs, and the answer being written here when no row stands for it yet. */
@@ -230,6 +231,14 @@ export function MenuBarPopover() {
       }
       if (e.altKey || e.metaKey || e.ctrlKey || document.querySelector("[role='menu']")) return;
       const typing = document.activeElement === input.current;
+      // Page Up and Page Down read on in the middle, also from the box: a long answer has nothing in it to walk to.
+      if (e.key === "PageDown" || e.key === "PageUp") {
+        const body = root.current?.querySelector<HTMLElement>(".mb-body");
+        if (!body || body.scrollHeight <= body.clientHeight) return;
+        e.preventDefault();
+        body.scrollTop += (e.key === "PageDown" ? 1 : -1) * Math.max(40, body.clientHeight - 40);
+        return;
+      }
       // Typing anywhere writes in the box, whatever has the focus.
       if (!typing && e.key.length === 1 && e.key !== " ") {
         if (input.current) input.current.focus(); else { e.preventDefault(); live.current.type(e.key); }
@@ -250,6 +259,21 @@ export function MenuBarPopover() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  // What had the keyboard is gone (a request that was answered, a button of the view just left): it goes on in the box, or from the
+  // first control of a view without one, and never on something a second press of the same key could decide.
+  const had = useRef<Element | null>(null);
+  useEffect(() => {
+    const el = root.current;
+    const on = (e: FocusEvent) => { had.current = e.target as Element; };
+    el?.addEventListener("focusin", on);
+    return () => el?.removeEventListener("focusin", on);
+  }, []);
+  useLayoutEffect(() => {
+    if (!shown || !had.current || had.current.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
+    had.current = null;
+    (input.current ?? root.current?.querySelector<HTMLElement>(FOCUSABLE))?.focus();
+  });
 
   // The pause countdown moves while the window is up, and only then.
   const [clock, setClock] = useState(() => Date.now());
@@ -284,10 +308,19 @@ export function MenuBarPopover() {
       const first = model?.requests[0];
       setSaid(first && !locked ? `New request from ${first.appName}` : "A new request is waiting");
     }
+    if (pending !== null && seen.current !== null && pending < seen.current) setSaid("");
     seen.current = pending;
   }, [pending]);
   const wasBusy = useRef(false);
-  useEffect(() => { if (wasBusy.current && chat && !chat.busy) setSaid(`${chat.with?.title ?? "Mini"} answered`); wasBusy.current = !!chat?.busy; }, [chat?.busy]);
+  useEffect(() => {
+    // Emptied as the next one starts, so the same words are said again when it ends.
+    if (chat?.busy) setSaid("");
+    else if (wasBusy.current && chat) {
+      const name = chat.with?.title ?? "Mini", end = chat.turns[chat.turns.length - 1]?.state;
+      setSaid(end === "error" ? `${name} could not answer` : end === "stopped" ? `${name} stopped` : `${name} answered`);
+    }
+    wasBusy.current = !!chat?.busy;
+  }, [chat?.busy]);
 
   const [offline, setOffline] = useState(() => typeof navigator !== "undefined" && navigator.onLine === false);
   useEffect(() => {
@@ -310,7 +343,7 @@ export function MenuBarPopover() {
   return (
     <>
     {/* `is-open` is on only while the window is up, so the open motion plays again each time it appears. */}
-    <div class={`mb-pop${shown ? " is-open" : ""}`} data-unfold={unfold.phase} data-view={inChat ? "chat" : inPanel ? "panel" : "home"} data-kept={stays ? "" : undefined} role="dialog" aria-label="Mini" ref={root}>
+    <div class={`mb-pop${shown ? " is-open" : ""}`} data-unfold={unfold.phase} data-view={inChat ? "chat" : inPanel ? "panel" : "home"} data-kept={stays ? "" : undefined} role="dialog" aria-label={inPanel ? "Mini, control panel" : "Mini"} ref={root}>
       <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{said}</div>
       {inChat ? (
         // The conversation has Mini on top, looking at the person: what it does while it works is said by its face and the line under it.
@@ -329,14 +362,15 @@ export function MenuBarPopover() {
         </div>
       ) : (
         <div class="mb-head">
-          {inPanel ? <IconButton icon="left" label="Back" onClick={back} /> : <Face who={null} mood={face} />}
+          {/* Keyed: one button never turns into another under the keyboard. */}
+          {inPanel ? <IconButton key="back" icon="left" label="Back" onClick={back} /> : <Face who={null} mood={face} />}
           <div class="mb-title">
             {inPanel ? <span class="mb-name">Control panel</span> : <WhoName who={null} bots={bots} onPick={pick} />}
             <span class="mb-line" key={line}>{line}</span>
           </div>
           {!locked && (stays ? <IconButton icon="popout" label="Open Mini" onClick={() => sendMenubarAction("open")} />
             : <Button size="sm" kind="ghost" icon="popout" onClick={() => sendMenubarAction("open")}>Open Mini</Button>)}
-          {!locked && model && !inPanel && <IconButton icon="grid" label="Control panel" onClick={() => show("panel")} />}
+          {!locked && model && !inPanel && <IconButton key="grid" icon="grid" label="Control panel" onClick={() => show("panel")} />}
           {!locked && <More paused={paused} model={model} />}
           <CloseKept />
         </div>

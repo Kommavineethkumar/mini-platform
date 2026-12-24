@@ -293,6 +293,8 @@ try {
     await until(async () => /Up next.*Next in 2\d min.*Focus.*2\d min left.*My open tasks.*1 open/.test(await rows()), "three rows", 15000);
     await shot("menubar-rows");
     assert.doesNotMatch(JSON.stringify(latest.widgets), /Dentist|invoice/, "a row never says a title");
+    await act("teamboard.task.create.v1", { title: "Water the plants", assignee: "me" });
+    await until(async () => /My open tasks.*2 open/.test(await rows()), "a change shows while the window is open, long before the row's next period", 10000);
     await call("PUT", "/settings", { "menubar.surface": { widgets: [], actions: [], hideActivities: [], hideStatus: [], offWidgets: [{ app: "dev.mini.schedule", widget: "next" }] } });
     await until(async () => !/Up next/.test(await rows()) && /My open tasks/.test(await rows()), "a row that was turned off is gone");
     await call("PUT", "/settings", { "menubar.surface": null });
