@@ -92,12 +92,20 @@ export const moved = (k: Kept, shown: number, to: number): Kept => (repeating(k)
 
 export type Later = "hour" | "evening" | "morning";
 export const LATER: readonly Later[] = ["hour", "evening", "morning"];
-export const EVENING = 18 * 60, MORNING = 9 * 60;
-export const laterAt = (to: Later, now: number, here: InZone): number => {
+/** What "this evening" and "tomorrow morning" mean, in minutes of the day. */
+export interface LaterTimes { evening: number; morning: number }
+export const USUAL: Readonly<LaterTimes> = { evening: 18 * 60, morning: 9 * 60 };
+/** The person's own two times (Platform tools' settings). One that is no time, or no evening or morning at all, leaves the usual one. */
+export function laterTimes(settings: Record<string, unknown> | undefined): LaterTimes {
+  const read = (v: unknown): number => { const m = typeof v === "string" ? /^\s*([01]?\d|2[0-3])[:.]([0-5]\d)\s*$/.exec(v) : null; return m ? Number(m[1]) * 60 + Number(m[2]) : -1; };
+  const evening = read(settings?.reminderEvening), morning = read(settings?.reminderMorning), noon = 12 * 60;
+  return { evening: evening >= noon ? evening : USUAL.evening, morning: morning >= 0 && morning < noon ? morning : USUAL.morning };
+}
+export const laterAt = (to: Later, now: number, here: InZone, times: LaterTimes = USUAL): number => {
   if (to === "hour") return now + HOUR;
-  if (to === "evening") return nextOnDays(now, EVENING, here);
+  if (to === "evening") return nextOnDays(now, times.evening, here);
   // Before dawn "tomorrow morning" is still the one after sleeping: the one of the date after this one.
-  return nextOnDays(nextOnDays(now, 0, here) - 1, MORNING, here);
+  return nextOnDays(nextOnDays(now, 0, here) - 1, times.morning, here);
 };
 
 // ---------------------------------------------------------------- timers

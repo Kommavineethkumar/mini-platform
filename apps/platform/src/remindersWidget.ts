@@ -2,7 +2,7 @@
 // in place, and a box that takes a line with its time. The words are the person's own, so every row is private; a glance says only how many
 // there are, or how long until the next.
 import { daysSaid } from "@mini/types/reminderDays";
-import type { Came } from "./reminderKeep";
+import { USUAL, type Came, type LaterTimes } from "./reminderKeep";
 import type { Reminder } from "./reminders";
 
 export type Row = Pick<Reminder, "id" | "text" | "when" | "nextAt" | "every" | "daily" | "days" | "repeats" | "timer" | "leftMs">;
@@ -35,10 +35,12 @@ const known = (r: Row): boolean => oneTime(r) || !!(r.every || r.daily || r.repe
 
 const DONE = "platform.reminder.done.v1", MOVE = "platform.reminder.move.v1", TIMER = "platform.timer.change.v1";
 const tick = (id: string) => ({ id: DONE, label: "Done", icon: "check", input: { id }, done: "Done" });
-const later = (id: string, evening: boolean) => [
+/** "09:00", as the person writes it in the settings and as a daily reminder says it. */
+const clock = (minute: number): string => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+const later = (id: string, evening: boolean, times: LaterTimes) => [
   { id: MOVE, label: "In an hour", icon: "clock", input: { id, to: "hour" }, done: "Moved" },
-  ...(evening ? [{ id: MOVE, label: "This evening", icon: "moon", input: { id, to: "evening" }, done: "Moved" }] : []),
-  { id: MOVE, label: "Tomorrow morning", icon: "sun", input: { id, to: "morning" }, done: "Moved" },
+  ...(evening ? [{ id: MOVE, label: "This evening", hint: clock(times.evening), icon: "moon", input: { id, to: "evening" }, done: "Moved" }] : []),
+  { id: MOVE, label: "Tomorrow morning", hint: clock(times.morning), icon: "sun", input: { id, to: "morning" }, done: "Moved" },
 ];
 export const timerMore = (r: Pick<Row, "id" | "leftMs">) => [
   { id: TIMER, label: "Add a minute", icon: "plus", input: { id: r.id, do: "add", minutes: 1 }, done: "One minute added" },
@@ -46,8 +48,8 @@ export const timerMore = (r: Pick<Row, "id" | "leftMs">) => [
 ];
 export const byTime = (a: Row, b: Row): number => (a.nextAt ?? Number.MAX_SAFE_INTEGER) - (b.nextAt ?? Number.MAX_SAFE_INTEGER) || a.text.localeCompare(b.text);
 
-/** `evening`: this evening is still ahead where the person is. */
-export function remindersWidget(all: readonly Row[], came: readonly Came[] = [], now = Date.now(), evening = true) {
+/** `evening`: this evening is still ahead where the person is. `times`: when it and tomorrow morning are, to them. */
+export function remindersWidget(all: readonly Row[], came: readonly Came[] = [], now = Date.now(), evening = true, times: LaterTimes = USUAL) {
   const add = { id: "platform.reminder.add.v1", label: "Add a reminder", field: "text", when: "when", placeholder: "Call mum at 6", done: "Reminder set" };
   // One that repeats and waits for an answer is one row, with the answer first.
   const waits = [...came].sort((a, b) => b.at - a.at), next = all.filter((r) => !waits.some((c) => c.id === r.id)).sort(byTime);
@@ -59,7 +61,7 @@ export function remindersWidget(all: readonly Row[], came: readonly Came[] = [],
       const r = all.find((x) => x.id === c.id && !oneTime(x));
       return {
         id: c.id, title: nameOf(c.text), subtitle: r ? repeatsOf(r) : c.timer ? "Time is up" : "Waits for you", time: c.at, icon: "bell", tint: "accent" as const, private: true as const, open: OPEN,
-        action: tick(c.id), more: c.timer ? [{ id: TIMER, label: "Start again", icon: "refresh", input: { id: c.id, do: "again" }, done: "Started again" }] : later(c.id, evening),
+        action: tick(c.id), more: c.timer ? [{ id: TIMER, label: "Start again", icon: "refresh", input: { id: c.id, do: "again" }, done: "Started again" }] : later(c.id, evening, times),
       };
     }),
     ...next.map((r) => {
@@ -68,7 +70,7 @@ export function remindersWidget(all: readonly Row[], came: readonly Came[] = [],
         id: r.id, title: nameOf(r.text), ...(paused ? { subtitle: "Paused", badge: `${untilSaid(r.leftMs ?? 0)} left` } : once || !r.when ? {} : { subtitle: repeatsOf(r) }), icon: r.timer ? "clock" : once ? "bell" : "refresh",
         ...(r.nextAt === null ? {} : { time: r.nextAt, endsAt: Math.round(r.nextAt), badge: untilSaid(r.nextAt - now) }), private: true as const, open: OPEN,
         ...(known(r) ? { action: tick(r.id) } : {}),
-        more: !known(r) ? [] : r.timer ? timerMore(r) : [...later(r.id, evening), ...(once ? [] : [{ id: MOVE, label: "Skip this one", icon: "right", input: { id: r.id, to: "next" }, done: "Skipped" }])],
+        more: !known(r) ? [] : r.timer ? timerMore(r) : [...later(r.id, evening, times), ...(once ? [] : [{ id: MOVE, label: "Skip this one", icon: "right", input: { id: r.id, to: "next" }, done: "Skipped" }])],
       };
     }),
   ].slice(0, MAX_ROWS);

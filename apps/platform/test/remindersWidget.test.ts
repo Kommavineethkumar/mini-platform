@@ -9,7 +9,7 @@ const NOW = Date.UTC(2026, 11, 24, 10), MIN = 60_000;
 const TEA: Row = { id: "tea", text: "5-minute timer is up", when: "Once", nextAt: NOW + 5 * MIN, timer: 5 };
 const MUM: Row = { id: "mum", text: "Call mum", when: "Once", nextAt: NOW + 190 * MIN };
 const WATER: Row = { id: "water", text: "Drink water", when: "every 2 hours", nextAt: NOW + MIN, every: "2h" };
-type Drawn = { title: string; subtitle?: string; badge?: string; action?: { id: string; label: string; input: object }; more: { id: string; label: string; input: object }[] };
+type Drawn = { title: string; subtitle?: string; badge?: string; action?: { id: string; label: string; input: object }; more: { id: string; label: string; hint?: string; input: object }[] };
 const items = (w: ReturnType<typeof remindersWidget> | ReturnType<typeof timersWidget>): Drawn[] => ("items" in w ? w.items : []);
 
 describe("the Reminders widget", () => {
@@ -30,6 +30,8 @@ describe("the Reminders widget", () => {
     // Set before Mini kept how it repeats: nothing here could bring it back.
     expect(items(remindersWidget([{ id: "old", text: "Old", when: "Daily at 09:00", nextAt: NOW + MIN }], [], NOW))[0]).toMatchObject({ subtitle: "Every day", more: [] });
     expect(labels(WATER, false)).toEqual(["In an hour", "Tomorrow morning", "Skip this one"]);
+    const hints = (...times: { evening: number; morning: number }[]) => items(remindersWidget([MUM], [], NOW, true, ...times))[0]?.more.map((a) => a.hint);
+    expect([hints(), hints({ evening: 1230, morning: 435 })]).toEqual([[undefined, "18:00", "09:00"], [undefined, "20:30", "07:15"]]);
   });
 
   it("keeps one that has come on top until it is answered, and says one that repeats once", () => {
