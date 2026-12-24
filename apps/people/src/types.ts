@@ -1,6 +1,7 @@
 // What People keeps and what its parts say to each other. No code: the worker, the view and the tests all read it.
 // docs/design/people.md says why it is shaped this way.
 
+import type { WidgetData } from "@mini/types";
 import type { FilePicture } from "./core/photo";
 
 export const PEOPLE_APP = "dev.mini.people";
@@ -194,6 +195,11 @@ export interface PeopleActions {
   "people.launcher.names.v1": { input: { query: string; emails?: string[] }; output: { people: { id: string; name: string; has: ("phone" | "email")[]; is?: string }[] } };
   /** One detail of one contact, on the person's press there. Null: the card has none any more. */
   "people.launcher.reach.v1": { input: { id: string; what: "phone" | "email" }; output: { value: string | null } };
+  /** One typed line as a new person's name, kept as it was typed. */
+  "people.add.v1": { input: { name: string }; output: { contact: Contact; undo: { action: string; input: { change: string }; title: string } } };
+  "people.star.v1": { input: { id: string; starred: boolean }; output: { changed: boolean } };
+  /** "Your people" (widget.ts), for the person's own sidebar and Dashboard. */
+  "people.widget.yours.v1": { input: Record<string, never> | undefined; output: WidgetData };
 }
 
 // ---------------------------------------------------------------- what Mini already holds with someone (core/together.ts)

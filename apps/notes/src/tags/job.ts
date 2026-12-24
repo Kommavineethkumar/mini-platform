@@ -14,7 +14,8 @@ export interface JobDeps {
   here: () => boolean;
   /** The note is open and holds words that are not saved yet. */
   typing: (write: Write) => boolean;
-  wrote: (note: Note, write: Write) => void;
+  /** It is written. False when the note is open and words were typed meanwhile: they are saved next, over this change. */
+  wrote: (note: Note, write: Write) => unknown;
   explain: (e: unknown) => string;
 }
 
@@ -38,8 +39,8 @@ export async function runWrites(writes: readonly Write[], deps: JobDeps, onProgr
         const saved = await deps.update(w.id, w.after, cur.updatedAt);
         failing = 0;
         if (saved.text !== w.after) { leave("changed"); break; }
+        if (deps.here() && deps.wrote(saved, w) === false) { leave("open"); break; }
         end.written.push(w);
-        if (deps.here()) deps.wrote(saved, w);
         break;
       } catch (e) {
         const said = String((e as Error)?.message ?? e);
@@ -49,7 +50,7 @@ export async function runWrites(writes: readonly Write[], deps: JobDeps, onProgr
         if (said.includes(CHANGED_SINCE)) { if (attempt === 0) continue; leave("changed"); break; }
         // The answer was lost, not the write: the note says so itself.
         const now = await deps.get(w.id).catch(() => null);
-        if (now?.text === w.after) { failing = 0; end.written.push(w); if (deps.here()) deps.wrote(now, w); break; }
+        if (now?.text === w.after) { failing = 0; if (deps.here() && deps.wrote(now, w) === false) leave("open"); else end.written.push(w); break; }
         failing++;
         leave("failed", deps.explain(e));
         break;

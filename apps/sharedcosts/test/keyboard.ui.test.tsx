@@ -92,3 +92,17 @@ it("shows the Delete key beside Delete in an entry's menu", async () => {
   await press("More for Taxi");
   expect(all('[role=menuitem][aria-keyshortcuts="Delete"]')).toHaveLength(1);
 });
+
+it("goes on to New group when the only group is deleted", async () => {
+  const id = await goa();
+  await open({ group: id });
+  if (!all("h1[tabindex]").length) await press(/^Goa/);
+  // The list is read again a moment after the group is put away: until then the group is still counted.
+  const call = shell.call;
+  shell.call = async (action, input) => { const out = await call?.(action, input); if (action === "sharedcosts.groups.list.v1") await new Promise((r) => setTimeout(r, 40)); return out; };
+  await press("More");
+  await press(/^Delete group/, "button,[role=menuitem]");
+  await settle(120);
+  expect(nameOf(document.activeElement as HTMLElement)).toBe("New group");
+  expect(document.activeElement?.isConnected).toBe(true);
+});
