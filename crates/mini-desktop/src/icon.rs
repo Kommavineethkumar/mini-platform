@@ -59,29 +59,6 @@ impl Art {
     }
 }
 
-/// The petals behind a working Mini (crate::tray_motion), in units of the mark: how far out their centres are, how large and how strong
-/// they are, and the size of the flower in front of them and of its middle. The dots of the face keep their size and place on it.
-struct Behind {
-    reach: f32,
-    petal: f32,
-    strength: f32,
-    flower: f32,
-    middle: f32,
-}
-
-impl Art {
-    fn behind(self) -> Behind {
-        match self {
-            // The flower fills these pictures, so it makes room.
-            Art::Template => Behind { reach: 20.5, petal: 10.0, strength: 0.6, flower: 0.72, middle: 16.5 },
-            // The dark line round everything needs its room too.
-            Art::Flower => Behind { reach: 18.5, petal: 9.5, strength: 1.0, flower: 0.68, middle: 16.0 },
-            // The tile has room round it.
-            Art::Tile => Behind { reach: 25.5, petal: 12.0, strength: 0.9, flower: 0.86, middle: 16.5 },
-        }
-    }
-}
-
 fn tray_art() -> (Vec<u8>, u32, Art) {
     /// 36 x 36 = 18 pt at 2x, black on transparent (`assets/brand/tray/mini-trayTemplate@2x.png`).
     const TEMPLATE_RGBA: &[u8] = include_bytes!("../../../assets/brand/mini-tray-template-36.rgba");
@@ -97,9 +74,9 @@ fn tray_art() -> (Vec<u8>, u32, Art) {
     }
 }
 
-/// The tray icon with what it has to say drawn on it: the face says what Mini is doing (three dots while something is at work;
-/// closed eyes and half strength while paused), the top-right corner says it needs the person (a dot, a larger one when it is
-/// urgent). A template image (macOS) can only carry shape, so its dot is black like the rest and the menu bar tints it; a coloured
+/// The tray icon with what it has to say drawn on it: closed eyes and half strength say that Mini is paused; at work it is the mark, whose
+/// petals turn where the icon may move (crate::tray_motion) and are paler than the face in the template. The top-right corner says that it
+/// needs the person (a dot, a larger one when it is urgent). A template image (macOS) can only carry shape, so its dot is black like the rest and the menu bar tints it; a coloured
 /// icon gets a blue or an orange dot. A clear ring keeps the dot apart from the artwork.
 pub fn tray_rgba_showing(look: crate::glance::TrayLook) -> (Vec<u8>, u32, bool) {
     let (mut rgba, side, art) = tray_art();
@@ -108,8 +85,8 @@ pub fn tray_rgba_showing(look: crate::glance::TrayLook) -> (Vec<u8>, u32, bool) 
     (rgba, side, art == Art::Template)
 }
 
-/// The tray icon in the middle of a movement (crate::tray_motion): the same mark, drawn from its own numbers because petals turn
-/// behind it and it gives like jelly. At rest it is the still picture of [`tray_rgba_showing`], to the eye.
+/// The tray icon in the middle of a movement (crate::tray_motion): the same mark, drawn from its own numbers because its petals turn
+/// behind its face and it gives like jelly. At rest it is the still picture of [`tray_rgba_showing`], to the eye.
 pub fn tray_rgba_posed(look: crate::glance::TrayLook, pose: &crate::tray_motion::Pose) -> (Vec<u8>, u32, bool) {
     let (_, side, art) = tray_art();
     let mut rgba = draw_pose(side, art, pose);
@@ -123,10 +100,6 @@ fn draw_pose(side: u32, art: Art, pose: &crate::tray_motion::Pose) -> Vec<u8> {
     use crate::unfold_dock::{MARK_CENTRE, MARK_INK, MARK_LIGHT, MARK_PETALS, MARK_PETAL_R, MARK_WARM};
     /// Where it stands: squash and stretch keep this height.
     const GROUND: f32 = 62.0;
-    /// How wide the clear line round the flower is while there are petals behind it, in units of the mark.
-    const LINE: f32 = 2.0;
-    /// Their colour on a coloured icon: the mark's orange, deeper, so they lie behind the light petals.
-    const BEHIND: [f32; 3] = [232.0, 112.0, 40.0];
     let k = art.unit(side);
     let (sx, sy) = pose.squash;
     // One pixel of soft edge, in the units of the squashed mark.
@@ -134,13 +107,7 @@ fn draw_pose(side: u32, art: Art, pose: &crate::tray_motion::Pose) -> Vec<u8> {
     let cover = |distance: f32| (0.5 - distance * sharp).clamp(0.0, 1.0);
     let rgb = |c: [u8; 3]| c.map(f32::from);
     let (light, warm, ink) = (rgb(MARK_LIGHT), rgb(MARK_WARM), rgb(MARK_INK));
-    let behind = art.behind();
-    // What the flower and its middle shrink to while the petals behind it are out.
-    let (flower, middle_r) = (1.0 + (behind.flower - 1.0) * pose.back, MARK_CENTRE.2 as f32 + (behind.middle - MARK_CENTRE.2 as f32) * pose.back);
-    // They come out from under it.
-    let out_by = |full: f32, hidden: f32| hidden + (full - hidden) * pose.back;
-    let (reach, petal_r) = (out_by(behind.reach, 8.0), out_by(behind.petal, 8.0));
-    let leaves: Vec<(f32, f32)> = (0..6).map(|n| (pose.turn + 30.0 + 60.0 * n as f32).to_radians().sin_cos()).map(|(s, c)| (reach * s, -reach * c)).collect();
+    let (sin, cos) = pose.turn.to_radians().sin_cos();
     let eyes = eyes_of(pose);
     let middle = side as f32 / 2.0;
 
@@ -149,28 +116,25 @@ fn draw_pose(side: u32, art: Art, pose: &crate::tray_motion::Pose) -> Vec<u8> {
         let (px_x, px_y) = ((i as u32 % side) as f32 + 0.5, (i as u32 / side) as f32 + 0.5);
         let x = (px_x - middle) / k / sx;
         let y = (32.0 + (px_y - middle) / k + pose.lift - GROUND) / sy + GROUND - 32.0;
-        // From the middle of the mark, each in the size it has now.
-        let (tx, ty) = (x / flower, y / flower);
+        // The petals turn; the middle and the eyes stay upright. Both from the middle of the mark.
+        let (tx, ty) = (x * cos + y * sin, y * cos - x * sin);
         let petal = |n: usize| {
             let (cx, cy) = MARK_PETALS[n].centre;
-            ((tx - (cx as f32 - 32.0)).hypot(ty - (cy as f32 - 32.0)) - MARK_PETAL_R as f32) * flower
+            (tx - (cx as f32 - 32.0)).hypot(ty - (cy as f32 - 32.0)) - MARK_PETAL_R as f32
         };
-        let core = x.hypot(y) - middle_r;
-        // The petals behind, and the clear line that keeps the flower apart from them.
+        let core = x.hypot(y) - MARK_CENTRE.2 as f32;
         let shape = (0..6).map(petal).fold(core, f32::min);
-        let leaf = if pose.back > 0.0 { leaves.iter().map(|(cx, cy)| (x - cx).hypot(y - cy) - petal_r).fold(f32::INFINITY, f32::min) } else { f32::INFINITY };
-        let seen = if pose.back > 0.0 { cover(leaf) * (1.0 - cover(shape - LINE * pose.back)) } else { 0.0 };
         let eye = eyes.iter().map(|e| e.distance(x, y)).fold(f32::INFINITY, f32::min);
 
         if art == Art::Template {
-            let a = (cover(shape) + (1.0 - cover(shape)) * seen * behind.strength).min(1.0);
-            px[3] = (255.0 * a * (1.0 - cover(eye)) * pose.strength).round() as u8;
+            let layers = pose.petals + (1.0 - pose.petals) * cover(core);
+            px[3] = (255.0 * cover(shape) * layers * (1.0 - cover(eye)) * pose.strength).round() as u8;
             continue;
         }
         let mut paint = match art {
             Art::Tile => tile_pixel(px_x / side as f32 * 1024.0, px_y / side as f32 * 1024.0, side as f32 / 1024.0),
             // Every circle of the mark has the line round it, as wide as in `assets/brand/linux/mini-tray.svg`.
-            _ => ([33.0, 23.0, 66.0], 0.55 * cover(shape.min(leaf) - 2.0)),
+            _ => ([33.0, 23.0, 66.0], 0.55 * cover(shape - 2.0)),
         };
         let mut over = |colour: [f32; 3], a: f32| {
             let (under, ua) = paint;
@@ -179,7 +143,6 @@ fn draw_pose(side: u32, art: Art, pose: &crate::tray_motion::Pose) -> Vec<u8> {
                 paint = ([0, 1, 2].map(|c| (colour[c] * a + under[c] * ua * (1.0 - a)) / all), all);
             }
         };
-        over(BEHIND, seen * behind.strength);
         for (n, p) in MARK_PETALS.iter().enumerate() {
             let a = cover(petal(n));
             if a > 0.0 {
@@ -200,7 +163,7 @@ fn draw_pose(side: u32, art: Art, pose: &crate::tray_motion::Pose) -> Vec<u8> {
     out
 }
 
-/// One eye or dot: a bar with round ends, `half` its size from its middle, which is `at` from the middle of the mark.
+/// One eye: a bar with round ends, `half` its size from its middle, which is `at` from the middle of the mark.
 struct Eye {
     at: (f32, f32),
     half: (f32, f32),
@@ -214,25 +177,13 @@ impl Eye {
     }
 }
 
-/// What looks out of the mark in `pose`: two eyes, as far open as the lids are up, on their way to three dots. The eyes move apart to be
-/// the outer dots, and the one in the middle grows between them.
-fn eyes_of(pose: &crate::tray_motion::Pose) -> Vec<Eye> {
-    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
-    let mut out: Vec<Eye> = [(0, 0), (1, 2)]
-        .into_iter()
-        .map(|(eye, dot)| {
-            let open = (mix(EYES[eye].0, DOTS[dot].0, pose.dots), mix(EYES[eye].1, DOTS[dot].1, pose.dots));
-            Eye {
-                at: (mix(open.0, SHUT[eye].0, pose.lids) - 32.0, mix(open.1, SHUT[eye].1, pose.lids) - 32.0),
-                half: (mix(EYE_R, SHUT_HALF.0, pose.lids), mix(EYE_R, SHUT_HALF.1, pose.lids)),
-            }
-        })
-        .collect();
-    let grown = EYE_R * ((pose.dots - 0.35) / 0.65).clamp(0.0, 1.0) * (1.0 - pose.lids);
-    if grown > 0.05 {
-        out.push(Eye { at: (DOTS[1].0 - 32.0, DOTS[1].1 - 32.0), half: (grown, grown) });
-    }
-    out
+/// What looks out of the mark in `pose`: two eyes, as far open as the lids are up.
+fn eyes_of(pose: &crate::tray_motion::Pose) -> [Eye; 2] {
+    let mix = |a: f32, b: f32| a + (b - a) * pose.lids;
+    [0, 1].map(|n| Eye {
+        at: (mix(EYES[n].0, SHUT[n].0) - 32.0, mix(EYES[n].1, SHUT[n].1) - 32.0),
+        half: (mix(EYE_R, SHUT_HALF.0), mix(EYE_R, SHUT_HALF.1)),
+    })
 }
 
 /// The tile of `assets/brand/mini-icon-flat.svg` at a point of its 1024 canvas: colour and strength. `px`: pixels in one unit of it.
@@ -278,12 +229,10 @@ fn draw_mark(rgba: &mut [u8], side: u32, art: Art, mark: crate::glance::TrayMark
     }
 }
 
-/// The drawing units of the mark (`assets/brand/mini-tray-template.svg`, a 64 x 64 canvas): the open eyes it comes with, which the
-/// other faces cover before they draw their own.
+/// The drawing units of the mark (`assets/brand/mini-tray-template.svg`, a 64 x 64 canvas): the open eyes it comes with, which a
+/// paused face covers before it draws its own.
 const EYES: [(f32, f32); 2] = [(26.0, 31.0), (38.0, 31.0)];
 const EYE_R: f32 = 4.0;
-/// Working: three dots, as a message being written shows them.
-const DOTS: [(f32, f32); 3] = [(20.0, 31.5), (32.0, 31.5), (44.0, 31.5)];
 /// Paused: each closed eye is a bar with round ends, half this long and half this high.
 const SHUT: [(f32, f32); 2] = [(25.0, 31.0), (39.0, 31.0)];
 const SHUT_HALF: (f32, f32) = (5.0, 1.8);
@@ -292,22 +241,28 @@ const PAUSED_ALPHA: f32 = crate::tray_motion::PAUSED_STRENGTH;
 
 fn draw_face(rgba: &mut [u8], side: u32, art: Art, face: crate::glance::TrayFace) {
     use crate::glance::TrayFace;
-    if face == TrayFace::Idle {
+    let k = art.unit(side);
+    if face == TrayFace::Working && art == Art::Template {
+        let (middle, r) = (side as f32 / 2.0, crate::unfold_dock::MARK_CENTRE.2 as f32 * k);
+        for (i, px) in rgba.chunks_exact_mut(4).enumerate() {
+            let out = ((i as u32 % side) as f32 + 0.5 - middle).hypot((i as u32 / side) as f32 + 0.5 - middle) - r;
+            let pale = crate::tray_motion::WORKING_PETALS;
+            px[3] = (px[3] as f32 * (pale + (1.0 - pale) * (0.5 - out).clamp(0.0, 1.0))).round() as u8;
+        }
+    }
+    if face != TrayFace::Paused {
         return;
     }
-    let k = art.unit(side);
     let at = |v: f32| side as f32 / 2.0 + (v - 32.0) * k;
     // The middle of the flower, and what the eyes are drawn in: a hole in the template, the tile's ink in the coloured icon.
     let (skin, ink) = if art == Art::Template { ([0, 0, 0, 255], None) } else { ([252, 158, 61, 255], Some([33.0, 23.0, 66.0])) };
     let round = |x: f32, y: f32, (cx, cy): (f32, f32), r: f32| (x - at(cx)).hypot(y - at(cy)) <= r;
-    let drawn = |x: f32, y: f32| match face {
-        TrayFace::Idle => false,
-        TrayFace::Working => DOTS.iter().any(|c| round(x, y, *c, EYE_R * k)),
-        // The distance to the middle line of the bar: a line with round ends.
-        TrayFace::Paused => SHUT.iter().any(|(cx, cy)| {
+    // The distance to the middle line of a bar: a line with round ends.
+    let drawn = |x: f32, y: f32| {
+        SHUT.iter().any(|(cx, cy)| {
             let past = ((x - at(*cx)).abs() - (SHUT_HALF.0 - SHUT_HALF.1) * k).max(0.0);
             past.hypot(y - at(*cy)) <= SHUT_HALF.1 * k
-        }),
+        })
     };
     const SUB: u32 = 4;
     for y in 0..side {
@@ -327,9 +282,7 @@ fn draw_face(rgba: &mut [u8], side: u32, art: Art, face: crate::glance::TrayFace
                     }
                 }
             }
-            if face == TrayFace::Paused {
-                px[3] = (px[3] as f32 * PAUSED_ALPHA).round() as u8;
-            }
+            px[3] = (px[3] as f32 * PAUSED_ALPHA).round() as u8;
         }
     }
 }
@@ -457,28 +410,26 @@ mod tests {
     }
 
     #[test]
-    fn petals_turn_behind_a_working_mini_and_its_face_does_not_move() {
+    fn a_working_mini_is_the_mark_with_only_its_petals_turned() {
         use crate::glance::{TrayFace, TrayLook, TrayMark};
-        let rest = crate::tray_motion::Pose::rest(TrayLook { face: TrayFace::Working, mark: TrayMark::None });
+        let look = TrayLook { face: TrayFace::Working, mark: TrayMark::None };
         for (_, side, art) in ARTS {
-            let turned = |turn| super::draw_pose(side, art, &crate::tray_motion::Pose { back: 1.0, turn, ..rest });
-            let (a, b, c) = (turned(0.0), turned(30.0), turned(60.0));
+            let turned = |turn| super::draw_pose(side, art, &crate::tray_motion::Pose { turn, ..crate::tray_motion::Pose::rest(look) });
+            let (a, b) = (turned(0.0), turned(30.0));
             let off = |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
-            assert!(off(&a, &c) < 12, "{art:?}: one petal further it looks the same, {}", off(&a, &c));
+            assert!(off(&a, &turned(360.0)) < 3, "{art:?}: a round ends on the mark");
             assert!(off(&a, &b) > 90, "{art:?}: it turns");
-            // Everything within the flower stays as it is.
-            let still = 15.0 * art.unit(side);
+            if art == Art::Template {
+                assert!(off(&a, &turned(60.0)) < 12, "one petal further it looks the same");
+                assert!(b.chunks(4).all(|p| p[..3] == [0, 0, 0]), "a template carries shape only");
+            }
+            // The face, all of the mark's middle, stays as it is.
+            let still = 17.0 * art.unit(side);
             for (i, (p, q)) in a.chunks(4).zip(b.chunks(4)).enumerate() {
                 let at = |v: usize| v as f32 + 0.5 - side as f32 / 2.0;
-                if at(i % side as usize).hypot(at(i / side as usize)) < still {
+                if at(i % side as usize).hypot(at(i / side as usize)) < still - 1.0 {
                     assert_eq!(p, q, "{art:?}: the face");
                 }
-            }
-            // They stay inside the picture: nothing is cut off at its edge.
-            let edge = (0..side as usize).map(|x| b[x * 4 + 3]).max().unwrap();
-            assert!(edge < 48 || art == Art::Tile, "{art:?}: {edge} at the top edge");
-            if art == Art::Template {
-                assert!(b.chunks(4).all(|p| p[..3] == [0, 0, 0]), "a template carries shape only");
             }
         }
     }
@@ -488,6 +439,15 @@ mod tests {
         use crate::glance::{TrayFace, TrayLook, TrayMark};
         let show = |face| every(TrayLook { face, mark: TrayMark::None });
         let (idle, working, paused) = (show(TrayFace::Idle), show(TrayFace::Working), show(TrayFace::Paused));
+        // At work it is the mark itself, and in one colour its petals are paler than its face.
+        for ((plain, side, art), (px, ..)) in idle.iter().zip(&working) {
+            for (n, (p, q)) in plain.chunks(4).zip(px.chunks(4)).enumerate() {
+                let at = |v: usize| v as f32 + 0.5 - *side as f32 / 2.0;
+                let out = at(n % *side as usize).hypot(at(n / *side as usize)) - 18.0 * art.unit(*side);
+                let want = if *art == Art::Template && out > 0.5 { (p[3] as f32 * 0.7).round() as u8 } else { p[3] };
+                assert!(out.abs() <= 0.5 || (q[3] == want && p[..3] == q[..3]), "{art:?}");
+            }
+        }
         for i in 0..3 {
             let (side, art) = (idle[i].1 as usize, idle[i].2);
             let template = art == Art::Template;
@@ -499,18 +459,16 @@ mod tests {
                 if template { p[3] < 80 } else { p[0] < 120 }
             };
             assert_eq!([20.0, 26.0, 32.0, 38.0, 44.0].map(|x| eye(&idle[i].0, x, 31.0)), [false, true, false, true, false], "two eyes");
-            assert_eq!([20.0, 26.0, 32.0, 38.0, 44.0].map(|x| eye(&working[i].0, x, 31.5)), [true, false, true, false, true], "three dots, and no eyes left behind");
             assert!(!eye(&paused[i].0, 26.0, 28.2) || template, "closed: nothing above the line");
             // The outline is the mark's own in all three, and a paused one is half as strong.
             for (n, p) in idle[i].0.chunks(4).enumerate() {
                 let row = n / side;
                 if row < side / 3 {
-                    assert_eq!(&working[i].0[n * 4..n * 4 + 4], p);
                     assert_eq!(paused[i].0[n * 4 + 3], (p[3] as f32 * super::PAUSED_ALPHA).round() as u8);
                 }
             }
             if template {
-                assert!(working[i].0.chunks(4).chain(paused[i].0.chunks(4)).all(|p| p[3] == 0 || p[..3].iter().all(|c| *c < 8)), "a template stays shape only");
+                assert!(paused[i].0.chunks(4).all(|p| p[3] == 0 || p[..3].iter().all(|c| *c < 8)), "a template stays shape only");
             }
         }
     }
