@@ -115,11 +115,12 @@ import { offerRecipe } from "./offer";
 import { hereScreen, recipesScreen, routinesScreen } from "./launcherScreen";
 import { labOn } from "./labs";
 import type { ListedAction } from "./practice";
-import { NOT_HERE, RETRY_WAITS, RUN_LIMIT_MS, failNote, failRule, goesOn, missingNotes, refused, roomFor, worthRetry } from "./stepFail";
+import { RETRY_WAITS, RUN_LIMIT_MS, failNote, failRule, goesOn, missingNotes, refused, roomFor, worthRetry } from "./stepFail";
 import { type Clock, SKIP_MAX_DAYS, ended as coverOver, nextRunOf, skipping, withoutEnd } from "./skip";
 import { todayWords } from "./away";
 import { CHAT_BUSY, RAN_ALREADY, WHEN_NEEDED, tellAsked, tellAtFirst, tells } from "./tellWhen";
 import { isOnce, onceDone, onceMissedWords, onceOver, overProblem } from "./once";
+import { namedSteps } from "./resultWords";
 import { EACH_ASKS, NOTHING_TO_DO, eachAsks, needOf, needsRun } from "./stepEach";
 import { gateStep } from "./stepGate";
 import { activityOfRun, showRun } from "./runActivity";
@@ -131,12 +132,15 @@ import { fitInput, schemaOf } from "./fitInput";
 import { maskSecrets } from "./readable";
 import { textList } from "./textList";
 import { watchAsSaved, watchSaid } from "./watchPage";
-import { diskWhy, plainWhy } from "./whyFailed";
+import { diskWhy, notHere, plainWhy } from "./whyFailed";
 import { textJoin, textLines } from "./textParts";
 import { FILE_TEXT, NOT_TEAM, ONLY_YOUR_RUNS, TEXT_FIND, type TextFindInput, dayOrderOf, documentBlocks, documentSteps, hideDocuments, mayReadHere, nothingRead, saveRefused, textFind, withoutAsked, withoutDocuments, withoutFound } from "./readInside";
 import { madeBefore, notSeen, withRest } from "./eachRest";
 import { SHOWING, isShowing } from "./showing";
-import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
+import { knownRead, lettingGo, undoesRun, waysBack, withHints, withoutHint } from "./runHints";
+import { barResult } from "./typedResult";
+import { type ListedSide, typedAnswer } from "./typedRows";
+import { namesHere } from "./typedNames";
 import { ONLY_YOU, checkUndoCaller, claim, undoRun, undoTarget } from "./runUndo";
 import { ONE_WIDGET, oneRecipeWidget, recipeChoices } from "./oneRecipe";
 import { type RunningMark, DRAFT_ROW, recipeEntries } from "./sidebar";
@@ -154,7 +158,7 @@ import { recipePageLinks } from "./pageLinks";
 import { isPageLinksActor } from "@mini/sdk/page-links";
 import { definitionDigest } from "@mini/sdk/runs";
 import { setRest } from "@mini/sdk/openItems";
-import { HELD_NOTE, PAUSE_KEY, addHeld, heldOf, holds, isPaused, onceHeldWords, type PauseAll, pausedAs, pausedWidget, readPause, undoPauseAll, undoTurnOn, untilProblem, waitsToo, withHeld } from "./pauseAll";
+import { HELD_NOTE, PAUSE_KEY, addHeld, heldOf, holds, isPaused, onceHeldWords, type PauseAll, pausedAs, pausedLine, pausedWidget, readPause, undoPauseAll, undoTurnOn, untilProblem, waitsToo, withHeld } from "./pauseAll";
 import { withWholeText } from "@mini/sdk/wholeText";
 import { LIST_OUTPUT_MAX, keepListRuns, readListPart } from "./listRuns";
 import { notInList, stopsInside } from "./runsAnother";
@@ -1276,7 +1280,7 @@ async function keepRecipe(ctx: WorkerCtx, k: Omit<KeptRecipe<Recipe>, "keptAt">)
 
 async function findRoutine(ctx: WorkerCtx, id: unknown): Promise<Routine> {
   const key = String(id ?? "");
-  if (!key) throw new Error('"id" is required');
+  if (!key) throw Object.assign(new Error('"id" is required'), { code: "invalid_input" });
   const r = await kv.get<Routine>(ctx, KEY.routine + key);
   if (!r) throw Object.assign(new Error(`There is no routine "${key}".`), { code: "not_found" });
   return r;
@@ -1305,12 +1309,14 @@ async function hostActions(ctx: WorkerCtx): Promise<(ListedAction & { sideEffect
 const errCode = (e: unknown) => (e as { code?: string })?.code ?? "";
 const errText = (e: unknown) => maskSecrets(diskWhy(((e as { message?: string })?.message ?? String(e)).slice(0, 2000))).slice(0, 500);
 
-async function activityDigest(input: { day?: string; tzOffsetMinutes?: number } | undefined, ctx: WorkerCtx) {
+async function activityDigest(input: { day?: string; tzOffsetMinutes?: number } | undefined, ctx: WorkerCtx, runTz?: number) {
   const day = input?.day === "today" ? "today" : "yesterday";
-  const { tz } = await tzFor(ctx, input?.tzOffsetMinutes);
+  // In a run, the day is the one the run itself goes by.
+  const tz = typeof input?.tzOffsetMinutes === "number" ? (await tzFor(ctx, input.tzOffsetMinutes)).tz : runTz ?? (await tzFor(ctx, undefined)).tz;
   const [from, to] = dayRange(day, Date.now(), tz);
   const r = await ctx.cap<{ items?: ActivityRow[] }>("activity.read", "list", { since: from, before: to, limit: 500 });
-  return digestActivity(r?.items ?? [], from, to, tz);
+  const reads = new Set((await hostActions(ctx).catch(() => [])).filter((a) => a.sideEffect === "none").map((a) => a.id));
+  return digestActivity(r?.items ?? [], from, to, tz, (action) => reads.has(action) || knownRead(action));
 }
 
 /** The time zone for a call: the one given, else the device's that a view recorded, else UTC (flagged). */
@@ -1442,6 +1448,27 @@ async function execute(ctx: WorkerCtx, recipe: Recipe, values: Record<string, st
   }
 }
 
+/** The most steps a recipe has room for, and more. */
+const UNDO_STEPS_MAX = 1000;
+/** Take back what a run did (runUndo.ts). */
+async function takeBack(ctx: WorkerCtx, input: Parameters<typeof undoRun>[0]) {
+  checkUndoCaller(ctx.actor, ctx.task);
+  const { routineId, recipeId } = undoTarget(input);
+  // A note routine's run is kept under its note too, so it is marked in both places.
+  const note = routineId ? (await kv.get<Routine>(ctx, KEY.routine + routineId))?.note : undefined;
+  return undoRun(input, ctx, {
+    keys: [routineId ? KEY.history + routineId : KEY.recent, ...(note ? [KEY.noteRuns + note.noteId] : []), ...(recipeId ? [KEY.listRuns + recipeId] : [])],
+    get: (key) => kv.get(ctx, key), set: (key, value) => kv.set(ctx, key, value), del: (key) => kv.del(ctx, key),
+    actions: () => hostActions(ctx),
+  });
+}
+
+/** What Mini's bar says after a run the person started there, with its way back (typedResult.ts). Nothing for any other caller. */
+async function saidInBar(ctx: WorkerCtx, run: RunRecord, title: string) {
+  if (ctx.actor.kind !== "user" || ctx.task) return {};
+  return barResult(run, title, run.steps.some((s) => waysBack(s).length) ? await hostActions(ctx).catch(() => []) : []);
+}
+
 /** "Run a recipe" (oneRecipe.ts): the one recipe, whether it runs now, and its last run, by hand or by one of its routines. */
 async function oneRecipe(ctx: WorkerCtx, id: string): Promise<WidgetData> {
   const recipe = id ? await findRecipe(ctx, id) : undefined;
@@ -1531,8 +1558,8 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       done.push({ error: "skipped" });
       continue;
     }
-    if (step.action === RUN_UNDO || step.action === RUN_ANSWER) {
-      steps.push({ ...base, status: "skipped", error: step.action === RUN_UNDO ? ONLY_YOU : ONLY_YOU_ANSWER, ms: 0 }); // the person's own press, never a step (runUndo.ts, waitingRuns.ts)
+    if (undoesRun(step.action) || step.action === RUN_ANSWER) {
+      steps.push({ ...base, status: "skipped", error: undoesRun(step.action) ? ONLY_YOU : ONLY_YOU_ANSWER, ms: 0 }); // the person's own press, never a step (runUndo.ts, waitingRuns.ts)
       done.push({ error: "skipped" });
       continue;
     }
@@ -1554,9 +1581,9 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     const side = own ? own.side : sides!.get(step.action);
     if (!own && !side) {
       if (step.onFail === "carry" && recipe.builtin) {
-        steps.push({ ...base, status: "skipped", quiet: true, error: NOT_HERE, ms: 0 });
+        steps.push({ ...base, status: "skipped", quiet: true, error: notHere(step.action), ms: 0 });
         quiet.add(index);
-        reasons.set(index, NOT_HERE);
+        reasons.set(index, notHere(step.action));
         done.push({ error: "skipped" });
         continue;
       }
@@ -1778,7 +1805,9 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   out.durationMs = (from?.worked ?? 0) + Date.now() - began;
   out.summary = out.summary || (out.error && status !== "ok" ? out.error : summarizeRun(status, steps, recipe));
   // Every step that would have changed something had nothing to do, and that is all there is to say.
-  if (status === "ok" && idle !== undefined && !changed && !recipe.prompt.trim()) out.summary = `${NOTHING_TO_DO}: ${idle}`;
+  if (status === "ok" && idle !== undefined && !changed && !recipe.prompt.trim()) out.summary = namedSteps(`${NOTHING_TO_DO}: ${idle}`, recipe.steps);
+  // Which app is missing, and not the name of its action.
+  out.summary = plainWhy(out.summary);
   out.summary = watchSaid(out)?.summary ?? out.summary;
   if (stopped) out.summary = `Stopped. ${out.summary}`;
   return out;
@@ -1887,7 +1916,7 @@ export default withWholeText(defineWorker<RecipesActions>({
 
   async "recipes.delete.v1"(input, ctx) {
     const id = String(input?.id ?? "");
-    if (!id) throw new Error('"id" is required');
+    if (!id) throw Object.assign(new Error('"id" is required'), { code: "invalid_input" });
     const stored = await kv.get<Recipe>(ctx, KEY.recipe + id);
     // An undo of a save names the recipe as saved: one changed since (or a built-in one) is left as it is.
     const changed = recipeChangedProblem(input?.expectedUpdatedAt, BUILTIN.some((b) => b.id === id) ? null : stored);
@@ -1919,7 +1948,7 @@ export default withWholeText(defineWorker<RecipesActions>({
    */
   async "recipes.restore.v1"(input, ctx) {
     const id = String(input?.id ?? "");
-    if (!id) throw new Error('"id" is required');
+    if (!id) throw Object.assign(new Error('"id" is required'), { code: "invalid_input" });
     const keptAt = input?.keptAt;
     const found = typeof keptAt === "number" ? await kv.get<KeptRecipe<Recipe>>(ctx, keptRecipeKey(id, keptAt)) : null;
     const kept = found?.id === id ? found : null;
@@ -1951,7 +1980,7 @@ export default withWholeText(defineWorker<RecipesActions>({
 
   async "recipes.run.v1"(input, ctx) {
     const recipe = await findRecipe(ctx, String(input?.id ?? ""));
-    if (!recipe) throw new Error(`There is no recipe "${input?.id}".`);
+    if (!recipe) throw Object.assign(new Error(`There is no recipe "${input?.id}".`), { code: "not_found" });
     const values = resolveInputs(recipe, input?.inputs ?? {});
     // An agent calling this gets the prompt back to follow itself (never a nested agent run).
     const agentic = ctx.actor.kind === "agent" || ctx.actor.kind === "external";
@@ -1963,7 +1992,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     if (goesOn && !next) throw Object.assign(new Error("That run is no longer kept, so it can’t go on from there. Run the recipe with only the ones that are left."), { code: "not_found" });
     const fromTeam = fromTeamIn(recipe, input?.fromTeam, values), command = runAsCommand(recipe, fromTeam.map((i) => i.name));
     // The form does not ask for such an input: the recipe changed after the answers went in.
-    if (command) throw new Error(`“${command.label}” goes into a command, so teammates’ answers can’t go in it. Write it yourself instead.`);
+    if (command) throw Object.assign(new Error(`“${command.label}” goes into a command, so teammates’ answers can’t go in it. Write it yourself instead.`), { code: "invalid_input" });
     const then: Then | undefined = callerOf(ctx) === "you" && !ctx.task && input?.alone !== true ? { by: "you" } : undefined;
     const part = mayConfirm ? readListPart(input?.list) : undefined;
     if (part) await beginsInList(ctx, recipe.id, part, input?.list?.again === true);
@@ -1978,7 +2007,7 @@ export default withWholeText(defineWorker<RecipesActions>({
       // Asked in Recipes itself, the question is on screen. From anywhere else, a step of another recipe too, the person is told, and only they can answer.
       if (out.status === "waiting" && !(input?.alone !== true && ctx.actor.kind === "app" && ctx.actor.appId === RECIPES_ID)) await tellWaiting(ctx, "toast", out, recipe.title);
       if (out.status === "waiting" && agentic) return { ...out, note: "Only the person can answer this, in Recipes. The run goes on from there once they do. Don’t answer for them or run it again." };
-      return out;
+      return { ...out, ...(await saidInBar(ctx, out, recipe.title)) };
     } finally {
       // The run's row stops saying Running, and shows how it went once it is remembered.
       await publishSidebar(ctx);
@@ -2025,15 +2054,15 @@ export default withWholeText(defineWorker<RecipesActions>({
 
   /** Take back what a run changed, step by step, newest first (runUndo.ts): only for the person, only what the run's own steps said how to undo. */
   async "recipes.run.undo.v1"(input, ctx) {
+    const did = await takeBack(ctx, input);
+    return { ...did, message: did.text };
+  },
+  /** The same for what a run made, which its way back deletes: Mini asked the person before this ran. */
+  async "recipes.run.undo.delete.v1"(input, ctx) {
     checkUndoCaller(ctx.actor, ctx.task);
-    const { routineId, recipeId } = undoTarget(input);
-    // A note routine's run is kept under its note too, so it is marked in both places.
-    const note = routineId ? (await kv.get<Routine>(ctx, KEY.routine + routineId))?.note : undefined;
-    return undoRun(input, ctx, {
-      keys: [routineId ? KEY.history + routineId : KEY.recent, ...(note ? [KEY.noteRuns + note.noteId] : []), ...(recipeId ? [KEY.listRuns + recipeId] : [])],
-      get: (key) => kv.get(ctx, key), set: (key, value) => kv.set(ctx, key, value), del: (key) => kv.del(ctx, key),
-      actions: () => hostActions(ctx),
-    });
+    const { runId, recipeId, routineId } = undoTarget(input);
+    const did = await takeBack(ctx, { runId, ...(recipeId ? { recipeId } : {}), ...(routineId ? { routineId } : {}), confirmed: Array.from({ length: UNDO_STEPS_MAX }, (_, i) => i) });
+    return { ...did, message: did.text };
   },
 
   /**
@@ -2170,7 +2199,7 @@ export default withWholeText(defineWorker<RecipesActions>({
    */
   async "recipes.trigger.event.v1"(input, ctx) {
     const event = typeof input?.event === "string" ? input.event.trim() : "";
-    if (!event) throw new Error("An event is required.");
+    if (!event) throw Object.assign(new Error("An event is required."), { code: "invalid_input" });
     // Mini itself says what a teammate did: the quote names them, and the run counts as an app's firing, not the person's press.
     const known = ctx.actor.kind === "user" ? knownEvent(event) : undefined;
     const from = known?.from ?? senderOf(ctx), by: Creator = known?.from ? `app:${known.appId}` : callerOf(ctx);
@@ -2302,7 +2331,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     if (on) mayEndPause(was, by);
     const next: PauseAll = { from: on ? was.from : now, by: on ? was.by : by, ...(input?.until !== undefined ? { until: input.until } : {}) };
     await kv.set(ctx, PAUSE_KEY, next);
-    return { paused: pausedNow(next), on: await countOn(ctx), undo: undoPauseAll(next, was, now) };
+    return { paused: pausedNow(next), on: await countOn(ctx), undo: undoPauseAll(next, was, now), message: `${pausedLine(next, await deviceClock(ctx), now)}.` };
   },
 
   /** End that pause now. Only the ones that were on run again: no routine was changed, so none is switched on here. What came meanwhile is not made up for. */
@@ -2314,7 +2343,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     const next: PauseAll = { ...was, ended: now };
     await kv.set(ctx, PAUSE_KEY, next);
     await reconciledRoutines(ctx).catch((e: unknown) => ctx.log("routines not looked at after the pause", errText(e)));
-    return { on: await countOn(ctx), undo: undoTurnOn(next) };
+    return { on: await countOn(ctx), undo: undoTurnOn(next), message: "Routines are back on." };
   },
 
   /** A routine from a recipe, or a heartbeat that continues a chat, on a schedule. What an agent makes starts in Ask and is marked as the agent's. */
@@ -2322,8 +2351,8 @@ export default withWholeText(defineWorker<RecipesActions>({
     const by = createdBy(ctx);
     const chat = typeof input?.conversationId === "string" ? input.conversationId.trim() : "";
     const recipeId = typeof input?.recipeId === "string" ? input.recipeId.trim() : "";
-    if (chat && recipeId) throw new Error("Give either recipeId (a recipe routine) or conversationId with prompt (a heartbeat), not both.");
-    if (!chat && !recipeId) throw new Error("Give recipeId for a recipe routine, or conversationId and prompt to continue a chat.");
+    if (chat && recipeId) throw Object.assign(new Error("Give either recipeId (a recipe routine) or conversationId with prompt (a heartbeat), not both."), { code: "invalid_input" });
+    if (!chat && !recipeId) throw Object.assign(new Error("Give recipeId for a recipe routine, or conversationId and prompt to continue a chat."), { code: "invalid_input" });
     const trigger = typeof input.triggerOnEvent === "string" ? input.triggerOnEvent.trim() : "";
     // No times given with an event: it runs only when that happens.
     const form: ScheduleForm = trigger && !hasSchedule(input as unknown as Record<string, unknown>) ? { kind: "event" } : scheduleFromArgs(input as unknown as Record<string, unknown>);
@@ -2346,14 +2375,14 @@ export default withWholeText(defineWorker<RecipesActions>({
     }
     const notifyHow = tellAsked(input.notify, ctx.settings?.notify, !chat && form.kind === "event");
     const ref = trigger === FINISHED ? readAfter(input.after) : null;
-    if (trigger === FINISHED && (!ref || chat)) throw new Error(chat ? "Only a recipe can run after another one." : "after: give the recipeId or the routineId to run after.");
+    if (trigger === FINISHED && (!ref || chat)) throw Object.assign(new Error(chat ? "Only a recipe can run after another one." : "after: give the recipeId or the routineId to run after."), { code: "invalid_input" });
     const first = ref && (ref.recipeId ? (await findRecipe(ctx, ref.recipeId))?.title : (await kv.get<Routine>(ctx, KEY.routine + ref.routineId))?.label);
     if (ref && first === undefined) throw Object.assign(new Error("after: there is no such recipe or routine."), { code: "not_found" });
     let routine: Routine;
     if (chat) {
       const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
-      if (!prompt) throw new Error("prompt is required: what to send into the chat each time.");
-      if (prompt.length > 8000) throw new Error("prompt is longer than 8000 characters.");
+      if (!prompt) throw Object.assign(new Error("prompt is required: what to send into the chat each time."), { code: "invalid_input" });
+      if (prompt.length > 8000) throw Object.assign(new Error("prompt is longer than 8000 characters."), { code: "invalid_input" });
       routine = {
         id: newId("rt", now), kind: "heartbeat", recipeId: "", heartbeat: { conversationId: chat, prompt },
         mode: modeForCreator(input.mode, by), createdBy: by,
@@ -2367,7 +2396,7 @@ export default withWholeText(defineWorker<RecipesActions>({
       if (itself) throw new Error(itself);
       const fill = fillFor(trigger, recipe.inputs, input.eventInputs);
       const unfit = Object.keys(input.eventInputs ?? {}).find((n) => fill[n] === undefined);
-      if (unfit !== undefined) throw new Error(`eventInputs: "${unfit}" cannot be taken from ${trigger || "an event (give triggerOnEvent)"}.`);
+      if (unfit !== undefined) throw Object.assign(new Error(`eventInputs: "${unfit}" cannot be taken from ${trigger || "an event (give triggerOnEvent)"}.`), { code: "invalid_input" });
       const command = commandProblem(trigger, recipe, fill);
       if (command) throw new Error(command);
       const values = resolveInputs({ ...recipe, inputs: recipe.inputs.map((i) => (fill[i.name] ? { ...i, required: false } : i)) }, input.inputs ?? {});
@@ -2479,7 +2508,8 @@ export default withWholeText(defineWorker<RecipesActions>({
       const res = await ctx.cap<{ started?: boolean; skipped?: boolean; reason?: string; finished?: boolean }>("schedule", "run", { id: r.id, wait: input?.wait === true });
       if (res?.skipped) await kv.del(ctx, KEY.manual + r.id);
       const record = input?.wait === true && res?.finished ? ((await kv.get<RunRecord[]>(ctx, KEY.history + r.id)) ?? [])[0] : undefined;
-      return { started: res?.started === true, ...(res?.skipped ? { skipped: true, reason: res.reason ?? "already_running" } : {}), ...(record ? { record } : {}) };
+      const name = r.label || "The routine", said = record ? await saidInBar(ctx, record, name) : ctx.actor.kind === "user" && !ctx.task ? { message: res?.skipped ? `“${name}” is already running, so it was not started again.` : `“${name}” has started.` } : {};
+      return { started: res?.started === true, ...(res?.skipped ? { skipped: true, reason: res.reason ?? "already_running" } : {}), ...(record ? { record } : {}), ...said };
     } catch (e) {
       // A host without the run op: run it here, once.
       await kv.del(ctx, KEY.manual + r.id);
@@ -2539,7 +2569,7 @@ export default withWholeText(defineWorker<RecipesActions>({
    */
   async "recipes.routine.restore.v1"(input, ctx) {
     const id = String(input?.id ?? "");
-    if (!id) throw new Error('"id" is required');
+    if (!id) throw Object.assign(new Error('"id" is required'), { code: "invalid_input" });
     const kept = await kv.get<KeptRoutine<Routine, RunRecord>>(ctx, KEY.kept + id);
     const existsNow = (await kv.get<Routine>(ctx, KEY.routine + id)) !== null;
     const problem = restoreProblem(kept, input?.keptAt, callerOf(ctx), existsNow, Date.now());
@@ -2598,6 +2628,16 @@ export default withWholeText(defineWorker<RecipesActions>({
     const [{ routines, pause }, recipes] = await Promise.all([reconciledRoutines(ctx), allRecipes(ctx)]);
     const titles = new Map(recipes.map((r) => [r.id, r.title]));
     return routinesScreen(routines, (id) => titles.get(id), Date.now(), isPaused(pause, Date.now()));
+  },
+
+  /** What is typed in the launcher, as a recipe with its details or a word to the routines (typedRows.ts). Only for the person: names of their files and notes are looked up. */
+  async "recipes.launcher.search.v1"(input, ctx) {
+    const mine = ctx.actor.kind === "user" && !ctx.task;
+    return typedAnswer(input, {
+      recipes: () => allRecipes(ctx), actions: () => hostActions(ctx) as Promise<ListedSide[]>, clock: () => deviceClock(ctx), now: Date.now(),
+      routines: async () => { const [routines, pause] = await Promise.all([listRoutinesOnly(ctx), pauseAll(ctx)]); return { routines, pause }; },
+      names: mine ? namesHere((action, input) => ctx.invoke(action, input)) : async () => [],
+    });
   },
 
   /** `page.links` v1: which recipes and routines name a web page, for the Browser acting for the person and nobody else (pageLinks.ts). */

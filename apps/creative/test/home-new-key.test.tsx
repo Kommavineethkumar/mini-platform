@@ -9,7 +9,8 @@ import { Home } from "../src/Home";
 import type { Entry, SessionInfo } from "../src/model";
 import type { Room } from "../src/rooms";
 
-vi.mock("@mini/sdk", async original => ({ ...(await original<object>()), mini: { ui: {} } }));
+const who = vi.hoisted(() => vi.fn());
+vi.mock("@mini/sdk", async original => ({ ...(await original<object>()), mini: { ui: {}, collab: { who } } }));
 
 const NOW = 1_800_000_000_000;
 const row = (id: string): Entry<SessionInfo> => ({ id, value: { title: `Session ${id}`, kind: "meeting", by: { id: "amy", name: "Amy Lee" }, at: NOW - 1000 } });
@@ -53,8 +54,11 @@ it("leaves N alone while typing, with a modifier held, or behind a dialog", asyn
   expect((await key("n")).defaultPrevented).toBe(false);
 });
 
-it("does nothing for someone who cannot start a session", async () => {
+it("does nothing for someone who cannot start a session, and offers to ask for access", async () => {
   await show(true);
+  const ask = [...root.querySelectorAll<HTMLElement>(".hint button")].find((b) => b.textContent === "Ask for access…");
+  await act(() => ask?.click());
+  expect(who).toHaveBeenCalledWith({ ask: true });
   expect(title()).toBeNull();
   expect((await key("n")).defaultPrevented).toBe(false);
 });
