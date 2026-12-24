@@ -10,7 +10,7 @@ import { api, type ShellApp } from "../api/client";
 import { sameContext, resolveContext } from "./contextSwitch";
 import { CORE, columns, type ViewItem } from "./layout";
 import { OTHER_PAGE, innerIdOf, innerItem, isOtherItem, otherPaneOf, parseOther, sameInner, type OtherView } from "./otherWorkspaceModel";
-import { activeContext, contexts, deliverParams, eventTaps, hooks, isRuntimeWindow, layout, maxPanes, openView, setLayout, titles } from "./store";
+import { activeContext, contexts, deliverParams, eventTaps, focusView, hooks, isRuntimeWindow, layout, maxPanes, openView, setLayout, titles } from "./store";
 import { orderedWorkspaces, type WorkspaceTarget } from "./workspaceStepModel";
 
 export type OtherApps = { state: "loading" } | { state: "ready"; apps: ShellApp[] } | { state: "failed" };
@@ -106,6 +106,24 @@ export function openOtherWorkspace(o: { context?: Context; app?: string; view?: 
   const there = context && layout.peek().items.find((i) => { const x = isOtherItem(i) && parseOther(i.params); return x && sameContext(resolveContext(contexts.peek(), x.context), context); });
   if (there) return o.app ? showInOther(there.id, { app: o.app, view: o.view, params: o.params }) : openView({ appId: CORE, viewId: OTHER_PAGE, instance: there.id });
   return openView({ appId: CORE, viewId: OTHER_PAGE, slot: "pane", placement: "beside", newInstance: true, params: context ? { ...o, context } : {} });
+}
+
+/**
+ * An app asked for `view` in another of the person's contexts while what this window shows must stay as it is (`another` with a
+ * `context`, CONTRACT § 3.4): always a pane of its own, so nothing that is open gives its place up. The pane that shows just that
+ * already comes to the front. Null when the context is not one of the person's or there is no room for one more pane.
+ */
+export function openBesideIn(want: Context, o: { app: string; view: string; params: unknown }): string | null {
+  const context = resolveContext(contexts.peek(), want);
+  if (!context || (want.project && !context.project)) return null;
+  const l = layout.peek(), asked = JSON.stringify(o.params);
+  const there = l.items.find((i) => {
+    const x = isOtherItem(i) && parseOther(i.params);
+    return x && x.app === o.app && x.view === o.view && JSON.stringify(x.params) === asked && sameContext(resolveContext(contexts.peek(), x.context), context);
+  });
+  if (there) { focusView(there.id); return there.id; }
+  if (isRuntimeWindow || columns(l).length >= maxPanes.peek()) return null;
+  return openView({ appId: CORE, viewId: OTHER_PAGE, slot: "pane", placement: "beside", newInstance: true, params: { context, ...o } });
 }
 
 /** Change what a pane shows: another app of its workspace, or (with `context`) another workspace. */

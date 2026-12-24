@@ -3,11 +3,13 @@
 // it is open (`open:<task id>`, the SDK's open items). So a task has one row, never two.
 //
 // A view shows one task. Pressing another one's row changes the sheet when nothing in it is unsaved; else the answer is
-// `{another: {task}}` and Mini opens a second Board view, while this one keeps its draft.
+// `{another: {task}}` and Mini opens a second Board view, while this one keeps its draft. A task on another project's board goes
+// with that project's `context`: Mini shows it in a pane beside, and this board stays where it is.
 import type { MiniSidebar, SidebarEntry } from "@mini/sdk";
 import { openItems, setRest } from "@mini/sdk/openItems";
 import { boardDoneColumn, isAssignedTo } from "./core";
 import type { Board, Task } from "./core";
+import type { Context } from "@mini/types";
 
 /** Starts the id of the row of an open task that has no "My tasks" row. */
 export const OPEN = "open:";
@@ -76,10 +78,10 @@ async function releaseLeft(sidebar: Rows, instance: string | undefined, shown: (
 export interface OpenTasksOptions {
   /** The open sheet cannot be left: something in it is unsaved or under way. */
   held(): boolean;
-  /** Is this task on the board this view shows? Another view opens on the same board, so it could not show any other task. */
+  /** Is this task on the board this view shows? */
   here(id: string): boolean;
-  /** Say that the open task has to be finished first. */
-  refuse(): void;
+  /** The board of a task that is on another one. Null when it can't be shown, which this has then said. */
+  where(id: string, row: RowKind): Promise<Context | null>;
   /** Show the task of an `open:` row in this view. */
   open(id: string): void;
   /** Close the sheet of `id`, asking about a draft. False when it stays open. */
@@ -88,12 +90,16 @@ export interface OpenTasksOptions {
   create(): void;
 }
 
+/** A "My tasks" row, or the row of an open task that has none. */
+export type RowKind = "mine" | "open";
+export type PressAnswer = { another: { task: string }; context?: Context } | { opened: false };
+
 export interface OpenTasks {
   show(task: ShownTask | null): void;
   /** Say the mark again, for a view that is back on screen. */
   again(): void;
   /** The answer to a press on the row of `id` while the open sheet cannot be left; undefined when this view can take the task. */
-  press(id: string): { another: { task: string } } | { opened: false } | undefined;
+  press(id: string, row: RowKind): PressAnswer | Promise<PressAnswer> | undefined;
   /** The task is gone: so is its `open:` row. */
   forget(id: string): void;
   settled(): Promise<void>;
@@ -103,18 +109,17 @@ export interface OpenTasks {
 export function openTasks(host: { sidebar: MiniSidebar; instance: string | undefined; settleMs?: number }, o: OpenTasksOptions): OpenTasks {
   const { sidebar, instance } = host;
   let shown: ShownTask | null = null;
-  const press: OpenTasks["press"] = (id) => {
+  const press: OpenTasks["press"] = (id, row) => {
     if (id === shown?.id || !o.held()) return undefined;
     if (o.here(id)) return { another: { task: id } };
-    o.refuse();
-    return { opened: false };
+    return o.where(id, row).then((context) => (context ? { another: { task: id }, context } : { opened: false }));
   };
   // The open items know only the task that has an `open:` row, but a draft in the sheet of one of my tasks holds this view too:
   // ask about the sheet before they answer.
   const on = (command: string, fn: (args: { id: string }) => unknown) => (sidebar.on as (c: string, f: typeof fn) => () => void)(command, (args) => {
     const id = command === "activate" ? openRowTask(args.id) : null;
     if (command === "create" && o.held()) return { another: { newTask: true } };
-    return (id !== null && press(id)) || fn(args);
+    return (id !== null && press(id, "open")) || fn(args);
   });
   const items = openItems({
     sidebar: { upsert: (e) => sidebar.upsert(e), remove: (ids) => sidebar.remove(ids), list: () => sidebar.list(), on: on as MiniSidebar["on"] },

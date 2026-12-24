@@ -41,8 +41,8 @@ const VIEWS: readonly View[] = ["cards", "roadmap"];
 
 export function Projects() {
   const s = useSession();
-  const { project, workspace, view } = s.nav.params;
-  return <ScopedProjects key={JSON.stringify([s.account, s.me.user.id, s.org.id, project, workspace, view])} session={s} />;
+  const { project, workspace, view, at } = s.nav.params;
+  return <ScopedProjects key={JSON.stringify([s.account, s.me.user.id, s.org.id, project, workspace, view, at])} session={s} />;
 }
 
 function ScopedProjects({ session: s }: { session: Session }) {
