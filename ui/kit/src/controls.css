@@ -47,6 +47,8 @@ select.inp[multiple], select.inp[size]:not([size="1"]) { height: auto; padding-r
 /* TextArea: no browser grip (resizing is opt-in and uses the themed grip below) and a themed scrollbar. */
 textarea.inp { resize: none; line-height: var(--lh-body, 1.45); }
 :root:not([data-platform="mac"]) textarea.inp { scrollbar-width: thin; scrollbar-color: var(--faint) transparent; }
+/* A text area sits on the text baseline by default, which left a line's descent under it: the hint stood 6 px further off than a field's. */
+textarea.inp { vertical-align: top; }
 textarea.inp[data-resizable] { resize: vertical; }
 :root:not([data-platform="mac"]) textarea.inp::-webkit-scrollbar { width: 10px; height: 10px; }
 :root:not([data-platform="mac"]) textarea.inp::-webkit-scrollbar-thumb { background: var(--faint); border-radius: var(--r-round); border: 3px solid var(--field); }
@@ -146,6 +148,14 @@ textarea.inp::-webkit-resizer {
 .inp[type="date"]::-webkit-calendar-picker-indicator:hover, .inp[type="datetime-local"]::-webkit-calendar-picker-indicator:hover, .inp[type="time"]::-webkit-calendar-picker-indicator:hover { background: var(--ink); }
 .inp[type="date"]:disabled::-webkit-calendar-picker-indicator, .inp[type="time"]:disabled::-webkit-calendar-picker-indicator, .inp[type="datetime-local"]:disabled::-webkit-calendar-picker-indicator { background: var(--faint); }
 
+.inp:is([type="month"], [type="week"])::-webkit-calendar-picker-indicator:hover { background: var(--ink); }
+.inp:is([type="month"], [type="week"]):disabled::-webkit-calendar-picker-indicator { background: var(--faint); }
+/* The browser greys the parts of a disabled date on top of the field's own dimming, so its figures were half as strong as the words of any
+   other disabled field. They keep the field's ink; the dimming stays. */
+.inp:disabled::-webkit-datetime-edit-year-field, .inp:disabled::-webkit-datetime-edit-month-field, .inp:disabled::-webkit-datetime-edit-day-field, .inp:disabled::-webkit-datetime-edit-week-field,
+.inp:disabled::-webkit-datetime-edit-hour-field, .inp:disabled::-webkit-datetime-edit-minute-field, .inp:disabled::-webkit-datetime-edit-second-field,
+.inp:disabled::-webkit-datetime-edit-ampm-field, .inp:disabled::-webkit-datetime-edit-meridiem-field { color: inherit; }
+
 /* ---------------------------------------------------------------- ColorField */
 .mini-color-row { display: flex; align-items: center; gap: var(--sp-2); }
 .mini-color-v { font-family: var(--mono); font-size: var(--fs-sm); color: var(--muted); letter-spacing: .02em; }
@@ -185,6 +195,14 @@ textarea.inp::-webkit-resizer {
   .mini-range::-webkit-slider-thumb, .mini-range::-moz-range-thumb { background: Highlight; forced-color-adjust: none; }
   .mini-color { forced-color-adjust: none; box-shadow: 0 0 0 1px ButtonText; }
 }
+/* One rule per engine: a list that names the other engine's part is dropped whole, so the slider above had no visible thumb in Windows'
+   contrast themes (its accent fill and shadow ring both go there). */
+@media (forced-colors: active) {
+  .mini-range::-webkit-slider-runnable-track { background: linear-gradient(to right, Highlight var(--p), ButtonText var(--p)); forced-color-adjust: none; }
+  .mini-range::-webkit-slider-thumb { background: Highlight; box-shadow: 0 0 0 2px Canvas, 0 0 0 3px ButtonText; forced-color-adjust: none; }
+  .mini-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px Canvas, 0 0 0 4px Highlight; }
+  .mini-range:disabled::-webkit-slider-thumb { background: GrayText; }
+}
 
 /* The look's placeholder rule (spec 2.1 row 34): gated by the ph-accent mark, never under forced colours or more contrast. */
 @media not ((forced-colors: active) or (prefers-contrast: more)) {
@@ -195,14 +213,6 @@ textarea.inp::-webkit-resizer {
 .versions-line { color: var(--ink2); }
 .versions { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-35); }
 .versions-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-1); color: var(--ink2); font-size: var(--fs-sm); }
-/* One rule per engine: a list that names the other engine's part is dropped whole, so the slider above had no visible thumb in Windows'
-   contrast themes (its accent fill and shadow ring both go there). */
-@media (forced-colors: active) {
-  .mini-range::-webkit-slider-runnable-track { background: linear-gradient(to right, Highlight var(--p), ButtonText var(--p)); forced-color-adjust: none; }
-  .mini-range::-webkit-slider-thumb { background: Highlight; box-shadow: 0 0 0 2px Canvas, 0 0 0 3px ButtonText; forced-color-adjust: none; }
-  .mini-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px Canvas, 0 0 0 4px Highlight; }
-  .mini-range:disabled::-webkit-slider-thumb { background: GrayText; }
-}
 .versions-text { margin: 0; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-md); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12em; overflow: auto; }
 /* The colour of the project the person is in, beside the words over its things (projectHere.ts). */
 .mini-project-dot { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: var(--r-pill); }

@@ -744,6 +744,8 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-listbox .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mini-listbox-caret { display: flex; flex: none; color: var(--muted); }
 .mini-opt-lead { display: flex; flex: none; }
+/* The words shown before anything is chosen are as quiet as a text field's placeholder. */
+.mini-listbox .t[data-placeholder] { color: var(--muted); }
 .mi.mini-opt { padding-top: 4px; padding-bottom: 4px; }
 .mini-opt-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .mini-opt-text .t { flex: none; }

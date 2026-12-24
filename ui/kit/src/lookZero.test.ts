@@ -272,6 +272,12 @@ const ADDED_RULES: readonly string[] = [
   "@media (forced-colors: active){.mini-range::-webkit-slider-thumb{background: Highlight;box-shadow: 0 0 0 2px Canvas, 0 0 0 3px ButtonText;forced-color-adjust: none;}}",
   "@media (forced-colors: active){.mini-range:focus-visible::-webkit-slider-thumb{box-shadow: 0 0 0 2px Canvas, 0 0 0 4px Highlight;}}",
   "@media (forced-colors: active){.mini-range:disabled::-webkit-slider-thumb{background: GrayText;}}",
+  // Fields: a disabled date is as readable as any disabled field, a text area's hint is as near as a field's, and an empty list says so quietly.
+  "textarea.inp{vertical-align: top;}",
+  '.inp:is([type="month"], [type="week"])::-webkit-calendar-picker-indicator:hover{background: var(--ink);}',
+  '.inp:is([type="month"], [type="week"]):disabled::-webkit-calendar-picker-indicator{background: var(--faint);}',
+  ".inp:disabled::-webkit-datetime-edit-year-field, .inp:disabled::-webkit-datetime-edit-month-field, .inp:disabled::-webkit-datetime-edit-day-field, .inp:disabled::-webkit-datetime-edit-week-field, .inp:disabled::-webkit-datetime-edit-hour-field, .inp:disabled::-webkit-datetime-edit-minute-field, .inp:disabled::-webkit-datetime-edit-second-field, .inp:disabled::-webkit-datetime-edit-ampm-field, .inp:disabled::-webkit-datetime-edit-meridiem-field{color: inherit;}",
+  ".mini-listbox .t[data-placeholder]{color: var(--muted);}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

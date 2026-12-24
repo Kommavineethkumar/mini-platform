@@ -440,7 +440,7 @@ export function Listbox<T extends string>(props: { label?: string; ariaLabel?: s
         onClick={() => (at ? setAt(null) : open())}
         onKeyDown={(e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); open(); } }}>
         {chosen?.lead && <span class="mini-opt-lead" aria-hidden="true">{chosen.lead}</span>}
-        <span id={`${id}-v`} class="t">{shown}</span>
+        <span id={`${id}-v`} class="t" data-placeholder={chosen ? undefined : ""}>{shown}</span>
         <span class="mini-listbox-caret" aria-hidden="true"><Icon name="down" size={13} /></span>
       </button>
       {at && (
