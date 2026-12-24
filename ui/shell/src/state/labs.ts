@@ -493,6 +493,7 @@ export type LabId =
   | "workspacehistory"
   | "lookphotos"
   | "pdfpages"
+  | "copyacross"
   | "fillsign"
   | "tablemath"
   | "pdfechoes"
@@ -2837,7 +2838,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "notetemplates",
     name: "Your own templates",
-    sentence: "Make a template out of a note you already have. Mini marks what changes each time by comparing it with your other notes like it, fills in today's date, and Tab goes from blank to blank. Your templates stay on this device.",
+    sentence: "Make a template out of a note you already have. Mini marks what changes each time by comparing it with your other notes like it, fills in today's date, and Tab goes from blank to blank. Your templates stay on this device until you share one with your team, who then find it in the same menu.",
     where: "Open note: More, \"Make a template…\", then \"Start from\" in a new note",
     switch: { kind: "app", app: NOTES_APP, key: "labsTemplates" },
   },
@@ -3127,6 +3128,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Puts several PDFs and pictures into one, takes pages out, turns them, changes their order or splits a PDF up, on this device. It always makes a new file, and the text in it can still be searched.",
     where: "Files: a PDF's More, \"Arrange pages…\", or with PDFs picked, their More: \"Put into one PDF…\"",
     switch: { kind: "app", app: FILES_APP, key: "labsPdfPages" },
+  },
+  {
+    id: "copyacross",
+    name: "Copy files to another workspace",
+    sentence: "Copy a file or a folder to another workspace of yours. You choose which, and Mini says what goes along and what stays. The original does not change, and one Undo takes the copies back.",
+    where: "Files: a file's or folder's menu, or picked files, \"Copy to another workspace…\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsOtherWorkspace" },
   },
   {
     id: "filestory",

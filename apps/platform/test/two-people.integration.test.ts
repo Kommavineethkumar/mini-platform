@@ -444,7 +444,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says who waits for whom, and a
   } finally { await t.end(); }
 }, 120_000);
 
-it.skipIf(!process.env.MINI_E2E_BINARY)("an agent finds a time with a teammate and invites them after one yes, and the teammate answers through theirs", async () => {
+it.skipIf(!process.env.MINI_E2E_BINARY)("an agent finds a time with a teammate and invites them after one yes, the teammate answers through theirs, and it can be moved and called off", async () => {
   const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: ["dev.mini.platform", "dev.mini.schedule"], project: "Launch" });
   try {
     const asha = t.of("Asha"), ben = t.of("Ben"), vic = t.of("Vic"), INVITE = "platform.team.meeting.invite.v1";
@@ -473,6 +473,20 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent finds a time with a teammate a
     expect((await find(ben, { people: ["Asha"], minutes: 45 })).times.map((x: { start: string }) => x.start)).not.toContain(first.start);
     expect((await allowed(ben, INVITE, { to: ["Asha"], title: "Another", start: first.start, minutes: 15 })).done).toMatchObject({ status: "failed", why: expect.stringMatching(/busy then: Launch check\. Nothing was sent/) });
     expect((await allowed(vic, INVITE, { to: ["Ben"], title: "From a guest", start: open.times[1].start, minutes: 15 })).done).toMatchObject({ status: "failed", why: expect.stringMatching(/may look here but not change it/) });
+
+    // Asha's agent moves it: the card has both times and who is on it, Ben is asked again, and Ben's own agent cannot touch it.
+    const MOVE = "platform.team.meeting.move.v1", OFF = "platform.team.meeting.cancel.v1", later = (await find(asha, { people: ["Ben"], minutes: 60 })).times.at(-1).start;
+    const which = { event: one.event, title: one.title, to: ["Ben"] }, change = { ...which, was: first.start, start: later, minutes: 60 };
+    expect((await allowed(ben, MOVE, { ...change, to: ["Asha"] })).done).toMatchObject({ status: "failed", why: expect.stringMatching(/Asha set this meeting up/) });
+    const moved = await allowed(asha, MOVE, change);
+    expect(moved.card).toMatchObject({ what: { text: "Move a meeting: 'Launch check'" }, where: { text: expect.stringMatching(/Ben/) }, preview: { text: expect.stringMatching(/^Instead of .* at \d\d:\d\d:\n.* at \d\d:\d\d, for 1 hour$/) } });
+    expect(moved.done).toMatchObject({ status: "ok", output: { moved: true, was: first.start, start: later, to: ["Ben"] } });
+    expect((await asked(ben, { show: "asks" })).meetings).toMatchObject([{ event: one.event, start: later, asks: true, note: expect.stringMatching(/Moved by Claude for Asha\.$/) }]);
+    // Called off, it is gone for both. The old time is no longer a way to do it.
+    expect((await allowed(asha, OFF, { ...which, start: first.start })).done).toMatchObject({ status: "failed", why: expect.stringMatching(/changed since/) });
+    const off = await allowed(asha, OFF, { ...which, start: later });
+    expect(off).toMatchObject({ card: { what: { text: "Call off a meeting: 'Launch check'" }, preview: { text: expect.stringMatching(/ at \d\d:\d\d$/) } }, done: { status: "ok", output: { calledOff: true } } });
+    expect((await asked(ben)).meetings).toEqual([]);
   } finally { await t.end(); }
 }, 120_000);
 
