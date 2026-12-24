@@ -31,7 +31,7 @@ describe("a task", () => {
   const read = (o = {}, b = {}) => readTask({ board: { ...board, ...b }, tasks: [task(o)] }, "tsk_1") as LiveTask;
   it("offers the tick to the last column with the way back, and not where it is not this person's to give", () => {
     expect(tickTask(read())).toMatchObject({ id: "teamboard.task.update.v1", input: { id: "tsk_1", column: "done" }, undo: { input: { id: "tsk_1", column: "todo" } } });
-    for (const t of [read({ columnId: "done" }), read({ blocked: true }), read({}, { readOnly: true }), read({}, { doneColumn: "done" })]) expect(tickTask(t)).toBeUndefined();
+    for (const t of [read({ columnId: "done" }), read({ blocked: true }), read({}, { readOnly: true }), read({}, { doneColumn: "done" }), read({}, { finishOnBoard: true })]) expect(tickTask(t)).toBeUndefined();
     expect(read({ columnId: "done" }).done).toBe(true);
   });
   it("is gone only when the whole board was read, and away when the answer is not one", () => {
