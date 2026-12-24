@@ -5,7 +5,7 @@
 // is in the note's history, and "Undo this run" brings it back.
 import type { Recipe, RecipeStep } from "../core";
 
-const FILES = "dev.mini.files", NOTES = "dev.mini.notes", BROWSER = "dev.mini.browser";
+const FILES = "dev.mini.files", NOTES = "dev.mini.notes", BROWSER = "dev.mini.browser", SYSMON = "dev.mini.sysmon";
 /** Only when step 1 found something, by its count. */
 export const IF_ANY: Pick<RecipeStep, "when"> = { when: { value: "{{steps.0.output.count}}", is: "some" } };
 /** A list in a note of its own, written again each time. */
@@ -241,5 +241,23 @@ export const TIDY: Recipe[] = [
       { label: "Write it in a note", action: "notes.append.v1", input: { title: "What is in {{steps.0.output.name}}", heading: "{{today}}", at: "top", replace: true, text: "Folders ({{steps.1.output.count}})\n\n{{steps.1.output.text}}\n\nFiles ({{steps.2.output.count}})\n\n{{steps.2.output.text}}" }, when: { value: "{{steps.0.output.entries}}", is: "some" } },
     ],
     apps: [FILES, NOTES],
+  }),
+  // Offered from System Monitor, filled in (apps/sysmon/src/core/watch.ts names it and its choices).
+  ready({
+    id: "mini-size",
+    title: "Tell me when Mini takes too much",
+    description: "Looks at the disk space and memory Mini itself takes, and shows a message only when it is more than you allow.",
+    icon: "bell",
+    category: "other",
+    inputs: [
+      { name: "disk", label: "Most disk space", type: "choice", options: ["5 GB", "10 GB", "20 GB", "50 GB", "100 GB"], default: "10 GB", required: true },
+      { name: "memory", label: "Most of this computer’s memory", type: "choice", options: ["25 percent", "50 percent", "75 percent"], default: "50 percent", required: true },
+    ],
+    steps: [
+      { label: "See what Mini takes", action: "sysmon.check.v1", input: { diskGb: "{{disk}}", memoryPercent: "{{memory}}" } },
+      { label: "Show the message", action: "platform.notify.v1", input: { text: "{{steps.0.output.text}}" }, ...IF_ANY },
+    ],
+    apps: [SYSMON],
+    suggested: { kind: "days", days: [1], at: "09:00" },
   }),
 ];
