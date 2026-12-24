@@ -1838,7 +1838,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {arrived && !data && error && <ArrivedNowhere key={arrived.id} arrival={arrived.arrival} why={`This board could not be opened, so the task was not added. ${error}`} onRetry={() => { setError(null); void load(); }} onClose={() => arrivals.finish(arrived)} />}
       {arrived && sentList && data && can.write && (
         <TasksFromList key={`sent:${arrived.id}`} columns={addColumns} column={firstAddColumn} people={people} meId={meId} agents={allAgents} today={today} personal={personal}
-          sent={{ from: originWords(arrived.arrival.from) ? <OriginLine from={arrived.arrival.from} /> : undefined, one: () => setArrivedMany({ id: arrived.id, many: false }), onTouch: arrivals.touch }}
+          sent={{ from: originWords(arrived.arrival.from) ? <OriginLine from={arrived.arrival.from} /> : undefined, one: sentList.made.length ? undefined : () => setArrivedMany({ id: arrived.id, many: false }), onTouch: arrivals.touch }}
           filtering={filtering} required={requiredDefs} tasks={tasks} draft={sentList.draft} unsure={sentList.unsure} onRead={async () => (await api.board()).tasks}
           onAdd={async (item) => { const t = await addListed(item); sentList.made.push(t.id); origins.keep(t.id, arrived.arrival.from); return t; }}
           onFound={(t) => { addCard(t); sentList.made.push(t.id); origins.keep(t.id, arrived.arrival.from); }}

@@ -932,7 +932,7 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .arr { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .arr-say { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .arr-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: var(--sp-3); }
-.arr-add-date { width: 100%; justify-content: flex-start; }
+.arr-add-date { width: 100%; min-height: var(--field-h); justify-content: flex-start; }
 .arr-date { display: grid; grid-auto-flow: column; grid-template-columns: minmax(0, 1fr); grid-auto-columns: auto; align-items: center; gap: var(--sp-15); }
 
 /* Room in a column (Labs): the count is a button, and a column that holds too many says so in words, with an icon and a soft tint. */

@@ -27,7 +27,7 @@ export interface TasksFromListProps {
   /** What is still in the box, kept while the board is open. */
   draft: { current: string };
   /** The list another app sent: it opens on the lines as tasks, says where they came from, and can go back to one task for all of it. */
-  sent?: { from: ComponentChildren; one: () => void; onTouch: () => void };
+  sent?: { from: ComponentChildren; one: (() => void) | undefined; onTouch: () => void };
   /** Kept as long as the draft, so closing the box and opening it again still never adds a task twice. */
   unsure: { current: UnsureItem | null };
   /** Adds one task and shows it on the board. Throws when the board did not confirm it. */
@@ -180,7 +180,7 @@ export function TasksFromList(p: TasksFromListProps) {
     <Dialog title={p.sent ? "Add as tasks" : "Add from a list"} sub={p.sent?.from} first={p.sent && ".df .btn.primary:not([disabled])" /* a list that was sent is ready to add */} width={600} onClose={close}
       footer={busy
         ? <><span class="lst-prog" role="status">Adding {Math.min(added.size + 1, total)} of {total}</span><Button onClick={() => { stop.current = true; setNote("Stopping after this one."); }}>Stop</Button></>
-        : <>{!p.sent ? <Button onClick={back}>Back to the text</Button> : <>{added.size === 0 && unsureKey === null && <Button onClick={p.sent.one}>Make one task</Button>}<span class="grow" /><Button onClick={close}>Cancel</Button></>}<Button kind="primary" disabled={!waiting.length || missing.length > 0 || untitled} onClick={() => void add()}
+        : <>{!p.sent ? <Button onClick={back}>Back to the text</Button> : <>{p.sent.one && added.size === 0 && unsureKey === null && <Button onClick={p.sent.one}>Make one task</Button>}<span class="grow" /><Button onClick={close}>Cancel</Button></>}<Button kind="primary" disabled={!waiting.length || missing.length > 0 || untitled} onClick={() => void add()}
             label={missing.length ? `Fill in ${missing.map((m) => m.name).join(", ")} first` : undefined}>{error ? `Try again, ${tasksWord(waiting.length)}` : added.size ? `Add the other ${waiting.length}` : `Add ${tasksWord(waiting.length)}`}</Button></>}>
       <div class="lst">
         <p ref={status} class="lst-note" tabIndex={-1} role="status">{note || (added.size ? `${added.size} of ${total} added.` : `${tasksWord(p.sent ? waiting.length : rows.length)} from ${p.sent ? "the" : "your"} list. Change or leave out any of them.`)}

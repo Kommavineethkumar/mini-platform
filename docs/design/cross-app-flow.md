@@ -147,10 +147,12 @@ One moment every hand-off by intent passes through: the shell's chooser (`ui/she
 `ui/shell/src/state/intents.ts`), proved by `tools/e2e/send-to.e2e.mjs`.
 
 - **An app that cannot take it yet is not offered** (`usable`): Remote takes a page or a text only while a phone is paired. A handler that depends on something adds a line to `NEEDS` and, if it is new, a fact to `ReadyFacts`.
+- **The keyboard goes with it.** After a view took it, focus goes into that view once the host has opened it (`focusArrivingView`). WebKit lets an app's
+  frame move its own focus only after a key or a press in it, so the kit's dialogs take it with the first key (`useFocusScope`).
 - **After an action** the notice says "Sent to Board." and offers Open when the receiver's manifest says which view shows what it made (`intents[].result`, CONTRACT § 3.8). The host answers that to the shell alone; the sending app is not told.
 - **The way back:** a sender may add `back: {view, params}`, ids only, so the receiver can say "From Notes" and go back there. The app is always the host-told `from` (CONTRACT § 3.8, `parseIntentBack`).
 
-## Notes and Board
+## Notes and Board: "Send to…"
 
 "Send to…" in a note's or a task's More menu asks Mini which app takes it (`mini.intents.send({ intent: "share.text", choose: true })`). `back`
 is `{ view, params }`, the view params that open the thing again in the sending app, ids only; which app that is comes from the host's `from`.
@@ -158,16 +160,25 @@ is `{ view, params }`, the view params that open the thing again in the sending 
 | Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
 |---|---|---|---|---|---|
 | `apps/notes/src/sendTo.ts` `noteShare`, `sendNote` | the open note's More, "Send to…" (the selected text when there is some, and the row says so) | `title` (at most 160), `text` as it is written (at most 100,000 characters, cut at the end of a line and said), `back?: { view: "main", params: { noteId } }` (left out while the note has no id) | the app the person picks that takes `share.text` | where the note was captured from, its kind, tags kept beside it, pin, links by id (Kin), earlier versions, who edits it. Notes has no private or locked notes; a note in Trash has no More menu, one being deleted turns the row off, and one from a workspace that was left is refused in words | `apps/notes/test/sendTo.ui.test.tsx` |
-| `apps/teamboard/src/sendTo.ts` `taskShare`, `TaskSheet.tsx` | an open task's More, "Send to…" (the task as last saved) | `title`, `text` (one line of column, due date and project, then the notes), `back: { view: "main", params: { task } }` | the app the person picks that takes `share.text` | who has it, who wrote it, comments, labels, fields, risk, approvals, ids of people, board and workspace | `apps/teamboard/test/arrive.test.ts`, `addarrived.ui.test.tsx` |
+| `apps/teamboard/src/sendTo.ts` `taskShare`, `TaskSheet.tsx` | an open task's More, "Send to…" (the task as last saved) | `title`, `text` (one line, "Task in To do", with the due date and project when it has them, then the notes), `back: { view: "main", params: { task } }` | the app the person picks that takes `share.text` | who has it, who wrote it, comments, labels, fields, risk, approvals, ids of people, board and workspace | `apps/teamboard/test/arrive.test.ts`, `addarrived.ui.test.tsx` |
 | `apps/teamboard/src/sendTo.ts` `taskFocus`, `TaskSheet.tsx` | an open task's More, "Start a focus block" (not for a finished task) | `focus.start`: `title`, `back` as above | Focus | everything else on the task | as above |
 
-**Text into Board** (`share.text`, "Add as a task", `apps/teamboard/src/arrive.ts` `readArrival`): opens the new-task form over the board, filled
-in, and makes nothing until the person presses Add task. Only `text`, `title` and `back` are read, cut to the board's limits, and shown as text.
-A text of one line is the task itself; a due date is read only at the end of the text's first line. With Labs' Tasks from a list on, two or more
-to-dos also offer "Make N tasks", which opens that lab's own list. "From Notes: Launch plan" opens the source again when the sender gave a `back`.
-On a personal board the way back is kept beside the task on this device (`teamboard.from` in Board's `storage.kv`: app, title and `back`, the last
-200, dropped with the task), never on the task, so no action hands it out. On a team's board nothing of it is stored: a link to a private note must
-not reach the team. A finished hand-off is remembered by view and a digest of its words (`teamboard.arrived`), so a restored layout does not offer it again.
+**Into Board** (`share.text` "Add to the board", `share.url` "Add as a task", `apps/teamboard/src/arrive.ts` `readArrival`): opens a form over the
+board, filled in, and makes nothing until the person presses the button that adds. Only `text`, `title`, `url`, `excerpt` and `back` are read, cut to
+the board's limits, and shown as text; a page has to be http or https, loses a name or password in its address, and goes by its site when it has no title.
+
+- **A list** (two or more checkboxes, or nothing but points under one line) opens as the tasks in it (`TasksFromList.tsx` with `sent`), one press from
+  added; "Make one task" keeps it whole. Points inside a longer text open as one task, with "Make N tasks" beside it. Labs' Tasks from a list governs only
+  its own entry in the board's More menu.
+- **One task:** a text of one line is the task itself; a due date is read only at the end of the text's first line.
+- **The way back:** "From Notes: Launch plan" opens the source again when the sender gave a `back`; words the person sent from the launcher name no app. On
+  a personal board it is kept beside each task on this device (`teamboard.from` in Board's `storage.kv`: app, title and `back`, the last 200, dropped with
+  the task and put back by its Undo), never on the task, so no action hands it out. On a team's board nothing of it is stored: a link to a private note must
+  not reach the team.
+- A finished hand-off is remembered by view and a digest of its words (`teamboard.arrived`), so a restored layout does not offer it again.
+
+**Into Notes** (`share.text` with a `back`, `apps/notes/src/capture/capture.ts` `parseCapture`): it is that app's own thing, so it is kept as the text it
+is and not as a quote, and "From Board" on the sheet opens it there. The saved note says "via Board"; `back` is never kept in it.
 
 ## Canvas, Creative and Builder
 
