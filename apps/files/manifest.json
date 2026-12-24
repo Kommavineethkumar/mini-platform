@@ -81,6 +81,28 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "files.widget.folders.v1",
+      "title": "Folders a widget can show",
+      "description": "The folders to choose one from for the Recent files widget. To list a folder, use files.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "launcher": {
@@ -106,7 +128,7 @@
     { "intent": "share.text", "title": "Share with your team", "view": "main" }
   ],
   "widgets": [
-    { "id": "recent-files", "title": "Recent files", "description": "The files you opened last, with the folder each is in", "action": "files.widget.recent.v1", "sizes": ["s", "m"], "defaultSize": "s", "refreshSec": 60, "placements": ["sidebar", "dashboard"], "preview": { "kind": "list", "title": "Recent files", "updatedAt": 1794400000000, "value": 12, "subtitle": "files", "glance": { "text": "12 recent files", "icon": "file" }, "items": [{ "id": "notes/plan.md", "title": "plan.md", "subtitle": "notes · 3.1 KB", "icon": "doc", "time": 1794400000000, "open": { "app": "dev.mini.files", "view": "main", "params": { "path": "notes/plan.md" } } }, { "id": "src/core/grid.ts", "title": "grid.ts", "subtitle": "src/core · 11.2 KB", "icon": "code", "time": 1794397600000, "open": { "app": "dev.mini.files", "view": "main", "params": { "path": "src/core/grid.ts" } } }, { "id": "images/cover.png", "title": "cover.png", "subtitle": "images · 240.5 KB", "icon": "image", "time": 1794389200000, "open": { "app": "dev.mini.files", "view": "main", "params": { "path": "images/cover.png" } } }, { "id": "README.md", "title": "README.md", "subtitle": "2.4 KB", "icon": "doc", "time": 1794310000000, "open": { "app": "dev.mini.files", "view": "main", "params": { "path": "README.md" } } }] } },
+    { "id": "recent-files", "title": "Recent files", "description": "The files you opened last, with the folder each is in, or the newest files in one folder you choose", "action": "files.widget.recent.v1", "sizes": ["s", "m"], "defaultSize": "s", "refreshSec": 60, "placements": ["sidebar", "dashboard"], "options": [{ "id": "folder", "label": "Folder", "kind": "choice", "choices": [{ "value": "", "label": "Files I opened" }], "from": "files.widget.folders.v1" }], "preview": { "kind": "list", "title": "Recent files", "updatedAt": 1794400000000, "value": 12, "subtitle": "files", "glance": { "text": "12 recent files", "icon": "file" }, "items": [{ "id": "notes/plan.md", "title": "plan.md", "subtitle": "notes · 3.1 KB", "icon": "doc", "time": 1794400000000, "open": { "app": "dev.mini.files", "view": "main", "params": { "path": "notes/plan.md" } } }, { "id": "src/core/grid.ts", "title": "grid.ts", "subtitle": "src/core · 11.2 KB", "icon": "code", "time": 1794397600000, "open": { "app": "dev.mini.files", "view": "main", "params": { "path": "src/core/grid.ts" } } }, { "id": "images/cover.png", "title": "cover.png", "subtitle": "images · 240.5 KB", "icon": "image", "time": 1794389200000, "open": { "app": "dev.mini.files", "view": "main", "params": { "path": "images/cover.png" } } }, { "id": "README.md", "title": "README.md", "subtitle": "2.4 KB", "icon": "doc", "time": 1794310000000, "open": { "app": "dev.mini.files", "view": "main", "params": { "path": "README.md" } } }] } },
     { "id": "checkpoints", "title": "Checkpoints", "description": "Kept versions of your files, and a button to keep the one you worked on last", "action": "files.widget.checkpoints.v1", "sizes": ["s", "m"], "defaultSize": "s", "refreshSec": 60, "placements": ["sidebar", "dashboard"], "preview": { "kind": "list", "title": "Checkpoints", "updatedAt": 1794400000000, "value": 6, "subtitle": "kept", "glance": { "text": "6 checkpoints", "icon": "history" }, "items": [{ "id": "a", "title": "grid.ts", "subtitle": "Before agent edit · src/core", "icon": "history", "time": 1794399280000, "open": { "app": "dev.mini.files", "view": "main", "params": { "checkpoints": true, "path": "src/core/grid.ts" } } }, { "id": "b", "title": "README.md", "subtitle": "Manual checkpoint", "icon": "history", "time": 1794388000000, "open": { "app": "dev.mini.files", "view": "main", "params": { "checkpoints": true, "path": "README.md" } } }, { "id": "c", "title": "plan.md", "subtitle": "Before write · notes", "icon": "history", "time": 1794304000000, "open": { "app": "dev.mini.files", "view": "main", "params": { "checkpoints": true, "path": "notes/plan.md" } } }], "actions": [{ "id": "files.checkpoint.create.v1", "label": "Keep plan.md", "icon": "history", "input": { "path": "notes/plan.md", "label": "Manual checkpoint" }, "done": "Checkpoint kept" }] } }
   ],
   "topbar": { "actions": [{ "id": "find", "title": "Find file", "icon": "search", "action": "files.find.open.v1" }, { "id": "new-checkpoint", "title": "New checkpoint", "icon": "plus", "action": "files.checkpoint.create.open.v1" }, { "id": "checkpoints", "title": "Checkpoints", "icon": "history", "action": "files.checkpoint.open.v1" }],

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { checkWidgetData } from "@mini/sdk";
 import { redactWidgetOutput } from "@mini/types/redaction";
 import manifest from "../manifest.json";
-import { focusWidget, minutesText, startLengths, type FocusWidgetInput } from "../src/widget";
+import { aboutChoices, focusWidget, lengthChoices, minutesText, startChoice, startLengths, type FocusWidgetInput } from "../src/widget";
 import worker from "../src/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 
@@ -60,6 +60,35 @@ describe("the Focus widget", () => {
     expect(startLengths([])).toEqual([25]);
     expect(startLengths([{ minutes: 35 }, { minutes: 90 }, { minutes: 35 }])).toEqual([35, 90]);
     expect(startLengths([{ minutes: 15 }, { minutes: 25 }])).toEqual([25, 15]);
+  });
+  it("set to one length, or one thing, it has one button for just that; a running block is the countdown as ever", () => {
+    const w = at({ start: { minutes: 50, about: "Write the report" } });
+    expect(checkWidgetData(w)).toBeNull();
+    expect(w.actions).toEqual([{ id: "focus.session.start.v1", label: "Start 50 min", icon: "play", input: { minutes: 50, title: "Write the report", ...here }, done: "Focus started, 50 min", undo: { id: "focus.session.cancel.v1", input: here } }]);
+    expect(w).toMatchObject({ chosen: { text: "Write the report, 50 min" }, glance: { text: "Not started" } });
+    expect(at({ start: { minutes: 50 } })).toMatchObject({ chosen: { text: "50 min" }, actions: [{ label: "Start 50 min" }] });
+    expect(at({ start: { about: "Mail" } }).actions.map((a) => a.label)).toEqual(["Start 25 min"]);
+    expect(JSON.stringify(redactWidgetOutput(w, "private", { surface: "sidebar", presenting: true }))).not.toContain("report");
+    // What is running may be another block, so the title does not say it is this one.
+    const on = at({ status: "active", remainingSeconds: 60, plannedMin: 25, start: { minutes: 50, about: "Mail" } });
+    expect(on).not.toHaveProperty("chosen");
+    expect(on.actions[0]?.label).toBe("Pause");
+  });
+  it("reads a choice only when a block could be that long, and lists the lengths and what blocks were for", () => {
+    expect([startChoice({ length: "50", about: " Mail " }, 10, 180), startChoice({ length: "500", about: 3 }, 10, 180), startChoice({ length: "5 or" }, 10, 180), startChoice(undefined, 10, 180)]).toEqual([{ minutes: 50, about: "Mail" }, {}, {}, {}]);
+    expect(lengthChoices([{ title: "Maker hour", minutes: 50 }, { title: "Quick", minutes: 15 }], 90)).toEqual([{ value: "15", label: "15 min", hint: "Quick" }, { value: "50", label: "50 min", hint: "Maker hour" }, { value: "90", label: "1 h 30 min" }]);
+    expect(aboutChoices(["Mail", "", "Report", "Mail"], "Plan").map((c) => c.label)).toEqual(["Plan", "Mail", "Report"]);
+  });
+  it("starts what was chosen, and tells only the person what blocks were for", async () => {
+    const { c } = ctx();
+    const w = await call("focus.widget.active.v1", { length: "50", about: "Write the report" }, c);
+    await call("focus.session.start.v1", w.actions[0]?.input, c);
+    expect(await call("focus.session.status.v1", {}, c)).toMatchObject({ session: { title: "Write the report", durationMin: 50 } });
+    await call("focus.session.complete.v1", {}, c);
+    const abouts = (by: WorkerCtx) => call("focus.widget.abouts.v1", {}, by) as unknown as Promise<{ choices: { value: string }[] }>;
+    expect((await abouts(c)).choices.map((x) => x.value)).toEqual(["Write the report"]);
+    expect((await abouts({ ...c, actor: { kind: "agent", agentId: "a" } } as unknown as WorkerCtx)).choices).toEqual([]);
+    expect(((await call("focus.widget.lengths.v1", {}, c)) as unknown as { choices: unknown[] }).choices).toHaveLength(4);
   });
   it("says today's focused time when nothing is on", () => {
     const w = at({ todayMinutes: 45 });
