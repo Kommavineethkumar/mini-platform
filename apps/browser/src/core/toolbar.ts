@@ -75,6 +75,8 @@ export interface ToolbarInput {
   liveCard?: boolean;
   /** Labs, Translate a page: this tab's words may be translated (src/translateLab.ts): the menu offers Translate page. */
   translate?: boolean;
+  /** Labs, Dark websites: whether this page is shown dark (ui/DarkPageItem.tsx `darkOffer`). Absent: nothing to offer. */
+  darkPage?: boolean;
   /** Labs, Practice copy: the page can be copied to build an action on (core/practice.ts). */
   practice?: boolean;
   /** Labs, Page checks (pagecheck/): the list is offered everywhere, recording only on a page of the person's own. */
@@ -261,6 +263,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web) m.push({ id: "zoom", kind: "zoom", label: "Zoom", sub: `${Math.round(i.zoom * 100)}%` });
   m.push(MENU_FIND);
   if (i.web && i.translate) m.push(MENU_TRANSLATE);
+  if (i.web && i.darkPage !== undefined) m.push({ id: "menu:darkPage", label: "Dark page", icon: "moon", ...(i.darkPage ? { check: true } : {}) });
   // A blank tab or a built-in page has no address to copy, and nothing another browser could open.
   if (i.web) m.push(MENU_COPY_LINK);
   m.push(MENU_SEP_7);

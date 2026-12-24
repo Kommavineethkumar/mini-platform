@@ -180,6 +180,8 @@ export interface Settings {
   labsComparePages: boolean;
   /** Labs, Say no to cookie notices (noticesLab.ts, notices.ts): Mini presses the site's own "no" in a cookie notice. Off by default. */
   labsNotices: boolean;
+  /** Labs, Dark websites (darkPagesLab.ts, darkPages.ts): while Mini is dark, pages with no dark look of their own are shown dark. Off by default. */
+  labsDarkPages: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -220,6 +222,7 @@ export const DEFAULT_SETTINGS: Settings = {
   translateTo: "",
   labsComparePages: false,
   labsNotices: false,
+  labsDarkPages: false,
 };
 
 export const KV = {
@@ -294,6 +297,8 @@ export const KV = {
   siteMute: "browser.siteMute",
   /** Labs, Say no to cookie notices (notices.ts): how many were answered and the sites left alone. Nothing from a private tab. */
   notices: "browser.notices",
+  /** Labs, Dark websites: sites that always show as they made themselves (host name → true). Never from private or agent tabs (darkPages.ts). */
+  plainSites: "browser.plainSites",
   /** Labs, Live cards for websites (siteCards.ts): the person's cards (sites, names and places on a page, never what was read) and the ready-made ones turned off. */
   siteCards: "browser.siteCards",
   /** Labs, Live cards for websites (cardOffer.ts): when Mini last suggested a card, how that went, and marks of the pages it was turned down for. No address. */

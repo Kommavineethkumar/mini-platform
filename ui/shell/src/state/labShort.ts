@@ -42,6 +42,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   player: "Pause, move and mute what plays in another tab, from the top bar of any app.",
   comparepages: "See what several open pages say side by side, like price or weight.",
   cookienotices: "Presses a site's own \"Reject all\" for you, and never says yes.",
+  darkpages: "While Mini is dark, websites with no dark look are shown dark too.",
   framerefused: "Says so when a site cannot be shown here, and offers a new tab.",
   translate: "Changes a page's words into your language, in place. Uses the AI model you connected.",
   enginesites: "Lists the sites you always open in one engine, so you can remove any.",

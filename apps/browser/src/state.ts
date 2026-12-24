@@ -72,6 +72,7 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.translateTo === "string") s.translateTo = raw.translateTo.trim().slice(0, 20);
   if (typeof raw.labsComparePages === "boolean") s.labsComparePages = raw.labsComparePages;
   if (typeof raw.labsNotices === "boolean") s.labsNotices = raw.labsNotices;
+  if (typeof raw.labsDarkPages === "boolean") s.labsDarkPages = raw.labsDarkPages;
   return s;
 }
 
