@@ -24,6 +24,7 @@
 .brief-first li + li { border-top: 1px solid var(--hair-0); }
 .brief-first li > button { width: 100%; display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-35) var(--sp-4); border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .brief-first li > button:hover { background: var(--hover); }
+.brief-first li > button:active { background: var(--press); }
 .brief-first li > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-2xl); }
 .brief-first li > button > svg { flex: none; align-self: center; color: var(--faint); }
 .brief-first-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
@@ -71,6 +72,7 @@ li.brief-could { display: flex; flex-wrap: wrap; align-items: center; gap: var(-
 .brief-fact { flex: none; display: flex; flex-direction: column; justify-content: center; gap: var(--sp-05); min-height: var(--hit-lg); padding: var(--sp-1) var(--sp-25); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: left; }
 button.brief-fact { cursor: pointer; }
 button.brief-fact:hover { background: var(--hover); }
+button.brief-fact:active { background: var(--press); }
 button.brief-fact[aria-expanded="true"] { background: var(--sel); }
 button.brief-fact:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .brief-label { font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; }
@@ -81,6 +83,7 @@ button.brief-fact:focus-visible { outline: 2px solid var(--focus-ring); outline-
 .brief-points[hidden] { display: none; }
 .brief-points button { width: 100%; display: flex; align-items: baseline; gap: var(--sp-3); padding: var(--sp-15) var(--sp-25); min-height: var(--row); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer; }
 .brief-points button:hover { background: var(--hover); }
+.brief-points button:active { background: var(--press); }
 .brief-points button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .brief-when { flex: none; min-width: calc(var(--sp-10) * 2); font-weight: var(--fw-medium); }
 .brief-point { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -129,16 +132,22 @@ button.brief-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 @keyframes brief-lit { 0%, 45% { background-color: var(--progress-wash); } }
 .brief-ask { display: inline-flex; align-items: center; min-height: calc(var(--fs-body) * 1.6); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-medium); vertical-align: 1px; white-space: nowrap; cursor: pointer; user-select: none; }
 .brief-ask:hover { box-shadow: var(--hover-shadow); }
+.brief-ask:active { background: color-mix(in srgb, var(--raised), var(--ink) 8%); }
 .brief-ask:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .brief-ask[data-done] { background: transparent; box-shadow: none; color: var(--muted); text-decoration: underline; padding-inline: var(--sp-05); }
+.brief-ask[data-done]:hover { color: var(--ink); }
 .brief-quote { align-self: flex-start; max-width: 100%; display: flex; align-items: center; gap: var(--sp-1); margin: var(--sp-05) 0; padding: var(--sp-05) var(--sp-2); border: 0; border-left: 2px solid var(--hair3); border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--fill); color: var(--ink2); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
 .brief-quote:hover { background: var(--fill2); color: var(--ink); }
+.brief-quote:active { background: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
 .brief-quote:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .brief-quote > svg { flex: none; color: var(--muted); }
 .brief-give, .brief-given { gap: var(--sp-1); }
 /* The words, not the face, sit on the line beside them. */
 .brief-give::before, .brief-given::before { content: "\200b"; width: 0; margin-inline-end: calc(-1 * var(--sp-1)); }
 .brief-given[data-standing="needs"], .brief-given[data-standing="failed"] { box-shadow: inset 0 0 0 1px var(--warn); }
+/* Its ring says what it needs, so the pointer is answered by the fill. */
+.brief-given:is([data-standing="needs"], [data-standing="failed"]):hover { background: color-mix(in srgb, var(--raised), var(--ink) 5%); }
+.brief-given:is([data-standing="needs"], [data-standing="failed"]):active { background: color-mix(in srgb, var(--raised), var(--ink) 8%); }
 .brief-kept { display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--ok-ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); white-space: nowrap; user-select: none; }
 /* Reply shows on the message being pointed at or reached by keyboard, and always by touch. */
 .brief-reply { flex: none; display: inline-flex; gap: var(--sp-1); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
@@ -171,6 +180,7 @@ button.brief-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .brief-letter[data-pending] .brief-body { color: var(--muted); }
 .brief-fold > button, .brief-came > button { width: 100%; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-5); min-height: var(--hit-lg); border: 0; border-radius: var(--r-xl); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
 :is(.brief-fold, .brief-came) > button:hover { background: var(--hover); color: var(--ink2); }
+:is(.brief-fold, .brief-came) > button:active { background: var(--press); }
 :is(.brief-fold, .brief-came) > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 :is(.brief-fold, .brief-came) b { font-weight: var(--fw-semibold); color: var(--ink); }
 :is(.brief-fold, .brief-came) .ell { flex: 1; min-width: 0; }
@@ -195,6 +205,7 @@ button.brief-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .brief-note-who > * { font-weight: var(--fw-regular, 400); font-size: var(--fs-meta); }
 .brief-more { align-self: flex-start; padding: var(--sp-05) var(--sp-15); margin-left: calc(-1 * var(--sp-15)); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-weight: var(--fw-medium); cursor: pointer; }
 .brief-more:hover { background: var(--hover); color: var(--ink); }
+.brief-more:active { background: var(--press); }
 .brief-more:focus-visible { outline: 2px solid var(--focus-ring); }
 .brief-box { display: flex; flex-direction: column; gap: var(--sp-2); }
 .brief-box textarea { width: 100%; box-sizing: border-box; field-sizing: content; min-height: calc(var(--field-h) * 1.6); max-height: calc(30 * var(--dvh)); padding: var(--sp-2) var(--sp-25); resize: none; line-height: 1.45; font-size: var(--field-fs); }
@@ -228,6 +239,7 @@ button.brief-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .brief-stop { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25) var(--sp-15); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; }
 button.brief-stop { cursor: pointer; }
 button.brief-stop:hover { background: var(--hover); }
+button.brief-stop:active { background: var(--press); }
 button.brief-stop[aria-current="true"] { background: var(--sel); }
 button.brief-stop:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .brief-dot { position: relative; width: 9px; height: 9px; box-sizing: border-box; margin-bottom: var(--sp-1); border-radius: var(--r-round); background: var(--muted); outline: 3px solid var(--ground); }
