@@ -4,7 +4,7 @@
 // by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
-import { labsKnown, labMakeApp, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labPhoneToday, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labSiteCards, labLibRollBack, labTypedFields, labWentTo, labSendPlace, labMolt, labUnfold, labProjects, labOtherSchedules, labTilt, labFledge, labTabCards, labWinPicture, labSitesWait, labWidgetGlance, labKeepWidget } from "./labSignals";
+import { labsKnown, labMakeApp, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labPhoneToday, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labSiteCards, labLibRollBack, labTypedFields, labWentTo, labSendPlace, labMolt, labUnfold, labProjects, labPagesAcross, labOtherSchedules, labTilt, labFledge, labTabCards, labWinPicture, labSitesWait, labWidgetGlance, labKeepWidget } from "./labSignals";
 import { formatShortcut, isApplePlatform, keyClick, keyWord, platformKind, dockName } from "@mini/kit";
 import { api } from "../api/client";
 import type { LabGuestApp, LabPart } from "./labPlaces";
@@ -13,7 +13,6 @@ import { appById, appInventoryRefresh, boot, eventTaps, isAuxiliaryWindow, readS
 
 // One id to a line, so that two labs added at the same time merge without a clash.
 export type LabId =
-  | "tidyfolder"
   | "hourtargets"
   | "stain"
   | "hands"
@@ -79,9 +78,8 @@ export type LabId =
   | "tidyup"
   | "boardfind"
   | "listnotes"
+  | "outandback"
   | "speakernotes"
-  | "boardtime"
-  | "boardthings"
   | "porthole"
   | "leash"
   | "desktop"
@@ -122,58 +120,6 @@ export type LabId =
   | "together"
   | "lanelife"
   | "thumbreach"
-  | "sessionlooks"
-  | "faces"
-  | "teamspace"
-  | "draw"
-  | "undotogether"
-  | "activity"
-  | "hostnotes"
-  | "livenotify"
-  | "pointers"
-  | "creativeprofile"
-  | "creativesound"
-  | "stickers"
-  | "steady"
-  | "actionitems"
-  | "welcome"
-  | "rewind"
-  | "park"
-  | "agree"
-  | "coins"
-  | "hostplan"
-  | "followhost"
-  | "givefloor"
-  | "templates"
-  | "namesoff"
-  | "decide"
-  | "calmroom"
-  | "launchcard"
-  | "sorttogether"
-  | "kudos"
-  | "buildalong"
-  | "boardmap"
-  | "mediacards"
-  | "remix"
-  | "huddle"
-  | "breakout"
-  | "cardlinks"
-  | "tipscreative"
-  | "games"
-  | "creativecommands"
-  | "wrapupcreative"
-  | "tactile"
-  | "asks"
-  | "livedoor"
-  | "present"
-  | "warmups"
-  | "lobby"
-  | "reveal"
-  | "heard"
-  | "overdays"
-  | "crmotion"
-  | "livewindow"
-  | "livewindownotes"
   | "pour"
   | "pourcreative"
   | "pourbuilder"
@@ -230,14 +176,9 @@ export type LabId =
   | "exthole"
   | "designpick"
   | "practice"
-  | "pagechecks"
-  | "pagecalls"
-  | "testrows"
-  | "testcompare"
-  | "testwatch"
   | "pagemarkup"
   | "islandcc"
-  | "runcard" | "phonetoday"
+  | "runcard"
   | "street"
   | "phoneshell"
   | "termdrop"
@@ -261,7 +202,6 @@ export type LabId =
   | "look"
   | "ideas"
   | "another"
-  | "carryapp"
   | "apppics"
   | "appnotes"
   | "otherways"
@@ -282,29 +222,23 @@ export type LabId =
   | "boardkits"
   | "projects"
   | "otherschedules"
+  | "pagesacross"
   | "closedtabs"
   | "sitecards"
   | "stepnarrate"
   | "librollback"
   | "typedfields"
-  | "wentto"
-  | "sendplace"
   | "framerefused"
   | "droplet"
   | "fanout"
   | "fanoutcreative"
   | "togetherbuilder"
-  | "appsends"
-  | "appopens"
-  | "appsources"
-  | "apprealpreview"
   | "molt"
   | "trailcanvas"
   | "trailcreative"
   | "trailbuilder"
   | "unfold"
   | "tabcards"
-  | "winpicture"
   | "tilt"
   | "fledge"
   | "study"
@@ -314,15 +248,16 @@ export type LabId =
   | "termsexplained"
   | "pagebeside"
   | "copytable"
+  | "pdfreferences"
   | "pdfreviewmarks"
   | "teammarks"
   | "jsonview"
   | "logview"
   | "database"
-  | "pdfreferences" | "readaloud" | "formblanks" | "chaptertime"
+  | "readaloud"
+  | "formblanks"
+  | "chaptertime"
   | "liveahead"
-  | "elsewhere"
-  | "take"
   | "findtime"
   | "holdfocus"
   | "secondclock"
@@ -366,15 +301,11 @@ export type LabId =
   | "severaltasks"
   | "dueahead"
   | "inboxbrief"
-  | "walkcheckin"
-  | "herealready"
-  | "comesround"
   | "messagesbrief"
   | "findnote"
   | "relatednotes"
   | "followup"
   | "notetables"
-  | "tableask"
   | "notepictures"
   | "comparefiles"
   | "foldernote"
@@ -388,7 +319,6 @@ export type LabId =
   | "replacefiles"
   | "filelines"
   | "linecomments"
-  | "edittogether"
   | "codeguides"
   | "commitfiles"
   | "runandfix"
@@ -398,16 +328,13 @@ export type LabId =
   | "whatholds"
   | "dayparts"
   | "notetodos"
-  | "bring"
   | "plannednext"
   | "saidanddone"
   | "nexttotasks"
   | "fittasks"
   | "plantoday"
-  | "taskseverywhere"
   | "plandayhours"
   | "fillhours"
-  | "hourtargets"
   | "phonepresent"
   | "passon"
   | "readto"
@@ -418,7 +345,6 @@ export type LabId =
   | "scripts"
   | "runerrors"
   | "codeleftoff"
-  | "branchwork"
   | "noteconnections"
   | "asknotes"
   | "notetemplates"
@@ -426,37 +352,133 @@ export type LabId =
   | "player"
   | "translate"
   | "comparepages"
-  | "pagelinks"
   | "newsshort"
+  | "pagechecks"
   | "pageguide"
   | "siteswait"
   | "picturesready"
   | "zipfiles"
   | "cleanpapers"
   | "widgetglance"
-  | "keepwidget"
   | "repeatweek"
-  | "appdates" | "datetime" | "datedone" | "weekwent"
-  | "workhours"
+  | "weekwent"
   | "picknotes"
   | "tidytags"
   | "noteparts"
-  | "noteformat" | "livemarks" | "bringback" | "movewords" | "notecards" | "gothrough" | "keptlists" | "reword"
+  | "noteformat"
+  | "livemarks"
+  | "bringback"
+  | "movewords"
+  | "notecards"
+  | "gothrough"
+  | "keptlists"
+  | "reword"
   | "editpicture"
   | "morekinds"
-  | "filefinder" | "fileflags" | "foldersetup" | "newhere"
+  | "filefinder"
   | "focusgoal"
   | "pagewatch"
-  | "recipewhen"
   | "sessionnote"
   | "comparesources"
   | "recipeshere"
   | "repeatrun"
   | "printnote"
   | "teamnote"
+  | "foldercheckpoint"
+  | "boardtime"
+  | "boardthings"
+  | "sessionlooks"
+  | "faces"
+  | "teamspace"
+  | "draw"
+  | "undotogether"
+  | "activity"
+  | "hostnotes"
+  | "livenotify"
+  | "pointers"
+  | "creativeprofile"
+  | "creativesound"
+  | "stickers"
+  | "steady"
+  | "actionitems"
+  | "welcome"
+  | "rewind"
+  | "park"
+  | "agree"
+  | "coins"
+  | "hostplan"
+  | "followhost"
+  | "givefloor"
+  | "templates"
+  | "namesoff"
+  | "decide"
+  | "calmroom"
+  | "launchcard"
+  | "sorttogether"
+  | "kudos"
+  | "buildalong"
+  | "boardmap"
+  | "mediacards"
+  | "remix"
+  | "huddle"
+  | "breakout"
+  | "cardlinks"
+  | "tipscreative"
+  | "games"
+  | "creativecommands"
+  | "wrapupcreative"
+  | "tactile"
+  | "asks"
+  | "livedoor"
+  | "present"
+  | "warmups"
+  | "lobby"
+  | "reveal"
+  | "heard"
+  | "overdays"
+  | "crmotion"
+  | "livewindow"
+  | "livewindownotes"
+  | "pagecalls"
+  | "testrows"
+  | "testcompare"
+  | "testwatch"
+  | "testagent"
+  | "phonetoday"
+  | "carryapp"
+  | "otherschedules"
+  | "wentto"
+  | "sendplace"
+  | "appsends"
+  | "appopens"
+  | "appsources"
+  | "apprealpreview"
+  | "winpicture"
+  | "elsewhere"
+  | "take"
+  | "walkcheckin"
+  | "herealready"
+  | "comesround"
+  | "tableask"
+  | "edittogether"
+  | "bring"
+  | "taskseverywhere"
+  | "branchwork"
+  | "pagelinks"
+  | "sametab"
+  | "keepwidget"
+  | "appdates"
+  | "datetime"
+  | "datedone"
+  | "workhours"
+  | "fileflags"
+  | "foldersetup"
+  | "newhere"
+  | "recipewhen"
   | "notecomments"
   | "notereads"
-  | "foldercheckpoint" | "getready"
+  | "todowho"
+  | "getready"
   | "cookienotices"
   | "makeapp"
   | "darkpages"
@@ -467,8 +489,14 @@ export type LabId =
   | "tablemath"
   | "pdfechoes"
   | "learnwords"
-  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps" | "findSaid" | "catchUp" | "eventtasks"
-  | "hourtargets"
+  | "collectpage"
+  | "earliertimes"
+  | "afterwards"
+  | "during"
+  | "nextSteps"
+  | "findSaid"
+  | "catchUp"
+  | "eventtasks"
   | "filestory"
   | "filestable"
   | "smallpdf"
@@ -1111,6 +1139,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: CANVAS_APP, key: "labsListNotes" },
   },
   {
+    id: "outandback",
+    name: "Boards as notes, tables and files",
+    sentence: "Keep a frame or a whole board as a note, a table, a picture or slides, and bring either side up to date later without losing what you changed.",
+    where: "Canvas, the board",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsOutAndBack" },
+  },
+  {
     id: "speakernotes",
     name: "Speaker notes",
     sentence: "Write what to say over each slide, and read it while you present, with the next slide and your pace beside it.",
@@ -1190,7 +1225,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "downloads",
     name: "A card for finished downloads",
-    sentence: "A finished download lands as a card at the bottom of the Browser pane that started it: drag it into another pane or app, open a PDF in Reader, or copy its location. A shelf keeps recent ones.",
+    sentence: "A finished download lands as a card at the bottom of the Browser pane that started it: one press keeps a copy in your workspace, in the project's folder, and opens it in Tables, Reader or Editor, or shows it in Files. You can also drag it or copy its location. A shelf keeps recent ones.",
     where: "Browser, under the page when a download finishes",
     switch: { kind: "app", app: BROWSER_APP, key: "labsDownloads" },
   },
@@ -2888,6 +2923,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: NOTES_APP, key: "labsNoteReads" },
   },
   {
+    id: "todowho",
+    name: "Give a to-do to a teammate",
+    sentence: "Type @ in a to-do of a team's shared note and pick who does it. They are told once in their inbox when the note is saved, and it leads them to the to-do. Preview shows a small face by the name, and a line over the note says how many are yours. The name stays plain text in the note.",
+    where: "Open note of a team: type @ in a to-do; then \"2 to-dos here are yours\" over the note",
+    switch: { kind: "app", app: NOTES_APP, key: "labsTodoWho" },
+  },
+  {
     id: "filepreviews",
     name: "See files, not just names",
     sentence: "Pictures show as pictures in the preview, Markdown is laid out as a page with its raw text one press away, and a folder that holds pictures can show them as a grid. Nothing in your files changes.",
@@ -3742,6 +3784,15 @@ export const LABS: readonly Lab[] = [
     where: "Tests: a collection's More, \"Runs and ways to run\", then \"Run by itself\"",
     switch: { kind: "app", app: TESTING_APP, key: "labsWatchTests" },
   },
+  // Let the Agent run your tests: Tests' own setting (apps/testing src/core/agentRun.ts). The host asks before every run and refuses
+  // everyone but Mini's Agent in an attended chat (crates/mini-host/src/ask_every.rs). Off, the Agent is refused as before.
+  {
+    id: "testagent",
+    name: "Let the Agent run your tests",
+    sentence: "Ask Mini's Agent in a chat to run a collection from Tests. Mini asks you before every single run and shows what is sent and to which servers. The Agent hears what passed and what did not, never the answers. Assistants outside Mini, other apps and runs with nobody there cannot ask.",
+    where: "A chat with the Agent: \"Run my Orders tests\"",
+    switch: { kind: "app", app: TESTING_APP, key: "labsAgentRuns" },
+  },
   // Compare pages (docs/design/compare-pages.md): the Browser's own setting (apps/browser compareOpen.ts, comparePages.ts, core/compare*.ts,
   // ui/ComparePages.tsx). Off, no menu row is offered, no page is read and nothing is kept.
   {
@@ -3756,9 +3807,18 @@ export const LABS: readonly Lab[] = [
   {
     id: "pagelinks",
     name: "What links to this page",
-    sentence: "On a web page, the Browser's bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Mini compares on this computer, so neither the page nor any app is told what you are looking at.",
+    sentence: "On a web page, the Browser's bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Words from their titles also find the page in the address field, History and Bookmarks. Mini compares on this computer, so neither the page nor any app is told what you are looking at.",
     where: "Browser, beside the address",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPageLinks" },
+  },
+  // A link goes to the page you already have open (docs/design/page-links.md): the Browser's own setting (apps/browser core/sameTab.ts,
+  // sameTab.ts). Off, a link matches only a tab at the very same address, or opens one more.
+  {
+    id: "sametab",
+    name: "A link goes to the page you already have open",
+    sentence: "Press a web link in a note, a task, an event, a chat or a terminal, and if that page is already open the Browser shows that tab instead of opening one more. If the link points to another part of the page, or you want a second copy, one press opens it. What you typed on the page stays.",
+    where: "Browser, when you press a link in another Mini app",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsSameTab" },
   },
   // Say no to cookie notices (docs/design/cookie-notices.md): the Browser's own setting (apps/browser noticesLab.ts, notices.ts,
   // core/notices*, ui/NoticeSection.tsx). Off by default: it presses a button in the person's pages.
@@ -4344,6 +4404,16 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "core", key: "labs.projects" },
     place: "sidebar",
   },
+  // Pages across workspaces (state/pagesAcross.ts, frame/sidebar/AcrossMenu.tsx; docs/design/pages-across-workspaces.md): core, because the
+  // shell does both parts as the person. A Browser view only ever reaches its own workspace.
+  {
+    id: "pagesacross",
+    name: "Pages across workspaces",
+    sentence: "Move tabs, or a whole group, from this workspace to another one of yours, with Undo. When the command bar does not find a page here, it can look through your other workspaces too, only when you ask it to. Private tabs never move, and a page from a project's own profile only moves where that profile is too.",
+    where: "A tab's menu in the sidebar, a tab group's menu, and the command bar",
+    switch: { kind: "core", key: "labs.pagesacross" },
+    place: "sidebar",
+  },
   // Flows TAB-33 and TAB-11: today's closed tabs in the sidebar (SHELL-IDEAS-BUILT.md "Closed tabs in Earlier today"). Core,
   // because the switch is the shell's and the Browser cannot read it: the shell tells Browser frames whether it is on
   // (frame/closedTabsBrowser.ts, the same path as Pre-mended), and the Browser publishes its `closed:` entries only while it
@@ -4636,9 +4706,9 @@ export function appLabOn(lab: Lab, settings: Record<string, unknown>): boolean {
 export const labCameOn = (lab: Lab): boolean => (lab.comesWith ? labById(lab.comesWith) : lab)?.defaultOn === true;
 
 /** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
-export { labsKnown, labMakeApp, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labPhoneToday, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labSiteCards, labLibRollBack, labTypedFields, labWentTo, labSendPlace, labMolt, labUnfold, labProjects, labOtherSchedules, labTilt, labFledge, labTabCards, labWinPicture, labSitesWait, labWidgetGlance, labKeepWidget };
+export { labsKnown, labMakeApp, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labPhoneToday, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labSiteCards, labLibRollBack, labTypedFields, labWentTo, labSendPlace, labMolt, labUnfold, labProjects, labPagesAcross, labOtherSchedules, labTilt, labFledge, labTabCards, labWinPicture, labSitesWait, labWidgetGlance, labKeepWidget };
 
-const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, makeapp: labMakeApp, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, tidesnooze: labTideSnooze, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, a11ypreview: labA11yPreview, seasons: labSeasons, glance: labGlance, glide: labGlide, tideline: labTideLine, agentids: labAgentIds, reel: labReel, quiet: labQuiet, zoomout: labZoomOut, rim: labRim, rehearse: labRehearse, fifteen: labFifteen, intenttile: labIntentTile, kind: labKind, cables: labCables, nextthing: labNextThing, door: labDoor, dashwrite: labDashWrite, materials: labMaterials, focusdim: labFocusDim, lanes: labLanes, deskhour: labDeskHour, sayit: labSayIt, grow: labGrow, recdo: labRecdo, surface: labSurface, fork: labFork, pointlive: labPointLive, tabletrooms: labTabletRooms, sayland: labSayLand, baranswers: labBarAnswers, chromeond: labChromeOnDemand, remotehand: labRemoteHand, circleit: labCircleIt, baton: labBaton, desktab: labDeskTab, commons: labCommons, pointertail: labPointerTail, cuesheet: labCueSheet, drift: labDrift, attention: labAttention, islandcc: labIslandControls, runcard: labRunCard, phonetoday: labPhoneToday, street: labStreet, phoneshell: labPhoneShell, libblocked: labLibBlocked, addonperf: labAddonPerf, enginesites: labEngineSites, closedtabs: labClosedTabs, sitecards: labSiteCards, librollback: labLibRollBack, typedfields: labTypedFields, wentto: labWentTo, sendplace: labSendPlace, molt: labMolt, unfold: labUnfold, projects: labProjects, otherschedules: labOtherSchedules, tilt: labTilt, fledge: labFledge, tabcards: labTabCards, winpicture: labWinPicture, siteswait: labSitesWait, widgetglance: labWidgetGlance, keepwidget: labKeepWidget };
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, makeapp: labMakeApp, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, tidesnooze: labTideSnooze, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, a11ypreview: labA11yPreview, seasons: labSeasons, glance: labGlance, glide: labGlide, tideline: labTideLine, agentids: labAgentIds, reel: labReel, quiet: labQuiet, zoomout: labZoomOut, rim: labRim, rehearse: labRehearse, fifteen: labFifteen, intenttile: labIntentTile, kind: labKind, cables: labCables, nextthing: labNextThing, door: labDoor, dashwrite: labDashWrite, materials: labMaterials, focusdim: labFocusDim, lanes: labLanes, deskhour: labDeskHour, sayit: labSayIt, grow: labGrow, recdo: labRecdo, surface: labSurface, fork: labFork, pointlive: labPointLive, tabletrooms: labTabletRooms, sayland: labSayLand, baranswers: labBarAnswers, chromeond: labChromeOnDemand, remotehand: labRemoteHand, circleit: labCircleIt, baton: labBaton, desktab: labDeskTab, commons: labCommons, pointertail: labPointerTail, cuesheet: labCueSheet, drift: labDrift, attention: labAttention, islandcc: labIslandControls, runcard: labRunCard, phonetoday: labPhoneToday, street: labStreet, phoneshell: labPhoneShell, libblocked: labLibBlocked, addonperf: labAddonPerf, enginesites: labEngineSites, closedtabs: labClosedTabs, sitecards: labSiteCards, librollback: labLibRollBack, typedfields: labTypedFields, wentto: labWentTo, sendplace: labSendPlace, molt: labMolt, unfold: labUnfold, projects: labProjects, pagesacross: labPagesAcross, otherschedules: labOtherSchedules, tilt: labTilt, fledge: labFledge, tabcards: labTabCards, winpicture: labWinPicture, siteswait: labSitesWait, widgetglance: labWidgetGlance, keepwidget: labKeepWidget };
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {

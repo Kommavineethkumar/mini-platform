@@ -54,6 +54,8 @@ the workspace, and nothing of a folder anywhere else. Coming into a project open
 
 The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `@mini/kit` `projectHere.ts`),
 says nothing to an app with nothing in the project, and takes it back while presenting, locked or watched. The Agent is not told.
+The Browser also hears the folder of the project's environment, as a path from the workspace's folder and only when it is in there, so a
+copy of a download from one of the project's pages can go in its `downloads` folder.
 
 **An app made in Builder for a project** goes in it:
 

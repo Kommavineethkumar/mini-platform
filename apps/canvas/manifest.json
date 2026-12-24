@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.canvas",
   "name": "Canvas",
-  "version": "0.21.0",
+  "version": "0.23.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a personal workspace it stays on this device.",
   "icon": "icon.svg",
@@ -15,13 +15,14 @@
   "intents": [
     { "intent": "share.text", "title": "Put on a board", "view": "main" },
     { "intent": "share.url", "title": "Put on a board", "view": "main" },
+    { "intent": "canvas.open", "title": "Open on the board", "view": "main" },
     { "intent": "share.file", "title": "Put on a board", "view": "main", "types": ["image/png", "image/jpeg", "image/webp"] }
   ],
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your canvas, and the changes you make offline, on this device" },
     { "id": "collab.messages", "reason": "Chat with the people on a shared canvas and mention them" },
     { "id": "portal.api", "reason": "Publish a workshop's decision and its follow-up tasks to your team's Teamboard, and list the people of this workspace or project so you can ask one of them to look at a comment and see who changed the board" },
-    { "id": "actions.invoke", "reason": "Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; only a card's title is kept on the board, and how a thing is now never goes to the Agent), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, read when the team's events made from shapes are, and read when the meetings that have a frame on the canvas are)" },
+    { "id": "actions.invoke", "reason": "Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; only a card's title is kept on the board, and how a thing is now never goes to the Agent), Boards as notes, tables and files (keep a frame or a board as a note in Notes, or through Files as a table, a picture or slides in your workspace, when you ask for it; read that note or file again to say what changed, a table's text through the Editor where Files is older; and change it when you bring both up to date; list or search your notes and table files when you choose Lay out a note or table, and read the one you pick), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, read when the team's events made from shapes are, and read when the meetings that have a frame on the canvas are)" },
     { "id": "model", "reason": "Labs, off unless you turn it on: Describe a diagram (your description, or the labels of the shapes you selected, goes to the model you chose in Settings › Models, which writes the diagram), and Talk to the board (what you type there, with the words of your notes, goes to the same model, which answers and may move, reword or add notes)" },
     { "id": "shell.views", "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the task, note, event or file a card on your board stands for, in its own app. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one or to make an event for everyone from a shape. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)" },
     { "id": "shell.sidebar", "create": "New board", "reason": "Show your boards in Mini's sidebar, so you can go from one to another" }
@@ -99,6 +100,65 @@
       "input": { "type": "object", "properties": { "session": { "type": "string", "minLength": 1, "maxLength": 200 } }, "required": ["session"] },
       "output": { "type": "object", "properties": { "forgotten": { "type": "boolean" } }, "required": ["forgotten"] },
       "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
+      "id": "canvas.copies.where.v1",
+      "title": "Boards a note or a table is on",
+      "description": "The boards here that a note, a table or a file was made from or laid out on: the board's name, its frame's name, and the view params that open Canvas there. on is false while Boards as notes, tables and files (Labs) is turned off. Answered only to the app that owns the thing (Notes for a note, Tables and Files for a file) and to the person; every other caller, an agent run included, is refused. Read-only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "note",
+              "table",
+              "file"
+            ]
+          },
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "The note's id, or the file's path in the workspace folder."
+          }
+        },
+        "required": [
+          "kind",
+          "ref"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "boards": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "frame": {
+                  "type": "string"
+                },
+                "back": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "on",
+          "boards"
+        ]
+      },
+      "sideEffect": "none",
       "handler": "worker"
     },
     {
@@ -779,6 +839,13 @@
       "type": "boolean",
       "title": "Labs: Notes from a list",
       "description": "Paste a plain list onto the board and each line becomes a sticky note: one run of lines makes a grid, runs split by blank lines become columns in their own colours, and a run that starts with a heading becomes a frame of that name. Spreadsheet cells become columns named by their top row. Copy notes as a list writes notes back out. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsOutAndBack",
+      "type": "boolean",
+      "title": "Labs: Boards as notes, tables and files",
+      "description": "Keep a frame or a whole board as a note, a table, a picture or slides, and bring either side up to date later without losing what you changed. Lay out a note or table puts one of yours on the board as frames and sticky notes, in step with it from then on. A small mark under the frame says what it became and how many changes there are, and nothing changes on either side until you choose what to bring over. Which note, table or file a board became is kept on this device only. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

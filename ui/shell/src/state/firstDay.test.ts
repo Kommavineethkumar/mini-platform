@@ -1,6 +1,7 @@
 // Someone joined, as rules: who is news and for how long, who is told, which tasks are offered, and what a hello may say.
 import { describe, expect, it } from "vitest";
 import { HELLO_KEPT_MS, JOINED_MS, OFFERED, WORDS_MAX, doneWord, freeTasks, helloId, helloSaid, helloValue, isTold, lookAt, mayTake, names, newcomers, noNews, parseCrews, parseHello, pressWord, putCrew, tasksOf, type Hello } from "./firstDay";
+import { clockOf, offsetIn, wrapDay } from "./aboutPeople";
 import { helloEvent, helloTimes } from "./firstDayTimes";
 
 const NOW = new Date(2027, 0, 5, 9, 5).getTime(), HOUR = 36e5;
@@ -95,6 +96,24 @@ describe("a time for it", () => {
     expect(busy.slots.every((s) => s.start >= at(18) || s.end <= at(9))).toBe(true);
     const shared = helloTimes({ events: [], busy: [{ id: "computer1~ben", value: { to: at(9) + 20 * 24 * HOUR, spans: [[at(9), at(18)]] }, by: "ben", at: NOW }], me, them, now: NOW });
     expect(shared.slots.some((s) => s.start < at(18) && s.end > at(9))).toBe(false);
+  });
+  it("stays within the usual hours of both, and says what time that is for the other", () => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone, mine = { from: 540, to: 1020, zone }, minuteOf = (t: number) => new Date(t).getHours() * 60 + new Date(t).getMinutes();
+    const both = helloTimes({ events: [], busy: [], me: { ...me, hours: mine }, them: { ...them, hours: { from: 900, to: 1200, zone } }, now: NOW });
+    expect(both.slots.length).toBeGreaterThan(1);
+    expect(both.slots.every((s) => minuteOf(s.start) >= 900 && minuteOf(s.end) <= 1020 && !s.theirs)).toBe(true);
+    expect(both.goes).toMatch(/^In your usual hours and Ben’s\. /);
+    const far = offsetIn(zone, NOW) === 330 ? { zone: "Asia/Tokyo", off: 540 } : { zone: "Asia/Kolkata", off: 330 }, here = offsetIn(zone, NOW) ?? 0, begin = wrapDay(12 * 60 - here + far.off);
+    const away = helloTimes({ events: [], busy: [], me: { ...me, hours: mine }, them: { ...them, hours: { from: begin, to: wrapDay(begin + 120), zone: far.zone } }, now: NOW, minutes: 60 });
+    expect(away.slots[0]).toMatchObject({ theirs: `${clockOf(begin)} for Ben` });
+    expect(away.slots.every((s) => minuteOf(s.start) >= 720 && minuteOf(s.end) <= 840 && s.end - s.start === HOUR)).toBe(true);
+  });
+  it("says so when the two hardly meet", () => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone, mine = { from: 540, to: 1020, zone };
+    const early = helloTimes({ events: [], busy: [], me: { ...me, hours: mine }, them: { ...them, hours: { from: 1080, to: 1260, zone } }, now: NOW });
+    expect([early.slots.length > 0, early.goes]).toEqual([true, expect.stringMatching(/^In Ben’s usual hours, but early or late for you\./)]);
+    const never = helloTimes({ events: [], busy: [], me: { ...me, hours: mine }, them: { ...them, hours: { from: 60, to: 240, zone } }, now: NOW });
+    expect([never.slots.length > 0, never.goes]).toEqual([true, expect.stringMatching(/^Outside Ben’s usual hours/)]);
   });
   it("makes an event as Schedule keeps one", async () => {
     const { eventProblem } = await import("../../../../apps/schedule/src/model");

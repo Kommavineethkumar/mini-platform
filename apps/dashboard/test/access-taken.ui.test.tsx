@@ -59,7 +59,7 @@ describe("a tile whose area was taken back", () => {
     await act(async () => { s.access({ lost: [INVOKE_CAP], back: [] }); });
     const t = tile("a");
     expect(t.textContent).toContain("42");
-    expect(t.textContent).toContain("You took back other apps' actions from the Dashboard today at 15:32, so this widget stopped asking. Not updated since 15:31.");
+    expect(t.textContent).toContain("You took back the use of other apps from the Dashboard today at 15:32, so this widget stopped asking. Not updated since 15:31.");
     expect(t.textContent).not.toContain("Couldn't refresh");
     expect(button(t, "Retry")).toBeUndefined();
     expect(t.querySelector('[role="alert"]')).toBeNull();
@@ -74,7 +74,7 @@ describe("a tile whose area was taken back", () => {
     const { s } = await mount([sysUse], h);
     await act(async () => { s.access({ lost: [INVOKE_CAP], back: [] }); });
     const t = tile("a");
-    expect(t.querySelector(".taken")?.textContent).toContain("You took back other apps' actions from the Dashboard today at 15:32, so this widget stopped asking.");
+    expect(t.querySelector(".taken")?.textContent).toContain("You took back the use of other apps from the Dashboard today at 15:32, so this widget stopped asking.");
     expect(t.textContent).not.toContain("Not updated since");
     expect(button(t, "Open in Library")).toBeDefined();
     s.dispose();
