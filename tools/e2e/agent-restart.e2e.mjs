@@ -103,7 +103,7 @@ try {
       return all(m).includes("Alpha 3") ? { text: "All three notes are there." } : create("Alpha 3");
     };
     await say("Write three notes");
-    await waitFor("the third turn", () => hung, 20_000);
+    await waitFor("the third turn", () => hung);
     await wait(1500);
     await crash();
     back = true;
