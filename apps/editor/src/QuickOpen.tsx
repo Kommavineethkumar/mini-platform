@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
-import { EmptyPanel, Icon, Kbd, formatShortcut, useFocusScope } from "@mini/kit";
+import { EmptyPanel, Icon, Kbd, formatShortcut, useFocusScope, useExit } from "@mini/kit";
 import { fileIcon } from "./fileIcon";
 import { useGiveBack } from "./keyboard";
 import { FileName } from "./fileName";
@@ -28,12 +28,12 @@ function Hl({ text, pos, offset }: { text: string; pos: Set<number>; offset: num
  * listed under it and can be picked as usual; nothing else is.
  * `current`: the file in front, which ":12" goes to. A place in what was typed or pasted ("src/a.ts:12", lineRef.ts) goes with the file.
  */
-export function QuickOpen({ files, open, current, truncated, loading, error, onRetry, held, onLibrary, onPick, onBeside, onClose }: { files: string[]; open: string[]; current?: { path: string; name: string }; truncated: boolean; loading: boolean; error?: string; onRetry?(): void; held?: string; onLibrary?(): void; onPick(p: string, at?: { line: number; column?: number }): void; /** Keep it beside the file being edited (Labs): ⌘/Ctrl with Enter or a press. */ onBeside?(p: string): void; onClose(): void }) {
+export function QuickOpen({ files, open, current, truncated, loading, error, onRetry, onNames, held, onLibrary, onPick, onBeside, onClose }: { files: string[]; open: string[]; current?: { path: string; name: string }; truncated: boolean; loading: boolean; error?: string; onRetry?(): void; /** Find a name in the project instead (Labs): "@" as the first letter. */ onNames?(q: string): void; held?: string; onLibrary?(): void; onPick(p: string, at?: { line: number; column?: number }): void; /** Keep it beside the file being edited (Labs): ⌘/Ctrl with Enter or a press. */ onBeside?(p: string): void; onClose(): void }) {
   const [q, setQ] = useState("");
   const [i, renderSelection] = useState(0);
   const selection = useRef(0);
   const setI = (next: number) => { selection.current = next; renderSelection(next); };
-  const changeQuery = (next: string) => { setQ(next); setI(0); };
+  const changeQuery = (next: string) => { if (next.startsWith("@")) onNames?.(next.slice(1)); setQ(next); setI(0); };
   const input = useRef<HTMLInputElement>(null);
   const picked = useRef(false);
   const dismissed = useRef(false);
@@ -47,6 +47,7 @@ export function QuickOpen({ files, open, current, truncated, loading, error, onR
   const listId = useId();
   // Tab stays in the panel (it used to walk on into the page behind it, where Escape no longer closed the panel).
   const root = useRef<HTMLDivElement>(null);
+  useExit(root);
   useFocusScope(root, { trap: true, autofocus: false, restore: false });
   useGiveBack(root);
   useEffect(() => { input.current?.focus(); }, []);
@@ -116,7 +117,7 @@ export function QuickOpen({ files, open, current, truncated, loading, error, onR
           {!held && truncated && <EmptyPanel size="inline" icon={null} title={`Only the first ${files.length.toLocaleString()} files are indexed.`} />}
         </div>
         {/* The two editor keys wait in the tooltip so the footer stays at three hints; Go to line is also in the path bar's More menu. */}
-        <div class="qo-foot" title={`${formatShortcut("Mod+G")} go to line · ${formatShortcut("Mod+F")} find in this file`}><Kbd>↑↓</Kbd> move <Kbd>{formatShortcut("Enter")}</Kbd> open {onBeside && <><Kbd>{formatShortcut("Mod+Enter")}</Kbd> beside </>}<Kbd>esc</Kbd> close</div>
+        <div class="qo-foot" title={`${formatShortcut("Mod+G")} go to line · ${formatShortcut("Mod+F")} find in this file`}><Kbd>↑↓</Kbd> move <Kbd>{formatShortcut("Enter")}</Kbd> open {onBeside && <><Kbd>{formatShortcut("Mod+Enter")}</Kbd> beside </>}{onNames && <><Kbd>@</Kbd> find a name </>}<Kbd>esc</Kbd> close</div>
       </div>
     </>
   );

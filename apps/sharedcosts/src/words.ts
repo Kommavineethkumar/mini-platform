@@ -1,0 +1,71 @@
+// The sentences of the app: who gets back what, who paid, for whom. The person who keeps the group is "you" in a sentence.
+// `Say` writes an amount: plainly in the worker, as the person's own language does in the view. Pure.
+import { currencyOf } from "./currencies";
+import { andWords, type Cost, effectsOf, type Entry, type Group, isPayment, type Person, type Share, type Sums } from "./group";
+
+/** Writes an amount in a currency. */
+export type Say = (minor: number, code: string) => string;
+
+export const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+export const countWord = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+interface Named { name: string; me?: boolean }
+/** "you" for the person who keeps the group, else the name. */
+export const called = (p: Named | undefined): string => (p?.me ? "you" : p?.name ?? "someone");
+const who = (people: readonly Person[], id: string): Person | undefined => people.find((p) => p.id === id);
+
+/** Two currencies can share a sign ($5 and $5): then the other one is written by its code. */
+export const needsCode = (code: string, home: string): boolean => code !== home && currencyOf(code).symbol === currencyOf(home).symbol;
+
+/** "gets back ₹40", "owes ₹25", "is even"; for you: "get back ₹40". */
+export function stateWords(balance: number, me: boolean, code: string, say: Say): string {
+  if (balance === 0) return me ? "are even" : "is even";
+  return `${balance > 0 ? (me ? "get back" : "gets back") : me ? "owe" : "owes"} ${say(Math.abs(balance), code)}`;
+}
+
+/** "3 payments to settle", "Everyone is even", "No costs yet". */
+export function groupState(sums: Pick<Sums, "entries" | "payments">): string {
+  if (sums.payments) return `${countWord(sums.payments, "payment")} to settle`;
+  return sums.entries ? "Everyone is even" : "No costs yet";
+}
+
+/** "You paid", "Ana and Ben paid", "4 people paid". */
+export function paidWords(paid: readonly Share[], people: readonly Person[]): string {
+  return paid.length > 3 ? `${paid.length} people paid` : `${capital(andWords(paid.map(([id]) => called(who(people, id)))))} paid`;
+}
+
+/** "for everyone", "for you and Ana", "for 5 of 8 people". */
+export function forWords(of: readonly Share[], people: readonly Person[]): string {
+  if (of.length === people.length) return "for everyone";
+  return of.length > 3 ? `for ${of.length} of ${people.length} people` : `for ${andWords(of.map(([id]) => called(who(people, id))))}`;
+}
+
+export const splitWords: Record<Cost["split"], string> = { equally: "", parts: "by parts", amounts: "by exact amounts", percent: "by percent" };
+
+/** "€50, 1 EUR = 90.5 INR": the amount as it was paid and the rate the person typed. "" for a cost in the group's own currency. */
+export function otherWords(c: { amount: number; currency?: string; rate?: string; flipped?: boolean }, home: string, say: Say): string {
+  if (!c.currency || c.currency === home) return "";
+  const [one, many] = c.flipped ? [home, c.currency] : [c.currency, home];
+  return `${say(c.amount, c.currency)}, 1 ${one} = ${c.rate} ${many}`;
+}
+
+/** What a payment is called: "Ben paid Ana", "You paid Ben". */
+export const paymentWords = (from: Named | undefined, to: Named | undefined): string => `${capital(called(from))} paid ${called(to)}`;
+/** What a payment still to make is called: "Ben pays Ana", "You pay Ben". */
+export const payWords = (from: Named | undefined, to: Named | undefined): string => `${capital(called(from))} ${from?.me ? "pay" : "pays"} ${called(to)}`;
+
+export const titleOf = (e: Entry, people: readonly Person[]): string => (isPayment(e) ? paymentWords(who(people, e.from), who(people, e.to)) : e.what);
+
+const NAMED = 3;
+/** What a cost comes to, as it is typed: "Each pays ₹312.50; Ana gets back ₹937.50." */
+export function costSentence(c: Cost, group: Pick<Group, "people" | "currency">, say: Say): string {
+  const effects = effectsOf(c, group.currency), parts = [...new Set(effects.filter((x) => c.of.some(([id]) => id === x.person)).map((x) => x.part))].sort((a, b) => a - b);
+  const clauses: string[] = [];
+  if (c.split === "equally" && c.of.length > 1) clauses.push(`Each pays ${parts.map((n) => say(n, group.currency)).join(" or ")}`);
+  const payers = effects.filter((x) => x.paid > 0);
+  const open = payers.filter((x) => x.paid !== x.part);
+  if (!open.length && payers.length === effects.length) return "Everyone here paid their own part, so nobody owes anything.";
+  for (const x of open.slice(0, NAMED)) { const p = who(group.people, x.person); clauses.push(`${called(p)} ${stateWords(x.paid - x.part, !!p?.me, group.currency, say)}`); }
+  if (open.length > NAMED) clauses.push(`and ${open.length - NAMED} more who paid`);
+  return `${capital(clauses.join("; "))}.`;
+}

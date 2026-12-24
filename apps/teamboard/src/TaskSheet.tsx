@@ -40,10 +40,12 @@ const oneLine = (value: string): string => value.replace(/\s*[\r\n]+\s*/g, " ");
 export type OpenTaskDraft = { comment?: string; notes?: string };
 export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string; read: () => OpenTaskDraft | undefined };
 
-export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, onDuplicate, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
+export function TaskSheet({ presenceRoom = null, linked = null, linkedWork = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, onDuplicate, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** One surface (labs): where else this card lives, with its open buttons and "Make a separate copy". */
   linked?: ComponentChildren;
+  /** What was added to this task from Notes, Canvas and Creative (WorkLinks.tsx). */
+  linkedWork?: ComponentChildren;
   /** One surface (labs): what the delete dialog adds for a linked card (the other places keep it), or "". */
   deleteNote?: string;
   task: Task; data: BoardData; meId: string; api: BoardApi; today: string; agents: string[];
@@ -986,6 +988,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             <NoteLinks notes={displayedNotes.notes} />
             <Steps notes={displayedNotes.notes} canEdit={canEdit} unsent={unsentStep} disabled={saving || composingTaskText.current.has("notes")} onChange={(change) => editDraft(() => setNotes(change))} />
           </div>
+
+          {linkedWork}
 
           {!data.board.personal && (isDecision(task)
             ? <DecisionRecordPanel task={task} api={api} meId={meId} people={data.people} tasks={data.tasks}

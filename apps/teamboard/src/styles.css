@@ -480,6 +480,19 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .dep-opt { display: flex; align-items: center; gap: var(--sp-15); width: 100%; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: left; }
 .dep-opt:hover:not(:disabled) { background: var(--c-row-hov-c, var(--hover)); }
 .dep-opt svg { color: var(--muted); flex: none; }
+/* Linked work: on a task, and what "Add to a task" shows. */
+.work { display: flex; flex-direction: column; gap: var(--sp-15); }
+.work > .lbl { margin: 0; }
+.work-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.work-list li, .work-undo, .work-thing { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); }
+.work-list svg, .work-thing svg { flex: none; color: var(--muted); }
+.work-undo:empty { display: none; }
+.work-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.work-add { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.work-thing { padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--wash); }
+.work-hint { margin: 0; font-size: var(--fs-sm); }
+.work-hint:empty { display: none; }
+.work-add .dep-opt[aria-disabled="true"] { cursor: default; }
 .gate { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-body); }
 .gate-p { margin: 0; }
 .gate-list { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 3px; }

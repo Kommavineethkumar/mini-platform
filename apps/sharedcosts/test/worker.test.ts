@@ -1,0 +1,303 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { checkWidgetData } from "@mini/sdk";
+import { createTestHost, type TestHost } from "@mini/sdk/testing";
+import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf } from "@mini/types/launcher";
+import { redactWidgetOutput } from "@mini/types/redaction";
+import manifest from "../manifest.json";
+import type { Actions } from "../src/worker";
+import worker from "../src/worker";
+import { mismatch } from "./schema";
+
+let host: TestHost, restore: () => void;
+const start = (now = new Date(2026, 11, 20, 10), kv: Record<string, unknown> = {}): void => { host = createTestHost({ manifest, now, kv }); restore = host.clock.install(); };
+beforeEach(() => start());
+afterEach(() => restore());
+
+/** Runs an action and holds its answer to the manifest's schema. */
+async function run<K extends keyof Actions & string>(action: K, input: Actions[K]["input"]): Promise<Awaited<Actions[K]["output"]>> {
+  const out = await host.run(worker, action, input) as Awaited<Actions[K]["output"]>;
+  host.clock.advance(1000);
+  expect(mismatch(JSON.parse(JSON.stringify(out)), manifest.actions.find((a) => a.id === action)?.output), action).toBeNull();
+  return out;
+}
+/** The sentence an action refuses with, having changed nothing. */
+const refusal = async <K extends keyof Actions & string>(action: K, input: unknown): Promise<string> => {
+  const before = JSON.stringify([...host.kv]);
+  const message = await host.run(worker, action, input as Actions[K]["input"]).then(() => "it went through", (e: Error) => e.message);
+  expect(JSON.stringify([...host.kv])).toBe(before);
+  return message;
+};
+const takeBack = (undo: { action: string; input: Record<string, unknown> }): Promise<unknown> => run(undo.action as keyof Actions, undo.input as never);
+const goa = async (people = ["Ana", "Ben", "Carla"], name = "Goa", currency = "INR"): Promise<string> => (await run("sharedcosts.group.add.v1", { name, people, currency })).group.id;
+const states = async (group?: string): Promise<string[]> => (await run("sharedcosts.balances.v1", group ? { group } : {})).people.map((p) => p.state);
+const whats = async (group?: string): Promise<string[]> => (await run("sharedcosts.costs.list.v1", group ? { group } : {})).entries.map((e) => e.what);
+/** Everything kept, without the times that move with every change. */
+const kept = (): object => Object.fromEntries([...host.kv].filter(([k]) => !k.startsWith("trash:")).map(([k, v]) => [k, { ...structuredClone(v as object), changed: 0 }]));
+
+it("declares exactly the actions it has, and none that looks may change something", () => {
+  expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
+  for (const a of manifest.actions) expect("preview" in a, a.id).toBe(a.sideEffect !== "none");
+});
+
+describe("a group", () => {
+  it("has me and the others, in the currency used last", async () => {
+    const r = await run("sharedcosts.group.add.v1", { name: "  Weekend  in Goa ", people: ["Ana", " Ben "], currency: "inr" });
+    expect(r.group).toMatchObject({ name: "Weekend in Goa", people: ["Me", "Ana", "Ben"], currency: "INR", state: "No costs yet", mine: "You are even" });
+    expect(r.message).toBe("Made Weekend in Goa, with 3 people.");
+    expect((await run("sharedcosts.group.add.v1", { name: "Flat", people: ["Dan"] })).group.currency).toBe("INR");
+    expect((await run("sharedcosts.groups.list.v1", {})).groups.map((g) => g.name)).toEqual(["Flat", "Weekend in Goa"]);
+  });
+  it("starts in the currency of the computer's time zone", async () => {
+    const zone = vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "Asia/Tokyo" } as Intl.ResolvedDateTimeFormatOptions);
+    try { expect((await run("sharedcosts.groups.list.v1", {})).currency).toBe("JPY"); } finally { zone.mockRestore(); }
+  });
+  it.each([
+    [{ name: " ", people: ["Ana"] }, "Give the group a name, like Weekend in Goa."],
+    [{ name: "x".repeat(61), people: ["Ana"] }, "A group's name can be up to 60 characters."],
+    [{ name: "Goa", people: [] }, "Add at least one other person."],
+    [{ name: "Goa", people: "Ana" }, "people is a list of names, without your own."],
+    [{ name: "Goa", people: ["Ana", "ana"] }, "Ana is in the group already. Add something to tell them apart, like Ana B."],
+    [{ name: "Goa", people: ["Me", "Ana"] }, "You are in the group already. Give the others by their names."],
+    [{ name: "Goa", people: Array.from({ length: 30 }, (_, i) => `P${i}`) }, "A group can have up to 30 people."],
+    [{ name: "Goa", people: ["Ana"], currency: "RUPEES" }, "The currency is a three-letter code in use today, like INR, EUR or USD."],
+  ])("is refused: %j", async (input, words) => { expect(await refusal("sharedcosts.group.add.v1", input)).toBe(words); });
+  it("is renamed, archived and brought back, each with an undo", async () => {
+    const group = await goa();
+    const renamed = await run("sharedcosts.group.update.v1", { group, name: "Goa 2026" });
+    expect(renamed.group.name).toBe("Goa 2026");
+    await takeBack(renamed.undo);
+    const put = await run("sharedcosts.group.update.v1", { group: "goa", archived: true });
+    expect(put.message).toBe("Archived Goa.");
+    expect(await run("sharedcosts.groups.list.v1", {})).toMatchObject({ groups: [], archived: 1 });
+    expect((await run("sharedcosts.groups.list.v1", { archived: true })).groups).toHaveLength(1);
+    expect(await refusal("sharedcosts.cost.add.v1", { group: "Goa", what: "Tea", amount: 5 })).toBe("“Goa” is archived. Take it out of the archive first.");
+    await takeBack(put.undo);
+    expect((await run("sharedcosts.groups.list.v1", {})).groups[0]).toMatchObject({ name: "Goa", archived: false });
+  });
+  it("changes its currency only while it has no costs", async () => {
+    const group = await goa();
+    await run("sharedcosts.group.update.v1", { group, currency: "EUR" });
+    await run("sharedcosts.cost.add.v1", { group, what: "Tea", amount: 5 });
+    expect(await refusal("sharedcosts.group.update.v1", { group, currency: "USD" })).toContain("The currency stays as it is once a group has costs.");
+    expect((await run("sharedcosts.group.update.v1", { group, currency: "EUR", name: "Goa 2" })).group.name).toBe("Goa 2");
+  });
+  it("is deleted with its costs, comes back whole, and is let go after a week", async () => {
+    const group = await goa();
+    await run("sharedcosts.cost.add.v1", { what: "Boat", amount: 3000 });
+    const before = kept(), gone = await run("sharedcosts.group.delete.v1", { group });
+    expect((await run("sharedcosts.groups.list.v1", { archived: true })).groups).toEqual([]);
+    expect(await refusal("sharedcosts.balances.v1", { group })).toContain("There is no group yet");
+    await takeBack(gone.undo);
+    expect(kept()).toEqual(before);
+    await run("sharedcosts.group.delete.v1", { group });
+    host.clock.advance(8 * 86_400_000);
+    await goa(["Zoe"], "New");
+    expect([...host.kv.keys()].filter((k) => k.includes(group))).toEqual([]);
+  });
+  it("is found by name, and asked for when it is not clear", async () => {
+    expect(await refusal("sharedcosts.balances.v1", {})).toBe("There is no group yet. Make one first, with the people who share the costs.");
+    await goa(["Ana"], "Flat 12");
+    expect(await states()).toEqual(["You are even", "Ana is even"]);
+    await goa(["Ben"], "Flat 14");
+    expect(await refusal("sharedcosts.cost.add.v1", { what: "Tea", amount: 5 })).toBe("Which group? There are “Flat 14” and “Flat 12”.");
+    expect(await refusal("sharedcosts.balances.v1", { group: "flat" })).toBe("“flat” could be “Flat 14” or “Flat 12”. Give the full name.");
+    expect(await refusal("sharedcosts.balances.v1", { group: "Rome" })).toBe("There is no group “Rome”. There are “Flat 14” and “Flat 12”.");
+    expect(await states("FLAT 12")).toHaveLength(2);
+    const twin = await goa(["Cem"], "Flat 12");
+    expect(await refusal("sharedcosts.balances.v1", { group: "Flat 12" })).toContain(`There are several groups called “Flat 12”. Give the id: ${twin} (with Cem) or`);
+    await run("sharedcosts.group.update.v1", { group: twin, archived: true });
+    expect(await states("flat 12")).toEqual(["You are even", "Ana is even"]);
+  });
+});
+
+describe("costs", () => {
+  it("are paid by me for everyone when nothing else is said, as from the launcher", async () => {
+    await goa();
+    const r = await run("sharedcosts.cost.add.v1", { what: "Dinner", amount: "1250" });
+    expect(r.entry).toMatchObject({ kind: "cost", date: "2026-12-20", amount: 1250, value: 1250, paid: [{ person: "Me", amount: 1250 }], about: "You paid, for everyone" });
+    expect(r.entry.shares?.map((s) => s.part)).toEqual([312.5, 312.5, 312.5, 312.5]);
+    expect(r.message).toBe("Added Dinner, ₹1,250, in Goa.");
+    expect(r.group).toMatchObject({ mine: "You get back ₹937.50", state: "3 payments to settle", total: 1250 });
+    await takeBack(r.undo);
+    expect(await whats()).toEqual([]);
+    const add = launcherCommandsOf(manifest).find((c) => c.id === "add");
+    expect([add?.action, add?.arguments?.map((a) => a.name)]).toEqual(["sharedcosts.cost.add.v1", ["what", "amount", "group"]]);
+  });
+  it("keep each month under its own key, and move with the day", async () => {
+    const group = await goa(), { entry } = await run("sharedcosts.cost.add.v1", { what: "Rent", amount: 300, date: "2026-11-30" });
+    await run("sharedcosts.cost.add.v1", { what: "Tea", amount: 5 });
+    expect([...host.kv.keys()].filter((k) => k.startsWith("costs:")).sort()).toEqual([`costs:${group}:2026-11`, `costs:${group}:2026-12`]);
+    const before = kept(), moved = await run("sharedcosts.cost.update.v1", { id: entry.id, date: "2026-12-01" });
+    expect(moved.message).toBe("Saved Rent, ₹300, 1 December, in Goa.");
+    expect(host.kv.has(`costs:${group}:2026-11`)).toBe(false);
+    expect(await whats()).toEqual(["Tea", "Rent"]);
+    await takeBack(moved.undo);
+    expect(kept()).toEqual(before);
+  });
+  it("change field by field, and go back exactly", async () => {
+    await goa();
+    const { entry } = await run("sharedcosts.cost.add.v1", { what: "Taxi", amount: 40, currency: "EUR", rate: 90.5, paid: [{ person: "Ana", amount: 10 }, { person: "Me", amount: 30 }], split: "percent", shares: [{ person: "Ana", value: 25 }, { person: "Ben", value: 75 }], note: "airport" });
+    const before = kept();
+    const r = await run("sharedcosts.cost.update.v1", { id: entry.id, amount: 50, paidBy: "Ben", split: "equally", note: "" });
+    expect(r.entry).toMatchObject({ amount: 50, value: 4525, currency: "EUR", rate: "90.5", paid: [{ person: "Ben", amount: 50 }], split: "equally" });
+    expect(r.entry.shares).toHaveLength(4);
+    expect(r.entry.note).toBeUndefined();
+    await takeBack(r.undo);
+    expect(kept()).toEqual(before);
+    expect(await refusal("sharedcosts.cost.update.v1", { id: entry.id, amount: 50 })).toBe("What was paid adds up to €40. €10 of €50 is missing.");
+    expect(await refusal("sharedcosts.cost.update.v1", { id: "nope" })).toContain("id is needed");
+    expect(await refusal("sharedcosts.cost.update.v1", { id: "g_x.nope", amount: 5 })).toBe("That group is not here any more.");
+    expect(await refusal("sharedcosts.payment.update.v1", { id: entry.id })).toContain("That is a cost.");
+  });
+  it("are deleted and brought back, for a week", async () => {
+    await goa();
+    const { entry } = await run("sharedcosts.cost.add.v1", { what: "Boat", amount: 3000 }), before = kept();
+    const gone = await run("sharedcosts.entry.delete.v1", { id: entry.id });
+    expect(gone.message).toBe("Deleted Boat, ₹3,000, in Goa.");
+    expect(gone.group.state).toBe("No costs yet");
+    await takeBack(gone.undo);
+    expect(kept()).toEqual(before);
+    expect(await refusal("sharedcosts.entry.restore.v1", { id: entry.id })).toBe("That entry can no longer be brought back.");
+    await run("sharedcosts.entry.delete.v1", { id: entry.id });
+    host.clock.advance(8 * 86_400_000);
+    expect(await refusal("sharedcosts.entry.restore.v1", { id: entry.id })).toBe("That entry can no longer be brought back.");
+  });
+  it("remember who paid last, and forget nothing when two are written at once", async () => {
+    await goa();
+    await Promise.all(["A", "B", "C"].map((what) => host.run(worker, "sharedcosts.cost.add.v1", { what, amount: 9, paidBy: "Ben" })));
+    const list = await run("sharedcosts.costs.list.v1", {});
+    expect(list.entries.map((e) => e.what).sort()).toEqual(["A", "B", "C"]);
+    expect(list).toMatchObject({ lastPayer: "Ben", total: 27 });
+  });
+  it("list the newest first, and say how many were left out", async () => {
+    await goa();
+    for (const [what, date] of [["old", "2026-10-01"], ["new", "2026-12-19"], ["mid", "2026-11-01"]] as const) await run("sharedcosts.cost.add.v1", { what, amount: 5, date });
+    expect(await run("sharedcosts.costs.list.v1", { limit: 2 })).toMatchObject({ entries: [{ what: "new" }, { what: "mid" }], more: 1, costs: 3 });
+  });
+});
+
+describe("settling", () => {
+  it("records payments until everyone is even", async () => {
+    await goa();
+    await run("sharedcosts.cost.add.v1", { what: "Dinner", amount: 100, paidBy: "Ana" });
+    const { payments } = await run("sharedcosts.balances.v1", {});
+    expect(payments.map((p) => p.text)).toEqual(["You pay Ana ₹25", "Ben pays Ana ₹25", "Carla pays Ana ₹25"]);
+    for (const { from, to, amount } of payments) await run("sharedcosts.payment.add.v1", { from, to, amount });
+    expect(await run("sharedcosts.balances.v1", {})).toMatchObject({ state: "Everyone is even", payments: [] });
+    expect((await run("sharedcosts.costs.list.v1", {})).entries[0]).toMatchObject({ kind: "payment", what: "Carla paid Ana", about: "Payment", from: "Carla", to: "Ana" });
+  });
+  it("changes a payment, and takes it back", async () => {
+    await goa();
+    const r = await run("sharedcosts.payment.add.v1", { to: "Ana", amount: "20" });
+    expect(r.message).toBe("Wrote down: You paid Ana, ₹20, in Goa.");
+    const before = kept(), changed = await run("sharedcosts.payment.update.v1", { id: r.entry.id, amount: 30, date: "2026-12-01" });
+    expect(changed.entry).toMatchObject({ amount: 30, date: "2026-12-01" });
+    await takeBack(changed.undo);
+    expect(kept()).toEqual(before);
+    expect(await refusal("sharedcosts.payment.add.v1", { from: "Ana", to: "ana", amount: 5 })).toBe("Choose two different people.");
+    expect(await refusal("sharedcosts.payment.add.v1", { amount: 5 })).toBe("Give a name. In the group are: Me, Ana, Ben, Carla.");
+    expect(await refusal("sharedcosts.cost.update.v1", { id: r.entry.id })).toContain("That is a payment.");
+  });
+  it("explains a balance line by line", async () => {
+    await goa();
+    await run("sharedcosts.cost.add.v1", { what: "Dinner", amount: 100, paidBy: "Ana", date: "2026-12-18" });
+    await run("sharedcosts.cost.add.v1", { what: "Taxi", amount: 40, for: ["Ben"] });
+    await run("sharedcosts.payment.add.v1", { from: "Ben", to: "Ana", amount: 25 });
+    const x = await run("sharedcosts.explain.v1", { person: "Ana" });
+    expect(x.lines.map((l) => [l.what, l.paid, l.part, l.change])).toEqual([["Dinner", 100, 25, 75], ["Ben paid Ana", 0, 25, -25]]);
+    expect(x.state).toBe("Ana gets back ₹50");
+    expect((await run("sharedcosts.explain.v1", {})).person).toBe("Me");
+  });
+});
+
+describe("people", () => {
+  it("are renamed everywhere, join new costs only, and leave only without costs", async () => {
+    const group = await goa();
+    await run("sharedcosts.cost.add.v1", { what: "Dinner", amount: 100, for: ["Me", "Ana"], paidBy: "Ana" });
+    const renamed = await run("sharedcosts.person.save.v1", { group, person: "Ana", name: "Anna" });
+    expect(renamed.message).toBe("Ana is now Anna.");
+    expect((await run("sharedcosts.costs.list.v1", {})).entries[0]?.about).toBe("Anna paid, for you and Anna");
+    await takeBack(renamed.undo);
+    const added = await run("sharedcosts.person.save.v1", { group, name: "Dan" });
+    expect(added.message).toBe("Added Dan to Goa. Dan joins new costs, not the ones before.");
+    expect(await states()).toEqual(["You owe ₹50", "Ana gets back ₹50", "Ben is even", "Carla is even", "Dan is even"]);
+    expect((await run("sharedcosts.cost.add.v1", { what: "Tea", amount: 50 })).entry.shares).toHaveLength(5);
+    expect(await refusal("sharedcosts.person.remove.v1", { group, person: "Dan" })).toBe("Dan is in 1 entry, so Dan stays in the group. Without Dan those would no longer add up.");
+    expect(await refusal("sharedcosts.person.remove.v1", { group, person: "Me" })).toContain("You keep this group");
+    expect(await refusal("sharedcosts.person.save.v1", { group, person: "Me", name: "Vin" })).toContain("You stay “Me” here");
+    expect(await refusal("sharedcosts.person.save.v1", { group, person: "Dan", name: "ben" })).toContain("Ben is in the group already");
+  });
+  it("are removed with an undo, but never the last other one", async () => {
+    const group = await goa(["Ana", "Ben"]);
+    const gone = await run("sharedcosts.person.remove.v1", { group, person: "Ben" });
+    expect(gone.group.people).toEqual(["Me", "Ana"]);
+    expect(await refusal("sharedcosts.person.remove.v1", { group, person: "Ana" })).toBe("A group needs at least one other person.");
+    await takeBack(gone.undo);
+    expect(await states()).toHaveLength(3);
+  });
+});
+
+describe("to take away", () => {
+  it("writes a summary under the name the person gave", async () => {
+    await goa(["Ana"]);
+    await run("sharedcosts.cost.add.v1", { what: "Dinner", amount: 100 });
+    expect((await run("sharedcosts.summary.v1", {})).text).toBe("Goa\n\nAna pays Me ₹50");
+    await run("sharedcosts.myname.set.v1", { name: " Vin " });
+    expect((await run("sharedcosts.summary.v1", { costs: true })).text).toBe("Goa\n\nAna pays Vin ₹50\n\nCosts, ₹100 in all:\n20 December: Dinner, ₹100. Vin paid, for everyone");
+    expect((await run("sharedcosts.groups.list.v1", {})).myName).toBe("Vin");
+  });
+  it("exports a file with a plain name", async () => {
+    await goa(["Ana"], "Été à Nice / 2026");
+    await run("sharedcosts.cost.add.v1", { what: "Dinner", amount: 100 });
+    const f = await run("sharedcosts.export.v1", {});
+    expect([f.name, f.rows]).toEqual(["ete-a-nice-2026.csv", 1]);
+    expect(f.csv).toContain("2026-12-20,Cost");
+  });
+});
+
+describe("outside the app", () => {
+  it("shows the launcher each group, with steps it may run", async () => {
+    const empty = await run("sharedcosts.launcher.balances.v1", {});
+    expect(checkLauncherScreen(empty)).toBeNull();
+    await goa(["Ana"], "Flat");
+    await goa();
+    await run("sharedcosts.cost.add.v1", { group: "Goa", what: "Dinner", amount: 100, paidBy: "Ana" });
+    const s = await run("sharedcosts.launcher.balances.v1", {});
+    expect(checkLauncherScreen(s)).toBeNull();
+    if (!("items" in s)) throw new Error("a list");
+    expect(s.items.map((i) => [i.title, i.subtitle])).toEqual([["Goa", "3 payments to settle"], ["Flat", "No costs yet"]]);
+    for (const a of s.items.flatMap((i) => i.actions ?? [])) expect(launcherActionAllowed(manifest, a), a.title).toBe(true);
+    const paid = s.items[0]?.actions?.find((a) => a.title === "Paid: You pay Ana ₹25");
+    if (paid?.do !== "run") throw new Error("a step that pays");
+    await run("sharedcosts.payment.add.v1", paid.input as { to: string });
+    expect((await states("Goa"))[0]).toBe("You are even");
+  });
+  it("gives a widget that is empty, or says my balance in each group", async () => {
+    const empty = await run("sharedcosts.widget.balances.v1", {});
+    expect(checkWidgetData(empty)).toBeNull();
+    expect(empty.empty?.text).toBe("No groups yet. Open Shared costs to start one.");
+    for (let i = 0; i < 7; i++) await goa(["Ana"], `Old ${i}`);
+    await goa(["Ana", "Ben"], "Goa");
+    await run("sharedcosts.cost.add.v1", { group: "Goa", what: "Dinner", amount: 100 });
+    await goa(["Ana"], "Flat");
+    const w = await run("sharedcosts.widget.balances.v1", {});
+    expect(checkWidgetData(w)).toBeNull();
+    expect(w.items?.slice(0, 2).map((i) => [i.title, i.subtitle])).toEqual([["Goa", "You get back ₹66.67"], ["Flat", "No costs yet"]]);
+    expect([w.glance?.text, w.items?.length, w.footer?.text]).toEqual(["2 to settle", 6, "3 more in Shared costs"]);
+    const [widget] = manifest.widgets;
+    expect(checkWidgetData(widget?.preview)).toBeNull();
+    for (const ctx of [{ surface: "topbar" as const }, { presenting: true }, { locked: true }, { surface: "team" as const }]) expect(JSON.stringify(redactWidgetOutput(w, widget?.privacy, ctx)), JSON.stringify(ctx)).not.toMatch(/₹|66|Goa/);
+  });
+});
+
+it("reads past damaged values", async () => {
+  await goa();
+  const { entry } = await run("sharedcosts.cost.add.v1", { what: "Dinner", amount: 100 });
+  host.kv.set("group:junk", { id: "junk" });
+  host.kv.set("group:null", null);
+  const key = [...host.kv.keys()].find((k) => k.startsWith("costs:")) ?? "";
+  host.kv.set(key, { v: 1, entries: [5, { id: "x", amount: -1 }, ...(host.kv.get(key) as { entries: unknown[] }).entries] });
+  expect((await run("sharedcosts.costs.list.v1", {})).entries.map((e) => e.id)).toEqual([entry.id]);
+  host.kv.set("me", "junk");
+  expect((await run("sharedcosts.groups.list.v1", {})).myName).toBeNull();
+});
