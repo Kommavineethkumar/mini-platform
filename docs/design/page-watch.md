@@ -150,7 +150,7 @@ Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.page.<id>`
 
 ## Permissions
 
-The Browser asks for two new ones in 1.46.0: `net.fetch` (`publicOnly`) and `model`. A Mini that already has the Browser asks the person
+The Browser asks for two new ones in 1.49.0: `net.fetch` (`publicOnly`) and `model`. A Mini that already has the Browser asks the person
 once before it takes this version.
 
 ## Not done, and known

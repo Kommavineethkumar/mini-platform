@@ -5,11 +5,11 @@
 .tc-who > strong { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .tc-who > small { color: var(--muted); font-size: var(--fs-meta); }
 .tc-who > .tc-mark { color: var(--progress-ink); }
-.tc-plain { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.tc-plain { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--lh); }
 .tc-plain.cut { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 5; }
 .tc-plain.cut.few { -webkit-line-clamp: 3; }
-.tc-says { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.5; }
-.tc-note { display: flex; align-items: flex-start; gap: var(--sp-15); margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: anywhere; }
+.tc-says { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); }
+.tc-note { display: flex; align-items: flex-start; gap: var(--sp-15); margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
 .tc-note > svg { flex: none; margin-top: var(--sp-05); }
 .tc-quiet { margin: 0; padding: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .tc-wait { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); padding: var(--sp-8) var(--sp-4); color: var(--muted); }
@@ -31,13 +31,16 @@
 
 /* Where it stands: the checklist as it was. The words say each state; the box repeats it. */
 .tc-stood { display: flex; flex-direction: column; gap: var(--sp-2); padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
-.tc-stood h3 { margin: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.tc-stood h3 { margin: 0; color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .tc-stands { display: flex; flex-direction: column; gap: var(--sp-15); width: 100%; margin: 0; padding: 0; list-style: none; }
-.tc-stands li { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; line-height: 1.45; overflow-wrap: anywhere; }
-.tc-stands li > :last-child { min-width: 0; }
+.tc-stands li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); min-width: 0; line-height: var(--lh); overflow-wrap: anywhere; }
+.tc-stands li > .tc-box + span { flex: 1; min-width: 0; }
 .tc-stands small { display: block; color: var(--muted); font-size: var(--fs-meta); }
 .tc-stands li.stuck small { color: var(--warn-ink); }
 .tc-stands li.done { color: var(--muted); }
+.tc-part { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding-left: calc(14px + var(--sp-2)); font-size: var(--fs-sm); } /* style-ok: starts where the words after the 14px box do */
+.tc-part.tc-open { flex: none; padding: 0; }
+.tc-stands .tc-part small { display: inline; color: var(--muted); }
 .tc-box { box-sizing: border-box; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; margin-top: var(--sp-05); border: var(--bw-md) solid var(--hair3); border-radius: var(--r-round); }
 .tc-stands li.done .tc-box { border-color: transparent; background: var(--ok-fill); background-clip: border-box; color: var(--on-accent); }
 .tc-stands li.now .tc-box { border-color: var(--agent); }
@@ -56,6 +59,8 @@
 .tc-tipline-text { flex: 1; min-width: 0; padding: var(--sp-1) var(--sp-05); overflow: hidden; border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-sm); text-align: start; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .tc-tipline-text strong { color: var(--ink); font-weight: var(--fw-medium); }
 .tc-tipline-text:hover { color: var(--ink); }
+/* In the message box, under what is typed. */
+.tc-tipline.tc-inbox { width: 100%; max-width: none; margin: 0 0 var(--sp-15); }
 .tc-tipline-text:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 /* A question put to the team: its answers on the card, the choices as they are read, and as they are picked. */
@@ -67,7 +72,7 @@
 .tc-options legend { padding: 0 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .tc-send { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
 .tc-send p { flex: 1 1 240px; }
-.tc-rows-head h2 { margin: 0; padding: var(--sp-2) var(--sp-2) var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.tc-rows-head h2 { margin: 0; padding: var(--sp-2) var(--sp-2) var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 
 /* Team guidelines: the switch for the person's own agent, the words, and what changed in them. */
 .tc-guide-on { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); }
@@ -113,12 +118,14 @@
 .tc-pane > .mini-empty-panel { flex: 1; max-width: none; }
 .tc-title { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .tc-title > div { min-width: 0; }
-.tc-title h2 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: 1.35; overflow-wrap: anywhere; }
+.tc-title h2 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-title); overflow-wrap: anywhere; }
 .tc-title p { margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); }
 .tc-why { box-sizing: border-box; margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); overflow-wrap: anywhere; }
 .tc-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .tc-acts:empty { display: none; }
 .tc-turns { display: flex; flex-direction: column; gap: var(--sp-4); margin: 0; padding: var(--sp-3) 0 0; border-top: 1px solid var(--hair); list-style: none; }
+.tc-since { display: flex; align-items: center; gap: var(--sp-3); border-radius: var(--r-md); color: var(--progress-ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); outline: 0; }
+.tc-since::after { flex: 1; height: 1px; background: currentColor; content: ""; opacity: .4; }
 .tc-turn { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .tc-turn.found { margin-block: calc(-1 * var(--sp-1)); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); }
 .tc-turn > .tc-who { color: var(--muted); font-size: var(--fs-sm); }

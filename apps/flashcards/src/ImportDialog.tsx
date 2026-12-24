@@ -8,6 +8,7 @@ import { ALL_OTHERS, ANKI_PACKAGE, deckName, FILE_MAX, isAnkiPackage, openCards,
 import { counted } from "./days";
 import { type Card, type DeckRow, NAME_MAX, nameProblem, tidyName } from "./decks";
 import { addWords, asideWords, behindWords, decksIn, knownWords, LEFT_WORDS, placeFor, planImport, type Target } from "./importPlan";
+import type { TeamDecks } from "./useTeamDecks";
 import type { Actions } from "./worker";
 
 const PART = 200;
@@ -17,7 +18,7 @@ const IN_FILE = "file", NEW = "new";
 const cut = (s: string): string => (s.length > 200 ? `${s.slice(0, 200)}…` : s).replace(/\n/g, " ");
 type Last = Actions["flashcards.import.last.v1"]["output"]["last"];
 
-export function ImportDialog({ decks, tell, refresh, onClose }: { decks: DeckRow[]; tell: Tell; refresh: () => Promise<void>; onClose: () => void }) {
+export function ImportDialog({ decks, team, tell, refresh, onClose }: { decks: DeckRow[]; team?: TeamDecks; tell: Tell; refresh: () => Promise<void>; onClose: () => void }) {
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
   const [header, setHeader] = useState<boolean | undefined>(), [sides, setSides] = useState<{ front?: number; back?: number }>({});
   const [where, setWhere] = useState(""), [name, setName] = useState("");
@@ -83,6 +84,7 @@ export function ImportDialog({ decks, tell, refresh, onClose }: { decks: DeckRow
           id ??= r.import;
           deck = r.deck.id;
           added += r.added;
+          if (r.added) team?.did(decks.find((d) => d.id === r.deck.id)?.team?.id, "added cards");
         }
       }
       const done = id;

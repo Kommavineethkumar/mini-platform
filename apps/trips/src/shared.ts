@@ -30,7 +30,7 @@ export function did(id: string, words: string): void {
 }
 
 /** The actions that change what a team sees of a trip. The packing list is the person's own, so those run where they always do. */
-const CHANGES = /^trips\.(plan|booking)\.|^trips\.(update|remove|putback)\./;
+const CHANGES = /^trips\.(plan|booking|todo)\.|^trips\.(update|remove|putback)\./;
 const own = mini.typed<Actions>();
 /** Calls the worker. Only this view reaches the team's rooms, so a change to a shared trip runs the same action right here. */
 export const trips = {
@@ -51,6 +51,10 @@ export const bring = {
 };
 /** Says whether the person wants to do an idea of a shared trip. */
 export const want = async (trip: string, item: string, yes: boolean): Promise<void> => (await roomOf(trip)).want(trip, item, yes);
+/** Says whether the person sits out something on the plan of a shared trip. */
+export const sitOut = async (trip: string, item: string, yes: boolean): Promise<void> => (await roomOf(trip)).sitOut(trip, item, yes);
+/** Says whether the person did their own part of what everyone on a shared trip does for themselves. */
+export const finish = async (trip: string, item: string, yes: boolean): Promise<void> => (await roomOf(trip)).finish(trip, item, yes);
 /** The dates that people suggest for a shared trip. */
 export const dates = {
   /** Whoever suggests dates can make them. Where that cannot be said just now, the suggestion still stands and they press it themselves. */

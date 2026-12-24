@@ -3,7 +3,7 @@
    Under the top band (the layer starts below it) and under the kit's menus, like pointing (point.css). */
 .tp { position: fixed; left: 0; right: 0; bottom: 0; z-index: 64; /* style-ok: over the shell like pointing (.pt), under the kit's menu backdrop (69) */
   cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-app-region: no-drag; outline: none;
-  font: calc(12px * var(--text-scale, 1))/1.4 var(--sans, system-ui); color: var(--ink); }
+  font: var(--fs-sm)/var(--lh) var(--sans, system-ui); color: var(--ink); }
 /* The activity card (Island) drops under the layer and carries End: while it is open the layer lets the pointer through, so a person can always stop Voice with the pointer. */
 .tp[data-yield] { pointer-events: none; }
 .tp-ink { position: absolute; left: 0; width: 100%; overflow: visible; pointer-events: none; }
@@ -15,11 +15,11 @@
 .tp-mark.region { transform: translate(-50%, -50%); }
 .tp-n { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 var(--sp-1); box-sizing: border-box;
   border-radius: var(--r-pill); background: var(--badge-red); color: var(--on-badge); box-shadow: 0 0 0 2px var(--raised); /* style-ok: a ring in the page's own colour so the dot reads on any background */
-  font: 600 calc(11px * var(--text-scale, 1))/1 var(--sans, system-ui); }
+  font: var(--fw-semibold) var(--fs-meta)/1 var(--sans, system-ui); }
 /* A pin whose picture came back: a second ring in the ink colour, the pin's quiet "Captured". */
 .tp-mark.pin.pic .tp-n { box-shadow: 0 0 0 2px var(--raised), 0 0 0 3.5px var(--danger); /* style-ok: rings in the page's colour, then the ink's */ }
 .tp-tag { min-height: 18px; padding: 0 var(--sp-15); border-radius: var(--r-xs); background: var(--badge-red); color: var(--on-badge);
-  font: 600 calc(11px * var(--text-scale, 1))/calc(18px * var(--text-scale, 1)) var(--sans, system-ui); white-space: nowrap; }
+  font: var(--fw-semibold) var(--fs-meta)/calc(18px * var(--text-scale, 1)) var(--sans, system-ui); white-space: nowrap; }
 .tp-tag.quiet { background: var(--raised); color: var(--muted); box-shadow: var(--mat-rim); }
 .tp-hint { position: absolute; left: 50%; top: var(--sp-2); transform: translateX(-50%); max-width: calc(100% - 24px); padding: var(--sp-15) var(--sp-3); border-radius: var(--r-md);
   background: var(--menu-bg); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--menu-shadow);

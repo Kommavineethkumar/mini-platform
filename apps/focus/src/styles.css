@@ -35,13 +35,13 @@ body {
   font-size: var(--fs-lg);
   font-weight: var(--fw-semibold);
   margin: 0;
-  letter-spacing: -0.015em;
+  letter-spacing: var(--track-title);
   color: var(--ink);
 }
 .masthead p {
   margin: 0;
   text-wrap: balance;
-  font-size: calc(12.5px * var(--text-scale));
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -55,9 +55,9 @@ body {
 }
 .intent {
   margin: 0;
-  font-size: calc(13.5px * var(--text-scale));
+  font-size: var(--fs-body);
   font-weight: var(--fw-medium);
-  letter-spacing: -0.01em;
+  letter-spacing: var(--track-body);
   text-align: center;
   color: var(--ink2);
   max-width: 100%;
@@ -137,7 +137,7 @@ body {
   font-size: min(calc(48px * var(--text-scale)), 23.6cqi);
   font-weight: var(--fw-regular);
   letter-spacing: -0.03em;
-  line-height: 1;
+  line-height: var(--lh-flat);
   font-variant-numeric: tabular-nums;
   color: var(--ink);
   overflow: hidden; /* another length rolls in under its own edge, never over the caption */
@@ -145,7 +145,7 @@ body {
 .dial-caption {
   margin: 0;
   max-width: 140px;
-  font-size: calc(11.5px * var(--text-scale));
+  font-size: var(--fs-meta);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -194,9 +194,10 @@ body {
   padding: var(--sp-05);
   gap: var(--sp-05);
   border-radius: var(--c-seg-r, var(--r-md));
-  background: var(--fill);
-  box-shadow: inset 0 0 0 1px var(--hair);
+  background: var(--c-seg-c, var(--fill2));
 }
+@media (prefers-contrast: more) { .durations { box-shadow: inset 0 0 0 1px var(--hair); } }
+:root[data-contrast="more"] .durations { box-shadow: inset 0 0 0 1px var(--hair); }
 .duration {
   min-height: max(26px, var(--hit-sm));
   padding: 0 11px;
@@ -239,7 +240,7 @@ body {
   border-radius: var(--c-btn-r, var(--r-md));
   cursor: pointer;
   font: inherit;
-  font-size: calc(12.5px * var(--text-scale));
+  font-size: var(--fs-body);
   font-weight: var(--fw-medium);
   color: var(--ink);
   background: var(--c-btn-c, var(--pill));
@@ -286,8 +287,8 @@ body {
 }
 .hint {
   margin: 0;
-  font-size: calc(11.5px * var(--text-scale));
-  color: var(--faint);
+  font-size: var(--fs-meta);
+  color: var(--muted);
 }
 /* The Space hint shows only while the timer card itself has focus, the only time Space works. `visibility` keeps its room, so the card does not jump. */
 .stage-card.timer .hint { visibility: hidden; }
@@ -333,13 +334,15 @@ body {
   flex: 1 1 120px;
   display: grid;
   gap: var(--sp-1);
-  font-size: calc(11.5px * var(--text-scale));
-  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--ink);
 }
 .custom-row label.mins { flex: 0 1 76px; }
 .custom-row input {
   font: inherit;
-  font-size: calc(12.5px * var(--text-scale));
+  font-size: var(--fs-body);
+  font-weight: var(--fw-regular);
   color: var(--ink);
   width: 100%;
   height: max(32px, var(--field-h));
@@ -360,7 +363,7 @@ body {
   align-items: center;
   gap: var(--sp-2);
 }
-.done { margin: 0; text-align: center; text-wrap: balance; overflow-wrap: anywhere; color: var(--ok-ink); font-size: calc(12.5px * var(--text-scale)); }
+.done { margin: 0; text-align: center; text-wrap: balance; overflow-wrap: anywhere; color: var(--ok-ink); font-size: var(--fs-sm); }
 
 /* Quiet inline stats */
 .stats {
@@ -394,9 +397,9 @@ body {
 .week { display: grid; justify-items: center; gap: var(--sp-15); }
 .week h2 {
   margin: 0;
-  font-size: var(--fs-sm);
+  font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
-  color: var(--ink2);
+  color: var(--ink);
 }
 .week-total { margin-inline-start: var(--sp-1); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; color: var(--ink2); }
 .week ul { display: flex; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
@@ -450,15 +453,37 @@ body {
 .note-spare { flex: none; font-variant-numeric: tabular-nums; }
 .note-problem { color: var(--danger-ink); }
 .notes-left { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); min-width: 0; font-size: var(--fs-meta); }
-.notes-left h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.notes-left h3 { margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .in-focus li.note-left { display: grid; justify-content: stretch; justify-items: start; gap: var(--sp-05); }
+.note-left > .note-box { justify-self: stretch; }
+.in-focus > .notes-read { font-size: var(--fs-meta); }
 .focus > .notes-for-me { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 .notes-for-me h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
 .notes-got { display: grid; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
 .note-from { font-weight: var(--fw-medium); color: var(--ink2); }
 .note-when { white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* It can't wait: what comes up under a running block (NowNotesView.tsx), and who may do that (ReachView.tsx). */
+.focus > .now-notes { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); font-size: var(--fs-sm); color: var(--muted); }
+.now-note { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-15); min-width: 0; }
+.now-note .note-acts { gap: var(--sp-2); margin-top: var(--sp-05); }
+.reach-line { margin: 0; font-size: var(--fs-meta); overflow-wrap: anywhere; text-wrap: pretty; }
+.reach-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); max-height: 14em; padding: var(--sp-1); overflow-y: auto; overflow-wrap: anywhere; color: var(--ink2); }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion="reduced"]) :is(.in-focus:not(.calm) li, .coming-due, .notes-for-me) { animation: mini-fade var(--dur-base) var(--ease); }
+  :root:not([data-motion="reduced"]) :is(.in-focus:not(.calm) li, .coming-due, .notes-for-me, .notes-read, .now-note) { animation: mini-fade var(--dur-base) var(--ease); }
+}
+
+/* Finishing in this block: who wants to finish what, and how it went (PromisesView.tsx). The names stand in a column of their own. */
+.focus > .in-block { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.in-block h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.in-block ul { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.in-block li { display: grid; grid-template-columns: minmax(0, 7em) minmax(0, 1fr); gap: 0 var(--sp-3); align-items: baseline; }
+.in-block-who { min-width: 0; overflow-wrap: anywhere; line-height: var(--lh-tight); }
+.in-block-what, .in-block-ask { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); min-width: 0; }
+.in-block-ask { gap: var(--sp-2); margin: 0; padding: 0; border: 0; }
+.in-block > .mini-linkbtn, .in-block-open { justify-self: start; }
+.in-block-came { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) :is(.in-block-ask, .in-block-came) { animation: mini-fade var(--dur-base) var(--ease); }
 }
 
 /* Focus together at a time: the plan whose time has come, those that are coming, and the form for one (FocusTogetherView.tsx). */
@@ -476,6 +501,7 @@ body {
 .propose-row { display: flex; flex-wrap: wrap; gap: var(--sp-15) var(--sp-2); }
 .propose-row label { display: grid; flex: 1 1 132px; gap: var(--sp-05); min-width: 0; } /* Two in a row in every pane: three cut "Every weekday". */
 .propose-row .inp { min-width: 0; }
+.propose-fit { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); font-variant-numeric: tabular-nums; }
 .propose-clash:empty { margin-top: calc(-1 * var(--sp-15)); } /* Stays there for a screen reader, and takes no room. */
 
 /* One line for the note a block came from. */
@@ -493,9 +519,9 @@ body {
 }
 .recent h2 {
   margin: 0;
-  font-size: var(--fs-sm);
+  font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
-  color: var(--ink2);
+  color: var(--ink);
 }
 .recent ul {
   margin: 0;
@@ -514,7 +540,7 @@ body {
   margin: 0;
   padding: var(--sp-2) var(--sp-3);
   border-radius: var(--r-md);
-  font-size: calc(12.5px * var(--text-scale));
+  font-size: var(--fs-sm);
   color: var(--danger-ink);
   background: var(--danger-wash);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger-ink) 25%, transparent);
@@ -525,7 +551,7 @@ body {
   margin: var(--sp-2) 0 0;
   padding: var(--sp-2) var(--sp-3);
   border-radius: var(--r-md);
-  font-size: calc(12.5px * var(--text-scale)); /* style-ok: the same size as .error above */
+  font-size: var(--fs-sm);
   text-align: left;
   color: var(--danger-ink);
   background: var(--danger-wash);
@@ -585,7 +611,7 @@ body {
 /* Start from your tasks: a quiet list under the Start button (FocusTasksView.tsx). */
 /* One column that may shrink, so a long title is cut inside it and never runs past the pane. */
 .lab-tasks { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); width: 100%; max-width: 320px; justify-items: start; }
-.lab-tasks h3 { margin: 0; padding-inline: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.lab-tasks h3 { margin: 0; padding-inline: var(--sp-2); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .lab-tasks ul { width: 100%; margin: 0; padding: 0; list-style: none; }
 .lab-tasks > .mini-linkbtn { margin-inline-start: var(--sp-2); }
 .lab-task {
@@ -653,7 +679,7 @@ body {
 
 /* Plan a few blocks: the list on the setup screen, and what comes after the block that runs (BlockPlanView.tsx). */
 .plan { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); width: 100%; max-width: 320px; justify-items: center; }
-.plan h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.plan h3 { margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .plan ol { width: 100%; margin: 0; padding: 0; list-style: none; }
 .plan-row { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); padding-block: var(--sp-15); }
 .plan-row + .plan-row { border-top: 1px solid var(--hair); }
@@ -817,3 +843,5 @@ body {
   .goal-chart i { background: CanvasText; forced-color-adjust: none; }
   .goal-chart [data-when="today"] i { background: Highlight; }
 }
+/* The two ways out of the list, and what came of a press. */
+.spent-out { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); }

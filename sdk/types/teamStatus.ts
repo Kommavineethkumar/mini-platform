@@ -56,6 +56,19 @@ export function parseCover(v: unknown, by: string): Cover | undefined {
 }
 export const coverValue = (c: Cover): Record<string, unknown> => { const note = cleanLines(c.note, NOTE_MAX); return { id: c.id, name: cleanStatus(c.name), ...(note ? { note } : {}) }; };
 
+/** What the one who covered writes down for them, for when they are back: an entry of the workspace's core room `starters`. */
+export interface Back { id: string; seq: number; to: string; by: { id: string; name: string }; at: number; words: string }
+export const BACK_MAX = 2000;
+export const backId = (to: string, by: string): string => `back-${to}~${by}`;
+export function parseBack(e: CoreEntry): Back | null {
+  const m = /^back-([^~]+)~([^~]+)$/.exec(e.id), v = e.value;
+  // The Portal says who wrote it: one whose id names somebody else is nobody's word.
+  if (!m || m[2] !== e.by || m[1] === e.by || !isObj(v) || v.v !== 1) return null;
+  const words = cleanLines(v.words, BACK_MAX);
+  return words ? { id: e.id, seq: e.seq, to: m[1], by: { id: e.by, name: cleanStatus(v.byName) || "A teammate" }, at: e.at, words } : null;
+}
+export const backValue = (words: string, byName: string): Record<string, unknown> => ({ v: 1, byName, words: cleanLines(words, BACK_MAX) });
+
 // ------------------------------------------------------------------ days, in this computer's time zone
 
 const two = (n: number): string => String(n).padStart(2, "0");

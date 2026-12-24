@@ -261,6 +261,7 @@ the installed copy stays and the history says why.
 | `timeoutMs?` | `number` | Per-call timeout for worker handlers (default 30000, at most 600000). |
 | `view?` | `string` | The view that answers a `handler: "ui"` action (a view id; CONTRACT § 5). The shell asks that view's frame first. |
 | `reads?` | `"sealed"` | `"sealed"`: returns the person's sealed content; CLI, MCP and cross-app callers need an approval (D7). |
+| `asks?` | `"every-time"` | `"every-time"`: the person is asked before every single run Mini's Agent starts, whatever a rule, a mode or an earlier yes says, and only from a chat they are in. Outside agents, other apps and runs with nobody there are refused. The worker's `describeCall` handler says what the run will do (CONTRACT § 4.2). |
 | `card?` | `ActionCardHint` | Hints for the approval card (TRUST-SPEC.md 5.8, TRUST-HOST.md Part 2). All optional; the host states the cells. |
 | `preview?` | `ActionPreviewText` | What the action would do, as one sentence with `{key}` placeholders from its input, drawn by the shell from what was typed (never by running the app). Optional; invalid ones are ignored. See `./actionPreview` and CONTRACT § 3 "Action previews". |
 <!-- sdk:end -->

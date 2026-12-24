@@ -262,7 +262,7 @@ describe("More", () => {
     expect([more().getAttribute("aria-expanded"), inside()]).toEqual(["false", []]);
     act(() => more().click());
     expect(more().getAttribute("aria-expanded")).toBe("true");
-    expect(inside()).toEqual(["Discussions", "What changed", "Team shelf", "Who to ask…", "Hand over your work…", "Going away…"]);
+    expect(inside()).toEqual(["Discussions", "What changed", "Team shelf", "Meet your team…", "Who to ask…", "Hand over your work…", "Going away…"]);
     expect(document.activeElement?.textContent).toBe("Discussions");
     press("Escape");
     expect([dialog() !== null, inside(), document.activeElement === more()]).toEqual([true, [], true]);
@@ -280,7 +280,7 @@ describe("More", () => {
     viewer.accounts[0].orgs[0].workspaces[0].role = "viewer";
     act(() => { contexts.value = viewer; });
     act(() => more().click());
-    expect(inside()).toEqual(["Discussions", "What changed", "Team shelf", "Who to ask…"]);
+    expect(inside()).toEqual(["Discussions", "What changed", "Team shelf", "Meet your team…", "Who to ask…"]);
     act(() => { joining.joinItem.value = { app: CANVAS.id, key: "plan", title: "Launch plan" } as never; joining.canAsk.value = [bo]; });
     act(() => button("Ask to join you").click());
     expect(must(dialog()).querySelector(".people-who")).toBeNull();
