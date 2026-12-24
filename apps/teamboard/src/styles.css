@@ -619,6 +619,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .work-found .lbl { margin: 0; }
 .work-found .dep-pick > li { min-width: 0; }
 .work-row { gap: var(--sp-2); }
+.dep-find > .inp { text-overflow: ellipsis; }
 .work-more { color: var(--muted); }
 .gate { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-body); }
 .gate-p { margin: 0; }
