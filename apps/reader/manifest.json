@@ -742,6 +742,27 @@
       "title": "Labs: Team highlights",
       "description": "In a team workspace, share the passages you highlight in a PDF, and your notes on them. Teammates who have the same file and share theirs see each other's highlights on the page, in the reading view and in the Study panel, each in the person's colour with a mark of its own, and can reply. What came since you last looked is marked new. Nothing is sent until you choose to share, and the file itself never is. PDFs only. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsFillPdf",
+      "type": "boolean",
+      "title": "Labs: Fill in a PDF",
+      "description": "Adds “Fill in…” to a PDF. Type into its form fields and tick its boxes, or put words, ticks and dates anywhere on a page that has no fields. What you typed is kept on this device until you finish. You save it as a copy, and the PDF you opened stays as it is. Nothing is sent or signed for you. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsSearchPdfs",
+      "type": "boolean",
+      "title": "Labs: Search all your PDFs at once",
+      "description": "Adds “Search all PDFs…” to Reader. It looks for your words in every PDF of the workspace, or the ones you pick, and shows each place with its page and the line around it. Press one to open the PDF there with the word marked, then go on to the next. The text is read on this device and remembered so the next search is quick. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsMarkedCopy",
+      "type": "boolean",
+      "title": "Labs: Take your highlights with you",
+      "description": "Adds “Save with highlights…” to a PDF you have marked. It saves a copy with your highlights and notes in it, which other PDF apps show too. Choose which ones go in, add a first page that lists them by page, or save only the list as text. The PDF you opened stays as it is, and everything happens on this device. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "capabilities": [

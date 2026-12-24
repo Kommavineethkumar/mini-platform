@@ -35,14 +35,14 @@
     ]
   },
   "summary": {
-    "components": 457,
+    "components": 462,
     "byEcosystem": {
       "rust": 393,
-      "js": 59,
+      "js": 64,
       "native": 5
     },
     "byLicenceRelied": {
-      "0BSD": 1,
+      "0BSD": 2,
       "Apache-2.0": 5,
       "Apache-2.0 AND ISC": 1,
       "Apache-2.0 AND MIT": 1,
@@ -55,8 +55,9 @@
       "ISC": 2,
       "ISC AND MIT": 1,
       "LicenseRef-PublicDomain-SQLite": 1,
-      "MIT": 405,
+      "MIT": 408,
       "MIT AND Unicode-3.0": 2,
+      "MIT AND Zlib": 1,
       "MPL-2.0": 1,
       "OFL-1.1": 2,
       "Unicode-3.0": 15,
@@ -66,7 +67,9 @@
     },
     "byDeclaredExpression": {
       "(Apache-2.0 OR MIT) AND BSD-3-Clause": 1,
+      "(MIT AND Zlib)": 1,
       "(MIT OR Apache-2.0) AND Unicode-3.0": 2,
+      "0BSD": 1,
       "0BSD OR MIT OR Apache-2.0": 1,
       "Apache-2.0": 5,
       "Apache-2.0 / MIT": 1,
@@ -85,7 +88,7 @@
       "ISC": 2,
       "ISC AND MIT": 1,
       "LicenseRef-PublicDomain-SQLite": 1,
-      "MIT": 150,
+      "MIT": 153,
       "MIT AND BSD-3-Clause": 1,
       "MIT OR Apache-2.0": 171,
       "MIT OR Apache-2.0 OR Zlib": 3,
@@ -9643,6 +9646,59 @@
     },
     {
       "kind": "js",
+      "name": "@pdf-lib/standard-fonts",
+      "version": "1.0.0",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/files",
+        "apps/reader"
+      ],
+      "source": "npm",
+      "repository": "https://github.com/Hopding/standard-fonts",
+      "homepage": "https://github.com/Hopding/standard-fonts",
+      "copyright": [
+        "Copyright (c) 2018 Andrew Dillon"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
+      "name": "@pdf-lib/upng",
+      "version": "1.0.1",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/files",
+        "apps/reader"
+      ],
+      "source": "npm",
+      "repository": "https://github.com/Hopding/upng",
+      "copyright": [
+        "Copyright (c) 2017 Photopea"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
       "name": "@preact/signals",
       "version": "2.11.4",
       "declaredLicense": "MIT",
@@ -9656,6 +9712,7 @@
       ],
       "usedBy": [
         "apps/agent",
+        "apps/articles",
         "apps/belongings",
         "apps/bills",
         "apps/browser",
@@ -9677,6 +9734,7 @@
         "apps/keepintouch",
         "apps/moldable",
         "apps/notes",
+        "apps/people",
         "apps/portal",
         "apps/reader",
         "apps/recipes",
@@ -9722,6 +9780,7 @@
       ],
       "usedBy": [
         "apps/agent",
+        "apps/articles",
         "apps/belongings",
         "apps/bills",
         "apps/browser",
@@ -9743,6 +9802,7 @@
         "apps/keepintouch",
         "apps/moldable",
         "apps/notes",
+        "apps/people",
         "apps/portal",
         "apps/reader",
         "apps/recipes",
@@ -9979,6 +10039,59 @@
     },
     {
       "kind": "js",
+      "name": "pako",
+      "version": "1.0.11",
+      "declaredLicense": "(MIT AND Zlib)",
+      "licenseRelied": [
+        "MIT",
+        "Zlib"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/files",
+        "apps/reader"
+      ],
+      "source": "npm",
+      "repository": "nodeca/pako",
+      "homepage": "https://github.com/nodeca/pako",
+      "copyright": [],
+      "texts": [
+        "1d5717ef945c"
+      ]
+    },
+    {
+      "kind": "js",
+      "name": "pdf-lib",
+      "version": "1.17.1",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/files",
+        "apps/reader"
+      ],
+      "source": "npm",
+      "repository": "https://github.com/Hopding/pdf-lib",
+      "homepage": "https://pdf-lib.js.org",
+      "copyright": [
+        "Copyright (c) 2019 Andrew Dillon"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
       "name": "pdfjs-dist",
       "version": "4.5.136",
       "declaredLicense": "Apache-2.0",
@@ -10019,6 +10132,7 @@
       ],
       "usedBy": [
         "apps/agent",
+        "apps/articles",
         "apps/belongings",
         "apps/bills",
         "apps/browser",
@@ -10040,6 +10154,7 @@
         "apps/keepintouch",
         "apps/moldable",
         "apps/notes",
+        "apps/people",
         "apps/portal",
         "apps/reader",
         "apps/recipes",
@@ -10094,6 +10209,33 @@
       ],
       "texts": [
         "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
+      "name": "tslib",
+      "version": "1.14.1",
+      "declaredLicense": "0BSD",
+      "licenseRelied": [
+        "0BSD"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/files",
+        "apps/reader"
+      ],
+      "source": "npm",
+      "repository": "https://github.com/Microsoft/tslib",
+      "homepage": "https://www.typescriptlang.org/",
+      "copyright": [
+        "Copyright (c) Microsoft Corporation."
+      ],
+      "texts": [
+        "08e6cbaeaf49"
       ]
     },
     {
@@ -10295,6 +10437,10 @@
     "16f758f37ffa": {
       "license": null,
       "text": "Copyrights in the Rand project are retained by their contributors. No\ncopyright assignment is required to contribute to the Rand project.\n\nFor full authorship information, see the version control history.\n\nExcept as otherwise noted (below and/or in individual files), Rand is\nlicensed under the Apache License, Version 2.0 <LICENSE-APACHE> or\n<http://www.apache.org/licenses/LICENSE-2.0> or the MIT license\n<LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option."
+    },
+    "1d5717ef945c": {
+      "license": "MIT",
+      "text": "(The MIT License)\n\nCopyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in\nall copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN\nTHE SOFTWARE."
     },
     "1e3ba2e37335": {
       "license": null,
@@ -10544,6 +10690,10 @@
     }
   ],
   "vendoredFiles": [
+    {
+      "file": "apps/browser/test-pages/player/film.webm",
+      "kind": "binary asset"
+    },
     {
       "file": "apps/reader/vendor/pdfjs/pdf.min.mjs",
       "kind": "vendored library"

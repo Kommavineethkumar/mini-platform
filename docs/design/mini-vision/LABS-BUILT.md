@@ -79,6 +79,17 @@ The names here are the design hub's. On screen each lab has a plain name (`ui/sh
 | Crop and resize a picture | Files app setting `labsPictureEdit` | Files: pick a picture, then "Edit picture…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
 | See Word, Excel, sound and video | Files app setting `labsKinds` | Files: pick a Word, Excel, PowerPoint, sound or video file | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
 | Find a file you half remember | Files app setting `labsFinder` | Files: the folder's More, "Find a file…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
+| Text that looks like what it means | Notes app setting `labsLiveMarks` | Open note: Write | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
+| Bring a note back later | Notes app setting `labsBringBack` | Open note: More, "Bring back…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
+| Move words to another note | Notes app setting `labsMoveWords` | Open note: choose lines, then More, "Move to another note…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
+| See your notes as cards | Notes app setting `labsCards` | Notes list: the sort menu, "Show as cards" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
+| Join and split PDFs | Files app setting `labsPdfPages` | Files: a PDF's More, "Arrange pages…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
+| Files to come back to | Files app setting `labsFlags` | Files: a file's More, "Mark…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
+| Start a folder the way you always do | Files app setting `labsFolderSetup` | Files: the folder's More, "New from a layout…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
+| What is new here | Files app setting `labsNewHere` | Files: the folder's More, "What is new here…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
+| Fill in a PDF | Reader app setting `labsFillPdf` | Reader: an open PDF's More, "Fill in…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
+| Search all your PDFs at once | Reader app setting `labsSearchPdfs` | Reader: the start page, "Search all PDFs…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
+| Take your highlights with you | Reader app setting `labsMarkedCopy` | Reader: a marked PDF's More, "Save with highlights…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
 | Shared files | Files app setting `labsShelf` | Files, in a team workspace: a file's More › Share with …, and the folder's More › Shared files; an open one can be discussed, handed over and gone to; a dot marks what is new | Off: copies up to 2 MB, no notice outside Files |
 
 | Gathered highlights | Browser app setting `labsGathered` | Browser, in Reader | Off: needs a check in a running Mini |

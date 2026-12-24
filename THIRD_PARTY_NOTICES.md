@@ -3,7 +3,7 @@
 
 Mini includes software written by other people. This file lists it and reproduces the licences that require it. Mini itself is licensed under the Apache License 2.0 (see the LICENSE and NOTICE files); this file is about everything else.
 
-It covers 457 components that ship in Mini's downloads: 393 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 59 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 3 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
+It covers 462 components that ship in Mini's downloads: 393 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 64 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 3 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
 
 Where a component offers a choice of licences (for example "MIT OR Apache-2.0"), Mini relies on the one named in the "relied on" column of the summary and reproduces that text. The machine-readable version of this list is `third-party-licenses.json`.
 
@@ -11,18 +11,18 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 
 | Licence relied on | Rust crates | JavaScript packages | Native and fonts | Total |
 | --- | ---: | ---: | ---: | ---: |
-| MIT | 347 | 58 | 0 | 405 |
+| MIT | 347 | 61 | 0 | 408 |
 | Unicode-3.0 | 15 | 0 | 0 | 15 |
 | Unlicense | 6 | 0 | 0 | 6 |
 | Apache-2.0 | 4 | 1 | 0 | 5 |
 | BSD-3-Clause | 3 | 0 | 1 | 4 |
+| 0BSD | 1 | 1 | 0 | 2 |
 | BSD-3-Clause AND MIT | 2 | 0 | 0 | 2 |
 | CDLA-Permissive-2.0 | 2 | 0 | 0 | 2 |
 | ISC | 2 | 0 | 0 | 2 |
 | MIT AND Unicode-3.0 | 2 | 0 | 0 | 2 |
 | OFL-1.1 | 0 | 0 | 2 | 2 |
 | Zlib | 2 | 0 | 0 | 2 |
-| 0BSD | 1 | 0 | 0 | 1 |
 | Apache-2.0 AND ISC | 1 | 0 | 0 | 1 |
 | Apache-2.0 AND MIT | 1 | 0 | 0 | 1 |
 | BSD-2-Clause | 1 | 0 | 0 | 1 |
@@ -30,9 +30,10 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 | CC0-1.0 | 1 | 0 | 0 | 1 |
 | ISC AND MIT | 0 | 0 | 1 | 1 |
 | LicenseRef-PublicDomain-SQLite | 0 | 0 | 1 | 1 |
+| MIT AND Zlib | 0 | 1 | 0 | 1 |
 | MPL-2.0 | 1 | 0 | 0 | 1 |
 | bzip2-1.0.6 | 1 | 0 | 0 | 1 |
-| **Total** | 393 | 59 | 5 | 457 |
+| **Total** | 393 | 64 | 5 | 462 |
 
 ## Components under file-level copyleft
 
@@ -44,9 +45,9 @@ These are under the Mozilla Public License 2.0. Mini ships them unmodified. Unde
 
 ### MIT
 
-412 components, 8 versions of the text.
+416 components, 9 versions of the text.
 
-#### MIT text 1 of 8
+#### MIT text 1 of 9
 
 ```text
 Permission is hereby granted, free of charge, to any
@@ -120,6 +121,8 @@ Applies to:
 * @lezer/xml 1.0.7 - Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * @lezer/yaml 1.1.0 - Copyright (C) 2024 by Marijn Haverbeke <marijnh@gmail.com> and others
 * @marijn/find-cluster-break 1.0.4 - Copyright (C) 2024 by Marijn Haverbeke <marijn@haverbeke.berlin>
+* @pdf-lib/standard-fonts 1.0.0 - Copyright (c) 2018 Andrew Dillon
+* @pdf-lib/upng 1.0.1 - Copyright (c) 2017 Photopea
 * @preact/signals 2.11.4 - Copyright (c) 2022-present Preact Team
 * @preact/signals-core 1.14.5 - Copyright (c) 2022-present Preact Team
 * @xterm/addon-fit 0.11.0 - Copyright (c) 2019, The xterm.js authors (https://github.com/xtermjs/xterm.js)
@@ -336,6 +339,7 @@ Applies to:
 * parking_lot 0.12.5 (linux, windows only) - Copyright (c) 2016 The Rust Project Developers
 * parking_lot_core 0.9.12 (linux, windows only) - Copyright (c) 2016 The Rust Project Developers
 * password-hash 0.6.1 - Copyright (c) 2020-2026 RustCrypto Developers
+* pdf-lib 1.17.1 - Copyright (c) 2019 Andrew Dillon
 * percent-encoding 2.3.2 - Copyright (c) 2013-2025 The rust-url developers
 * phc 0.6.1 - Copyright (c) 2021-2026 The RustCrypto Project Developers
 * pin-project-lite 0.2.17
@@ -472,7 +476,7 @@ Applies to:
 * zvariant 5.15.1 (linux only) - Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 * zvariant_utils 4.2.0 (linux only)
 
-#### MIT text 2 of 8
+#### MIT text 2 of 9
 
 ```text
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -511,7 +515,7 @@ Applies to:
 * windows-version 0.1.7 (windows only) - Copyright (c) Microsoft Corporation.
 * windows_x86_64_msvc 0.52.6 (windows only) - Copyright (c) Microsoft Corporation.
 
-#### MIT text 3 of 8
+#### MIT text 3 of 9
 
 ```text
 MIT License
@@ -540,7 +544,7 @@ Applies to:
 * fdeflate 0.3.7 (linux, macos only)
 * simdutf8 0.1.5
 
-#### MIT text 4 of 8
+#### MIT text 4 of 9
 
 ```text
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -590,7 +594,7 @@ Applies to:
 * atomic-waker 1.1.2 [LICENSE-THIRD-PARTY] - Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
 * futures-lite 2.6.1 (linux only) [LICENSE-THIRD-PARTY] - Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
 
-#### MIT text 5 of 8
+#### MIT text 5 of 9
 
 ```text
 rust-lang/libm as a whole is available for use under the MIT license:
@@ -650,7 +654,37 @@ Applies to:
 
 * dpi 0.1.2 [LICENSE-LIBM-MIT]
 
-#### MIT text 6 of 8
+#### MIT text 6 of 9
+
+```text
+(The MIT License)
+
+Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+Applies to:
+
+* pako 1.0.11
+
+#### MIT text 7 of 9
 
 ```text
 This work is derived in part from the `linked-hash-map` crate, Copyright (c)
@@ -685,7 +719,7 @@ Applies to:
 
 * hashlink 0.12.2
 
-#### MIT text 7 of 8
+#### MIT text 8 of 9
 
 ```text
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -711,7 +745,7 @@ Applies to:
 
 * ntapi 0.4.3 (windows only)
 
-#### MIT text 8 of 8
+#### MIT text 9 of 9
 
 ```text
 Permission is hereby granted, free of charge, to any
@@ -1389,7 +1423,7 @@ Applies to:
 
 ### 0BSD
 
-1 component.
+2 components.
 
 ```text
 Permission to use, copy, modify, and/or distribute this software for
@@ -1407,6 +1441,7 @@ OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 Applies to:
 
 * adler2 2.0.1 - Copyright (C) Jonas Schievink <jonasschievink@gmail.com>
+* tslib 1.14.1 - Copyright (c) Microsoft Corporation.
 
 ### CC0-1.0
 
@@ -3330,6 +3365,8 @@ Every component, with the licence it declares. Packages are listed by name and v
 | @lezer/xml | 1.0.7 | JavaScript | MIT | MIT | all |
 | @lezer/yaml | 1.1.0 | JavaScript | MIT | MIT | all |
 | @marijn/find-cluster-break | 1.0.4 | JavaScript | MIT | MIT | all |
+| @pdf-lib/standard-fonts | 1.0.0 | JavaScript | MIT | MIT | all |
+| @pdf-lib/upng | 1.0.1 | JavaScript | MIT | MIT | all |
 | @preact/signals | 2.11.4 | JavaScript | MIT | MIT | all |
 | @preact/signals-core | 1.14.5 | JavaScript | MIT | MIT | all |
 | @xterm/addon-fit | 0.11.0 | JavaScript | MIT | MIT | all |
@@ -3340,9 +3377,12 @@ Every component, with the licence it declares. Packages are listed by name and v
 | @xterm/xterm | 6.0.0 | JavaScript | MIT | MIT | all |
 | codemirror | 6.0.2 | JavaScript | MIT | MIT | all |
 | crelt | 1.0.7 | JavaScript | MIT | MIT | all |
+| pako | 1.0.11 | JavaScript | (MIT AND Zlib) | MIT AND Zlib | all |
+| pdf-lib | 1.17.1 | JavaScript | MIT | MIT | all |
 | pdfjs-dist | 4.5.136 | JavaScript (vendored) | Apache-2.0 | Apache-2.0 | all |
 | preact | 10.29.8 | JavaScript | MIT | MIT | all |
 | style-mod | 4.1.4 | JavaScript | MIT | MIT | all |
+| tslib | 1.14.1 | JavaScript | 0BSD | 0BSD | all |
 | uqr | 0.1.3 | JavaScript | MIT | MIT | all |
 | w3c-keyname | 2.2.8 | JavaScript | MIT | MIT | all |
 | Google Sans | 14.000 | Font | OFL-1.1 | OFL-1.1 | all |
@@ -3358,4 +3398,4 @@ Every component, with the licence it declares. Packages are listed by name and v
   * **Google Sans Code** 7.001, OFL-1.1 (Copyright 2025 The Google Sans Code Project Authors (github.com/googlefonts/googlesans-code)): Variable Latin monospace font in ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2, tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2 and tools/site-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2. SIL Open Font License 1.1: the font may be bundled and redistributed with software, may not be sold by itself, and a modified version must stay under the same licence.
 * Any other text (characters outside those fonts, or a font that does not load) uses the fonts already on the computer (system UI fonts, then a monospace stack); none of them is copied into Mini.
 * The Mini icon, tray icons and store images are drawn for Mini (the layers in `assets/brand/mini/`). They are Mini's own work, not third-party material, and are not covered by the licences above. The interface icons in `ui/kit/src/icons.ts` are the exception: they are generated from Lucide (ISC, with some glyphs from Feather, MIT) and listed above with their notices.
-* Vendored third-party source files in the repository: apps/reader/vendor/pdfjs/pdf.min.mjs, apps/reader/vendor/pdfjs/pdf.worker.min.mjs, tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2, tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2, tools/site-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2, tools/site-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2, ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2, ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2.
+* Vendored third-party source files in the repository: apps/browser/test-pages/player/film.webm, apps/reader/vendor/pdfjs/pdf.min.mjs, apps/reader/vendor/pdfjs/pdf.worker.min.mjs, tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2, tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2, tools/site-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2, tools/site-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2, ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2, ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2.

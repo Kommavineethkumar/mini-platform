@@ -14,6 +14,7 @@
     "@mini/kit": "workspace:*",
     "@mini/sdk": "workspace:*",
     "@mini/types": "workspace:*",
+    "pdf-lib": "1.17.1",
     "preact": "10.29.8"
   },
   "devDependencies": {
