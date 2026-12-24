@@ -138,7 +138,11 @@ describe("nothing found has a way on", () => {
     expect(root.textContent).toContain("No file matches");
     expect([...root.querySelectorAll("button")].some((b) => b.textContent?.startsWith("New file “"))).toBe(false);
     await find("plans/zz.md");
-    await push(buttonNamed("New file “plans/zz.md”"));
+    const make = buttonNamed("New file “plans/zz.md”");
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    make?.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(false); // so the browser presses the button
+    await push(make);
     expect(root.querySelector('input[aria-label="Go to file"]')).toBeNull();
     const name = await vi.waitFor(() => { const i = [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input')].find((x) => x.value === "plans/zz.md"); if (!i) throw new Error("no name yet"); return i; });
     expect(at()).toBe(name);

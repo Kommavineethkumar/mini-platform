@@ -59,7 +59,8 @@ function Chooser({ kind, title, sub, place, file, taken, problem, opening, onCho
   // Two lists to compare are most often called alike: "Prices June" and "Prices July".
   const files = [...lately.map((r) => ({ path: r.path, unsaved: r.unsaved })), ...rest.map((f) => ({ path: f.path, unsaved: undefined }))].sort((a, b) => (kind === "compare" ? common(b) - common(a) : 0));
   const shown = all || words.trim() ? files : files.slice(0, FIRST), waiting = recent === null || (look.state === "looking" && !look.files.length), none = !open.length && !sheets.length && !files.length;
-  const box = useStart(!none, ".files-open");
+  // With a box to find one, typing is the quickest way: the keyboard starts there, and Down goes on to the files.
+  const start = ".start-find .inp, .files-open", box = useStart(!none, start);
   const computer = <><input ref={input} type="file" accept=".csv,.tsv,.xlsx" class="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => { const i = e.currentTarget, f = i.files?.[0]; i.value = ""; if (f) onChoose({ is: "computer", file: f }); }} /><Button onClick={() => input.current?.click()}>From this computer</Button></>;
   const body = () => opening ? <div class="bring bring-wait" role="status">{slow && <><Spinner size={18} label="" /><p>Opening the other table…</p>{opening.done > 0 && opening.done < 1 && <ProgressLine value={opening.done} color="var(--accent)" label="Opening the other table" style={{ width: 200 }} />}<Button onClick={onStop}>Stop</Button></>}</div> : (
     <div class="bring bring-choose" ref={box}>
@@ -72,7 +73,7 @@ function Chooser({ kind, title, sub, place, file, taken, problem, opening, onCho
       {none && !waiting && <p class="start-note" role="status">{words.trim() ? `No table has “${words.trim()}” in its name.` : "There is no other table in this workspace. Choose one from this computer."}</p>}
     </div>
   );
-  return <Dialog title={title} sub={sub} width={720} first=".files-open" onClose={onClose} footer={opening ? undefined : <>{computer}<span class="grow" /></>}>{body()}</Dialog>;
+  return <Dialog title={title} sub={sub} width={720} first={start} onClose={onClose} footer={opening ? undefined : <>{computer}<span class="grow" /></>}>{body()}</Dialog>;
 }
 const Pick = ({ name, note, onPick }: { name: string; note: string; onPick: () => void }) => <li><button type="button" class="files-open" onClick={onPick} title={name}><Icon name="grid" size={15} /><span class="files-name">{name}</span><span class="files-folder">{note}</span></button></li>;
 
