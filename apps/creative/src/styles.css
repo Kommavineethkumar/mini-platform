@@ -205,7 +205,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media (hover: none) { .creative-app .row-tools { opacity: 1; } }
 .creative-app .sessions .more-rows { margin-top: var(--sp-15); }
 /* A long list's search: one quiet field above the sections, and a plain state when nothing matches. */
-.creative-app .session-search { margin: 0 var(--sp-3) var(--sp-1); max-width: 420px; animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
+/* The field stops at a comfortable width; the kinds under it have the column, so they stay on one line. */
+.creative-app .session-search > :first-child { max-width: 420px; }
+.creative-app .session-search { margin: 0 var(--sp-3) var(--sp-1); animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .no-match { animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 /* A session on now: a small dot beside the word Live (never the dot alone), its time left, and a Join pill. */
 .creative-app .live-mark { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--danger-ink); font-weight: var(--fw-semibold); }
@@ -888,7 +890,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-offer .offer-from { display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-md); background: var(--fill); color: var(--muted); font-size: var(--fs-sm); }
 .creative-offer .offer-from-text { flex: 1; min-width: 0; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-offer .offer-kind { display: flex; flex-direction: column; gap: var(--sp-1); }
-.creative-offer .offer-kind > .mini-seg { align-self: flex-start; }
+.creative-offer .offer-kind > .mini-seg { align-self: flex-start; max-width: 100%; }
 .creative-offer .offer-label { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
 .creative-offer .offer-cards { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .creative-offer .offer-count { margin: 0; font-size: var(--fs-sm); }
