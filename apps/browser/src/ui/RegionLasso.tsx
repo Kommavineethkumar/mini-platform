@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { REGION_KEYS_TIP, REGION_TIP, regionByKey, regionOf, type Point, type Rect } from "../core/regionLasso";
 import { askAboutRegion, cancelRegionLasso, copyRegion, dropStaleRegion, finishRegion, regionLasso, saveRegionText } from "../regionLasso";
+import { markupOn, startMarkup } from "../markup/live";
 import { occlude } from "../shell";
 import { pages } from "../pages";
 import { activeTab, tabs } from "../state";
@@ -109,6 +110,7 @@ function Layer({ focusFrom }: { focusFrom?: Element | null }) {
           <h4 class="region-title">Part selected <span class="muted">· {partOfPage(st.rect, b)}</span></h4>
           <div class="region-acts">
             <Button kind="primary" size="sm" icon="agent" busy={!!st.asking} disabled={!!st.reading || !!st.copying} onClick={() => void askAboutRegion()}>Ask about it</Button>
+            {markupOn.value && <Button size="sm" icon="edit" disabled={!!st.asking || !!st.reading || !!st.copying} onClick={() => { const { tabId, rect, bounds } = st; cancelRegionLasso(); void startMarkup(tabId, { rect, bounds }); }}>Mark it up</Button>}
             <Button size="sm" icon="copy" busy={!!st.copying} disabled={!!st.asking || !!st.reading} onClick={() => void copyRegion()}>Copy image</Button>
             <Button size="sm" icon="note" busy={!!st.reading} disabled={!!st.asking || !!st.copying} onClick={() => void saveRegionText()}>Save text to Notes</Button>
             <Button size="sm" kind="ghost" onClick={cancelRegionLasso}>Cancel</Button>

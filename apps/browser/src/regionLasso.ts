@@ -15,7 +15,7 @@ import { mini } from "./mini";
 import { capturePageRect, evalIn, pageContainerRect, pages, type PageInfo } from "./pages";
 import { tabs } from "./state";
 
-type PageVisit = Pick<PageInfo, "wvId" | "loadStart" | "loadCompletion">;
+export type PageVisit = Pick<PageInfo, "wvId" | "loadStart" | "loadCompletion">;
 interface Base { tabId: string; url: string; bounds: Rect; visit: PageVisit }
 export type RegionState =
   | ({ phase: "starting" } & Base)
@@ -86,12 +86,12 @@ const live: RegionDeps = {
 };
 
 const tabOf = (id: string) => tabs.peek().tabs.find((t) => t.id === id);
-const visitOf = (tabId: string): PageVisit => {
+export const visitOf = (tabId: string): PageVisit => {
   const page = pages.peek()[tabId];
   return { wvId: page?.wvId, loadStart: page?.loadStart, loadCompletion: page?.loadCompletion };
 };
 /** A reload can replace what was pictured without changing the address or view. */
-const still = (s: Base) => {
+export const still = (s: Pick<Base, "tabId" | "url" | "visit">) => {
   const t = tabOf(s.tabId);
   if (!t || t.url !== s.url || !canLassoRegion(t)) return;
   const current = visitOf(s.tabId);
