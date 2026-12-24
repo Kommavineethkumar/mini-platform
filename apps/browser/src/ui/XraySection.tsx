@@ -110,6 +110,10 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
   const [saved, setSaved] = useState<CutSaved | null>(null);
   const loadingNow = useRef(loading);
   loadingNow.current = loading;
+  // The view ID can survive a reload. Retire any counts read across an observed load boundary before
+  // its callback can paint or update the address mark for a newer document.
+  const countsVisit = useRef({ wvId, loading });
+  if (countsVisit.current.wvId !== wvId || countsVisit.current.loading !== loading) countsVisit.current = { wvId, loading };
   // Round seventy-three: which read this is (0 when the panel opened), and its confirmation for the active view.
   const [readNo, setReadNo] = useState(0);
   const [refreshed, setRefreshed] = useState<{ readNo: number; wvId: string }>();
@@ -130,17 +134,18 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
   };
   useEffect(() => {
     let live = true;
+    const visit = countsVisit.current;
     const again = readNo > 0;
     const receipt = again ? { readNo, wvId } : undefined;
     automaticRead.current = receipt;
     wv.origins(wvId).then(
       (r) => {
-        if (!live) return;
+        if (!live || countsVisit.current !== visit) return;
         setFailed(null); setX(xrayOf(r)); setRaw(r); noteStopped(wvId, r);
         if (receipt && automaticRead.current === receipt) setRefreshed(receipt);
       },
       (e: { code?: string; message?: string }) => {
-        if (!live) return;
+        if (!live || countsVisit.current !== visit) return;
         // A failed read again takes the earlier load's figures away, so they are never shown as this load's.
         if (again) { setX(null); setRaw(null); setRefreshed(undefined); }
         setFailed(isUnsupported(e) ? "This page's engine can't show this." : "Couldn't read this page's requests just now.");
@@ -163,10 +168,11 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
       reading = true;
       // A new site is timed by when this read was asked for, not when its answer came back.
       const asked = Date.now();
+      const visit = countsVisit.current;
       wv.origins(wvId).then(
         (r) => {
           reading = false;
-          if (!live) return;
+          if (!live || countsVisit.current !== visit) return;
           const next = xrayOf(r);
           setX(next); setRaw(r); noteStopped(wvId, r);
           if (r.since !== watch.base.since) { seenSoFar.current = null; setWatch({ base: watchBase(next, r.since), started: watch.started, from: Date.now() }); setSeen({}); setWatchNote(WATCH_RELOADED); return; }
@@ -177,7 +183,7 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
           seenSoFar.current = { key: keepKey, wvId, base: watch.base, from: watch.from, started: watch.started, delta: d, seen: seenNow };
           setSeen(seenNow);
         },
-        () => { reading = false; if (live) { keepSeen(); setWatch(null); setWatchNote(WATCH_FAILED); } },
+        () => { reading = false; if (live && countsVisit.current === visit) { keepSeen(); setWatch(null); setWatchNote(WATCH_FAILED); } },
       );
     }, WATCH_MS);
     return () => { live = false; clearInterval(timer); };

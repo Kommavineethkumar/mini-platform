@@ -770,6 +770,38 @@ describe("X-ray Watch in site information", () => {
     expect(origins).toHaveBeenCalledTimes(2);
   });
 
+  it("ignores a Watch receipt from before a new load of the same view, then counts the new load", async () => {
+    const paint = async (loading = false) => {
+      await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1", address: "https://news.test/a", loading, storageTab: null }), root); });
+      await settle();
+    };
+    origins.mockResolvedValueOnce(read(5, [o("https://ads.test", 3)]));
+    await paint();
+    await act(async () => { found(watchBtn()).click(); });
+    const noted = cutState.noted.length;
+    let finish!: (result: ReturnType<typeof read>) => void;
+    origins.mockReturnValueOnce(new Promise<ReturnType<typeof read>>(resolve => { finish = resolve; }));
+    await tick();
+    expect(origins).toHaveBeenCalledTimes(2);
+    await paint(true);
+    await paint(false);
+    await act(() => finish(read(5, [o("https://ads.test", 13)])));
+    await settle();
+    expect(cutState.noted.slice(noted)).toEqual([]);
+    expect(root.textContent).not.toContain("10 more requests");
+    expect(found(watchBtn()).getAttribute("aria-pressed")).toBe("true");
+    const fresh = read(9, [o("https://other.test", 1)]);
+    origins.mockResolvedValueOnce(fresh);
+    await tick();
+    expect(cutState.noted.slice(noted)).toEqual([["wv_1", fresh]]);
+    expect(root.textContent).toContain("This page loaded again, so the counts started over from here.");
+    origins.mockResolvedValueOnce(read(9, [o("https://other.test", 4)]));
+    await tick();
+    expect(root.textContent).toContain("Watching: 3 more requests since you started.");
+    expect(origins).toHaveBeenCalledTimes(4);
+    expect(overlay).not.toHaveBeenCalled();
+  });
+
   it("starts the comparison over when the page loads again", async () => {
     origins.mockResolvedValue(read(5, [o("https://ads.test", 3)]));
     await show();
@@ -954,6 +986,32 @@ describe("X-ray, following a reload while site information stays open", () => {
     await at({ loading: false });
     expect(origins).toHaveBeenCalledTimes(2);
     expect(refresh()).toBe("Updated for the page's latest load.");
+  });
+
+  it("retires an in-flight counts receipt when another load begins on the same view", async () => {
+    const counts = (since: number, count: number) => ({
+      top: "https://news.test", other: 0, since, complete: true,
+      origins: [o("https://fixture.invalid", count)],
+    });
+    const noted = cutState.noted.length;
+    let finish!: (result: ReturnType<typeof counts>) => void;
+    origins.mockReturnValueOnce(new Promise<ReturnType<typeof counts>>(resolve => { finish = resolve; }));
+    await at();
+    expect(origins).toHaveBeenCalledTimes(1);
+    await at({ loading: true });
+    await act(() => finish(counts(10, 9)));
+    await settle();
+    // The previous document's late counts may not create this load's address mark or panel figures.
+    expect(cutState.noted.slice(noted)).toEqual([]);
+    expect(root.textContent).not.toContain("1 other site, 9 requests");
+    expect(origins).toHaveBeenCalledTimes(1);
+    const fresh = counts(20, 3);
+    origins.mockResolvedValueOnce(fresh);
+    await at({ loading: false });
+    expect(cutState.noted.slice(noted)).toEqual([["wv_1", fresh]]);
+    expect(root.textContent).toContain("1 other site, 3 requests");
+    expect(refresh()).toBe("Updated for the page's latest load.");
+    expect(origins).toHaveBeenCalledTimes(2);
   });
 
   it("does not label earlier X-ray counts as updated during a later refresh", async () => {
