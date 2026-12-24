@@ -1832,7 +1832,7 @@
   ":root:where([data-platform=\"windows\"]), :where(:root[data-platform=\"windows\"]) .dark{--scroll-thumb: color-mix(in srgb, var(--ink) 48%, transparent);}",
   ":root[data-platform=\"windows\"], :where(:root[data-platform=\"windows\"]) .dark{scrollbar-color: var(--scroll-thumb) transparent;}",
   ":where(:root[data-platform=\"windows\"]) [data-page-scroll]{scrollbar-gutter: stable;}",
-  ":root[data-platform=\"windows\"] :is(.mini-tabs, .mini-trail > ol, .pane-switch, .isl-cc, .ag-seg-fit, .ag-insp-tabs, .bs-tabs, .portal-subtabs, .br-strip, .tb-scrub){scrollbar-width: none;}",
+  ":root[data-platform=\"windows\"] :is(.mini-tabs, .mini-trail > ol, .pane-switch, .isl-cc, .ag-seg-fit, .ag-insp-tabs, .rp-wake, .bs-tabs, .portal-subtabs, .br-strip, .tb-scrub){scrollbar-width: none;}",
   ":where(:root[data-platform=\"windows\"]) :is(option, optgroup){background-color: var(--pop);color: var(--ink);}",
   ":where(:root[data-platform=\"windows\"]) option:disabled{color: var(--faint);}",
   ":where(:root[data-platform=\"windows\"]) [data-own-reveal] input::-ms-reveal{display: none;}",
