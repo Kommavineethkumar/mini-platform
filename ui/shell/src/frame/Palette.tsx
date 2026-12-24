@@ -120,7 +120,7 @@ import { RecallNotItButton, RecallNotItOffer, RecallNotItSaidLine, RecallThingNo
 import { refreshRecallForFloating } from "../state/layoutRecallStore";
 import {
   clearClipboardHistory, clipboardHeld, clipboardKeep, closeFloatingPalette, dispatchPalettePayload, shownClipboard,
-  launchSystemApp, paletteFits, paletteSession, requestPaletteReady, sendMenubarAction, systemApps,
+  launchSystemApp, paletteFits, paletteSession, requestPaletteReady, sendMenubarAction, systemAppIcons, systemApps,
   tileActiveWindow, type ClipboardEntry, type SystemApp, type TileOp,
 } from "../state/desktopBridge";
 import { isWayBack } from "../state/backstage";
@@ -426,6 +426,12 @@ export function readBarSelection(focusedId: string | null | undefined): BarSelec
   return null;
 }
 
+/** An application of this computer: its own picture once that has been read, the plain tile until then and for one without. */
+function SystemAppMark({ path, size, radius }: { path: string; size: number; radius: number }) {
+  const src = systemAppIcons.value[path];
+  return src ? <img class="pal-sysapp" src={src} alt="" aria-hidden="true" draggable={false} width={size} height={size} /> : <Tile icon="laptop" size={size} radius={radius} />;
+}
+
 /** What stands beside a result: a bot's own avatar in the state it is in, the kind's tile for everything else. */
 export function ItemMark({ it, size, radius = 8, lead = false }: { it: PaletteItem; size: number; radius?: number; lead?: boolean }) {
   const hit = it.kind === "bot" ? (it.data as CrossHit | undefined) : undefined;
@@ -439,6 +445,7 @@ export function ItemMark({ it, size, radius = 8, lead = false }: { it: PaletteIt
   // An app, one of its views, a thing it found, or a team's item in it, is known by the app's own icon.
   const app = (it.kind === "app" || it.kind === "view" || it.kind === "shared") && !it.icon ? (it.data as { appId?: string } | undefined)?.appId : undefined;
   if (app) return <span style={{ width: size, height: size, flex: "none", display: "grid", placeItems: "center" }}><AppIcon src={api.iconUrl(app)} size={size} fallback="box" /></span>;
+  if (it.kind === "sysapp") return <SystemAppMark path={(it.data as SystemApp | undefined)?.path ?? ""} size={size} radius={radius} />;
   const mark = thingMark(it, size);
   if (mark) return mark;
   const colour = textRowOf(it)?.colour;
