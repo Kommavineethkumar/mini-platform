@@ -65,8 +65,8 @@ export interface DecisionButton { decision: Decision; label: string; primary?: b
 /** Deny is never primary; the safest useful option is (A3 note 7). It reads "Don't allow", as on the approval card (LIB-04). */
 export const DONT_ALLOW = "Don't allow";
 export function decisionsFor(kind: RequestKind, r?: ApprovalRequest): DecisionButton[] {
-  // One own-network address or one saved key: the buttons of the host's card, in its words.
-  if (r && isNetAsk(r) && hostCard(r)) return cardFor(r).offers.map((o) => ({ decision: o.decision, label: offerLabel(cardFor(r).kind, o), ...(o.primary ? { primary: true } : {}) }));
+  // One own-network address or one saved key, or a call that is asked every time: the buttons of the host's card, in its words.
+  if (r && (isNetAsk(r) || hostCard(r)?.facts) && hostCard(r)) return cardFor(r).offers.map((o) => ({ decision: o.decision, label: offerLabel(cardFor(r).kind, o), ...(o.primary ? { primary: true } : {}) }));
   switch (kind) {
     case "question":
       return []; // answered with the question form, or cancelled with its own button

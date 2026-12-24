@@ -6,19 +6,22 @@
 // written 600 ms after the last change, by the window with the focus. Other windows follow with the `storage` event. The project a
 // window is in lives in `sessionStorage`, so two windows can be in different ones. Turning the lab off hides all of it and
 // changes nothing that is saved. A file from a newer Mini, or one that does not read, is never written over.
+import type { Context, ContextsTree } from "@mini/types";
 import type { ProjectEnv } from "@mini/types/projectEnv";
 import { ENV_APPS } from "./projectEnv";
 import { batch, computed, effect, signal } from "@preact/signals";
 import { announce } from "./announce";
 import { audienceContext } from "./audience";
 import { BUILDER_APP } from "./builderHook";
+import { carryPlaces } from "./carryApp";
+import { sameContext } from "./contextSwitch";
 import { glanceAudience } from "./glanceSafeStore";
 import { labProjects, labsKnown } from "./labSignals";
 import { openUrl } from "./openUrl";
 import {
   addItems, addProject, addRows, briefOf, byId, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, looseOf, placeKey, teamId, MAX_PROJECTS, newProjectId, nextColor, noteShare, paired, pairProjects, followMoves,
-  outside, parseProjects, removeItems, restoreItems, serializeProjects, toggleApp, updateProject,
-  type Project, type ProjectItem, type ProjectsState, type TeamProject,
+  outside, parseProjects, receiveProject, removeItems, restoreItems, serializeProjects, toggleApp, updateProject,
+  type Carried, type Project, type ProjectItem, type ProjectsState, type TeamProject,
 } from "./projects";
 import { appName, entries } from "./sidebar";
 import { keyOf, type SbEntry } from "./sidebarModel";
@@ -55,12 +58,12 @@ export const projectsLocked = signal(first.keep);
 const currentId = signal<string | null>(readCurrent(loadedWs));
 
 /** The team's own projects in this workspace (Portal); none in a personal one. */
-export const teamProjects = computed<TeamProject[]>(() => {
-  const t = contexts.value, act = activeContext.value;
-  if (!t || !act?.account) return [];
-  const list = t.accounts.find((a) => a.id === act.account)?.orgs.flatMap((o) => o.workspaces).find((w) => w.id === act.workspace)?.projects;
+export const teamProjects = computed<TeamProject[]>(() => teamProjectsAt(contexts.value, activeContext.value));
+function teamProjectsAt(t: ContextsTree | null | undefined, at: Context | null | undefined): TeamProject[] {
+  if (!t || !at?.account) return [];
+  const list = t.accounts.find((a) => a.id === at.account)?.orgs.flatMap((o) => o.workspaces).find((w) => w.id === at.workspace)?.projects;
   return Array.isArray(list) ? list.map((p) => ({ id: p.id, name: p.name })) : [];
-});
+}
 /** Every project of the workspace, the one opened last first. Empty with the lab off. */
 export const projects = computed<Project[]>(() => (labProjects.value ? listProjects(projectsState.value, teamProjects.value) : []));
 /** The project this window is in, or null. */
@@ -310,17 +313,50 @@ export function projectsOf(ws: string): Project[] {
   const saved = read(ws);
   return saved.keep ? [] : listProjects(saved.state, []);
 }
-/** Put a thing in a project of another workspace, in that workspace's own file. False when it is not in it after: the file can't be read, or the project is full or gone. */
-export function addToProjectOf(ws: string, projectId: string, item: ProjectItem): boolean {
+/** Change the projects of any workspace of the person, in that workspace's own file. `f` answers what they are after it, or null for no change. False when the file can't be read or written. */
+function changeOf(ws: string, f: (s: ProjectsState) => ProjectsState | null): boolean {
   const here = ws === loadedWs;
   if (here) flushProjects();
-  const saved = read(ws), project = saved.keep ? undefined : saved.state.projects.find((p) => p.id === projectId);
-  if (!project) return false;
-  const r = addItems(saved.state, projectId, [item]);
-  if (!r.added.length) return !r.full;
-  try { local?.setItem(projectsKey(ws), serializeProjects(r.state)); } catch { return false; }
-  if (here) projectsState.value = r.state;
+  const saved = read(ws);
+  if (saved.keep) return false;
+  const next = f(saved.state);
+  if (!next || next === saved.state) return true;
+  try { local?.setItem(projectsKey(ws), serializeProjects(next)); } catch { return false; }
+  if (here) projectsState.value = next;
   return true;
+}
+/** Put a thing in a project of another workspace. False when it is not in it after: the file can't be read, or the project is full or gone. */
+export function addToProjectOf(ws: string, projectId: string, item: ProjectItem): boolean {
+  let inside = false;
+  return changeOf(ws, (s) => {
+    if (!s.projects.some((p) => p.id === projectId)) return null;
+    const r = addItems(s, projectId, [item]);
+    inside = !r.full;
+    return r.state;
+  }) && inside;
+}
+/** The project that is being copied to another workspace (frame/CarryProject.tsx). */
+export const carrySheet = signal<string | null>(null);
+/** There is another workspace to copy a project to, and nobody else looking. */
+export const canCarryProject = computed(() => labProjects.value && onlyYou.value && !projectsLocked.value && carryPlaces(contexts.value, activeContext.value?.workspace).length > 0);
+/** The projects of another workspace, the team's own among them, and why none can be made there. */
+export function projectsThere(at: Context): { projects: Project[]; locked: boolean; full: boolean } {
+  const saved = read(at.workspace);
+  return { projects: saved.keep ? [] : listProjects(saved.state, teamProjectsAt(contexts.peek(), at)), locked: saved.keep, full: saved.state.projects.length >= MAX_PROJECTS };
+}
+/** Put a project in another workspace: as one more, or into `into`. Null when it could not be kept there, and then nothing changed. */
+export function carryProjectTo(at: Context, what: Carried, into?: string): { id: string; name: string; full: number } | null {
+  const named = projectsThere(at).projects, target = into === undefined ? undefined : byId(named, into);
+  if (into !== undefined && !target) return null;
+  let done: ReturnType<typeof receiveProject> = null;
+  const kept = changeOf(at.workspace, (s) => { done = receiveProject(s, what, { id: newProjectId(), now: Date.now(), named, ...(target ? { into: target } : {}) }); return done && (done as { state: ProjectsState }).state; });
+  return kept ? done : null;
+}
+/** Go to a project of another workspace. */
+export async function openProjectIn(at: Context, id: string): Promise<void> {
+  await switchContext(at);
+  if (!sameContext(at, activeContext.peek())) return; // a later switch won
+  enterProject(id);
 }
 /** The project in words for the Agent, or null while someone else may be looking. */
 export const projectBrief = (p: Project): string | null => (onlyYou.peek() ? briefOf(p, appName) : null);
