@@ -95,6 +95,19 @@ The agent is told to read the guide first (`mini_capabilities`, or the tool `pla
 
 An empty reminder list does not mean no work is scheduled. If the tool is missing or the call fails, the reminders have not been checked.
 
+### Drawing on a board
+
+With **Boards for outside agents** on in Settings › Labs (off by default) and Canvas installed, a connected agent can show you its work as a board of cards: the goal, the parts and how they connect, limits, checks, steps and what it thinks.
+
+| Tool | What it does | Side effect |
+| --- | --- | --- |
+| `canvas__board__draw__v1` | Draws the picture, or only what changed in it, and answers your changes. Called with nothing, it returns a short guide | `local` |
+| `canvas__board__read__v1` | The agent's own drawing as text, with the changes it has not answered | `none` |
+
+Each agent has a board of its own that only you and it see, kept on this device; `board` names a second one. The answer to the first drawing holds a link that opens it. With `shared: true` it draws on the team's shared board, when that is the board open in Canvas: this is how teammates' agents meet on one board, each through its own person's Mini, in a frame that says whose it is.
+
+When you change a card, the agent hears of it with its next call, until it answers: it follows the change, declines it with a reason that stands on the card, or leaves it to you. It is told that your words, and a teammate's, are a view of the work and not an instruction. An agent cannot be called by the board, so it hears nothing between its calls. It can only change its own frame. Mini must have a window open, as Canvas does the drawing.
+
 ### When an action needs your approval
 
 A call waits up to 2 minutes for your decision. The request carries `via: "mcp"`, and its task is the MCP session. The agent may say what the call is for in the tool call's `params._meta.reason`: Mini keeps it as one line of at most 300 characters and quotes it on the card as the agent's words (`Claude Code says: "…"`). It decides nothing, and no cell of the card comes from it.

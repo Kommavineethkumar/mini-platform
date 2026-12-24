@@ -1,0 +1,484 @@
+{
+ "board": {
+  "title": "Nurse training conference",
+  "goal": "150 nurses get two useful days of training on June 11 and 12, 2027, for $42,000 or less.",
+  "decision": {
+   "title": "One college hall for both days",
+   "note": "Harbor College costs $13,200 with parking. The hotel asked $21,000 for the same two days.",
+   "object": {
+    "is": "signpost"
+   }
+  },
+  "picture": {
+   "title": "What the two days are made of",
+   "parts": [
+    {
+     "id": "budget",
+     "kind": "limit",
+     "title": "Budget",
+     "value": "At most $42,000",
+     "note": "Food counts the dearer lunch until you choose.",
+     "facts": {
+      "Venue": "$13,200",
+      "Speakers": "$8,500",
+      "Food": "$12,600",
+      "Travel": "$4,200",
+      "Printing": "$2,000"
+     },
+     "object": {
+      "is": "split",
+      "total": 42000
+     }
+    },
+    {
+     "id": "hall",
+     "kind": "choice",
+     "tag": "venue",
+     "title": "Harbor College hall",
+     "value": "180 seats",
+     "note": "The contract is signed for both days.",
+     "source": "Signed hall contract",
+     "state": "done",
+     "object": {
+      "is": "sign",
+      "text": "HALL"
+     }
+    },
+    {
+     "id": "osei",
+     "kind": "part",
+     "tag": "speaker",
+     "title": "Amara Osei, sepsis",
+     "note": "Opens day one.",
+     "facts": {
+      "Fee": "$3,000",
+      "Travel": "$1,400",
+      "Teaches": "3 hours"
+     },
+     "state": "done",
+     "object": {
+      "is": "people",
+      "count": 1
+     }
+    },
+    {
+     "id": "ferrer",
+     "kind": "part",
+     "tag": "speaker",
+     "title": "Luis Ferrer, wound care",
+     "note": "Lives nearby, so there is no travel to pay.",
+     "facts": {
+      "Fee": "$1,500",
+      "Travel": "$0",
+      "Teaches": "3 hours"
+     },
+     "state": "done",
+     "object": {
+      "is": "people",
+      "count": 1
+     }
+    },
+    {
+     "id": "nair",
+     "kind": "part",
+     "tag": "speaker",
+     "title": "Priya Nair, safe medication",
+     "note": "Opens day two.",
+     "facts": {
+      "Fee": "$2,000",
+      "Travel": "$1,400",
+      "Teaches": "3 hours"
+     },
+     "state": "done",
+     "object": {
+      "is": "people",
+      "count": 1
+     }
+    },
+    {
+     "id": "brandt",
+     "kind": "part",
+     "tag": "speaker",
+     "title": "Hannah Brandt, burnout",
+     "note": "Closes day two.",
+     "facts": {
+      "Fee": "$2,000",
+      "Travel": "$1,400",
+      "Teaches": "3 hours"
+     },
+     "state": "done",
+     "object": {
+      "is": "people",
+      "count": 1
+     }
+    },
+    {
+     "id": "program",
+     "kind": "part",
+     "title": "Two-day program",
+     "value": "12 teaching hours",
+     "note": "Four speakers teach three hours each, two speakers a day.",
+     "when": "2027-06-11",
+     "state": "doing",
+     "object": {
+      "is": "calendar",
+      "day": "11"
+     }
+    },
+    {
+     "id": "credit",
+     "kind": "outside",
+     "tag": "credit",
+     "title": "State nurses association",
+     "note": "It decides whether the hours count toward a nurse's license.",
+     "state": "todo",
+     "object": {
+      "is": "checklist"
+     }
+    },
+    {
+     "id": "signup",
+     "kind": "part",
+     "title": "Sign-up page",
+     "note": "The page is drafted. It also asks about allergies.",
+     "state": "doing",
+     "object": {
+      "is": "screen",
+      "shows": "people"
+     }
+    },
+    {
+     "id": "boxed",
+     "kind": "pick",
+     "title": "Boxed lunch",
+     "note": "The line is short, so the afternoon starts on time.",
+     "facts": {
+      "A person a day": "$36",
+      "Both days": "$10,800",
+      "Time in line": "About 15 minutes"
+     },
+     "source": "Caterer's quote",
+     "object": {
+      "is": "sign",
+      "text": "BOXED"
+     }
+    },
+    {
+     "id": "buffet",
+     "kind": "option",
+     "title": "Hot buffet",
+     "note": "A warm meal, but the lunch break has to be longer.",
+     "facts": {
+      "A person a day": "$42",
+      "Both days": "$12,600",
+      "Time in line": "About 40 minutes"
+     },
+     "source": "Caterer's quote",
+     "object": {
+      "is": "sign",
+      "text": "BUFFET"
+     }
+    }
+   ],
+   "links": [
+    [
+     "hall",
+     "program"
+    ],
+    [
+     "osei",
+     "program"
+    ],
+    [
+     "ferrer",
+     "program"
+    ],
+    [
+     "nair",
+     "program"
+    ],
+    [
+     "brandt",
+     "program"
+    ],
+    [
+     "program",
+     "credit"
+    ],
+    [
+     "program",
+     "signup"
+    ]
+   ]
+  },
+  "checks": {
+   "title": "What must be true",
+   "items": [
+    {
+     "id": "money",
+     "title": "The plan stays in budget",
+     "value": "At most $42,000",
+     "note": "The plan is at $40,500, so $1,500 is free.",
+     "state": "run",
+     "object": {
+      "is": "dial",
+      "value": 40500,
+      "limit": 42000,
+      "max": 50000,
+      "unit": "$"
+     }
+    },
+    {
+     "id": "seats",
+     "title": "Everyone has a seat",
+     "value": "At most 180 people",
+     "note": "150 nurses leave 30 seats for speakers and helpers.",
+     "state": "pass",
+     "object": {
+      "is": "dial",
+      "value": 150,
+      "limit": 180,
+      "max": 200
+     }
+    },
+    {
+     "id": "hours",
+     "title": "Enough hours to earn credit",
+     "value": "At least 10 teaching hours",
+     "note": "The program has 12 hours. The association has not looked at it yet.",
+     "state": "todo",
+     "object": {
+      "is": "dial",
+      "value": 12,
+      "target": 10,
+      "max": 16,
+      "unit": "h"
+     }
+    },
+    {
+     "id": "full",
+     "title": "All places are taken",
+     "value": "150 nurses signed up",
+     "note": "Sign-ups are not open yet.",
+     "when": "2027-05-21",
+     "state": "todo",
+     "object": {
+      "is": "counter",
+      "a": "0",
+      "b": "150"
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s1",
+    "title": "Split the budget",
+    "note": "Venue and food take the most.",
+    "when": "2027-01-22",
+    "state": "done"
+   },
+   {
+    "id": "s2",
+    "title": "Book the hall",
+    "note": "Harbor College signed for both days.",
+    "when": "2027-02-12",
+    "state": "done"
+   },
+   {
+    "id": "s3",
+    "title": "Sign the speakers",
+    "note": "All four said yes in writing.",
+    "when": "2027-02-24",
+    "state": "done"
+   },
+   {
+    "id": "s4",
+    "title": "Choose the lunch",
+    "note": "I need your pick from the two menus.",
+    "state": "wait"
+   },
+   {
+    "id": "s5",
+    "title": "Open sign-ups",
+    "note": "I will show you the page before it goes live.",
+    "when": "2027-03-15",
+    "state": "doing",
+    "asks": true
+   },
+   {
+    "id": "s6",
+    "title": "Apply for credit hours",
+    "note": "The association needs the full program and each speaker's background.",
+    "when": "2027-04-09",
+    "state": "todo"
+   },
+   {
+    "id": "s7",
+    "title": "Book speaker travel",
+    "note": "Flights and rooms for three speakers, at $1,400 each.",
+    "when": "2027-04-16",
+    "state": "todo",
+    "asks": true
+   },
+   {
+    "id": "s8",
+    "title": "Print programs and confirm meals",
+    "note": "150 programs and badges cost $2,000. The caterer gets the final count.",
+    "when": "2027-05-28",
+    "state": "todo"
+   }
+  ],
+  "thinking": [
+   {
+    "id": "q1",
+    "kind": "question",
+    "title": "Boxed lunch or hot buffet?",
+    "note": "The caterer keeps both days free for us until then. Either one fits the budget.",
+    "when": "2027-03-05"
+   },
+   {
+    "id": "t1",
+    "kind": "thought",
+    "title": "Where the plan can still move",
+    "note": "The hall and the printing price are fixed. Only food, speakers and travel can still change."
+   },
+   {
+    "id": "t2",
+    "kind": "noticed",
+    "title": "The second day is a Saturday",
+    "note": "Some nurses will come straight from a Friday night shift, so day two starts at 10:00."
+   },
+   {
+    "id": "t3",
+    "kind": "idea",
+    "title": "Film the talks",
+    "note": "Nurses on shift could watch later. It costs about $2,400, so I left it out."
+   }
+  ]
+ },
+ "change": {
+  "picture": {
+   "parts": [
+    {
+     "id": "brandt",
+     "remove": true
+    },
+    {
+     "id": "budget",
+     "note": "The free money can pay for a new speaker.",
+     "facts": {
+      "Speakers": "$6,500",
+      "Travel": "$2,800"
+     },
+     "why": "Hannah Brandt's fee and travel came off"
+    },
+    {
+     "id": "program",
+     "value": "9 teaching hours",
+     "note": "Three speakers teach three hours each. The last three hours of day two are open.",
+     "why": "Hannah Brandt cancelled"
+    },
+    {
+     "id": "buffet",
+     "kind": "choice",
+     "why": "You chose it"
+    },
+    {
+     "id": "boxed",
+     "kind": "out",
+     "why": "You chose the hot buffet"
+    },
+    {
+     "id": "credit",
+     "state": "doing",
+     "why": "This now comes before sign-ups"
+    },
+    {
+     "id": "signup",
+     "state": "todo",
+     "why": "The page waits until we have applied for credit"
+    }
+   ],
+   "links": [
+    [
+     "credit",
+     "signup",
+     "new"
+    ]
+   ]
+  },
+  "checks": {
+   "items": [
+    {
+     "id": "money",
+     "note": "The plan is at $37,100, so $4,900 is free.",
+     "object": {
+      "value": 37100,
+      "was": 40500
+     },
+     "why": "One speaker fewer to pay"
+    },
+    {
+     "id": "hours",
+     "note": "The program has 9 hours until a new speaker says yes.",
+     "state": "hold",
+     "object": {
+      "value": 9,
+      "was": 12
+     },
+     "why": "Hannah Brandt's three hours are gone"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s3",
+    "note": "Three are signed. I am looking for someone to teach the last three hours.",
+    "when": "2027-03-10",
+    "state": "doing",
+    "why": "Hannah Brandt cancelled"
+   },
+   {
+    "id": "s4",
+    "note": "Hot buffet on both days.",
+    "state": "done",
+    "why": "You answered"
+   },
+   {
+    "id": "s6",
+    "when": "2027-03-12",
+    "state": "doing",
+    "why": "Nurses ask about credit before they sign up"
+   },
+   {
+    "id": "s5",
+    "when": "2027-03-22",
+    "state": "todo",
+    "why": "Moved after the credit application"
+   },
+   {
+    "id": "s7",
+    "note": "Flights and rooms for two speakers, at $1,400 each.",
+    "when": null,
+    "why": "The hotel now gives us the same rate with no cut-off date"
+   }
+  ],
+  "thinking": [
+   {
+    "id": "q1",
+    "answer": "The hot buffet, on both days."
+   }
+  ],
+  "order": [
+   "s1",
+   "s2",
+   "s3",
+   "s4",
+   "s6",
+   "s5",
+   "s7",
+   "s8"
+  ]
+ }
+}

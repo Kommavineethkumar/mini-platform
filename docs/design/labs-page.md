@@ -37,6 +37,8 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
 * It opens as a list of groups, all closed: the parts of Mini, then the mini apps by name. Each says how many of its switches
   are on. Apps that are not installed, or are turned off, wait together under one more fold at the end.
 * Open a group and its name stays at the top while its switches scroll. Groups a person opened stay open while the window lives.
+* A long group is split into a few named parts (`state/labShelves.ts`): Canvas, Builder, Creative and Agent today. A lab with no
+  part shows last, under More. Give a group parts when it passes fifteen labs.
 * **Find a switch** looks through names, the older words Settings search knows, the group, where the lab shows, and the sentence.
   Every word has to match. Closer matches come first. Escape clears it.
 * **Turned on** keeps only the switches that are on. One turned off while the filter is pressed stays in sight.
