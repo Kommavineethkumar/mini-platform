@@ -51,7 +51,7 @@ export function useHandoffs(): HandoffsView {
   useEffect(() => {
     let was = where;
     // A room closes itself as soon as Voice leaves its workspace, so it is opened again even when the person is straight back.
-    const moved = () => { const next = teamOf(); if (next === was) return; was = next; setWhere(next); setAgain((n) => n + 1); };
+    const moved = () => { const next = teamOf(); if (next === was) return; was = next; mini.shared?.show(null); setWhere(next); setAgain((n) => n + 1); };
     moved();
     try { return mini.collab.onScope(moved); } catch { return undefined; }
   }, []);
@@ -93,6 +93,15 @@ export function useHandoffs(): HandoffsView {
   }, []);
   const retry = useCallback(() => setAgain((n) => n + 1), []);
   return { phase: !where ? "none" : team ? "open" : failed ? "failed" : "opening", team, list, status: team?.status() ?? "loading", canWrite: !!team?.canWrite(), seen, fresh, look, retry, answers, returned: returned.current };
+}
+
+/** Tells Mini which handoff is open, so that it can show who else has it open, its discussion and handing it on. Only one that everyone there has. */
+export function useNamed(h: TeamHandoff | undefined): void {
+  const [hidden, setHidden] = useState(frameHidden);
+  useEffect(() => onFrameHidden(setHidden), []);
+  const key = h && !h.waiting && !hidden ? h.key : "", title = h?.title ?? "";
+  useEffect(() => { mini.shared?.show(key ? { key, title } : null); }, [key, title]);
+  useEffect(() => () => mini.shared?.show(null), []);
 }
 
 /** Marks what is in the list as seen while the list is on screen, and again when a hidden view is shown. */
