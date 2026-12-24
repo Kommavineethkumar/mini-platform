@@ -63,6 +63,9 @@ export const WHAT_IS_SENT: readonly string[] = [
 ];
 export const ORG_DETAILS_LOCKED = "Your organisation allows only the short line in notifications.";
 
+/** What the example in Settings says: the host's short line, or the request itself when details are shown. */
+export const exampleBody = (details: boolean): string => (details ? "Delete the note “Packing list”" : "1 approval waiting");
+
 export interface Line {
   text: string;
   tone: "ok" | "warn" | "muted";
