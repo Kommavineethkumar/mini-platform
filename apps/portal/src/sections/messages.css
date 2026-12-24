@@ -228,6 +228,16 @@ button.msg-card:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 @media (prefers-reduced-motion: reduce) { .msg-add { transition: none; } }
 :root[data-motion="reduced"] .msg-add, :root[data-motion-off] .msg-add { transition: none; }
 
+/* The marks on a message (MessageMarks.tsx): one small pill each, yours washed. */
+.msg-marks { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: var(--sp-05) 0 0; padding: 0; list-style: none; }
+.msg-item[data-mine] .msg-marks { justify-content: flex-end; }
+.msg-mark { position: relative; display: inline-flex; align-items: center; gap: var(--sp-1); margin: 0; padding: 0 var(--sp-2); border: 1px solid var(--hair2); border-radius: var(--r-pill); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-meta); line-height: 1.6; }
+button.msg-mark { cursor: pointer; }
+button.msg-mark::after { content: ""; position: absolute; inset: calc(-1 * var(--sp-05)); }
+button.msg-mark:hover { background: var(--hover); color: var(--ink); }
+.msg-mark[aria-pressed="true"] { background: var(--progress-wash); border-color: var(--progress); color: var(--progress-ink); }
+button.msg-mark:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
 /* An answer to one message (AnswerTo.tsx): what it answers over its words, and over the box while it is written. One line each. */
 .msg-quote { display: flex; align-items: center; gap: var(--sp-15); width: fit-content; max-width: 100%; box-sizing: border-box; margin: 0; padding: 0 var(--sp-15); border: 0; border-left: 2px solid var(--hair3); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-meta); line-height: 1.6; text-align: left; cursor: pointer; }
 .msg-quote b, .msg-answering b { font-weight: var(--fw-semibold); }
