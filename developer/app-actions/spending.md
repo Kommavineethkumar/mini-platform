@@ -11,7 +11,7 @@ Write down what you spend in a few seconds, and see where the month's money goes
 | [Search spending](#search-spending) | Finds entries in all months by their words, note, category or amount, newest first, with how many there are and what they add up to. | Reads |
 | [See categories, limits and currency](#see-categories-limits-and-currency) | Returns the currency, the monthly limits, the categories (hidden ones too) and which months have entries. | Reads |
 | [Export spending as CSV](#export-spending-as-csv) | Returns a month, or everything, as the text of a CSV file with date, description, category, amount, currency and note. | Reads |
-| [Check a CSV file before importing](#check-a-csv-file-before-importing) | Says what importing a CSV file would add, which rows are already here and which are left out and why. | Reads |
+| [Check a file before importing](#check-a-file-before-importing) | Says what importing a file from a bank or another money app would add (CSV, OFX, QFX or QIF), which rows are already here and which are left out and why. | Reads |
 | [Add spending](#add-spending) | Writes down something the person spent. | Changes |
 | [Change an entry](#change-an-entry) | Changes the fields given and leaves the others. | Changes |
 | [Delete an entry](#delete-an-entry) | Deletes one entry. | Changes |
@@ -19,7 +19,7 @@ Write down what you spend in a few seconds, and see where the month's money goes
 | [Set a monthly limit](#set-a-monthly-limit) | Sets how much the person wants to spend in a month at most, for everything or for one category. | Changes |
 | [Change the currency](#change-the-currency) | Changes the currency all amounts are in. | Changes |
 | [Add or change a category](#add-or-change-a-category) | Without category, adds a new one called name. | Changes |
-| [Import a CSV file](#import-a-csv-file) | Adds the entries of a CSV file that Spending made, or a bank file with a date, a description and an amount. | Changes |
+| [Import a file](#import-a-file) | Adds the entries of a file: one that Spending made, a bank's CSV, OFX, QFX or QIF file, or what YNAB, Mint, Monarch, Copilot, Quicken and other money apps export. | Changes |
 | [Take back an import](#take-back-an-import) | Removes the entries one import added. | Changes |
 
 ## See a month's spending
@@ -272,25 +272,33 @@ const out = await ctx.invoke("spending.export.v1", {});
 | `csv` | string |  |
 | `rows` | integer |  |
 
-## Check a CSV file before importing
+## Check a file before importing
 
 `spending.import.preview.v1`
 
-Says what importing a CSV file would add, which rows are already here and which are left out and why. Changes nothing.
+Says what importing a file from a bank or another money app would add (CSV, OFX, QFX or QIF), which rows are already here and which are left out and why. Changes nothing.
 
 **Changes nothing. Nobody is asked.**
 
 ```js
-const out = await ctx.invoke("spending.import.preview.v1", { text: "Call the plumber" });
+const out = await ctx.invoke("spending.import.preview.v1", {});
 ```
 
 **What it takes**
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `text` (needed) | string | The content of the CSV file. At most 1000000 characters. |
+| `text` | string | The content of one file, as text: CSV, OFX, QFX or QIF. At most 3000000 characters. |
 | `dayFirst` | boolean | For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides. |
 | `spentHasMinus` | boolean | For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent. |
+| `name` | string | The file's name, to show the person. At most 200 characters. |
+| `theirCategories` | boolean | For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made. |
+| `files` | list of objects | Several files at once, in place of text. Files whose days overlap are not added twice. At most 24. |
+| `files[].text` | string | The content of one file, as text: CSV, OFX, QFX or QIF. At most 3000000 characters. |
+| `files[].dayFirst` | boolean | For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides. |
+| `files[].spentHasMinus` | boolean | For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent. |
+| `files[].name` | string | The file's name, to show the person. At most 200 characters. |
+| `files[].theirCategories` | boolean | For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made. |
 
 **What comes back**
 
@@ -305,6 +313,7 @@ const out = await ctx.invoke("spending.import.preview.v1", { text: "Call the plu
 | `leftRows[].line` | integer |  |
 | `leftRows[].reason` | string |  |
 | `leftRows[].text` | string |  |
+| `leftRows[].file` | string |  |
 | `newCategories` | list of strings |  |
 | `sample` | list of objects |  |
 | `sample[].id` | string |  |
@@ -322,6 +331,18 @@ const out = await ctx.invoke("spending.import.preview.v1", { text: "Call the plu
 | `dayExample.date` | string |  |
 | `spentHasMinus` | boolean |  |
 | `signsMixed` | boolean |  |
+| `noRoom` | list of strings |  |
+| `hasTheirCategories` | boolean |  |
+| `files` | list of objects |  |
+| `files[].name` | string |  |
+| `files[].from` | string | The app it came from, like YNAB, when that is known. |
+| `files[].rows` | integer |  |
+| `files[].dayFirst` | boolean |  |
+| `files[].dayExample` | object or null |  |
+| `files[].dayExample.text` | string |  |
+| `files[].dayExample.date` | string |  |
+| `files[].spentHasMinus` | boolean |  |
+| `files[].signsMixed` | boolean |  |
 
 ## Add spending
 
@@ -406,7 +427,7 @@ const out = await ctx.invoke("spending.update.v1", { id: "<its id>" });
 | `entry.note` | string |  |
 | `entry.addedBy` | string | The app that wrote it for the person, like Bills. |
 | `message` | string |  |
-| `undo` | object | How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press. |
+| `undo` | object or null | How to take this change back: one of Spending's own actions and its input. Null when nothing changed. |
 
 ## Delete an entry
 
@@ -563,26 +584,33 @@ const out = await ctx.invoke("spending.category.save.v1", {});
 | `category.hidden` | boolean |  |
 | `category.limit` | number or null |  |
 
-## Import a CSV file
+## Import a file
 
 `spending.import.v1`
 
-Adds the entries of a CSV file that Spending made, or a bank file with a date, a description and an amount. Rows that are already here are not added again. Check it first with spending.import.preview.v1.
+Adds the entries of a file: one that Spending made, a bank's CSV, OFX, QFX or QIF file, or what YNAB, Mint, Monarch, Copilot, Quicken and other money apps export. Rows that are already here are not added again. Check it first with spending.import.preview.v1.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
 ```js
-const out = await ctx.invoke("spending.import.v1", { text: "Call the plumber" });
+const out = await ctx.invoke("spending.import.v1", {});
 ```
 
 **What it takes**
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `text` (needed) | string | The content of the CSV file. At most 1000000 characters. |
+| `text` | string | The content of one file, as text: CSV, OFX, QFX or QIF. At most 3000000 characters. |
 | `dayFirst` | boolean | For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides. |
 | `spentHasMinus` | boolean | For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent. |
 | `name` | string | The file's name, to show the person. At most 200 characters. |
+| `theirCategories` | boolean | For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made. |
+| `files` | list of objects | Several files at once, in place of text. Files whose days overlap are not added twice. At most 24. |
+| `files[].text` | string | The content of one file, as text: CSV, OFX, QFX or QIF. At most 3000000 characters. |
+| `files[].dayFirst` | boolean | For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides. |
+| `files[].spentHasMinus` | boolean | For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent. |
+| `files[].name` | string | The file's name, to show the person. At most 200 characters. |
+| `files[].theirCategories` | boolean | For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made. |
 
 **What comes back**
 

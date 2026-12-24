@@ -515,7 +515,7 @@ const out = await ctx.invoke("habits.update.v1", {});
 | `ticksWith.name` | string | Only decks, or focus blocks, with this in their name. At most 60 characters. |
 | `paused` | boolean | true pauses it until it is started again; false starts it again, or calls off a pause that has not begun. A pause never ends a run. |
 | `pausedUntil` | string | Pauses it up to this day, the first one it counts again, as YYYY-MM-DD. |
-| `pausedFrom` | string | The first day off, for a pause that starts later, as YYYY-MM-DD. With pausedUntil when it has an end. Left out, a pause starts today. |
+| `pausedFrom` | string or null | The first day off, for a pause that starts later, as YYYY-MM-DD. With pausedUntil when it has an end. Left out, a pause starts today. null calls off a pause that has not begun. |
 | `stopped` | boolean | true stops tracking it and keeps its history; false takes it up again. |
 
 **What comes back**
@@ -561,6 +561,7 @@ const out = await ctx.invoke("habits.update.v1", {});
 | `habit.recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `habit.recent[].amount` | integer |  |
 | `habit.note` | string | Where it stands today, in one line. |
+| `undo` | object or null | How to take this change back: one of Habits' own actions and its input. Null when it was so already. |
 
 ## Mark a habit done
 
