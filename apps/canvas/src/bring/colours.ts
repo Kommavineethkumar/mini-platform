@@ -3,8 +3,8 @@
 import { CONNECTOR_STROKE, type Fill } from "../model";
 
 const NAMED: ReadonlyMap<string, string> = new Map([
-  ["black", "#000000"], ["white", "#ffffff"], ["gray", "#808080"], ["grey", "#808080"], ["red", "#ff0000"], ["orange", "#ffa500"], ["yellow", "#ffff00"],
-  ["green", "#008000"], ["lime", "#00ff00"], ["blue", "#0000ff"], ["cyan", "#00ffff"], ["purple", "#800080"], ["violet", "#ee82ee"], ["pink", "#ffc0cb"], ["magenta", "#ff00ff"],
+  ["black", "#000000"], ["white", "#ffffff"], ["gray", "#808080"], ["grey", "#808080"], ["red", "#ff0000"], ["orange", "#ffa500"], ["yellow", "#ffff00"], // style-ok: the names a file may use, read and never drawn
+  ["green", "#008000"], ["lime", "#00ff00"], ["blue", "#0000ff"], ["cyan", "#00ffff"], ["purple", "#800080"], ["violet", "#ee82ee"], ["pink", "#ffc0cb"], ["magenta", "#ff00ff"], // style-ok: the names a file may use, read and never drawn
 ]);
 
 /** Red, green, blue from 0 to 255, or null for a colour that is not drawn. Undefined: not a colour this reads. */

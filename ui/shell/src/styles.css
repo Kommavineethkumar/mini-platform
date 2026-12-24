@@ -975,6 +975,8 @@ html[data-theme-wipe]::view-transition-old(mini-theme-wipe) { display: none; }
   background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--warn) 45%, transparent) 0 2px, transparent 2px 4px);
   box-shadow: inset 0 0 0 var(--bw) color-mix(in srgb, var(--warn) 55%, transparent); }
 @media (forced-colors: active) { .stain-hint-mark { background: repeating-linear-gradient(-45deg, CanvasText 0 1px, transparent 1px 4px); } }
+/* What a yes in place would write or send, whole: longer words are read on the full card (frame/Overlays.tsx wordsFit). */
+.toast-words { display: block; margin-top: var(--sp-1); color: var(--ink); white-space: pre-line; overflow-wrap: anywhere; }
 .toast-stain, .isl-need-stain, .inbox-stain, .req-row-stain { font-size: var(--fs-sm); color: var(--muted); }
 .isl-need-copies { display: block; font-size: var(--fs-sm); color: var(--muted); }
 

@@ -100,6 +100,13 @@ describe("backup helpers", () => {
   it("names the file by date with the .minibackup extension", () => {
     expect(backupFileName(new Date("2026-03-04T10:00:00Z"))).toBe("mini-backup-2026-03-04.minibackup");
   });
+  it("names it by the person's own day, not the one in London", () => {
+    const zone = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      expect(backupFileName(new Date("2026-12-25T02:00:00Z"))).toBe("mini-backup-2026-12-24.minibackup");
+    } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
+  });
   it("checks the passphrase before anything is sent", () => {
     expect(backupSecretProblem("short", "short")).toContain("at least 8");
     expect(backupSecretProblem("long enough phrase", "long enough phrasX")).toContain("not the same");
