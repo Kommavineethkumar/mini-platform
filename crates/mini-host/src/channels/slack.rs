@@ -294,7 +294,7 @@ impl Slack {
     async fn download(&self, bot_token: &str, url: reqwest::Url, is_page: bool, max_bytes: u64) -> Result<Vec<u8>, ChannelError> {
         let http = self.http.as_ref().ok_or_else(|| ChannelError::Transient("HTTP client unavailable".into()))?;
         let failed = |_: reqwest::Error| ChannelError::Transient("Slack file download request failed".into());
-        let mut response = http.get(url).bearer_auth(bot_token).timeout(DOWNLOAD_TIMEOUT).send().await.map_err(failed)?;
+        let response = http.get(url).bearer_auth(bot_token).timeout(DOWNLOAD_TIMEOUT).send().await.map_err(failed)?;
         let status = response.status();
         if !status.is_success() {
             return Err(ChannelError::Transient(format!("Slack file download failed (HTTP {})", status.as_u16())));
@@ -305,16 +305,7 @@ impl Slack {
         if !is_page && kind.is_some_and(is_html) {
             return Err(a_page());
         }
-        if response.content_length().is_some_and(|length| length > max_bytes) {
-            return Err(too_large(max_bytes));
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(failed)? {
-            if (bytes.len() as u64).saturating_add(chunk.len() as u64) > max_bytes {
-                return Err(too_large(max_bytes));
-            }
-            bytes.extend_from_slice(&chunk);
-        }
+        let bytes = super::adapter::read_bounded_body(response, max_bytes, "Slack", failed).await?;
         // The same page, whatever type it was served as.
         if !is_page && opens_as_html(&bytes) {
             return Err(a_page());
@@ -659,7 +650,7 @@ fn opens_as_html(body: &[u8]) -> bool {
 }
 
 fn too_large(max_bytes: u64) -> ChannelError {
-    ChannelError::Transient(format!("the Slack file is larger than {max_bytes} bytes"))
+    super::adapter::too_large("Slack", max_bytes)
 }
 
 /// A Slack `ts` (`seconds.microseconds`) as epoch milliseconds.
