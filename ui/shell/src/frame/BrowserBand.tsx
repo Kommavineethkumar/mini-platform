@@ -839,7 +839,7 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
         {shown.map((it) => <ItemButton key={it.id} view={view} it={it} />)}
         {view.tabChip && <TabChip view={view} />}
         <button {...anchor} ref={(el) => { more.current = el; anchor.ref(el); }} type="button" class="ib bb-btn" aria-label="More" aria-haspopup="menu" aria-expanded={!!at} data-testid="band-more"
-          onClick={(e) => { if (at) { close(); return; } const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: r.right - 260, y: r.bottom + 6 }); }}>
+          onClick={(e) => { if (at) { close(); return; } const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: r.right - 260, y: r.bottom + 6 }); press(view, "menuOpened"); }}>
           <Icon name="more" size={18} />
         </button>
         {tip}

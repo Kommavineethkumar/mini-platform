@@ -238,6 +238,18 @@ it("More lists what did not fit or was placed in the menu, the app's own menu, a
   expect(must(calls("toolbar.item").at(-1)).args.id).toBe("reader");
 });
 
+it("tells the app as its More menu opens, and only then, so rows that depend on the page can be right", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  const told = () => calls("toolbar.item").filter((c) => c.args.id === "menuOpened").length;
+  const before = told();
+  const more = must(q<HTMLButtonElement>('[data-testid="band-more"]'));
+  act(() => more.click());
+  expect(told()).toBe(before + 1);
+  act(() => more.click());
+  expect(told()).toBe(before + 1);
+});
+
 it("a lone Browser's own pane controls (pop out, view options) live in More, so the band has one menu button less", () => {
   show({ mode: 1, items: [web] });
   publish("b1");
