@@ -2157,7 +2157,7 @@ const out = await ctx.invoke("platform.team.status.set.v1", { text: "Call the pl
 | `until` | string |  |
 | `workspaces` | list of strings | Where teammates see it. |
 | `notReached` | list of strings | Workspaces of theirs where it could not be changed. Tell the person. |
-| `coverEnded` | string | Who covered for the person and does not any more, because this status ends at another time or names somebody else. Tell the person. |
+| `coverEnded` | string | Who covered for the person and does not any more, because this status ends at another time or names somebody else. Those in another workspace are named with it. Tell the person. |
 | `cover` | string | Who looks after their work until then. |
 
 ## Clear your status for your team
@@ -2181,7 +2181,7 @@ It takes nothing.
 | `cleared` | boolean |  |
 | `workspaces` | list of strings | Where teammates see it. |
 | `notReached` | list of strings | Workspaces of theirs where it could not be changed. Tell the person. |
-| `coverEnded` | string | Who covered for the person and does not any more, because this status ends at another time or is gone. Tell the person. |
+| `coverEnded` | string | Who covered for the person and does not any more, because this status ends at another time or is gone. Those in another workspace are named with it. Tell the person. |
 
 ## Keep a note for whoever is away
 
