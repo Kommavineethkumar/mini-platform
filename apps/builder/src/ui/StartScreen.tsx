@@ -527,7 +527,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
             {pins.includes(a.id) && <span class="bd-app-pin" title="Pinned to top. Unpin it from More" aria-label="Pinned"><Icon name="pin" size={12} /></span>}
           </span>
           <span class="bd-app-meta muted small">
-            {a.id === openId ? <><span class="bd-app-now">Open now</span>{" "}</> : unmade(a) ? <><span class="bd-app-unmade">Not made yet</span>{" "}</> : !inMini?.has(a.id) && isNewApp(a) && <><span class="bd-app-new">New</span>{" "}</>}
+            {a.id === openId ? <><span class="bd-app-now">Last open</span>{" "}</> : unmade(a) ? <><span class="bd-app-unmade">Not made yet</span>{" "}</> : !inMini?.has(a.id) && isNewApp(a) && <><span class="bd-app-new">New</span>{" "}</>}
             {inMini?.has(a.id) && <><span class="bd-app-in" title="Installed. Open it from its menu.">In your Mini</span>{" "}</>}
             <span class="bd-app-when" title={editedOn(a.updatedAt)}>{editedAgo(a.updatedAt)}</span>
           </span>

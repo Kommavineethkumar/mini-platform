@@ -154,14 +154,14 @@ describe("StartScreen", () => {
     expect(props.onContinue).toHaveBeenCalledOnce();
   });
 
-  it("puts the open app first as a card marked Open now, in place of Continue; pressing it goes on with it", async () => {
+  it("puts the open app first as a card marked Last open, in place of Continue; pressing it goes on with it", async () => {
     const onOpenApp = vi.fn();
     const kept = (id: string, name: string, updatedAt: number) => ({ id, name, blueprint: "focus", updatedAt });
     let props!: StartScreenProps;
     await act(async () => { props = start({ recent: "Tally", openId: "b", onOpenApp, apps: [kept("a", "Chores", 3), kept("b", "Tally", 2), kept("c", "Leave", 1)] }); });
     const cards = [...root.querySelectorAll(".bd-app")];
     expect(cards.map((c) => c.querySelector(".bd-app-name")?.textContent)).toEqual(["Tally", "Chores", "Leave"]);
-    expect(cards.map((c) => c.textContent?.includes("Open now"))).toEqual([true, false, false]);
+    expect(cards.map((c) => c.textContent?.includes("Last open"))).toEqual([true, false, false]);
     expect(button("Continue Tally")).toBeUndefined();
     await act(async () => { cards[0].querySelector<HTMLButtonElement>(".bd-app-open")?.click(); });
     expect(props.onContinue).toHaveBeenCalledOnce();

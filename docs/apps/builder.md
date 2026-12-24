@@ -18,7 +18,7 @@ work for one person alone, and Request desk and Team leave also for a team that 
 home in place, and `Surprise me` puts a random idea in the box.
 
 `Your apps` lists every kept app, with search and sorting from four apps on. The app that is open now comes first, marked
-`Open now`, and pressing it goes back to it; it can be renamed, duplicated and deleted there like the others. An app kept within
+`Last open`, and pressing it goes back to it; it can be renamed, duplicated and deleted there like the others. An app kept within
 the last day says `New` before when it was edited. `Continue <name>` shows only for work that is not an app yet. With no apps, one
 line says where they will be. `Start from a template`, which opens the developer studio's template picker, and `Keyboard
 shortcuts` are at the foot of the page. An app this Mini has installed says `In your Mini`, and its menu has `Open the app`.
