@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.17.1",
+  "version": "0.18.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -944,6 +944,20 @@
       "type": "boolean",
       "title": "Labs: Fit my tasks into the week",
       "description": "Adds “Fit my tasks” to the More menu in the Week and Day views, and one line above them when tasks of yours due that week have no time set aside. It proposes a time for each Board task you tick: on weekdays between 8 AM and 6 PM, around the events you are on, before the task is due, at most four hours a day. You can move a proposed time, choose another or leave it out; nothing is added until you press Add, and one press undoes it. The blocks are Only me events on this device: nobody is told, and the Board is only read. A block that passed while its task is still open can be moved on or dropped, and time kept for a finished task can be freed. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsRepeatWeek",
+      "type": "boolean",
+      "title": "Labs: Repeat a week",
+      "description": "Adds “Repeat a week…” to the More menu. It lists the single events of a week that you host or are on, and makes the ones you tick again in another week, at the same times. Events that repeat are left out. Each row says when an event is there already or when the time overlaps with something of yours. A copy keeps the notes and join link; Only me events stay Only me, and other people are left off shared copies unless you choose to keep them. Nothing is added until you press Add, and one Undo takes back all that was added. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsWeekWent",
+      "type": "boolean",
+      "title": "Labs: Where the week went",
+      "description": "Adds “Where the week went…” to the More menu in the Week view. It says how many hours of the week shown were in events, how that compares with the week before, how much of the working hours (weekdays, 8 AM to 6 PM) it was, the longest open stretch, and what took the most time, by title. It counts only your own time: events you host or are on and your Only me events, without those you answered Can’t, by the times on the schedule. A week that is not over counts up to now; one still ahead is called planned. You can copy it as text. Nothing is kept or sent. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
