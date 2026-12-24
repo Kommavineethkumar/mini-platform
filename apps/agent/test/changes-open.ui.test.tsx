@@ -55,6 +55,8 @@ describe("opening a changed file", () => {
     await press(root.querySelector<HTMLButtonElement>(".ag-change-name"));
     await vi.waitFor(() => expect(root.querySelector(".diff")).not.toBeNull());
     expect(root.querySelectorAll('button[aria-label="Open src/a.ts in Editor"]')).toHaveLength(1);
+    // At the start of its row: at the end of a wide one it is out of sight.
+    expect(root.querySelector<HTMLElement>(".diff-row.hunk td")?.style.textAlign).toBe("left");
     await press(button("Open src/a.ts in Editor at line 41"));
     await vi.waitFor(() => expect(opened).toMatchObject([{ path: ".mini/worktrees/fix/src/a.ts", line: 41 }]));
   });

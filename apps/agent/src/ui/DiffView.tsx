@@ -220,7 +220,7 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
               {shown.map((r, i) =>
                 r.kind === "hunk" || r.kind === "meta" ? (
                   <tr key={i} class={`diff-row ${r.kind}`} style={ROW_STYLE[r.kind]}>
-                    <td colSpan={3} style={{ padding: "1px var(--sp-25)", whiteSpace: "pre" }}>
+                    <td colSpan={3} style={{ padding: "1px var(--sp-25)", whiteSpace: "pre", textAlign: "left" /* not the line numbers' side: in a wide diff that is out of sight */ }}>
                       {r.text}
                       {r.kind === "hunk" && onStageHunk && <button type="button" onClick={() => onStageHunk(r.text)}>{hunkAction}</button>}
                       {canOpen && r.kind === "hunk" && hunkLine(r.text) !== undefined && (
