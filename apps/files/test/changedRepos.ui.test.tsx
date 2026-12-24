@@ -83,16 +83,10 @@ const names = () => rowEls().map((r) => r.querySelector(".file-name")?.textConte
 const marks = () => Object.fromEntries(rowEls().flatMap((r) => { const w = r.querySelector(".git-mark")?.textContent; return w ? [[r.querySelector(".file-name")?.textContent, w]] : []; }));
 const row = (name: string) => { const el = rowEls().find((r) => r.querySelector(".file-name")?.textContent === name); if (!el) throw new Error(`no row ${name} in ${names().join()}`); return el; };
 const click = (el: Element | null | undefined) => { if (!el) throw new Error("nothing to press"); return act(async () => { (el as HTMLElement).click(); }); };
-const button = (text: string, within: ParentNode = document) => [...within.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === text || b.getAttribute("aria-label") === text);
 const chip = () => [...root.querySelectorAll<HTMLElement>('[aria-label="Quick filters"] button')].find((b) => b.textContent?.startsWith("Changed"));
-const chips = () => [...root.querySelectorAll('[aria-label="Quick filters"] button')].map((b) => b.textContent);
-const tab = () => root.querySelector('.git-bar [role="tab"][aria-selected="true"]')?.textContent;
 const differ = () => [...document.querySelectorAll(".git-diff .cmp-row.differs")].map((r) => [...r.querySelectorAll(".cmp-t")].map((t) => t.textContent));
-const key = (name: string, on: Element | null, init: KeyboardEventInit = {}) => act(async () => { on?.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...init })); });
 const back = () => act(async () => { window.dispatchEvent(new Event("focus")); });
-const say = (name: string, v: unknown) => act(async () => { for (const fn of [...(m.heard.get(name) ?? [])]) fn(v); });
 const title = () => root.querySelector(".preview-title h2")?.textContent;
-const statuses = () => m.disk.asked.filter((a) => a === "status").length;
 
 it("marks what changed in each project, and lists all of it together with the project each file is in", async () => {
   await mount();
