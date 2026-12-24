@@ -1223,13 +1223,13 @@ describe("declutter: moved controls stay reachable", () => {
     expect(byLabel("Ask the agent")).toBeTruthy();
     // The keyboard is in the box, and Escape puts an empty one away; one with words in it stays.
     const box = byLabel<HTMLInputElement>("Ask the Agent");
-    const escape = async () => { await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await flush(); };
+    const pressEscape = async () => { await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await flush(); };
     expect(document.activeElement).toBe(box);
     await type(box, "Sort them");
-    await escape();
+    await pressEscape();
     expect(box.isConnected).toBe(true);
     await type(box, "");
-    await escape();
+    await pressEscape();
     expect(box.isConnected).toBe(false);
     expect(document.activeElement).toBe(byLabel("More for Notes"));
   });

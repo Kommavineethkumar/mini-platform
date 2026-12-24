@@ -341,7 +341,9 @@ export function ActionsList({ ctl }: { ctl: RemoteCtl }) {
   const listed = every || words.length || all.length < FIND_FROM ? found : found.slice(0, FEW);
   return (
     <div class="actions">
-      {all.length >= FIND_FROM && <div ref={find} onKeyDown={(e) => { if (e.key === "Escape" && query && !e.isComposing) { e.preventDefault(); e.stopPropagation(); setQuery(""); } }}>
+      {all.length >= FIND_FROM &&
+        // biome-ignore lint/a11y/noStaticElementInteractions: Escape in the search box inside empties it
+        <div ref={find} onKeyDown={(e) => { if (e.key === "Escape" && query && !e.isComposing) { e.preventDefault(); e.stopPropagation(); setQuery(""); } }}>
         <Field placeholder={`Search ${plural(all.length, "action")}`} icon="search" value={query} onInput={setQuery} />
       </div>}
       {words.length > 0 && <p class={found.length ? "sr-only" : "act-none"}>
