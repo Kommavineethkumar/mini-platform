@@ -2,8 +2,10 @@
 // Two people and one who may only look, with a real Portal and a real Mini each: what one does with a subscription of the team, and
 // what the others then read. Skipped without MINI_E2E_BINARY (tools/e2e/two-people.ts says how to run it).
 import type { Mini } from "@mini/sdk";
+import type { WorkerCtx } from "@mini/sdk/worker";
 import { expect, it, vi } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
+import type { Value } from "../src/teamSubs";
 
 const APP = "dev.mini.bills";
 const words = (e: Element | null) => (e?.textContent ?? "").replace(/\u00a0/g, " ");
@@ -81,6 +83,14 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
     await room.update(key, { ...(seen.value as object), about: "Cancel under Billing" }, { ifSeq: seen.seq });
     await expect(other.update(key, { ...(seen.value as object), name: "Other" }, { ifSeq: seen.seq })).rejects.toMatchObject({ collabCode: "collab_conflict" });
     await vic.says("Cancel under Billing");
+
+    // What Mini on Asha's computer keeps of the list is enough for her morning reminder, which runs without the page.
+    const [{ readCopies }, { entryProblem }] = await Promise.all([import("../src/teamCopy"), import("../src/teamSubs")]);
+    const copy = await until("Asha's copy", async () => {
+      const [c] = await readCopies<Value>({ cap: asha.mini.cap } as unknown as WorkerCtx, "subscriptions", entryProblem, new Date().toISOString().slice(0, 10));
+      return c?.entries.some((e) => e.id === key && (e.value as { about?: string }).about === "Cancel under Billing") ? c : undefined;
+    });
+    expect(copy.me).toBe(t.of("Asha").id);
 
     // It is done: over for everyone, and no longer in what the team pays.
     await asha.press("Hosting is cancelled");
