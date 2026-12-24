@@ -651,6 +651,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           restore: (record: unknown) => {
             const r = tools.read(t, record);
             if (!r) throw new Error(`Give the ${t.one} that remove() returned.`);
+            // One of the person's own (a scheduled job made it, jobs.ts) ends the examples, as add() does.
+            if (!real && r.demo !== true) {
+              settle();
+              tellAll();
+            }
             if (real) save(t, r);
             else {
               examples.get(t.name)?.set(r.id, r);
