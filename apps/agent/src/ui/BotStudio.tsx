@@ -1235,10 +1235,10 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
 
 const STUDIO_WIDTH = 1040;
 
-/** "Bot settings": the Studio, opened on the chat's bot and its Profile tab: Edit profile leads here, and the bot's icon is changed there. */
+/** "Bot settings": the Studio, opened on the chat's bot and its Behaviour tab. */
 export function BotSettingsSheet({ c, s, conv, onClose }: { c: Controller; s: UiState; conv: Conversation; onClose: () => void }) {
   const [botId, setBotId] = useState<string | undefined>(conv.id);
-  const [tab, setTab] = useState<BotStudioTab>("overview");
+  const [tab, setTab] = useState<BotStudioTab>("builder");
   return (
     <Sheet title="Bot settings" sub={conv.title} label="Bot settings" width={STUDIO_WIDTH} onClose={onClose} scrim footer={<Button onClick={onClose}>Close</Button>}>
       <BotStudioShell c={c} s={s} botId={botId} tab={tab} given={conv} onSelect={(id) => { setBotId(id); if (id) setTab("overview"); }} onTab={setTab} />

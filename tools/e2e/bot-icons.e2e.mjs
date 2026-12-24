@@ -69,6 +69,7 @@ try {
     await f.getByRole("button", { name: "More for Tea time" }).click();
     await f.getByRole("menuitem", { name: "Edit profile" }).click();
     const d = f.getByRole("dialog").first();
+    await d.getByRole("tab", { name: "Profile" }).click();
     await d.locator('[data-bot-icon="music"]').click();
     await d.getByRole("button", { name: "Save profile" }).click();
     await d.getByText("Saved.").waitFor();
