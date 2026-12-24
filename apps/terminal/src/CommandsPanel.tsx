@@ -4,7 +4,10 @@
 import { Button, Chip, EmptyPanel, Icon, ListRow, MenuItem, Popover, ago } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { byFolder, ending, endingLine, failed, inRunOrder, listed, shortCommand, untoldReason, type CmdEntry } from "./cmdLog";
-import { SidePanel } from "./SidePanel";
+import { PathHead, SidePanel } from "./SidePanel";
+
+/** `ago` for the middle of a line: "just now", "yesterday". */
+const since = (ms: number, now: number) => ago(ms, now).replace(/^(?:Just now|Yesterday)$/, (s) => s.toLowerCase());
 
 /** A search field is worth its space from this many commands on. */
 export const SEARCH_FROM = 9;
@@ -76,7 +79,7 @@ export function CommandsPanel(p: CommandsPanelProps) {
     const shown = p.cover && e.command !== null ? { ...e, command: p.cover(e.command) } : e;
     const name = shortCommand(shown);
     const when = e.endedAt ?? e.startedAt;
-    const sub = [endingLine(e, now), !e.running && when !== null ? ago(when, now) : ""].filter(Boolean).join(" · ");
+    const sub = [endingLine(e, now), !e.running && when !== null ? since(when, now) : ""].filter(Boolean).join(" · ");
     const common = {
       title: told ? <code class="cmd">{name}</code> : <span class="untold">{name}</span>, sub,
       tip: `${shown.command ?? untoldReason(e)}${failed(e) ? `\nExit code ${e.exit}` : ""}`,
@@ -111,7 +114,7 @@ export function CommandsPanel(p: CommandsPanelProps) {
         {groups.map((g, i) => (
           // Counted from the oldest: a new command must not draw the rows under it anew, or the one with the keyboard loses it.
           <section key={groups.length - i} aria-label={g.folder ?? undefined}>
-            {g.folder && <h3 class="spanel-group path" title={g.folder}><bdi>{g.folder}</bdi></h3>}
+            {g.folder && <PathHead path={g.folder} />}
             <ul class="spanel-rows">{g.rows.map((e) => <li key={e.n}>{row(e)}</li>)}</ul>
           </section>
         ))}
