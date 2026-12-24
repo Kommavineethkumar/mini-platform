@@ -40,7 +40,7 @@ const ADDED_RULES: readonly string[] = [
   ':root[data-motion="reduced"] :is(.mini-settle, .mini-settle-sm){animation-name: mini-fade;}',
   '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]) :is(.mini-settle, .mini-settle-sm){animation-name: mini-fade;}}',
   // K1: the checkbox, badge, tile, segmented fallback and group rules that replaced inline styles or are new.
-  ".mini-check > .box{border-radius: var(--r-xs);box-shadow: inset 0 0 0 1.5px var(--hair3);transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);}",
+  ".mini-check > .box{border-radius: var(--r-xs);box-shadow: inset 0 0 0 1.5px var(--ctl-line);transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);}",
   ".mini-check > .box[data-checked]{background-color: var(--accent-fill);color: var(--on-accent);box-shadow: none;}",
   ".mini-badge{border-radius: var(--r-sm);}",
   ".mini-badge:not([data-kind]){background: var(--fill2);color: var(--muted);}",
@@ -103,7 +103,7 @@ const ADDED_RULES: readonly string[] = [
   // The middle line width (selected cards and choices) is a whole pixel below a 2x screen.
   "@media (max-resolution: 1.99dppx){html:root{--bw-md:2px}}",
   // So are the rings of an empty checkbox, radio and setup step.
-  "@media (max-resolution: 1.99dppx){.mini-check > .box:not([data-checked]), .mini-radio > .box:not([data-checked]){box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hair3), var(--ink) 16%);}}",
+  "@media (max-resolution: 1.99dppx){.mini-check > .box:not([data-checked]), .mini-radio > .box:not([data-checked]){box-shadow: inset 0 0 0 1px var(--ctl-line);}}",
   "@media (max-resolution: 1.99dppx){.mini-check:not(.disabled):is(:hover, :active) .box:not([data-checked]), .mini-radio:not(.disabled):is(:hover, :active) .box:not([data-checked]){box-shadow: inset 0 0 0 1px var(--muted);}}",
   "@media (max-resolution: 1.99dppx){.mk-setup-item:not(.done) .mk-setup-mark{box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hair3), var(--ink) 16%);}}",
   // The dot of a chosen radio is the accent's own ink, not a hole that shows the page.

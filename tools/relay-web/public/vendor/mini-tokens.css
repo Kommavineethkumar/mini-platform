@@ -26,7 +26,7 @@
   /* The least share of --side the shell washes over the native vibrancy (frame/native.css): the Classic look's legibility floor, the dense
      glass floor (TINT_FLOOR_DENSE.chrome) so every ink keeps 4.5:1 over the brightest desktop for the scheme. */
   --vibrant-floor: 88%;
-  --hair:rgba(0,0,0,.10); --hair2:rgba(0,0,0,.16); --hair3:rgba(0,0,0,.24);
+  --hair:rgba(0,0,0,.10); --hair2:rgba(0,0,0,.16); --hair3:rgba(0,0,0,.24); --ctl-line:rgba(0,0,0,.46);
   /* --hair-0: the faintest line, half of --hair, for list rows, the sidebar's edges and its pills. Derived, so a theme pack's own --hair carries it;
      More contrast sets it equal to --hair so it never vanishes. */
   --hair-0: color-mix(in srgb, var(--hair) 50%, transparent);
@@ -106,7 +106,7 @@
   --desk:#050505; --side:#111112; --field:#18181b; --ground:#0c0c0e; --raised:#18181b; --raised2:#1d1d21; --wash:#121215;
   --ink:#f5f5f7; --ink2:#e4e4ea; --muted:#b0b0bc; --faint:#868693;
   --vibrant-floor: 90%;
-  --hair:rgba(255,255,255,.095); --hair2:rgba(255,255,255,.145); --hair3:rgba(255,255,255,.21);
+  --hair:rgba(255,255,255,.095); --hair2:rgba(255,255,255,.145); --hair3:rgba(255,255,255,.21); --ctl-line:rgba(255,255,255,.4);
   --hair-0: color-mix(in srgb, var(--hair) 50%, transparent);
   --line:rgba(255,255,255,.095); --line-2:rgba(255,255,255,.145);
   --sel:rgba(255,255,255,.085); --hover:rgba(255,255,255,.045); --press:rgba(255,255,255,.075); --fill:rgba(255,255,255,.045); --fill2:rgba(255,255,255,.075);
@@ -627,19 +627,20 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
 .mini-switch:disabled { opacity: var(--op-disabled); }
 .mini-switch .thumb { position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: var(--r-round); background: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.25); transition: transform var(--dur-base) var(--ease), width var(--dur-base) var(--ease); }
 .mini-switch[aria-checked="true"] .thumb { transform: translateX(12px); }
+/* --ctl-line is the outline of a control that is off: 3:1 or more on every ground, so an empty box can be found (contrast.test.ts). */
 /* The checkbox and radio box: the ring and fill are class rules whose colour eases (the box is aria-hidden; its state is the label's
    hover and press, and data-checked). The checked fill is --accent-fill, the fill white ink sits on (see accentFillUse.test.ts); it equals --accent unless that is too light. Press must stay after hover, and the checked rules after the unchecked ones. A disabled label
    fades and takes no hover or press. */
-.mini-check > .box { border-radius: var(--r-xs); box-shadow: inset 0 0 0 1.5px var(--hair3); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.mini-radio > .box { border-radius: var(--r-round); box-shadow: inset 0 0 0 1.5px var(--hair3); transition: background-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
+.mini-check > .box { border-radius: var(--r-xs); box-shadow: inset 0 0 0 1.5px var(--ctl-line); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.mini-radio > .box { border-radius: var(--r-round); box-shadow: inset 0 0 0 1.5px var(--ctl-line); transition: background-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
 .mini-check > .box[data-checked] { background-color: var(--accent-fill); color: var(--on-accent); box-shadow: none; }
 .mini-radio > .box[data-checked] { box-shadow: inset 0 0 0 5px var(--accent); }
 .mini-check:not(.disabled):hover .box, .mini-radio:not(.disabled):hover .box { box-shadow: inset 0 0 0 1.5px var(--muted); }
 .mini-check:not(.disabled):active .box, .mini-radio:not(.disabled):active .box { box-shadow: inset 0 0 0 1.5px var(--muted); background-color: var(--press); }
-/* Below a 2x screen the ring is one whole pixel, a step darker so it weighs the same: at 1.5 px the box was two pixels on its top and
+/* Below a 2x screen the ring is one whole pixel: at 1.5 px the box was two pixels on its top and
    left and one on its right and bottom, and a radio looked off round. */
 @media (max-resolution: 1.99dppx) {
-  .mini-check > .box:not([data-checked]), .mini-radio > .box:not([data-checked]) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hair3), var(--ink) 16%); }
+  .mini-check > .box:not([data-checked]), .mini-radio > .box:not([data-checked]) { box-shadow: inset 0 0 0 1px var(--ctl-line); }
   .mini-check:not(.disabled):is(:hover, :active) .box:not([data-checked]), .mini-radio:not(.disabled):is(:hover, :active) .box:not([data-checked]) { box-shadow: inset 0 0 0 1px var(--muted); }
 }
 /* The dot of a chosen radio is the ink that sits on the accent, as the check's tick is. Without it the dot was whatever lay behind:
