@@ -932,7 +932,7 @@ ul.fo-gaps { margin: 0; padding-left: var(--sp-25); color: var(--muted); }
 .bd-about-id { display: flex; align-items: center; gap: var(--sp-3); }
 .bd-look-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-1); }
 /* Try another way (Labs): the question before a copy. */
-.bd-another-from { margin: 0 0 var(--sp-3); }
+.bd-another-from, .bd-notes-before { margin: 0 0 var(--sp-3); }
 .bd-another-ways { margin: 0 0 var(--sp-3); }
 /* App notes (Labs): the dialog's list of notes. */
 .bd-notes-list { display: flex; flex-direction: column; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
