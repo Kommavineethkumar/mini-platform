@@ -4,7 +4,7 @@ import { mini, type CollabRoom } from "@mini/sdk";
 import { type ChoreFields, findByName, problem, type PutOffBy } from "./core";
 import { dateText, fullDate, isDay, localDay } from "./days";
 import { doneId, entryProblem, handFor, handId, myName, noteId, onItFor, onItId, type Person, readShared, ROOM, type SharedChore, type SharedEntry, type SharedValue } from "./shared";
-import { TEAM_WORDS } from "./teamCopy";
+import { TEAM_WORDS } from "@mini/sdk/teamCopy";
 import { type TeamChore, teamList } from "./teamGlance";
 import { type Back, goneOf, sharedChanges, type SharedChanges, type SharedFields } from "./useShared";
 import { placeName } from "./useTeamRoom";
