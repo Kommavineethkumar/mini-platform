@@ -1109,7 +1109,7 @@ export const createWorkspace = (o: string, body: { name: string; slug: string })
 export const patchWorkspace = (ws: string, body: { name?: string; slug?: string; description?: string; leadUserId?: string | null }) => req<any>("PATCH", `/workspaces/${enc(ws)}`, body).then((r): Workspace => r?.workspace ?? r);
 export const deleteWorkspace = (ws: string) => req("DELETE", `/workspaces/${enc(ws)}`);
 export const projects = async (ws: string) => asList<Project>(await req("GET", `/workspaces/${enc(ws)}/projects`), "projects");
-export const createProject = (ws: string, body: { name: string; slug: string }) => req<any>("POST", `/workspaces/${enc(ws)}/projects`, body).then((r): Project => r?.project ?? r);
+export const createProject = (ws: string, body: { name: string; slug: string } & Pick<ProjectPatch, "status"> & { description?: string; targetDate?: string }) => req<any>("POST", `/workspaces/${enc(ws)}/projects`, body).then((r): Project => r?.project ?? r);
 export const patchProject = (p: string, body: ProjectPatch) => req<any>("PATCH", `/projects/${enc(p)}`, body).then((r): Project => r?.project ?? r);
 
 // ---------------------------------------------------------------- moving a project to another portal (Prompt 37)
@@ -1695,6 +1695,18 @@ export const changedInScope = (targetAccount: string, o: string, scope: { kind: 
 export const changeFeed = (targetAccount: string, o: string, since: number, limit: number) =>
   mini.portal.request<FeedPage>(targetAccount, "GET", `/orgs/${enc(o)}/events?since=${since}&limit=${limit}`);
 
+export interface BoardTask extends OrgTask { notes: string; milestoneId: string | null }
+/** A project's board (`GET /projects/{p}/board`): its tasks in the board's order, and the names of its columns where the project has its own. */
+export async function projectBoard(p: string): Promise<{ tasks: BoardTask[]; ownColumns: string[] }> {
+  const r: any = await req("GET", `/projects/${enc(p)}/board`), board = r?.board;
+  return {
+    tasks: asList<any>(r, "tasks").map((t) => ({ ...normTask(t), notes: typeof t?.notes === "string" ? t.notes : "", milestoneId: typeof t?.milestoneId === "string" && t.milestoneId ? t.milestoneId : null })),
+    ownColumns: board?.sources?.columns === "project" && Array.isArray(board.columns) ? board.columns.map((c: any) => (typeof c?.name === "string" ? c.name : "")) : [],
+  };
+}
+/** Gives a project's board columns of its own (`PUT /projects/{p}/board`). Names alone: each becomes a new column. */
+export const putProjectColumns = (p: string, names: readonly string[]) => req("PUT", `/projects/${enc(p)}/board`, { columns: names.map((name) => ({ name })) });
+
 export const orgApps = async (o: string) => asList<AppWithSettings>(await req("GET", `/orgs/${enc(o)}/apps`), "apps");
 /** Effective settings of an app at an organisation, a workspace (`workspace`) or a project (`project`). */
 export const appConfig = (o: string, appId: string, scope: { workspace?: string; project?: string } = {}) =>
@@ -1849,7 +1861,7 @@ export const projectSearch = async (p: string, q: string, signal?: AbortSignal):
 /** One task through the normal checks (`GET /tasks/{id}`). */
 export const task = async (id: string): Promise<OrgTask> => { const r: any = await req("GET", `/tasks/${enc(id)}`); return normTask({ ...(r?.task ?? r), ...r?.standing }); };
 /** A new task on a workspace's or a project's board, through the board's own checks. `assignee` is an address of this portal. */
-export const createTask = async (at: { workspace: string; project?: string }, t: { title: string; notes?: string; due?: string; assignee?: string }): Promise<OrgTask> => {
+export const createTask = async (at: { workspace: string; project?: string }, t: { title: string; notes?: string; due?: string; assignee?: string; labels?: string[]; milestoneId?: string }): Promise<OrgTask> => {
   const r: any = await req("POST", at.project ? `/projects/${enc(at.project)}/tasks` : `/workspaces/${enc(at.workspace)}/tasks`, t);
   return normTask(r?.task ?? r);
 };

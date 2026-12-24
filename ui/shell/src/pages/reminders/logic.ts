@@ -1,11 +1,12 @@
 // Reminders: Mini's own reminders and timers in one list. The rules, without the page: which group a row is in, what it says about
 // when, and what the words typed in the add field make.
 import type { ActionInfo } from "@mini/types";
+import { readDays } from "@mini/types/reminderDays";
 import { quickOf, quickRow, type QuickRow } from "../../frame/palette/quickAdd";
 import { parseQuickAdd, type DateOrder } from "../../state/quickAdd";
 import { NEAR_MS, REMINDER_SET } from "../../state/reminderTimersModel";
 
-export interface Reminder { id: string; text: string; /** One-time, or the host's words for how it repeats. */ repeat: string | null; at: number | null; /** How it repeats, as setting it again takes it. Absent on one set before Mini kept it: that one can only be taken off. */ every?: string; daily?: string }
+export interface Reminder { id: string; text: string; /** One-time, or the host's words for how it repeats. */ repeat: string | null; at: number | null; /** How it repeats, as setting it again takes it. Absent on one set before Mini kept it: that one can only be taken off. */ every?: string; daily?: string; /** With `daily`: only on these days of the week, 0 is Sunday. */ days?: number[] }
 export type Group = "Now" | "Today" | "Tomorrow" | "Later" | "Repeating";
 
 export const EVERY = /^([1-9]\d{0,3})([mhd])$/;
@@ -14,7 +15,7 @@ const DAILY = /^([01]\d|2[0-3]):[0-5]\d$/;
 export function setInput(r: Reminder): Record<string, unknown> | null {
   if (!r.repeat) return r.at === null ? null : { id: r.id, text: r.text, at: new Date(r.at).toISOString() };
   if (r.every) return { id: r.id, text: r.text, every: r.every };
-  return r.daily ? { id: r.id, text: r.text, daily: r.daily, tzOffsetMinutes: -new Date().getTimezoneOffset() } : null;
+  return r.daily ? { id: r.id, text: r.text, daily: r.daily, ...(r.days ? { days: r.days } : {}), tzOffsetMinutes: -new Date().getTimezoneOffset() } : null;
 }
 
 /** An answer of `platform.reminder.list.v1`, soonest first. */
@@ -23,7 +24,7 @@ export function readReminders(out: unknown): Reminder[] {
   if (!Array.isArray(list)) return [];
   return list.flatMap((r: Record<string, unknown> | null) => (r && typeof r.id === "string" && r.id && typeof r.text === "string"
     ? [{ id: r.id, text: r.text, repeat: r.when === "Once" ? null : typeof r.when === "string" && r.when ? r.when : "Repeats", at: typeof r.nextAt === "number" ? r.nextAt : null,
-      ...(typeof r.every === "string" && EVERY.test(r.every) ? { every: r.every } : {}), ...(typeof r.daily === "string" && DAILY.test(r.daily) ? { daily: r.daily } : {}) }] : []))
+      ...(typeof r.every === "string" && EVERY.test(r.every) ? { every: r.every } : {}), ...(typeof r.daily === "string" && DAILY.test(r.daily) ? { daily: r.daily, ...(readDays(r.days) ? { days: readDays(r.days) } : {}) } : {}) }] : []))
     .sort((a, b) => (a.at ?? Number.POSITIVE_INFINITY) - (b.at ?? Number.POSITIVE_INFINITY) || a.text.localeCompare(b.text));
 }
 
@@ -60,4 +61,4 @@ export function previewOf(row: QuickRow): string {
   if (row.ask) return "Say when too, like “at 5pm”, “in 20 minutes” or “every day at 9”.";
   return [what, long ? `${long}, until ${when.replace(/^Today, /, "")}` : when].filter(Boolean).join(" · ");
 }
-export const EXAMPLES = ["Call mum at 5pm", "Timer 10 min for tea", "Stretch every 2 hours", "Take vitamins every day at 9am"];
+export const EXAMPLES = ["Call mum at 5pm", "Timer 10 min for tea", "Stretch every 2 hours", "Put the bins out every Thursday at 7pm"];
