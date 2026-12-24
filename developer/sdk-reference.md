@@ -102,6 +102,7 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.bar: { onPreview: (h: BarPreviewHandler) => () => void; onFill: (h: BarFillHandler) => () => void; }` | Draw a dry run of this app's own action in its pane while the command bar is open over it: `mini.bar.onPreview(({ action, input }) => end)`, and fill the bar's empty form fields from what the pane shows: `mini.bar.onFill(({ action, fields }) => values)`. Optional. CONTRACT § 5, "A dry run in the pane" and "Filled in from the pane". |
 | `mini.duplicate: MiniDuplicate` | Answer the shell's Copy with a real duplicate: `mini.duplicate.handle(() => ({ params, title }))`. Optional. CONTRACT § 5, "Duplicating what a pane shows". |
 | `mini.shared: MiniShared` | Which item this view shows, so the team can see who has it open, discuss it and hand it over: `mini.shared.show({ key, title })`. CONTRACT § 5, "Shared items". |
+| `mini.phone: MiniPhone` | A few buttons, and words only the person sees, on their paired phone while this view presents: `mini.phone.show({ title, step, back, next, notes })`. CONTRACT § 5, "A pad on the phone". |
 | `mini.surface: MiniSurface` | One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". |
 | `mini.seam: SeamUi` | Living seams: say that something was pasted or dropped in from outside, kinds only: `mini.seam.crossed({ kind: "link" })`, or `mini.seam.watch()` for every paste and drop the app takes. CONTRACT § 5, "Seam crossings". |
 | `mini.addOns: MiniAddOns` | The rows add-ons add to a menu of this app (`extensionPoints`), and running one: `mini.addOns.menu("editor.command")`. CONTRACT § 5. |
@@ -220,7 +221,7 @@ Host events an app commonly wants: `apps.changed`, `app.settings`, `context.chan
 <!-- sdk:begin mini.net -->
 | Member | What it does |
 | --- | --- |
-| `mini.net.fetch(url: string, init?: NetInit): Promise<NetResponse>` | `fetch` through the host (`net.fetch` capability, host allowlist enforced by the host). |
+| `mini.net.fetch(url: string, init?: NetInit): Promise<NetResponse>` | `fetch` through the host (`net.fetch` capability, host allowlist enforced by the host). `init` also takes `followRedirects`, `timeoutMs`, `attach` and `ownCertificate`; the answer has `url`, `elapsedMs`, `size` and `redirects`. |
 <!-- sdk:end -->
 
 ## mini.model
@@ -255,6 +256,7 @@ Needs the `condense` capability. Shortens text for display only (developer/capab
 | --- | --- |
 | `mini.condense.text(req: CondenseRequest): Promise<CondenseResult>` | Shorten `text` to `level`. Text already that short comes back as it is without a call (`unchanged: true`). |
 | `mini.condense.peek(text: string, level: CondenseLevel, kind?: CondenseKind, keep?: readonly string[]): CondenseResult \| undefined` | A kept answer for this text and level, if there is one: lets a view draw it at once without waiting. |
+| `mini.condense.translate(req: TranslateRequest): Promise<TranslateResult>` | Put passages into another language, for display. The answer has one entry per passage, `null` where the model lost it. Not kept in memory here: the caller knows how long a page's words may stay. |
 | `mini.condense.forget(): void` | Drop every kept answer (for example when the person changes their default model). |
 <!-- sdk:end -->
 

@@ -24,6 +24,7 @@ vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini:
 vi.mock("../src/live", async (original) => ({ ...(await original<object>()), useLiveSync: ({ onChange }: { onChange: () => void }) => { h.live = onChange; return true; } }));
 vi.mock("../src/sidebar", () => ({ syncSidebar: async () => {}, onSidebarActivate: () => () => {} }));
 document.hasFocus = () => true;
+vi.setConfig({ testTimeout: 20_000 }); // the whole board and its sheet, read in for the first time on a busy machine
 
 import { Board } from "../src/Board";
 

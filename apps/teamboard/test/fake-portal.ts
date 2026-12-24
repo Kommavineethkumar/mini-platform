@@ -23,6 +23,8 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[] } = {
   const tasks: Task[] = [];
   const comments: Comment[] = [];
   const calls: Call[] = [];
+  /** Shared rooms by path, as the portal answers one: `{id: {value, seq, by, at}}`, or `{tomb: true, …}` for what was removed. */
+  const rooms = new Map<string, Record<string, unknown>>();
   let n = 0;
   const people = [ME, PRIYA, RAHUL];
   const nameOf = (id: string) => people.find((p) => p.id === id)?.name ?? id;
@@ -69,6 +71,7 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[] } = {
     const q = new URLSearchParams(query);
     if (method === "GET" && path === "me") return { status: 200, body: { user: ME } };
     if (method === "GET" && /^workspaces\/[^/]+\/projects$/.test(path!)) return { status: 200, body: { projects: [{ id: "prj_1", name: "Apollo", status: "active" }, { id: "prj_2", name: "Borealis", status: "active" }] } };
+    if (method === "GET" && /^orgs\/[^/]+\/collab\//.test(path ?? "")) return { status: 200, body: { v: 1, head: 1, entries: rooms.get(path ?? "") ?? {}, arrangement: {} } };
     if (method === "GET" && /^(workspaces|projects)\/[^/]+\/board$/.test(path!)) {
       let list = tasks.slice();
       const a = q.get("assignee");
@@ -136,5 +139,5 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[] } = {
     };
   }
   const expectOp = (op: string) => { if (op !== "request") throw new Error(`unknown op ${op}`); };
-  return { ctxFor, tasks, comments, calls };
+  return { ctxFor, tasks, comments, calls, rooms };
 }

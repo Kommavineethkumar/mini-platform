@@ -4,6 +4,8 @@
 // Right, Down, Space, Page Down and Enter go on; Left, Up and Page Up go back; Home and End jump; Escape leaves.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton, RollingTally, SETTLE_SM, useExit, useSettle } from "@mini/kit";
+import type { MiniPhone } from "@mini/sdk";
+import { keepChoice, readChoice } from "./deviceChoices";
 import type { ShapeId } from "./model";
 import { PresenterNotes } from "./PresenterNotes";
 import { NOTES_SHOWN_KEY } from "./speakerNotes";
@@ -35,18 +37,19 @@ export interface PresentModeProps {
    * the bar has a Notes button and N opens the notes strip. Absent: no notes, as before.
    */
   notes?: ((id: ShapeId) => string) | undefined;
-  /** Where this device keeps whether the notes strip is open: this device's local storage unless a test gives one. */
+  /**
+   * The person's paired phone (`mini.phone`): while they present it has Back, Next, the slide's name and its notes, and nothing of
+   * that is drawn here. Never when following.
+   */
+  phone?: Pick<MiniPhone, "show" | "onPress"> | undefined;
+  /** Where this device keeps whether the notes strip is open: the app's own storage (deviceChoices.ts) unless a test gives one. */
   store?: Pick<Storage, "getItem" | "setItem"> | undefined;
 }
 
 type NotesStore = Pick<Storage, "getItem" | "setItem">;
-const deviceStore = (store: NotesStore | undefined): NotesStore | undefined => {
-  try { return store ?? globalThis.localStorage ?? undefined; } catch { return undefined; }
-};
+const DEVICE: NotesStore = { getItem: readChoice, setItem: keepChoice };
 /** Whether the notes strip is open on this device: open unless this person closed it. */
-const notesShown = (store: NotesStore | undefined): boolean => {
-  try { return deviceStore(store)?.getItem(NOTES_SHOWN_KEY) !== "0"; } catch { return true; }
-};
+const notesShown = (store: NotesStore): boolean => store.getItem(NOTES_SHOWN_KEY) !== "0";
 
 /** How long the slide counter in the corner stays after the last mouse move or key press. */
 export const COUNTER_IDLE_MS = 2500;
@@ -62,14 +65,14 @@ const canFullscreen = (el: HTMLElement | null): el is HTMLElement => {
   return !!el && !!doc && doc.fullscreenEnabled === true && typeof el.requestFullscreen === "function";
 };
 
-export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFrameName, from = null, follow, onSlide, onExit, notes, store }: PresentModeProps) {
+export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFrameName, from = null, follow, onSlide, onExit, notes, phone, store = DEVICE }: PresentModeProps) {
   // The presenter's own, and written nowhere: where the show stands.
   const [state, setState] = useState<PresentState>(() => ({ slide: from, index: 0 }));
   const [deckOpen, setDeckOpen] = useState(false);
   const [full, setFull] = useState(false);
   const [notesOpen, setNotesOpen] = useState(() => notesShown(store));
   const toggleNotes = () => setNotesOpen((open) => {
-    try { deviceStore(store)?.setItem(NOTES_SHOWN_KEY, open ? "0" : "1"); } catch { /* this device keeps nothing: the strip still turns */ }
+    store.setItem(NOTES_SHOWN_KEY, open ? "0" : "1");
     return !open;
   });
   const root = useRef<HTMLElement>(null);
@@ -156,6 +159,17 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFra
     const { led, slides } = live.current;
     if (!led) setState(state => stepSlide(slides, state, by));
   };
+  const pad = led || !phone ? null : here.slide === null || !slides.length ? { title: "Presentation" } : {
+    title: "Presentation", line: name(here.slide), step: { at: here.index + 1, of: slides.length },
+    back: !atFirst, next: !atLast, ...(hasNotes && notes?.(here.slide) ? { notes: notes(here.slide) } : {}),
+  };
+  const padWire = JSON.stringify(pad);
+  useEffect(() => { phone?.show(JSON.parse(padWire)); }, [phone, padWire]);
+  useEffect(() => {
+    if (led || !phone) return;
+    const stop = phone.onPress((id) => { if (id === "next") go(1); else if (id === "back") go(-1); });
+    return () => { stop(); phone.show(null); };
+  }, [phone, led]);
   const jump = (index: number) => { if (!live.current.led) setState(slideAt(live.current.slides, { slide: null, index })); };
 
   useEffect(() => { root.current?.focus({ preventScroll: true }); }, []);

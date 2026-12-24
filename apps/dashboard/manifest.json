@@ -2,9 +2,9 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.dashboard",
   "name": "Dashboard",
-  "version": "1.15.0",
+  "version": "1.17.0",
   "publisher": { "id": "mini", "name": "Mini" },
-  "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today, keep a list of links together, count down to shared dates and put up a notice for everyone.",
+  "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today, keep a list of links together, count down to shared dates, put up a notice for everyone and ask a quick question with answers to choose from.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
@@ -92,6 +92,10 @@
       "handler": "worker"
     }
   ],
+  "intents": [
+    { "intent": "share.url", "title": "Pin to Dashboard", "view": "main" },
+    { "intent": "share.text", "title": "Pin to Dashboard", "view": "main" }
+  ],
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your dashboard layout and your own widgets" },
     { "id": "actions.invoke", "reason": "Read what your apps' widgets show by running their read-only actions" },
@@ -154,7 +158,7 @@
       "key": "layout",
       "type": "json",
       "title": "Team layout",
-      "description": "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, needs-you, activity, links, clock, summary and today; an app's widget is app:<appId>:<widgetId>; action:<appId>:<actionId> pins an action that each member runs as themselves. An empty list means no team layout.",
+      "description": "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, capture (Write it down), needs-you, activity, links, clock, summary and today; an app's widget is app:<appId>:<widgetId>; action:<appId>:<actionId> pins an action that each member runs as themselves. An empty list means no team layout.",
       "default": { "items": [] }
     },
     {

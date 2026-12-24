@@ -75,7 +75,7 @@ describe("Engine per site (ENG-07)", () => {
     expect(api.settings).not.toHaveBeenCalled();
     expect(io.get).not.toHaveBeenCalled();
     expect(one(root, '[data-setting="engine-ask"] [role="switch"]').hasAttribute("disabled")).toBe(true);
-    expect(one(root, '[data-setting="engine-sites"]').textContent).toContain("Install the Browser app");
+    expect(one(root, '[data-setting="engine-sites"]').textContent).toContain("The Browser is not installed");
 
     await act(() => { apps.value = [browserApp()]; });
     await settle();
@@ -91,7 +91,7 @@ describe("Engine per site (ENG-07)", () => {
     await act(() => { render(h(Engine, page({ siteRulesIo: io })), root); });
     await settle();
     expect(io.get).not.toHaveBeenCalled();
-    expect(one(root, '[data-setting="engine-sites"]').textContent).toContain("Enable the Browser app");
+    expect(one(root, '[data-setting="engine-sites"]').textContent).toContain("The Browser is turned off");
     const ask = one(root, '[data-setting="engine-ask"] [role="switch"]');
     expect(ask.getAttribute("aria-checked")).toBe("false");
     await click(ask);

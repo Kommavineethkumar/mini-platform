@@ -14,7 +14,9 @@ import { stainKeptAsk } from "../state/stainKeptAsk";
 import { workspaceEdit } from "../state/workspaceEdit";
 import { assertiveText, politeText } from "../state/announce";
 import { discussionSheet, wireDiscussions } from "../state/itemDiscussions";
+import { shapeSheet, starterSheet } from "../state/starters";
 import { shelfSheet, wireShelf } from "../state/teamShelf";
+import { wireTitles } from "../state/titleFollow";
 import { whenIdle } from "../state/idle";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
 import { ShareLayoutDialog } from "./ShareLayoutDialog";
@@ -47,6 +49,7 @@ import { RenameTabMount } from "./sidebar/RenameTab"; // "Rename tab…"
 import { MoltMount } from "./Molt"; // An open app's new version changes in place (labs.molt)
 // Stain (labs): "What Stain kept" for a press on a mark in a Notes or Editor Preview (frame/stainNotes.ts checks the press).
 // Already in this chunk: the approval card opens the same sheet (frame/ApprovalCard.tsx).
+import { widgetGlanceOpen } from "../state/widgetGlance";
 import { StainKeptAskSheet } from "../pages/settings/StainKept";
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
@@ -65,7 +68,12 @@ const SwitchSheet = lazyComponent(() => import("./voice/SwitchSheet").then((m) =
 // Until its code is here, a field takes the keyboard, so what is typed right after Ctrl+K is kept (palette/early.tsx).
 const Palette = lazyComponent(() => import("./Palette").then((m) => m.Palette), PaletteEarly);
 const ItemDiscussion = lazyComponent(() => import("./ItemDiscussion").then((m) => m.ItemDiscussion));
+/** Start a place with a set of first items. */
+const KeepShapeDialog = lazyComponent(() => import("./KeepShapeDialog").then((m) => m.KeepShapeDialog));
+const StarterDialog = lazyComponent(() => import("./StarterDialog").then((m) => m.StarterDialog));
 const TeamShelf = lazyComponent(() => import("./TeamShelf").then((m) => m.TeamShelf));
+// Widgets at a glance (labs.widgetglance)
+const WidgetGlance = lazyComponent(() => import("./WidgetGlance").then((m) => m.WidgetGlance));
 const Launcher = lazyComponent(() => import("./Launcher").then((m) => m.Launcher));
 
 /** A shared item's discussion, in any window that shows one. What the team has said is read once the window is quiet. */
@@ -76,7 +84,7 @@ function DiscussionMount() {
 
 /** The team shelf, in any window. What is on it is read once the window is quiet. */
 function ShelfMount() {
-  useEffect(() => whenIdle(wireShelf), []);
+  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); }), []);
   return shelfSheet.value ? <TeamShelf /> : null;
 }
 
@@ -101,8 +109,11 @@ export function Overlays() {
       {menubarCustomizeOpen.value && <MenubarCustomize onClose={() => { menubarCustomizeOpen.value = false; }} />}
       {switchSheet.value && <SwitchSheet />}
       {launcherOpen.value && <Launcher />}
+      {widgetGlanceOpen.value && <WidgetGlance />}
       <DiscussionMount />
       <ShelfMount />
+      {starterSheet.value && <StarterDialog />}
+      {shapeSheet.value && <KeepShapeDialog />}
       {shortcutsOpen.value && <ShortcutsSheet />}
       {stainKeptAsk.value && <StainKeptAskSheet />}
       {reviewRequestId.value && <RequestReview id={reviewRequestId.value} />}
