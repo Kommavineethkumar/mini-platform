@@ -7,7 +7,8 @@ import { tellRoutines } from "@mini/sdk/routineEvents";
 import { eventsOf } from "./tellRoutines";
 import { assigneeUserId, bare, boardDoneColumn, dayString, findField, inOrganisation, isBotAssignee, isBotTask, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
 import type { BoardData, Comment, Ctx, FieldDef, Person, SlimTask, Task } from "./core";
-import { NoBoardError, boardApi, workspaceProjects } from "./portal";
+import { WORK_ROOM } from "./linkedWork";
+import { APP_ID, NoBoardError, boardApi, workspaceProjects } from "./portal";
 import { portfolioApi } from "./portfolio-model";
 import { readPortfolioSchedule, type PortfolioScheduleInput, type PortfolioScheduleView } from "./portfolio-schedule";
 import { installedGuard } from "./installedGuard";
@@ -19,6 +20,7 @@ import { dueSoonWidget, myOpenWidget, todayWidget, notInOrganisation, personalUn
 import type { TaskWidget } from "./widgets";
 import { tasksScreen } from "./launcherScreen";
 import { boardReport, type BoardReport } from "./report";
+import { roomEntries, tasksOfWork, workAsked, type WorkTasks } from "./workTasks";
 import type { LauncherAnswer } from "@mini/types";
 import { isMiniAppId } from "@mini/types/appNames";
 import type { BoardApi, PortalClient } from "./portal";
@@ -34,6 +36,7 @@ export type Actions = {
     output: { board: { workspace: string | null; project: string | null; columns: { id: string; name: string }[]; doneColumn?: string; readOnly?: true }; tasks: SlimTask[] };
   };
   "teamboard.report.v1": { input: { days?: number; project?: string; assignee?: string } | undefined; output: BoardReport };
+  "teamboard.work.tasks.v1": { input: { from: string; back: Record<string, unknown> }; output: WorkTasks };
   "teamboard.portfolio.schedule.v1": { input: PortfolioScheduleInput; output: PortfolioScheduleView };
   "teamboard.fields.list.v1": {
     input: Record<string, never>;
@@ -202,6 +205,21 @@ async function readOnly(ctx: WorkerCtx, project: unknown): Promise<BoardApi | nu
   return personalApi({ get: store.get, set: refuse }, ctx.context as Ctx);
 }
 
+/** Where linked work is kept: the board's room on the portal, or the same room on this device (the SDK's `personalDriver`). */
+const PERSONAL_WORK = `collab/v1/p/${WORK_ROOM}/e/`;
+async function workRoom(ctx: WorkerCtx): Promise<(readonly [string, unknown])[]> {
+  if (isPersonal(ctx)) {
+    const r = await ctx.cap<{ entries?: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix: PERSONAL_WORK, limit: 2000 });
+    return (r?.entries ?? []).map((e) => [e.key.slice(PERSONAL_WORK.length), e.value] as const);
+  }
+  const r = await capClient(ctx).request<{ entries?: Record<string, unknown> }>("GET", workRoomPath(ctx.context as Ctx));
+  return Object.entries(r?.entries ?? {});
+}
+function workRoomPath(ctx: Ctx): string {
+  const [org, project] = [ctx.org, ctx.project].map((id) => encodeURIComponent(bare(id)));
+  return `/orgs/${org}/collab/${project ? `project/${project}` : `workspace/${encodeURIComponent(bare(ctx.workspace))}`}/${APP_ID}/${WORK_ROOM}`;
+}
+
 /** Per-action memoized lookup for the caller's own portal user id, fetched at most once when "me" is referenced. */
 function makeMe(ctx: WorkerCtx): (assignee: unknown) => Promise<string> {
   let cached: Promise<string> | null = null;
@@ -345,6 +363,12 @@ export default defineWorker<Actions>({
     }
     // One person's report does not repeat their name, and a personal board has only one person.
     return boardReport(data, input, Date.now(), !isPersonal(ctx) && (!who || direct === "bots" || direct === "mybots"));
+  },
+
+  /** The tasks a note, a canvas or a session is linked to (workTasks.ts). Only reads, as the person: their board, their room. */
+  async "teamboard.work.tasks.v1"(input, ctx) {
+    const work = workAsked(input);
+    return tasksOfWork(work, roomEntries(await workRoom(ctx)), async () => (await (await readOnly(ctx, undefined))?.board()) ?? null);
   },
 
   async "teamboard.portfolio.schedule.v1"(input, ctx) {

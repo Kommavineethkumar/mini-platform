@@ -5,6 +5,7 @@ import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 import { ONLY_ME_PREFIX, READ_CAP, busyRoom, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, whichRoom, type ScheduleWidget } from "./widgets";
+import { daysUntilWidget } from "./daysUntil";
 import { riverLab } from "./river";
 import { chatReadsPrivate, listEvents } from "./agentEvents";
 import { withText } from "./eventsText";
@@ -14,18 +15,20 @@ import { readReplies, type Said } from "./replies";
 import { carried, readAnswers as readTimeAnswers } from "./whichTime";
 import { BUSY_DEVICE_KEY, readBusy, readDevice, type BusyEntry, type SharedBusy } from "./busy";
 import { ME_KEY, PRIVATE_TITLE, REMINDER_ACTIVITY_ID, clean, dueReminders, joinActionId, pruneSent, readMeIds, reminderCard, reminderText, remindersOn, type Due } from "./reminders";
+import { nowEnd, nowUpdate, readOnNow, runningNow, type OnNow } from "./meetingNow";
 import { liveAhead, type LiveAhead } from "./liveAhead";
 import { nextScreen } from "./launcherScreen";
 import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime";
 import { mayAskAbout, mayAskToday, plannedFor, plannedToday, type PlannedEvents, type PlannedToday } from "./about";
 import { dayFor, mayReadDay, showsTitles, type DayList } from "./day";
-import { AFTER_SHOWN_MS, afterCard, asksAfter, justEnded, meetingOf, offersNotes, readAsked, soonStarts, withAsked, withNotes, type Asked } from "./aroundMeeting";
+import { AFTER_SHOWN_MS, afterCard, asksAfter, justEnded, meetingOf, notesActionId, offersNotes, readAsked, soonStarts, withAsked, withNotes, type Asked } from "./aroundMeeting";
 import { findNotes, type MeetingId, type NotesFound } from "./meetingNotes";
 import { mayAskNext, nextMeetings, sharedAhead, type NextMeeting } from "./nextMeetings";
-import { collabScopeKey, type LauncherAnswer } from "@mini/types";
+import { collabScopeKey, type LauncherAnswer, type WidgetData } from "@mini/types";
 
 export type ScheduleActions = {
   "schedule.widget.next.v1": { input: Record<string, never> | undefined; output: ScheduleWidget };
+  "schedule.widget.days.v1": { input: Record<string, never> | undefined; output: WidgetData };
   "schedule.reminder.sync.v1": { input: Record<string, never> | undefined; output: { on: boolean; problem?: string } };
   "schedule.reminder.tick.v1": { input: Record<string, never> | undefined; output: { told: number } };
   "schedule.events.list.v1": { input: { from?: string; to?: string; limit?: number; person?: string } | undefined; output: ReturnType<typeof withText> };
@@ -46,8 +49,11 @@ const SENT_KEY = "schedule.reminders.sent.v1";
 const NOT_ON = "Mini could not turn reminders on. Allow Schedule to use notifications and schedules, then try again.";
 /** `via` is how the shown reminder was told: a card, or the one text line (also what a version before cards wrote: no `via`). */
 type Via = "activity" | "island";
-/** `shown`: when what is up comes down. `after`: it is the card about a meeting that has ended. `asked`: the ended events Notes was asked about. */
-type Told = { sent: Record<string, number>; asked: Asked; shown?: number; via?: Via; after?: true };
+/**
+ * `notes`: Notes was here for the card, so its button stays while the event is on. `on`: the event has begun and the card counts down to its end (meetingNow.ts).
+ * `shown`: when what is up comes down. `after`: it is the card about a meeting that has ended. `asked`: the ended events Notes was asked about.
+ */
+type Told = { sent: Record<string, number>; asked: Asked; shown?: number; via?: Via; notes?: true; on?: OnNow; after?: true };
 const kept = ({ sent, asked }: Told) => ({ sent, ...(Object.keys(asked).length ? { asked } : {}) });
 
 async function arm(ctx: WorkerCtx): Promise<void> {
@@ -67,12 +73,13 @@ async function readMe(ctx: WorkerCtx): Promise<string[]> {
 }
 async function readTold(ctx: WorkerCtx): Promise<Told> {
   const v = await readKv(ctx, SENT_KEY);
-  const r = typeof v === "object" && v !== null ? v as { sent?: unknown; asked?: unknown; shown?: unknown; via?: unknown; after?: unknown } : {};
+  const r = typeof v === "object" && v !== null ? v as { sent?: unknown; asked?: unknown; shown?: unknown; via?: unknown; notes?: unknown; on?: unknown; after?: unknown } : {};
+  const on = readOnNow(r.on);
   const sent: Record<string, number> = {};
   if (typeof r.sent === "object" && r.sent !== null) for (const [k, n] of Object.entries(r.sent)) if (typeof n === "number") sent[k] = n;
   return {
     sent, asked: readAsked(r.asked), ...(typeof r.shown === "number" ? { shown: r.shown } : {}),
-    ...(r.via === "activity" || r.via === "island" ? { via: r.via } : {}), ...(r.after === true ? { after: true as const } : {}),
+    ...(r.via === "activity" || r.via === "island" ? { via: r.via } : {}), ...(r.after === true ? { after: true as const } : {}), ...(r.notes === true ? { notes: true as const } : {}), ...(on ? { on } : {}),
   };
 }
 const takeDownLine = (ctx: WorkerCtx) => ctx.cap("notify", "island", { state: "rest", text: "" });
@@ -82,6 +89,27 @@ async function clearNote(ctx: WorkerCtx, told: Told): Promise<void> {
   if (told.via === "activity") await ctx.cap("notify", "activity", { op: "end", id: REMINDER_ACTIVITY_ID, dismissAfterMs: 0 });
   else await takeDownLine(ctx);
   await writeKv(ctx, SENT_KEY, kept(told));
+}
+
+/**
+ * The event of the card has begun: the same card goes on with the time left, and leaves when that is up. It is changed with
+ * `update`, never started again, so a card the person closed stays closed. False when no card was up.
+ */
+async function follow(ctx: WorkerCtx, told: Told, events: Stored[], now: number, me: readonly string[], onlyMe: (o: Occurrence) => boolean): Promise<boolean> {
+  const o = told.via === "activity" ? runningNow(events, now, me, told.sent) : undefined;
+  if (o) {
+    const next = nowUpdate(o, told.on, now);
+    if (!next) return true;
+    const id = told.notes && offersNotes(o) ? notesActionId(o, onlyMe(o)) : null, join = next.patch.actions;
+    const actions = [...(Array.isArray(join) ? join : []), ...(id ? [{ id, label: "Notes" }] : [])];
+    await ctx.cap("notify", "activity", { op: "update", id: REMINDER_ACTIVITY_ID, ...next.patch, actions: actions.length ? actions : null });
+    await writeKv(ctx, SENT_KEY, { ...kept(told), ...(told.shown === undefined ? {} : { shown: told.shown }), via: "activity", ...(told.notes ? { notes: true } : {}), on: next.on });
+    return true;
+  }
+  if (!told.on) { await clearNote(ctx, told); return false; }
+  await ctx.cap("notify", "activity", { op: "end", id: REMINDER_ACTIVITY_ID, ...nowEnd(told.on, now) });
+  await writeKv(ctx, SENT_KEY, kept(told));
+  return true;
 }
 
 /** A reminder never waits longer than this for Notes. */
@@ -118,7 +146,7 @@ async function tellAfter(ctx: WorkerCtx, told: Told, ended: Occurrence[], onlyMe
  * Shows the reminder as a card with a countdown, with Join when the event has a call and Notes when Notes is here; the text line
  * if the card is refused.
  */
-async function tell(ctx: WorkerCtx, told: Told, due: Due[], now: number, me: readonly string[], onlyMe: (o: Occurrence) => boolean): Promise<Via> {
+async function tell(ctx: WorkerCtx, told: Told, due: Due[], now: number, me: readonly string[], onlyMe: (o: Occurrence) => boolean): Promise<{ via: Via; notes?: true }> {
   const first = due[0]?.o, plain = reminderCard(due, now, me);
   const card = first && offersNotes(first) ? withNotes(plain, first, onlyMe(first), await askNotes(ctx, meetingOf(first, onlyMe(first))), due.length - 1) : plain;
   const join = card.joinEventId ? joinActionId(card.joinEventId) : null;
@@ -133,11 +161,11 @@ async function tell(ctx: WorkerCtx, told: Told, due: Due[], now: number, me: rea
     await ctx.cap("notify", "island", { state: "working", text: reminderText(due, now, me) });
     // A card shown earlier would sit beside the text line (and its Join button would outlive the line).
     if (told.shown !== undefined && told.via === "activity") await ctx.cap("notify", "activity", { op: "end", id: REMINDER_ACTIVITY_ID, dismissAfterMs: 0 }).catch(() => {});
-    return "island";
+    return { via: "island" };
   }
   // A text line an older version left up would sit beside the card.
   if (told.shown !== undefined && told.via !== "activity") await takeDownLine(ctx).catch(() => {});
-  return "activity";
+  return { via: "activity", ...("notes" in card && card.notes ? { notes: true as const } : {}) };
 }
 
 /** A time offered as open has to have looked at everything, so far more entries are read for it than a widget needs. */
@@ -219,6 +247,8 @@ export default defineWorker<ScheduleActions>({
     const { events } = await readEvents(ctx);
     return riverLab(ctx.settings) ? islandsWidget(events) : nextWidget(events);
   },
+
+  async "schedule.widget.days.v1"(_input, ctx) { return daysUntilWidget((await readEvents(ctx)).events); },
 
   // Live sessions ahead (interface `live.events`): the live sessions in Mini on now or in the next fortnight, read only, for
   // Creative to show before they start. Only titles, kinds, times, the host and who is asked (ids) leave: no notes, no links.
@@ -320,8 +350,8 @@ export default defineWorker<ScheduleActions>({
     }
   },
 
-  // Runs every minute while reminders are on: shows one card for the person's events about to start, then takes it down. When
-  // nothing is about to start, a meeting that has ended and left to-dos or decisions in its note gets one (aroundMeeting.ts).
+  // Runs every minute while reminders are on: shows one card for the person's events about to start, then the time left while one is
+  // on. When neither is up, a meeting that has ended and left to-dos or decisions in its note gets one (aroundMeeting.ts).
   async "schedule.reminder.tick.v1"(_input, ctx) {
     const told = await readTold(ctx);
     if (!remindersOn(ctx.settings)) {
@@ -340,13 +370,16 @@ export default defineWorker<ScheduleActions>({
         const via = await tell(ctx, told, due, now, me, onlyMe);
         const sent = { ...told.sent };
         for (const d of due) sent[d.key] = d.start;
-        await writeKv(ctx, SENT_KEY, { ...kept({ ...told, sent: pruneSent(sent, now) }), shown: first.start, via });
+        await writeKv(ctx, SENT_KEY, { ...kept({ ...told, sent: pruneSent(sent, now) }), shown: first.start, ...via });
         // a routine can wait for this (docs/design/cross-app-flow.md); a private event says no more than its card does
         for (const d of due) await tellRoutines(ctx, "dev.mini.schedule", "schedule.event.starting", { ...(d.o.private ? { title: PRIVATE_TITLE } : { eventId: d.o.eventId, title: clean(d.o.value.title, 120) || "An event" }), startsAt: d.start });
         return { told: due.length };
       }
       const after = asksAfter(ctx.settings), up = told.shown !== undefined && told.shown > now && (after || !told.after);
-      if (told.shown !== undefined && !up) await clearNote(ctx, told);
+      if (told.shown !== undefined && !up) {
+        if (told.after) await clearNote(ctx, told);
+        else if (await follow(ctx, told, events, now, me, onlyMe)) return { told: 0 };
+      }
       if (!after || up || soonStarts(events, now, me)) return { told: 0 };
       const ended = justEnded(events, now, me, told.asked);
       if (ended.length) await tellAfter(ctx, told, ended, onlyMe, now);

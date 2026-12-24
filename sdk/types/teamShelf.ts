@@ -5,7 +5,7 @@
 // Any teammate's Mini can write the room, so each field is checked, and an entry counts only under its own item's id. Who kept an
 // item is what the entry says: enough to know whom to ask, never a proof.
 import { CORE_APP, type CoreEntry } from "./coreRoom";
-import { ID, actor, time, type Actor } from "./discussionIndex";
+import { ID, actor, time, viaName, type Actor } from "./discussionIndex";
 import { discussionEntryId } from "./itemDiscussion";
 import { parseSharedItem, type SharedItem } from "./sharedItem";
 
@@ -20,6 +20,8 @@ export interface ShelfEntry extends SharedItem {
   app: string;
   view?: string;
   by: Actor;
+  /** The agent that kept it for them. */
+  via?: string;
   at: number;
   /** One line a teammate added: why it is here. */
   note?: string;
@@ -43,13 +45,13 @@ export function parseShelfEntry(e: Pick<CoreEntry, "id" | "value" | "seq">): She
   const item = parseSharedItem(v), by = actor(v.by, v.byName), at = time(v.at);
   // Under another id it would be a second entry for one item, or one that hides another's.
   if (!item || !by || at === null || !isPos(v.pos) || e.id !== discussionEntryId(v.app, item.key)) return null;
-  const note = cleanNote(v.note);
-  return { id: e.id, app: v.app, key: item.key, title: item.title, by, at, pos: v.pos, seq: e.seq, ...(typeof v.view === "string" && ID.test(v.view) ? { view: v.view } : {}), ...(note ? { note } : {}) };
+  const note = cleanNote(v.note), via = viaName(v.via);
+  return { id: e.id, app: v.app, key: item.key, title: item.title, by, ...(via ? { via } : {}), at, pos: v.pos, seq: e.seq, ...(typeof v.view === "string" && ID.test(v.view) ? { view: v.view } : {}), ...(note ? { note } : {}) };
 }
 
 /** The entry as it is written: flat, one version. */
 export const shelfValue = (e: ShelfEntry): Record<string, unknown> => ({
-  v: 1, app: e.app, ...(e.view ? { view: e.view } : {}), key: e.key, title: e.title, by: e.by.id, byName: e.by.name, at: e.at, pos: e.pos, ...(e.note ? { note: e.note } : {}),
+  v: 1, app: e.app, ...(e.view ? { view: e.view } : {}), key: e.key, title: e.title, by: e.by.id, byName: e.by.name, ...(e.via ? { via: e.via } : {}), at: e.at, pos: e.pos, ...(e.note ? { note: e.note } : {}),
 });
 
 /** In the order everyone sees. Two that landed on one place (kept at the same moment) go newest first. */

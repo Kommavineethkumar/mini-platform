@@ -591,6 +591,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .start-private { display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: var(--sp-2); text-align: center; }
 .start-note { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .start-link { min-height: var(--hit-sm); border: 0; background: transparent; padding: var(--sp-05) var(--sp-1); border-radius: var(--r-sm); color: var(--muted); font: inherit; font-size: var(--fs-sm); display: inline-flex; align-items: center; gap: var(--sp-05); cursor: pointer; }
+.start-link.lead { gap: var(--sp-1); }
 .start-link:hover { color: var(--ink); }
 .start-shield { width: 100%; padding: var(--sp-3) var(--sp-35); border-radius: var(--c-card-r, var(--r-lg)); background: var(--private-wash); text-align: left; }
 .start-shield ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-25); }

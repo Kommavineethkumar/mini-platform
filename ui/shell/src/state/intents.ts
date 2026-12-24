@@ -4,6 +4,7 @@
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import type { IntentHandler } from "@mini/types";
 import { isMiniAppId } from "@mini/types/appNames";
+import { clockTime } from "./offlineModel";
 
 export const DEFAULTS_KEY = "intents.defaults";
 
@@ -167,6 +168,7 @@ const LABELS: Readonly<Record<string, IntentWords>> = {
   "create.note": { verb: "New note", noun: "new notes", one: "a note", doing: "making a note" },
   "create.task": { verb: "New task", noun: "new tasks", one: "a task", doing: "adding a task" },
   "ask.agent": { verb: "Ask", noun: "questions", one: "a question", doing: "asking a question" },
+  "create.event": { verb: "New event", noun: "new events", one: "an event", doing: "adding an event" },
   "focus.start": { verb: "Start a focus block", noun: "focus blocks", one: "a focus block", doing: "starting a focus block" },
   "builder.fanout": { verb: "Make apps from these", noun: "ideas to build", one: "ideas to build", doing: "making apps from ideas" },
   // Files' "Run a recipe on this…" (its own intent; docs/design/cross-app-flow.md)
@@ -238,6 +240,24 @@ function firstLines(text: string, head = ""): string {
 const long = (text: string) => text.length > MAX_SHOWN_CHARS || text.trim().split("\n").length > MAX_SHOWN_LINES;
 const chars = (text: string) => `${text.length.toLocaleString("en-US")} characters`;
 
+/** A moment as an event shows it. A date with no time ("2026-12-28") is a whole day here, not midnight somewhere else. */
+function moment(v: unknown): { at: Date; allDay: boolean } | null {
+  const day = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v.trim()) : null;
+  const at = day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])) : typeof v === "number" || (typeof v === "string" && v.trim()) ? new Date(v as string | number) : null;
+  return at && !Number.isNaN(at.getTime()) ? { at, allDay: !!day } : null;
+}
+const dayWords = (d: Date) => d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+/** "Mon 28 Dec, 10:00 to 11:00", or "" when there is no start to say. */
+export function eventWhen(start: unknown, end: unknown): string {
+  const a = moment(start), b = moment(end);
+  if (!a) return "";
+  const sameDay = b && dayWords(a.at) === dayWords(b.at) && a.at.getFullYear() === b.at.getFullYear();
+  const first = `${dayWords(a.at)}${a.allDay ? "" : `, ${clockTime(a.at.getTime())}`}`;
+  if (!b || b.at <= a.at) return first;
+  if (sameDay) return b.allDay ? first : `${first} to ${clockTime(b.at.getTime())}`;
+  return `${first} to ${dayWords(b.at)}${b.allDay ? "" : `, ${clockTime(b.at.getTime())}`}`;
+}
+
 /** What the chooser shows of a send: its title, its address or its first lines, and what else goes with it. */
 export interface SentPreview { title?: string; address?: string; lines?: string; also?: string }
 export function sentPreview(intent: string, data: Record<string, unknown>): SentPreview {
@@ -258,7 +278,8 @@ export function sentPreview(intent: string, data: Record<string, unknown>): Sent
     }
     case "share.file": case "open.file": case "show.file": case "open.terminal": case "show.changes": return { title: summarize(intent, data) };
     case "create.task": return words(raw(data.notes), title);
-    case "focus.start": return { ...(title ? { title } : {}), ...(typeof data.minutes === "number" && Number.isFinite(data.minutes) ? { also: `${data.minutes} min` } : {}) };
+    case "create.event": { const when = eventWhen(data.start, data.end); return { ...words(raw(data.notes), title), ...(when ? { also: when } : {}) }; }
+    case "focus.start": return { title, ...(typeof data.minutes === "number" && data.minutes > 0 ? { also: `${Math.round(data.minutes)} minutes` } : {}) };
     case "ask.agent": {
       const names = (Array.isArray(data.attachments) ? data.attachments : []).map((a) => clip(str((a as { title?: unknown } | null)?.title) || "an attachment", 60));
       const also = names.length ? `With ${names[0]}${names.length > 1 ? ` and ${names.length - 1} more` : ""}` : "";
@@ -292,3 +313,16 @@ export function pickIndex(e: { key: string; metaKey?: boolean; ctrlKey?: boolean
   if (!(e.metaKey || e.ctrlKey) || e.altKey || !/^[1-9]$/.test(e.key)) return null;
   return Number(e.key) - 1;
 }
+
+// ---------------------------------------------------------------- handlers that cannot take it yet
+/** What the shell knows about this computer that a handler can depend on. */
+export interface ReadyFacts { /** A phone is paired in Remote. */ phonePaired: boolean }
+/** Handlers that would only say "not yet": offered once what they need is there. One line each. */
+const NEEDS: readonly { appId: string; intents: readonly string[]; fact: keyof ReadyFacts }[] = [
+  { appId: "dev.mini.remote", intents: ["share.url", "share.text"], fact: "phonePaired" },
+];
+const needOf = (h: IntentHandler) => NEEDS.find((n) => n.appId === h.appId && n.intents.includes(h.intent))?.fact;
+/** Whether any of `handlers` depends on a fact, so the shell only asks when it matters. */
+export const needsFacts = (handlers: readonly IntentHandler[]) => handlers.some((h) => needOf(h) !== undefined);
+/** `handlers` without those that cannot do anything with it now. */
+export const usable = (handlers: readonly IntentHandler[], facts: ReadyFacts) => handlers.filter((h) => { const f = needOf(h); return f === undefined || facts[f]; });

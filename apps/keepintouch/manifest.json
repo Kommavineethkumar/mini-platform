@@ -545,6 +545,10 @@
             "type": "string",
             "description": "What was said, in a line",
             "maxLength": 600
+          },
+          "talked": {
+            "type": "boolean",
+            "description": "false takes back that they talked that day, when nothing was written down with it"
           }
         }
       },
@@ -2897,6 +2901,7 @@
       "privacy": "private",
       "preview": {
         "kind": "list",
+        "unit": "coming up",
         "title": "Keep in touch",
         "subtitle": "2 dates in the next 30 days",
         "glance": {
@@ -2920,7 +2925,23 @@
             "title": "Say hello to Leena",
             "subtitle": "Last talked 5 weeks ago · every month",
             "icon": "chat",
-            "private": true
+            "private": true,
+            "action": {
+              "id": "keepintouch.talked.v1",
+              "label": "Talked today",
+              "icon": "check",
+              "input": {
+                "id": "leena"
+              },
+              "done": "Noted that you talked today",
+              "undo": {
+                "id": "keepintouch.talked.v1",
+                "input": {
+                  "id": "leena",
+                  "talked": false
+                }
+              }
+            }
           }
         ]
       }

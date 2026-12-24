@@ -63,6 +63,15 @@ describe("before a meeting", () => {
     expect(d.started()).toMatchObject([{ title: "Design review", subtitle: "With Rico", actions: [{ id: "join.ev1", label: "Join" }, { id: "notes.ev1.2024-02-05", label: "Notes" }] }]);
   });
 
+  it("keeps Notes beside Join while the event is on", async () => {
+    const d = desk({ [`${TEAM}ev1`]: event({ link: "https://meet.example/x" }) });
+    await d.run(on(5, 9, 56), on(5, 10, 1));
+    expect(d.cards.filter((c) => c.op === "update")).toMatchObject([{ title: "Your meeting is on", actions: [{ id: "join.ev1", label: "Join" }, { id: "notes.ev1.2024-02-05", label: "Notes" }] }]);
+    const none = desk({ [`${TEAM}ev1`]: event() }, { actions: [] });
+    await none.run(on(5, 9, 56), on(5, 10, 1));
+    expect(none.cards.filter((c) => c.op === "update")).toMatchObject([{ actions: null }]);
+  });
+
   // The host runs the worker where there is no `URL`: an event with a call was dropped there, with its reminder.
   it("reminds of an event with a call where the worker has no URL, and still drops one with a bad link", async () => {
     vi.stubGlobal("URL", undefined);
@@ -181,9 +190,12 @@ describe("after a meeting", () => {
     await d.run(on(5, 10, 45), on(5, 10, 51));
     expect(d.started().map((c) => c.title)).toEqual(["Standup"]);
     expect(d.asked).toEqual([expect.objectContaining({ key: "ev2" })]);
-    await d.tick(on(5, 10, 52));
+    // The card of the event that began stays with the time left; the one about the first meeting waits until that is over.
+    await d.run(on(5, 10, 52), on(5, 11, 9));
+    expect(d.started().map((c) => c.title)).toEqual(["Standup"]);
+    await d.run(on(5, 11, 10), on(5, 11, 11));
     expect(d.started().map((c) => c.title)).toEqual(["Standup", "Design review has ended"]);
-    expect(d.cards.map((c) => c.op)).toEqual(["start", "end", "start"]);
+    expect(d.cards.map((c) => c.op).filter((op) => op !== "update")).toEqual(["start", "end", "start"]);
     expect(new Set(d.cards.map((c) => c.id)).size).toBe(1);
   });
 

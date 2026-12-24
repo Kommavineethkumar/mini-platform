@@ -8,8 +8,9 @@ import { at, type Card, type DeckRow, findCards, MORE_NEW } from "./decks";
 import { EditCard, ExportDeck, MoveCard, RenameDeck } from "./dialogs";
 import { Counted, useScrolledOn } from "./motion";
 import { More, type MoreItem, Top, Words } from "./parts";
+import { CHOICES } from "./round";
 import { comesBack } from "./schedule";
-import { SharedNote, ShareDeck, StopSharing } from "./TeamView";
+import { LiveRounds, SharedNote, ShareDeck, StopSharing } from "./TeamView";
 import type { TeamDecks } from "./useTeamDecks";
 
 type Open = { kind: "edit" | "move"; card: Card } | { kind: "rename" | "export" | "share" | "stop" } | null;
@@ -19,8 +20,8 @@ const SEARCH_FROM = 8;
 const editNote = (where: string | undefined, who: string | undefined) => `Changes for everyone in ${where}.${who ? ` ${who} wrote it last.` : ""}`;
 
 /** One deck: its cards, and what can be done with them. */
-export function DeckView({ id, stamp, decks, team, tell, refresh, onBack, onReview, onAdd }: {
-  id: string; stamp: number; decks: DeckRow[]; team?: TeamDecks; tell: Tell; refresh: () => Promise<void>; onBack: () => void; onReview: () => void; onAdd: (how: "one" | "list") => void;
+export function DeckView({ id, stamp, decks, team, tell, refresh, onBack, onReview, onRound, onJoin, onAdd }: {
+  id: string; stamp: number; decks: DeckRow[]; team?: TeamDecks; tell: Tell; refresh: () => Promise<void>; onBack: () => void; onReview: () => void; onRound: (deck: DeckRow) => Promise<void>; onJoin: (round: { id: string; name: string }) => void; onAdd: (how: "one" | "list") => void;
 }) {
   const [data, setData] = useState<{ deck: DeckRow; cards: Card[] } | null>(null);
   const [error, setError] = useState("");
@@ -81,6 +82,7 @@ export function DeckView({ id, stamp, decks, team, tell, refresh, onBack, onRevi
     ? (team.mayWrite && cards.length ? [{ label: `Share with ${team.place}`, icon: "users", onSelect: () => setOpen({ kind: "share" }) }] : [])
     : standing?.mine && team.mayWrite ? [{ label: "Stop sharing", icon: "users", onSelect: () => setOpen({ kind: "stop" }) }]
       : [{ label: "Keep my own copy", icon: "users", onSelect: leave }];
+  const mayStart = !!team?.mayWrite && deck.team?.place === team.key && !team.rounds.some((r) => r.id === deck.team?.id) && cards.length >= CHOICES;
   const more = () => run(async () => { await call("flashcards.review.more.v1", { deck: id }); onReview(); });
 
   return (
@@ -91,11 +93,13 @@ export function DeckView({ id, stamp, decks, team, tell, refresh, onBack, onRevi
           { label: "Paste a list", icon: "list", onSelect: () => onAdd("list") },
           ...(cards.length ? [{ label: "Copy as text", icon: "copy" as const, onSelect: () => setOpen({ kind: "export" }) }] : []),
           { label: "Rename deck", icon: "edit", onSelect: () => setOpen({ kind: "rename" }) },
+          ...(mayStart ? [{ label: "Start a live round", icon: "play" as const, onSelect: () => run(() => onRound(deck)) }] : []),
           ...sharing,
           { label: "Delete deck", icon: "trash", danger: true, onSelect: removeDeck },
         ]} />
       </Top>
       <SharedNote deck={deck} team={team} />
+      {team && deck.team?.place === team.key && <LiveRounds team={team} only={deck.team.id} onJoin={onJoin} />}
       {cards.length === 0 ? (
         <EmptyPanel title="No cards in this deck yet" body="Add the first one, or paste a list." action={{ label: "Add cards", onClick: () => onAdd("one") }} secondary={{ label: "Paste a list", onClick: () => onAdd("list") }}><AskAgent deck={deck.name} tell={tell} /></EmptyPanel>
       ) : (

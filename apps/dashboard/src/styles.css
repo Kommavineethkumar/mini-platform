@@ -444,7 +444,9 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .cat-ghost.cat-plain { padding: var(--sp-25); background: var(--pop); }
 .cat-ghost .cat-row, .cat-ghost .cat-d { display: none; }
 .cat-ghost[data-ok="no"]::after { content: "Not available here"; position: absolute; left: 50%; bottom: -12px; transform: translateX(-50%); padding: var(--sp-1) var(--sp-25); border-radius: var(--r-pill); background: var(--badge-red); color: #fff; font-size: calc(11.5px * var(--text-scale)); font-weight: 650; white-space: nowrap; }
-.cat-ghost[data-ok="no"] { opacity: .7; filter: grayscale(.5); }
+/* The card is dimmed, not the label under it: faded and greyed with the card, its white words fell under 4.5:1. */
+.cat-ghost[data-ok="no"] { opacity: 1; }
+.cat-ghost[data-ok="no"] > * { opacity: .7; filter: grayscale(.5); }
 
 /* ---- Edit widget */
 .ew { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-15) var(--sp-15) var(--sp-1); }

@@ -362,6 +362,12 @@ describe("the menu bar's ask, see, start parts", () => {
     expect(m.activities.map((a) => [a.title, a.subtitle, a.progress, a.actions])).toEqual([["Agent", undefined, 0.5, []], ["Something needs you", undefined, undefined, []]]);
   });
 
+  it("carries when a countdown ends, not once it is over or out of date, and not while presenting", () => {
+    const list = [act("a.a/x", { endsAt: 900 }), act("a.a/y", { endsAt: 900, endedAt: 5 }), act("a.a/z", { endsAt: 900, stale: true })];
+    expect(buildGlance(input({ activities: list })).activities.map((a) => a.endsAt)).toEqual([900, undefined, undefined]);
+    expect(buildGlance(input({ audience: "presenting", activities: list })).activities.map((a) => a.endsAt)).toEqual([undefined, undefined, undefined]);
+  });
+
   it("the menu bar counts neither a finished activity nor the Agent's old-style entry, which its runs already say", () => {
     const m = buildGlance(input({ activities: [act("dev.mini.agent/@island"), act("dev.mini.notes/a"), act("dev.mini.notes/b", { endedAt: 5 })] }));
     expect(menubarActivities(m).going).toBe(1);

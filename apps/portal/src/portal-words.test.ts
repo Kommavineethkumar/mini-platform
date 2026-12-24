@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { packageIconSource } from "./PackageIcon";
 import { catalogLine, greetName } from "./sections/Home";
-import { viaWords } from "./sections/Messages";
+import { viaWords } from "@mini/sdk/conversations";
 import { projectsLine } from "./sections/Projects";
 import { greeting } from "./util";
 
