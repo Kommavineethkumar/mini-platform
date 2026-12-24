@@ -96,6 +96,18 @@ describe("asking the Browser", () => {
     expect(asked).toBe(3);
     await expect(run("a", {}, () => true)).rejects.toMatchObject({ code: "timeout" });
   });
+  it("tries again while a Browser that was not open is starting", async () => {
+    let asked = 0;
+    const cold = refuse("not_found", `This view does not handle ${RUN}.`), run = pageRunner(async () => { if (++asked < 4) throw cold; return { ok: true }; }, clock());
+    expect(await run("a", {})).toMatchObject({ ok: true });
+    await expect(pageRunner(async () => { throw cold; }, clock())("a", {})).rejects.toBe(cold);
+    expect(whyNotRun(cold)).toBe("the Browser did not answer");
+    const unread = refuse("not_found", "There is no page check with that id."), listed = (ids: string[], ok: () => boolean) => pageRunner(async (action) => { if (action === LIST) return { checks: ids.map((id) => ({ id, name: id })) }; if (!ok()) throw unread; return { ok: true }; }, clock());
+    let tries = 0;
+    expect(await listed(["a"], () => ++tries > 2)("a", {})).toMatchObject({ ok: true });
+    await expect(listed(["b"], () => ++tries > 99)("a", {})).rejects.toBe(unread);
+    expect(tries).toBe(4);
+  });
   it("says in words why one was not run", () => {
     expect([refuse("conflict", "x", { reason: "labs_off" }), refuse("not_found", "There is no page check with that id."), refuse("internal", "Browser did not start in time."), refuse("not_found", "No action"), refuse("conflict", "Another page check is running."), refuse("conflict", "The project is not here."), null].map(whyNotRun))
       .toEqual(["page checks are switched off in the Browser", "it is no longer in the Browser", "the Browser did not answer", "the Browser is not available here", "the Browser is busy with another page check", "the project is not here", "the Browser could not start it"]);

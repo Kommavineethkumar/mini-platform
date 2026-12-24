@@ -48,6 +48,8 @@ html, body, #app { height: 100%; }
 .ts-req-open[aria-current="page"] { color: var(--ink); }
 .ts-req-words { min-width: 0; display: flex; flex-direction: column; }
 .ts-req-sub { display: flex; gap: var(--sp-15); align-items: baseline; font-size: var(--fs-meta); color: var(--muted); }
+.ts-req-sub [data-tone] { flex: none; }
+.ts-req-sub > svg { flex: none; align-self: center; }
 .ts-req-sub [data-tone="bad"] { color: var(--danger-ink); }
 .ts-req > .mini-ib { opacity: 0; }
 .ts-req:hover > .mini-ib, .ts-req:focus-within > .mini-ib, .ts-req > .mini-ib[aria-expanded="true"] { opacity: 1; }
@@ -270,7 +272,7 @@ html:is([data-motion="reduced"], [data-motion="off"]) .ts-run :is(.ts-tape i, .t
 .ts-page-what { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-25); min-height: var(--hit-lg); padding-left: var(--sp-3); font-weight: var(--fw-medium); }
 .ts-page-what svg { flex: none; color: var(--muted); }
 .ts-page-what .muted { flex: none; margin-left: auto; padding-right: var(--sp-3); font-weight: var(--fw-regular, 400); font-size: var(--fs-sm); }
-.ts-blanks { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--sp-4); }
+.ts-blanks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: var(--sp-4); }
 .ts-page-said { padding: var(--sp-3) var(--sp-4) 0; font-size: var(--fs-body); }
 .ts-page-steps { padding: var(--sp-2) var(--sp-4); }
 .ts-page-steps li { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-2); margin-inline: calc(-1 * var(--sp-2)); border-radius: var(--r-md); }

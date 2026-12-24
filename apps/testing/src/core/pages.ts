@@ -36,7 +36,9 @@ function readAnswer(raw: unknown): PageAnswer {
   };
 }
 
-const POLL_MS = 1500, WAIT_MS = 10 * 60_000;
+const POLL_MS = 1500, WAIT_MS = 10 * 60_000, START_MS = 15_000;
+/** A Browser that was not open is started for this, and for a moment does not know its own actions or its own checks yet. */
+const starting = (e: unknown): boolean => obj(e).code === "not_found" && /does not handle|no page check with that id/i.test(text(obj(e).message));
 /**
  * Runs one page check. Mini waits 30 seconds for an app's view, and a check that signs in waits for the person for longer than
  * that. The Browser goes on meanwhile, so its list is asked for the result; the steps and what was kept do not come that way.
@@ -44,7 +46,13 @@ const POLL_MS = 1500, WAIT_MS = 10 * 60_000;
 export function pageRunner(invoke: Invoke, clock: { now: () => number; wait: (ms: number) => Promise<unknown> }) {
   return async (check: string, values: Record<string, string>, stopped: () => boolean = () => false): Promise<PageAnswer> => {
     const from = clock.now();
-    try { return readAnswer(await invoke(RUN, { id: check, values })); } catch (e) {
+    for (;;) try { return readAnswer(await invoke(RUN, { id: check, values })); } catch (e) {
+      if (starting(e) && !stopped() && clock.now() - from < START_MS) {
+        // The list is answered without an open Browser, so it knows which of the two it is: gone for good, or not read yet.
+        if (/page check/i.test(text(obj(e).message)) && !readList(await invoke(LIST, {})).some((c) => c.id === check)) throw e;
+        await clock.wait(300);
+        continue;
+      }
       if (obj(e).code !== "timeout") throw e;
       while (!stopped() && clock.now() - from < WAIT_MS) {
         await clock.wait(POLL_MS);
@@ -61,7 +69,7 @@ export function whyNotRun(e: unknown): string {
   const x = obj(e), said = text(x.message), reason = obj(x.detail).reason;
   if (reason === "labs_off" || /turn on page checks/i.test(said)) return "page checks are switched off in the Browser";
   if (/no page check with that id/i.test(said)) return "it is no longer in the Browser";
-  if (x.code === "timeout" || /did not start in time|view closed/i.test(said)) return "the Browser did not answer";
+  if (x.code === "timeout" || /did not start in time|view closed|does not handle/i.test(said)) return "the Browser did not answer";
   if (/another page check is running/i.test(said)) return "the Browser is busy with another page check";
   if (x.code === "not_found" || x.code === "capability_not_granted" || x.code === "capability_not_declared") return "the Browser is not available here";
   return said ? said.replace(/\.$/, "").replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase()) : "the Browser could not start it";

@@ -153,8 +153,10 @@ export function summary(names: readonly Named[], outcomes: readonly Outcome[]): 
   const name = (o: Outcome) => names.find((x) => x.id === o.id)?.name ?? "A request";
   const head = passed < n ? `${passed} of ${n} passed.` : n === 1 ? "The one test passed." : n === 2 ? "Both passed." : `All ${n} passed.`;
   const left = names.length - n, first = bad[0], none = un[0], parts = [head];
-  if (first) parts.push(`${name(first)} failed: ${first.why}.`, ...(bad.length > 1 ? [`${bad.length - 1} more failed.`] : []));
-  if (none) parts.push(un.length === 1 ? `${name(none)} was not run: ${none.why}.` : `${un.length} page checks were not run: ${none.why}.`);
+  const failed = first ? [`${name(first)} failed: ${first.why}.`, ...(bad.length > 1 ? [`${bad.length - 1} more failed.`] : [])] : [];
+  const unrun = none ? [un.length === 1 ? `${name(none)} was not run: ${none.why}.` : `${un.length} page checks were not run: ${none.why}.`] : [];
+  // In the order they came: what was not run may be why the next one failed.
+  parts.push(...(none && first && outcomes.indexOf(none) < outcomes.indexOf(first) ? [...unrun, ...failed] : [...failed, ...unrun]));
   if (left > 0) parts.push(`${left} not run.`);
   return parts.join(" ");
 }
