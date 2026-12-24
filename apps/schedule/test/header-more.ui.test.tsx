@@ -101,7 +101,7 @@ it("keeps only calendar files and the working hours in More when no other app is
   await start();
   await act(async () => {});
   await openMore();
-  expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Import a calendar file", "Paste a plan…"]);
+  expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Import a calendar file", "Paste a plan…", "Working hours"]);
   expect(root.querySelector(".more-dot")).toBeNull();
   expect(root.querySelector(".show-row")).toBeNull();
 });
