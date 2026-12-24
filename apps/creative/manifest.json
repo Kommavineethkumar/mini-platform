@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.creative",
   "name": "Creative",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -24,6 +24,10 @@
       ],
       "default": "full-page"
     }
+  ],
+  "intents": [
+    { "intent": "share.text", "title": "Start a session about this", "view": "main" },
+    { "intent": "share.url", "title": "Start a session about this", "view": "main" }
   ],
   "capabilities": [
     {

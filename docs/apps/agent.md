@@ -57,6 +57,10 @@ A setup is the model, effort and mode for one kind of work, saved under a name: 
 
 `Move to another model…` in the model menu (and ⌘K) takes the same steps every time: choose, try, compare, switch. Trying runs the chat's last three messages again on both models in the Test Bench's sandbox, after showing the price: actions that change something are only simulated, and the chat is not touched. The answers sit side by side; the label counts problems only (it failed, gave no answer, went in circles). Switch changes this chat, plus new chats, setups and bots on the old model when they are ticked. A chat that changes files, and an outside agent such as Claude Code, cannot be tried but can be switched to. The code is `apps/agent/src/core/chat-test.ts` and `src/ui/controllerModelCheck.ts`; the tests are `test/chat-test.test.ts`, `test/model-check.test.ts` and `test/model-check-ui.test.tsx`.
 
+## Checking a bot edit before saving it
+
+With unsaved changes on a bot's Behaviour tab, or a changed trigger on Automation, `Check this change` sits beside Save. It shows the price first, then runs up to five of the bot's latest real inputs (the trigger payloads its ledger kept, or the words it was sent) on the saved bot and on the edited one, in the Test Bench's sandbox, and shows the two answers side by side with tokens, cost and whether one had more problems. Nothing is sent, saved or changed, and Save stays its own press. An input the edited trigger would no longer take is named and not run; one the change does not touch is not run either. A bot with no recorded input uses its saved test cases. An outside agent such as Claude Code is refused on either side. Results stay only while Bot Studio is open and say when they are out of date. The code is `apps/agent/src/core/bot-check.ts`, `src/core/check-side.ts` (shared with moving to another model) and `src/ui/bots/changeCheck.ts`; the tests are `test/bot-check.test.ts` and `test/change-check.test.tsx`.
+
 ## Using fewer tokens
 
 Under `Last 7 days` on the Tasks page, a week over 200,000 tokens shows where most of them went and up to three suggestions: a bot that runs on its own a lot, a chat that has grown long, short answers on a costly model, or runs that failed. Each opens the place to change; nothing is changed for you. The advice comes from the run list (counts, times, models, titles) with no model call. `Ask the Agent about this…` puts the numbers in a new chat, not sent. The code is `apps/agent/src/core/usage-advice.ts`; the tests are `test/usage-advice.test.ts` and `test/usage-advice-ui.test.tsx`.
@@ -64,6 +68,12 @@ Under `Last 7 days` on the Tasks page, a week over 200,000 tokens shows where mo
 ## A bot that introduces itself
 
 When a task you type again and again also happens at about the same time on three different days, the card that offers a skill offers a bot too. `Meet the bot` shows its name, what it would be asked, when, which actions it would use and what each time has cost. `Add this bot` makes it; until then nothing exists. It may use only the actions those runs used, asking first, and it runs on its own only after `Turn on schedule` in its chat. If one of your bots already does this work, the card names that bot instead. No model call is made. The code is `apps/agent/src/core/bot-offer.ts`; the tests are `test/bot-offer.test.ts` and `test/bot-offer-card.test.tsx`.
+
+### A bot your team already has
+
+When that card offers a new bot and you are signed in to an organisation, Mini looks at the bots published there (Portal › Team bots). If one does this work, the card names it, and `Meet the bot` says who published it, what it is for, what it may use and when it is meant to run; its instructions can be read first. `Add this bot` makes your own copy in this workspace through the same action as the Portal's `Add to my agent`. It gets no more than its published actions, and its schedule stays off until you turn it on. `Make my own instead` and `Not now` are beside it. If you have a copy already, the card offers yours.
+
+The card never waits for this: a portal that is slow (5 seconds), refuses or is not reachable leaves the card as it was. Nothing is asked before a bot is on offer, the requests say nothing about your work, and nothing a team wrote reaches a model before you add the bot. In a team workspace, `See the bots your team publishes` on the Bots page opens the Portal's list. The code is `apps/agent/src/core/team-bot-offer.ts` and `src/ui/controllerTeamBots.ts`; the tests are `test/team-bot-offer.test.ts` and `test/team-bot-offer-card.test.tsx`.
 
 ## Tests and outside agents
 
