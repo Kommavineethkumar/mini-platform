@@ -388,7 +388,8 @@ describe("behind More", () => {
     expect(host.kv.has("month:2026-11")).toBe(false);
   });
   it("shows a file brought in from Mini in the same window, and turns one away while an entry is open", async () => {
-    await add("50 rent");
+    await run("spending.add.v1", { text: "50 rent" });
+    await open();
     const bring = async (id: string): Promise<unknown> => {
       let said: unknown;
       await act(async () => { said = shell.handled["file.bring"]?.({ id, file: new File(["Date,Description,Amount\n2026-11-03,CAFE,-50\n"], "bank.csv") }); });

@@ -58,7 +58,7 @@ describe("importing notes", () => {
   it("opens the window with files brought in from Mini, each with its place in the folder, and adds nothing by itself", async () => {
     await mount();
     let said: unknown;
-    const files = ["Trip/Day 1.md", "Trip/Day 2.md"].map((path) => ({ file: new File(["# Hello\n\nSome words."], path.slice(5)), path }));
+    const files = ["Trip/Day 1.md", "Trip/Day 2.md"].map((path) => ({ file: new File([`# ${path.slice(5, 10)}\n\nWords of ${path}.`], path.slice(5)), path }));
     await act(async () => { said = sdk.handled["file.bring"]?.({ id: "1", file: files[0]?.file, files }); });
     expect(said).toEqual({ taken: true });
     await vi.waitFor(() => { if (!button("Add 2 notes")) throw new Error(said ? dialog()?.textContent ?? "no window yet" : ""); }, 5_000);

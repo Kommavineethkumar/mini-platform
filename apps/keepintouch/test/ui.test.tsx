@@ -314,7 +314,7 @@ describe("files", () => {
     expect(ticks()).toEqual([["Zoë2 January 1990", true]]);
     expect(group("Everyone")).toBe("");
     await press("Cancel");
-    await press("Add someone");
+    await press("Add person");
     expect(await bring("2")).toEqual({ taken: false, why: "Finish or close what is open in Keep in touch first." });
   });
   it("adds 2,000 and takes them back", async () => {
