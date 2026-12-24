@@ -625,9 +625,11 @@ export function Section({ title, sub, right, children, gap = 10 }: { title: Comp
   return (
     <section style={{ display: "flex", flexDirection: "column", gap }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
-        <h3 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: 650, lineHeight: 1.3 }}>{title}</h3>
-        {sub && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{sub}</span>}
-        <span style={{ flex: 1 }} />
+        {/* In a narrow pane the line under the title drops below it, instead of the two sharing the row a word at a time. */}
+        <div style={{ flex: 1, minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0 var(--sp-2)", overflowWrap: "break-word" }}>
+          <h3 style={{ margin: 0, minWidth: 0, fontSize: "var(--fs-title)", fontWeight: 650, lineHeight: 1.3 }}>{title}</h3>
+          {sub && <span class="muted" style={{ fontSize: "var(--fs-sm)", minWidth: 0 }}>{sub}</span>}
+        </div>
         {right}
       </div>
       {children}
