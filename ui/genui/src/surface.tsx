@@ -31,7 +31,7 @@ const list = (v: unknown): Json[] => (Array.isArray(v) ? v : []);
 const JUSTIFY: Record<string, string> = { start: "flex-start", center: "center", end: "flex-end", between: "space-between" };
 /** A Column stretches what is in it: inside this line a badge or a button keeps its own width there, and in a Row it changes nothing. */
 const OWN_WIDTH = { display: "flex", minWidth: 0 } as const;
-const HEADING: Record<number, ["h2" | "h3" | "h4", string]> = { 1: ["h2", "var(--fs-head)"], 2: ["h3", "var(--fs-lg)"], 3: ["h4", "var(--fs-title)"] };
+const HEADING: Record<number, ["h2" | "h3" | "h4", string]> = { 1: ["h2", "var(--fs-head)"], 2: ["h3", "var(--fs-lead)"], 3: ["h4", "var(--fs-title)"] };
 
 const PARTS: Record<BasicComponent, (part: Part) => ComponentChildren> = {
   Column: ({ p, draw }) => <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", minWidth: 0 }}>{draw(p.children)}</div>,
@@ -44,7 +44,7 @@ const PARTS: Record<BasicComponent, (part: Part) => ComponentChildren> = {
   },
   Heading: ({ p }) => {
     const [Tag, fontSize] = HEADING[Number(p.level)] ?? HEADING[2];
-    return <Tag style={{ margin: 0, fontSize, fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{text(p.text)}</Tag>;
+    return <Tag style={{ margin: 0, fontSize, fontWeight: "var(--fw-semibold)", letterSpacing: Number(p.level) === 1 ? "var(--track-head)" : "var(--track-title)", lineHeight: "var(--lh-tight)", overflowWrap: "anywhere" }}>{text(p.text)}</Tag>;
   },
   Badge: ({ p }) => <div style={OWN_WIDTH}><Badge kind={(p.kind ?? "neutral") as Parameters<typeof Badge>[0]["kind"]}>{text(p.text)}</Badge></div>,
   Metric: ({ p }) => <Stat n={text(p.value)} unit={text(p.unit) || undefined} label={text(p.label) || undefined} />,
