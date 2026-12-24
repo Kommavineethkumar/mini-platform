@@ -893,7 +893,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .board-name { max-width: 200px; padding: 0 var(--sp-2); height: 24px; border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: inherit; font-weight: var(--fw-medium); cursor: text; }
 span.board-name { cursor: default; line-height: 24px; }
 button.board-name:hover { background: var(--hover); }
-.board-name-in { width: 180px; height: 24px; }
+/* The field starts at the width of a short name and takes what is free, so the toolbar does not go to a second row, and the board under it
+   does not move, while a name is typed. */
+.board-name-in { flex: 10 1 64px; width: 0; min-width: 64px; max-width: 180px; height: 24px; }
 /* The Add pill (Labs, pour) shares the top middle with these notes: it waits under the note, not half hidden behind it.
    The colour bar moves with the selection, so where it covers the pill the pill fades out until the bar has gone. */
 .canvas-app:has(:is(.vote-pill, .focus-pill, .follow-pill, .spotlight-pill, .find-bar)) .pour-dock { top: calc(var(--sp-3) * 2 + var(--row) + var(--sp-2)); }
