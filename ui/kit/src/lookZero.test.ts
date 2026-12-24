@@ -170,6 +170,8 @@ const ADDED_RULES: readonly string[] = [
   ".versions{list-style: none;margin: 0;padding: 0;display: grid;gap: var(--sp-35);}",
   ".versions-head{display: flex;align-items: center;justify-content: space-between;gap: var(--sp-2);margin-bottom: var(--sp-1);color: var(--ink2);font-size: var(--fs-sm);}",
   ".versions-text{margin: 0;padding: var(--sp-2) var(--sp-3);border: 1px solid var(--hair);border-radius: var(--r-md);color: var(--ink);white-space: pre-wrap;overflow-wrap: anywhere;max-height: 12em;overflow: auto;}",
+  // Pour's open sheet lies over the app and under its dialogs (pour.css).
+  ".pour-dock:is([data-open], [data-thirsty]){z-index: calc(var(--z-dialog-scrim) - 1);}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

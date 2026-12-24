@@ -749,7 +749,7 @@
  ],
  "pour.css": [
   ".pour-host{position: relative;}",
-  ".pour-dock{position: absolute;top: var(--sp-2);left: 0;right: 0;margin-inline: auto;width: max-content;max-width: 100%;z-index: var(--z-sheet);display: flex;flex-direction: column;align-items: center;pointer-events: none;--pour-near: 0;}",
+  ".pour-dock{position: absolute;top: var(--sp-2);left: 0;right: 0;margin-inline: auto;width: max-content;max-width: 100%;display: flex;flex-direction: column;align-items: center;pointer-events: none;--pour-near: 0;}",
   ".pour-dock > *{pointer-events: auto;}",
   ".pour-pill{display: inline-flex;align-items: center;min-height: var(--hit, 28px);padding: var(--sp-1) var(--sp-3);border: 0;border-radius: var(--r-pill);cursor: pointer;font: inherit;font-size: var(--fs-sm);font-weight: 600;background: var(--x-pour-pill, var(--ink-fill));color: var(--x-pour-pill-ink, var(--on-ink));box-shadow: var(--pill-shadow);opacity: calc(.5 + .5 * var(--pour-near));scale: calc(.86 + .14 * var(--pour-near));transition: opacity var(--dur-base) var(--ease), scale var(--dur-slow) var(--ease-pop), background-color var(--dur-base) var(--ease);}",
   ".pour-pill:hover, .pour-pill:focus-visible, .pour-dock[data-open] .pour-pill{opacity: 1;scale: 1;}",
@@ -780,7 +780,7 @@
   ".pour-chip:hover{background: var(--hover);}",
   ".pour-chip-word{overflow: hidden;text-overflow: ellipsis;white-space: nowrap;max-width: 200px;}",
   ".pour-chip-quiet{background: transparent;color: var(--muted);}",
-  ".pour-layer{position: fixed;inset: 0;overflow: hidden;pointer-events: none;z-index: var(--z-sheet);}",
+  ".pour-layer{position: fixed;inset: 0;overflow: hidden;pointer-events: none;z-index: calc(var(--z-dialog-scrim) - 1);}",
   ".pour-dim{position: absolute;inset: 0;background: var(--ink);opacity: 0;transition: opacity var(--dur-slow) var(--ease);}",
   ".pour-layer[data-busy] .pour-dim{opacity: .05;}",
   ".pour-ghost{position: absolute;left: 0;top: 0;display: grid;place-items: center;overflow: hidden;transform-origin: 0 0;border-radius: var(--r-lg);will-change: transform, clip-path, opacity;--pour-words: 0;background: color-mix(in oklab, var(--x-pour, var(--accent)) 16%, var(--raised));box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--x-pour, var(--accent)) 40%, transparent);}",
