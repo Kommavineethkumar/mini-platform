@@ -42,7 +42,8 @@ export function RunbookPanel(p: RunbookPanelProps) {
   /** The step whose note is being written. One at a time: its words are kept while the runbook is closed. */
   const [at, setAt] = useState<string | null>(null), kept = p.notes?.kept();
   const isHere = (id: string) => !!b?.steps.some((s) => s.id === id);
-  const writing = at && isHere(at) ? at : kept?.step ?? null, astray = kept && !isHere(kept.step) ? kept.text : null;
+  // Not while the runbook only has not come yet: its step may still be there.
+  const writing = at && isHere(at) ? at : kept?.step ?? null, astray = kept && (b || p.state === "live") && !isHere(kept.step) ? kept.text : null;
   const when = (t: Tick) => (t.waiting ? "not sent yet" : since(t.at, now));
 
   const step = (s: TeamStep, n: number) => {

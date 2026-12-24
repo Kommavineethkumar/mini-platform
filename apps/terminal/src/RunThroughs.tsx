@@ -72,7 +72,7 @@ export function StepNotes(p: {
 }
 
 function NoteForm(p: NoteActs & { step: string; n: number; /** My note as it is shared now. */ was: string | undefined; onDone(): void }) {
-  const [text, setText] = useState(() => p.kept()?.text ?? p.was ?? "");
+  const [text, setText] = useState(() => { const kept = p.kept(); return (kept?.step === p.step ? kept.text : p.was) ?? ""; });
   const { busy, error, send } = useSend();
   const change = (next: string) => { setText(next); p.onWrite(next && next !== p.was ? { step: p.step, text: next } : null); };
   const { asks, banner } = useSecretAsk(secretsInNote(text), text, coverNote(text) !== text ? () => change(coverNote(text)) : null);
@@ -88,7 +88,7 @@ function NoteForm(p: NoteActs & { step: string; n: number; /** My note as it is 
       <ErrorNote error={error} />
       <div class="suggestfoot">
         <Button size="sm" onClick={done}>Cancel</Button>
-        <Button size="sm" kind="primary" busy={busy} disabled={busy || asks || !tidyNote(text) || tidyNote(text) === p.was} onClick={() => { void send(async () => { await p.onShare(p.step, text); done(); }); }}>{p.was ? "Save for" : "Share with"} {p.team}</Button>
+        <Button size="sm" kind="primary" icon={p.was ? undefined : "users"} busy={busy} disabled={busy || asks || !tidyNote(text) || tidyNote(text) === p.was} onClick={() => { void send(async () => { await p.onShare(p.step, text); done(); }); }}>{p.was ? "Save for" : "Share with"} {p.team}</Button>
       </div>
     </div>
   );
