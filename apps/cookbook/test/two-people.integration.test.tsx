@@ -102,6 +102,14 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
     await until("Ben's page with it again", () => ben.control("More for Dal"));
     expect(ben.root.querySelector(".meal-cooks")?.textContent).toContain("You cook"); await ben.says("Asha is in");
 
+    // Asha brings something, and everyone reads what.
+    await asha.press("More for Dal");
+    (await until("the way to bring something", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("Bring something")))).click();
+    (await until("a salad to press", () => [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find((e) => e.textContent === "Salad"))).click();
+    await until("salad written down", () => document.querySelector<HTMLInputElement>("[role=dialog] input")?.value === "salad");
+    [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find((e) => e.textContent === "Save")?.click();
+    await ben.says("Asha brings salad"); await vic.says("Asha brings salad"); await asha.says("You bring salad");
+
     // Asha says what they do not eat, and everyone who looks at that dinner reads it.
     await asha.press("More");
     (await until("what people do not eat", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("What people do not eat")))).click();
