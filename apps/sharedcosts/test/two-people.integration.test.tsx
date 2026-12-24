@@ -94,7 +94,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared group is one list for the work
     await pb.press("Add cost");
     await closed();
     await pa.says("Internet");
-    await pa.says("Added by Ben");
+    await pa.says("Ben paid");
     await pa.says("You get back ₹100");
     await pb.says("You get back ₹700");
     // Rent is from the same day, so his part of it is there too. Asha, who turned nothing on, has nothing, and the room knows nothing of it.

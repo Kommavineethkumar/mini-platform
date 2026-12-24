@@ -6,12 +6,13 @@ import { swapOnce } from "../core/seam-box";
 // The composer: the message box with its pickers (context and images, mode, model and effort, Research, Double-check), the
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
-import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useListMotion, type EffortLevel, type ModelOption, textPx } from "@mini/kit";
+import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useKeepClear, useListMotion, type EffortLevel, type ModelOption, textPx } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { expandSlashTemplate, isStarterSkill, skillByPlainName, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
 import type { BotProposal } from "../core/bot-offer";
+import type { TeamBotOffer } from "../core/team-bot-offer";
 import { withSkill } from "../core/paletteSkills";
 import { SKILL_INPUT_CHARS } from "../core/skillSteps";
 import { bringable } from "../core/chatBring";
@@ -50,7 +51,6 @@ import { SteerAsk } from "./SteerAsk";
 import { followUpChoiceOf, needsHow, runningWords, sendWhileRunning } from "./steerAskModel";
 import { previewRun, usePorthole } from "./Porthole";
 import { BoardStrip } from "./BoardStrip";
-import { useKeepClear } from "./keepClear";
 import { stainFlavourOf } from "./copy";
 import { useCustomsPaste } from "./CustomsPaste";
 import { queuedShown } from "./numbersShown";
@@ -445,7 +445,8 @@ function SkillOfferBody({ c, o, focusComposer }: { c: Controller; o: SkillOfferU
     // Focus is still somewhere (the composer, another control): leave it. Only a pressed button that went away drops it.
     if (at && at !== document.body && document.contains(at)) return;
     (card.current?.querySelector<HTMLElement>("input, button:not(:disabled)") ?? card.current)?.focus();
-  }, [o.phase]);
+    // "Make my own instead" swaps one introduction for the other in the same phase. A team's bot arriving on the offer moves nothing.
+  }, [o.phase, o.phase === "meet" && !!o.team]);
   const draft = o.draft;
   const leave = () => { focusComposer?.(); c.cancelSkillOffer(); };
   return (
@@ -454,15 +455,16 @@ function SkillOfferBody({ c, o, focusComposer }: { c: Controller; o: SkillOfferU
       <div style={{ flex: 1, minWidth: 0 }}>
         {o.phase === "offer" && <>
           <div class="q" role="status">{!o.bot ? "Turn this into a skill?" : o.bot.kind === "existing" ? `Ask ${o.bot.name} for this?` : "Have this done for you?"}</div>
-          <div class="sub">{`You've asked for something like “${o.title}” ${o.count} times in the last two weeks.`}{o.bot?.kind === "new" && ` A bot could do it ${lowerFirst(o.bot.when)}.`}{o.bot?.kind === "existing" && " That bot already does this kind of work."}</div>
+          <div class="sub">{`You've asked for something like “${o.title}” ${o.count} times in the last two weeks.`}{o.bot?.kind === "new" && ` A bot could do it ${lowerFirst(o.bot.when)}.`}{o.bot?.kind === "existing" && " That bot already does this kind of work."}{o.bot?.kind === "new" && <span role="status">{o.team && ` ${o.team.bot.org || "Your team"} has one: ${o.team.bot.name}.`}</span>}</div>
           <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
             <Button size="sm" onClick={() => { focusComposer?.(); void c.dismissSkillOffer(); }}>Not now</Button>
             {o.canSkill !== false && <Button size="sm" kind={o.bot ? undefined : "primary"} onClick={() => void c.acceptSkillOffer()}>Make a skill</Button>}
-            {o.bot?.kind === "new" && <Button size="sm" kind="primary" onClick={() => c.meetBot()}>Meet the bot</Button>}
-            {o.bot?.kind === "existing" && <Button size="sm" kind="primary" onClick={() => void c.askBotInstead()}>Ask {o.bot.name}</Button>}
+            {/* One button: a look at the team's bots can turn the first into the second, and focus stays on it. */}
+            {o.bot && <Button size="sm" kind="primary" onClick={() => (o.bot?.kind === "existing" ? void c.askBotInstead() : c.meetBot())}>{o.bot.kind === "existing" ? `Ask ${o.bot.name}` : "Meet the bot"}</Button>}
           </div>
         </>}
-        {(o.phase === "meet" || o.phase === "admitting") && o.bot?.kind === "new" && <BotIntroduction c={c} o={o} bot={o.bot} onNotNow={() => { focusComposer?.(); void c.dismissSkillOffer(); }} />}
+        {(o.phase === "meet" || o.phase === "admitting") && o.team && <TeamBotIntroduction c={c} o={o} team={o.team} onNotNow={() => { focusComposer?.(); void c.dismissSkillOffer(); }} />}
+        {(o.phase === "meet" || o.phase === "admitting") && !o.team && o.bot?.kind === "new" && <BotIntroduction c={c} o={o} bot={o.bot} onNotNow={() => { focusComposer?.(); void c.dismissSkillOffer(); }} />}
         {o.phase === "drafting" && <>
           <div class="q" role="status">Writing the skill…</div>
           <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
@@ -557,6 +559,49 @@ function BotIntroduction({ c, o, bot, onNotNow }: { c: Controller; o: SkillOffer
         <Button size="sm" kind="primary" disabled={busy} onClick={admit}>{busy ? "Adding…" : "Add this bot"}</Button>
       </div>
     </>
+  );
+}
+
+/** Names shown before the rest are counted: a bot may be published with many actions. */
+const TEAM_USES_SHOWN = 5;
+
+/**
+ * A bot the person's team published, that does the work on the card. Mini says who made it, what it would do and what it may use,
+ * and its instructions can be read first: they are another person's words, and nothing here uses them until "Add this bot".
+ */
+function TeamBotIntroduction({ c, o, team, onNotNow }: { c: Controller; o: SkillOfferUi; team: TeamBotOffer; onNotNow: () => void }) {
+  const { bot, uses } = team;
+  const busy = o.phase === "admitting";
+  const names = uses.names.slice(0, TEAM_USES_SHOWN), more = uses.names.length - names.length;
+  return (
+    <form style={{ overflowWrap: "anywhere" }} aria-label={bot.name} onSubmit={(e) => { e.preventDefault(); if (!busy) c.teamBotAct((t) => t.add()); }}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || busy) return;
+        e.stopPropagation();
+        c.teamBotAct((t) => t.back());
+      }}>
+      <div class="q" role="status">{bot.name} could do this for you.</div>
+      <div class="sub">{`Published${bot.publisher ? ` by ${bot.publisher}` : ""} for ${bot.org || "your team"}. You get your own copy here.`}</div>
+      <ul class="sub" style={{ margin: "var(--sp-2) 0 0", paddingLeft: "var(--sp-4)" }}>
+        {bot.role && <li>What it is for: {bot.role}{bot.identity?.tagline && bot.identity.tagline !== bot.role ? `. ${bot.identity.tagline}` : ""}</li>}
+        <li>{bot.mode === "read" ? "It only reads. It can't change or send anything."
+          : uses.anything ? "It may use any of your apps, and follows your settings on what to ask you first."
+            : names.length ? `It reads what you can. To change something it may use: ${names.join(", ")}${more > 0 ? ` and ${more} more` : ""}. It follows your settings on what to ask you first.`
+              : "It reads what you can. What it was made to change is not in this Mini."}</li>
+        {bot.model && <li>It uses the model {bot.model}. You can change that in its settings.</li>}
+        <li>{bot.scheduleHint ? `It is meant to run “${bot.scheduleHint}”, and does so only after you turn that on in its chat.` : "It starts on its own only after you turn that on in its chat."}</li>
+      </ul>
+      <details class="sub" style={{ marginTop: "var(--sp-2)" }}>
+        <summary>Read its instructions</summary>
+        <textarea class="inp" readOnly rows={6} aria-label="Its instructions" value={bot.instructions} style={{ marginTop: "var(--sp-1)" }} />
+      </details>
+      {o.error && <div class="sub" role="alert">{o.error}</div>}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
+        <Button size="sm" disabled={busy} onClick={onNotNow}>Not now</Button>
+        <Button size="sm" disabled={busy} onClick={() => c.teamBotAct((t) => t.mine())}>Make my own instead</Button>
+        <Button size="sm" kind="primary" type="submit" disabled={busy}>{busy ? "Adding…" : "Add this bot"}</Button>
+      </div>
+    </form>
   );
 }
 
@@ -1869,7 +1914,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       const pics = imageFiles(e.dataTransfer), docs = officeFiles(e.dataTransfer);
       if (pics.length) live.current.takeImages(pics, "Dropped image");
       if (docs.length) live.current.takeDocuments(docs);
-      // A skill file, or the folder it is in: shown in the Skills sheet to read, and saved only from there.
+      // A skill file, the folder it is in, or a package of skills: shown in the Skills sheet to read, and saved only from there.
       const skill = !pics.length && !docs.length ? takeSkillDrop(e.dataTransfer) : undefined;
       if (skill && live.current.c.addSkillFile) void live.current.c.addSkillFile(skill);
       else if (!pics.length && !docs.length) {

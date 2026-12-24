@@ -12,7 +12,7 @@ import type { TeamBase } from "../core/teamBase";
 import { asksMore } from "../core/teamSuggest";
 import type { Draft } from "../core/types";
 import { FaceTile } from "./AppFace";
-import { TeamAnswers, TeamComments } from "./TeamComments";
+import { TeamAnswers, TeamComments, TeamPicked } from "./TeamComments";
 import { TeamSuggested } from "./TeamSuggested";
 import { useEnterSend } from "./useEnterSend";
 import { usePreview } from "./usePreview";
@@ -91,10 +91,20 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
   const of = app?.of, target = of && team.list().find((a) => a.key === of.app), targetKey = target?.key;
   // Where this version can go: into the maker's own app, or into the copy that the person came from. Both start from version `since`.
   const base = target?.mine ? of : !of && !app?.mine ? copy : undefined, since = base?.version, into = base?.app;
-  type Side = "theirs" | "now" | "both";
+  type Side = "theirs" | "other" | "now" | "both";
   const [shown, setShown] = useState<Open | null>(null);
   const [side, setSide] = useState<Side>("theirs");
   const [mineNow, setMineNow] = useState<OwnVersion | null>();
+  // The maker asks which of two versions people prefer: the other one, once it is here too.
+  const twoOf = now && open && now.version === open.app.version ? now : undefined, second = twoOf?.other, picks = app ? team.picks(app.key) : [];
+  const [got, setGot] = useState<Open | null>(null), other = second && got?.app.version === second.version ? got : undefined;
+  useEffect(() => {
+    if (!twoOf || !second) { setSide((s) => (s === "other" ? "theirs" : s)); return; }
+    let gone = false;
+    void team.page(twoOf, true).then((page) => { if (!gone) setGot({ app: { ...twoOf, ...second }, page }); }, () => { if (!gone) setSaid(`Version ${second.number} didn't arrive. Open this app again to compare the two.`); });
+    return () => { gone = true; };
+  }, [appKey, second?.version]);
+  const prefer = (version: string) => { if (twoOf && canSay && !busy) void run("say", () => team.pick(twoOf, picks.some((p) => p.mine && p.version === version) ? null : version)); };
   useEffect(() => {
     if (!target) { setShown(null); setSide("theirs"); return; }
     let gone = false;
@@ -116,7 +126,9 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
   // One's own is shown as it is here, which can be newer than what the team has.
   const before: Open | null = base && mineNow && app ? { app: { ...(target ?? app), mine: true, version: mineNow.version }, page: mineNow.page } : shown;
   const more = useMemo(() => (open && before ? asksMore(open.page, before.page) : ""), [open, before?.page]);
-  const showing = side === "now" && before ? before : side === "both" && both ? both : open;
+  const showing = side === "now" && before ? before : side === "both" && both ? both : side === "other" && other ? other : open;
+  // What people say, and copy, is about the version on screen, where that is one that the maker shows.
+  const on = side === "other" && other ? other : open, shownByMaker = side === "theirs" || on !== open;
   /** What this version is to the copy that the person came from. */
   const ownCopy = (): string => {
     if (inUse || open?.app.version === since) return "Your copy has everything in this version.";
@@ -126,11 +138,11 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
     return `${from}.${together === "same" ? ` You and ${app?.by} changed the same part after that, so there is no version with both.` : ""} If you use this one, it takes the place of yours, and Undo brings yours back.`;
   };
   const send = () => {
-    if (!open || !canSay || !text.trim() || busy) return;
-    void run("say", async () => { await team.say(open.app, text, part ?? undefined); if (live.current) { setText(""); setPart(null); } });
+    if (!on || !canSay || !text.trim() || busy) return;
+    void run("say", async () => { await team.say(on.app, text, part ?? undefined); if (live.current) { setText(""); setPart(null); } });
   };
   const comments = app ? team.comments(app.key) : [];
-  const number = open?.app.number ?? app?.number ?? 1;
+  const number = on?.app.number ?? app?.number ?? 1;
   const newer = now && open && now.version !== open.app.version ? now : undefined;
   return (
     <main class="bd-team" aria-labelledby="bd-team-h">
@@ -141,19 +153,19 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
           <h1 id="bd-team-h" ref={title} tabIndex={-1} class="ell">{app?.name ?? "An app from your team"}</h1>
           {app && <p class="muted small num ell">{of ? "Suggested" : `Version ${number}, shown`} by {app.mine ? "you" : app.by}, {ago(open?.app.at ?? app.at).toLowerCase()}</p>}
         </div>
-        {before && open && (
-          <Segmented label="Which version to try" kind="choice" value={side} onChange={(v) => { setSide(v); setPointing(false); }}
-            items={[{ value: "theirs", label: open.app.mine ? "Yours" : open.app.by }, { value: "now", label: before.app.mine ? "Yours" : before.app.by }, ...(both && !inUse ? [{ value: "both" as const, label: "Both" }] : [])]} />
+        {(before || other) && open && (
+          <Segmented label="Which version to try" kind="choice" value={side} onChange={(v) => { setSide(v); setPointing(false); setPart(null); }}
+            items={[{ value: "theirs", label: other ? `Version ${open.app.number}` : open.app.mine ? "Yours" : open.app.by }, ...(other ? [{ value: "other" as const, label: `Version ${other.app.number}` }] : []), ...(before ? [{ value: "now" as const, label: before.app.mine ? "Yours" : before.app.by }] : []), ...(both && !inUse ? [{ value: "both" as const, label: "Both" }] : [])]} />
         )}
-        {canUse && open && <Button size="sm" kind="primary" disabled={busy !== null || inUse || !now || side === "now"} onClick={() => void run("use", () => onUse(open.app, open.page, side === "both"))}>{inUse ? (of ? "In your app" : "In your copy") : side === "both" ? "Use both" : "Use this version"}</Button>}
-        <Button size="sm" disabled={!open || busy !== null} title={app?.mine ? "A new app of your own, starting from this version" : "A new app of your own, starting from this version. You can suggest what you change."} onClick={() => { if (open) void run("copy", () => onCopy(open.app, open.page)); }}>Make my own copy</Button>
+        {canUse && open && <Button size="sm" kind="primary" disabled={busy !== null || inUse || !now || side === "now" || side === "other"} onClick={() => void run("use", () => onUse(open.app, open.page, side === "both"))}>{inUse ? (of ? "In your app" : "In your copy") : side === "both" ? "Use both" : "Use this version"}</Button>}
+        <Button size="sm" disabled={!open || busy !== null} title={app?.mine ? "A new app of your own, starting from this version" : "A new app of your own, starting from this version. You can suggest what you change."} onClick={() => { if (on) void run("copy", () => onCopy(on.app, on.page)); }}>Make my own copy</Button>
       </header>
       {said && <Banner tone="warn" role="alert" title={said} onDismiss={() => setSaid(undefined)} />}
       {!said && open && !now && <Banner tone="info" role="status" title={`${open.app.mine ? "You" : open.app.by} stopped showing this app.`}>You can still make a copy of what is on screen.</Banner>}
       {!said && newer && <Banner tone="info" role="status" title={`Version ${newer.number} is here.`} action={<Button size="sm" onClick={() => void load(newer)}>Show it</Button>}>{newer.changed}</Banner>}
       <div class="bd-team-work">
         <section class="bd-team-try" aria-label="Try it">
-          {open && showing ? <TeamPreview key={`${showing.app.key} ${showing.app.version}`} open={showing} theme={theme} pointing={pointing && side === "theirs"} part={side === "theirs" ? part : null} {...(glow ? { glow } : {})}
+          {open && showing ? <TeamPreview key={`${showing.app.key} ${showing.app.version}`} open={showing} theme={theme} pointing={pointing && shownByMaker} part={shownByMaker ? part : null} {...(glow ? { glow } : {})}
             onPointed={(p) => { setPart(p); setPointing(false); setFocus((n) => n + 1); }} onPointOff={() => setPointing(false)} />
             : error ? <EmptyPanel kind="error" title="This app can't be shown" body={error} {...(now ? { action: { label: "Try again", onClick: () => void load(now) } } : {})} />
               : app ? <EmptyPanel kind="loading" title={`Getting ${app.name}`} />
@@ -163,7 +175,8 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
         {app && (
           <aside class="bd-team-side" aria-label="What people say">
             {app.question && <p class="bd-team-question"><b>{of ? (app.mine ? "You changed" : `${app.by} changed`) : app.mine ? "You asked" : `${app.by} asks`}</b> {app.question}</p>}
-            {open?.app.changed && <p class="bd-team-question"><b>New in version {number}</b> {open.app.changed}</p>}
+            {second && <p class="bd-team-question"><b>{app.mine ? "You asked" : `${app.by} asks`}</b> Which do you prefer, version {twoOf?.number} or version {second.number}?</p>}
+            {open?.app.changed && on === open && <p class="bd-team-question"><b>New in version {number}</b> {open.app.changed}</p>}
             {of && !target && <p class="muted small">The app that this was suggested for isn't shown any more.</p>}
             {app.used && target && <p class="muted small">{target.mine ? "You" : target.by} used it as version {app.used.number}.</p>}
             {copy && base === copy && mineNow && <p class="muted small">{ownCopy()}</p>}
@@ -173,6 +186,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
             {target?.mine && mineNow === null && <p class="muted small">To use this version, open Builder on the device where you make {target.name}.</p>}
             {more && <p class="muted small">New in this version, it asks to: {more}</p>}
             <TeamSuggested versions={team.suggested(app.key)} onTry={(a) => onOpen(a.key)} />
+            <TeamPicked picks={picks} />
             <TeamAnswers answers={answers} version={open?.app.version ?? app.version} />
             <div class="bd-team-list">
               {comments.length
@@ -182,9 +196,10 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
             </div>
             {team.canWrite() && !app.mine && (
               // biome-ignore lint/a11y/useSemanticElements: two buttons that answer one question; a fieldset is for form fields
-              <div class="bd-team-answer" role="group" aria-label="What do you think of this version?">
+              <div class="bd-team-answer" role="group" aria-label={second ? "Which do you prefer?" : "What do you think of this version?"}>
+                {second && twoOf ? [twoOf, second].map((v) => <Button key={v.version} size="sm" icon="check" pressed={picks.some((p) => p.mine && p.version === v.version)} disabled={!canSay} onClick={() => prefer(v.version)}>I prefer version {v.number}</Button>) : <>
                 <Button size="sm" icon="check" pressed={mine?.good === true} disabled={!canSay} onClick={() => answer(true)}>Looks good</Button>
-                <Button size="sm" icon="edit" pressed={mine?.good === false} disabled={!canSay} onClick={() => answer(false)}>Needs changes</Button>
+                <Button size="sm" icon="edit" pressed={mine?.good === false} disabled={!canSay} onClick={() => answer(false)}>Needs changes</Button></>}
               </div>
             )}
             {team.canWrite() ? (

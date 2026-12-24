@@ -14,8 +14,10 @@ import { stainKeptAsk } from "../state/stainKeptAsk";
 import { workspaceEdit } from "../state/workspaceEdit";
 import { assertiveText, politeText } from "../state/announce";
 import { discussionSheet, wireDiscussions } from "../state/itemDiscussions";
-import { shapeSheet, starterSheet } from "../state/starters";
+import { helpSheet } from "../state/firstDayStore";
+import { shapeSheet, starterSheet, storySheet } from "../state/starters";
 import { shelfSheet, wireShelf } from "../state/teamShelf";
+import { wireStatus } from "../state/teamStatus";
 import { wireTitles } from "../state/titleFollow";
 import { whenIdle } from "../state/idle";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
@@ -68,8 +70,10 @@ const SwitchSheet = lazyComponent(() => import("./voice/SwitchSheet").then((m) =
 // Until its code is here, a field takes the keyboard, so what is typed right after Ctrl+K is kept (palette/early.tsx).
 const Palette = lazyComponent(() => import("./Palette").then((m) => m.Palette), PaletteEarly);
 const ItemDiscussion = lazyComponent(() => import("./ItemDiscussion").then((m) => m.ItemDiscussion));
-/** Start a place with a set of first items. */
+const FirstDayDialog = lazyComponent(() => import("./FirstDayDialog").then((m) => m.FirstDayDialog));
+const StoryDialog = lazyComponent(() => import("./StoryDialog").then((m) => m.StoryDialog));
 const KeepShapeDialog = lazyComponent(() => import("./KeepShapeDialog").then((m) => m.KeepShapeDialog));
+/** Start a place with a set of first items. */
 const StarterDialog = lazyComponent(() => import("./StarterDialog").then((m) => m.StarterDialog));
 const TeamShelf = lazyComponent(() => import("./TeamShelf").then((m) => m.TeamShelf));
 // Widgets at a glance (labs.widgetglance)
@@ -82,9 +86,9 @@ function DiscussionMount() {
   return discussionSheet.value ? <ItemDiscussion /> : null;
 }
 
-/** The team shelf, in any window. What is on it is read once the window is quiet. */
+/** The team shelf, in any window. What is on it is read once the window is quiet, and so is what teammates say of themselves. */
 function ShelfMount() {
-  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); }), []);
+  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); }), []);
   return shelfSheet.value ? <TeamShelf /> : null;
 }
 
@@ -114,6 +118,8 @@ export function Overlays() {
       <ShelfMount />
       {starterSheet.value && <StarterDialog />}
       {shapeSheet.value && <KeepShapeDialog />}
+      {storySheet.value && <StoryDialog />}
+      {helpSheet.value && <FirstDayDialog />}
       {shortcutsOpen.value && <ShortcutsSheet />}
       {stainKeptAsk.value && <StainKeptAskSheet />}
       {reviewRequestId.value && <RequestReview id={reviewRequestId.value} />}

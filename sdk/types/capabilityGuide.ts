@@ -112,8 +112,8 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
   },
   "portal.api": {
     id: "portal.api", title: "Portal", does: "Talks to the organisation's portal as the person.",
-    when: "Organisation data (people, approvals, shared tasks), what the team keeps on its shelf and says about its items, and what it did while the person was away. Agents reach the first through the apps that use it (Team board, Check-in, Portal) and the second through Platform tools. Whatever teammates will see is asked about first.",
-    tools: ["platform.team.items.v1", "platform.team.recap.v1", "platform.team.discussion.read.v1", "platform.team.discussion.join.v1", "platform.team.discussion.reply.v1", "platform.team.item.handover.v1", "platform.team.shelf.keep.v1", "platform.team.shelf.remove.v1", "teamboard.*", "checkin.*", "portal.*"],
+    when: "Organisation data (people, approvals, shared tasks), what the team keeps on its shelf and says about its items, who is here now, and what it did while the person was away. Agents reach the first through the apps that use it (Team board, Check-in, Portal) and the second through Platform tools. Whatever teammates will see is asked about first.",
+    tools: ["platform.team.items.v1", "platform.team.people.v1", "platform.team.recap.v1", "platform.team.discussion.read.v1", "platform.team.discussion.join.v1", "platform.team.discussion.reply.v1", "platform.team.item.handover.v1", "platform.team.shelf.keep.v1", "platform.team.shelf.remove.v1", "teamboard.*", "checkin.*", "portal.*"],
     build: '{"id":"portal.api","reason":"…"}; ctx.cap("portal.api","request",{method,path,body?}).',
   },
   "shell.views": {

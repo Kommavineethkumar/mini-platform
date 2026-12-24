@@ -34,7 +34,7 @@ function whenSaid(stamp: string): string {
   const d = new Date(stamp);
   return Number.isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(d);
 }
-export const ONLY_ME = "Events only you can see are not listed. To use them here, turn on “Let Chat read my Only me events” in Schedule’s settings.";
+export const ONLY_ME = "Events only you can see are not listed. To use them here, turn on “Let recipes and routines read my Only me events” in Schedule’s settings.";
 
 const EVENTS: Kind = {
   icon: "cal", empty: "Choose an event", search: "Search events", none: "No events last week or in the next three.", finding: "Finding the event…", gone: "An event that can’t be read here",
