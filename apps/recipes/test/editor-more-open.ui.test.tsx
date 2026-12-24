@@ -42,6 +42,14 @@ it("stays closed for a plain new recipe", async () => {
   expect(more.open).toBe(false);
 });
 
+it("shows how to put an answer in the text only once there is something to put in, by its own name", async () => {
+  await show();
+  expect(document.querySelector('[aria-label="Recipe editor"]')?.textContent).not.toContain("{{");
+  await act(() => render(null, root));
+  await show({ ...BASE, inputs: [{ name: "where", label: "Where are you going?", type: "text" }] });
+  expect(document.querySelector(".rc-puts")?.textContent).toBe("{{where}} puts in the answer to “Where are you going?”, {{today}} puts in the date.");
+});
+
 it("opens for a recipe with a category other than the default, or a picked icon", async () => {
   expect((await show({ ...BASE, category: "team" })).open).toBe(true);
   await act(() => render(null, root));
@@ -77,7 +85,7 @@ it("names icons, actions and steps in words, keeping the ids in tooltips and val
   expect(create?.closest('[title="notes.create.v1"]')).toBeTruthy();
   expect(labelled("Send mail")?.textContent).toContain("Sends data out");
 
-  expect(labelled("All files actions")?.textContent).toContain("Not installed");
+  expect(labelled("All Files actions")?.textContent).toContain("Not installed");
   expect(labelled("old.thing.v1")?.textContent).toContain("Not installed");
 
   const step = labelled("Step 1");

@@ -648,7 +648,7 @@ function RulesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; c
       {run.grantsUsed.length > 0 && (
         <div>
           {head("Allowed for this task")}
-          <div style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{run.grantsUsed.map((a) => a.replace(/\.v\d+$/, "")).join(", ")}</div>
+          <div style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-1)", overflowWrap: "anywhere" }}>{run.grantsUsed.map((a) => a.replace(/\.v\d+$/, "")).join(", ")}</div>
         </div>
       )}
       {lines.size > 0 && (
@@ -713,7 +713,7 @@ function BotTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation 
       ) : empty("No runs yet.")}
       {h?.circuitOpen && <div style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)" }}>{h.circuitReason ?? "It failed too many times in a row and no longer runs by itself."}</div>}
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
-        <Button size="sm" icon="wand" onClick={() => c.openBotStudio(conv.id)}>Open Bot Studio</Button>
+        <Button size="sm" icon="wand" onClick={() => c.openBotStudio(conv.id)}>Open bot settings</Button>
         {h?.circuitOpen && <Button size="sm" disabled={s.session.running} onClick={() => void c.resetBotCircuitBreaker(conv.id).catch(fail)}>Let it run again</Button>}
       </div>
     </>

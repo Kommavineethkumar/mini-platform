@@ -10,16 +10,19 @@ const fixture = vi.hoisted(() => ({
   bound: [] as string[],
   sessions: [] as Record<string, unknown>[],
   layout: undefined as unknown,
+  settings: {} as Record<string, unknown>,
+  spawn: vi.fn(async (_: unknown) => { fixture.sessions = [{ id: "new", status: "running", shell: "/bin/zsh" }]; return { id: "new" }; }),
+  pasted: [] as string[],
 }));
 
 vi.mock("@mini/sdk", () => ({
   mini: {
-    theme: "light", settings: {}, view: { slot: "pane" }, visible: true,
+    theme: "light", settings: fixture.settings, view: { slot: "pane" }, visible: true,
     wsUrl: () => "ws://127.0.0.1:1",
     on: () => () => {},
     handle: () => () => {},
     onActive: (notify: (value: boolean) => void) => { notify(true); return () => {}; },
-    pty: { snapshot: vi.fn(), rename: vi.fn(), spawn: vi.fn(), list: async () => fixture.sessions.map((s) => ({ ...s })), kill: vi.fn(), keep: async () => ({ mode: "off" as const, available: true, forcedByEnvironment: false }), setKeep: async (mode: "off" | "ask" | "on") => ({ mode }) },
+    pty: { snapshot: vi.fn(), rename: vi.fn(), spawn: fixture.spawn, list: async () => fixture.sessions.map((s) => ({ ...s })), kill: vi.fn(), keep: async () => ({ mode: "off" as const, available: true, forcedByEnvironment: false }), setKeep: async (mode: "off" | "ask" | "on") => ({ mode }) },
     kv: { get: async (key: string) => (key === "layout/v1" ? fixture.layout : undefined), set: async () => {}, delete: async () => {} },
     actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: vi.fn(), toastError: vi.fn() },
     updateSettings: vi.fn(async () => {}),
@@ -46,6 +49,10 @@ vi.mock("../src/live", async (actual) => {
     apply() {}
     focus() {}
     dispose() {}
+    typedNow = "";
+    seamPaste(text: string) { fixture.pasted.push(text); return true; }
+    marks = { promptLine: 0 };
+    callTypeNow() { return { exists: true, accepting: true, fullscreen: false, running: false, secret: false }; }
   }
   return { ...m, LiveSession: Pane };
 });
@@ -71,4 +78,28 @@ it("puts a kept shell back in its saved place and attaches to it; a shell the ho
   expect(fixture.bound).not.toContain("lost");
   expect(root.querySelectorAll('[role="tab"]').length).toBe(1);
   expect(root.textContent).toContain("Session ended");
+});
+
+const gone = { tabs: [{ key: "t1", name: "", layout: { kind: "pane", id: "lost" }, focus: "lost" }], active: "t1", schemes: {}, places: { lost: { cwd: "/w" } }, runs: { lost: { command: "npm test", exit: 1, at: Date.now() - 24 * 3600_000, took: 12_000 } } };
+const button = (name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === name);
+
+it("an ended pane says only how the last command ended while past commands are not kept", async () => {
+  fixture.layout = gone; fixture.sessions = [];
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(root.textContent).toMatch(/The last command failed yesterday .*, after 12s/));
+  expect(root.textContent).not.toContain("npm test");
+  expect(button("Put it back at the prompt")).toBeUndefined();
+});
+
+it("with past commands kept, it names the command and puts it at a new prompt, never running it", async () => {
+  fixture.settings.persistHistory = true;
+  fixture.layout = gone; fixture.sessions = [];
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(root.textContent).toMatch(/The last command failed yesterday .*, after 12s: npm test/));
+  await act(async () => { button("Put it back at the prompt")!.click(); });
+  await vi.waitFor(() => expect(fixture.pasted).toEqual(["npm test"]), { timeout: 5_000 });
+  expect(fixture.spawn).toHaveBeenCalledTimes(1);
+  delete fixture.settings.persistHistory;
 });

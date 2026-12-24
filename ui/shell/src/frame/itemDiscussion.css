@@ -31,6 +31,11 @@
 .idisc-text a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
 .idisc-at { color: var(--progress-ink); background: var(--progress-wash); border-radius: var(--r-xs); padding: 0 var(--sp-05); font-weight: var(--fw-medium); }
 .idisc-at[data-me] { outline: 1px solid var(--progress); }
+/* A link to an item, as the item: quiet, on one line, and as wide as the column at most. */
+.idisc-item { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; box-sizing: border-box; padding: 0 var(--sp-15); border: 1px solid var(--hair2); border-radius: var(--r-pill); background: var(--fill2); color: var(--ink); font: inherit; font-size: var(--fs-sm); vertical-align: bottom; cursor: pointer; user-select: text; }
+.idisc-item:hover { border-color: var(--hair3); }
+.idisc-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.idisc-item > svg { flex: none; color: var(--ink2); }
 /* Someone wrote while the reader was further up: a button at the foot takes them down. */
 .btn.idisc-new { position: absolute; left: 50%; bottom: var(--sp-2); translate: -50% 0; box-shadow: var(--pop-shadow); animation: mini-fade var(--dur-fast) var(--ease); }
 
@@ -39,6 +44,10 @@
 .idisc-write { position: relative; }
 .idisc-foot textarea { display: block; width: 100%; height: auto; min-height: calc(2 * var(--row)); max-height: calc(6 * var(--row)); padding: var(--sp-15) var(--sp-25); box-sizing: border-box; resize: none; field-sizing: content; overflow-y: auto; font: inherit; font-size: var(--field-fs); }
 .idisc-foot input { width: 100%; box-sizing: border-box; }
+/* What the person chosen says of themselves, under the choice. Empty, it takes no room between its neighbours. */
+.idisc-says { font-size: var(--fs-sm); color: var(--ink2); overflow-wrap: anywhere; }
+.idisc-says:empty { position: absolute; }
+.idisc-says p { margin: 0; }
 .idisc-send { display: flex; justify-content: flex-end; gap: var(--sp-15); }
 .idisc-failed { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-15); }
 .idisc-failed .mini-error-note { width: 100%; box-sizing: border-box; }
@@ -51,15 +60,7 @@
 .idisc-pick .mini-radio { min-height: var(--hit-sm); align-items: center; }
 
 /* The list of a workspace's discussions. */
-.idisc-list ul { margin: 0; padding: 0; list-style: none; }
 .mini-sheet .idisc-list { padding: var(--sp-15); gap: var(--sp-2); }
-.idisc-row { display: flex; align-items: flex-start; gap: var(--sp-2); width: 100%; min-height: var(--hit); padding: var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: default; transition: background-color var(--dur-fast) var(--ease); }
-.idisc-row:hover { background: var(--hover); }
-.idisc-row:active { background: var(--press); }
-.idisc-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.idisc-dot { flex: none; width: var(--sp-2); height: var(--sp-2); margin-top: calc((1lh - var(--sp-2)) / 2); border-radius: var(--r-round); }
-.idisc-dot[data-on] { background: var(--sys-accent); }
-.idisc-rowt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.idisc-quiet[data-me] { color: var(--ink); font-weight: var(--fw-medium); }
+.idisc-dot { flex: none; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-round); background: var(--sys-accent); }
 .idisc-n { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-@media (forced-colors: active) { .idisc-dot[data-on] { background: Highlight; forced-color-adjust: none; } .idisc-people > div[aria-selected="true"] { outline: 2px solid Highlight; } }
+@media (forced-colors: active) { .idisc-dot { background: Highlight; forced-color-adjust: none; } .idisc-people > div[aria-selected="true"] { outline: 2px solid Highlight; } }

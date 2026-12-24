@@ -4,8 +4,8 @@ import type { Context } from "../src/core";
 const context: Context = { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/p_1" };
 describe("portal requests", () => {
   it("drafts from the active board using the signed-in user's tasks", async () => {
-    const request = vi.fn(async () => ({ board: { columns: [{ id: "open" }, { id: "shipped" }] }, tasks: [{ id: "1", title: "Shipped", column: "shipped" }] }));
-    const client = { request } as unknown as Client;
+    const request = vi.fn(async () => ({ board: { columns: [{ id: "open" }, { id: "shipped" }] }, tasks: [{ id: "1", title: "Shipped", column: "shipped", updatedAt: Date.now() }, { id: "2", title: "Shipped long ago", column: "shipped", updatedAt: 1 }] }));
+    const client = { request, invoke: async () => { throw new Error("not installed"); } } as unknown as Client;
     expect(await makeDraft(client, context)).toMatchObject({ done: "- Shipped", suggestedHealth: "on_track" });
     expect(request).toHaveBeenCalledWith("GET", "projects/p_1/board?assignee=me");
   });
@@ -30,7 +30,7 @@ import { gather, guardedInvoke } from "../src/service";
 describe("gather", () => {
   it("isolates a throwing source and a malformed one", async () => {
     const invoke = vi.fn(async (action: string) => {
-      if (action === "teamboard.tasks.list.v1") return { board: { columns: [{ id: "done" }] }, tasks: [{ id: "1", title: "T", column: "done" }] };
+      if (action === "teamboard.tasks.list.v1") return { board: { columns: [{ id: "done" }] }, tasks: [{ id: "1", title: "T", column: "done", updatedAt: Date.now() }] };
       if (action === "agent.runs.list.v1") throw new Error("not installed");
       if (action === "focus.digest.list.v1") return { digests: "oops" };
       if (action === "notes.list.v1") return { notes: [{ id: "n", text: "Note" }] };
@@ -49,12 +49,47 @@ describe("gather", () => {
       if (action === "notes.list.v1") return { notes: [{ id: "n", text: "Plan" }] };
       throw new Error("not here");
     });
-    const g = await gather({ invoke } as unknown as Client, { workspace: "local:x" }, last, now);
+    const client = { invoke, get: async () => [{ id: "u", health: "on_track", createdAt: last, body: "## Completed\nNone\n\n## Up next\nNone\n\n## Blockers\nNone" }] } as unknown as Client;
+    const g = await gather(client, { workspace: "local:x" }, now);
     expect(g.state.notes).toBe("ok");
     expect(g.items.map(i => [i.title, !!i.whole])).toEqual([["Book the room", false], ["Plan", true]]);
     expect(asked["notes.todos.ticked.v1"]).toEqual({ since: last });
     expect(asked["notes.todos.dated.v1"]).toMatchObject({ today: "2026-12-24", to: "2026-12-24" });
     expect(asked["schedule.events.list.v1"]).toEqual({ from: "2026-12-23", to: "2026-12-25", limit: 100 });
+    expect(g.since).toBe("Since your check-in yesterday");
+    // Nothing to go by: every source looks at the same last seven days.
+    const first = await gather({ invoke, get: async () => null } as unknown as Client, { workspace: "local:x" }, now);
+    expect(first.since).toBe("In the last 7 days");
+    expect(asked["notes.todos.ticked.v1"]).toEqual({ since: new Date(2026, 11, 17).getTime() });
+    expect(asked["schedule.events.list.v1"]).toMatchObject({ from: "2026-12-17" });
+  });
+  it("names Only me meetings in the person's own workspace, from the day Schedule gives Mini's own screens", async () => {
+    const now = new Date(2026, 11, 24, 10).getTime(), seen: string[] = [];
+    const day = { events: [
+      { title: "Dentist", start: "2026-12-24T09:00", end: "2026-12-24T09:30", mine: true, private: true },
+      { title: "Tax papers", start: "2026-12-24T15:00", end: "2026-12-24T16:00", mine: true, private: true },
+    ], now: "", truncated: false };
+    const invoke = vi.fn(async (action: string) => { seen.push(action); if (action === "schedule.day.v1") return day; throw new Error("not here"); });
+    const g = await gather({ invoke } as unknown as Client, { workspace: "local:x" }, now);
+    expect(g.items.map(i => [i.title.split(" at ")[0], i.bucket])).toEqual([["Met: Dentist", "done"], ["Tax papers", "today"]]);
+    expect(invoke).toHaveBeenCalledWith("schedule.day.v1", { from: "2026-12-17", to: "2026-12-25", limit: 100 });
+    expect(seen).not.toContain("schedule.events.list.v1");
+  });
+  it("in a project others read, never asks for the day with its titles, and leaves out private events without a trace", async () => {
+    const invoke = vi.fn(async (action: string) => {
+      if (action === "schedule.day.v1") return { events: [{ title: "Dentist", start: "2026-12-24T09:00", end: "2026-12-24T09:30", mine: true, private: true }], own: true };
+      if (action === "schedule.events.list.v1") return { own: true, events: [
+        { title: "Therapy", start: "2026-12-24T08:00", end: "2026-12-24T08:30", yours: true, private: true },
+        { title: "A private event", start: "2026-12-24T09:00", end: "2026-12-24T09:30", busy: true },
+        { title: "Design review", start: "2026-12-24T09:30", end: "2026-12-24T09:45", yours: true },
+      ] };
+      throw new Error("not here");
+    });
+    const client = { invoke, request: vi.fn(async (_m: string, path: string) => path === "me" ? { user: { id: "acct/u1" } } : {}) } as unknown as Client;
+    const g = await gather(client, context, new Date(2026, 11, 24, 10).getTime());
+    expect(g.items.map(i => i.title)).toEqual(["Met: Design review"]);
+    expect(JSON.stringify(g)).not.toMatch(/Therapy|Dentist|private/i);
+    expect(invoke).not.toHaveBeenCalledWith("schedule.day.v1", expect.anything());
   });
   it("asks Schedule only for this person's events in a team project, and for none when it is not known who that is", async () => {
     const invoke = vi.fn(async (action: string) => {

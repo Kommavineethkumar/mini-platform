@@ -172,7 +172,8 @@ fn register_assets() {
             })
         },
         shell_build_id: mini_assets::SHELL_BUILD_ID,
-        local_packages: &mini_assets::LOCAL_PACKAGES,
+        local_package_ids: || mini_assets::LOCAL_PACKAGES.iter().map(|p| p.id).collect(),
+        local_package: |id| mini_assets::local_package(id).map(|p| p.bytes()),
         local_catalog: mini_assets::LOCAL_CATALOG,
         third_party_licenses_gz: mini_assets::THIRD_PARTY_LICENSES_GZ,
     });
@@ -622,11 +623,7 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
     }
     // The apps bundled with this binary seed the demo catalog, so a fresh portal has real packages.
     let seed_packages: Vec<Vec<u8>> = if seed_demo {
-        mini_assets::LOCAL_PACKAGES
-            .files()
-            .filter(|f| f.path().extension().is_some_and(|e| e == "minipkg"))
-            .map(|f| f.contents().to_vec())
-            .collect()
+        mini_assets::LOCAL_PACKAGES.iter().map(|p| p.bytes()).collect()
     } else {
         Vec::new()
     };

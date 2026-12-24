@@ -228,11 +228,14 @@ pub fn permissions_added(prev: &Value, next: &Value) -> Vec<Value> {
             let change = match old.iter().find(|(o, _, _)| *o == id) {
                 None => "new",
                 Some((_, prev_c, _)) => {
+                    // A program held to the app's own files that no longer would be: leaving the limit out is as wide as saying no to it.
+                    let let_go = prev_c.get("confined") == Some(&Value::Bool(true)) && constraints.get("confined") != Some(&Value::Bool(true));
                     // `actions.invoke`'s `actions` narrows: absent is every action, so it is compared on its own terms.
                     let scoped = id == "actions.invoke";
                     let scope_within = !scoped
                         || mini_contract::invoke_scope::within(prev_c.get(mini_contract::invoke_scope::KEY), constraints.get(mini_contract::invoke_scope::KEY));
-                    if scope_within
+                    if !let_go
+                        && scope_within
                         && constraints.iter().filter(|(k, _)| !scoped || k.as_str() != mini_contract::invoke_scope::KEY).all(|(k, v)| constraint_within(prev_c.get(k), v))
                     {
                         return None;
@@ -1394,7 +1397,16 @@ fn rollback_locked(state: &HostState, failed: &InstalledApp, key: &str, rec: &Va
     let _servers = own_data.then(|| state.services.hold(app_id));
     let mut own_data_undo = None;
     if let Some(copy) = rec["dataCopy"].as_str().filter(|_| failed.manifest.data_version > prev.manifest.data_version) {
-        own_data_undo = Some(crate::service_data::put_back(&state.services, app_id, std::path::Path::new(copy), &to)?);
+        match crate::service_data::put_back(&state.services, app_id, std::path::Path::new(copy), &to) {
+            Ok(newer) => own_data_undo = Some(newer),
+            Err(e) => {
+                // The newer version stays installed, so what it keeps in Mini goes back too.
+                if let Some((rows, _, moved_to)) = &data_undo {
+                    apps::migrate::restore(state, app_id, rows, *moved_to).map_err(|why| MiniError::internal(format!("{}; {why}", e.message)))?;
+                }
+                return Err(e);
+            }
+        }
     }
     // Files, record, grants and the probation go back in one transaction, and only while `failed` is still the installed copy
     // and the probation record is the one read here.
@@ -2078,6 +2090,12 @@ mod tests {
         assert_eq!(permissions_added(&v1, &rw)[0]["id"], "host.fs");
         let ro = json!({ "capabilities": [{"id": "host.fs", "roots": ["${workspace}"], "mode": "r"}] });
         assert!(permissions_added(&v1, &ro).is_empty());
+
+        let server = |confined: Value| json!({"capabilities": [{"id": "host.service", "commands": ["python3"], "confined": confined}]});
+        let free = json!({"capabilities": [{"id": "host.service", "commands": ["python3"]}]});
+        assert_eq!(permissions_added(&server(json!(true)), &free)[0]["change"], "wider", "a server let out of its limits asks again");
+        assert_eq!(permissions_added(&server(json!(true)), &server(json!(false)))[0]["change"], "wider");
+        assert!(permissions_added(&server(json!(true)), &server(json!(true))).is_empty());
     }
 
     #[test]

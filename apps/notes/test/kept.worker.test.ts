@@ -73,8 +73,8 @@ describe("Notes' own actions stay Notes-only when a kept.items provider is insta
       }
       return out;
     };
-    // The panel, and the sources rail of the main view (shelf/), which holds rows in the view's memory only.
-    expect(importers(src).sort()).toEqual(["about/AboutPanel.tsx", "about/sources.ts", "shelf/model.ts", "shelf/useShelf.ts"]);
-    expect(workerSrc).not.toMatch(/shelf\//);
+    // The panel, the list beside a note (gather/) and the sources rail of the main view (shelf/), which hold rows in the view's memory only.
+    expect(importers(src).sort()).toEqual(["about/AboutPanel.tsx", "about/sources.ts", "gather/useGather.ts", "shelf/model.ts", "shelf/useShelf.ts"]);
+    expect(workerSrc).not.toMatch(/(?:shelf|gather)\//);
   });
 });

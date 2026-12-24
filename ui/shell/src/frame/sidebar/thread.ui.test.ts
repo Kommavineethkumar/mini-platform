@@ -11,6 +11,7 @@ import { labGravity } from "../../state/labs";
 import { tabsSortPref } from "../../state/gravity";
 import { Sidebar } from "../Sidebar";
 import { sidebarCommand } from "./commands";
+import { sbDragAll } from "./dnd";
 import { ThreadHeader, ThreadList, tabTools } from "./Thread";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
@@ -47,6 +48,22 @@ afterEach(() => { tabTools.from = 8; act(() => render(null, root)); root.remove(
 const radios = () => [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
 const radio = (label: string) => radios().find((r) => r.textContent?.startsWith(label));
 const rowOf = (title: string) => [...root.querySelectorAll<HTMLElement>(".sb-item[data-entry]")].find((el) => el.querySelector(".sb-r .t")?.textContent === title);
+
+it("while a tab is dragged, the sidebar shows where to pin it only when nothing is pinned yet", () => {
+  sidebarLayout.value = "thread";
+  const pinnable = { actions: [{ id: "pin", label: "Pin tab" }] };
+  sidebarEntries.value = [tab("Docs", { order: 1, ...pinnable }), tab("Notes", { order: 2, ...pinnable })];
+  act(() => render(h(Sidebar, { sheet: true }), root));
+  const spot = () => root.querySelector(".sb-top > .sb-pinfirst");
+  expect(spot()).toBeNull();
+  try {
+    act(() => { sbDragAll.value = sidebarEntries.value.slice(0, 1); });
+    expect(spot()).toBeTruthy();
+    act(() => { sidebarEntries.value = [tab("Pin", { order: 0, pinned: true }), ...sidebarEntries.value]; });
+    expect(spot()).toBeNull();
+    expect(root.querySelector('.sb-pin[aria-label="Pin"]')).toBeTruthy();
+  } finally { sbDragAll.value = []; }
+});
 
 it("keeps ordered tabs ahead of split workspace items through activation and respects an explicit lens", () => {
   layout.value = { mode: 2, items: [...two] };
@@ -243,7 +260,7 @@ it("sits under the search pill in the sidebar, which labels its list Thread", ()
     const top = root.querySelector(".sb-top");
     expect(top?.firstElementChild?.classList.contains("search-pill")).toBe(true);
     expect(top?.querySelector(".th-head [role='radiogroup']")).not.toBeNull();
-    expect(root.querySelector(".sb-scroll")?.getAttribute("aria-label")).toBe("Thread");
+    expect(root.querySelector(".sb-scroll")?.getAttribute("aria-label")).toBe("Tabs and items");
     expect(root.querySelector(".sb-scroll .th-list")).not.toBeNull();
     // The apps row under the list is not drawn: favourites and "All apps" sit in the top block, as in Browser.
     expect(root.querySelector(".sb-apps")).toBeNull();

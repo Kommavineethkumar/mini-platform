@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_SCREENS, MAX_SHOT, aboutScreen, bootShots, bootViews, readShot, readViews, screenLinks, screenTabs } from "../src/core/screens";
 import type { Turn } from "../src/core/types";
+import { AppHero, heroPictures } from "../src/ui/AppHero";
 import { ScreenMap, ScreenRail, linkPath } from "../src/ui/ScreenPictures";
 import { Thread, type ThreadProps } from "../src/ui/Thread";
 
@@ -156,6 +157,29 @@ describe("the list and the map", () => {
     const a = { left: 0, top: 0, width: 100, height: 60, foot: 90 };
     expect(linkPath(a, { left: 200, top: 0, width: 100, height: 60 })).toMatchObject({ x: 150, y: 30 });
     expect(linkPath(a, { left: 0, top: 120, width: 100, height: 60 }).d.startsWith("M50 90")).toBe(true);
+  });
+});
+
+describe("the app on top of Publish and About this app", () => {
+  const face = { glyph: "", letters: "CL", colour: "teal" };
+  const three = ["Deals", "Companies", "Contacts", "Report"].map((name) => ({ name, doc: `<p>${name}</p>` }));
+
+  it("puts the open screen in front and at most two behind it", () => {
+    expect(heroPictures(three, 1)).toEqual({ front: three[1], behind: [three[0], three[2]] });
+    expect(heroPictures(three, -1).front).toBe(three[0]);
+    expect(heroPictures([], 0)).toEqual({ behind: [] });
+  });
+
+  it("is a look only, keeps its place while pictures are on their way, and has none where there are none", () => {
+    const frames = () => [...root.querySelectorAll("iframe")];
+    act(() => { render(h(AppHero, { face, pictures: three, at: 0, children: "Name" }), root); });
+    expect(frames().map((f) => f.getAttribute("sandbox"))).toEqual(["", "", ""]);
+    expect(root.querySelector(".bd-hero-band")?.getAttribute("aria-hidden")).toBe("true");
+    act(() => { render(h(AppHero, { face, pictures: [], children: "Name" }), root); });
+    expect(root.querySelector(".bd-hero-band")).not.toBeNull();
+    expect(frames()).toHaveLength(0);
+    act(() => { render(h(AppHero, { face, children: "Name" }), root); });
+    expect(root.querySelector(".bd-hero-band")).toBeNull();
   });
 });
 
