@@ -46,6 +46,7 @@ import { ReplayRunContext, ReplayStepActions, useReplayStep } from "./ReplayStep
 import { REVEAL_STEP, SUB_SHOWN, showStep, type StepAt } from "./stepJump";
 import { StepCallLine } from "./copyCall";
 import { imageFromOutput } from "./images";
+import { MadeRow, OpenMade } from "./MadeRow";
 import { Markdown } from "./markdown";
 import { AgentSaid, Noticed } from "./Noticed";
 import { PlanCard, ReviewCard, type ReviewFixOutcome } from "./PlanReviewCards";
@@ -758,7 +759,7 @@ export function TrustMarkRow({ mark, c }: { mark: TrustMark; c: Controller }) {
  */
 export const namedMasked = (step: Step): Step => ({ ...step, title: stepTitleMasked(step), input: valueMasked(step.input) });
 
-export function StepRow({ step, compact, c, trace, mark, runId, startOpen }: { step: Step; compact?: boolean; c?: Controller; trace?: boolean; mark?: TrustMark; runId?: string; /** Drawn with its input and output already showing. */ startOpen?: boolean }) {
+export function StepRow({ step, compact, c, trace, mark, runId, run, startOpen }: { step: Step; compact?: boolean; c?: Controller; trace?: boolean; mark?: TrustMark; runId?: string; /** The run the step is of, where the view has it at hand. */ run?: Run; /** Drawn with its input and output already showing. */ startOpen?: boolean }) {
   const [open, setOpen] = useState(!!startOpen);
   // Read once, as the row is first drawn: a step that began this moment fades in; one read back, or let go on after a wait, does not.
   const [began] = useState(() => step.status === "running" && justSent(step.startedAt));
@@ -849,6 +850,7 @@ export function StepRow({ step, compact, c, trace, mark, runId, startOpen }: { s
           {openTools}
           {family === "edit" ? <EditView step={step} c={c} masked={masked} /> : family === "command" ? <TerminalView step={step} masked={masked} /> : family === "read" || family === "page" ? <ReadView step={step} masked={masked} /> : family === "mcp" ? <McpView step={step} masked={masked} /> : <GenericView step={step} masked={masked} />}
           <OutputNote step={step} shown={shownChars(step, family)} c={c} masked={masked} />
+          {c && <OpenMade step={step} run={run ?? (stepRun ? c.state?.runs?.[stepRun] : undefined)} c={c} />}
           {/* Copy as call (labs): the `mini call` line of the action this step called, placeholders only */}
           <StepCallLine step={step} actions={c?.state.actions} />
           {/* The action's id, which the row never shows. */}
@@ -883,12 +885,12 @@ export function ExploreBatch({ steps, c, compact, marks }: { steps: Step[]; c?: 
 }
 
 /** Steps in order, reads batched; everything else is a row of its own. `marks` are the steps that ran under a Trust line. */
-export function StepList({ steps, groups, c, compact, trace, marks }: { steps: Step[]; groups?: StepGroup[]; c?: Controller; compact?: boolean; trace?: boolean; marks?: ReadonlyMap<string, TrustMark> }) {
+export function StepList({ steps, groups, run, c, compact, trace, marks }: { steps: Step[]; groups?: StepGroup[]; run?: Run; c?: Controller; compact?: boolean; trace?: boolean; marks?: ReadonlyMap<string, TrustMark> }) {
   return (
     <>
       {(groups ?? groupSteps(steps)).map((g) => g.kind === "explore"
         ? <ExploreBatch key={`x:${g.steps[0]!.id}`} steps={g.steps} c={c} compact={compact} marks={marks} />
-        : <StepRow key={g.step.id} step={g.step} compact={compact} c={c} trace={trace} mark={marks?.get(g.step.id)} />)}
+        : <StepRow key={g.step.id} step={g.step} run={run} compact={compact} c={c} trace={trace} mark={marks?.get(g.step.id)} />)}
     </>
   );
 }
@@ -1010,7 +1012,7 @@ export function StepsBlock({ steps, groups, run, c, compact, root }: { steps: St
         </div>
       )}
       {open
-        ? <div ref={list} class="steps-list" id={listId}><ReplayRunContext.Provider value={run.id}><HeadCounts.Provider value={!compact && !!fan}><StepList steps={steps} groups={groups} c={c} compact={compact} marks={marks} /></HeadCounts.Provider></ReplayRunContext.Provider></div>
+        ? <div ref={list} class="steps-list" id={listId}><ReplayRunContext.Provider value={run.id}><HeadCounts.Provider value={!compact && !!fan}><StepList steps={steps} groups={groups} run={run} c={c} compact={compact} marks={marks} /></HeadCounts.Provider></ReplayRunContext.Provider></div>
         // Closed, a picture the agent made still shows: it is the result, not a detail.
         : steps.filter((s) => s.status === "ok" && isImage(s.output)).map((s) => <div key={s.id} class="step-detail"><ResultView value={s.output} /></div>)}
     </div>
@@ -1394,6 +1396,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
       {live && run.paused && <HaltedCard run={run} masked view="latest" {...pausedControls(run, c)} />}
       {/* The sources sit directly under the reply, above the footer; a research report carries its own, below. */}
       {!compact && !isResearchReport(run, reply) && !tableNamesSources(run) && <Sources key={run.id} sources={run.sources} steps={run.steps} c={c} />}
+      {!compact && !live && <MadeRow run={run} c={c} />}
       {!compact && !live && <Noticed run={run} c={c} />}
       {!compact && !live && <AgentSaid run={run} c={c} />}
       {!compact && !live && <RunFooter run={run} c={c} menu={menu?.(run, reply)} />}

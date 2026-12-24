@@ -104,7 +104,7 @@ function AgentDetail({ c, s, node: given, above, onOpen, onBack, stepsUnavailabl
   const viewHere = useCallback((_runId: string, id: string) => openNow.current(id), []);
   const started = tools.flatMap((x) => [x.subRunId, ...(x.children ?? []).map((k) => k.subRunId)]).map((id) => (id ? s.runs[id] : undefined));
   const trace = useMemo(
-    () => (tools.length ? <AgentViewContext.Provider value={viewHere}><div class="steps ag-agent-steps"><StepList steps={tools} c={c} trace /></div></AgentViewContext.Provider> : null),
+    () => (tools.length ? <AgentViewContext.Provider value={viewHere}><div class="steps ag-agent-steps"><StepList steps={tools} run={own} c={c} trace /></div></AgentViewContext.Provider> : null),
     [tools, c, s.convs, ...started],
   );
   const reply = own ? (masked ? shownMasked(replyText(own)) : replyText(own)) : "";
