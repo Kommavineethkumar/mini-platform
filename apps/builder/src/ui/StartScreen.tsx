@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
 import type { ComponentChildren } from "preact";
-import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { MAX_NAME } from "../core/draftCreate";
 import { HOME_STARTERS, WORK_STARTERS, surprise } from "../core/examples";
@@ -355,6 +355,9 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
   // Until the person picks, the family that holds the open app is the one shown, so its card is in sight.
   const [family, setFamily] = useState<string | null | undefined>(undefined);
   const [deleting, setDeleting] = useState<ProjectInfo | null>(null);
+  // What Copy name did: the menu that was pressed is gone by then, so a small message says it.
+  const [copied, setCopied] = useState<{ at: number; name: string; ok: boolean } | null>(null);
+  const copyName = async (a: ProjectInfo) => { const name = appName(a); const ok = await copyText(name); setCopied({ at: Date.now(), name, ok }); };
   const [query, setQuery] = useState("");
   // The open app goes by the name it has on the working screen, which may be ahead of the kept list by a moment.
   const all = apps?.map((a) => (a.id === openId && recent ? { ...a, name: recent } : a)) ?? null;
@@ -487,20 +490,26 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="App" onClose={() => setMenu(null)}>
           {onOpenInMini && inMini?.has(menu.id) && <MenuItem icon="popout" onClick={() => { const id = menu.id; setMenu(null); onOpenInMini(id); }}>Open the app</MenuItem>}
           {onNameApp && <MenuItem icon="edit" onClick={() => { const id = menu.id; setMenu(null); onNameApp(id); }}>Name and icon…</MenuItem>}
-          <MenuItem icon="doc" onClick={() => { const a = all?.find((x) => x.id === menu.id); setMenu(null); if (a) void copyText(appName(a)); }}>Copy name</MenuItem>
+          <MenuItem icon="doc" onClick={() => { const a = all?.find((x) => x.id === menu.id); setMenu(null); if (a) void copyName(a); }}>Copy name</MenuItem>
           <MenuItem icon="pin" onClick={() => { togglePin(menu.id); setMenu(null); }}>{pins.includes(menu.id) ? "Unpin" : "Pin to top"}</MenuItem>
-          {onDuplicateApp && <MenuItem icon="copy" onClick={() => { const id = menu.id; setMenu(null); onDuplicateApp(id); }}>Duplicate</MenuItem>}
+          {onDuplicateApp && <MenuItem icon="copy" onClick={() => { const id = menu.id; setMenu(null); setCopied(null); onDuplicateApp(id); }}>Duplicate</MenuItem>}
           {onDeleteApp && (
             <MenuItem icon="trash" danger onClick={() => { setDeleting(all?.find((a) => a.id === menu.id) ?? null); setMenu(null); }}>Delete…</MenuItem>
           )}
         </Popover>
+      )}
+      {copied && (
+        <ToastStack label="Copied name" center items={[{
+          id: `copied-${copied.at}`, duration: 4000,
+          ...(copied.ok ? { icon: "check", text: `Copied “${copied.name}”` } : { kind: "warn", icon: "warn", text: "Couldn’t copy the name" }),
+        }]} onDismiss={() => setCopied(null)} pauseOnHover />
       )}
       {deleting && (
         <Dialog title={`Delete ${appName(deleting)}?`} width={420} alert onClose={() => setDeleting(null)}
           footer={(
             <>
               <Button onClick={() => setDeleting(null)}>Cancel</Button>
-              <Button kind="danger" onClick={() => { const id = deleting.id; setDeleting(null); onDeleteApp?.(id); }}>Delete app</Button>
+              <Button kind="danger" onClick={() => { const id = deleting.id; setDeleting(null); setCopied(null); onDeleteApp?.(id); }}>Delete app</Button>
             </>
           )}>
           <p>This deletes the app and every version of it from Builder. You can undo it for a few seconds after. If you added it to your Mini, that copy stays.</p>
