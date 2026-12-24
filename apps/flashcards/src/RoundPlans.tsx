@@ -23,6 +23,12 @@ export function whenWords(at: number, now: number): string {
   return `${on} at ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
 }
 
+/** "Live round on Friday at 3:00 PM" for a deck's row, or "". One of today has a place of its own above the decks. */
+export function laterRound(team: TeamDecks, id: string): string {
+  const now = Date.now(), at = team.plans.find((p) => p.id === id)?.at ?? 0;
+  return dayOf(at) > dayOf(now) ? `Live round ${whenWords(at, now)}` : "";
+}
+
 /** Now, looked at again when one of these moments comes, and at midnight, which changes "tomorrow" to "today". */
 function useNow(moments: readonly number[]): number {
   const [now, setNow] = useState(() => Date.now());
@@ -34,13 +40,13 @@ function useNow(moments: readonly number[]): number {
   return now;
 }
 
-/** Rounds that are to be. `only`: of this deck, on its page, where one of today comes first and `later` ones are a line among the others. `onStart` is there for a deck the person has, from shortly before the time on. */
+/** Rounds that are to be. One of today comes first, and a `later` one is a line on the page of its deck (`only`), and in its row (laterRound). `onStart` is there for a deck the person has, from shortly before the time on. */
 export function RoundPlans({ team, only, when: part, tell, onStart }: {
-  team: TeamDecks; only?: string; when?: "today" | "later"; tell: Tell; onStart?: (id: string) => (() => Promise<void>) | undefined;
+  team: TeamDecks; only?: string; when: "today" | "later"; tell: Tell; onStart?: (id: string) => (() => Promise<void>) | undefined;
 }) {
   const now = useNow(team.plans.flatMap((p) => [p.at - EARLY_MS, p.at + LATE_MS])), calendar = useCalendar();
   const [adding, setAdding] = useState(""), [added, setAdded] = useState<ReadonlySet<string>>(new Set()), [change, setChange] = useState<Plan | null>(null);
-  const plans = team.plans.filter((p) => (!only || p.id === only) && now < p.at + LATE_MS && (!part || (part === "today") === dayOf(p.at) <= dayOf(now)) && !team.rounds.some((r) => r.id === p.id)).slice(0, only ? 1 : LIST_MAX);
+  const plans = team.plans.filter((p) => (!only || p.id === only) && now < p.at + LATE_MS && ((part === "today") === dayOf(p.at) <= dayOf(now)) && !team.rounds.some((r) => r.id === p.id)).slice(0, only ? 1 : LIST_MAX);
   async function add(p: Plan, key: string) {
     if (adding) return;
     setAdding(key);
