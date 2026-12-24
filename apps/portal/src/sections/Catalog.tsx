@@ -296,7 +296,7 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
         <Tile icon="box" size={36} svg={listing.icon ?? undefined} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontWeight: 650, fontSize: "var(--fs-title)" }}>{name} <span class="mono muted" style={{ fontSize: "var(--fs-sm)" }}>{listing.version}</span></div>
+          <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-title)" }}>{name} <span class="mono muted" style={{ fontSize: "var(--fs-sm)" }}>{listing.version}</span></div>
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{scopeName} · requested by {midName(requesterName(listing, s.nameOf))} · {ago(listing.requestedAt)}</div>
         </div>
         <StatusPill status={listing.status} />

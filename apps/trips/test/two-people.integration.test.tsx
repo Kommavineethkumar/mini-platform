@@ -92,6 +92,18 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     await pb.says("You and Asha want this");
     expect((await full(ben, lisbon)).ideas[0]).toMatchObject({ text: "Fado", iWant: true, wants: ["Asha"] });
 
+    // For an afternoon they split: both say at once that they sit the boat trip out, and Ben then comes along after all.
+    await pa.adds("Add to Friday 13 September", "10:00 Boat trip");
+    await pb.says("Boat trip");
+    for (const p of [pa, pb]) { await p.press("More for Boat trip"); await p.press("Sit this out"); }
+    await pa.says("You and Ben sit this out");
+    await pb.says("You and Asha sit this out");
+    await until("nothing next for Ben", async () => !JSON.stringify(await ben.action("trips.next.v1", {})).includes("Boat trip"));
+    await pb.press("Join again: Boat trip");
+    await pb.says("Asha sits this out");
+    await until("it is next for Ben again", async () => JSON.stringify(await ben.action("trips.next.v1", {})).includes("Boat trip"));
+    expect(JSON.stringify(await asha.action("trips.next.v1", {}))).not.toContain("Boat trip");
+
     // Asha's code and packing list reached nobody.
     const room = await b.collab.room(`trip.${lisbon}`, { scope: "team" });
     await until("the room", () => JSON.stringify(room.entries()).includes("Hotel Alma"));
@@ -143,12 +155,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     await pv.says("You can look at it, not change it.");
     await pv.says("Castle");
     await pv.says("Asha and Ben want this");
-    expect(pv.button(/^(Add|More for|I’m going|I want)/)).toBeUndefined();
+    await pv.says("Asha sits this out");
+    expect(pv.button(/^(Add|More for|I’m going|I want|Join)/)).toBeUndefined();
     expect(pv.shown.at(-1)).toEqual({ key: lisbon, title: "Lisbon" });
 
     // Everyone hears of what each of them did by hand, and of nothing that only came to them.
-    expect(pa.did).toEqual(["shared it", "added to the plan", "picked an idea", "added something to bring", "changed a booking", "added something to book"]);
-    expect(pb.did).toEqual(["is going", "added to the plan", "picked an idea", "changed who brings what", "changed a booking", "changed who books what"]);
+    expect(pa.did).toEqual(["shared it", "added to the plan", "picked an idea", "added to the plan", "sits something out", "added something to bring", "changed a booking", "added something to book"]);
+    expect(pb.did).toEqual(["is going", "added to the plan", "picked an idea", "sits something out", "changed who brings what", "changed a booking", "changed who books what"]);
     expect(pv.did).toEqual([]);
 
     // The other trip reached nobody, not even its name.
