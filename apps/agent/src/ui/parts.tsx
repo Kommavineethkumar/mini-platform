@@ -318,8 +318,8 @@ function McpView({ step, masked }: { step: Step; masked?: boolean }) {
 
 // Round two hundred and twenty-four: a step's diff in the thread once it ran is shown as the request card shows it, with a
 // card or routing number masked (`maskNumbers`); Open in Editor still opens the real path.
-function EditView({ step, c, masked }: { step: Step; c?: Controller; masked?: boolean }) {
-  const open = c ? (path: string, line?: number) => { openFileAt(c, path, line); } : undefined;
+function EditView({ step, run, c, masked }: { step: Step; run?: Run; c?: Controller; masked?: boolean }) {
+  const open = c ? (path: string, line?: number) => { openFileAt(c, path, line, undefined, undefined, run); } : undefined;
   if (step.diff) return <DiffView diff={step.diff} onOpenInEditor={open} maskNumbers />;
   const i = rec(step.input);
   const content = firstStr(i, "content", "text", "body", "markdown");
@@ -848,7 +848,7 @@ export function StepRow({ step, compact, c, trace, mark, runId, run, startOpen }
           {/* The words the app gave, when the line above says them another way: for a report or a search. */}
           {!toolWords && step.error && errorWords !== step.error.trim() && <div class="step-id">{masked ? shownMasked(step.error) : step.error}</div>}
           {openTools}
-          {family === "edit" ? <EditView step={step} c={c} masked={masked} /> : family === "command" ? <TerminalView step={step} masked={masked} /> : family === "read" || family === "page" ? <ReadView step={step} masked={masked} /> : family === "mcp" ? <McpView step={step} masked={masked} /> : <GenericView step={step} masked={masked} />}
+          {family === "edit" ? <EditView step={step} run={run ?? (stepRun ? c?.state?.runs?.[stepRun] : undefined)} c={c} masked={masked} /> : family === "command" ? <TerminalView step={step} masked={masked} /> : family === "read" || family === "page" ? <ReadView step={step} masked={masked} /> : family === "mcp" ? <McpView step={step} masked={masked} /> : <GenericView step={step} masked={masked} />}
           <OutputNote step={step} shown={shownChars(step, family)} c={c} masked={masked} />
           {c && <OpenMade step={step} run={run ?? (stepRun ? c.state?.runs?.[stepRun] : undefined)} c={c} />}
           {/* Copy as call (labs): the `mini call` line of the action this step called, placeholders only */}

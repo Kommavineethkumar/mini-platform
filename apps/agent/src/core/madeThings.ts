@@ -128,7 +128,7 @@ const isFile = (app: string) => app === FILES || app === EDITOR;
 const keyOf = (app: string, ref: string) => (isFile(app) ? `file:${ref}` : `${app}:${ref}`);
 
 /** Where a run's calls went: the project its chat is tied to, else where the person was when it started. */
-function placeOf(run: MadeRun): RunContext | undefined {
+export function runPlace(run: Pick<MadeRun, "context" | "skillsContext">): RunContext | undefined {
   const at = rec(run.context), own = run.skillsContext ?? at;
   const workspace = own.workspace ?? at.workspace, { project } = own;
   if (typeof workspace !== "string" || !workspace) return undefined;
@@ -144,7 +144,7 @@ function stepThings(s: Step, run: MadeRun, actions: Actions): MadeThing[] {
   const [app, icon, untitled, , read] = maker;
   const listed = actions?.find((a) => a?.id === id && a.appId === app);
   if (!listed) return [];
-  const place = placeOf(run);
+  const place = runPlace(run);
   return read(rec(s.input), rec(s.output)).map(({ ref, title, params, project }) => ({
     key: keyOf(app, ref), app, appName: words(listed.appName) || "its app", ref, title: words(title) || untitled, icon, view: "main" as const, params,
     ...(place ? { place: project ? { ...place, project } : place } : {}),

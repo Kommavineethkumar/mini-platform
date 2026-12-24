@@ -35,6 +35,7 @@ import { clearSelection, readSelection, writeSelection } from "./restore";
 import { estimateTokens, shouldCompact } from "../core/compact";
 import { RunSlots, remoteSteers, type RemoteCommand } from "../core/control";
 import { createGoal } from "../core/goal";
+import { worksElsewhere } from "../core/worksIn";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, MAX_BRANCHES, branchForRegenerate, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { type BranchCompare, type CompareChoice, compareChoices, loadBranchCompare } from "./run/compare";
@@ -8201,8 +8202,9 @@ export class Controller {
     if (this.state.conv?.id !== conv.id) return { ok: false, error: "Open this chat first." };
     const params = noteLookOf(scope);
     if (!params) return { ok: false, error: "Notes can't draw this way back over the note." };
+    const context = worksElsewhere(conv, this.mini.context);
     try {
-      this.mini.ui.openView({ app: NOTES_APP_ID, view: "main", slot: "pane", params } as never);
+      this.mini.ui.openView({ app: NOTES_APP_ID, view: "main", slot: "pane", params, ...(context ? { context } : {}) } as never);
     } catch {
       return { ok: false, error: "Notes could not be opened here." };
     }

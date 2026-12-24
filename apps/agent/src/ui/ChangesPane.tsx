@@ -9,7 +9,7 @@ import { shortPath } from "../core/worktree";
 import { seedNote } from "../core/worktree-config";
 import { prPrefill, type LineComment, changeFiles, changeTotals, gitError, isNotRepo, scopeCounts, suggestCommitMessage, type ChangeFile, type ChangeScope, LIVE_RELOAD_MS, settledToolCalls } from "./changes";
 import { firstChangedLine, leavesNothing } from "./firstChange";
-import { openFileAt } from "./openPlace";
+import { openFileHere } from "./openPlace";
 import { chatKinFrom } from "./sidebar";
 import type { Controller, UiState } from "./controller";
 import { DiffView } from "./DiffView";
@@ -399,7 +399,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
                     setDiscard({ file: f, repo: st.repo, generation: renderedGeneration });
                   }
                 }}
-                onOpen={(line) => openFileAt(c, tidyPath(`${(wt?.path ?? st?.repo ?? "").replace(/\/+$/, "")}/${f.path}`), line, undefined, chatKinFrom(s.conv, s.runs))} />
+                onOpen={(line) => openFileHere(c, tidyPath(`${(wt?.path ?? st?.repo ?? "").replace(/\/+$/, "")}/${f.path}`), line, undefined, chatKinFrom(s.conv, s.runs))} />
             ))}
           </ul>
           {visible < files.length && <Button onClick={() => setVisible((n) => n + 50)}>Show 50 more files</Button>}

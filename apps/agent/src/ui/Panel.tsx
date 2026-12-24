@@ -33,6 +33,7 @@ import { RunPreview } from "./Porthole";
 import { AgentBarDryRun } from "./BarDryRun";
 import { Composer, NoModels, openRun, openView, useCtl } from "./parts";
 import { relayPlaneDrag } from "./planeDrag";
+import { WorksIn } from "./WorksIn";
 
 const PANEL_MORE_WIDTH = 220;
 const recent = (a: ConversationSummary, b: ConversationSummary) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt;
@@ -233,6 +234,7 @@ export function Panel({ c }: { c: Controller }) {
           </>
         )}
         <PanelSwitcher c={c} s={s} />
+        <WorksIn c={c} chat={s.conv} />
         <span style={{ flex: 1 }} />
         <IconButton icon="popout" label="Open chat" onClick={openFull} />
         <IconButton icon="edit" label="New chat" onClick={() => c.newChat()} />

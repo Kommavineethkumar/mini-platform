@@ -75,16 +75,19 @@ const posInt = (n: number | undefined) => (typeof n === "number" && Number.isFin
  * Open a file in the Editor, at a line (and column) when one is given. The shell opens the Editor's view; where there
  * is no shell (or it refuses), the Editor's own open action is asked instead. False when neither took it. `kinFrom` is
  * this app's own sidebar row it was opened from (a chat, `chatKinFrom`): the shell adds that the Agent sent it (Kin).
+ * `place`: the workspace the file is in when it is not this one (core/worksIn.ts). Mini goes there first, where that row is
+ * not, and nothing else is tried: the Editor's own action would open a file of the same name in this one.
  */
-export function openInEditor(c: Pick<Controller, "mini">, path: string, line?: number, column?: number, kinFrom?: string): boolean {
+export function openInEditor(c: Pick<Controller, "mini">, path: string, line?: number, column?: number, kinFrom?: string, place?: { workspace: string; project?: string }): boolean {
   if (!path) return false;
   const at = { ...(posInt(line) ? { line: posInt(line) } : {}), ...(posInt(column) ? { column: posInt(column) } : {}) };
   try {
-    c.mini.ui.openView({ app: EDITOR_APP, view: "main", params: { path, ...at, ...(kinFrom ? { kinFrom } : {}) } } as never);
+    c.mini.ui.openView({ app: EDITOR_APP, view: "main", params: { path, ...at, ...(kinFrom && !place ? { kinFrom } : {}) }, ...(place ? { context: place } : {}) } as never);
     return true;
   } catch {
     // no shell: ask the Editor itself
   }
+  if (place) return false;
   try {
     void Promise.resolve(c.mini.invoke("editor.open.v1", { path, ...at })).catch(() => undefined);
     return true;

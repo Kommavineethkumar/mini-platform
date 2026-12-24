@@ -5,6 +5,7 @@ import { AppIcon, Button, Icon } from "@mini/kit";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { madeByStep, madeThings, placeToName, unreadRuns, type MadeThing } from "../core/madeThings";
 import type { Run, Step } from "../core/types";
+import { fileElsewhere } from "../core/worksIn";
 import { openView } from "./common";
 import type { Controller, UiState } from "./controller";
 import { shownMasked } from "./numbersShown";
@@ -15,9 +16,9 @@ export const MADE_CHIPS = 4;
 /** The longest title a chip spells out; its tooltip has the whole of it. */
 const CHIP_CHARS = 32;
 
-/** Open a thing in its app, in the workspace and project it was made in. */
+/** Open a thing in its app, in the workspace and project it was made in. A file is its workspace's, whichever project is open. */
 export function openMade(c: Pick<Controller, "mini">, t: MadeThing): void {
-  const context = placeToName(t.place, c.mini.context);
+  const context = t.key.startsWith("file:") ? fileElsewhere({ context: t.place }, undefined, c.mini.context) : placeToName(t.place, c.mini.context);
   openView(c, { app: t.app, view: t.view, slot: "pane", params: t.params, ...(context ? { context } : {}) });
 }
 

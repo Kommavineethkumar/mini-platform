@@ -18,6 +18,7 @@ import type { Controller } from "./controller";
 import { NOTES_APP, SAVE_TO_NOTES_LABEL, openSaveToNotes, withSources } from "./notesFromChat";
 import { answerTitle, saveAsSlides } from "./slides";
 import { appIconSrc } from "./stepIcons";
+import { GoesTo } from "./WorksIn";
 import "./send-to.css";
 
 export const SEND_TO_LABEL = "Send to…";
@@ -151,6 +152,7 @@ export function SendTo({ ask, rows, onBack, onClose, onResize }: SendToProps) {
   return (
     <div ref={box} class="ag-send">
       <div class="ag-send-head"><IconButton icon="left" size={13} label="Back" onClick={back} /><h3>{title}</h3></div>
+      <GoesTo c={ask.c} chatId={ask.chat.id} onResize={onResize} />
       {step === "board" ? <BoardStep ask={ask} onClose={onClose} onResize={onResize} /> : (
         <div class="ag-send-rows" role="menu" aria-label={ask.picked ? "Send the part you selected to" : "Send to"}>
           {rows.flatMap((r) => [...(r === last && rows.length > 1 ? [<MenuSep key="sep" />] : []), <Row key={r.id} c={ask.c} row={r} onPress={() => press(r)} />])}

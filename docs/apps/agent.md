@@ -49,9 +49,22 @@ Under a finished answer, `Made or changed` shows a chip for each thing the run m
 
 - **What is on it.** Only what really happened, read from the run's own steps and its sub-agents': nothing that failed, was denied, was only simulated, or whose effect is not known, and nothing the run deleted again. A task made and then changed is one chip, under its newest title. A file is one chip whichever app wrote it; in the side panel, a file the `files changed` card names has no chip as well.
 - **What is left out.** A thing whose app is not installed or is switched off, an app whose view cannot open the thing itself, and an answer too long to be kept whole in the step (a very long note), since its id is then not on record.
-- **A chat tied to another project.** The thing is there, so opening it takes you to that workspace and project, as opening a task from Focus does.
+- **A chat tied to another project.** The thing is there, so opening it takes you to that workspace and project, as opening a task from Focus does ([below](#a-chat-tied-to-another-project)).
 
 The code is `apps/agent/src/core/madeThings.ts` (which action opens where) and `src/ui/MadeRow.tsx`; the tests are `test/made-things.test.ts` and `test/made-row.test.tsx`.
+
+## A chat tied to another project
+
+`Move to project…` in a chat's menu makes its tools work in that project, whatever the window shows. While the two differ, the chat's head has the project's name beside its folder, in the full view and in the side panel; its tooltip says that the chat works there and not in the project you have open.
+
+- **What an answer names opens there.** Mini goes to that workspace first, then opens the file at its line: a file named in the words, in a step's or a run's changes, in the chat's instructions, or in a passage of `Where does this come from?`, and a note of the run from the sidebar. Sources and `Made or changed` do the same. An answer from before the chat was moved keeps the place it worked in.
+- **Files belong to the workspace.** All projects of a workspace share its folder, so a file of another project in the same workspace opens where you are.
+- **What cannot be known from here.** A file in another workspace is not looked for before it opens; the Editor says when it is not there.
+- **What is not offered.** `Put in Terminal` is left out when the chat works in another workspace, unless it has its own folder copy: the command would wait in this workspace's folder. `See what changed` was left out already.
+- **The changes list** in a chat's details still shows the repository of the window's workspace, and a file pressed there opens from it.
+- **Copy link** names the workspace the chat is kept in, which is the one it was started in, and not its project.
+
+The code is `apps/agent/src/core/worksIn.ts`, `src/ui/openPlace.ts` and `src/ui/WorksIn.tsx`; the tests are `test/works-in.test.tsx`.
 
 ## Sending an answer on
 
@@ -60,6 +73,7 @@ The code is `apps/agent/src/core/madeThings.ts` (which action opens where) and `
 - **Save to Notes** opens Notes' own sheet, with the selected part first and the whole answer beside it. **Put on a board** makes stickies in Canvas, for an answer with three points or more. **Save as slides** writes a PowerPoint file, for an answer in sections or with a table.
 - **Make a task** shows the task's title first (the answer's first line, up to 200 characters) to read and change; the answer goes in its notes. `Make the task` then opens Mini's chooser, as every task an app sends does.
 - **Make 5 tasks** is there instead when the answer lists things to do: tick boxes, or a list under words like `Next steps`, `To do` or `Action items`; in a selected part, any list. Up to 40 are shown with ticks, the ones already done unticked, and nothing is made before the press. They are made one after another; at the first one Board does not take it stops, says why and keeps the rest. When it is not known whether one was made, it loses its tick, so it is not made twice by itself.
+- **From a chat tied to another project** the panel says where it goes in one line, such as `Goes to Kitchen, the project you have open`: what you send goes to the project on screen, not to the chat's.
 - **On a team's board** the panel says who can see it (`Everyone in Website can see it`).
 - **Another app…** opens Mini's chooser every time, for any app that takes text (People, Trips, Cookbook, Flashcards, the Editor, Creative). The sources go under the answer, as with Save to Notes.
 - **What stays here.** An app that is not installed or is switched off has no row. A run that used a private tab, ran Incognito or is walled in a Room goes on no board, and sends no sources, no name of the chat and no way back to it. The way back is also left out when any other run of the chat was one of those.

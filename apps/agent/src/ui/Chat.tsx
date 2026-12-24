@@ -64,6 +64,7 @@ import { Composer, LiveRunBody, NoModels, StatusPill, attIcon, chipIcon, openRun
 import { turnBranches, type TurnBranches } from "./run/branches";
 import { compareChoices } from "./run/compare";
 import { WorktreeDoneCard, showsWorktreeDone } from "./WorktreeDoneCard";
+import { WorksIn } from "./WorksIn";
 import { copyChatLink, exportChatFromList } from "./export";
 import { NOTES_FROM_CHAT_LABEL, openNotesFromChat } from "./notesFromChat";
 import { TeamDoor, useShares, useTeamDoor } from "./team/door";
@@ -1291,6 +1292,7 @@ export function Chat({ c }: { c: Controller }) {
           )}
           {/* Done and stopped say nothing new: the thread's own card and footer already do. */}
           {page === "chat" && pillStatus && pillStatus !== "done" && pillStatus !== "stopped" && <StatusPill status={pillStatus} />}
+          {page === "chat" && <WorksIn c={c} chat={conv} />}
           {page === "chat" && (imode !== "act" || activeBranch || conv?.forkOf || conv?.worktree) && (
             <span class="ag-topbar-badges">
               {imode !== "act" && <Pill kind="agent" icon={IMODE_INFO[imode].icon}>{IMODE_INFO[imode].label} mode</Pill>}

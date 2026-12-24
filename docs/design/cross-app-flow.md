@@ -57,7 +57,7 @@ Tests: `apps/agent/test/app-mentions.test.tsx`, which reads the answers those ap
 
 The attachment told again holds this run only: its errors, "(new)" beside one the chat was not told of, and the end of its output, with what looks like a secret covered. A pass sends the command, folder, exit code and time, not the output.
 
-**Agent to Editor** (open): `{ app: "dev.mini.editor", view: "main", params: { path, line?, column? } }`.
+**Agent to Editor** (open): `{ app: "dev.mini.editor", view: "main", params: { path, line?, column? } }`. `context: { workspace, project? }` goes along only when the run, or the chat, works in another workspace than the window: Mini goes there first and refuses a place that is not the person's. The same `context` goes with a note of such a run (Notes, `{ noteId }`), there also for another project of the same workspace (`apps/agent/src/core/worksIn.ts`, `apps/agent/test/works-in.test.tsx`).
 
 **Any app to the Editor, Files or Terminal** (coding hand-offs, CONTRACT § 3.8; no capability needed, and one app that takes it opens at once):
 
@@ -178,7 +178,7 @@ text, has no source to open, and keeps no excerpts.
 A chip under a finished answer, or the button on an opened step, opens what the run made. Only the person's own press opens one. What crosses is
 an id or a path and nothing else: no title, no text, nothing of the chat. The ids come from the answers of the run's own steps and are checked
 (`apps/agent/src/core/madeThings.ts`), and an action counts only when the app that owns the id declares it. `context` goes along only when the
-run worked in another workspace or project than the one in front. An app that is not here has no chip. All of it is
+run worked in another workspace or project than the one in front (for a file, another workspace: its projects share the folder). An app that is not here has no chip. All of it is
 `apps/agent/src/ui/MadeRow.tsx` `openMade`, tested in `apps/agent/test/made-things.test.ts` and `made-row.test.tsx`.
 
 | After | Opens | View params |
