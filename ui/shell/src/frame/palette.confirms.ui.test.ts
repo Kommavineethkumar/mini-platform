@@ -183,13 +183,13 @@ describe("SRC-13: Quit Mini while work is running", () => {
 });
 
 describe("SRC-06: risky rows ask once", () => {
-  it("Clear Clipboard History names what it does, waits for its own press, and Escape puts the step away", async () => {
+  it("Clear clipboard history names what it does, waits for its own press, and Escape puts the step away", async () => {
     await mount();
     await type("clear clipboard history");
-    await arrowTo("Clear Clipboard History");
+    await arrowTo("Clear clipboard history");
     await press("Enter");
     expect(clearClipboardHistory).not.toHaveBeenCalled();
-    expect(step()?.textContent).toContain("Wipe clipboard history and clear the pasteboard. This may not be undone. Run it?");
+    expect(step()?.textContent).toContain("Forgets everything you copied, the last copy too. This may not be undone. Run it?");
     // It throws something away, so the step lands on Back: a second Return cancels rather than runs.
     expect(document.activeElement?.textContent).toBe("Back");
     await press("Escape");
@@ -203,7 +203,7 @@ describe("SRC-06: risky rows ask once", () => {
     expect(document.activeElement).toBe(field());
     expect(clearClipboardHistory).not.toHaveBeenCalled();
     await press("Enter");
-    const run = must([...must(step(), "the confirm step").querySelectorAll("button")].find((b) => b.textContent === "Clear Clipboard History"), "Run");
+    const run = must([...must(step(), "the confirm step").querySelectorAll("button")].find((b) => b.textContent === "Clear clipboard history"), "Run");
     expect(run.classList.contains("danger")).toBe(true);
     await act(async () => { run.click(); });
     expect(clearClipboardHistory).toHaveBeenCalledTimes(1);
@@ -240,12 +240,12 @@ describe("SRC-06: risky rows ask once", () => {
   it("moving to another row puts the step away", async () => {
     await mount();
     await type("system");
-    await arrowTo("Clear Clipboard History");
+    await arrowTo("Clear clipboard history");
     await press("Enter");
     expect(step()).not.toBeNull();
     field().focus();
     await press("ArrowDown");
-    expect(selected()).not.toBe("Clear Clipboard History");
+    expect(selected()).not.toBe("Clear clipboard history");
     expect(step()).toBeNull();
     expect(clearClipboardHistory).not.toHaveBeenCalled();
   });
