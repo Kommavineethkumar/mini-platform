@@ -1,7 +1,7 @@
 // Habits' actions: the one place that reads and writes, for the view, the Agent, the launcher and the widget alike.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
-import { tickScreen, todayWidget } from "./cards";
+import { findScreen, tickScreen, todayWidget } from "./cards";
 import { type Habit, type HabitView, type HistoryView, historyView, reminderText, tally, type Tally } from "./core";
 import { dateText, localDay, longDate } from "./days";
 import { checkNameFree, cleanDay, conflict, type Details, edited, findHabit, invalid, newHabit, paused, pausedUntil, skipped, stopped, ticked, type TickInput, type Which } from "./edits";
@@ -28,6 +28,7 @@ export type Actions = FileActions & {
   "habits.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "habits.widget.today.v1": { input: Record<string, never>; output: WidgetData };
   "habits.launcher.tick.v1": { input: Record<string, never>; output: LauncherAnswer };
+  "habits.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
 };
 
 const HISTORY_WEEKS = 13, HISTORY_WEEKS_MAX = 53 * 10;
@@ -126,5 +127,10 @@ export default defineWorker<Actions>({
   async "habits.launcher.tick.v1"(_input, ctx) {
     const today = localDay();
     return tickScreen(await viewsOf(ctx, (await readHabits(ctx)).filter(tracked), today), dateText(today));
+  },
+  // Every habit: Mini picks the ones that have the words.
+  async "habits.launcher.find.v1"(_input, ctx) {
+    const today = localDay();
+    return findScreen(await viewsOf(ctx, (await readHabits(ctx)).filter(tracked), today), dateText(today));
   },
 });

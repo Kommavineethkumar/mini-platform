@@ -30,6 +30,7 @@ import { KeptPages, SitesRow, useSitesWait } from "./SitesWait";
 import { FaceChoice, QuietFaceView, usePeek, useTimerFace, type TimerFace } from "./QuietDialView";
 import { TimeByTask } from "./TimeByTask";
 import { TaskAfterBlock } from "./TaskAfterBlock";
+import { BlockTodosView, useBlockTodos } from "./BlockTodosView";
 import { underTimer, type UnderTimer } from "./underTimer";
 import { useFocusNotes } from "./useFocusNotes";
 import { useFocusTogether } from "./useFocusTogether";
@@ -498,7 +499,8 @@ export function App() {
   const notes = useFocusNotes(teamHere);
   const together = useFocusTogether(teamHere);
   const [tasksMoved, setTasksMoved] = useState(0);
-  const planned = usePlanned(plannedLab, state && (state.status === "active" || state.status === "paused" ? "running" : plan.planning ? "planning" : "idle"), draftWorkspace, state?.session, taskLink.finished?.taskId, breakUntil !== undefined);
+  const blockTodos = useBlockTodos(plannedLab, draftWorkspace, state?.session);
+  const planned = usePlanned(plannedLab, state && (state.status === "active" || state.status === "paused" ? "running" : plan.planning ? "planning" : "idle"), draftWorkspace, state?.session, taskLink.finished?.taskId, breakUntil !== undefined, blockTodos.finished !== undefined);
   const [addingBlock, setAddingBlock] = useState(false);
   // Read when the timer has been read, and again when a block starts or ends.
   const schedule = useDayEvents(state && `${state.status === "active" || state.status === "paused" ? "on" : "off"} ${state.session?.startedAt ?? ""}`);
@@ -622,9 +624,9 @@ export function App() {
     });
   };
   /** Start a block with what it is for: its board task, and the next step it takes up. */
-  const startFor = ({ title, minutes, task, from }: PlannedStart & { from?: Origin }, then?: (answer: unknown) => void) => {
+  const startFor = ({ title, minutes, task, todos, from }: PlannedStart & { from?: Origin }, then?: (answer: unknown) => void) => {
     const step = nextStep.taking(title);
-    begin({ title, minutes, ...(task ? { linkedTaskId: task.taskId } : {}), ...(from ? { from } : {}) }, answer => { then?.(answer); taskLink.started(answer, task); nextStep.started(answer, step); });
+    begin({ title, minutes, ...(task ? { linkedTaskId: task.taskId } : {}), ...(from ? { from } : {}) }, answer => { then?.(answer); taskLink.started(answer, task); blockTodos.started(answer, todos); nextStep.started(answer, step); });
   };
   /** What stands in the setup fields; `other` gives the length, and the name when the person wrote none. */
   const start = (other?: { title: string; minutes: number }) => {
@@ -815,6 +817,7 @@ export function App() {
     {nextLab && completed && <NextStepField key={`${draftWorkspace} ${state?.session?.startedAt}`} lab={nextStep} />}
     {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour} disabled={timerUnavailable || starting}><Icon name="chart" size={13} />Close out hour in Capital</button>}
     {taskLink.finished && <TaskAfterBlock key={`${taskLink.finished.startedAt} ${taskLink.finished.place.project ?? ""}`} link={taskLink.finished} disabled={starting} onMoved={() => { planned.answered(); setTasksMoved(n => n + 1); }} {...(keepGoing ? { onKeep: keepGoing } : {})} />}
+    {blockTodos.finished && draftWorkspace && <BlockTodosView key={blockTodos.finished.startedAt} todos={blockTodos.finished.todos} workspace={draftWorkspace} disabled={starting} onTicked={(todo, at) => { blockTodos.ticked(todo, at); planned.answered(); }} />}
     {state && <KeptPages key={draftWorkspace} lab={sites} onSay={setAnnouncement} />}
   </>;
 
@@ -872,6 +875,7 @@ export function App() {
         <button type="button" class="sec-btn quiet" title="Stop without saving this block" onClick={() => controlTimer("cancel")} disabled={controlling || timerUnavailable}><Icon name="x" size={13} />Cancel</button>
       </div>
       {handed && handed === title && <p class="handed">“{handed}” is ready for your next block.</p>}
+      {blockTodos.running && draftWorkspace && <BlockTodosView key={blockTodos.running.startedAt} todos={blockTodos.running.todos} workspace={draftWorkspace} disabled={false} onTicked={blockTodos.ticked} />}
       {parkLab && <ParkField key={draftWorkspace} parked={parked} />}
       <SitesRow key={draftWorkspace} lab={sites} state={paused ? "paused" : "active"} />
       {plan.ready && plan.rest.length > 0 && (paused || deadline !== undefined) && <BlockPlanAhead rest={plan.rest} endsAt={paused ? undefined : deadline} leftMs={(state?.remainingSeconds ?? 0) * 1000} breakMin={BREAK_MIN} timeOf={timeOfDay} />}

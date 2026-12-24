@@ -194,7 +194,7 @@ Host events an app commonly wants: `apps.changed`, `app.settings`, `context.chan
 | `mini.kv.getMany?: (<T = unknown>(keys: string[], expectedWorkspace?: string) => Promise<Record<string, T>>) \| undefined` | Fetch up to 500 keys in a single round-trip. Missing keys are omitted. With `expectedWorkspace` the host refuses the read once the workspace changed, as `get` does. |
 | `mini.kv.getPrefix?: (<T = unknown>(prefix?: string, limit?: number, expectedWorkspace?: string) => Promise<Array<{ key: string; value: T; }>>) \| undefined` | Fetch the first `limit` (default 500, at most 2000) `(key, value)` pairs starting with `prefix`, in key order, in a single round-trip. `expectedWorkspace` guards it as it does `get`. |
 | `mini.kv.set(key: string, value: unknown, expectedWorkspace?: string): Promise<void>` | Store any JSON value under a key (per app and workspace). |
-| `mini.kv.setMany?: ((entries: Record<string, unknown>) => Promise<void>) \| undefined` | Atomically write multiple key-value pairs in a single round-trip. |
+| `mini.kv.setMany?: ((entries: Record<string, unknown>, expectedWorkspace?: string) => Promise<void>) \| undefined` | Atomically write up to 500 key-value pairs in a single round-trip. `expectedWorkspace` guards it as it does `get`. |
 | `mini.kv.delete(key: string, expectedWorkspace?: string): Promise<void>` | Remove a key. |
 | `mini.kv.deleteMany?: ((keys: string[]) => Promise<void>) \| undefined` | Atomically delete multiple keys in a single round-trip. |
 | `mini.kv.list(prefix?: string, expectedWorkspace?: string): Promise<string[]>` | Keys starting with `prefix` (all keys when omitted). |

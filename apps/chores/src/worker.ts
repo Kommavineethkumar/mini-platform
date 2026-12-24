@@ -6,7 +6,7 @@ import {
 } from "./core";
 import { dateText, daysBetween, isDay, localDay } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
-import { doneScreen, dueWidget } from "./glances";
+import { doneScreen, dueWidget, findScreen } from "./glances";
 import { remind } from "./remind";
 import { entryProblem, ROOM, type SharedValue, waitingFor } from "./shared";
 import { readCopies, readHere } from "./teamCopy";
@@ -37,6 +37,7 @@ export type Actions = FileActions & {
   "chores.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "chores.widget.due.v1": { input: Record<string, never>; output: WidgetData };
   "chores.launcher.done.v1": { input: { query?: string }; output: LauncherAnswer };
+  "chores.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
 };
 
 const KEY = "chore:";
@@ -258,5 +259,11 @@ export default defineWorker<Actions>({
   async "chores.launcher.done.v1"(_input, ctx) {
     const day = today(), [all, team] = await Promise.all([readAll(ctx), besides(ctx, day)]);
     return doneScreen(all.map((c) => rowOf(c, day)), day, team);
+  },
+
+  // Every chore, the team's too: Mini picks the ones that have the words.
+  async "chores.launcher.find.v1"(_input, ctx) {
+    const day = today(), [all, team] = await Promise.all([readAll(ctx), besides(ctx, day)]);
+    return findScreen(all.map((c) => rowOf(c, day)), day, team);
   },
 });
