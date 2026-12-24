@@ -91,6 +91,7 @@ export async function makeServices(): Promise<Services> {
     onWhere: (f) => mini.collab.onScope(f),
     open: async () => (await import("./teamBook")).openTeamBook(mini.collab),
     openViews: async () => (await import("./teamViews")).openTeamViews(mini.collab),
+    openPins: async () => (await import("./teamPins")).openTeamPins(mini.collab),
     session: () => new Session(hostGlobals(ws, listActions)),
     items: { show: (item) => mini.shared.show(item), onOpen: (f) => mini.shared.onOpen(f), onInfo: (f) => mini.shared.onInfo(f), discuss: () => mini.shared.discuss(), onActive: (f) => mini.onActive(f) },
   };

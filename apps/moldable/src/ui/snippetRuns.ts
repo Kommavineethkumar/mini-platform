@@ -10,6 +10,10 @@ export type SnippetRun = { source: string } & (
   | { state: "done"; ms: number; printed: string[]; value: unknown }
   | { state: "error"; message: string; line: number; printed: string[] });
 
+export type DoneRun = Extract<SnippetRun, { state: "done" }>;
+/** It ran to its end and gave something to see. */
+export const hasResult = (run: SnippetRun | undefined): run is DoneRun => run?.state === "done" && (run.value !== undefined || run.printed.length > 0);
+
 export function useSnippetRuns(session: Session) {
   const [runs, setRuns] = useState<Record<string, SnippetRun>>({});
   const signal = useSignals();
