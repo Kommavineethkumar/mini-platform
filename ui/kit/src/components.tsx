@@ -16,6 +16,7 @@ import { useScrollEdges } from "./scrollEdge";
 import { getTooltipMode, useTooltip } from "./tooltip";
 import { ariaKeyShortcuts, shortcutTitle, spokenKeys } from "./platform";
 import { DEFAULT_CHUNK_INITIAL, useAutoChunk } from "./chunk";
+import { RollingTally } from "./roll";
 
 type Kind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral" | "private" | "ink";
 const KIND: Record<Kind, [string, string]> = {
@@ -614,7 +615,7 @@ export function PageHead({ title, sub, right, icon, count }: { title: ComponentC
       <div class="mini-pagehead-title" style={{ flex: "1 1 16em", minWidth: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
           <h1 class="t-head" style={{ margin: 0 }}>{title}</h1>
-          {count !== undefined && <Badge>{count}</Badge>}
+          {count !== undefined && <Badge>{typeof count === "number" || typeof count === "string" ? <RollingTally value={count} /> : count}</Badge>}
         </div>
         {sub && <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{sub}</div>}
       </div>
@@ -808,7 +809,7 @@ export const Skeleton = ({ width = "100%", height = 10, radius = 5 }: { width?: 
 export function ErrorNote({ error, id, quiet }: { error: { message?: string; code?: string } | string | null | undefined; id?: string; quiet?: boolean }) {
   if (!error) return null;
   const msg = typeof error === "string" ? error : error.message ?? String(error.code);
-  return <div id={id} role={quiet ? undefined : "alert"} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: textPx(12.5) }}><span style={{ display: "flex", flex: "none", height: "1lh", alignItems: "center" }}><Icon name="warn" size={14} /></span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{msg}</span></div>;
+  return <div id={id} role={quiet ? undefined : "alert"} class="mini-error-note" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: textPx(12.5) }}><span style={{ display: "flex", flex: "none", height: "1lh", alignItems: "center" }}><Icon name="warn" size={14} /></span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{msg}</span></div>;
 }
 
 // ---------------------------------------------------------------- overlays
