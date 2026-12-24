@@ -89,6 +89,8 @@ export interface Fit {
   focusHere: boolean;
   /** What is known of the Board's tasks and of the to-dos in Notes, finished ones too. */
   tasks: PlanTask[];
+  /** Every task of the Board is in `tasks`. */
+  whole: boolean;
   /** Ticks a to-do in its note, or opens it again, and answers what went wrong. Null when Notes cannot be asked to. */
   tickOff: ((taskId: string, done: boolean) => Promise<string | null>) | null;
   /** Asked for by another app: only its tasks are listed, on its day. */
@@ -418,7 +420,7 @@ export function useFitTasks(a: FitArgs): Fit {
   }), [proposals, me.id, me.name]);
 
   return {
-    open, setOpen: (next) => { setOpen(next); setRevealed(null); if (!next) setNote(null); }, reveal: (k) => { setOpen(true); setRevealed({ key: k }); }, revealed, board: board.state, notes: notes.state, retry: () => { board.retry(); notes.retry(); }, focusHere: board.focus, tasks,
+    open, setOpen: (next) => { setOpen(next); setRevealed(null); if (!next) setNote(null); }, reveal: (k) => { setOpen(true); setRevealed({ key: k }); }, revealed, board: board.state, notes: notes.state, retry: () => { board.retry(); notes.retry(); }, focusHere: board.focus, tasks, whole: board.whole,
     tickOff: notes.canTick ? notes.tick : null,
     asked: asked ? { day: asked.day } : null, showAll: () => { setAsked(null); clear(); setChosen(new Map()); },
     first, others, left, slipped: asked ? [] : slipped, freeable: asked ? [] : free,

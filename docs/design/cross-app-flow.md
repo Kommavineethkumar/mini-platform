@@ -1053,7 +1053,19 @@ Schedule as above, so it is right when the person comes back to it. What crosses
 
 | Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
 |---|---|---|---|---|---|
-| `apps/schedule/src/useLanded.ts` through `useBoardTasks`, `teamboard.tasks.list.v1` | only while a meeting lies over time set aside for a Board task; never without one, and not a second time while "Fit my tasks" reads the same | `{ limit: 500 }`, and in a team space also `{ assignee: "me", limit: 500 }`, as "Fit my tasks" asks; only `due`, and whether the task is done, are used | Board | which task it is, the meeting, the times. "Leave it", and whether a meeting was there first, stay on this device (`schedule.landed.v1`: event ids and times, no titles) | `apps/schedule/test/landed-on.test.ts`, `landed-on.ui.test.tsx` |
+| `apps/schedule/src/useLanded.ts` through `useBoardTasks`, `teamboard.tasks.list.v1` | only while a meeting lies over time set aside for a Board task; never without one, and not a second time while "Fit my tasks" or the line below reads the same | `{ limit: 500 }`, and in a team space also `{ assignee: "me", limit: 500 }`, as "Fit my tasks" asks; only `due`, and whether the task is done, are used | Board | which task it is, the meeting, the times. "Leave it", and whether a meeting was there first, stay on this device (`schedule.landed.v1`: event ids and times, no titles) | `apps/schedule/test/landed-on.test.ts`, `landed-on.ui.test.tsx` |
+
+**Time that is free again.** A task can be done, given to somebody else or deleted while its time is still to come. Board says it once,
+in the message about the finish, and frees the time on a press (`apps/teamboard/src/timeLeft.ts`, `DoneTime.tsx`). Schedule says it in
+the same one line above Week and Day, after a meeting that landed and tasks with no time, and in the time's own dialog
+(`apps/schedule/src/spent.ts`, `useSpent.ts`, `SpentLine.tsx`). Time that has begun, or that repeats, is never offered. What crosses:
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/teamboard/src/DoneTime.tsx` `after`, `schedule.about.list.v1` | right after this person marks tasks done; once, never on a timer, and only to a Schedule that has the two actions below | `{ app, tasks }`, 50 at most; the answer is as above, with `repeats: true` on one time of an event that repeats | Board, in memory while the message shows | titles; that the task is done is not told | `apps/teamboard/test/timeLeft.test.ts`, `doneTime.ui.test.tsx` |
+| the same file `free`, `schedule.about.free.v1` (`apps/schedule/src/freeForApp.ts`) | "Free it" | `{ tasks, events }`, the ids from that answer; the answer is `{ freed, key?, message? }`. Refused to every app but Board and to an agent; an event goes only when it is the person's own, for one of those tasks, all of it to come and one time | Schedule | what the event said: Schedule keeps it on this device for five minutes (`schedule.freed.v1`), Board gets only the key | `apps/schedule/test/spent.test.ts`, `doneTime.ui.test.tsx` |
+| the same file `putBack`, `schedule.about.restore.v1` | Undo | `{ key }`; exactly those events come back, once | Schedule | as above | the same tests |
+| `apps/schedule/src/useSpent.ts` through `useBoardTasks`, `teamboard.tasks.list.v1` | only while time for a Board task is still to come in the days shown, or the dialog of such time is open; not a second time while "Fit my tasks" reads the same | `{ limit: 500 }`, and in a team space also `{ assignee: "me", limit: 500 }`; only whether the task is done, who has it, and whether it is there at all are used | Board | which task it is and its time. "Leave it" stays on this device (`schedule.spent.v1`: event ids and times, no titles) | `apps/schedule/test/spent.test.ts`, `spent.ui.test.tsx` |
 
 Schedule's screen also keeps who the person is on each shared schedule it opens (`schedule.person.v1/<scope>`: `{ id, name }`, on this
 device), because its worker is told the workspace and not the person. Until it is there, every event of that schedule counts as busy.

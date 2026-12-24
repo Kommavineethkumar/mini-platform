@@ -415,6 +415,12 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 
 /* ---------------------------------------------------------------- undo bar */
 .tb-undo { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: var(--sp-3); max-width: calc(100% - 32px); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-35); border-radius: var(--r-md); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); overflow: hidden; font-size: var(--fs-sm); }
+.tb-undo-acts { flex: none; display: flex; align-items: center; gap: var(--sp-1); margin-left: auto; }
+/* A task that is done and still has time on the person's schedule (DoneTime.tsx): said under the move, or alone in as many lines as it takes. */
+.tb-undo[data-time] { width: max-content; display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; }
+.tb-undo[data-time] > .tb-undo-acts { grid-area: 1 / 2 / span 2; }
+.tb-undo-time { grid-area: 2 / 1; min-width: 0; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tb-undo[data-time] > .tb-undo-msg:not(:has(+ .tb-undo-time)) { grid-row: 1 / span 2; white-space: normal; overflow-wrap: anywhere; }
 .tb-undo-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-undo-btn { display: inline-flex; align-items: center; gap: var(--sp-15); height: var(--icon-hit); padding: 0 var(--sp-25); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--fill2); color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 .tb-undo-btn:hover { background: var(--hover); }
