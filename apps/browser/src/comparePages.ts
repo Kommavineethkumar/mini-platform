@@ -7,7 +7,7 @@
 // already have, without sound, and back to sleep after. No page is ever pressed or changed, and nothing leaves the device.
 import { effect, signal } from "@preact/signals";
 import {
-  MAX_PAGES, MIN_PAGES, NO_COMPARISONS, bounded, comparisonTitle, compareUrl, editIn, ownKey, parseComparisons, sameReading, takePicked, takeReading, withPages,
+  asMarkdown, MAX_PAGES, MIN_PAGES, NO_COMPARISONS, bounded, comparisonTitle, compareUrl, editIn, ownKey, parseComparisons, sameReading, takePicked, takeReading, withPages,
   type ComparePage, type Comparison, type Comparisons, type OwnCell,
 } from "./core/compare";
 import { pageFacts, type Fact, type PageFacts } from "./core/compareFacts";
@@ -358,6 +358,29 @@ export async function pickValue(id: string, rowId: string, pageId: string): Prom
 export function saveToNotes(title: string, text: string): void {
   try { mini.ui.openView({ app: "dev.mini.notes", view: "capture", slot: "pane", params: { capture: { title, text, app: "Browser", prefer: "page" } } }); }
   catch (e) { quietToast((e as Error).message); }
+}
+
+/** How much of a page's words go along when the Agent is asked: as much as "Ask the agent about this page" takes. */
+const ASK_TEXT = 4000;
+/**
+ * "Ask the Agent about these": the table, and each page with its address and, while it is open here, its words. The Agent opens with the
+ * question filled in and all of it as chips the person can take out; nothing is asked before they send it.
+ */
+export async function askAgentAbout(id: string): Promise<void> {
+  const c = comparisonOf(id);
+  if (!c) return;
+  const texts = await Promise.all(c.pages.map(async (p) => {
+    const t = tabFor(p), said = t && isOpen(t.id) ? await evalIn<unknown>(t.id, `String(document.body?.innerText ?? "").slice(0, ${ASK_TEXT})`).catch(() => "") : "";
+    return typeof said === "string" ? said : "";
+  }));
+  const now = comparisonOf(id);
+  if (!now) return;
+  const r = await mini.intents.send({ intent: "ask.agent", data: {
+    prompt: `Compare these ${now.pages.length} pages. What are the differences that matter, and what does one page leave out that the others say?`,
+    attachments: [{ kind: "text", title: "What the pages say, side by side", text: asMarkdown(now) }, ...c.pages.map((p, i) => ({ kind: "page", title: p.name, url: p.url, text: texts[i] ?? "" }))],
+  } });
+  if (r.ok || r.status === "cancelled") return;
+  if (r.status === "none") quietToast("No Agent app is available for this action."); else if (r.error) quietToast(r.error.message);
 }
 
 /** Listen for the workspace changing and for what another Browser view keeps. Returns the stop. */

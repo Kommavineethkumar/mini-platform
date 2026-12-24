@@ -10,7 +10,7 @@ vi.mock("./pages", async (orig) => ({
 vi.mock("./elementPop", () => ({ pickElement: fx.pick }));
 
 import { compareOn, canCompare, comparePick, openCompare } from "./compareOpen";
-import { AGAIN_MS, SETTLE_MS, change, comparisons, comparisonOf, edit, followComparison, forgetCompared, goToValue, loadComparisons, makeComparison, pageStates, pickValue, readAgain, readAllAgain, readTab, resetCompareForTests, saveToNotes, tabFor } from "./comparePages";
+import { AGAIN_MS, SETTLE_MS, change, comparisons, comparisonOf, edit, followComparison, forgetCompared, goToValue, askAgentAbout, loadComparisons, makeComparison, pageStates, pickValue, readAgain, readAllAgain, readTab, resetCompareForTests, saveToNotes, tabFor } from "./comparePages";
 import { addOwnRow, asMarkdown, compareUrl, sheetOf } from "./core/compare";
 import { PLACE_LIT_ATTR } from "./core/place";
 import { KV, type Tab } from "./core/types";
@@ -265,6 +265,15 @@ describe("what is kept, and gone", () => {
     const v = openView.mock.calls[0]?.[0] as { app: string; view: string; params: { capture: { text: string; prefer: string; url?: string } } };
     expect(v).toMatchObject({ app: "dev.mini.notes", view: "capture", params: { capture: { prefer: "page", app: "Browser" } } });
     expect(v.params.capture.text).toContain("[a.example](https://a.example/item)");
+  });
+  it("asks the Agent with the table and each page, the words only of those that are open", async () => {
+    const id = await make(), send = vi.spyOn(mini.intents, "send").mockResolvedValue({ ok: true, handler: "dev.mini.agent/view:panel", status: "opened" } as never);
+    fx.evalIn.mockImplementation(async (t: string) => { if (t === "b") throw new Error("not open"); return `The words of ${t}`; });
+    await askAgentAbout(id);
+    const { intent, data } = send.mock.calls[0]?.[0] as { intent: string; data: { prompt: string; attachments: { kind: string; title: string; url?: string; text: string }[] } };
+    expect(intent).toBe("ask.agent");
+    expect(data.prompt).toContain("Compare these 3 pages");
+    expect(data.attachments.map((a) => [a.kind, a.url, a.text.slice(0, 14)])).toEqual([["text", undefined, expect.stringContaining("|")], ["page", url("a"), "The words of a"], ["page", url("b"), ""], ["page", url("k"), "The words of k"]]);
   });
   it("keeps what another view changed meanwhile", async () => {
     const id = await make();

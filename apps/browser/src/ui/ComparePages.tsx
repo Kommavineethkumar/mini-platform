@@ -12,7 +12,7 @@ import type { Tab } from "../core/types";
 import { hostOf } from "../core/url";
 import { compareOn, comparePick, nameCompareTab } from "../compareOpen";
 import {
-  addPages, compareLoaded, comparableTabs, comparisons, edit, followComparison, goToValue, lookAtTabs, makeComparison, pageStates, pickValue, readAgain, readAllAgain, removeComparison, saveToNotes, tabFor, tabKinds, watchComparisons,
+  addPages, askAgentAbout, compareLoaded, comparableTabs, comparisons, edit, followComparison, goToValue, lookAtTabs, makeComparison, pageStates, pickValue, readAgain, readAllAgain, removeComparison, saveToNotes, tabFor, tabKinds, watchComparisons,
 } from "../comparePages";
 import { quietToast } from "../live";
 import { mini } from "../mini";
@@ -240,6 +240,7 @@ function Table({ c, tabId }: { c: Comparison; tabId: string }) {
         <Popup x={menu.x} y={menu.y} width={230} label={menu.kind === "row" ? menu.row.label : menu.kind === "page" ? menu.page.name : "More"} onClose={closeMenu}>
           {menu.kind === "all" && <>
             <MenuItem icon="refresh" onClick={run(() => void readAllAgain(c.id).catch(fail))}>Read the pages again</MenuItem>
+            <MenuItem icon="agent" agent disabled={!facts} onClick={run(() => void askAgentAbout(c.id).catch(fail))}>Ask the Agent about these</MenuItem>
             <MenuItem icon="copy" onClick={run(() => void copyAndToast(asTabbed(c), "Table copied", "Couldn't copy the table"))}>Copy for a spreadsheet</MenuItem>
             <MenuItem icon="copy" onClick={run(() => void copyAndToast(asMarkdown(c), "Table copied", "Couldn't copy the table"))}>Copy as Markdown</MenuItem>
             {sheet.hidden > 0 && <MenuItem icon="eye" onClick={run(() => change(showRows))}>Show {sheet.hidden} removed {sheet.hidden === 1 ? "row" : "rows"}</MenuItem>}

@@ -42,6 +42,7 @@ The page is read again when a value is pressed, so a place in it is never stored
 
 - Remove a page or a row, add a page, and move rows by dragging the label, from its menu, or with Alt and the arrow keys on the row's button. Removed rows can be shown again.
 - **Add a row** takes a name, then a note for each page, or **Pick it on the page**, the same pointing as live cards. The row says "Your row".
+- **Ask the Agent about these**, in More, opens the Agent with the question filled in, the table and the pages as chips: each page's address, and its first 4,000 characters while it is open. Nothing is asked before the person sends it.
 - **Save to Notes** opens the same sheet as "Save page to Notes". **Copy for a spreadsheet** is tab-separated text, with cells that would start a formula made harmless; **Copy as Markdown** is a table. Each page's address goes with its name.
 
 At 320 px the table scrolls sideways with the labels in place, so one page stands beside its labels. A page at a time would hide the very thing the table is for: the value next door.
@@ -59,7 +60,7 @@ At 320 px the table scrolls sideways with the labels in place, so one page stand
 
 - Read a private tab, an agent's tab, or a page that is not on the web.
 - Press, fill in or change anything on a page, or follow a link. It opens a page again only when the person presses a value of a closed tab.
-- Send anything anywhere, or ask a model.
+- Send anything anywhere, or ask a model by itself. The one way out to a model is the person's own "Ask the Agent about these".
 - Be read by an agent or another app: the one action it added opens the picker, only for the person, and answers `ok`. Its tab's title says "Compare 3 products" and never what a page says.
 - Draw a page's words as anything but text.
 
