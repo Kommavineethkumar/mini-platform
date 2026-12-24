@@ -669,6 +669,7 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall, from_view:
                 wait_ms: call.args.get("waitMs").and_then(|v| v.as_u64()).unwrap_or(0),
                 // Trust (TRUST-HOST.md Part 2): checked by the dispatcher; a stained call is never covered by a rule or a task yes.
                 stain: call.args.get("stain").filter(|v| !v.is_null()).cloned(),
+                private: call.args.get("private").filter(|v| !v.is_null()).cloned(),
                 claim: None,
                 idempotency_key,
                 attended: from_view && call.args.get("attended") == Some(&Value::Bool(true)),

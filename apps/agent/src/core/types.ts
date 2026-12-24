@@ -2287,6 +2287,8 @@ export interface InvokeExtra {
   attended?: boolean;
   /** A hook or a rule wants the person's yes for this very call: the host asks even where they allowed the action for good. */
   mustAsk?: true;
+  /** The call would show others something private the task read (core/private-facts.ts): the host asks, and its card says what and to whom. */
+  private?: import("./private-facts").PrivateNote;
   /** Mini's own read of what this call is about to replace, not one the model asked for (core/shared-work.ts). Never sent to the host. */
   beforeWrite?: true;
 }

@@ -98,7 +98,7 @@ fn fixture() -> Fx {
 }
 
 fn req(collection: &str, attended: bool) -> InvokeRequest {
-    InvokeRequest { action: RUN.into(), input: json!({ "collection": collection }), context: None, task: Some("run_1".into()), wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended }
+    InvokeRequest { action: RUN.into(), input: json!({ "collection": collection }), context: None, task: Some("run_1".into()), wait_ms: 0, stain: None, private: None, claim: None, idempotency_key: None, attended }
 }
 fn agent() -> Actor {
     Actor::App { app_id: AGENT_APP.into() }

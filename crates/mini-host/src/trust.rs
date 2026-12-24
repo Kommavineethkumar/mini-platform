@@ -989,10 +989,11 @@ fn rebuild_card(state: &HostState, r: &mut ApprovalRequest, ctx: &Context, app: 
     let agent_id = crate::card::of(r).and_then(|c| c.agent_id);
     let own = crate::card::own_of(state, ctx);
     let asker = crate::app_words::asker(state, &r.actor);
+    let private = r.detail.get("private").and_then(|v| mini_contract::card::PrivateNote::parse(v).ok());
     if let Some(m) = r.detail.as_object_mut() {
         m.remove("card");
     }
-    crate::card::attach(r, &crate::card::CardInputs { app: Some(app), def: Some(def), asker: Some(&asker), stain: Some(stain), own: Some(&own), agent_id, known: None });
+    crate::card::attach(r, &crate::card::CardInputs { app: Some(app), def: Some(def), asker: Some(&asker), stain: Some(stain), private: private.as_ref(), own: Some(&own), agent_id, known: None });
 }
 
 /// `actions.invoke/unswap` `{ request }` (TRUST-HOST.md, Stain): Undo on the Agent's card for the swaps the person made on a

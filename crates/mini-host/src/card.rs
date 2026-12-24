@@ -9,7 +9,7 @@ use crate::state::HostState;
 use crate::trust_model::{self, middle_ellipsis, offers_for, OfferOpts};
 use mini_contract::card::{CardBecause, CardPreview, CardWho, CellSource};
 use mini_contract::{
-    ActionDef, ActionKind, Actor, ApprovalCard, ApprovalRequest, CardCell, CardFlag, Context, InstalledApp, OfferId, RequestKind, Risk, SideEffect, Stain,
+    ActionDef, ActionKind, Actor, ApprovalCard, ApprovalRequest, CardCell, CardFlag, Context, InstalledApp, OfferId, PrivateNote, RequestKind, Risk, SideEffect, Stain,
     UndoCell, UndoState,
 };
 use serde_json::Value;
@@ -76,6 +76,18 @@ pub fn stain_note(s: &Stain, to_self: bool) -> String {
     }
     let also = if also.is_empty() { String::new() } else { format!(" ({})", also.join("; ")) };
     format!("Has text from {} that would be sent to {}{also}", s.from.join(", "), s.to.as_deref().unwrap_or("another site"))
+}
+
+/// The line of a card for a call that would show others something private: `Has “Dentist, Dr Rao” from your Schedule. Everyone
+/// in Launch would see it.` Worded as `privateWords` in apps/agent/src/core/private-facts.ts.
+pub fn private_note(n: &PrivateNote) -> String {
+    let mut parts: Vec<String> = n.facts.iter().map(|f| format!("“{}” from {}", safe_text(&f.text), safe_text(&f.from))).collect();
+    if let Some(m) = n.more.filter(|m| *m > 0) {
+        parts.push(format!("{m} more"));
+    }
+    let last = parts.pop().unwrap_or_default();
+    let list = if parts.is_empty() { last } else { format!("{} and {last}", parts.join(", ")) };
+    format!("Has {list}. {} would see it.", safe_text(&n.seen_by))
 }
 
 /// The longest site a Stain hint names (`STAIN_HINT_SITE_MAX` in the shell's trustModel.ts).
@@ -749,6 +761,8 @@ pub struct CardInputs<'a> {
     /// Who asks, by name (`app_words::asker`). `None`: worked out from the request alone.
     pub asker: Option<&'a str>,
     pub stain: Option<&'a Stain>,
+    /// What the call would show to others that only the person sees now.
+    pub private: Option<&'a PrivateNote>,
     pub own: Option<&'a Own>,
     /// Agent IDs (Labs): who an MCP tool call signs in to its server as (`McpHub::agent_id_for`). Shown on the card as
     /// information only; it never changes the offers.
@@ -1230,6 +1244,9 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
     if inp.stain.is_some() {
         flags.push(CardFlag::Stained);
     }
+    if inp.private.is_some() {
+        flags.push(CardFlag::Private);
+    }
     // A send whose every recipient is one of the person's own addresses (not merely their organization's domain).
     let to_self = kind == ActionKind::Send
         && s.to.as_ref().is_some_and(|to| !to.is_empty() && to.iter().all(|a| own.addresses.contains(&a.trim().to_ascii_lowercase())));
@@ -1300,6 +1317,7 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
         blocked,
         flags,
         note,
+        private: inp.private.map(private_note),
         via: r.via.clone(),
         routed_to: r.routed_to.clone(),
         expires_at: r.expires_at,
@@ -1507,6 +1525,7 @@ pub fn harness(r: &ApprovalRequest, call: &HarnessCall<'_>) -> ApprovalCard {
         blocked: None,
         flags: Vec::new(),
         note,
+        private: None,
         via: r.via.clone(),
         routed_to: r.routed_to.clone(),
         expires_at: r.expires_at,
@@ -1591,7 +1610,7 @@ mod tests {
         }
         let actor = Actor::Agent { app_id: "dev.test.agent".into(), run_id: "run_1".into() };
         let r = dispatch::new_request(RequestKind::Action, &actor, Some(&a.id), Some(&d.id), None, "x".into(), detail, dispatch::risk_for(d.side_effect), task);
-        build(&r, &CardInputs { app: Some(a), def: Some(d), asker: None, stain, own: Some(own), agent_id: None, known: None }).unwrap()
+        build(&r, &CardInputs { app: Some(a), def: Some(d), asker: None, stain, private: None, own: Some(own), agent_id: None, known: None }).unwrap()
     }
 
     /// [`card_for`] with names for the ids in the input, or for the element its `ref` is.
@@ -2169,7 +2188,7 @@ mod tests {
         let detail = json!({ "input": input, "appName": a.manifest.name, "actionTitle": send.title, "where": site });
         let actor = agent();
         let r = dispatch::new_request(RequestKind::Action, &actor, Some(&a.id), Some(&send.id), None, "x".into(), detail, dispatch::risk_for(send.side_effect), Some("t1"));
-        let with = build(&r, &CardInputs { app: Some(&a), def: Some(&send), asker: None, stain: None, own: Some(&Own::default()), agent_id: id.clone(), known: None }).unwrap();
+        let with = build(&r, &CardInputs { app: Some(&a), def: Some(&send), asker: None, stain: None, private: None, own: Some(&Own::default()), agent_id: id.clone(), known: None }).unwrap();
         assert_eq!(with.agent_id, id);
         assert_eq!((with.offers.clone(), with.flags.clone(), with.risk, with.blocked.clone()), (plain.offers.clone(), plain.flags.clone(), plain.risk, plain.blocked.clone()));
         let v = serde_json::to_value(&with).unwrap();
