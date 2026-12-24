@@ -1252,7 +1252,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useEffect(() => {
     if (toggleSaid.current === callsPinned) return;
     toggleSaid.current = callsPinned;
-    setSaid(callsPinned ? "Showing each action's call line until you press the chord again or Escape." : "Call lines hidden.");
+    setSaid(callsPinned ? "Showing each action's command line until you press the keys again or Escape." : "Command lines hidden.");
   }, [callsPinned]);
   const showCalls = callOn && !locked && callsShown;
   /** The row's `mini call` line, its input as placeholders from the action's schema (never the form's values). */
