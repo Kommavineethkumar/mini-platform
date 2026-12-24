@@ -208,7 +208,8 @@ describe("runTurn", () => {
     expect(p.invocations).toHaveLength(3);
     expect(r.run.status).toBe("stopped");
     expect(r.run.reason).toBe("max_steps");
-    expect(p.requests).toHaveLength(3);
+    // Three with a call each, and one for the last word, whose own call no longer runs.
+    expect(p.requests).toHaveLength(4);
     // history still valid: every tool_use has a result
     const last = r.conversation.history[r.conversation.history.length - 1];
     expect(last.role).toBe("user");

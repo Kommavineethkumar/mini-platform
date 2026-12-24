@@ -18,6 +18,8 @@
 .onb-goal-go { flex: none; display: flex; color: var(--muted); transition: transform var(--dur-fast) var(--ease); }
 .onb-goal:not(.on, .more):is(:hover, :focus-visible) .onb-goal-go { color: var(--ink); transform: translateX(2px); } /* style-ok: a nudge the way it goes */
 :root[dir="rtl"] .onb-goal:not(.more) .onb-goal-go { transform: scaleX(-1); }
+:root[data-motion="reduced"] .onb-goal-go { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .onb-goal-go { transition: none; } }
 .onb-goal.more { min-height: 44px; } /* style-ok: one line */
 .onb-goal.more .onb-goal-art { padding-inline-start: 7px; } /* style-ok: under the middle of the pictures */
 .onb-goal.more b { font-size: var(--fs-body); font-weight: var(--fw-medium, 500); color: var(--muted); }
@@ -38,6 +40,8 @@
 .onb-setup > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .onb-setup > summary > svg { transition: transform var(--dur-fast) var(--ease); }
 .onb-setup[open] > summary > svg { transform: rotate(180deg); }
+:root[data-motion="reduced"] .onb-setup > summary > svg { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .onb-setup > summary > svg { transition: none; } }
 .onb-setup[open] { flex-basis: 100%; }
 .onb-setup > .onb-sum { padding-block: var(--sp-2); }
 

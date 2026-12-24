@@ -1,6 +1,6 @@
 // Pick several notes (Labs): putting a #tag on a note and taking one off, by changing the note's own text, which is the only
 // place a tag lives (core.ts `extractTags`). Pure. Every other word, line ending and blank line stays as it was written.
-import { MAX_TEXT, TAG_BODY, extractTags, titleSpan } from "../core";
+import { MAX_TEXT, TAG_BODY, extractTags, titleSpan, uncovered } from "../core";
 
 export interface TagChange { add: readonly string[]; off: readonly string[] }
 /** The note's new text, or why it cannot be changed. */
@@ -40,9 +40,8 @@ const blank = (line: Line | undefined) => !!line && !line.text.trim();
 function offLine(raw: string, tag: string): string | null {
   const ending = raw.match(/\r?\n$/)?.[0] ?? "";
   let line = raw.slice(0, raw.length - ending.length);
-  // Code in backquotes is looked past, its place kept, so what is found stands where it stands in the line.
-  const masked = line.replace(/(`+)[\s\S]*?\1/g, (code) => " ".repeat(code.length));
-  const found = [...masked.matchAll(TOKEN)].map((m) => { const at = m.index + (m[1]?.length ?? 0); return { at, end: at + 1 + (m[2]?.length ?? 0), tag: named(m[2] ?? "") }; });
+  // Code, links and addresses are looked past, their places kept, so what is found stands where it stands in the line.
+  const found = [...uncovered(line).matchAll(TOKEN)].map((m) => { const at = m.index + (m[1]?.length ?? 0); return { at, end: at + 1 + (m[2]?.length ?? 0), tag: named(m[2] ?? "") }; });
   for (const hit of found.filter((f) => f.tag === tag).reverse()) {
     const before = line.slice(0, hit.at), after = line.slice(hit.end);
     const label = !after.trim() || ONLY_TAGS.test(after), alone = !before.trim() || ONLY_TAGS.test(before);
