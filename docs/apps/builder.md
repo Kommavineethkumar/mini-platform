@@ -26,6 +26,15 @@ The app is on the right and the chat about it on the left. The header has `Apps`
 one are), the app's name with the version on screen, `Undo`, `Redo`, `More` and `Publish`. Undo, Redo and Publish wait for an app
 to use them on.
 
+**About this app** (More) is one sheet with what the app does, what it does in Mini and what it could do, its screens, the
+lists it keeps, and what it can use, marking what Mini asks about first. All of it is read from the app, so it cannot say
+something the package does not do. An offer such as "Show it on the Dashboard" writes the ask in the chat box; nothing is sent
+until you send it. `Check` opens the app out of sight and looks for errors, and `Download` saves a `.minipkg`. The studio's
+Widget, Readiness, Problems and Ship panes are still there, under More, For developers.
+
+**Publish** says whether this Mini already has the app and which version, what the app will be able to do, and has one main
+button: `Add to my Mini`, or `Update in my Mini` with `Open` beside it. In an organisation project, sharing is a second button.
+
 Each change in the chat ends with one quiet line: `Version 3`, whether it is `On screen` or `Undone`, when, `Show changes` and
 `Go back`. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An
 ask that comes to nothing stays in the chat with why, `Try again` and `Change what I asked`.
@@ -38,6 +47,10 @@ change runs.
 
 Under 720 px the screen shows the app or the chat, with the box under either. It turns to the chat by itself when only the person
 can go on. The reasons for this layout are in [Builder's no-code view](../design/builder-no-code.md).
+
+## Several apps at once
+
+Every kept app has a row under Builder in Mini's sidebar (`src/core/sideRows.ts`, `src/ui/useSideRows.ts`). A press opens it, and the plus on Builder's row starts a new one. While an app is being built, another app or a new one opens in a second Builder view and the build goes on behind it; its row says "Building", then shows a dot when it was finished out of sight or needs an answer. Closing Builder from the sidebar ends its builds. See `docs/design/open-apps.md`.
 
 ## Hand-offs with Canvas and Creative
 

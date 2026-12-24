@@ -21,6 +21,7 @@
    row's buttons and out of the card. `anywhere`, since the title's text is a flex item and must be allowed to shrink. */
 .set-row .ti { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); overflow-wrap: break-word; }
+.set-row .wh { font-size: var(--fs-sm); color: var(--ink2); margin-top: var(--sp-05); overflow-wrap: break-word; }
 .set-help-btn { width: 18px; height: 18px; flex: none; padding: 0; border: 0; border-radius: var(--r-round); display: inline-grid; place-items: center; background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; }
 /* Drawn 18px; the press area reaches 24px. */
 .set-help-btn { position: relative; }
@@ -47,7 +48,7 @@
 :root[data-material="liquid"] .lab-group[open] > summary { background: var(--pop); }
 .lab-lead { flex: none; width: 20px; height: 20px; display: inline-grid; place-items: center; color: var(--muted); }
 .lab-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.lab-count { margin-inline-start: auto; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
+.lab-count { flex: none; margin-inline-start: auto; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .lab-rows { padding-inline-start: var(--sp-4); border-top: 1px solid var(--hair); }
 /* A row reached by the keyboard scrolls clear of the group's name above it. */
 .lab-rows button { scroll-margin-top: 56px; }

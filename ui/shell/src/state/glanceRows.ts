@@ -27,5 +27,5 @@ export function recentFrom(entries: readonly SbEntry[], nameOf: NameOf, heldChat
     .filter((e) => (e.kind === "chat" || e.kind === "session") && !e.redacted && !e.private && !!e.title.trim() && timeOf(e) !== undefined
       && !busy.has(keyOf(e)) && !(e.appId === AGENT_APP && e.id === heldChat))
     .sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0))
-    .map((e) => { const at = timeOf(e); return { key: keyOf(e), appId: e.appId, appName: nameOf(e.appId), title: e.title.trim(), ...(at !== undefined ? { at } : {}) }; });
+    .map((e) => { const at = timeOf(e); return { key: keyOf(e), appId: e.appId, appName: nameOf(e.appId), title: e.title.trim(), ...(at !== undefined ? { at } : {}), ...(e.appId === AGENT_APP && e.kind === "chat" ? { here: true as const } : {}) }; });
 }
