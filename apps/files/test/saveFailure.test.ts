@@ -6,7 +6,7 @@ import { filesDiskUntouched, filesSaveFailureCard, filesSaveFailureKind, UNVERIF
 
 const host = (code: string, message: string) => Object.assign(new Error(message), { code });
 const worker = (message: string) => host("worker_error", message);
-const card = (error: unknown, checkpoint = false) => filesSaveFailureCard({ name: "notes.md", error, checkpoint });
+const card = (error: unknown, checkpoint = false, disk?: "same" | "unsure") => filesSaveFailureCard({ name: "notes.md", error, checkpoint, disk });
 
 describe("which kind of failed save", () => {
   it.each([
@@ -52,14 +52,27 @@ describe("what is safe", () => {
     expect(c.action).toBe("compare");
   });
 
-  it("a disk that filled during the write never claims the file is safe, and names a checkpoint only when one was found", () => {
+  it("a full disk says the old version is still there only when the file was read again and is it", () => {
     const full = host("internal", "No space left on device (os error 28)");
-    const without = card(full, false);
+    const unread = card(full);
+    expect(unread.happened).toBe("The disk is full, so Files could not save notes.md.");
+    expect(unread.safe).toBe("Your edits are still open here.");
+    const same = card(full, true, "same");
+    expect(same.safe).toBe("Your edits are still open here. The version of notes.md you opened is still on the disk.");
+    expect(same.happened).not.toContain("incomplete");
+    expect(same.action).toBe("retry");
+    expect(same.todo).toBe("Free some space on this disk, then press Try again.");
+    expect(card(host("timeout", "timed out"), false, "same").safe).toBe("Your edits are still open here."); // it may still be being written
+  });
+
+  it("a file that is not as it was never counts as safe, and a checkpoint is named only when one was found", () => {
+    const full = host("internal", "No space left on device (os error 28)");
+    const without = card(full, false, "unsure");
     expect(without.safe).toBe("Your edits are still open here.");
     expect(without.happened).toContain("may now be incomplete");
     expect(without.action).toBe("compare");
     expect(without.todo).toContain("Compare with disk before deciding how to recover");
-    expect(card(full, true).safe).toBe("Your edits are still open here. Files has a checkpoint of notes.md as you opened it, under Checkpoints.");
+    expect(card(full, true, "unsure").safe).toBe("Your edits are still open here. Files has a checkpoint of notes.md as you opened it, under Checkpoints.");
   });
 
   it("a lost connection claims nothing about the disk", () => {

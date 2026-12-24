@@ -1,4 +1,5 @@
-// What changed in a shared note since this person last read it. A team's notes keep no history, so each device remembers, for
+// What changed in a shared note since this person last read it. The versions a team's note keeps (past/) say who
+// wrote what, not what this person has read, so each device remembers, for
 // its own person, the version of each shared note that was last on screen here (`ReadMark`). Pure: marks.ts keeps the marks,
 // useSinceRead.ts says when a note has been read, SinceRead.tsx draws.
 import { foldRows, lookRows, type LookFold, type LookRow } from "../rewindLook";

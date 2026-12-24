@@ -6,12 +6,16 @@ import type { TeamPress } from "../../../../apps/remote/src/teamcard";
 import { api } from "../api/client";
 import { must } from "../testSupport";
 import { inboxItems, markInboxRead } from "./inbox";
+import { discussionTitle } from "@mini/types/itemDiscussion";
 import { answerAt, resetAnswersForTests, typeAnswer } from "./inboxAnswer";
 import { toItems } from "./inboxLogic";
 import { answerInbox, inboxWaiting, saidEntry } from "./phoneInbox";
 import { contexts } from "./store";
 
 vi.mock("./inbox", async (orig) => ({ ...(await orig<typeof import("./inbox")>()), wireInbox: vi.fn(), refreshInbox: vi.fn(async () => {}), markInboxRead: vi.fn(async () => {}) }));
+
+const room = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn() }));
+vi.mock("./coreRooms", async (orig) => ({ ...(await orig<typeof import("./coreRooms")>()), readCoreRoom: room.read, writeCoreRoom: room.write }));
 
 const base = { sender: "Ana", workspaceId: "ws_1", projectId: null, readAt: null };
 const said = (id: string, body: string, createdAt: number, readAt: number | null = null): OrgNotification => ({ ...base, readAt, id, kind: "message", conversationId: "cv_1", messageId: "ms_1", title: "general", body, createdAt });
@@ -74,4 +78,29 @@ it("marks every update of a row read, and answers nothing it does not offer", as
   expect(vi.mocked(markInboxRead)).toHaveBeenCalledTimes(2);
   expect([await press("n4", "take"), await press("n4", "open"), await press("n4", "answer")]).toEqual([null, null, null]);
   expect(posted()).toEqual([]);
+});
+
+const asked = (body: string): OrgNotification => ({ ...said("q1", body, 20), title: discussionTitle("dev.mini.canvas", "c_1"), question: true }) as unknown as OrgNotification;
+const pick = (...picks: number[]) => answerInbox(row("q1"), { team: 1, item: "x", press: "pick", picks, cmd: "c" });
+/** The Portal has the question as `body`, and the room these entries. */
+const portalHas = (body: string, ...entries: unknown[]) => {
+  room.read.mockReset().mockResolvedValue({ entries });
+  room.write.mockReset().mockImplementation(async (_s: unknown, _r: unknown, _x: unknown, ops: unknown[]) => ({ applied: ops }));
+  vi.spyOn(api, "portal").mockImplementation((async () => ({ messages: [{ ...wrote, seq: 7, subject: "question", body, at: Date.now() }] })) as unknown as typeof api.portal);
+};
+const ONE = "@{user:u} Blue or green?\n1. Blue\n2. Green";
+it("gives a question's answers without their list, and picks one as the inbox does", async () => {
+  show(asked(ONE)); portalHas(ONE);
+  expect(saidEntry(row("q1"))).toMatchObject({ words: "Blue or green?", pick: { answers: ["Blue", "Green"], sees: "Design" } });
+  expect([await pick(2), await pick(0, 1), await pick()]).toEqual([null, null, null]);
+  expect(room.write).not.toHaveBeenCalled();
+  expect(await pick(1)).toEqual({ ok: true, say: "Ana sees your answer." });
+  expect(room.write.mock.calls[0][3]).toEqual([{ op: "set", id: "pick:ms_1:u", value: { v: 1, conversation: "cv_1", place: 7, picks: [1] } }]);
+  expect(inboxWaiting.value).toEqual([]);
+});
+it("says what came of a question that was closed meanwhile, and offers it no more", async () => {
+  show(asked(ONE)); portalHas(ONE, { id: "ask:ms_1", seq: 1, by: "ana", at: Date.now(), value: { v: 1, conversation: "cv_1", place: 7, closed: 0 } });
+  expect(await pick(1)).toEqual({ ok: false, say: "This question is closed." });
+  expect(saidEntry(row("q1"))).toMatchObject({ over: expect.any(String) });
+  expect(saidEntry(row("q1"))).not.toHaveProperty("pick");
 });
