@@ -2,7 +2,7 @@
 // person presses Add task. A task whose adding went unanswered is looked for on the board before it is sent again.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, DateField, Dialog, ErrorNote, Field, Icon, LinkButton, Select, TextArea } from "@mini/kit";
+import { Button, DateField, Dialog, ErrorNote, Field, Icon, LinkButton, Select, TextArea, modPressed } from "@mini/kit";
 import { originWords, undated } from "./arrive";
 import type { Arrival, Origin } from "./arrive";
 import { explain, missingRequired } from "./core";
@@ -95,6 +95,15 @@ export function AddArrived(p: AddArrivedProps) {
     if (!live.current) return;
     setBusy(false); setError(failed);
   };
+  // Mod+Enter adds it from any field, as it saves an open task.
+  const body = useRef<HTMLDivElement>(null);
+  const latest = useRef(add); latest.current = add;
+  useEffect(() => {
+    const el = body.current;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Enter" && modPressed(e) && !e.isComposing) { e.preventDefault(); e.stopPropagation(); void latest.current(); } };
+    el?.addEventListener("keydown", onKey, true);
+    return () => el?.removeEventListener("keydown", onKey, true);
+  }, []);
   const close = () => { if (!sending.current) p.onClose(); };
   const clearDue = (e: MouseEvent) => {
     const field = (e.currentTarget as HTMLElement).closest(".arr-due")?.querySelector("input");
@@ -110,7 +119,7 @@ export function AddArrived(p: AddArrivedProps) {
         <Button disabled={busy} onClick={close}>Cancel</Button>
         <Button kind="primary" disabled={!ready} busy={busy} onClick={() => void add()} label={missing.length ? `Fill in ${missing.map((m) => m.name).join(", ")} first` : undefined}>{busy ? "Adding…" : error ? "Try again" : "Add task"}</Button>
       </>}>
-      <div class="arr" onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); void add(); } }}>
+      <div class="arr" ref={body}>
         <ErrorNote error={error} />
         <Field label="Title" value={title} disabled={busy} onInput={(v) => edit(() => setTitle(v.slice(0, LIST_TITLE_MAX)))} onEnter={() => { void add(); }} />
         <TextArea label="Notes" value={notes} rows={arrival.notes ? 6 : 3} maxLength={LIST_NOTES_MAX} disabled={busy} resizable onInput={(v) => edit(() => setNotes(v))}

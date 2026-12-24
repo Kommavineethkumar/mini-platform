@@ -79,7 +79,7 @@ function listOf(lines: readonly string[]): string | null {
 /** Read a hand-off, or null when there is no text in it. Never throws. */
 export function readArrival(delivery: unknown, today: string): Arrival | null {
   const d = rec(delivery), data = rec(d?.data);
-  if (!d || d.intent !== "share.text" || !data) return null;
+  if (d?.intent !== "share.text" || !data) return null;
   const text = clean(data.text, READ_MAX).trim();
   if (!hasWords(text)) return null;
   const from = originOf(d.from, data.title, data.back);

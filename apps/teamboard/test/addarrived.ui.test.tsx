@@ -185,7 +185,8 @@ it("puts the newest first until something is typed, then lets it wait its turn",
   await arrive({ text: "Third" });
   expect(field("Title").value).toBe("Second, changed");
   expect(form()?.textContent).toContain("1 more is waiting after this one.");
-  await press(byText("Add task", form() ?? document));
+  await act(async () => { field<HTMLTextAreaElement>("Notes").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true })); }); await settle(); // adds it from any field
+  expect(mine().map((t) => t.title)).toEqual(["Second, changed"]);
   expect(field("Title").value).toBe("Third");
 });
 
