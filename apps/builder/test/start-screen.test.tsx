@@ -171,11 +171,11 @@ describe("StartScreen", () => {
     expect(root.textContent).toContain("This project could not be found.");
   });
 
-  it("without a model: says so and opens Settings › Models", async () => {
+  it("without a model: says so by the box and opens the ways to one", async () => {
     const onChooseModel = vi.fn();
     await act(async () => { start({ model: { access: "none" }, onChooseModel }); });
-    expect(root.textContent).toContain("Builder needs a model to write apps.");
-    await act(async () => { click("Choose a model"); });
+    expect(root.textContent).toContain("Builder needs a model to write it.");
+    await act(async () => { click("Connect a model"); });
     expect(onChooseModel).toHaveBeenCalledOnce();
   });
 
@@ -190,7 +190,7 @@ describe("StartScreen", () => {
 
   it("outside Mini the banners have no action", async () => {
     await act(async () => { start({ model: { access: "none" } }); });
-    expect(button("Choose a model")).toBeUndefined();
+    expect(button("Connect a model")).toBeUndefined();
   });
 });
 
@@ -201,6 +201,8 @@ describe("hasRecentWork", () => {
     expect(hasRecentWork({ ...draftOf("focus"), projectId: "p1" })).toBe(true);
   });
 });
+
+const CONNECT = { app: "core", view: "settings", params: { section: "models", row: "add-provider", connect: "found" } };
 
 describe("App with Start", () => {
   const model = (status: ModelStatus): HostModel => ({
@@ -237,18 +239,19 @@ describe("App with Start", () => {
     expect(root.querySelector(".bd-org")?.textContent).toContain("Tally");
   });
 
-  it("shows the model banner from the catalog, and Choose a model opens Settings › Models", async () => {
+  it("says it needs a model from the catalog, and Connect a model opens Mini's sheet", async () => {
     const openView = vi.fn();
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ model: model({ access: "none" }), openView }) }), root); });
     await settle();
-    expect(root.textContent).toContain("Builder needs a model to write apps.");
-    await act(async () => { click("Choose a model"); });
-    expect(openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "models" } });
+    expect(root.textContent).toContain("Builder needs a model to write it.");
+    await act(async () => { click("Connect a model"); });
+    expect(openView).toHaveBeenCalledWith(CONNECT);
   });
 
   it("without a model, Make it keeps the words and makes no empty app; coming back with a model takes the notice away", async () => {
     let access: "none" | "ready" = "none";
-    const app = host({ model: { ...model({ access: "none" }), catalog: async () => ({ access }) }, openView: vi.fn() });
+    const openView = vi.fn();
+    const app = host({ model: { ...model({ access: "none" }), catalog: async () => ({ access }) }, openView });
     const create = vi.spyOn(app.store, "create");
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: app }), root); });
     await settle();
@@ -257,13 +260,33 @@ describe("App with Start", () => {
     await settle();
     expect(create).not.toHaveBeenCalled();
     expect(root.querySelector<HTMLTextAreaElement>(".bd-start-box textarea")?.value).toBe("A habit tracker");
-    expect(document.activeElement).toBe(button("Choose a model"));
-    expect(root.querySelector(".bd-start-hint")?.textContent).toBe("Choose a model first. Your words stay here.");
+    expect(openView).toHaveBeenCalledWith(CONNECT);
+    expect(root.querySelector(".bd-start-hint")?.textContent).toBe("Connect a model first. Your words stay here.");
     access = "ready";
     await act(async () => { window.dispatchEvent(new Event("focus")); });
     await settle();
     expect(root.textContent).not.toContain("Builder needs a model");
     expect(root.querySelector<HTMLTextAreaElement>(".bd-start-box textarea")?.value).toBe("A habit tracker");
+  });
+
+  it("without a model, a picture makes the ready-made app: a kept app of its own, live beside its chat", async () => {
+    const app = host({ model: model({ access: "none" }) });
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: app }), root); });
+    await settle();
+    expect(root.querySelector("#bd-start-ready-h")?.textContent).toBe("Start with one that is ready to use");
+    expect(root.querySelector("#bd-start-ideas-h")).toBeNull();
+    await act(async () => { root.querySelector<HTMLButtonElement>('[data-picture="follow"]')?.click(); });
+    await vi.waitFor(() => { expect(root.querySelector(".bd-start")).toBeNull(); });
+    expect(root.textContent).toContain("Your app is ready.");
+    const kept = await app.store.projects();
+    expect(kept.filter((p) => p.name === "Meeting follow-ups")).toHaveLength(1);
+  });
+
+  it("with a model, a picture puts its words in the box, as before", async () => {
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ model: model({ access: "ready" }) }) }), root); });
+    await settle();
+    expect(root.querySelector("#bd-start-ready-h")).toBeNull();
+    expect(root.querySelector(".bd-start-ideas")).toBeTruthy();
   });
 
   it("Open permissions opens Builder's page in the Library", async () => {
@@ -282,4 +305,16 @@ describe("App with Start", () => {
     expect(root.querySelector(".bd-working")).toBeTruthy();
     expect(root.querySelector('[role="log"]')?.textContent).toContain("A habit tracker");
   });
+});
+
+it("with apps of the person's own, a narrow window shows two ideas until More ideas is pressed", async () => {
+  const css = (await import("node:fs")).readFileSync("src/styles.css", "utf8");
+  expect(css).toMatch(/@media \(max-width: 720px\) \{ \.bd-start-col:has\(> \.bd-apps\) > \.bd-start-ideas:not\(\[data-more\]\) \.bd-start-cards > li:nth-child\(n \+ 3\) \{ display: none; \} \}/);
+  const at = document.body.appendChild(document.createElement("div"));
+  await act(async () => { render(h(StartScreen, { model: null, onSend: () => {}, onContinue: () => {}, apps: [{ id: "a", name: "Tally", blueprint: "quick", updatedAt: 1 }] }), at); });
+  const ideas = () => at.querySelector(".bd-start-ideas");
+  expect(ideas()?.hasAttribute("data-more")).toBe(false);
+  await act(async () => { [...at.querySelectorAll("button")].find((b) => b.textContent === "More ideas")?.click(); });
+  expect(ideas()?.hasAttribute("data-more")).toBe(true);
+  render(null, at); at.remove();
 });

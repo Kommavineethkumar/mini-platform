@@ -40,7 +40,7 @@ export function AgentAccess(props: PageProps) {
 
   return (
     <>
-      <SectionHead title="Agent and access" sub="How the agent acts, where, and what it needs to ask first" />
+      <SectionHead title="Agent and access" sub="How the agent acts, where, and what it needs to ask first." />
       <SettingGroup id="agent-mode" title="Default mode" sub="The most any chat may do. A chat can be stricter, never looser.">
         {/* A mode is saved as soon as it is chosen, so the arrows only move between the cards; Space or Return chooses. */}
         <ChoiceGroup label="Default agent mode" selectOnMove={false} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 210px), 1fr))", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-35)" }}>

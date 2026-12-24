@@ -20,6 +20,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   nightcrew: "Line up tasks for three helper agents to work on overnight, within a budget.",
   worktreeseed: "Links or copies a project's setup files into a chat's own folder. Linked folders are shared.",
   genui: "The Agent can ask with buttons and small forms, and your press is the answer.",
+  comparesources: "Answers your questions about several sources in one table, with quotes Mini has checked.",
   timesplit: "Shows how long a run spent thinking, using tools and waiting for you.",
   planactual: "Shows how long each planned step took and what was added on the way.",
   costsplit: "Shows what each part of a run cost, and why.",
@@ -98,6 +99,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   otherways: "Copies of an app sit under the app they came from.",
   versions: "See every version of your app as a picture, and go back to any of them.",
   askabout: "Ask a question about your app without changing it.",
+  appsends: "Apps you make can add a task or a note to your other apps. Mini asks you each time.",
   allsizes: "See your app on a phone, a tablet and a wide screen at once.",
   lineup: "Type your next changes while one is being made. They run in order.",
   wherechanged: "Points out each part of your app that just changed.",
@@ -140,6 +142,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   termdrop: "Drop files on Terminal to paste where they are.",
   capitalwords: "Tells you in plain sentences how your hours changed from last week.",
   plandayhours: "Tick what today is for and get it laid into your free hours, ready to plan at once.",
+  fillhours: "Offers the hours your meetings and focus blocks took, ready to add with one press.",
   river: "See your day as a flowing line, with free time in between.",
   findtime: "Offers times when nobody on an event is busy on this schedule, and says who is.",
   holdfocus: "Shows the open stretches in your week, and holds one for you with a press.",
@@ -233,6 +236,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   libblocked: "Says who blocked an app, when, and what that means for you.",
   addonperf: "Tells you when an app's add-ons may slow Mini down.",
   librollback: "Go back to an app's earlier version while the new one is on trial.",
+  wentto: "Mini remembers which app you sent a note, task or event to.",
   typedfields: "App settings check number ranges and structured text before you save.",
   molt: "An open app updates in place, with no blank screen.",
   // Privacy and what apps can reach
@@ -254,6 +258,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   quietdial: "Shows minutes only, or just the ring, while a focus block runs.",
   siteswait: "Pages on sites you choose wait until your focus block ends, and Focus keeps them for you.",
   plannednext: "Starts a focus block from what you planned for now or next, with its length.",
+  focusgoal: "Set hours to focus this week, and see calmly what it takes from here.",
   // Board
   walkboard: "Go through the board one person at a time in a stand-up, then copy a summary.",
   whohasroom: "See how open tasks are spread, and hand a task nobody has to someone.",
@@ -295,13 +300,15 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   codeleftoff: "After a break, a card in the Editor says where you stopped and takes you back there.",
   runerrors: "Marks the lines your last command in Terminal complained about, and steps through them.",
   // Dashboard
-  wrapup: "A late afternoon card with what got done, what is open and what is first tomorrow.",
+  wrapup: "A late afternoon card that lists what got done and moves what did not to tomorrow.",
   lookcloser: "Opens a widget large, with every row and its numbers.",
   calmboard: "Softens the widgets that say the same as when you last looked.",
   dayparts: "Shows some widgets only in the morning, the daytime or the evening.",
   // Terminal
+  sessionnote: "Keep what you ran as a note, after you have looked it over.",
   termsetups: "Save your open tabs and folders, and open them again in one press.",
   scripts: "Lists what your project can run, and runs the one you pick.",
+  repeatrun: "Runs a command again each time you save, until you stop it.",
   termsay: "A command from plain words, and plain words for a command that failed.",
   localsite: "A button opens the local address a running command printed.",
   outputfilter: "Filter a long output without running the command again.",
@@ -311,6 +318,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   afterfail: "After a failure: open the errors, ask the Agent or run it again.",
   stickycmd: "Shows which command printed what you are reading while you scroll back.",
   // Reader
+  readaloud: "Listen to a PDF with a voice on this computer.",
+  formblanks: "See which fields of a PDF form are still empty.",
+  chaptertime: "See how long the chapter you are reading still takes.",
   pdfreferences: "Rest on Table 3 or [12] in a PDF to see what it points to.",
   pdfreviewmarks: "See on the page where a review's comments are.",
   teammarks: "Share your PDF highlights with teammates who have the same file.",
@@ -320,7 +330,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   keyfacts: "Lists the dates, amounts, duties and contacts in a PDF.",
   termsexplained: "Rest on a term in a PDF to see how the PDF defines it.",
   // Recipes
+  recipeshere: "In any app, find the recipes that use it from the command bar.",
   recipeideas: "Offers a recipe for things you do again and again.",
+  pagewatch: "Checks a web page at times you choose and tells you what changed.",
   recipefile: "Save a recipe as a file, or check and add one you were sent.",
   stepfails: "Choose if a recipe stops, tries again or carries on when a step fails.",
   routineweek: "See when your routines run over the next seven days.",
@@ -331,9 +343,16 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   noteconnections: "See which notes link to each other and why, and fix links that lead nowhere.",
   followup: "Turns meeting notes into a message with what was decided and who does what.",
   notetables: "Add rows and columns to a table in a note, and move between cells with Tab.",
+  tableask: "Sort a table in a note, see what it adds up to, and ask it something.",
   asknotes: "Answers a question from your own notes, with the line each part came from.",
   notetemplates: "Turn a note into a template, and fill in only what changes.",
   notepictures: "Paste or drop a picture into a note, see it there, and press it to see it large.",
+  picknotes: "Tag, join, export or delete many notes in one go, with one Undo.",
+  tidytags: "Rename or join tags across all your notes, and find ones that are nearly the same.",
+  noteparts: "Put a long note in order by its headings, or make one part its own note.",
+  noteformat: "Make words bold, a link, a list or a heading without typing marks.",
+  notecomments: "Comment on words in a shared note, and see what your team said about them.",
+  notereads: "Ask teammates to read a shared note, and see who has.",
   // Files
   comparefiles: "See which of two files is newer and what differs between them.",
   foldernote: "Shows a folder's README beside its files, or offers to start one.",
@@ -344,6 +363,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   sharedfiles: "Share a copy of a file with your team, and see what they shared.",
   clearcopies: "Finds files you have twice, says which to keep, and clears the rest at once.",
   askfolder: "Finds where your files talk about a question, and answers from there.",
+  editpicture: "Crop, turn, shrink or convert a picture, saved as a copy.",
+  morekinds: "Read Office files and play sound and video without leaving Files.",
+  filefinder: "Find a file by its kind, date, size or a word in it, across every folder.",
   picturesready: "Makes small copies of your photos that don't say where they were taken.",
   zipfiles: "See and use what is in a zip without unpacking it, or make one.",
   cleanpapers: "Makes one clean PDF from photos of papers, on this device.",
@@ -355,6 +377,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   logview: "Open a log of any size, see when it went wrong, and read its errors by kind.",
   filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
   linecomments: "Comment on a line of a file, and see what your team said there.",
+  edittogether: "Type in one text file with your team, at the same time.",
   codeguides: "Lines that show which block you are in, and the function's name kept in sight.",
   commitfiles: "Read what changed since the last commit, tick what goes in, and commit it.",
   runandfix: "Run your tests from the file you write in, and step through what failed.",
@@ -363,11 +386,23 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   widgetglance: "One key shows all your widgets over what you are doing, with their buttons working.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
-  fittasks: "Finds time in your week for each Board task you tick, before it is due.",
+  fittasks: "Finds time in your week for the Board tasks and dated to-dos you tick, before they are due.",
   repeatweek: "Makes last week's single events again in another week, the ones you tick.",
+  appdates: "Trips, bills, chores and birthdays show beside your events, from the apps you pick.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
+  getready: "Says who is coming, what to talk about and what last time left, shortly before a meeting.",
+  // Tests
+  testrows: "Run a set of tests once for each row of a table, and see what the failing rows share.",
+  testcompare: "Send the same requests to two servers and read what differs in their answers.",
+  testwatch: "Runs a set of tests every so often, and tells you only when it starts failing or works again.",
+  bring: "Keeps notes, files and pages on an event, for you alone, and opens them all with one press.",
   // Articles
   newsshort: "Reads your new posts as one line each, and tells a story once when several sites have it.",
+  // Notes
+  printnote: "Prints the open note, or saves it as a PDF, on a clean page.",
+  teamnote: "One note a day that everyone in the team writes in.",
+  // Files
+  foldercheckpoint: "Keeps a copy of a folder, so you can see what changed and put it back.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */

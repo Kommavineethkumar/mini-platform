@@ -1,15 +1,19 @@
-// A project's scripts, one press away from the file that names them: with package.json, a Makefile, a justfile or deno.json in front,
-// each script can be put at the prompt of a new terminal in that folder (`open.terminal`). It is never run from here. The reader and the
-// marks (scriptMarks.ts) load with the first such file.
+// What the file in front can run, one press away: the scripts of a package.json, a Makefile, a justfile or deno.json, and the tests of a
+// test file, one by one. A press puts the command at the prompt of a new terminal in the right folder (`open.terminal`) and runs nothing;
+// with Run and fix on (Labs, `labsRun`) it runs there as that does, and what failed is marked in the files. The readers and the marks
+// (scriptMarks.ts) load with the first such file.
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useRef } from "preact/hooks";
 import type { EditorView } from "@codemirror/view";
 import { platformKind } from "@mini/kit/src/platform";
-import type { NodeManager, ProjectScript } from "@mini/kit/src/projectScripts";
+import type { NodeManager } from "@mini/kit/src/projectScripts";
 import { fsx } from "../files";
 import { openTerminalIn, type Neighbours } from "../handOff";
+import { useLabSwitch } from "../labSwitch";
 import { basename, dirname, join } from "../paths";
-import type { MarkOptions } from "./scriptMarks";
+import type { Runnable } from "../run/model";
+import type { MarkOptions, RunLine } from "./scriptMarks";
+import { mayHoldTests } from "./testFiles";
 
 /** The files whose scripts are offered, by the names their tools look for. */
 export const holdsScripts = (path: string): boolean => /^(?:package\.json|deno\.jsonc?|GNUmakefile|makefile|Makefile|justfile|Justfile|\.justfile)$/.test(basename(path));
@@ -28,43 +32,64 @@ async function managerOf(path: string, m: typeof import("@mini/kit/src/projectSc
   return undefined;
 }
 
-export interface EditorScripts {
-  /** The script on the caret's line, asked when More opens. */
-  atCaret(): ProjectScript | undefined;
-  /** Open a terminal in the file's folder with it at the prompt. */
-  put(script: ProjectScript): void;
+/** Reads what `path` can run from its text; null when nothing can be offered for it. `reads`: whether the folder may be read. */
+async function readerOf(path: string, reads: boolean): Promise<MarkOptions["read"] | null> {
+  const quote = platformKind() === "windows" ? { quote: windowsWord, windows: true } : {};
+  if (!holdsScripts(path)) {
+    if (!reads) return null; // which runner a project has is said by other files
+    const { testRunsFor } = await import("./testRuns");
+    return testRunsFor(path, { names: async (dir) => (await fsx.list(dir)).map((e) => e.name), read: (p) => fsx.read(p) }, quote);
+  }
+  const reader = await import("@mini/kit/src/projectScripts"), file = basename(path), folder = dirname(path);
+  const manager = file === "package.json" && reads ? await managerOf(path, reader).catch(() => undefined) : undefined;
+  return (text) => reader.scriptsIn(file, text, undefined, { manager, ...quote }).map(({ line, name, command, needs }) => ({ what: "script", line, name, command, folder, ...(needs ? { needs } : {}) }));
 }
 
-/** `front`: the saved file in front, if it is text; `reads`: whether the folder may be read. */
-export function useScripts(view: RefObject<EditorView>, active: RefObject<string | null>, front: string | null, to: Neighbours & { look(): void }, reads: boolean): EditorScripts {
+export interface EditorScripts {
+  /** What the caret is on, asked when More opens. */
+  atCaret(): RunLine | undefined;
+  /** Whether a press runs it here (Run and fix), or only puts it at Terminal's prompt. */
+  runs(what: RunLine): boolean;
+  /** The words for it in a menu, and the line under them. */
+  words(what: RunLine): string;
+  sub(what: RunLine): string;
+  start(what: RunLine): void;
+}
+
+/** `front`: the saved file in front, if it is text; `reads`: whether the folder may be read; `run`: Run and fix's own way to run a command. */
+export function useScripts(view: RefObject<EditorView>, active: RefObject<string | null>, front: string | null, to: Neighbours & { look(): void }, reads: boolean, run: RefObject<((what: Runnable) => void) | null>): EditorScripts {
   const marks = useRef<{ path: string; options: MarkOptions; module: typeof import("./scriptMarks") }>();
-  const put = useCallback((script: ProjectScript) => {
-    const path = active.current;
-    if (path) void openTerminalIn(dirname(path), undefined, script.command);
-  }, [active]);
+  const here = useLabSwitch("labsRun");
+  const start = useCallback((r: RunLine) => {
+    if (here && !r.needs && run.current) run.current({ name: r.what === "file" ? `${r.name} (tests)` : r.name, command: r.command, folder: r.folder, kind: r.what === "script" ? "script" : "file" });
+    else void openTerminalIn(r.folder, undefined, r.command);
+  }, [here, run]);
   const { look, terminal } = to;
   useEffect(() => {
     marks.current = undefined;
-    if (!front || !holdsScripts(front)) return;
+    if (!front || !(holdsScripts(front) || mayHoldTests(front))) return;
     look();
     let gone = false;
     void (async () => {
-      const [module, reader] = await Promise.all([import("./scriptMarks"), import("@mini/kit/src/projectScripts")]);
-      const show = (manager?: NodeManager) => {
-        const v = view.current;
-        if (gone || !v || active.current !== front) return;
-        const options: MarkOptions = { file: basename(front), manager, onRun: put, ...(platformKind() === "windows" ? { quote: windowsWord } : {}) };
-        module.markScripts(v, terminal ? options : null);
-        marks.current = terminal ? { path: front, options, module } : undefined;
-      };
-      const manager = basename(front) === "package.json" && reads ? await managerOf(front, reader).catch(() => undefined) : undefined;
-      show(manager);
+      const [module, read] = await Promise.all([import("./scriptMarks"), readerOf(front, reads)]);
+      const v = view.current;
+      if (gone || !v || active.current !== front) return;
+      const options: MarkOptions | null = terminal && read ? { read, runs: here, onRun: start } : null;
+      module.markScripts(v, options);
+      marks.current = options ? { path: front, options, module } : undefined;
     })().catch(() => { /* the file is edited as before; opening it again tries again */ });
     return () => { gone = true; };
-  }, [front, terminal, reads, look, put]);
+  }, [front, terminal, reads, look, here, start]);
   const atCaret = useCallback(() => {
     const v = view.current, m = marks.current;
-    return v && m && m.path === active.current ? m.module.scriptAtCaret(v, m.options) : undefined;
+    return v && m && m.path === active.current ? m.module.runAtCaret(v, m.options) : undefined;
   }, [view, active]);
-  return { atCaret, put };
+  const runs = (r: RunLine) => here && !r.needs;
+  const words = (r: RunLine) => {
+    const what = { script: "this script", test: "this test", group: "this group of tests", file: "the tests in this file" }[r.what];
+    return runs(r) ? `Run ${what}` : `Put ${what} in Terminal`;
+  };
+  // A script's command is short and its own words; a test's is long, and its name says which one it is.
+  const sub = (r: RunLine) => { const is = r.what === "script" ? r.command : r.name.length > 60 ? `${r.name.slice(0, 59)}…` : r.name; return runs(r) ? is : `${is}, to run with Enter`; };
+  return { atCaret, runs, words, sub, start };
 }

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { AppIcon, Icon, IconButton, Spinner, ToolbarButton, WidgetCard, WidgetSkeleton, WidgetStateLine, ago, useExit, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
@@ -14,6 +14,9 @@ import { ActionTileView } from "./ActionTile";
 import { BuiltinView, waitingCount } from "./builtins";
 import { calmMarks, editing as editSignal, gridRef, modal, pure, useStore } from "./ctx";
 import { useLazy } from "./lazy";
+import { pinCount, pinHeading } from "./PinTiles";
+import { TILE_MENU_WIDTH, TileMenu, openTileMenu, sendable } from "./TileMenu";
+import { isPin, pinOf } from "../core/pins";
 import { GridCtl } from "./gridctl";
 import { AudienceView, audience, redact } from "./Redacted";
 import { DASH_SLOTS, kitActions, type Actions } from "./render";
@@ -33,6 +36,9 @@ export function Grid() {
   const ctl = useMemo(() => new GridCtl(store), [store]);
   useLayoutEffect(() => { ctl.attach(box.current!); gridRef.current = ctl; return () => { ctl.detach(); if (gridRef.current === ctl) gridRef.current = null; }; }, [ctl]);
   useLayoutEffect(() => { ctl.update(items, editing); }, [ctl, items, editing]);
+  // A tile that was just pinned, or that another app opened: once it is drawn and the Dashboard is on screen, bring it into sight.
+  const show = store.pins.show.value, away = store.hiddenSince.value !== null;
+  useEffect(() => { if (show && !away && store.pins.show.peek() === show && ctl.reveal(show.id)) store.pins.show.value = null; }, [show, away, items]);
   const ed = editSignal.value;
   const edInst = ed ? doc.items.find((i) => i.id === ed.id) : undefined;
   const editMod = useLazy(loadEditWidget, Boolean(ed && edInst));
@@ -44,6 +50,7 @@ export function Grid() {
         {!doc.items.length && <p class="grid-hint muted">Drag a widget here from the catalog, or press its Add button.</p>}
       </div>
       </DashCallScope>
+      <TileMenu store={store} />
       {ed && edInst && editMod && <editMod.EditWidget inst={edInst} x={ed.x} y={ed.y} onClose={() => (editSignal.value = null)} />}
     </>
   );
@@ -61,11 +68,14 @@ function lookCloser(id: string, button?: HTMLElement) {
 const isLookKey = (e: KeyboardEvent) => e.key.toLowerCase() === "l" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.repeat && !e.isComposing && !e.defaultPrevented
   && !(e.target as HTMLElement).closest("input,textarea,select,[contenteditable],[role=textbox]");
 
+const menuSpot = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return { x: r.right - TILE_MENU_WIDTH, y: r.bottom + 4 }; };
 const SIZE_WORD = { s: "small", m: "medium", l: "large", xl: "extra large" } as const;
 
 /** The icon in a tile's header chip. */
 export function tileIcon(store: Store, inst: Instance): ComponentChildren {
-  if (inst.ref.t === "builtin") return <Icon name={builtinSpec(inst.ref.id)?.icon ?? "box"} size={13} />;
+  // What another app sent carries that app's icon, as the app's own widgets do.
+  const from = pinOf(inst)?.from, icon = inst.ref.t === "builtin" ? builtinSpec(inst.ref.id)?.icon ?? "box" : "box";
+  if (inst.ref.t === "builtin") return from ? <AppIcon src={store.host.appIconUrl(from)} size={16} fallback={icon} /> : <Icon name={icon} size={13} />;
   const decl = store.decl(inst);
   const custom = store.custom(inst);
   const url = decl?.icon ? (decl.icon.startsWith("http") ? decl.icon : store.host.appIconUrl(decl.appId)) : custom?.appId ? store.host.appIconUrl(custom.appId) : inst.ref.t === "action" || inst.ref.t === "app" ? store.host.appIconUrl(inst.ref.app) : undefined;
@@ -79,7 +89,8 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   const spec = inst.ref.t === "builtin" ? builtinSpec(inst.ref.id) : undefined;
   const bare = inst.ref.t === "builtin" && inst.ref.id === "greeting";
   const data = st.data as WidgetData | undefined;
-  const title = inst.title ?? (inst.ref.t === "builtin" ? spec?.title : undefined) ?? (data && inst.ref.t !== "builtin" ? data.title : undefined) ?? store.titleOf(inst);
+  const pin = isPin(inst.ref);
+  const title = (pin ? pinHeading(store, inst) : inst.title) ?? (inst.ref.t === "builtin" ? spec?.title : undefined) ?? (data && inst.ref.t !== "builtin" ? data.title : undefined) ?? store.titleOf(inst);
   const sizes = store.sizesOf(inst);
   const look = labOn(store.mine.value, "labsLookcloser") && !editing && canLook(inst.ref, st.data, redact(st.data, store.decl(inst)?.privacy).level);
   const calm = editing ? undefined : calmMarks.value.get(inst.id); // Only what changed (Labs)
@@ -88,16 +99,21 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   const label = `${title}${calm === "changed" ? ", changed" : ""}, ${SIZE_WORD[inst.size]}, ${index + 1} of ${total}${partWord ? `, shows ${part ? `in ${PART_IN[part]}` : "always"}` : ""}${editing ? ". Arrow keys move it, Shift and arrow keys resize it, Delete removes it, the context menu key edits it." : ""}`;
   const act = useMemo<Actions>(() => ({ open: (t) => store.open(t), run: (a) => store.runAction(inst.id, a) }), [store, inst.id]);
   const waiting = inst.ref.t === "builtin" ? waitingCount(inst.ref.id, st.data) : undefined;
+  const count = pin ? pinCount(store, inst) : undefined;
+  // The tile's own menu, outside edit mode: when it has something to send on, and always on what was pinned here.
+  const hasMenu = !editing && !bare && (pin || !!sendable(store, inst));
   const view = tileView(store, inst, st, act);
   const canEdit = !store.fixed.value;
   // While editing, a removed widget fades where it stood (styles.css, --exit) and the others then have somewhere to go.
   const tile = useRef<HTMLElement | null>(null);
   useExit(tile);
-  // Right click (Control-click) opens Edit widget, except on text fields and links, which keep the browser's own menu.
-  const menu = (e: MouseEvent) => { if (!canEdit || (e.target as HTMLElement).closest("input,textarea,select,a,[contenteditable]")) return; e.preventDefault(); openEdit(inst.id, { x: e.clientX, y: e.clientY }); };
+  // Nothing in it is read from anywhere, so there is nothing to refresh; a pinned thing that is follows its app by itself, and says so.
+  const still = pin || (inst.ref.t === "builtin" && (inst.ref.id === "capture" || inst.ref.id === "countdown"));
+  // Right click (Control-click) opens the tile's menu when it has one, else Edit widget, except on text fields and links, which keep the browser's own menu.
+  const menu = (e: MouseEvent) => { if ((!canEdit && !hasMenu) || (e.target as HTMLElement).closest("input,textarea,select,a,[contenteditable]")) return; e.preventDefault(); if (hasMenu) openTileMenu(inst.id, { x: e.clientX, y: e.clientY }); else openEdit(inst.id, { x: e.clientX, y: e.clientY }); };
   return (
     <section
-      class={`w${bare ? " bare" : ""}`} role="listitem" ref={(el) => { tile.current = el; ctl.register(inst.id, el); }} data-id={inst.id} data-look={look ? "" : undefined} data-calm={calm} data-kind={inst.ref.t === "builtin" ? inst.ref.id : inst.ref.t}
+      class={`w${bare ? " bare" : ""}`} role="listitem" ref={(el) => { tile.current = el; ctl.register(inst.id, el); }} data-id={inst.id} data-look={look ? "" : undefined} data-menu={hasMenu && !still ? "" : undefined} data-calm={calm} data-kind={inst.ref.t === "builtin" ? inst.ref.id : inst.ref.t}
       {...(inst.ref.t === "builtin" && inst.ref.id === "needs-you" ? NEEDS_YOU_REGION : {})}
       aria-roledescription={editing ? "movable widget" : undefined} aria-label={label} tabIndex={editing ? 0 : undefined}
       onPointerDown={(e) => {
@@ -117,13 +133,14 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
         size={inst.size} title={title} icon={tileIcon(store, inst)} bare={bare}
         style={inst.style} preset={widgetPreset(inst.style?.preset)}
         data={view.data} body={view.body} act={view.act} slots={DASH_SLOTS} footer={view.footer}
-        chipExtra={waiting || calm === "changed" ? <>{waiting ? <span class="wg-count">{waiting}<span class="sr"> waiting</span></span> : null}{calm === "changed" && <span class="calm-word">Changed</span>}</> : undefined}
+        chipExtra={waiting || count || calm === "changed" ? <>{count && <span class="pin-count num">{count}</span>}{waiting ? <span class="wg-count">{waiting}<span class="sr"> waiting</span></span> : null}{calm === "changed" && <span class="calm-word">Changed</span>}</> : undefined}
         tools={!editing && !bare ? (
           <span class="wh-r">
             {st.busy && st.data !== undefined && <span class="wh-spin" aria-label="Refreshing"><Spinner size={10} /></span>}
-            {st.at && <span class="wh-when num" title={new Date(st.at).toLocaleString()}>{ago(st.at)}</span>}
-            <IconButton icon="refresh" label={`Refresh ${title}`} onClick={() => store.refresh(inst.id)} size={13} />
+            {st.at && !still && <span class="wh-when num" title={new Date(st.at).toLocaleString()}>{ago(st.at)}</span>}
+            {!still && <IconButton icon="refresh" label={`Refresh ${title}`} onClick={() => store.refresh(inst.id)} size={13} />}
             {look && <ToolbarButton icon="search" iconSize={13} label={`Look closer at ${title}`} title="Look closer (L)" keyshortcuts="L" haspopup="dialog" onClick={(e) => lookCloser(inst.id, e.currentTarget as HTMLElement)} />}
+            {hasMenu && <IconButton icon="more" label={`More for ${title}`} haspopup="menu" onClick={(e) => openTileMenu(inst.id, menuSpot(e.currentTarget as HTMLElement))} size={14} />}
           </span>
         ) : undefined}
       />
@@ -156,6 +173,7 @@ export function tileView(store: Store, inst: Instance, st: WState, act: Actions,
   const footer = taken
     ? <WidgetStateLine icon="pause" tone="muted" text={taken} action={{ label: "Open in Library", onClick: () => store.openLibrary() }} />
     : <StateLines st={st} retry={doRetry} diagnose={() => store.openDiagnostics()} />;
+  if (isPin(inst.ref)) return { body: <BuiltinView inst={inst} state={st} id={(inst.ref as { id: string }).id} /> }; // its copy stands until its app answers
   if (st.status === "loading" && st.data === undefined) return { body: st.late ? <Waiting text={st.late} /> : <WidgetSkeleton /> };
   if (st.status === "error" && st.data === undefined) return { body: <Failed message={st.error ?? "Something went wrong. Try again."} retry={doRetry} /> };
   if (inst.ref.t === "builtin") return { body: <BuiltinView inst={inst} state={st} id={inst.ref.id} preview={inst.id === "preview"} />, footer };

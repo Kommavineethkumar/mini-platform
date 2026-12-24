@@ -5,8 +5,8 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Badge, Chip, EmptyPanel, Field, Icon, IconButton, MenuItem, Popover, Toggle, ago } from "@mini/kit";
 import type { RemoteAppDescriptor, RemoteSettingField } from "../protocol";
-import { AGENT_APP_ID, activeRuns, isFeedAction, isObj, runsAtOnce, plural } from "../model";
-import { AppGlyph, FeedbackIcon } from "./bits";
+import { AGENT_APP_ID, activeRuns, isFeedAction, isObj, runsAtOnce, plural, controllableApps } from "../model";
+import { AppGlyph, FeedbackIcon, useHoldFocus } from "./bits";
 import { NeedsList } from "./Requests";
 import type { RemoteCtl } from "./state";
 import { TopbarList } from "./Topbar";
@@ -36,7 +36,7 @@ function railViews(ctl: RemoteCtl) {
 /** The follow choices and app chips, then the open views. `chips={false}` (the deck) leaves the chips to the bar's app pill. */
 export function AppRail({ ctl, chips = true }: { ctl: RemoteCtl; chips?: boolean }) {
   const { relay, inRelayMode, views } = railViews(ctl);
-  const apps = ctl.snapshot.apps.filter((a) => a.id !== "dev.mini.remote");
+  const apps = controllableApps(ctl.snapshot);
   const current = ctl.target.app?.id;
   return (
     <div class="rail" data-mini-region="rail" data-mini-region-label="Apps to control">
@@ -180,7 +180,7 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
           {routines.map((r) => (
             <li key={`${r.kind}:${r.id}`} class="rout-row">
               <Icon name={r.kind === "schedule" ? "clock" : "server"} size={14} />
-              <span class="rout-text"><strong>{r.label}</strong><span class="muted">{r.describe ?? r.kind}{r.lastStatus ? ` · last ${r.lastStatus}` : ""}{r.nextAt ? ` · next ${new Date(r.nextAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</span></span>
+              <span class="rout-text"><strong>{r.label}</strong><span class="muted">{r.describe ?? r.kind}{r.lastStatus ? ` · last ${r.lastStatus}` : ""}{r.nextAt ? ` · next ${new Date(r.nextAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</span></span>
               {!r.enabled && <Badge>Off</Badge>}
               <button type="button" class="tb-btn sm" onClick={() => { ctl.haptic(); void ctl.send({ op: "run_routine", appId: r.appId, kind: r.kind, id: r.id }, `rout:${r.id}`); }}>
                 <FeedbackIcon state={fb(`rout:${r.id}`)} icon="play" size={12} />Run now
@@ -407,13 +407,17 @@ function OptionRow({ ctl, f, value, onSet, appId }: { ctl: RemoteCtl; f: RemoteS
 
 // ---------------------------------------------------------------- the deck
 
-export function Deck({ ctl }: { ctl: RemoteCtl }) {
+/** `top`: what was sent to the phone (SentToPhone), above the rest. */
+export function Deck({ ctl, top }: { ctl: RemoteCtl; top?: ComponentChildren }) {
   const app = ctl.target.app;
   const needs = ctl.snapshot.requests.length;
   // The bar's app pill picks the app, so the deck shows only the open views, and only when there are some.
   const hasViews = railViews(ctl).views.length > 0;
+  const deck = useRef<HTMLDivElement>(null);
+  useHoldFocus(deck);
   return (
-    <div class="deck">
+    <div class="deck" ref={deck}>
+      {top}
       {needs > 0 && <Section id="needs" title="Needs you" icon="bell" right={<Badge kind="warn">{needs}</Badge>}><NeedsList ctl={ctl} /></Section>}
       <Section id="focused" title={app ? app.name : "Focused app"} icon="cursor"><FocusedApp ctl={ctl} /></Section>
       {app && <Section id="actions" title="Actions" icon="zap"><ActionsList ctl={ctl} /></Section>}

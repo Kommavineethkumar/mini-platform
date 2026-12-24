@@ -164,6 +164,19 @@ async "captour.fetch.v1"(input, ctx) {
 },
 ```
 
+`request` also takes:
+
+| Option | What it does |
+| --- | --- |
+| `followRedirects: false` | Gives a redirect back as it is instead of following it |
+| `timeoutMs` | 1000 to 120000, for the whole request |
+| `attach: { itemId, as, name? }` | The host puts a saved key or login from the person's vault into the request: `bearer`, `basic` (a login's name and password), `header` or `query` (both need `name`). Your code never sees it. Declare `vault` too. The person is asked for each key and server, and agents are refused |
+| `ownCertificate: true` | Accepts a certificate the server signed itself, on the person's own computer or network only |
+
+The answer adds `elapsedMs`, `size` (bytes) and `redirects` (`[{ status, url }]`, each `url` being where that redirect led).
+
+To let a person reach servers on their own network that you cannot name in advance, add `"askLocal": true` to the declaration. An own-network address that is not listed is then asked about once instead of refused, and a yes is remembered for that address and port. A no fails with `request_denied`.
+
 A host that is not on the list fails with `forbidden` and a message naming it. The page's own CSP also allows connections only to the host and to your declared `net.fetch` hosts, so a direct `fetch()` from your iframe works only for those. Prefer the capability: it is the one a person reviewed.
 
 ## host.webview
@@ -288,9 +301,9 @@ Call actions of other apps, or your own, through the dispatcher. The target's ru
 
 ```ts file=examples/cap-tour/src/worker.ts region=invoke
 // ctx.invoke: another action, through the same dispatcher (rules and approvals apply). At run time it resolves to the
-// action's output, and rejects with the error code when the call is denied. (The SDK types it as InvokeResponse; see the FAQ.)
+// action's output, and rejects with the error code when the call is denied.
 async "captour.invoke.v1"(_input, ctx) {
-  const out = (await ctx.invoke("captour.kv.v1", {})) as unknown as { count: number };
+  const out = await ctx.invoke<{ count: number }>("captour.kv.v1", {});
   return { count: out.count };
 },
 ```
@@ -424,6 +437,7 @@ The person's launcher (Mod+K): what they gave an alias, pinned or hid, and the c
 - **Not granted automatically.** The person allows it at install.
 - **`get`** answers `{settings, commands}`: the whole setting, and the launcher commands of every app that is on, each with its row id.
 - **`update {changes}`** takes 1 to 50 changes and makes all of them or none. **`open {row?, query?}`** shows the launcher and never runs anything.
+- **`show {title, note?, items}`** shows [a list to pick from](launcher.md#show-a-list-to-pick-from). Nothing in it runs until the person presses a row, and it is not saved.
 - **A command you add is yours until the person agrees.** Mini writes who made it, and the person's first press shows what it does and asks. Changing it asks again. You cannot set or remove this.
 - **Ask first in your own screen.** The launcher is the person's; change it when they press something that says so.
 
@@ -431,7 +445,7 @@ The changes and the shapes are in [Commands and screens in the launcher](launche
 
 ## portal.api and browser.data
 
-`portal.api` proxies requests to the person's connected portal as them. `browser.data` reads browser history and bookmarks. Both are reserved for first-party apps (the Portal app, Team board, the Browser) or granted by an administrator's rule; the portal's package scan flags `portal.api`. Third-party apps should not plan around them. A first-party reader that asks the same GET again and again (a tree walked a folder at a time) may pass `maxAgeMs` (up to 60000) to `portal.api/request`: the host then answers again with what it got for the same app, account, context and path no longer ago than that, and drops it on any write to that portal (HOST_API).
+`portal.api` proxies requests to the person's connected portal as them. `browser.data` reads browser history and bookmarks. Both are reserved for first-party apps (the Portal app, Team board, the Browser) or granted by an administrator's rule; the portal's package scan flags `portal.api`. Third-party apps should not plan around them. A first-party reader that asks the same GET again and again (a tree walked a folder at a time) may pass `maxAgeMs` (up to 60000) to `portal.api/request`: the host then answers again with what it got for the same app, account, context and path no longer ago than that, and drops it on any write to that portal (HOST_API). `portal.api/peopleHere` tells such an app's worker which teammates have Mini open in the workspace or project it works in.
 
 ## host.metrics and system.read
 

@@ -112,7 +112,7 @@ export function useTodos(
         return null;
       } catch (e) {
         // Someone wrote the note between the read and the save: read it again, once, and find the line by its words.
-        const raced = (e as { code?: string })?.code === "collab_conflict" || String((e as Error)?.message).includes(CHANGED_SINCE);
+        const raced = (e as { collabCode?: string })?.collabCode === "collab_conflict" || String((e as Error)?.message).includes(CHANGED_SINCE);
         if (raced && attempt === 0 && here()) continue;
         return raced ? `${name} is being changed right now. Try again in a moment.` : explain(e);
       }

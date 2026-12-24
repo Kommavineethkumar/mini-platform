@@ -5,7 +5,7 @@ import { reviveVisual } from "./visual";
 import { isTeamKey } from "./app/team";
 import { reviveApp } from "./app/history";
 import { reviveSent } from "./published";
-import { readBase } from "./teamBase";
+import { readOrigin } from "./teamBase";
 import { blueprint, draftOf, tailoredFiles } from "./blueprints";
 import { newCapability } from "./capabilities";
 import { reviveIntro } from "./intro";
@@ -67,7 +67,7 @@ export function revive(raw: unknown, fallback: string): Draft {
   const icon = reviveIcon(r.icon);
   const drawn = r.drawn === undefined ? undefined : readIcon(r.drawn);
   const sent = reviveSent(r.sent);
-  const fromTeam = readBase(r.fromTeam);
+  const fromTeam = readOrigin(r.fromTeam);
   // A draft is a visual project or an html app, never both: if storage somehow holds both, the app wins.
   const app = reviveApp(r.app);
   const visual = app ? undefined : reviveVisual(r.visual);
@@ -79,6 +79,7 @@ export function revive(raw: unknown, fallback: string): Draft {
     ...(visual ? { visual } : {}),
     ...(app ? { app } : {}),
     ...(typeof r.asked === "string" && r.asked ? { asked: r.asked } : {}),
+    ...(typeof r.wanted === "string" && r.wanted ? { wanted: r.wanted } : {}),
     id: str(r.id, base.id), name: str(r.name, base.name), version: str(r.version, base.version), description: str(r.description, base.description),
     publisherId: str(r.publisherId, base.publisherId), publisherName: str(r.publisherName, base.publisherName),
     surfaces, capabilities: caps,
@@ -87,6 +88,7 @@ export function revive(raw: unknown, fallback: string): Draft {
     ...(intro ? { intro } : {}),
     ...(widgetDesign ? { widgetDesign } : {}),
     ...(notes ? { notes } : {}),
+    ...(r.noTeamRules === true ? { noTeamRules: true as const } : {}),
     ...(icon ? { icon } : {}),
     ...(drawn?.ok ? { drawn: drawn.art } : {}),
     ...(isTeamKey(r.teamKey) ? { teamKey: r.teamKey } : {}),
