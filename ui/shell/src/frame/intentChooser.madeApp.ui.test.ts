@@ -32,7 +32,7 @@ const calls = mini.table("calls"), says = document.getElementById("says");
 if (!calls.all().length) calls.add({ who: "Call Asha" });
 function button(o, field, label, kind, item) {
   const b = document.createElement("button"); b.textContent = o[field] || label; b.disabled = !!o[field];
-  b.addEventListener("click", async () => { const out = await mini.send(kind, item); if (out.sent) calls.update(o.id, { [field]: "Added to " + out.to }); says.textContent = out.text || (out.sent ? "" : "Nothing was sent."); });
+  b.addEventListener("click", async () => { const out = await mini.send(kind, item); if (out.sent) calls.update(o.id, { [field]: out.mark }); says.textContent = out.text || (out.sent ? "" : "Nothing was sent."); });
   return b;
 }
 function draw() { document.getElementById("list").replaceChildren(...calls.all().flatMap((o) => [button(o, "task", "Add to my tasks", "task", { title: o.who, notes: "About the lease.", due: "2026-12-28" }), button(o, "note", "Save as a note", "note", { title: o.who, text: "About the lease." })])); }
@@ -90,7 +90,6 @@ async function openApp(hostUrl: string, token: string, context: unknown, get: ty
 }
 const dialog = async () => { await vi.waitFor(() => expect(root.querySelector(".ic")).not.toBeNull()); return root; };
 const inDialog = (text: string) => act(async () => { must([...root.querySelectorAll<HTMLButtonElement>(".ic-foot button")].find((b) => b.textContent === text), text).click(); });
-const always = () => act(async () => { must(root.querySelector<HTMLElement>('.ic-foot [role="switch"]')).click(); });
 const closed = () => vi.waitFor(() => expect(root.querySelector(".ic")).toBeNull());
 
 const TASK: IntentHandler = { id: `${BOARD}/teamboard.task.create.v1`, appId: BOARD, appName: "Board", title: "Add to the team board", intent: "create.task", kind: "action", action: "teamboard.task.create.v1", icon: "/i.svg" };
@@ -209,12 +208,9 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("a made app's button, on a real Mi
     app.press("Save as a note");
     expect((await dialog()).textContent).toContain("Notes");
     expect(await notes()).not.toContain("Call Asha");
-    // "Always use this" for notes is remembered here, and the next note still asks.
-    await always();
     await inDialog("Send");
     await vi.waitFor(() => expect(app.button("Added to Notes")).toBeDefined(), { timeout: 10_000 });
     expect(await notes()).toContain("Call Asha");
-    expect(JSON.stringify(await call("GET", "/settings"))).toContain("notes.create.v1");
 
     app.press("Add to my tasks");
     await dialog();

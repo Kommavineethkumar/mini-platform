@@ -49,6 +49,8 @@ export interface SendResult {
   sent: boolean;
   /** The app that took it, when it is one of Mini's own; else empty. */
   to: string;
+  /** What to keep on the record and show in place of the button once it is sent: "Added to Board", "Opened in Schedule". Else empty. */
+  mark: string;
   /** One plain sentence to show next to the button, or empty. */
   text: string;
 }
@@ -58,7 +60,7 @@ export const SENDS_TEXT = `ADDING TO THE PERSON'S OTHER APPS (this replaces ever
 - const out = await mini.send("task", { title, notes, due }), mini.send("note", { title, text }) or mini.send("event", { title, start, end, notes }) hands one task, note or event to another app, like Board, Notes or Schedule, with no permission. Mini shows the person what is sent and which app takes it, and it is added only when they confirm there. A task and an event need a title, a note needs its text; due is "YYYY-MM-DD", start and end are a Date or a local time like "2026-12-28T10:00".
 - Use it only when the request says that something should go to the person's tasks, notes or calendar, or to another app. Nothing else in Mini can be added to.
 - Only from a button press, with a plain label like "Add to my tasks", "Save as a note" or "Add to my calendar", and never in a job or a tool. Test first: if (typeof mini !== "undefined" && mini.send). One thing for each press: for many things make one note with a list.
-- It never fails. out is { sent, to, text }. When out.sent is true, save a mark on that record and show "Added to Board" (out.to, or just "Added" when it is empty) in place of the button, also after the app is opened again, so that it is not added twice. Whenever out.text is not empty, show it beside the button; it is empty when the person pressed Cancel, and it says so when no app here takes the thing yet.
+- It never fails. out is { sent, to, mark, text }. When out.sent is true, save out.mark (like "Added to Board") on that record and show it in place of the button, also after the app is opened again, so that it is not added twice. Whenever out.text is not empty, show it beside the button; it is empty when the person pressed Cancel, and it says so when no app here takes the thing yet.
 - Builder's preview sends nothing and says so in out.text, so never put it in TRY.`;
 
 /** `SENDS_TEXT` when the switch is on, or when the app being changed already hands things over; else nothing. */
@@ -152,7 +154,7 @@ function bootSends(win: Window & { __mb?: unknown }, cfg: SendConfig) {
 
   mb.plug((host) => ({
     send: async (kind: unknown, item: unknown): Promise<SendResult> => {
-      const not = (text: string, to = ""): SendResult => ({ sent: false, to, text });
+      const not = (text: string, to = ""): SendResult => ({ sent: false, to, mark: "", text });
       const named = String(kind);
       const way = Object.hasOwn(cfg.kinds, named) ? cfg.kinds[named] : undefined;
       if (!way) return not("Only a task, a note or an event can be sent to another app.");
@@ -176,7 +178,8 @@ function bootSends(win: Window & { __mb?: unknown }, cfg: SendConfig) {
         const id = String(answer.handler ?? "").split("/")[0] ?? "";
         const app = Object.hasOwn(cfg.apps, id) ? String(cfg.apps[id]) : "";
         // An app that opens it in a view of its own has not kept it yet: the person finishes there.
-        if (answer.ok) return { sent: true, to: app, text: answer.status === "opened" ? `It is open in ${app || "the app you chose"}. Save it there to keep it.` : "" };
+        if (answer.ok && answer.status === "opened") return { sent: true, to: app, mark: app ? `Opened in ${app}` : "Opened", text: `It is open in ${app || "the app you chose"}. Save it there to keep it.` };
+        if (answer.ok) return { sent: true, to: app, mark: app ? `Added to ${app}` : "Added", text: "" };
         if (answer.status === "cancelled") return not("");
         if (answer.status === "none") return not(`No app in Mini takes ${way.many} yet. Get one in the Library.`);
         if (answer.status === "pending") return not(`${app || "The other app"} is waiting for your approval in Requests.`, app);

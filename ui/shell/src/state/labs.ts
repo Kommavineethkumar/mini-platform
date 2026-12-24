@@ -3162,7 +3162,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "appsends",
     name: "Apps that add to your other apps",
-    sentence: "In Builder, ask for an app whose buttons add a task to Board or save a note in Notes. Each time you press one, Mini shows what is sent and which app takes it, and nothing is added until you confirm. An event can be sent the same way when one of your apps takes them. An app that has such a button keeps it when you turn this off.",
+    sentence: "In Builder, ask for an app whose buttons add a task to Board or save a note in Notes. Each time you press one, Mini shows what is sent and which app takes it, and nothing is added until you confirm. An event opens in Schedule, filled in, for you to save. An app that has such a button keeps it when you turn this off.",
     where: "Builder: ask for it, like \"a button that adds this to my tasks\"",
     switch: { kind: "app", app: BUILDER_APP, key: "labsSends" },
   },

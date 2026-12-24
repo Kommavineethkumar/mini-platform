@@ -26,7 +26,7 @@ function button(o, field, label, kind, item) {
   const b = document.createElement("button"); b.className = "button"; b.textContent = label;
   b.addEventListener("click", async () => {
     const out = await mini.send(kind, item);
-    if (out.sent) calls.update(o.id, { [field]: "Added" + (out.to ? " to " + out.to : "") });
+    if (out.sent) calls.update(o.id, { [field]: out.mark });
     says.textContent = out.text;
   });
   return b;

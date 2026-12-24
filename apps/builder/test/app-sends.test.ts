@@ -73,9 +73,9 @@ describe("mini.send in the page", () => {
 
   it("sends after a press, one thing for each press, with the way back to the app", async () => {
     const { send, asked } = await sender();
-    expect(await send("task", { title: "Call Asha" })).toEqual({ sent: false, to: "", text: expect.stringMatching(/only when you press/) });
+    expect(await send("task", { title: "Call Asha" })).toEqual({ sent: false, to: "", mark: "", text: expect.stringMatching(/only when you press/) });
     press();
-    expect(await send("task", { title: "  Call\n Asha ", notes: " about the lease ", due: "2026-12-28" })).toEqual({ sent: true, to: "Board", text: "" });
+    expect(await send("task", { title: "  Call\n Asha ", notes: " about the lease ", due: "2026-12-28" })).toEqual({ sent: true, to: "Board", mark: "Added to Board", text: "" });
     expect((await send("task", { title: "Another" })).text).toMatch(/only when you press/);
     expect(asked).toEqual([["create.task", { title: "Call Asha", notes: "about the lease", due: "2026-12-28", back }]]);
   });
@@ -137,14 +137,14 @@ describe("mini.send in the page", () => {
     let settle: (a: SendAnswer) => void = () => {};
     const { send, asked } = await sender(() => new Promise((r) => { settle = r; }));
     const ask = async (a: SendAnswer) => { press(); const said = send("event", { title: "A" }); settle(a); return said; };
-    expect(await ask({ ok: false, status: "cancelled", message: "Nothing was chosen." })).toEqual({ sent: false, to: "", text: "" });
+    expect(await ask({ ok: false, status: "cancelled", message: "Nothing was chosen." })).toEqual({ sent: false, to: "", mark: "", text: "" });
     expect((await ask({ ok: false, status: "none" })).text).toBe("No app in Mini takes events yet. Get one in the Library.");
-    expect(await ask({ ok: false, status: "pending", handler: BOARD.handler })).toEqual({ sent: false, to: "Board", text: "Board is waiting for your approval in Requests." });
+    expect(await ask({ ok: false, status: "pending", handler: BOARD.handler })).toEqual({ sent: false, to: "Board", mark: "", text: "Board is waiting for your approval in Requests." });
     expect((await ask({ ok: false, status: "error", message: "Board is full." })).text).toBe("Board is full.");
     expect((await ask({ ok: false, status: "denied" })).text).toMatch(/could not be sent/);
     // An app that opens it in a view has not kept it yet, and an app Mini does not know by name stays unnamed.
-    expect(await ask({ ok: true, status: "opened", handler: "dev.mini.schedule/view:main" })).toEqual({ sent: true, to: "Schedule", text: "It is open in Schedule. Save it there to keep it." });
-    expect(await ask({ ok: true, status: "ok", handler: "com.other.tasks/x.add.v1" })).toEqual({ sent: true, to: "", text: "" });
+    expect(await ask({ ok: true, status: "opened", handler: "dev.mini.schedule/view:main" })).toEqual({ sent: true, to: "Schedule", mark: "Opened in Schedule", text: "It is open in Schedule. Save it there to keep it." });
+    expect(await ask({ ok: true, status: "ok", handler: "com.other.tasks/x.add.v1" })).toEqual({ sent: true, to: "", mark: "Added", text: "" });
     asked.length = 0;
     press();
     const first = send("event", { title: "A" });
@@ -158,7 +158,7 @@ describe("mini.send in the page", () => {
   it("never rejects, also when Mini cannot be reached", async () => {
     const { send } = await sender(async () => { throw new Error("Open this app inside Mini to send things to other apps."); });
     press();
-    expect(await send("task", { title: "A" })).toEqual({ sent: false, to: "", text: "Open this app inside Mini to send things to other apps." });
+    expect(await send("task", { title: "A" })).toEqual({ sent: false, to: "", mark: "", text: "Open this app inside Mini to send things to other apps." });
   });
 
   it("knows Mini's own apps by the names they have, and leads back to the view a made app has", () => {
@@ -204,7 +204,7 @@ describe("the preview and the smoke run", () => {
     let said: unknown;
     const { __mb } = win as unknown as Mb & { __mb: { errors: unknown[] } };
     await __mb.start(async (_l, _s, mini) => { said = await mini.send("task", { title: "Call Asha" }); });
-    expect(said).toEqual({ sent: false, to: "", text: PREVIEW_SEND_MESSAGE });
+    expect(said).toEqual({ sent: false, to: "", mark: "", text: PREVIEW_SEND_MESSAGE });
     expect(__mb.errors).toEqual([]);
   });
 });

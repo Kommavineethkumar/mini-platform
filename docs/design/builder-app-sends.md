@@ -11,11 +11,12 @@ event** to another app, from a button, and the person confirms each one in Mini'
 ```js
 const out = await mini.send("task", { title, notes, due });          // Board
 const out = await mini.send("note", { title, text });                // Notes
-const out = await mini.send("event", { title, start, end, notes });  // an app that takes events
+const out = await mini.send("event", { title, start, end, notes });  // Schedule
 ```
 
-It never fails. `out` is `{ sent, to, text }`: whether an app took it, that app's name when it is one of Mini's own ("Board"),
-and one plain sentence to show beside the button. `text` is empty when it worked and when the person pressed Cancel.
+It never fails. `out` is `{ sent, to, mark, text }`: whether an app took it, that app's name when it is one of Mini's own
+("Board"), what to keep on the record and show in place of the button ("Added to Board"), and one plain sentence to show
+beside it. `text` is empty when it worked and when the person pressed Cancel.
 
 - **Title.** One line, required for a task and an event. More than 200 characters is cut with "…", which the dialog shows.
 - **Longer text.** `notes` up to 20,000 bytes and a note's `text` up to 1 MiB. More is refused with a sentence, never cut.
@@ -66,6 +67,6 @@ before `mini.send`. Closing it means the shell, not the page, always asks for ap
 
 ## Not done
 
-- No app takes `create.event` yet, so an event gets "No app in Mini takes events yet." One that starts to take it needs no change here.
+- Schedule takes an event by opening its own form with everything filled in, so the event is kept only once it is saved there. The app then shows "Opened in Schedule", not "Added".
 - Board and Notes do not keep `back` from these intents today, so a task or a note does not lead back to the app yet.
 - `tools/e2e/builder-sends.e2e.mjs` drives the whole path in Mini's window. It is not in the gate list until it has passed there.
