@@ -78,7 +78,7 @@ export function DetailsDialog({ setup, desk, onClose }: { setup: SetupOut; desk:
     if (Object.keys(input).length) { const r = await api.call("invoices.setup.save.v1", input); onClose(); desk.did(r); await desk.reload(); } else onClose();
   });
   return (
-    <Dialog title="Your details" sub="They stand on every new invoice. Sent ones stay as they were." width={460} onClose={onClose} typed={[now, days, logo]}
+    <Dialog title="Your details" sub="They stand on every new invoice. Sent ones with a name on them stay as they were." width={460} onClose={onClose} typed={[now, days, logo]}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>Save details</BusyButton></>}>
       <form class="fields" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <ErrorNote error={error} />
