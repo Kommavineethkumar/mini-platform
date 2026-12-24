@@ -193,7 +193,7 @@ const wordsIn = (c: RuledCall): string[] => {
   if (isRecord(c.input)) for (const k of ["tool", "toolName", "method", "operation", "op"]) if (typeof c.input[k] === "string") parts.push(c.input[k] as string);
   return parts.join(".").replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !/^v\d+$/.test(w));
 };
-const BOOKS = /^(?:schedule\.event\.(?!delete|remove)|capital\.hour\.(?:plan|update|move)|trips\.(?:booking|plan)\.(?:add|update|move)|platform\.team\.meeting\.(?:invite|answer))/;
+const BOOKS = /^(?:schedule\.event\.(?!delete|remove|join|type|undo)|capital\.hour\.(?:plan|update|move)|trips\.(?:booking|plan)\.(?:add|update|move)|platform\.team\.meeting\.(?:invite|answer))/;
 const BOOK_THING = new Set(["event", "events", "meeting", "meetings", "appointment", "appointments", "booking", "bookings", "reservation", "reservations", "calendar"]);
 const BOOK_DOES = new Set(["create", "add", "book", "plan", "schedule", "set", "update", "move", "reschedule", "invite", "reserve", "insert", "new", "edit", "patch", "quick", "accept", "respond", "make"]);
 const NOT_BOOKING = new Set(["delete", "remove", "cancel", "list", "get", "search", "find", "note", "notes", "point", "undo", "restore", "read", "comment", "decline"]);
