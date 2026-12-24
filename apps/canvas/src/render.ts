@@ -470,8 +470,8 @@ function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" 
   // The line stops at its words on both sides: on a see-through frame (Liquid Glass) a patch of ground alone let it strike them out.
   const words = c.text && !editing;
   if (words) {
-    g.font = `${TEXT_SIZE}px ${pal.font}`;
-    const b = labelBox(g, c.text!, line.mid), r = line.bounds, out = 8 / zoom + ARROW;
+    g.font = `${textPx(c)}px ${pal.font}`;
+    const b = labelBox(g, c.text!, line.mid, textPx(c)), r = line.bounds, out = 8 / zoom + ARROW;
     g.save(); g.beginPath(); g.rect(r.x - out, r.y - out, r.w + out * 2, r.h + out * 2); g.rect(b.x, b.y, b.w, b.h); g.clip("evenodd");
   }
   g.beginPath();

@@ -135,7 +135,8 @@ describe("the label of a line", () => {
   it("is drawn, exported and pressed at that size, on ground as tall as its words", () => {
     const layout = new Layout(docOf(line("large"))), { g, calls } = recorder();
     draw(g, sceneOf(layout), { x: 0, y: 0, zoom: 1 }, { w: 1000, h: 600, dpr: 1 }, FIXED_PALETTE);
-    expect(calls.filter((c) => c.op === "=font").map((c) => Number.parseInt(String(c.args[0]), 10))).toEqual([24]);
+    // Once for the gap the line leaves at its words, once for the words: the same size, or the line would run into them.
+    expect(new Set(calls.filter((c) => c.op === "=font").map((c) => Number.parseInt(String(c.args[0]), 10)))).toEqual(new Set([24]));
     expect(calls.filter((c) => c.op === "fillRect").map((c) => c.args[3])).toContain(24 * LINE);
     expect(exportSvg(layout.doc, { kind: "board" }, { palette: pal, text })).toMatch(/font-size="24"[^>]*>(<tspan[^>]*>)yes/);
     const width = (t: string) => t.length * 8, under = (l: Layout) => labelUnder(l, { x: 200, y: 14 }, 1, width);
