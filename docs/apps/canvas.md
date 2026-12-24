@@ -262,7 +262,7 @@ With two or more shapes selected, align and distribute are in the toolbar's `Arr
 
 | Button | Shortcut | What it does |
 | --- | --- | --- |
-| `Tidy up` | `Alt+G` | Puts the shapes in even rows with equal gaps, in the order you read them, from the selection's top-left corner. A row stays a row and a column stays a column. The gap is the one they already use, between 12 and 64 units. It is also in the right-click menu. |
+| `Tidy up` | `Alt+G` | Puts the shapes in even rows with equal gaps, in the order you read them, from the selection's top-left corner. A row stays a row and a column stays a column. The gap is the one they already use, between 12 and 64 units. It is also in the right-click menu. With one frame selected it is `Tidy up this frame`: what is in the frame goes in rows, in as many columns as the frame has room for. |
 | `Align left` | `Alt+A` | Moves the selected shapes so their left edges line up with the leftmost edge of the selection. |
 | `Align horizontal centres` | `Alt+H` | Lines up their horizontal centres on the middle of the selection's width. |
 | `Align right` | `Alt+D` | Lines up their right edges with the rightmost edge. |
@@ -276,6 +276,7 @@ These work on the bounding box of each shape as drawn (a rotated shape by its ro
 
 ### Limits
 
+- With no neighbour's edge near, a side being resized also settles where the shape is as wide or as tall as an upright shape beside it, and a quiet mark with the size shows on both. Not while `Shift` or `Alt` is held.
 - Resizing a shape that is itself rotated snaps only its size: the width and height it is given land on the grid (multiples of 8). It does not snap to neighbours and draws no guides, because its sides are not parallel to anything a guide could mark. A size that would snap to zero is left as dragged. With snapping off the resize follows the pointer. A shape that is not rotated snaps when resized even inside a rotated frame, to its neighbours in that frame.
 - A shape that a clipping frame hides altogether is not snapped to. One that is partly hidden offers all of its edges and its centre, hidden ones included.
 - Guides are not shown to teammates, on purpose: a teammate sees the shape move and land, and a guide is a hint for the hand doing the dragging.
@@ -1453,6 +1454,7 @@ Other behaviour of editing: a new `Text` shape opens for typing immediately; any
 | Click empty ground | Clear the selection. |
 | Drag a shape | Move it, and the rest of the selection with it. |
 | Drag a handle on a single selected shape | Resize it. Dragging past the opposite edge flips it. |
+| Drag a corner of the box round several selected shapes | Resize them together: their sizes, places and the spaces between them follow the corner. `Shift` keeps the proportions, `Alt` keeps the middle where it is. With a turned shape among them the proportions always hold. |
 | Drag an end handle of a single selected connector | Re-attach or free that end. |
 | Left-drag with a drawing tool | Draw that shape, or that connector. A click without a drag places the default size. |
 | Double-click a shape | Edit its text. |
@@ -1595,6 +1597,8 @@ These keys apply while the focus is in the text box of the panel or dialog. In e
 | `F2` on a row of `Layers` | Type its name. |
 | `Alt+Up` / `Alt+Down` on a row of `Layers` | Move the shape one place, into a frame it comes to and out at its end. With several selected, all of them. |
 | Drag a row of `Layers` | Move the shape there. `Escape` leaves it where it was. |
+| The lock on a row of `Layers` | Lock the shape in place, or unlock it. A press, a selection rectangle, `Mod+A` and the arrow keys pass a locked shape by; it can still be selected from its row. What a locked frame holds can still be moved. |
+| The eye on a row of `Layers` | Hide the shape, or show it. A hidden shape is not drawn, exported or presented, and neither is what it holds or a line joined to it. |
 
 `Tab` stops once in the `Layers` list, on the row you were last on. The other board keys in the Board table above also work while the focus is there; its arrow keys go from row to row and move no shape. `Inspect` is behind the Labs setting `Labs: Review round`.
 
@@ -1697,7 +1701,7 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 
 | Feature | Files |
 |---|---|
-| Shapes, tools, connectors, snapping, align and distribute | `apps/canvas/src/App.tsx`, `tools.ts`, `model.ts`, `connector.ts`, `connectorOps.ts`, `snap.ts`, `align.ts`, `Tidy.tsx` |
+| Shapes, tools, connectors, snapping, align and distribute | `apps/canvas/src/App.tsx`, `tools.ts`, `groupResize.ts`, `layerFlags.ts`, `model.ts`, `connector.ts`, `connectorOps.ts`, `snap.ts`, `align.ts`, `Tidy.tsx` |
 | Copy, cut and paste of shapes | `apps/canvas/src/boardClipboard.ts`, `useBoardClipboard.ts` |
 | Links as cards, and drops | `apps/canvas/src/linkCards.ts`, `useBoardDrops.tsx` |
 | Where a shape came from | `apps/canvas/src/shapeSource.ts`, `useShapeSources.tsx`, `edits.ts` (`prepare`) |

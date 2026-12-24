@@ -6,7 +6,7 @@ import { computed, effect, signal } from "@preact/signals";
 import type { AppNotification, MiniEvent } from "@mini/types";
 import { api, explain } from "../api/client";
 import { announce } from "./announce";
-import { arrivalSentence, arrivals, applyPresence, markRead, mergeOrg, onlineIn, pruneBook, isDiscussion, noteTitle, sameWork, targetOf, toItems, unreadCount, workKey, type InboxItem, type InboxNote, type PresenceBook, type PresenceEvent } from "./inboxLogic";
+import { arrivalSentence, arrivals, applyPresence, markRead, mergeOrg, onlineIn, pruneBook, isDiscussion, noteTitle, quiet, sameWork, targetOf, toItems, unreadCount, workKey, type InboxItem, type InboxNote, type PresenceBook, type PresenceEvent } from "./inboxLogic";
 import { keepBack } from "./inboxMuteLogic";
 import { mutes, wireMutes } from "./inboxMutes";
 import { backWords, beyond, putAway } from "./inboxSnoozeLogic";
@@ -76,7 +76,7 @@ export async function refreshInbox(): Promise<void> {
     merged.push(...beyond(incoming, snoozes.peek(), team.account, team.org));
     inboxItems.value = merged;
     inboxError.value = null;
-    const heard = new Set(inboxHeard.peek().map((i) => i.key)), aloud = fresh.filter((i) => heard.has(i.key));
+    const heard = new Set(inboxHeard.peek().map((i) => i.key)), aloud = fresh.filter((i) => heard.has(i.key) && !quiet(i.note, noteWords.me?.(i.account)));
     // With no window in front it waits for the one catch-up (inboxCatchUp.ts).
     // During a focus block (labs.focusdim) new rows are not read out: mentions and reviews show as the band chip's soft dot.
     if (aloud.length && windowAttended() && !inboxOpen.peek() && !focusDimActive.peek()) announce(arrivalSentence(contexts.peek(), aloud, Date.now(), noteWords), { key: "inbox", coalesceMs: 6000 });
@@ -166,6 +166,12 @@ export function wireInbox(): void {
     if (ev.type === "portal.event") {
       const team = inboxTeam.peek();
       if (team && ev.account === team.account && typeof ev.orgId === "string" && bareId(ev.orgId) === bareId(team.org)) {
+        clearTimeout(readTimer);
+        readTimer = setTimeout(() => { void refreshInbox(); }, 400);
+      }
+    } else if (ev.type === "inbox.read") {
+      // A conversation was read in an app, and its rows with it.
+      if (inboxTeam.peek()?.account === ev.account) {
         clearTimeout(readTimer);
         readTimer = setTimeout(() => { void refreshInbox(); }, 400);
       }
