@@ -2,7 +2,7 @@
 //   - The sidebar's live run row names the step the run is on ("Comparing 212 rows…"), the same step title the step list
 //     shows and the island carries (platform/common.ts `islandText`), shortened to fit; "Working…" when none is known.
 //   - The footer under a finished run says how many steps it took, how long, and what it changed ("4 steps · 3s · nothing
-//     changed on your Mac"), from what the run already records: the files, notes and other items it wrote (`Run.files`,
+//     changed on your computer"), from what the run already records: the files, notes and other items it wrote (`Run.files`,
 //     told apart by their record: a path is a file, a `notes.*` record a note, anything else an item), the tabs it opened, the
 //     messages it sent, actions on pages, memories it saved and any other write. "Nothing changed" only when the record shows none and nothing
 //     in it is unknown (a local agent's own work, a write whose effect is not known, a sub-task whose record is not here).
@@ -122,7 +122,7 @@ const andList = (xs: string[]) => xs.length < 2 ? xs.join("") : `${xs.slice(0, -
 
 /**
  * "2 files written, 1 tab opened", "1 note written", "1 file and 1 note written", "6 actions on pages", "Nothing changed on
- * your Mac", or, when the record is not complete, that it is not ("Some changes may not be listed", or "…, some may not be
+ * your computer", or, when the record is not complete, that it is not ("Some changes may not be listed", or "…, some may not be
  * listed" after what is known).
  */
 export function changesLine(c: RunChanges): string {
@@ -135,8 +135,22 @@ export function changesLine(c: RunChanges): string {
     c.memories ? `${count(c.memories, "memory", "memories")} saved` : "",
     c.other ? count(c.other, "other change") : "",
   ].filter(Boolean);
-  if (!parts.length) return c.unsure ? "Some changes may not be listed" : "Nothing changed on your Mac";
+  if (!parts.length) return c.unsure ? "Some changes may not be listed" : "Nothing changed on your computer";
   return `${parts.join(", ")}${c.unsure ? ", some may not be listed" : ""}`;
+}
+
+/**
+ * What a running run says while its model call is tried again after a failed one, or nothing when it is not: the last
+ * recorded try follows a failed one, and nothing has come back or been done since it began.
+ */
+export function retryWords(run: Pick<Run, "attempts" | "steps">): string | undefined {
+  const last = run.attempts?.at(-1);
+  const before = run.attempts?.at(-2);
+  if (!last || last.endedAt !== undefined || !before?.error) return undefined;
+  if (run.steps.some((s) => (s.endedAt ?? 0) >= last.startedAt || (s.kind !== "model" && s.startedAt >= last.startedAt))) return undefined;
+  if (last.fallback) return "The model did not answer. Trying another one…";
+  if (before.errorClass === "rate_limit") return "The model is busy. Trying again…";
+  return before.errorClass === "transient" ? "The model did not answer. Trying again…" : undefined;
 }
 
 /** The steps the thread shows for a run: every step but the model's own turns. */
@@ -170,7 +184,7 @@ export function runEnd(run: Pick<Run, "startedAt"> & Partial<Pick<Run, "endedAt"
 }
 
 /**
- * The footer's words for a finished run: "3s · Nothing changed on your Mac". The time is left out for a run with no known
+ * The footer's words for a finished run: "3s · Nothing changed on your computer". The time is left out for a run with no known
  * end. The count of steps is not on the line (`stepCount` puts it in the footer's tooltip), so "step" is not a word the line
  * uses for two things. `dur` formats a length of time.
  */

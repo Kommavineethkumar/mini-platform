@@ -43,9 +43,9 @@ export function BotWhoFields({ id, d, onEdit, onPicture, onRemovePicture }: WhoP
       <fieldset class="bot-create-group">
         <legend class="lbl">Avatar</legend>
         <div class="bot-create-row">
-          <Button size="sm" icon="refresh" onClick={() => onEdit({ seed: newBotSeed(), hue: undefined })}>Shuffle</Button>
           <span class="bot-create-inline" aria-hidden="true">Colour</span>
           <Range ariaLabel="Avatar colour" min={0} max={BOT_HUES - 1} step={1} value={hue} showValue={false} onInput={(v) => onEdit({ hue: v })} />
+          <Button size="sm" icon="refresh" onClick={() => onEdit({ seed: newBotSeed(), hue: undefined })}>Shuffle</Button>
         </div>
         <div class="bot-create-row">
           <label class="bot-create-inline" for={`${id}-glyph`}>Mark</label>
@@ -79,7 +79,7 @@ export function BotFirstWordsFields({ id, d, onEdit }: FieldsProps) {
         <legend class="lbl">Starters</legend>
         <div class="muted bot-create-hint">Things to ask it, offered as buttons in an empty chat.</div>
         {STARTER_SLOTS.map((i) => (
-          <input key={i} class="inp" aria-label={`Starter ${i + 1}`} value={d.starters[i] ?? ""} maxLength={BOT_LIMITS.starter} placeholder={i === 0 ? "Summarize what changed today" : ""} onInput={(e) => setStarter(i, e.currentTarget.value)} />
+          <input key={i} class="inp" aria-label={`Starter ${i + 1}`} value={d.starters[i] ?? ""} maxLength={BOT_LIMITS.starter} placeholder={i === 0 ? "Summarize what changed today" : "Another thing to ask (optional)"} onInput={(e) => setStarter(i, e.currentTarget.value)} />
         ))}
       </fieldset>
     </>

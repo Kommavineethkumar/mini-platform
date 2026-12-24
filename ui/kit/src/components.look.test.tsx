@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ComponentChild, render } from "preact";
 import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
-import { Badge, Checkbox, Group, Segmented, Tile } from "./index";
+import { Badge, Checkbox, Field, Group, Segmented, SubNav, Tile } from "./index";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
@@ -42,7 +42,7 @@ describe("Checkbox", () => {
   });
 
   it("has its ring and ticked state in CSS, and no new rule keys on :checked", () => {
-    expect(css).toMatch(/\.mini-check > \.box \{[^}]*border-radius: var\(--r-xs\);[^}]*box-shadow: inset 0 0 0 1\.5px var\(--hair3\);[^}]*transition: background-color var\(--dur-fast\) var\(--ease\), box-shadow var\(--dur-fast\) var\(--ease\);/);
+    expect(css).toMatch(/\.mini-check > \.box \{[^}]*border-radius: var\(--r-xs\);[^}]*box-shadow: inset 0 0 0 1\.5px var\(--ctl-line\);[^}]*transition: background-color var\(--dur-fast\) var\(--ease\), box-shadow var\(--dur-fast\) var\(--ease\);/);
     expect(css).toContain(".mini-check > .box[data-checked] { background-color: var(--accent-fill); color: var(--on-accent); box-shadow: none; }");
     expect(css.match(/\.mini-check > input:checked/g)).toBeNull();
   });
@@ -158,5 +158,24 @@ describe("Segmented when its items resize", () => {
     act(() => { for (const cb of fired) cb(); });
     expect(thumb().style.width).toBe("84px");
     expect(thumb().style.transform).toBe("translateX(71px)");
+  });
+});
+
+describe("Field with an error", () => {
+  it("leaves its ring to the stylesheet, so the focus ring can replace the red one while the person types", () => {
+    mount(<Field label="Email" value="nope" error="Enter a valid email" />);
+    expect(one<HTMLInputElement>("input").getAttribute("aria-invalid")).toBe("true");
+    expect(one<HTMLInputElement>("input").style.boxShadow).toBe("");
+    const controls = readFileSync("src/controls.css", "utf8");
+    // The focus rule comes last, after the 1x form of the red ring, at the same weight or more.
+    expect(controls.indexOf('.inp[aria-invalid="true"]:focus {')).toBeGreaterThan(controls.lastIndexOf('.inp[aria-invalid="true"], .mini-color'));
+  });
+});
+
+describe("SubNav count", () => {
+  it("is the shared count pill, drawn by its class", () => {
+    mount(<SubNav items={[{ value: "a", label: "Requests", icon: "inbox", right: 3 }]} value="a" onChange={() => {}} />);
+    expect(one<HTMLElement>(".mini-subnav-n").textContent).toBe("3");
+    expect(one<HTMLElement>(".mini-subnav-n").getAttribute("style")).toBeNull();
   });
 });

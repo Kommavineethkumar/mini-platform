@@ -15,6 +15,8 @@
   --mat-chrome: color-mix(in srgb, var(--pop) 97%, transparent);
   --menu-bg: var(--mat-thin);
 }
+/* Linux gets a tinted solid (as the kit's materials there): with no blur drawn, the words behind a menu or the palette read through it. */
+:root[data-overlays-lifted][data-platform="linux"]:not([data-transparency="reduced"]):not([data-contrast="more"]) :is(.mini-menu, .mini-toast, .palette, .collab-pop, .mini-dialog, .mini-sheet) { --mat-thin: var(--pop); --mat-regular: var(--pop); --mat-chrome: var(--pop); }
 
 /* ---------------------------------------------------------------- the chrome behaves like a Mac app's
    No text selection outside content, the arrow cursor. Fields and code stay selectable. */

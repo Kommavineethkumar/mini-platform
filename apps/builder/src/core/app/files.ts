@@ -64,7 +64,7 @@ export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_L
         canvas.height = Math.max(1, Math.round(picture.naturalHeight * scale));
         const pen = canvas.getContext("2d");
         if (!pen) return done(null);
-        // A see-through picture would turn black as a JPEG.
+        // style-ok: the paper under a picture. A see-through picture would turn black as a JPEG.
         pen.fillStyle = "#fff";
         pen.fillRect(0, 0, canvas.width, canvas.height);
         pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
