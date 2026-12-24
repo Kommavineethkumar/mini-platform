@@ -13404,6 +13404,13 @@
           "default": false
         },
         {
+          "key": "labsSortTogether",
+          "type": "boolean",
+          "title": "Labs: Sort together",
+          "description": "See other people's hands while the session sorts its cards: a card someone is dragging glides across the board in their colour with their name on it, the place it came from stays outlined, and a card it is about to go into a stack with is ringed; when it lands, the stack settles. Find groups, in the session's More menu, offers the groups the board sees and gathers each into a named stack with one press, with one Undo. Nothing about hands is stored. Card stacks come with this switch (drag a card onto another, or use its menu). Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTrail",
           "type": "boolean",
           "title": "Labs: Where work has been",
