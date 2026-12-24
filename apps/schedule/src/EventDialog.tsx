@@ -54,6 +54,8 @@ export interface EventDialogProps {
   openLinks?: (urls: string[], name: string, current: () => boolean) => Promise<OpenedLinks>;
   /** "Find a time" (Labs): what to show for the people on the event. `pick` fills in the date, the start and the end. */
   finder?: ((value: ScheduleEvent, pick: (span: Span) => void, series: boolean) => ComponentChildren) | undefined;
+  /** "Second clock" (Labs): the chosen time, in words, in another zone. */
+  elsewhere?: ((span: Span) => string) | undefined;
 }
 
 const KIND_ITEMS = KINDS.map((k) => ({ value: k, label: <span class="kind-item"><Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}</span> }));
@@ -80,7 +82,7 @@ const hasExtras = (d: Draft): boolean =>
   d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || !!d.notes.trim();
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, finder }: EventDialogProps) {
+export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, finder, elsewhere }: EventDialogProps) {
   const [draft, setDraft] = useState(initial);
   const currentDraft = useRef(initial);
   const openingDraft = useRef(initial);
@@ -384,6 +386,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
             <Field label="Ends" type="time" value={draft.end} onInput={(end) => patch({ end })} disabled={readOnly} hint={endHint} />
           </div>
           {when && <p class="when-said" aria-live="polite">{when}</p>}
+          {when && value && elsewhere && <p class="when-said">{elsewhere(value)}{draft.repeat !== "none" ? ", on its first day" : ""}</p>}
           {!moreOpen && finding}
           {savedTiming && draft.visibility === initial.visibility && <section aria-label="Saved timing changes" class="when-said" role="status">
             {savedTiming === "unavailable" ? <p>The latest saved time can’t be confirmed here.</p> : <>

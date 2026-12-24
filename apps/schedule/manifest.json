@@ -398,6 +398,13 @@
       "default": false
     },
     {
+      "key": "labsSecondClock",
+      "type": "boolean",
+      "title": "Labs: Second clock",
+      "description": "Choose one more city or time zone and give it a short name: the Week and Day views then show its time beside each hour, and an event says when it is there, with the day when it is another one. Each day is worked out on its own, so half-hour zones and changes of clocks are right. The choice stays on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "meetingReminders",
       "type": "boolean",
       "title": "Remind me before my events",

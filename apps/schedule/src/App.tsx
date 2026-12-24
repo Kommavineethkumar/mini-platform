@@ -16,6 +16,8 @@ import { River } from "./RiverView";
 import { FindTime } from "./FindTimeView";
 import { HoldFocusLine } from "./HoldFocusLine";
 import { NO_LABS, labsOf } from "./labs";
+import { spanIn } from "./secondClock";
+import { useSecondClock } from "./SecondClockView";
 import { ImportDialog } from "./ImportDialog";
 import { MonthGrid } from "./MonthGrid";
 import { downloadText, eventsSaid } from "./calendarFile";
@@ -222,6 +224,7 @@ export function App() {
   const riverRef = useRef(river);
   // Schedule's other Labs switches (labs.ts), followed live with the River's.
   const [labs, setLabs] = useState(() => { try { return labsOf(mini.settings); } catch { return NO_LABS; } });
+  const { clock: secondClock, dialog: clockDialog } = useSecondClock(labs.secondClock, now, hour12);
   // Which way the river runs, remembered on this device (a narrow pane always runs down, whatever is chosen).
   const [riverLayout, setRiverLayout] = useState<RiverLayout>("vertical");
   const riverLayoutChosen = useRef(false);
@@ -1095,6 +1098,9 @@ export function App() {
     setBannerPick({ keys: bannerKeys, key: after.key });
   };
 
+  const otherZone = secondClock?.choice;
+  const elsewhere: EventDialogProps["elsewhere"] = otherZone ? (span) => spanIn(span, otherZone, hour12) : undefined;
+
   // "Find a time" (Labs, findTime.ts): goes by what is on this schedule and in the Only me room, never the event being edited.
   const finderFor = (id: string): EventDialogProps["finder"] => labs.findTime ? (value, onPick, series) => (
     <FindTime value={value} except={id} series={series} stored={stored} me={me} onlyMe={privateRoom !== null} offline={rs.status === "offline"}
@@ -1302,6 +1308,7 @@ export function App() {
             sharedMilestones={portfolio.milestones}
             now={now}
             hour12={hour12}
+            secondClock={secondClock}
             readOnly={!canCreate}
             draftAudience={defaultVisibility}
             onOpen={(id) => { const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}
@@ -1320,6 +1327,7 @@ export function App() {
         </>
       )}
 
+      {clockDialog}
       {importReview && (
         <ImportDialog fileName={importReview.fileName} read={importReview.read} plan={importReview.plan} onlyMe={importReview.private}
           onImport={() => runImport(importReview)} onClose={() => setImportReview(null)} />
@@ -1332,6 +1340,7 @@ export function App() {
           onSave={(value, visibility) => saveNew(open, value, visibility)}
           openLinks={openMeetingLinks}
           finder={finderFor(open.id)}
+          elsewhere={elsewhere}
           onClose={() => setOpen(null)}
         />
       )}
@@ -1347,6 +1356,7 @@ export function App() {
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
           openLinks={openMeetingLinks}
           finder={finderFor(editing.id)}
+          elsewhere={elsewhere}
           onClose={() => setOpen(null)}
         />
       )}
