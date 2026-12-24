@@ -6,8 +6,9 @@
 //   Runs      `agent.runs.list.v1`, the same latest 20 that Today reads: runs whose status is done and that ended today.
 //   Board     `teamboard.tasks.list.v1`: tasks carry when they last changed, not when they were completed, so the finished line
 //             says "in Done, changed today" and nothing stronger. In a team workspace only tasks assigned to the person are asked for.
-//   Schedule  `schedule.events.list.v1` for tomorrow. An event only the person can see comes back without its title; Schedule's
-//             own widget (which the Dashboard may show) names it when it is among its rows.
+//   Schedule  `schedule.day.v1` for tomorrow, with titles unless the person turned them off in Schedule's settings. A Schedule
+//             without it is asked for `schedule.events.list.v1`: an event only the person can see then comes back without its title,
+//             and Schedule's own widget (which the Dashboard may show) names it when it is among its rows.
 // In an organisation's workspace the host lists no widget of Focus, an app for the person alone, so its blocks are left out there too.
 // An app that is not installed is left out. One that could not be read is named in one quiet line, never shown as "nothing".
 import type { RequestsResult } from "../client";
@@ -38,7 +39,7 @@ export interface WrapInput {
   focus: WrapSource;
   board: WrapSource;
   schedule: WrapSource;
-  /** Schedule's "Up next" widget, read only when tomorrow's first event has no title of its own. */
+  /** Schedule's "Up next" widget, read only when a Schedule without `schedule.day.v1` gives tomorrow's first event no title. */
   next?: WidgetData;
 }
 

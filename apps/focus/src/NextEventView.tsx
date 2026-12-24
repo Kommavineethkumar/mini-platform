@@ -6,7 +6,7 @@ import { timeOfDay } from "./BarDryRun";
 import { useMinute } from "./BlockPlanView";
 import { actionIds, personalPlace, samePlace, type TaskPlace } from "./focusTasks";
 import { here } from "./FocusTasksView";
-import { AHEAD_MS, askFor, cutShort, cutWords, eventsOf, EVENTS_ACTION, idleWords, inWords, nextOf, runningWords, untilMinutes, untilTime, type DayEvent } from "./nextEvent";
+import { AHEAD_MS, askFor, cutShort, cutWords, DAY_ACTION, eventsOf, EVENTS_ACTION, idleWords, inWords, nextOf, runningWords, untilMinutes, untilTime, type DayEvent } from "./nextEvent";
 
 const NONE: DayEvent[] = [];
 /** A time inside a sentence: "11:00 AM" stays on one line. */
@@ -27,7 +27,10 @@ export function useDayEvents(turn: string | undefined): DayEvent[] {
     // Mini is asked which actions are here first, so a Schedule that is not installed is never asked.
     const ids = await Promise.resolve().then(() => mini.cap("actions.invoke", "list", {})).then(actionIds, () => null);
     if (!current()) return;
-    const answer = ids?.has(EVENTS_ACTION) ? await mini.call<unknown>(EVENTS_ACTION, askFor(Date.now())).catch(() => null) : null;
+    const ask = (action: string) => mini.call<unknown>(action, askFor(Date.now())).catch(() => null);
+    const day = ids?.has(DAY_ACTION) ? await ask(DAY_ACTION) : null;
+    if (!current()) return;
+    const answer = day ?? (ids?.has(EVENTS_ACTION) ? await ask(EVENTS_ACTION) : null);
     if (current()) setRead({ place, events: eventsOf(answer, !personalPlace(place)) });
   };
   const on = turn !== undefined;

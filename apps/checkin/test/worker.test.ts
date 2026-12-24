@@ -29,6 +29,13 @@ function context(store = new Map<string, unknown>()) {
 describe("worker actions", () => {
   it("implements the declared actions", () => expect(Object.keys(worker).sort()).toEqual(manifest.actions.map(a => a.id).sort()));
   it("drafts from the current user's board", async () => { const { ctx, calls } = context(); expect(await worker["checkin.draft.v1"]({}, ctx)).toMatchObject({ done: "- Finished", suggestedHealth: "on_track" }); expect(calls).toEqual([{ action: "teamboard.tasks.list.v1", input: { assignee: "me" } }]); });
+  it("no action asks Schedule for anything: whoever runs it would get the titles Schedule gives Check-ins", async () => {
+    for (const [id, run] of Object.entries(worker)) {
+      const { ctx, calls } = context();
+      await Promise.resolve().then(() => (run as (i: unknown, c: WorkerCtx) => unknown)({ done: "x", health: "on_track" }, { ...ctx, actor: { kind: "app", appId: "com.acme.other" } })).catch(() => {});
+      expect(JSON.stringify(calls), id).not.toContain("schedule.");
+    }
+  });
   it("keeps both worker posts when both read the same missing history before writing", async () => {
     const a = context(), b = context(a.store);
     const submit = (ctx: WorkerCtx, done: string) => worker["checkin.post.v1"]({ done, health: "on_track" }, ctx);

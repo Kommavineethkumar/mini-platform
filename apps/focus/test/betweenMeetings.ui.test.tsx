@@ -9,7 +9,7 @@ import * as labs from "../src/labs";
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labHost")).host.mini }));
 const { App } = await import("../src/App");
 
-const LIST = "schedule.events.list.v1";
+const LIST = "schedule.events.list.v1", DAY = "schedule.day.v1";
 const at = (h: number, m = 0, s = 0) => new Date(2026, 5, 3, h, m, s);
 const event = (title: string, start: string, more = {}) => ({ id: title, title, start: `2026-06-03T${start}`, end: `2026-06-03T${start}`, ...more });
 let root: HTMLDivElement;
@@ -40,6 +40,25 @@ describe("before a block", () => {
     await press(`Focus until ${t(at(10, 55))}`);
     expect(session()).toMatchObject({ title: "Pricing copy", durationMin: 38, status: "active" });
     expect(line()).toBeUndefined();
+  });
+
+  it("names an Only me event when Schedule gives the day to Mini's own screens, and keeps its title nowhere", async () => {
+    host.state.actions.set(DAY, () => ({ events: [{ title: "Dentist", start: "2026-06-03T11:00", end: "2026-06-03T11:45", mine: true, private: true }], now: "", truncated: false }));
+    schedule({ title: "A private event", start: "2026-06-03T11:00", busy: true });
+    await mount();
+    expect(host.callsTo(DAY).map((c) => c.input)).toEqual([{ from: "2026-06-03", to: "2026-06-03", limit: 100 }]);
+    expect(host.callsTo(LIST)).toEqual([]);
+    expect(line()).toBe(`Dentist starts at ${t(at(11))}, in 43 minutes.`);
+    await press(`Focus until ${t(at(10, 55))}`);
+    expect(session().status).toBe("active");
+    expect(JSON.stringify([...host.store()])).not.toContain("Dentist");
+  });
+
+  it("reads the list every app may read when Schedule refuses the day, and says no more than it does", async () => {
+    host.state.actions.set(DAY, () => { throw new Error("Refused"); });
+    schedule({ title: "A private event", start: "2026-06-03T11:00", busy: true });
+    await mount();
+    expect(line()).toBe(`Something on your schedule starts at ${t(at(11))}, in 43 minutes.`);
   });
 
   it("stands alone when too little time is left, and says nothing past three hours or without an event", async () => {
@@ -90,6 +109,12 @@ describe("before a block", () => {
     schedule(event("Sales sync", "10:40", { yours: false }), event("Town hall", "11:00"), { title: "A private event", start: "2026-06-03T12:00", busy: true });
     await mount();
     expect(line()).toBe(`On the team schedule, Town hall starts at ${t(at(11))}, in 43 minutes.`);
+    host.state.actions.set(DAY, () => ({ events: [event("Sales sync", "10:40", { mine: false }), event("Town hall", "10:50"), event("Dentist", "11:30", { mine: true, private: true })] }));
+    await act(async () => host.emit("visibility", true)); await flush();
+    expect(line()).toBe(`On the team schedule, Town hall starts at ${t(at(10, 50))}, in 33 minutes.`);
+    host.state.actions.set(DAY, () => ({ events: [event("Dentist", "11:30", { mine: true, private: true })] }));
+    await act(async () => host.emit("visibility", true)); await flush();
+    expect(line()).toBe(`Dentist starts at ${t(at(11, 30))}, in 1 hour 13 minutes.`);
   });
 });
 

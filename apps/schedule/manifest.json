@@ -262,6 +262,74 @@
       "handler": "worker"
     },
     {
+      "id": "schedule.day.v1",
+      "title": "My day, for Mini's own screens",
+      "description": "The person's events for a few days with their titles, for Focus, Capital, Check-ins and the Dashboard to show on this device. Refused to every other app, to assistants and to guests, which read schedule.events.list.v1 instead. Same days and limits as that action. Titles, times and kinds only: no notes, links or people.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Optional. First day, YYYY-MM-DD, local. Default today."
+          },
+          "to": {
+            "type": "string",
+            "description": "Optional. Last day, YYYY-MM-DD, local, included. Default six days after from. At most 31 days from from."
+          },
+          "limit": {
+            "type": "number",
+            "description": "Optional. Most events to return. Default 40, at most 100."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {"type": "string"},
+                "start": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"},
+                "end": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"},
+                "day": {"type": "string", "description": "YYYY-MM-DD"},
+                "kind": {"type": "string"},
+                "mine": {"type": "boolean", "description": "whether the person hosts it or was asked to it; left out when Schedule does not know"},
+                "private": {"type": "boolean", "description": "true for an Only me event, which must not be shown to anyone else"},
+                "busy": {"type": "boolean", "description": "true for an Only me event whose title is kept back"}
+              }
+            }
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "now": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "incomplete": {
+            "type": "boolean"
+          },
+          "problem": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "events",
+          "now",
+          "truncated"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "schedule.event.create.v1",
       "title": "Add an event to my schedule",
       "description": "Adds one event to the person's Schedule as an Only me event: nobody else sees it, nobody is invited, and a team schedule is never touched. Give a title, the local date (YYYY-MM-DD) and the start time (HH:mm, 24-hour). minutes is the length: default 30, at least 5 (use 5 for a reminder). Optional notes and an https link. Needs Schedule to be open; Mini opens it. Asking twice for the same event adds it once. If the answer says reminders are off, tell the person.",
@@ -734,6 +802,13 @@
       "title": "Remind me before my events",
       "description": "Shows a card at the top of Mini 5 minutes before an event of yours starts, counting down to the start. Team events show their title, who is coming and a Join button when the event has a call. A private event shows no title and no Join button. Works while Mini is open; open Schedule once after you turn it on.",
       "default": false
+    },
+    {
+      "key": "titlesInApps",
+      "type": "boolean",
+      "title": "Show my event titles in Focus, Capital, Check-ins and the Dashboard",
+      "description": "They stay on this device. When this is off, only the Up next widget and the Dashboard's Today card still name your Only me events.",
+      "default": true
     },
     {
       "key": "chatReadsPrivate",

@@ -1,0 +1,44 @@
+// The day with its titles (schedule.day.v1) reaches the Dashboard's own card and nothing else. A tile's action can be chosen by an
+// assistant (dashboard.widget.add.v1), and what tiles show is handed to whoever calls dashboard.widgets.read.v1: a tile that could
+// read the day would carry the titles of Only me events to them.
+import { beforeEach, expect, it, vi } from "vitest";
+
+const calls: { action: string; input: unknown }[] = [];
+let here: { id: string; sideEffect: string }[] = [];
+vi.mock("@mini/sdk", () => {
+  const answer = async (action: string, input: unknown) => { calls.push({ action, input }); return { status: "ok", output: { events: [{ title: "Dentist" }] } }; };
+  return { mini: { hostUrl: "http://host", request: async (_m: string, path: string) => (path.startsWith("/api/v1/actions") ? { actions: here } : {}), invoke: answer, call: async (a: string, i: unknown) => (await answer(a, i)).output } };
+});
+const { createHost } = await import("../src/host");
+const { Store } = await import("../src/store");
+const host = () => createHost({ token: () => "t", hostUrl: () => "http://host" } as never);
+const DAY = "schedule.day.v1";
+
+beforeEach(() => { calls.length = 0; here = [{ id: DAY, sideEffect: "none" }, { id: "schedule.events.list.v1", sideEffect: "none" }]; });
+
+it("only its own read asks for the day; a widget's read, a pinned button and the list of actions do not know it", async () => {
+  const h = host();
+  await expect(h.invokeRead(DAY, {})).rejects.toMatchObject({ code: "forbidden" });
+  await expect(h.invokePerson(DAY, {})).rejects.toMatchObject({ code: "forbidden" });
+  expect(calls).toEqual([]);
+  expect((await h.actions()).map((a) => a.id)).toEqual(["schedule.events.list.v1"]);
+  expect(await h.readDay?.({ from: "2026-01-15" })).toEqual({ events: [{ title: "Dentist" }] });
+  expect(calls).toEqual([{ action: DAY, input: { from: "2026-01-15" } }]);
+});
+
+it("does not ask a Schedule that has no such action", async () => {
+  here = [{ id: "schedule.events.list.v1", sideEffect: "none" }];
+  expect(await host().readDay?.({})).toBeNull();
+  expect(calls).toEqual([]);
+});
+
+it("a widget an assistant queued for the day shows a refusal and no title", async () => {
+  const mem = new Map<string, unknown>([["dashboard.v1", { v: 1, items: [{ id: "i1", ref: { t: "custom", id: "c1" }, size: "m" }], customs: { c1: { id: "c1", title: "My day", source: { action: DAY }, template: "list", map: { items: "events", item: { title: "title" } }, refreshSec: 0 } }, edited: true, seeded: [] }]]);
+  const store = new Store({ host: host(), kv: { get: async (k: string) => mem.get(k) ?? null, set: async (k: string, v: unknown) => { mem.set(k, v); } }, saveDelayMs: 0 } as never);
+  await store.load();
+  store.refresh("i1");
+  await vi.waitFor(() => expect(store.state("i1").value.status).toBe("error"));
+  expect(store.state("i1").value.data).toBeUndefined();
+  expect(calls.some((c) => c.action === DAY)).toBe(false);
+  store.dispose();
+});
