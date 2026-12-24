@@ -18,3 +18,8 @@
 .sc-ask { flex: 1; align-self: center; font-size: var(--fs-sm); }
 .sc-want { display: flex; align-items: flex-end; gap: var(--sp-2); }
 .sc-want > :first-child { flex: 1; min-width: 0; }
+.sc-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-1) var(--sp-3); margin: 0; font-size: var(--fs-sm); }
+.sc-facts dt { color: var(--muted); }
+.sc-facts dd { margin: 0; overflow-wrap: anywhere; }
+.sc-file { display: none; }
+.sc-take { margin-top: var(--sp-2); }

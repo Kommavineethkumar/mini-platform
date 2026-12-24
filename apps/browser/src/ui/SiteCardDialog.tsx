@@ -2,15 +2,17 @@
 // click parts of the page (siteCardEdit.ts), name them, and see the card filled from the open page, drawn as the sidebar draws it.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Icon, IconButton, Select, Toggle, WidgetBody, type WgData } from "@mini/kit";
-import { MAX_PARTS, READY_KINDS, READY_WORDS, SAY, answerFor, type CardAnswer } from "../core/siteCards";
+import { MAX_PARTS, READY_KINDS, READY_WORDS, SAY, answerFor, type CardAnswer, type SiteCard } from "../core/siteCards";
 import { quietToast } from "../live";
 import { mini } from "../mini";
 import {
   addPart, cardDraft, cardPicking, closeCardDraft, describeAsk, draftCard, dropPart, labelPart, nameCard, placeCard, removeDraftCard, saveCardDraft, startCardDraft, whereChoices,
   type AddOutcome, type CardDraft, type Where,
 } from "../siteCardEdit";
+import { cardIncoming, openCardFile, saveCardFile } from "../siteCardFile";
 import { readPage, removeSiteCard, setReadyCard, siteCards } from "../siteCards";
 import { useOcclusion } from "../tabActions";
+import { SiteCardFileDialog } from "./SiteCardFileDialog";
 import "./SiteCardDialog.css";
 
 /** How often the preview reads the page again while the dialog is open. */
@@ -28,6 +30,8 @@ function tellAdd(o: AddOutcome): void {
 export function SiteCardDialog({ front }: { front: string | undefined }) {
   useEffect(() => startCardDraft(), []);
   const draft = cardDraft.value;
+  // A card from a file is looked at on its own: it covers the list it was opened from, which is there again after.
+  if (cardIncoming.value) return <SiteCardFileDialog front={front} />;
   if (!draft || cardPicking.value || draft.tabId !== front) return null;
   return <Editor draft={draft} />;
 }
@@ -122,6 +126,9 @@ function Editor({ draft }: { draft: CardDraft }) {
     setBusy(false);
     if (ok) quietToast("Card removed."); else setError("The card couldn't be removed. Try again.");
   };
+  const picker = useRef<HTMLInputElement>(null);
+  const take = async (f: File | undefined) => { setError(""); if (f) setError((await openCardFile(f)) ?? ""); };
+  const share = (c: SiteCard) => { if (saveCardFile(c)) quietToast("Card saved as a file. It holds the site and the parts, and nothing the page says."); else setError("The file couldn't be saved here."); };
   const quietly = async (p: Promise<boolean>) => { if (!(await p.catch(() => false))) mini.ui.toastError("That couldn't be saved. Try again."); };
 
   return (
@@ -132,6 +139,7 @@ function Editor({ draft }: { draft: CardDraft }) {
         <Button kind="danger" onClick={closeCardDraft}>Close without saving</Button>
       </> : <>
         {draft.id && <Button kind="ghost" onClick={remove} disabled={busy}>Remove card</Button>}
+        {draft.id && !draft.changed && <Button kind="ghost" onClick={() => { const c = saved.cards.find((x) => x.id === draft.id); if (c) share(c); }} disabled={busy}>Save as a file</Button>}
         <span style={{ flex: 1 }} />
         <Button onClick={close} disabled={busy}>Cancel</Button>
         {draft.parts.length === 0 ? <Button kind="primary" onClick={add} disabled={busy}>Pick a part of the page</Button> : <Button kind="primary" onClick={save} disabled={busy || !ready}>Save card</Button>}
@@ -162,8 +170,12 @@ function Editor({ draft }: { draft: CardDraft }) {
         <details class="sc-more">
           <summary>Your other cards and ready-made ones</summary>
           {others.length > 0 && <ul class="sc-list" aria-label="Your other cards">
-            {others.map((c) => <li key={c.id}><span class="sc-line"><strong>{c.name}</strong><span>{c.match.host}{c.match.path ?? ""}</span></span><IconButton icon="x" label={`Remove the card ${c.name}`} onClick={() => void quietly(removeSiteCard(c.id))} /></li>)}
+            {others.map((c) => <li key={c.id}><span class="sc-line"><strong>{c.name}</strong><span>{c.match.host}{c.match.path ?? ""}{c.from === "file" ? " · from a file" : ""}</span></span><IconButton icon="download" label={`Save the card ${c.name} as a file`} onClick={() => share(c)} /><IconButton icon="x" label={`Remove the card ${c.name}`} onClick={() => void quietly(removeSiteCard(c.id))} /></li>)}
           </ul>}
+          <div class="sc-take">
+            <Button size="sm" onClick={() => picker.current?.click()}>Add a card from a file…</Button>
+            <input ref={picker} class="sc-file" type="file" accept=".json,application/json" tabIndex={-1} aria-hidden="true" onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; void take(f); }} />
+          </div>
           <ul class="sc-list" aria-label="Ready-made cards">
             {READY_KINDS.map((k) => <li key={k}><span class="sc-line"><strong>{READY_WORDS[k].name}</strong><span>{READY_WORDS[k].on}</span></span><Toggle on={!saved.off.includes(k)} label={`${READY_WORDS[k].name} card`} onChange={(on) => void quietly(setReadyCard(k, on))} /></li>)}
           </ul>
