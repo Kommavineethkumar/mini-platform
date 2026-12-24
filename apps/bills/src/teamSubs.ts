@@ -5,11 +5,12 @@
 // `u:<subscription>~<person>`, which only that person writes. What it cost before is one more, `p:<subscription>`, and
 // how many seats are paid for another, `n:<subscription>`. One the team is only asked
 // to pay for is under `s:<id>` too, as a wish (wishes.ts). Whoever looks after one may ask everyone whether they use it: `q:<subscription>`
-// (asking.ts). The room lets everyone who may write change every entry: that whoever
+// (asking.ts), and whoever can not look after one any more says so in `o:<subscription>` (keeper.ts). The room lets everyone who may write change every entry: that whoever
 // looks after a subscription decides about it is the team's agreement, shown and kept to here, not a lock. Mini pays and cancels nothing.
 import { hasCardNumber, perYear } from "./core";
 import { currencyOf, isCurrency } from "./currencies";
 import { addDays, compareDays, dateText, dayOfMonth, daysBetween, isDay, monthsBetween, monthsOn, rhythmText, type Unit, whenText } from "./days";
+import { NEEDS, type Offer, offerIsOver, offerOf } from "./keeper";
 import { type Cash, MAX_WHOLE } from "./money";
 
 export const ROOM = "subscriptions";
@@ -57,7 +58,7 @@ export interface Prices { kind: "prices"; past: Past[] }
 export interface Seats { kind: "seats"; count: number }
 /** Everyone is asked whether they use it. */
 export interface Question { kind: "question"; by: Person; on: string }
-export type Value = Sub | Wish | Use | Prices | Seats | Question;
+export type Value = Sub | Wish | Use | Prices | Seats | Question | Offer;
 export interface Entry { id: string; value: Value; seq: number; by: string; at: number; pending?: boolean }
 
 export type Where = "decide" | "cancel" | "running" | "over";
@@ -76,6 +77,8 @@ export interface Row {
   seats?: number;
   /** Who asked everyone whether they use it, as the entry says it. */
   question?: Question & { seq: number; at: number };
+  /** Somebody else is wanted to look after it. */
+  offer?: Offer;
 }
 
 export const subKey = (id: string): string => `s:${id}`;
@@ -108,6 +111,7 @@ export function entryProblem(id: string, value: unknown): string | null {
     && value.past.every((p, i, all) => isObj(p) && only(p, ["amount", "currency", "until"]) && priced(p) && isDay(p.until) && (i === 0 || p.until <= all[i - 1].until)) ? null : "Not what it cost before";
   if (id.startsWith("n:")) return value.kind === "seats" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "count"]) && whole(value.count, 1, SEATS_MAX) ? null : "Not a number of seats";
   if (id.startsWith("q:")) return value.kind === "question" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "by", "on"]) && person(value.by) && isDay(value.on) ? null : "Not a question to everyone";
+  if (id.startsWith("o:")) return value.kind === "offer" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "id", "name", "on", "of"]) && person(value) && isDay(value.on) && typeof value.of === "string" && value.of !== "" && value.of.length <= ID_MAX ? null : "Not one to look after";
   if (!id.startsWith("s:") || id.length < 3 || id.length > ID_MAX || id.includes("~")) return "Not a subscription";
   if (value.kind === "wish") return only(value, ["kind", "name", "amount", "currency", "every", "unit", "about", "by", "on", "no"]) && line(value.name, NAME_MAX) && maybe(value.about, (v) => line(v, ABOUT_MAX)) && priced(value) && rhythm(value) && person(value.by) && isDay(value.on)
     && maybe(value.no, (v) => isObj(v) && only(v, ["id", "name", "on"]) && person(v) && isDay(v.on)) ? null : "Not what somebody asks for";
@@ -163,13 +167,14 @@ export function rowsOf(entries: readonly Entry[], today: string): Row[] {
   const users = usersOf(entries), before = new Map(entries.flatMap((e) => (e.value.kind === "prices" ? [[subKey(e.id.slice(2)), e.value.past] as const] : [])));
   const questions = new Map(entries.flatMap((e) => (e.value.kind === "question" ? [[subKey(e.id.slice(2)), { ...e.value, seq: e.seq, at: e.at }] as const] : [])));
   const seats = new Map(entries.flatMap((e) => (e.value.kind === "seats" ? [[subKey(e.id.slice(2)), e.value.count] as const] : [])));
+  const offers = new Map(entries.flatMap((e) => (e.value.kind === "offer" ? [[subKey(e.id.slice(2)), e.value] as const] : [])));
   return entries.flatMap((e): Row[] => (e.value.kind !== "sub" ? [] : [{
-    key: e.id, seq: e.seq, sub: e.value, ...stand(e.value, today), users: users.get(e.id) ?? [], past: before.get(e.id) ?? [], ...(seats.has(e.id) ? { seats: seats.get(e.id) } : {}), ...(questions.has(e.id) ? { question: questions.get(e.id) } : {}),
+    key: e.id, seq: e.seq, sub: e.value, ...(offerOf(e.value, offers.get(e.id)) ? { offer: offers.get(e.id) } : {}), ...stand(e.value, today), users: users.get(e.id) ?? [], past: before.get(e.id) ?? [], ...(seats.has(e.id) ? { seats: seats.get(e.id) } : {}), ...(questions.has(e.id) ? { question: questions.get(e.id) } : {}),
   }])).sort((a, b) => (a.where === "over" && b.where === "over" ? compareDays(b.sub.over, a.sub.over) : compareDays(a.where === "running" ? a.next : a.by, b.where === "running" ? b.next : b.by)) || a.sub.name.localeCompare(b.sub.name) || a.key.localeCompare(b.key));
 }
-/** What I wrote about subscriptions that are no longer here. */
+/** What I wrote about subscriptions that are no longer here, or that somebody else looks after now. */
 export const leftOver = (entries: readonly Entry[], me: string): string[] =>
-  entries.filter((e) => ((e.value.kind === "use" && e.id.endsWith(`~${me}`)) || (["prices", "seats", "question"].includes(e.value.kind) && e.by === me)) && !entries.some((s) => s.id === `s:${e.id.slice(2).split("~")[0]}`)).map((e) => e.id);
+  entries.filter((e) => ((e.value.kind === "use" && e.id.endsWith(`~${me}`)) || (["prices", "seats", "question"].includes(e.value.kind) && e.by === me)) && !entries.some((s) => s.id === `s:${e.id.slice(2).split("~")[0]}`) || (e.by === me && offerIsOver(e, entries))).map((e) => e.id);
 
 // ---------------------------------------------------------------- who does what
 
@@ -216,7 +221,6 @@ export const showsCard = (about: string): boolean => hasCardNumber(about, true);
 
 /** "every year", "every 3 months". */
 export const howOften = (sub: Sub): string => rhythmText(sub.every, sub.unit);
-export const keeperText = (sub: Sub, me: Person): string => (sub.owner.id === me.id ? "you look after it" : `${sub.owner.name} looks after it`);
 /** "3 use it", "nobody uses it"; nothing while nobody said. */
 export function usersText(users: readonly User[]): string {
   const yes = users.filter((u) => u.uses).length;
@@ -248,7 +252,7 @@ export function holds(query: string, texts: readonly (string | undefined)[]): bo
   return fold(query).split(/\s+/).every((w) => all.includes(w));
 }
 /** The subscriptions that hold every word of `query`: in the name, in what the team should know, or as somebody who looks after it or says anything about using it. */
-export const search = (rows: readonly Row[], query: string): Row[] => rows.filter(({ sub, users }) => holds(query, [sub.name, sub.about, sub.owner.name, ...users.map((u) => u.name)]));
+export const search = (rows: readonly Row[], query: string): Row[] => rows.filter(({ sub, users, offer }) => holds(query, [sub.name, sub.about, sub.owner.name, offer && NEEDS, ...users.map((u) => u.name)]));
 /** "up from ₹999", with the price as `say` writes it. Empty when it never changed, or is another amount each time. */
 export function changeText({ sub, past }: Pick<Row, "sub" | "past">, say: (amount: number, currency: string) => string): string {
   const [last] = past;

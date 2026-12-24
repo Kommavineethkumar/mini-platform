@@ -43,7 +43,7 @@ The look is the same as any activity: `kind`, `title`, `subtitle`, `icon`, `tint
 | `expiresSec` | 30 to 28 800, default 900. Mini takes the alert away then. You cannot end it yourself; the person can dismiss it. |
 | `actions[].action` | One of **your own** actions. The press runs it as the person, so approvals and rules apply. `input` may use `{field}` in its text. Without `action`, your app gets `command activity.action {id, action}` (and is opened if it was not running). |
 
-An entry you start yourself with `mini.activities.start` (or `notify/activity` in a worker) takes the same two fields: `actions: [{ id: "pause", label: "Pause", action: "timer.pause.v1", input: {} }]`. The press runs that action as the person and opens nothing. Only your own declared actions are accepted, and the button is off while Mini is locked or Presenting. An older Mini ignores the two fields and sends your app `activity.action` instead, so keep an `onAction` handler that runs the same.
+An entry you start yourself with `mini.activities.start` (or `notify/activity` in a worker) takes the same two fields: `actions: [{ id: "pause", label: "Pause", action: "timer.pause.v1", input: {} }]`. The press runs that action as the person and opens nothing. Only your own declared actions are accepted, and the button is off while Mini is locked or Presenting. An older Mini ignores the two fields and sends your app `activity.action` instead, so keep an `onAction` handler that runs the same. Add `done: "5 minutes added"` to a button and Mini says that once it worked, with Undo when the action's answer has one.
 
 ## Triggers
 

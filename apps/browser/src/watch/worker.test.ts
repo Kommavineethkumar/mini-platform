@@ -219,7 +219,7 @@ describe("what is never watched", () => {
     await expect(create(h, input)).rejects.toMatchObject({ detail: { reason } });
     expect(h.did("net.fetch", "request")).toHaveLength(0);
     expect(await create(h, { tabId: "t1" })).toMatchObject({ created: true });
-    await expect(watchActions["browser.watch.edit.v1"]({ id: h.watch().id, ...input, ...(input.url ? {} : { url: URL_ }) }, h.ctx())).rejects.toMatchObject({ detail: { reason } });
+    await expect(watchActions["browser.watch.edit.v1"]({ id: h.watch().id, ...input, ...("url" in input ? {} : { url: URL_ }) }, h.ctx())).rejects.toMatchObject({ detail: { reason } });
   });
 });
 

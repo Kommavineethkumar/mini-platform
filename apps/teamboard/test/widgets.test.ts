@@ -171,7 +171,7 @@ describe("Board widgets", () => {
     const p = fakePortal();
     const ctx = p.ctxFor({ kind: "user" });
     const mine = await worker["teamboard.widget.mine.v1"](undefined, ctx);
-    expect(mine).toMatchObject({ kind: "empty", add: { id: "teamboard.task.create.v1", field: "title", input: { assignee: "me" }, done: "Task added" } });
+    expect(mine).toMatchObject({ kind: "empty", add: { id: "teamboard.task.create.v1", field: "title", day: "due", input: { assignee: "me" }, done: "Task added" } });
     await worker["teamboard.task.create.v1"]({ ...mine.add?.input, title: "Call the venue" }, ctx);
     expect((await worker["teamboard.widget.mine.v1"](undefined, ctx)).items?.map((i) => i.title)).toEqual(["Call the venue"]);
     const due = await worker["teamboard.widget.due.v1"](undefined, ctx);

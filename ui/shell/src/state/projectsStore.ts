@@ -13,10 +13,10 @@ import { announce } from "./announce";
 import { audienceContext } from "./audience";
 import { BUILDER_APP } from "./builderHook";
 import { glanceAudience } from "./glanceSafeStore";
-import { labProjects } from "./labSignals";
+import { labProjects, labsKnown } from "./labSignals";
 import { openUrl } from "./openUrl";
 import {
-  addItems, addProject, addRows, briefOf, byId, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, looseOf, MAX_PROJECTS, newProjectId, nextColor, noteShare, paired, pairProjects, followMoves,
+  addItems, addProject, addRows, briefOf, byId, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, looseOf, placeKey, teamId, MAX_PROJECTS, newProjectId, nextColor, noteShare, paired, pairProjects, followMoves,
   outside, parseProjects, removeItems, restoreItems, serializeProjects, toggleApp, updateProject,
   type Project, type ProjectItem, type ProjectsState, type TeamProject,
 } from "./projects";
@@ -65,6 +65,19 @@ export const teamProjects = computed<TeamProject[]>(() => {
 export const projects = computed<Project[]>(() => (labProjects.value ? listProjects(projectsState.value, teamProjects.value) : []));
 /** The project this window is in, or null. */
 export const currentProject = computed<Project | null>(() => projects.value.find((p) => p.id === currentId.value) ?? null);
+/**
+ * The project the person is in, by `placeKey`: the sidebar's, else the team's space the whole window is in. Null in none, undefined
+ * while it is not known yet (Mini is starting), which is not the same as having left.
+ */
+export const placeNow = computed<string | null | undefined>(() => {
+  if (!labsKnown.value || !contexts.value) return undefined;
+  const p = currentProject.value, space = activeContext.value?.project;
+  return p ? placeKey(p) : space ? teamId(space) : null;
+});
+/** The projects a person can be in here, by `placeKey`: the sidebar's, and the team's without the lab. */
+export const places = computed<{ key: string; name: string }[]>(() =>
+  labProjects.value ? projects.value.map((p) => ({ key: placeKey(p), name: p.name })) : teamProjects.value.map((t) => ({ key: teamId(t.id), name: t.name })));
+export const placeName = (key: string | undefined): string | undefined => places.value.find((p) => p.key === key)?.name;
 /** The place for what is in no project: kept as the window's project under a name no project has. */
 const LOOSE = "loose";
 /** This window shows what is in no project. */
