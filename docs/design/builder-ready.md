@@ -11,10 +11,11 @@ the person's own. It is changed afterwards like any other: by hand in Edit, or b
   `Use this app` (the one main button, with the keyboard on it) and `Describe my own version`, which fills the box as before. Escape,
   Close or a second press gives the keyboard back to the starter.
 - `More ideas` holds the rest. An idea that is no finished app (Chore chart, which Mini ships; Recipe box; Workout timer) fills the box.
-- With no model the notice says what works without one. "Ready-made" is always this; "template" is the code project under For
+- With no model there is nothing to choose: a press on a picture, or on one of the names under them, makes the app at once, and one line
+  by the box says what describing your own needs. "Ready-made" is always this; "template" is the code project under For
   developers, and stays at the foot of the page.
-- On the working screen an app with no model shows no notice: the box itself says `Choose a model to change the app by asking`. An
-  ask that is sent anyway stays in the chat with why, and a button to the setting. Try it, Edit text, Style, Map, Share and Publish work.
+- On the working screen one line says that changing the app in words needs a model, with the way to connect one. An ask that is sent
+  anyway stays in the chat with why. Try it, Edit text, Style, Map, Share and Publish work.
 
 ## One engine, twelve small descriptions
 

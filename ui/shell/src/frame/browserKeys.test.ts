@@ -141,6 +141,7 @@ describe("browserShortcutCommand", () => {
     expect(browserShortcutCommand(key("T", "KeyT", { shift: true }), true)).toBe("browser.reopenClosedTab");
     expect(browserShortcutCommand(key("N", "KeyN", { shift: true }), true)).toBe("browser.newPrivateTab");
     expect(browserShortcutCommand(key("d", "KeyD"), true)).toBe("browser.bookmark");
+    expect(browserShortcutCommand(key("D", "KeyD", { shift: true }), true)).toBeNull();
   });
 });
 

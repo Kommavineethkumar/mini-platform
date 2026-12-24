@@ -123,8 +123,8 @@ export interface ThreadProps {
   question?: ThreadQuestion;
   /** The last ask came to nothing. It stays in the chat, with why and a way on, until something else is sent. */
   unsent?: ThreadUnsent;
-  /** No model is set up: the box says what asking for a change needs. Everything else about the app works. */
-  needsModel?: boolean;
+  /** The person stopped a change to the app: one line says that the app is as it was, until something else is sent. */
+  stopped?: boolean;
   /**
    * App first (docs/design/builder-no-code.md): the chat is only its box, under the app. It opens upwards while the person writes
    * and while there is something to read or answer; every version is in the chat itself. Absent: the chat as a column.
@@ -138,8 +138,6 @@ export interface ThreadUnsent {
   message: string;
   /** Send it again. Absent when the stage already offers that (no app was made at all). */
   onRetry?: () => void;
-  /** There is no model to send it to: opens the setting that gives one. */
-  onModel?: () => void;
 }
 
 /** Line up changes (Labs) as the chat shows it (core/lineUp.ts). */
@@ -444,7 +442,7 @@ export function handIn(text: string, ask: string): string {
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, onFilled, words, top, ask, lineUp, question: planQuestion, where, unsent, needsModel = false, docked = false }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, onFilled, words, top, ask, lineUp, question: planQuestion, where, stopped, unsent, docked = false }: ThreadProps) {
   const [text, setText] = useState(() => words?.get() ?? "");
   const wordsRef = useRef(words);
   wordsRef.current = words;
@@ -521,7 +519,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   const { logRef, below, toNewest } = useNewestLine(
     // What the person did, or has to answer: always brought into view. A change that starts from the line by itself is neither.
     [lineUp?.lifted ? undefined : running?.ask, running?.approval, running?.uses, lineUp?.waiting[lineUp.waiting.length - 1]?.id, planQuestion?.question],
-    [turns.length, running?.progress, problem, lineUp?.hold, unsent?.message, ask?.answering?.soFar, ask?.asked.length],
+    [turns.length, running?.progress, problem, lineUp?.hold, unsent?.message, stopped, ask?.answering?.soFar, ask?.asked.length],
   );
   // The box under the app and the column beside it show different lengths of the same chat: each opens at its end.
   useLayoutEffect(toNewest, [docked, toNewest]);
@@ -603,7 +601,8 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     return () => window.removeEventListener("blur", away);
   }, [docked]);
   const failedNow = last !== undefined && head === lastIndex && last.status === "failed" && !running;
-  const held = running !== undefined || planQuestion !== undefined || unsent !== undefined || failedNow || pinned.length > 0 || text.trim() !== ""
+  const wasStopped = stopped === true && !running && !unsent && !planQuestion;
+  const held = running !== undefined || wasStopped || planQuestion !== undefined || unsent !== undefined || failedNow || pinned.length > 0 || text.trim() !== ""
     || ask?.answering !== undefined || ask?.problem !== undefined || (lineUp?.waiting.length ?? 0) > 0;
   const open = !docked || held || inside || fresh;
   const close = () => {
@@ -702,6 +701,9 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             </div>
           </article>
         )}
+        {wasStopped && (
+          <p class="bd-turn-line bd-turn-stopped muted" role="status"><span class="bd-turn-mark" aria-hidden="true"><Icon name="info" size={14} /></span><span>You stopped this change. Your app is as it was, and your words are in the box.</span></p>
+        )}
         {unsent && !running && !planQuestion && (
           <article class="bd-turn bd-turn-unsent" role="status">
             <p class="bd-turn-ask">{splitPointed(unsent.ask).said}</p>
@@ -711,8 +713,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
               <div class="bd-turn-problem">
                 <p class="bd-turn-line"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span><b>That change didn't go through.</b> {plainFailure(unsent.message)}</span></p>
                 <div class="bd-turn-foot">
-                  {unsent.onModel && <Button size="sm" onClick={unsent.onModel}>Choose a model</Button>}
-                  <Button {...(unsent.onModel ? { kind: "ghost" as const } : {})} size="sm" onClick={unsent.onRetry}>Try again</Button>
+                  <Button size="sm" onClick={unsent.onRetry}>Try again</Button>
                   <Button kind="ghost" size="sm" onClick={() => fill({ id: "follow-up", ask: splitPointed(unsent.ask).said, why: "" })}>Change what I asked</Button>
                 </div>
               </div>
@@ -764,7 +765,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             </fieldset>
           </div>
         )}
-        <TextArea ariaLabel={planQuestion && !running ? "Your answer" : "Ask for a change"} placeholder={running ? (lineUp ? (lineFull ? "Five changes are lined up; wait for one to start" : "Type the next change to line up") : "Type your next change while this one finishes") : planQuestion ? "Type your answer" : pinned.length > 0 ? (pinned.length === 1 ? "What should change about it?" : "What should change about them?") : unsent && turns.length === 0 ? "Say it another way" : needsModel ? "Choose a model to change the app by asking" : "Ask for a change"}
+        <TextArea ariaLabel={planQuestion && !running ? "Your answer" : "Ask for a change"} placeholder={running ? (lineUp ? (lineFull ? "Five changes are lined up; wait for one to start" : "Type the next change to line up") : "Type your next change while this one finishes") : planQuestion ? "Type your answer" : pinned.length > 0 ? (pinned.length === 1 ? "What should change about it?" : "What should change about them?") : unsent && turns.length === 0 ? "Say it another way" : "Ask for a change"}
           rows={2} value={text} onInput={setText} />
         <div class="bd-thread-send" data-running={running ? "" : undefined}>
           {putBack ? <Button kind="ghost" size="sm" class="bd-ask-btn" title={shortcutTitle("Put back what you typed", "Mod+Z")} onClick={putBack}>Put back</Button>

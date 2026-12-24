@@ -201,7 +201,7 @@ export function Appearance(props: PageProps) {
             control={<Toggle label="Voice button" on={topbarVoiceButton.value} onChange={(v) => { topbarVoiceButton.value = v; }} />} />
         </>}
         {topBar && <Setting id="island" title="Live activity in the top bar" sub={island.text}
-          control={<Button onClick={() => props.navigate("library", { tab: island.kind === "island" ? "installed" : "apps", sub: "" })}>{island.kind === "island" ? "Manage" : "Get Island"}</Button>} />}
+          control={<Button onClick={() => props.navigate("library", { tab: island.kind === "island" ? "installed" : "apps", sub: "" })}>{island.kind === "island" ? "Manage" : "Install Island"}</Button>} />}
       </SettingGroup>
       <ErrorNote error={cs.error} />
     </>

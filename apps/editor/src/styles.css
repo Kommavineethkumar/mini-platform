@@ -729,6 +729,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* The name first, as in Quick open: a long one gives way in its middle, after its folder has. */
 .ed .welcome-rn { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--ink); }
 .ed .welcome-rf svg { flex: none; }
+.ed .welcome-other { color: var(--muted); }
 .ed .welcome-rd { flex: 0 100000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 
 /* Review and commit (Labs, commit/): the branch in the status bar and the words on changed files in the list. The view's own

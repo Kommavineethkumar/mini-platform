@@ -264,9 +264,10 @@ export function briefSystemPrompt(): string {
  * from the request when there is one (see `briefMessages`), and the page structure for the app's style (`pageText`). The
  * page is counted first and the brief trimmed to what is left, so the whole prompt holds its token budget. The brief's
  * STYLE line never reaches the builder: code writes the style, and the builder only sees the structure it resolves to.
+ * `others` is how the app may hand things to other apps (`sendsText`, sends.ts), when it may.
  */
-export function createMessages(request: string, notes?: readonly string[], brief?: string, style: Style = DEFAULT_STYLE): PromptMessage[] {
-  const asked = fitAsk(request) + notesText(notes);
+export function createMessages(request: string, notes?: readonly string[], brief?: string, style: Style = DEFAULT_STYLE, others = ""): PromptMessage[] {
+  const asked = fitAsk(request) + notesText(notes) + (others ? `\n\n${others}` : "");
   const page = `\n\n${pageText(style)}`;
   const used = estimateTokens(SYSTEM_PROMPT) + estimateTokens(asked) + estimateTokens(page) + estimateTokens(`\n\n${BRIEF_INTRO}\n`);
   const fitted = brief ? fitBrief(withoutStyle(brief), used) : "";
@@ -394,7 +395,7 @@ export interface EditPlan {
   change?: string;
   /** The new page structure (`pageText`), only when the change moves the app to another layout. */
   page?: string;
-  /** The other apps' actions the change's words name (`catalogText`), so it can add a `mini.use` that works. */
+  /** The other apps' actions the change's words name (`catalogText`), so it can add a `mini.use` that works, and `mini.send` (`sendsText`). */
   others?: string;
 }
 

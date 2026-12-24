@@ -11,7 +11,7 @@ import { cardWork, TASK_ICON } from "./addToTask";
 import { TASK_TITLE_MAX, type CardTask } from "./cardTaskItems";
 import {
   boardNow, cardTaskWords, CREATE_MS, CREATE_TASK, inPlace, LIST_PEOPLE, makeCardTask, nextFree, NOTES_MAX, openTask, standing, standingSentence, standingWords, taskPlace, tasksOf, useBoardReads,
-  type Outcome, type Standing, type TaskEntry, type TaskRoom,
+  type Outcome, type Standing, type TaskEntry, type TaskPlace, type TaskRoom,
 } from "./cardTasks";
 import type { SessionBack } from "./handoff";
 import { CARD_ID } from "./landing";
@@ -79,6 +79,10 @@ export function whoOptions(people: readonly TaskPerson[], me: string): { value: 
   return [{ value: "", label: "Nobody yet" }, ...[...people].sort((a, b) => Number(b.id === me) - Number(a.id === me) || a.name.localeCompare(b.name)).map((p) => ({ value: p.id, label: label(p) }))];
 }
 
+/** Why a card cannot become a task now: somebody's task, or one on its way. */
+export const takenWords = (t: CardTask, me: string): string => (t.by.id === me ? (t.state === "made" ? "You already made a task from this card." : "You are making a task from this card right now.")
+  : t.state === "made" ? `${t.by.name} already made a task from this card.` : `${t.by.name} is making a task from this card right now.`);
+
 interface DialogProps {
   start: TaskFields;
   /** The card has words that are in the notes. */
@@ -139,8 +143,7 @@ function MakeTaskDialog(p: DialogProps) {
           <TextArea ariaLabel="Notes" rows={3} value={fields.notes} maxLength={NOTES_MAX} disabled={busy} onInput={(v) => set({ notes: v })} />
         </details>
         {p.where !== null && <p>Everyone in {p.where} can see it on the Board.{who && who.id !== p.me ? ` ${who.name} will be told it is theirs.` : ""}</p>}
-        {taken && <p role="status">{taken.by.id === p.me ? (taken.state === "made" ? "You already made a task from this card." : "You are making a task from this card right now.")
-          : taken.state === "made" ? `${taken.by.name} already made a task from this card.` : `${taken.by.name} is making a task from this card right now.`}</p>}
+        {taken && <p role="status">{takenWords(taken, p.me)}</p>}
         {p.gone && !taken && <p role="status">This card is no longer on the board, so a task cannot be linked to it. Copy the words you want to keep.</p>}
         {p.readonly && !p.gone && !taken && <p role="status">You can only view this session now, so you cannot make a task from it.</p>}
         <ErrorNote error={problem} />
@@ -163,8 +166,22 @@ export interface UseCardTasks {
   focus(card: string): void;
 }
 
-/** The session's tasks: `value` for `CardTasksProvider` around its board, and the dialog while one is being made. */
-export function useCardTasks(o: UseCardTasks): { value: CardTasks; dialog: preact.ComponentChild } {
+/** What making several at once needs of the Board (MakeTasks.tsx); held through the whole run, so it is all on the Board it began on. */
+export interface BoardMaking {
+  /** As the dialog has it: null on this device's own Board. */
+  where: string | null; me: string;
+  people(): Promise<TaskPerson[]>;
+  taskOf(card: string): CardTask | undefined;
+  /** Where a card's task stands, in the chip's words. */
+  standsAt(card: string): string;
+  /** One task with the words the dialog would start with. */
+  make(card: string, who: string): Promise<Outcome>;
+  open(task: string): void;
+}
+
+/** The session's tasks: `value` for `CardTasksProvider` around its board, the dialog while one is being made, and `many` where this
+ *  person can make tasks on a Board. */
+export function useCardTasks(o: UseCardTasks): { value: CardTasks; dialog: preact.ComponentChild; many: BoardMaking | null } {
   const { room, me } = o, scope = room?.scope as CollabScope | undefined;
   const place = useMemo(() => (o.ready ? taskPlace(scope) : undefined), [scope?.key, scope?.account, o.ready]);
   const [tick, redraw] = useReducer((n: number) => n + 1, 0);
@@ -228,20 +245,23 @@ export function useCardTasks(o: UseCardTasks): { value: CardTasks; dialog: preac
     };
   }, [links, reads, isLooked, o.readonly]);
 
-  const create = async (fields: TaskFields): Promise<Outcome> => {
-    const at = now.current.place;
-    if (!asking || !at) return { is: "gone" };
-    const { card, room: r } = asking, notes = fields.notes.trim();
+  const make = (r: Room<Item>, at: TaskPlace, back: SessionBack, card: string, fields: TaskFields): Promise<Outcome> => {
     // The way back to this very card, which the task keeps as a link.
-    const work = CARD_ID.test(card) ? cardWork(o.back, card) : undefined;
-    kept.current.set(card, fields);
-    const out = await makeCardTask({
+    const notes = fields.notes.trim(), work = CARD_ID.test(card) ? cardWork(back, card) : undefined;
+    return makeCardTask({
       room: r as unknown as TaskRoom, card, by: me,
       input: { title: fields.title, ...(notes ? { notes } : {}), ...(fields.who ? { assignee: `user:${fields.who}` } : {}), ...(fields.due ? { due: fields.due } : {}) },
       read: () => boardNow(at),
       create: (task) => mini.call(CREATE_TASK, { ...task, ...(work ? { work } : {}) }, { ...inPlace(at), timeoutMs: CREATE_MS }),
       current: () => now.current.room === r,
     });
+  };
+  const create = async (fields: TaskFields): Promise<Outcome> => {
+    const at = now.current.place;
+    if (!asking || !at) return { is: "gone" };
+    const { card, room: r } = asking;
+    kept.current.set(card, fields);
+    const out = await make(r, at, o.back, card, fields);
     if (now.current.room !== r) return out;
     const still = shownAsk.current === asking;
     if (out.is === "made") {
@@ -252,13 +272,27 @@ export function useCardTasks(o: UseCardTasks): { value: CardTasks; dialog: preac
     return out;
   };
 
-  const label = scope?.label;
+  const label = scope?.label, where = place?.context ? oneLine(label?.project ?? label?.workspace ?? "this workspace") : null;
+  const people = async (): Promise<TaskPerson[]> => {
+    const list = place && readPeople(await mini.call<unknown>(LIST_PEOPLE, {}, { ...inPlace(place), timeoutMs: 15_000 }));
+    if (!list) throw new Error("No list of people.");
+    return list;
+  };
   const dialog = asking && asking.room === room && place ? (
-    <MakeTaskDialog key={asking.card} start={asking.start} more={asking.more} me={me.id} where={place.context ? oneLine(label?.project ?? label?.workspace ?? "this workspace") : null}
-      taken={taskOf(asking.card)} gone={room.get(asking.card) === undefined} readonly={o.readonly}
-      people={async () => { const list = readPeople(await mini.call<unknown>(LIST_PEOPLE, {}, { ...inPlace(place), timeoutMs: 15_000 })); if (!list) throw new Error("No list of people."); return list; }}
-      create={create} open={value.open} onClose={close} />
+    <MakeTaskDialog key={asking.card} start={asking.start} more={asking.more} me={me.id} where={where}
+      taken={taskOf(asking.card)} gone={room.get(asking.card) === undefined} readonly={o.readonly} people={people} create={create} open={value.open} onClose={close} />
   ) : null;
-  return { value, dialog };
+  const many: BoardMaking | null = room && place && reads.installed && !o.readonly ? {
+    where, me: me.id, people, taskOf, open: value.open,
+    standsAt: (card) => standingWords(value.shown.get(card)?.standing ?? { is: "unknown" }),
+    make: async (card, who) => {
+      const c = room.get(card)?.value;
+      if (c?.t !== "card") return { is: "gone" };
+      const { title, notes } = cardTaskWords(c.text, o.back.title), out = await make(room, place, o.back, card, { title, notes, who, due: "" });
+      if (out.is === "made") kept.current.delete(card);
+      return out;
+    },
+  } : null;
+  return { value, dialog, many };
 }
 const NO_ENTRIES: readonly TaskEntry[] = [];

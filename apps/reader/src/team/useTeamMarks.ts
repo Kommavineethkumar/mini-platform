@@ -73,7 +73,7 @@ const NOTHING_NEW: readonly Fresh[] = [];
 /** What went wrong, in words for the person. Anything else is said by whoever asked. */
 export class TeamError extends Error {}
 export const FULL = (where: string): string => `${where} has no space for these. Stop sharing highlights in a document you are done with, then try again.`;
-const isFull = (e: unknown): boolean => (e as { code?: string } | null)?.code === "collab_too_large";
+const isFull = (e: unknown): boolean => (e as { collabCode?: string } | null)?.collabCode === "collab_too_large";
 const readKv = (key: string, workspace: string): Promise<unknown> => mini.kv.get(key, workspace);
 
 export function useTeamMarks(p: TeamDeps): TeamState {

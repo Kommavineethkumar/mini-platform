@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.6.0",
+  "version": "0.9.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -28,6 +28,9 @@
     }
   ],
   "launcher": {
+    "search": {
+      "action": "trips.launcher.open.v1"
+    },
     "commands": [
       {
         "id": "open",
@@ -371,7 +374,7 @@
     {
       "id": "trips.get.v1",
       "title": "Open a trip",
-      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list; for a trip the person's team shares also who booked what, who brings what for everyone and who wants which ideas. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
+      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list; for a trip the person's team shares also who booked what, who brings what for everyone, who wants which ideas and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
       "input": {
         "type": "object",
         "properties": {
@@ -936,6 +939,58 @@
                 "name",
                 "amount",
                 "packed"
+              ]
+            }
+          },
+          "dates": {
+            "type": "array",
+            "description": "On a shared trip that has no dates yet, the ones people suggested. They are answered and picked in Trips itself",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string",
+                  "description": "First day, YYYY-MM-DD"
+                },
+                "to": {
+                  "type": "string",
+                  "description": "Last day, YYYY-MM-DD"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Like “14 to 21 May”"
+                },
+                "days": {
+                  "type": "integer",
+                  "description": "How many days that is"
+                },
+                "iCan": {
+                  "type": "boolean",
+                  "description": "Whether the user said that they suit"
+                },
+                "can": {
+                  "type": "array",
+                  "description": "The others who said that they suit",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "addedBy": {
+                  "type": "string",
+                  "description": "The teammate who suggested them"
+                }
+              },
+              "required": [
+                "id",
+                "from",
+                "to",
+                "text",
+                "days",
+                "iCan",
+                "can"
               ]
             }
           }
@@ -3175,6 +3230,79 @@
       "handler": "worker"
     },
     {
+      "id": "trips.dates.list.v1",
+      "title": "Give Schedule its dates",
+      "description": "For the person's Schedule: the trips by name and days, and what in them has a time. Never a booking's code, place, phone or note. Schedule asks only when the person picked Trips there; other apps and assistants are refused. To answer a question, use trips.list.v1 instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "First day, YYYY-MM-DD, local."
+          },
+          "to": {
+            "type": "string",
+            "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "icon": {
+            "type": "string"
+          },
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "day": {
+                  "type": "string"
+                },
+                "until": {
+                  "type": "string"
+                },
+                "time": {
+                  "type": "string"
+                },
+                "minutes": {
+                  "type": "integer"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "open": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "day",
+                "open"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dates"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "trips.remind.v1",
       "title": "Send the morning reminder",
       "description": "Scheduled once a day while the person has the morning reminder on: the day before a trip it says how much is not packed yet, and on the days of a trip how much is planned. Only Trips itself can run it.",
@@ -3261,6 +3389,10 @@
     }
   ],
   "provides": [
+    {
+      "id": "dates.items",
+      "version": "1.0.0"
+    },
     {
       "id": "kept.items",
       "version": "1.0.0",

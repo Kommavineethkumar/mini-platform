@@ -1,7 +1,7 @@
 // What other parts of Mini show of the chores: the "Due" widget and the launcher's "Mark a chore done". Data only: Mini draws it. Pure.
 import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetData } from "@mini/types";
 import { compareRows, summaryText, type ChoreRow } from "./core";
-import { capital } from "./days";
+import { addDays, capital } from "./days";
 import { type TeamCopy, teamSection, teamWaiting } from "./teamGlance";
 
 const APP = "dev.mini.chores";
@@ -10,6 +10,9 @@ const WIDGET_ROWS = 12;
 const SCREEN_ROWS = 200;
 /** At most this many shared ones stand above the person's own. */
 const TEAM_ROWS = 4;
+
+/** "due 3 days ago" in the words every widget uses for what is late (developer/widgets.md): "Overdue 3 days". */
+const lateOr = (when: string): string => (when === "due yesterday" ? "Overdue 1 day" : capital(when.replace(/^due (\d.*) ago$/, "overdue $1")));
 
 /** `team`: the shared chores of the team in front, when there is one. */
 export function dueWidget(rows: readonly ChoreRow[], today: string, team?: TeamCopy | null): WidgetData {
@@ -27,10 +30,15 @@ export function dueWidget(rows: readonly ChoreRow[], today: string, team?: TeamC
   return {
     kind: "list", title: "Chores", subtitle, glance,
     items: [...waits, ...now.slice(0, room).map((r) => ({
-      id: r.id, title: r.name, subtitle: capital(r.when), icon: r.status === "due" ? "bell" : "clock",
+      id: r.id, title: r.name, subtitle: lateOr(r.when), icon: r.status === "due" ? "bell" : "clock",
       open: { app: APP, view: "main", params: { chore: r.id } },
       // The day is written out, so a card drawn before midnight marks the day it shows, and Undo takes that day back.
-      action: { id: "chores.done.v1", label: "Done today", icon: "check", input: { id: r.id, date: today }, done: "Marked done", undo: { id: "chores.entry.remove.v1", input: { id: r.id, date: today } } },
+      action: { id: "chores.done.v1", label: "Mark done", icon: "check", input: { id: r.id, date: today }, done: "Marked done", undo: { id: "chores.entry.remove.v1", input: { id: r.id, date: today } } },
+      // "Not now": from today, or from its own day when that is still ahead. Its rhythm stays, and the answer says how to bring it back.
+      more: [
+        { id: "chores.putoff.v1", label: "Put off a day", icon: "clock", input: { id: r.id, to: addDays(r.due && r.due > today ? r.due : today, 1) }, done: "Put off a day" },
+        { id: "chores.putoff.v1", label: "Put off a week", icon: "clock", input: { id: r.id, by: "week" }, done: "Put off a week" },
+      ],
     }))],
     ...(more > 0 ? { footer: { text: `${more} more`, open: { app: APP, view: "main" } } } : {}),
   };
@@ -49,6 +57,13 @@ function item(r: ChoreRow): LauncherItem {
       { do: "run", title: "Put off a week", icon: "clock", action: "chores.putoff.v1", input: { id: r.id, by: "week" }, after: "refresh" },
     ],
   };
+}
+
+/** For the launcher's search: Return opens the chore, since a name typed in passing should mark nothing done. */
+export function findScreen(rows: readonly ChoreRow[], today: string, team?: TeamCopy | null): LauncherAnswer {
+  const shared = team ? teamSection(team, today) : null;
+  const items = [...rows].sort(compareRows).slice(0, SCREEN_ROWS - (shared?.items.length ?? 0)).map(item).map((i) => ({ ...i, actions: [...(i.actions ?? [])].sort((a, b) => Number(b.do === "open") - Number(a.do === "open")) }));
+  return { screen: "list", placeholder: "Find a chore", sections: [...(items.length ? [{ title: "Your chores", items }] : []), ...(shared?.items.length ? [shared] : [])], empty: { title: "No chores yet", text: "Add one with “Add a chore”, or open Chores and pick from its ideas." } };
 }
 
 export function doneScreen(rows: readonly ChoreRow[], today: string, team?: TeamCopy | null): LauncherAnswer {
