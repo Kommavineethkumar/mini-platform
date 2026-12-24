@@ -32,7 +32,8 @@ export const REPORT_ISSUE = "report_issue";
 /** Labs (Live board): the run draws its thinking on a Canvas board and answers people's edits there (core/liveboard/). */
 export const BOARD_DRAW_TOOL = "board_draw";
 export const BOARD_RESPOND_TOOL = "board_respond";
-export const BOARD_TOOLS = new Set([BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL]);
+export const BOARD_EXPLAIN_TOOL = "board_explain";
+export const BOARD_TOOLS = new Set([BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL, BOARD_EXPLAIN_TOOL]);
 export const SELF_NOTE_TOOLS = new Set([TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, REPORT_ISSUE, ...BOARD_TOOLS]);
 export const FINISH_QUIET_CHECK = "finish_quiet_check";
 /** Labs (Wake me later): a bot's own run sets, lists or cancels its next runs (core/bot-wakes.ts). */

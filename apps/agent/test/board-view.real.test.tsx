@@ -146,7 +146,7 @@ describe("Live board: the Agent's view against a real run", () => {
     // The pane opened when the frame arrived, once, across all those updates.
     await until(() => views.length > 0);
     expect(renders.count).toBeGreaterThan(3);
-    expect(views).toEqual([{ app: "dev.mini.canvas", view: "main", slot: "pane", params: { go: "f1", ws: "test", board: expect.stringMatching(/^canvas\.session\./) } }]);
+    expect(views).toEqual([{ app: "dev.mini.canvas", view: "main", slot: "pane", params: { go: "f1", ws: "test", board: expect.stringMatching(/^canvas\.session\./) }, arrive: "glow" }]);
     release.open();
     await c.session.idle();
     expect(views).toHaveLength(1);

@@ -6771,7 +6771,8 @@ export class Controller {
   /**
    * Open the task's board in a pane beside the chat. `auto`: the view's own opening when a board starts, done once for
    * each task. Returns false when nothing was opened (already opened once, no board, or Canvas is not there); the shell
-   * decides whether the pane really opens and does not answer, so true means it was asked.
+   * decides whether the pane really opens and does not answer, so true means it was asked. Only the view's own opening asks
+   * for the light (`arrive`, CONTRACT § 5; an older shell ignores it): nobody pressed for that pane, so it says it came.
    */
   openBoard(runId: string, auto = false): boolean {
     const b = boardStatus(this.state.runs[runId]);
@@ -6785,7 +6786,7 @@ export class Controller {
       return false;
     }
     try {
-      this.mini.ui.openView(boardPane(b.link, b.board) as never);
+      this.mini.ui.openView({ ...boardPane(b.link, b.board), ...(auto ? { arrive: "glow" } : {}) } as never);
       return true;
     } catch {
       if (!auto) this.note("The board can only be opened inside Mini.");

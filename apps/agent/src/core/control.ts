@@ -4,6 +4,8 @@ import type { ContextAttachment, RunControl } from "./types";
 
 export interface Steer {
   text: string;
+  /** The id it was sent with from outside the chat, so that whoever sent it can see that it was taken. */
+  id?: string;
   attachments?: ContextAttachment[];
 }
 
@@ -87,7 +89,14 @@ export interface RemoteSteer {
   id?: string;
   text: string;
   at?: number;
+  /** A text file given with it: material, never instructions. */
+  file?: { name: string; text: string };
 }
+/** What of a remote steer reaches the run: its words, its id, and its file as untrusted material (`userContent`). */
+export const steerOf = (s: RemoteSteer): Steer => ({
+  text: s.text, ...(s.id ? { id: s.id } : {}),
+  ...(s.file ? { attachments: [{ kind: "file" as const, label: s.file.name, text: s.file.text, untrusted: true as const }] } : {}),
+});
 
 /**
  * The `ctl:<run>` record: the last pause / resume / takeover / handback command, and steering messages not yet taken.
@@ -189,7 +198,7 @@ export class HeadlessControl extends Control {
     if (!fresh.length) return;
     for (const s of fresh) {
       this.consumed.add(remoteSteerKey(s));
-      this.steer({ text: s.text });
+      this.steer(steerOf(s));
     }
     try {
       await this.o.ackSteers?.(c!);

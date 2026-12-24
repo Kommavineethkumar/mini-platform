@@ -25,7 +25,7 @@ import { LiveBoard } from "./liveboard/board";
 import { isRiskyClass } from "./liveboard/edits";
 import { onSide } from "./liveboard/view";
 import { BoardBlocks, drawsInWords, planItems, shownWords } from "./liveboard/words";
-import { BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL, toolNameWords } from "./virtual-names";
+import { BOARD_DRAW_TOOL, BOARD_EXPLAIN_TOOL, BOARD_RESPOND_TOOL, toolNameWords } from "./virtual-names";
 import { runWasPrivate } from "./run-card";
 import { stampTodo } from "./todoTimes";
 import { stainForHost } from "./stain";
@@ -1182,12 +1182,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // CHILD_SAVE_INTERVAL_MS (its live event goes out every time), and `finish` cancels a pending one before the final save.
   let lastChildSave = 0;
   let childSaveTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The chat's board hears of a pause, a question or a message taken (liveboard/now.ts). */
+  let tellBoard: (() => void) | undefined;
   const saveRun = async () => {
     if (opts.control?.takenOver) run.takenOver = true;
     else delete run.takenOver;
     // Sub-agents and sandboxes stay out of the global run index.
     await store.saveRun(run, !isSub && !ephemeral);
     p.emit({ type: "run", run: structuredCopy(run) });
+    tellBoard?.();
   };
   // A save nobody waits for. One that fails (storage, or a chat deleted meanwhile) is not lost: every later awaited save
   // checks again and fails the run the same way, so nothing outlives a deletion unnoticed.
@@ -1583,6 +1586,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const board = opts.liveBoard && !isSub
     ? new LiveBoard({ p, kv: p.store, run, title: run.title, mode: () => guard.mode, context: runContext, now, newId, save: () => saveRun(), signal, inWords: () => drawsInWords(activeProvider) }, onSide(opts.liveBoard, conv.canvas))
     : undefined;
+  if (board) tellBoard = () => board.tell();
   await board?.readKit();
   const makeSpecs = () =>
     [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv?.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal }), ...(wakeTools ? wakeToolSpecs() : []), ...(board?.specs() ?? [])].sort((a, b) => a.name.localeCompare(b.name));
@@ -2170,12 +2174,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     return board.ownerAnswered(edit, choice === "follow" || choice === "decline" ? choice : undefined);
   };
   const execVirtual = async (tu: ToolUse): Promise<ContentBlock | undefined> => {
-    if (tu.name === BOARD_DRAW_TOOL || tu.name === BOARD_RESPOND_TOOL) {
+    if (tu.name === BOARD_DRAW_TOOL || tu.name === BOARD_RESPOND_TOOL || tu.name === BOARD_EXPLAIN_TOOL) {
       const reply = (content: string, isError = false): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, ...(isError ? { isError } : {}) });
       if (!board) return reply("There is no board for this task.", true);
       if (tu.name === BOARD_DRAW_TOOL) {
         const out = board.draw(tu.input);
         syncBoard();
+        await saveRun();
+        return reply(out.content, out.isError);
+      }
+      if (tu.name === BOARD_EXPLAIN_TOOL) {
+        const out = board.explain(tu.input);
         await saveRun();
         return reply(out.content, out.isError);
       }
@@ -3730,7 +3739,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const applySteers = async (): Promise<boolean> => {
     if (!ownsSteers || !control?.hasSteers()) return false;
     for (const st of control.takeSteers()) {
-      run.segments.push({ type: "steer", text: st.text });
+      run.segments.push({ type: "steer", text: st.text, ...(st.id ? { id: st.id } : {}) });
       for (const a of st.attachments ?? []) if (a.kind === "skill" && a.skill) noteSkill(run, a.skill, "invoked");
       if (!run.heldBySkill) holdFor(skillWithStop(st.attachments));
       textSeg = undefined;

@@ -471,6 +471,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `context?` | `Context` | Open the view in another workspace the person has (for example a project board in an org workspace while they are in Personal). The shell checks it is one of theirs, switches to it, then opens the view. Omit to stay here. |
 | `undoName?` | `string` | The name of what opens (a task's title). The shell then says "Opened “name” in a pane" and, when the open put a new pane on screen, offers Undo while the panes are as it left them. Only for this app's own views and Mini's pages. |
 | `ifOpen?` | `boolean` | Only hand `params` to this view where it is already open (keep a panel you opened beside you current as the person moves on): the shell never opens it and never moves the focus for it. Nothing happens when it is not open. Ignored with `context` or `newInstance`. Another app's view still needs `shell.views`. |
+| `arrive?` | `"glow"` | How a pane this adds arrives (shell 2026-12-24 or later; an older one opens it as usual). `"glow"`: a line of light sweeps from the pane's outer edge to the divider, over a pane that is already there and usable. For a pane the app opens by itself, so the person sees where it came from; leave it out for one they pressed for. Never for a view that is already open, and nothing extra under reduced motion. |
 <!-- sdk:end -->
 
 <!-- sdk:begin type:ContextMenuItem -->
