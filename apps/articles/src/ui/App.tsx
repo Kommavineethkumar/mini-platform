@@ -176,7 +176,7 @@ export function App() {
     wasPlace.current = state.place;
     if (was === state.place || !box) return;
     if (state.place) { if (!wide) setReading(null); box.scrollTop = 0; return; }
-    const to = [...(was?.at === "left" ? [".to-left"] : []), ".to-words", ".site-bar .btn", "[data-row]"].map((q) => box.querySelector<HTMLElement>(q)).find(Boolean);
+    const to = [...(was?.at === "left" ? [".to-left"] : []), ".to-words", ".site-bar .btn[aria-haspopup]", "[data-row]"].map((q) => box.querySelector<HTMLElement>(q)).find(Boolean);
     to?.focus();
   }, [state.place]);
   useEffect(() => { if (bare && state.place) store.go(null); }, [bare, state.place]);
