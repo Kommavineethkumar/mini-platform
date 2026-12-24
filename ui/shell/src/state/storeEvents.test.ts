@@ -337,6 +337,24 @@ describe("host events in the shell store", () => {
     s.paletteOpen.value = false; s.paletteSeed.value = "";
   });
 
+  it("launcher.show brings a list to the launcher, over what it shows, for this computer only, and never while Mini is locked", async () => {
+    const s = await import("./store"), { protection } = await import("./lock");
+    const list = { title: "Ways", items: [], from: null };
+    s.handleEvent(ev("launcher.show", { ...list, relaySession: "mrs_1" }));
+    protection.value = { state: "locked" } as never;
+    s.handleEvent(ev("launcher.show", list));
+    expect([s.paletteOpen.value, s.paletteList.value]).toEqual([false, null]);
+    protection.value = null;
+    s.paletteOpen.value = true; s.paletteSeed.value = "half a word";
+    s.handleEvent(ev("launcher.show", list));
+    expect([s.paletteSeed.value, s.paletteList.value]).toEqual(["half a word", expect.objectContaining(list)]);
+    s.paletteOpen.value = false; s.paletteSeed.value = "";
+    expect(s.paletteList.value).toBeNull();
+    s.handleEvent(ev("launcher.show", list));
+    expect([s.paletteOpen.value, s.paletteList.value]).toEqual([true, expect.objectContaining(list)]);
+    s.paletteOpen.value = false;
+  });
+
   it("decouples view.open and layout saves between Host and Mini Relay unless Follow App Opens is enabled", async () => {
     const s = await import("./store");
     const app = (id: string, name: string) => ({

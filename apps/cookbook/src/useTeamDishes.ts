@@ -9,7 +9,7 @@ import { type Dish, readDish } from "./dish";
 import { counted, listed } from "./sentences";
 import { myName, type Person, same } from "./shared";
 import { lostWishes, readTeamDishes, TEAM_DISHES, TEAM_DISHES_MAX, type TeamDish, teamDishKey, teamDishProblem, type TeamEntry, type TeamOp, type TeamRow, type TeamValue, wishKey } from "./teamDishes";
-import { problem, roomError, useTeamRoom } from "./useTeamRoom";
+import { placeName, problem, roomError, useTeamRoom } from "./useTeamRoom";
 
 export interface TeamDishes {
   /** The workspace's or project's name. */
@@ -68,7 +68,7 @@ export function useTeamDishes(team: CollabScope | undefined): TeamDishes | undef
   const find = (id: string): TeamDish | undefined => dishes?.find((d) => d.id === id);
 
   return {
-    place: team.label.project ?? team.label.workspace, dishes, me: me.id, live: rs.status === "live", offline: rs.status === "offline", unreachable: unopened,
+    place: placeName(team), dishes, me: me.id, live: rs.status === "live", offline: rs.status === "offline", unreachable: unopened,
     mayWrite: !!room && !rs.readOnly && rs.status !== "access-removed" && rs.status !== "closed",
     dish(id, servings) { const d = find(id); return d ? dishOut(wholeDish(id, d.dish), servings) : null; },
     value: (id) => find(id)?.dish ?? null,

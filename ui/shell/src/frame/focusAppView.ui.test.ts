@@ -39,3 +39,14 @@ it("leaves the keyboard where the person has taken it since, and to a page the s
   await pause(160);
   expect(document.activeElement).not.toBe(files);
 });
+
+it("takes it from the control the hand-off was started with", async () => {
+  const button = add("button"), files = add("iframe", "f1");
+  button.focus();
+  isFront("f1", "files");
+  focusAppView("dev.mini.files", 100);
+  await pause(160);
+  expect(document.activeElement).toBe(button);
+  focusAppView("dev.mini.files", 2000, button);
+  await vi.waitFor(() => expect(document.activeElement).toBe(files));
+});

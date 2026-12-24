@@ -14,6 +14,7 @@ import {
   undoCreate,
   undoDelete,
   undoPause,
+  undoSkip,
   undoRecipeDeleted,
   undoRecipeReplaced,
   undoRecipeSaved,
@@ -99,11 +100,11 @@ import {
 import { inputsShape, type LastAnswers } from "./lastAnswers";
 import { findAnswer } from "./find";
 import { offerRecipe } from "./offer";
-import { recipesScreen, routinesScreen } from "./launcherScreen";
+import { hereScreen, recipesScreen, routinesScreen } from "./launcherScreen";
 import { labOn } from "./labs";
 import type { ListedAction } from "./practice";
 import { NOT_HERE, RETRY_WAITS, RUN_LIMIT_MS, failNote, failRule, goesOn, missingNotes, refused, roomFor, worthRetry } from "./stepFail";
-import { nextRunOf } from "./skip";
+import { SKIP_MAX_DAYS, nextRunOf, skipping } from "./skip";
 import { EACH_ASKS, NOTHING_TO_DO, eachAsks, needOf, needsRun } from "./stepEach";
 import { gateStep } from "./stepGate";
 import { activityOfRun, showRun } from "./runActivity";
@@ -1628,6 +1629,29 @@ export default defineWorker<RecipesActions>({
     return { routine: next, ...(undo ? { undo } : {}) };
   },
 
+  /**
+   * Leave out the next run (or, with `until`, every one due before that time), or stop leaving runs out. The routine goes on by itself
+   * after it: only its own record changes, as on its page (skip.ts), so an interval keeps its rhythm.
+   */
+  async "recipes.routine.skip.v1"(input, ctx) {
+    const r = await findRoutine(ctx, input?.id), now = Date.now();
+    unchangedSince(input?.expectedRoutine, r);
+    if (!r.enabled) throw Object.assign(new Error("This routine is paused, so it has no runs to skip."), { code: "conflict" });
+    const { skipUntil: _was, ...rest } = r, was = skipping(r, now);
+    let until: number | undefined;
+    if (input?.skip !== false) {
+      if (input?.until !== undefined && !(typeof input.until === "number" && input.until > now && input.until <= now + SKIP_MAX_DAYS * 86_400_000)) throw Object.assign(new Error('"until" must be a time from now to a year ahead, in milliseconds.'), { code: "invalid_input" });
+      const host = (await hostEntries(ctx)).get(r.id), told = nextRunOf({ ...r, ...(host ? { host } : {}) }, now);
+      // A host that has not planned the next one yet (a run is on) says one that is past: then it is reckoned from the schedule.
+      const next = told !== undefined && told > now ? told : nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0];
+      if (input?.until === undefined && next === undefined) throw Object.assign(new Error("When this routine runs next is not known, so there is nothing to skip."), { code: "conflict" });
+      until = input?.until ?? (next === undefined ? undefined : next + 1);
+    }
+    const next: Routine = { ...rest, ...(until === undefined ? {} : { skipUntil: until }), updatedAt: Math.max(now, (r.updatedAt ?? 0) + 1) };
+    await saveRoutine(ctx, next);
+    return { routine: next, undo: undoSkip(next, was) };
+  },
+
   /** Run now. The host's scheduler does it, so a run that is still going is skipped and failures are counted like scheduled ones. */
   async "recipes.routine.run.v1"(input, ctx) {
     const r = await findRoutine(ctx, input?.id);
@@ -1702,8 +1726,11 @@ export default defineWorker<RecipesActions>({
     return nextRoutinesWidget(routines, (id) => titles.get(id), input);
   },
 
-  async "recipes.launcher.recipes.v1"(_input, ctx) {
-    return recipesScreen(await allRecipes(ctx));
+  async "recipes.launcher.recipes.v1"(input, ctx) {
+    // Labs, "Recipes for the app you're in": the launcher names the app that is in front. Off, `app` is not looked at.
+    if (typeof input?.app !== "string" || !input.app || !labOn(ctx.settings, "labsRecipesHere")) return recipesScreen(await allRecipes(ctx));
+    const [recipes, actions, recent] = await Promise.all([allRecipes(ctx), hostActions(ctx), kv.get<unknown>(ctx, KEY.recent)]);
+    return hereScreen({ recipes, actions, recent }, input.app, { all: input.all === true, query: typeof input.query === "string" ? input.query : "" });
   },
 
   async "recipes.launcher.routines.v1"(_input, ctx) {

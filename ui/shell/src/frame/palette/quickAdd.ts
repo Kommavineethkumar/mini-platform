@@ -184,12 +184,12 @@ const LEADING: ReadonlySet<string> = new Set(["calc", "quicklink"]);
  */
 export function placeQuickAdd(groups: PaletteGroup[], items: PaletteItem[], typed: string, keep = 0): PaletteGroup[] {
   if (!items.length) return groups;
-  const rest = items.some((i) => i.id === `${PREFIX}task`) ? groups.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== "verb:task") })).filter((g) => g.items.length) : groups;
+  const rest = items.some((i) => i.id === `${PREFIX}task`) ? groups.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== "verb:task" && i.id !== "typed:launch:dev.mini.teamboard/add") })).filter((g) => g.items.length) : groups;
   let at = Math.min(keep, rest.length);
   rest.forEach((g, i) => {
     if (i < keep) return;
     if (LEADING.has(g.kind)) { if (at === i) at = i + 1; }
-    else if (g.kind !== "verb" && g.kind !== "agent" && g.kind !== "web" && g.items.some((x) => titleMatch(typed, x.title) >= 2)) at = i + 1;
+    else if (g.kind !== "typed" && g.kind !== "verb" && g.kind !== "agent" && g.kind !== "web" && g.items.some((x) => titleMatch(typed, x.title) >= 2)) at = i + 1;
   });
   return [...rest.slice(0, at), { kind: "verb", key: QUICK_GROUP_KEY, title: "Add", items }, ...rest.slice(at)];
 }
