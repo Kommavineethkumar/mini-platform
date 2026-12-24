@@ -581,10 +581,10 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
       for (const row of res?.entries ?? []) if (typeof row?.key === "string") saved.set(row.key.slice(cfg.ls.length), typeof row.value === "string" ? row.value : JSON.stringify(row.value));
       const over = kit.storageOver({ getItem: (k) => saved.get(k) ?? null }, () => Array.from(saved.keys()));
       const rows = new Map<string, AppRecord[]>();
-      let shared: Awaited<ReturnType<ReturnType<typeof kvRecordStore>["shared"]>> = null;
+      let shared: Awaited<ReturnType<ReturnType<typeof kvRecordStore>["sharedCopy"]>> = null;
       if (records) {
         const store = records.store(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.records, () => undefined);
-        shared = await store.shared();
+        shared = await store.sharedCopy();
         for (const t of cfg.tables) rows.set(t.name, (await (shared ?? store.load)(t.name)).map((r) => records.tools.read(t, r)).filter((r): r is AppRecord => r !== null));
       }
       const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
@@ -772,7 +772,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
         const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: box.notify, due: new Date(how?.due ?? now), fetch: mini.fetch, ask: how?.ask ?? mini.ask, use: mini.use });
         const text = kit.clean(await body(over.storage, calls));
         // By time, everyone's Mini runs it: each would add its own copy. When a person asks, it is their change.
-        if (how?.due !== undefined && records && tables?.changes().length && (await records.store(host as Parameters<typeof kvRecordStore>[0], "", () => undefined).shared())) throw new Error(kit.sharedText(""));
+        if (how?.due !== undefined && records && tables?.changes().length && (await records.store(host as Parameters<typeof kvRecordStore>[0], "", () => undefined).sharedCopy())) throw new Error(kit.sharedText(""));
         const changes = over.changes();
         for (const [k, v] of changes) {
           if (v === null) local.removeItem(k);

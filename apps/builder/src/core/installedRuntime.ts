@@ -24,6 +24,8 @@ export interface InstalledHost {
    * paths of this app's workspace only, and only the messages about them: the token stays here.
    */
   bridge(): Promise<PageBridge | null>;
+  /** Answers what Mini asks this view to do for the app's own `-shared` actions. Asked before `fn` is there, it waits. */
+  commands(fn: (name: string, args: unknown) => Promise<unknown>): void;
 }
 
 /**
@@ -35,7 +37,28 @@ export function installedHost(): InstalledHost {
   const send = fetch.bind(globalThis);
   const Socket = globalThis.WebSocket;
   let init: { hostUrl: string; token: string; context: unknown; app: unknown; collab: unknown } | null = null;
-  const heard: Record<string, ((m: Record<string, unknown>) => void)[]> = { context: [], "collab.scope": [], "collab.local": [], visibility: [], "host.event": [], "events.status": [] };
+  let resolveAnswerer: (fn: (name: string, args: unknown) => Promise<unknown>) => void = () => {};
+  const answerer = new Promise<(name: string, args: unknown) => Promise<unknown>>((resolve) => {
+    resolveAnswerer = resolve;
+  });
+  const command = (m: Record<string, unknown>) => {
+    if (typeof m.id !== "string" || typeof m.name !== "string" || !m.name.endsWith("-shared.v1")) return;
+    const { id, name, args } = m;
+    const say = (answer: object) => parent.postMessage({ ...answer, mini: 1, type: "commandResult", re: id }, "*");
+    void answerer.then((fn) => fn(name, args)).then(
+      (output) => say({ output }),
+      (err) => say({ error: { code: "invalid_input", message: err instanceof Error ? err.message : String(err) }, handled: true }),
+    );
+  };
+  const heard: Record<string, ((m: Record<string, unknown>) => void)[]> = {
+    command: [command],
+    context: [],
+    "collab.scope": [],
+    "collab.local": [],
+    visibility: [],
+    "host.event": [],
+    "events.status": [],
+  };
   let resolveReady: () => void = () => {};
   const ready = new Promise<void>((resolve) => {
     resolveReady = resolve;
@@ -245,6 +268,7 @@ export function installedHost(): InstalledHost {
       await ready;
       return init ? new URL(init.hostUrl).origin : null;
     },
+    commands: (fn) => resolveAnswerer(fn),
     bridge: async () => {
       await ready;
       const context = init?.context, app = init?.app;
@@ -348,6 +372,7 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
               const bridge = team ? await host.bridge() : null;
               return team && bridge ? team.open(bridge, { key: String(caps.team), tables, store: own }) : own;
             },
+            onCommand: host.commands,
           }
         : {}),
       ...(caps.watch ? { watch } : {}),
