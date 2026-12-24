@@ -22,6 +22,7 @@ import { FULL_SCREEN_COMMANDS, FULL_SCREEN_PALETTE_COMMANDS } from "./fullScreen
 import { FOCUS_DIM_COMMANDS, FOCUS_DIM_PALETTE_COMMANDS } from "./focusDimCommands";
 import { PANE_TRUST_COMMANDS, PANE_TRUST_PALETTE_COMMANDS } from "./paneTrustCommands";
 import { BESIDE_COMMANDS, BESIDE_PALETTE_COMMANDS } from "./besideCommands";
+import { CODING_COMMANDS, CODING_PALETTE_COMMANDS } from "./codingCommands";
 import { OPEN_APPS_COMMANDS, OPEN_APPS_PALETTE_COMMANDS } from "./openAppsCommands";
 import { PEOPLE_COMMANDS, PEOPLE_PALETTE_COMMANDS, PEOPLE_PREFIX, peoplePaletteCommands, runPeopleCommand } from "./peopleCommands";
 import { SIDEBAR_KEY_COMMANDS, SIDEBAR_KEY_PALETTE_COMMANDS } from "./sidebarKey";
@@ -338,6 +339,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...PANE_TRUST_COMMANDS,
   // What sits beside the Chat: add it, or add a note beside (frame/besideCommands.ts).
   ...BESIDE_COMMANDS,
+  // Coding things that need no switch (frame/codingCommands.ts).
+  ...CODING_COMMANDS,
   ...SPLIT_ADD_COMMANDS,
   // Moving between the open apps (frame/openAppsCommands.ts).
   ...OPEN_APPS_COMMANDS,
@@ -495,6 +498,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...FOCUS_DIM_PALETTE_COMMANDS,
   ...PANE_TRUST_PALETTE_COMMANDS,
   ...BESIDE_PALETTE_COMMANDS,
+  ...CODING_PALETTE_COMMANDS,
   ...SPLIT_ADD_PALETTE_COMMANDS,
   ...OPEN_APPS_PALETTE_COMMANDS,
   ...PEOPLE_PALETTE_COMMANDS,

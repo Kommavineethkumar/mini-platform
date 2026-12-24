@@ -15,7 +15,7 @@ const MAX_NAMED = 100;
 /** A name that begins like an option or a pattern gets its folder in front. */
 const specOf = (path: string): string => (/^[-:]/.test(path) ? `./${path}` : path);
 const bare = (name: string): string => name.replace(/^[a-z]\//, "");
-const WORDS = { changed: "changed", new: "new", deleted: "deleted", renamed: "renamed", conflict: "has two versions to settle" } as const;
+const WORDS = { changed: "changed", new: "new", deleted: "deleted", renamed: "renamed", conflict: "in conflict" } as const;
 
 /** The words of the chip. A part of the patch about a file that may hold secrets is left out here too, whatever git answered. */
 export function changesText(files: readonly ChangedFile[], patch: string, cut: boolean): string {

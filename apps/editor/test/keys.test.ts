@@ -7,7 +7,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { shellKeyOf } from "@mini/types/shellKeys";
 import { baseExtensions, langCompartment } from "../src/cm";
 import { indentExtension } from "../src/indent/indentField";
-import { EDIT_KEYS, labKeys } from "../src/keys/list";
+import { CODING_KEYS } from "../src/keys/coding";
+import { EDIT_KEYS, type KeyRow } from "../src/keys/list";
 import { bindings, canonical, type Os } from "../../../ui/shell/src/state/shortcutsModel";
 import { loadColours } from "../src/langs/load";
 import type { Lang } from "../src/paths";
@@ -85,18 +86,11 @@ it("no key in the list is one that only Mini's window would get", async () => {
   }
 });
 
-it("has the keys of a run and of Changes once those are on, and only then", () => {
-  const groups = (on: Parameters<typeof labKeys>[0]) => labKeys(on).map(([g, rows]) => `${g}: ${rows.map((r) => r.keys).join(", ")}`);
-  expect(groups({})).toEqual([]);
-  expect(groups({ run: true, commit: true, review: true })).toEqual(["Running: Shift+F9, F9", "Changes: Shift+Alt+C, Alt+Down Alt+Up, Space, Mod+Enter"]);
-  expect(groups({ review: true })).toEqual(["Changes: Shift+Alt+G"]);
-});
-
-it.each<Os>(["mac", "windows", "linux"])("no key of a run or of Changes is one that Mini's window or the text has on %s", (os) => {
-  const keysOf = (all: ReturnType<typeof labKeys>) => all.flatMap(([, rows]) => rows.flatMap((r) => ((os === "mac" && r.mac) || r.keys).split(" ").map((k) => canonical(k.replace("Down", "ArrowDown").replace("Up", "ArrowUp"), os))));
-  const minis = new Set(bindings({}, { os, hyper: false }).map((b) => b.chord)), text = new Set(keysOf(EDIT_KEYS));
+it.each<Os>(["mac", "windows", "linux"])("no coding key is one that Mini's window or the text has on %s", (os) => {
+  const keysOf = (rows: readonly KeyRow[]) => rows.flatMap((r) => ((os === "mac" && r.mac) || r.keys).split(" ").map((k) => canonical(k.replace("Down", "ArrowDown").replace("Up", "ArrowUp"), os)));
+  const minis = new Set(bindings({}, { os, hyper: false }).map((b) => b.chord)), text = new Set(keysOf(EDIT_KEYS.flatMap(([, rows]) => rows.filter((r) => !r.does.startsWith("Next merge conflict"))))) // F8 is shared on purpose;
   // These work anywhere in the Editor. The others are for the list, which stands over the text.
-  for (const chord of keysOf([...labKeys({ run: true, commit: true }), ...labKeys({ review: true })])) {
+  for (const chord of keysOf(CODING_KEYS)) {
     expect(minis.has(chord ?? ""), `${chord} is Mini's`).toBe(false);
     if (chord !== canonical("Alt+ArrowDown", os) && chord !== canonical("Alt+ArrowUp", os) && chord !== canonical("Mod+Enter", os)) expect(text.has(chord), `${chord} is the text's`).toBe(false);
   }

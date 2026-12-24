@@ -20,7 +20,7 @@ describe("Changes to commit", () => {
   it("lists what changed in plain words, what must be settled first, and opens the file or the changes view", () => {
     const w = drawn(status([file("src/old.ts", { worktree: "D" }), file("src/App.tsx"), file("notes/", { untracked: true }), file("z.md", { conflicted: true }), file("new.ts", { untracked: true })], { ahead: 2, behind: 1 }));
     expect(w).toMatchObject({ value: 5, subtitle: "files on main", glance: { text: "5 files to commit" }, footer: { text: "Look and commit · 2 to send, 1 to get", open: { params: { changes: true } } } });
-    expect(w.items?.map((i) => [i.title, i.subtitle])).toEqual([["z.md", "Two versions to settle"], ["new.ts", "New"], ["notes", "New folder"], ["App.tsx", "src"], ["old.ts", "src · Deleted"]]);
+    expect(w.items?.map((i) => [i.title, i.subtitle])).toEqual([["z.md", "In conflict"], ["new.ts", "New"], ["notes", "New folder"], ["App.tsx", "src"], ["old.ts", "src · Deleted"]]);
     expect(w.items?.map((i) => i.open?.params)).toEqual([{ changes: true }, { path: "new.ts" }, { changes: true }, { path: "src/App.tsx" }, { changes: true }]);
   });
   it("says so when there is nothing to commit, and what waits to be sent", () => {

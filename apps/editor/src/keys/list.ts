@@ -37,19 +37,3 @@ export const EDIT_KEYS: Groups = [
     { does: "Redo", keys: "Mod+Y", mac: "Mod+Shift+Z" },
   ]],
 ];
-
-/** What is switched on in Labs, and so has its keys in the list. */
-export interface KeysOn { run?: boolean; commit?: boolean; /** Only the review: with Changes on too, its own key opens the same. */ review?: boolean }
-/** After what one is used for first. The keys of Changes work while it is open. */
-export const labKeys = (on: KeysOn): Groups => [
-  ...(on.run ? [["Running", [
-    { does: "Run a command of this project, or this file's tests", keys: "Shift+F9" },
-    { does: "Run the last one again", keys: "F9" },
-  ]] as const] : []),
-  ...(on.commit ? [["Changes", [
-    { does: "Open or close Changes", keys: "Shift+Alt+C" },
-    { does: "Next file, or the one before", keys: "Alt+Down Alt+Up" },
-    { does: "Tick or untick the file in the list", keys: "Space" },
-    { does: "Commit what is ticked", keys: "Mod+Enter" },
-  ]] as const] : on.review ? [["Changes", [{ does: "See what changed", keys: "Shift+Alt+G" }]] as const] : []),
-];

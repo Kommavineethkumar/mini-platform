@@ -302,7 +302,7 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
         const s = state, chosen = s.changes.filter((c) => wanted.has(c.path));
         if (s.shut || s.stale) return troubled((s.shut ?? s.stale) as Trouble);
         if (s.changes.some((c) => c.kind === "conflict")) return { tone: "note", text: "A file is in conflict, so git takes no commit until it is settled." };
-        if (!chosen.length && s.doing !== "merge") return { tone: "note", text: "These files read as they did at the last commit, so there was nothing to commit." };
+        if (!chosen.length && s.doing !== "merge") return { tone: "note", text: "These files read as they did at your last commit, so there was nothing to commit." };
         let plan = planOf(chosen, s.doing);
         // Staged to be no longer followed, with the file still there: naming it would put it back in. Only the staged state can say it.
         const loose: Change[] = [];
@@ -390,7 +390,7 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
         }
         await lookAfter();
         // One that can be undone is said beside its Undo.
-        return before !== null ? null : { tone: "done", text: c.kind === "new" ? `Deleted ${name}.` : `Put ${name} back as it was at the last commit.` };
+        return before !== null ? null : { tone: "done", text: c.kind === "new" ? `Deleted ${name}.` : `Put ${name} back as it was at your last commit.` };
       });
     },
     async undo(id) {

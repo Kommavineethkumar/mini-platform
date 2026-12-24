@@ -53,7 +53,7 @@ describe("AskPill", () => {
     pill.render({ x: 5, y: 6, above: false });
     const b = host.querySelector<HTMLButtonElement>("button.askpill");
     if (!b) throw new Error("the pill was not drawn");
-    expect(b.textContent).toBe("Ask the agent");
+    expect(b.textContent).toBe("Ask the Agent");
     expect(b.style.left).toBe("5px");
     const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
     b.dispatchEvent(down);

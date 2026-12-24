@@ -141,7 +141,7 @@ export function rowsOf(patch: string, truncated = false): FileDiff {
   }
   if (!rows.length) {
     if (files.some((x) => x.binary)) return { rows, binary: true };
-    return { rows, note: f?.oldPath && f.oldPath !== f.path ? "Only its name changed." : /^old mode /m.test(patch) ? "Only its permissions changed." : f ? "The file is empty." : "It reads as it did at the last commit." };
+    return { rows, note: f?.oldPath && f.oldPath !== f.path ? "Only its name changed." : /^old mode /m.test(patch) ? "Only its permissions changed." : f ? "The file is empty." : "It reads as it did at your last commit." };
   }
   const side = (kind: "add" | "del") => rows.flatMap((r) => (r.kind === kind ? [r.text] : [])).join("\n");
   const note = truncated ? "Only the start of this change is shown: it is very long." : side("add") === side("del") ? "Only the line endings, or the end of the file, changed." : undefined;

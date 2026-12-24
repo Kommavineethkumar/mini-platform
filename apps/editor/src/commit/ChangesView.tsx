@@ -289,7 +289,7 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
   const acts = review && (
     <span class="gc-review">
       {reviewable(git.files).length > 0 && <Button size="sm" kind="ghost" icon="agent" disabled={git.handing} title="Puts the changes in the Agent's box, for you to read and send" onClick={() => void git.review()}>Review with the Agent</Button>}
-      <Button size="sm" icon="eye" title="Look at one file after another, and say which look fine" onClick={() => git.startReview()}>{!git.look.left ? "Look again" : seen ? "Go on reviewing" : "Review"}</Button>
+      <Button size="sm" icon="eye" title="Look at one file after another, and tick what looks fine" onClick={() => git.startReview()}>{!git.look.left ? "Look again" : seen ? "Go on reviewing" : "Review"}</Button>
     </span>
   );
 
@@ -311,14 +311,14 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
         {!diff || (diff.path !== here.path && !("d" in diff)) ? <Middle><Spinner color="var(--muted)" /></Middle>
           : "trouble" in diff ? <Middle><Empty icon="warn" title="Can't show this change" sub={diff.trouble.text} /></Middle>
           : diff.d.binary ? <Middle><Empty icon="file" title="Not shown as text" sub="This file is a picture or another kind that has no lines, or it is very long. It can go into a commit all the same." /></Middle>
-          : diff.d.rows.length ? <DiffView rows={diff.d.rows} note={diff.d.note} label={`Changes to ${basename(diff.path)} since the last commit`} />
+          : diff.d.rows.length ? <DiffView rows={diff.d.rows} note={diff.d.note} label={`Changes to ${basename(diff.path)} since your last commit`} />
           : <Middle><p class="gc-quiet">{diff.d.note}</p></Middle>}
       </section>
     </div>
   );
 
   return (
-    <section ref={root} class={`ed-commit${wide ? " wide" : ""}`} aria-label="Changes since the last commit" tabIndex={-1} onKeyDown={keys} data-mini-region="changes" data-mini-region-label="Changes">
+    <section ref={root} class={`ed-commit${wide ? " wide" : ""}`} aria-label="Changes since your last commit" tabIndex={-1} onKeyDown={keys} data-mini-region="changes" data-mini-region-label="Changes">
       {showsList && (
         <header class="gc-head">
           <h2>Changes</h2>
@@ -354,7 +354,7 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
                   {first > 0 && !words && <div class="gc-group" role="presentation">{came?.title ?? "What you came to see"}</div>}
                   {rows.map((c, k) => { const on = ticked(c, ticks, doing), row = <Row key={c.path} looked={looked.get(c.path)} id={`${id}-${k}`} c={c} here={k === i} on={on} fixed={!tickable(c, doing) && !locked(c, doing)} note={noteOf(c, doing, on)} unsaved={unsaved.includes(c.path)} onAt={read} onTick={flip} />; return first > 0 && !words && k === first ? [<div key="others" class="gc-group" role="presentation">Other changes</div>, row] : row; })}
                 </div>
-              ) : <Middle><Empty icon="check" title="Nothing to commit" sub={s.head ? "Every file reads as it did at the last commit." : "This folder has no files to commit yet."} /></Middle>}
+              ) : <Middle><Empty icon="check" title="Nothing to commit" sub={s.head ? "Every file reads as it did at your last commit." : "This folder has no files to commit yet."} /></Middle>}
               {s.stagedOnly.length > 0 && <p class="gc-line">{s.stagedOnly.length === 1 ? basename(s.stagedOnly[0] ?? "") : filesWord(s.stagedOnly.length)} {s.stagedOnly.length === 1 ? "has" : "have"} a staged version that is not on disk. It stays staged, and out of a commit from here.</p>}
               {unseen.length > 0 && <p class="gc-line"><span>{unseen.length === 1 ? `${basename(unseen[0] ?? "")} has edits that are not saved, so they are` : `${filesWord(unseen.length)} have edits that are not saved, so they are`} not in this list.</span> <Button size="sm" onClick={() => { for (const p of unseen) onSave(p); }}>{unseen.length === 1 ? "Save it" : "Save them"}</Button></p>}
               {aside && <SetAsideList aside={aside} busy={!!s.busy} />}
@@ -373,7 +373,7 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
       {confirm && (
         <Dialog title={confirm.c.kind === "new" ? `Delete ${basename(confirm.c.path)}?` : `Put ${basename(confirm.c.path)} back?`} sub={confirm.c.path} width={440} alert onClose={() => setConfirm(null)}
           footer={<><Button onClick={() => setConfirm(null)}>Cancel</Button><Button kind="danger" onClick={() => { const { c, undoable } = confirm; setConfirm(null); void host.putBack(c, undoable); }}>{confirm.c.kind === "new" ? "Delete file" : "Put it back"}</Button></>}>
-          <p>{confirm.c.kind === "new" ? "git has never kept this file, so it goes from the folder." : confirm.c.kind === "renamed" ? `It gets its old name back, ${confirm.c.from}, and reads as it did at the last commit.` : `Every change since the last commit goes${confirm.c.added !== undefined ? ` (${confirm.c.added.toLocaleString("en-US")} lines added, ${(confirm.c.removed ?? 0).toLocaleString("en-US")} removed)` : ""}.`}
+          <p>{confirm.c.kind === "new" ? "git has never kept this file, so it goes from the folder." : confirm.c.kind === "renamed" ? `It gets its old name back, ${confirm.c.from}, and reads as it did at your last commit.` : `Every change since your last commit goes${confirm.c.added !== undefined ? ` (${confirm.c.added.toLocaleString("en-US")} lines added, ${(confirm.c.removed ?? 0).toLocaleString("en-US")} removed)` : ""}.`}
             {confirm.c.staged === "part" ? " What is staged of it goes too, and Undo does not bring that back." : ""}
             {unsaved.includes(confirm.c.path) ? " Your unsaved edits stay in its tab." : ""}
             {confirm.undoable ? " You can undo it for 10 minutes." : " The Editor can't keep a copy of it, so this can't be undone."}</p>

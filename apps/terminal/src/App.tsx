@@ -83,6 +83,7 @@ const FindBar = lazyComponent(() => import("./FindBar").then((m) => m.FindBar));
 const HistoryPicker = lazyComponent(() => import("./HistoryPicker").then((m) => m.HistoryPicker));
 const SnippetPicker = lazyComponent(() => import("./SnippetPicker").then((m) => m.SnippetPicker));
 const ProfileDialog = lazyComponent(() => import("./ProfileDialog").then((m) => m.ProfileDialog));
+const KeysDialog = lazyComponent(() => import("./KeysDialog").then((m) => m.KeysDialog));
 const AgentCommandsDialog = lazyComponent(() => import("./AgentCommandsDialog").then((m) => m.AgentCommandsDialog));
 
 const ChatView = lazyComponent(() => import("./ChatView").then((m) => m.ChatView));
@@ -270,6 +271,7 @@ export function App() {
     paintSnippet(next);
   }, []);
   const [profilesOpen, setProfilesOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
   const [profiles, setProfiles] = useState<Profile[]>([DEFAULT_PROFILE]);
   const [profilesState, setProfilesState] = useState<"loading" | "ready" | "unavailable">("loading");
   const retryingProfiles = useRef(false);
@@ -2071,6 +2073,7 @@ export function App() {
         </Dialog>
       )}
 
+      {keysOpen && <KeysDialog os={OS} settings={settingsRef.current} onClose={() => { setKeysOpen(false); activeLive()?.focus(); }} />}
       {profilesOpen && (profilesState === "ready"
         ? <ProfileDialog profiles={profiles} os={OS} onSave={saveProfiles} onClose={() => setProfilesOpen(false)} />
         : <Dialog title="Terminal profiles" width={420} onClose={() => setProfilesOpen(false)}
@@ -2131,6 +2134,7 @@ export function App() {
           <Rare n={profilesState === "unavailable" ? 0 : 15}><MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}
             sub={profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined}>Terminal profiles…</MenuItem></Rare>
           <Rare n={14}><MenuItem icon="agent" onClick={() => { setMoreMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem></Rare>
+          <Rare n={16}><MenuItem icon="keyboard" onClick={() => { setMoreMenu(null); setKeysOpen(true); }}>Keyboard shortcuts</MenuItem></Rare>
           </FoldedRows>
         </Popover>
       )}
@@ -2300,7 +2304,7 @@ function TerminalMenu(p: {
       <MenuItem icon="search" onClick={p.find} shortcut={`${MOD}F`}>Find…</MenuItem>
       {p.findFiles && <MenuItem icon="filter" onClick={p.findFiles}>Find in files</MenuItem>}
       {p.selected && <>
-        <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the agent</MenuItem>
+        <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the Agent</MenuItem>
         {!snippetLater && <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>}
         {send}
         {p.share && <MenuItem icon="users" onClick={p.share}>Share selection…</MenuItem>}

@@ -186,7 +186,7 @@ it("F8 walks through the problems of the file's own text and the ones of the run
 it("asks the agent with the lines, the place it stands at now and what was said", async () => {
   await mount(); await open("a.js"); await run(); await say("task.follow", ended(1, FAILED));
   await act(async () => { editor().dispatch({ changes: { from: 0, insert: "// new\n" } }); });
-  await act(async () => { $('.run-panel button[aria-label="Ask the agent to fix line 2"]')?.click(); }); await settle();
+  await act(async () => { $('.run-panel button[aria-label="Ask the Agent to fix line 2"]')?.click(); }); await settle();
   await vi.waitFor(() => expect(mocks.sent).toHaveBeenCalled(), slow);
   const sent = mocks.sent.mock.calls[0]?.[0] as { intent: string; data: { prompt: string; attachments: { title: string; text: string }[] } };
   expect(sent.intent).toBe("ask.agent");

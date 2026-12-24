@@ -15,12 +15,12 @@ export interface Compared { rows: DiffRow[]; note?: string; title?: string; mark
 async function inWords(path: string, p: PathPatch, name?: string): Promise<Omit<Compared, "mark">> {
   const part = p.now ?? p.gone;
   if (!part) return (await committed(path)) ? { rows: [], title: "No changes since your last commit" } : { rows: [], title: "Not in your last commit", note: "Git leaves this file out, so there is nothing to compare it with." };
-  if (part.binary) return { rows: [], title: "Its lines can't be compared", note: "It is not text now, or was not in the last commit." };
+  if (part.binary) return { rows: [], title: "Its lines can't be compared", note: "It is not text now, or was not in your last commit." };
   if ((p.now && p.gone) || (p.now && breaksChanged(p.now))) {
     const text = await fsx.read(path), old = textBefore(text, p);
     if (old !== null && old !== "new") {
       const rows = collapse(diffLines(old, text));
-      return rows.length ? { rows } : { rows, title: "Only the line breaks changed", note: "Every line reads as it did in the last commit." };
+      return rows.length ? { rows } : { rows, title: "Only the line breaks changed", note: "Every line reads as it did in your last commit." };
     }
   }
   const rows = rowsOf(part);
