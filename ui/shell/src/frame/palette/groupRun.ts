@@ -22,7 +22,7 @@ import { isRisky } from "./barRows";
 import { FILE_OPEN, NOTE_CREATE, PAGE_OPEN, TASK_CREATE, askText, counted, eachOf, groupVerbs, noteText, planOpen, saidOf, taskInputs, wasOf, wentWords, type EachVerb, type GroupContext, type Went } from "./groupActions";
 import { named } from "./hitActions";
 import { elsewhere, readFor, tabRow } from "./hitRun";
-import { PICKS_MAX } from "./picks";
+import { PICKS_MAX } from "./pickState";
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const LOCKED = "Mini is locked.", CHAT_READ = "agent.conversations.read.v1", FRAME_WAIT_MS = 8000, STARTING_MS = 8000, AGAIN_MS = 250;

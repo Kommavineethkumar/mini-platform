@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CrossHit } from "../../state/crossSearch";
 import type { PaletteItem } from "../../state/rank";
 import { must } from "../../testSupport";
-import { NO_PICKS, PICKS_MAX, drop, extend, foundOf, pickAll, pointerRests, refreshed, spanTo, toggle, type Picks, type Rows } from "./picks";
+import { NO_PICKS, PICKS_MAX, drop, extend, foundOf, pickAll, pointerRests, refreshed, spanTo, toggle, type Picks, type Rows } from "./pickState";
 
 const hit = (id: string, o: Partial<CrossHit> = {}): CrossHit => ({ id, kind: "note", title: id, appId: "a", ref: id, ...o });
 const [a, b, c, d] = ["a", "b", "c", "d"].map((x) => hit(x)) as [CrossHit, CrossHit, CrossHit, CrossHit];

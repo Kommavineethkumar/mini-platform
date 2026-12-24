@@ -1,5 +1,5 @@
 // Picking several found things in the launcher: the state and its keys (`usePicks`), the strip that shows what is held, the
-// check mark on a picked row and the foot while something is held. The rules are in picks.ts.
+// check mark on a picked row and the foot while something is held. The rules are in pickState.ts.
 //
 // Keys: Shift with an arrow draws a range from the selected row, Mod+Shift+X takes the selected row in or out, and Mod+A picks
 // everything found, but only when it has no text left to select: an empty field, or one whose words are all selected already.
@@ -9,7 +9,7 @@ import type { CrossHit } from "../../state/crossSearch";
 import type { PaletteItem } from "../../state/rank";
 import { keyIs } from "../picker/keys";
 import type { GroupMenu } from "./groupMenu";
-import { NO_PICKS, PICKS_MAX, drop, extend, foundOf, isPicked, pickAll, refreshed, spanTo, toggle, type Picks } from "./picks";
+import { NO_PICKS, PICKS_MAX, drop, extend, foundOf, isPicked, pickAll, refreshed, spanTo, toggle, type Picks } from "./pickState";
 import "./picks.css";
 
 export const PICK_KEY = "Mod+Shift+X";

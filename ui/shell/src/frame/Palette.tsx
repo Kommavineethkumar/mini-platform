@@ -124,7 +124,7 @@ import { kindWord } from "./picker/kind";
 import { launcher } from "./picker/launch";
 import { hitMenu } from "./palette/hitMenu";
 import { groupMenu } from "./palette/groupMenu";
-import { pointerRests } from "./palette/picks";
+import { pointerRests } from "./palette/pickState";
 import { PickMark, PicksFoot, PicksStrip, keepField, usePicks } from "./palette/Picks";
 import { Places, type Place, type PlaceHost } from "./picker/Place";
 import { liftNamed } from "./picker/named";
