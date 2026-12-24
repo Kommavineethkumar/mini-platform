@@ -82,6 +82,7 @@ The names here are the design hub's. On screen each lab has a plain name (`ui/sh
 | See Word, Excel, sound and video | Files app setting `labsKinds` | Files: pick a Word, Excel, PowerPoint, sound or video file | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
 | Find a file you half remember | Files app setting `labsFinder` | Files: the folder's More, "Find a file…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
 | Shared files | Files app setting `labsShelf` | Files, in a team workspace: a file's More › Share with …, and the folder's More › Shared files; an open one can be discussed, handed over and gone to; a dot marks what is new | Off: copies up to 2 MB, no notice outside Files |
+| Save a session as a note | Terminal app setting `labsSessionNote` | Terminal, More › Save this session as a note… | Off: some secrets can be missed, so look it over; not yet seen in a running Mini |
 
 | Gathered highlights | Browser app setting `labsGathered` | Browser, in Reader | Off: needs a check in a running Mini |
 | Stream | Agent app setting `labsStream` | Agent › Stream | Off: companions run models unasked; not yet seen in a running Mini |

@@ -37,6 +37,7 @@ import { resolvePath, type FileLink } from "./shellint";
 import { RepeatMark, useRepeat, type RepeatLab } from "./repeatLab";
 import { useScripts, type ScriptsLab } from "./scriptsLab";
 import { useSayIt, type SayIt } from "./sayit/useSayIt";
+import { useSessionNote, type SessionNote } from "./sessionNoteLab";
 import { useSetups, type PaneStart, type Setups } from "./setupsLab";
 import { useTeamShare } from "./teamShare";
 import { terminalAsks } from "./openTerminal";
@@ -480,6 +481,7 @@ export function App() {
   const repeat = useRef<RepeatLab | null>(null);
   /** Labs: Say what you want done, and What went wrong (sayit/). */
   const sayIt = useRef<SayIt | null>(null);
+  const sessionNote = useRef<SessionNote | null>(null);
   /** Goes up when a list sends commands to the snippet form, so an open one starts again with them; nothing else restarts it. */
   const snipForm = useRef(0);
 
@@ -1412,6 +1414,7 @@ export function App() {
       scripts.current?.refresh();
       repeat.current?.refresh();
       sayIt.current?.refresh();
+      sessionNote.current?.refresh();
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => { s.apply(next); }));
       if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
       if (prev.persistHistory !== next.persistHistory) saveLayout(); // with the last commands' own words, or without them
@@ -1737,6 +1740,8 @@ export function App() {
   });
   sayIt.current = say;
   const showLast = () => { const l = activeLive(); if (l && !l.showLastCommand()) mini.ui.toast("That command has scrolled out of the terminal"); l?.focus(); };
+  const noteLab = useSessionNote({ settings: () => settingsRef.current, session: activeLive });
+  sessionNote.current = noteLab;
   const actions = (
     <>
       {repeats.pill(pill, showLast) ?? (pill && (
@@ -1990,6 +1995,7 @@ export function App() {
           </Dialog>)}
 
       {setupsLab.dialog}
+      {noteLab.dialog}
       {team.dialog}
 
       {newMenu && (
@@ -2015,6 +2021,7 @@ export function App() {
             {changes.row(() => setMoreMenu(null))}
             {lists.canFilter && <MenuItem icon="filter" onClick={() => { setMoreMenu(null); lists.filterLast(); }}>Filter the last output…</MenuItem>}
             <MenuItem icon="download" onClick={() => { setMoreMenu(null); void exportSession(); }} shortcut={sk("export")}>Export output…</MenuItem>
+            {noteLab.row(() => setMoreMenu(null))}
             {lists.cover && <CoverItem session={activeLive()} onDone={() => setMoreMenu(null)} />}
           </>}
           {broadcastable && tab && <MenuItem icon="speaker" onClick={() => { setMoreMenu(null); toggleBroadcast(tab.key); }} shortcut={sk("broadcast")}>{tab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}
