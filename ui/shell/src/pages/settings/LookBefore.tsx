@@ -47,7 +47,7 @@ export function LookBefore({ font, textSize = "default" }: { font: TextFont; tex
           <div class="lb-pair"><Sample name="Before" style={from.style} /><Sample name="Now" /></div>
           <ul class="lb-rows">
             {changes.map((c) => (
-              <li key={c.field} class="lb-row"><span>{c.title}</span><span class="muted">{c.from} → {c.to}</span>
+              <li key={c.field} class="lb-row"><span>{c.title}</span><span class="muted">{c.from}<span aria-hidden="true"> → </span><span class="sr-only"> to </span>{c.to}</span>
                 <Button size="sm" kind="ghost" label={`Put back ${c.title}`} onClick={() => putBack(c)}>Put back</Button></li>
             ))}
           </ul>

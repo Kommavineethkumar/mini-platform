@@ -31,7 +31,7 @@ afterEach(() => {
 function chooseDestination(...ids: string[]) {
   act(() => {
     render(h("div", {}, ids.map((id) => h(MoveDialog, { id, key: id }))), root);
-    for (const button of root.querySelectorAll<HTMLButtonElement>("[role=menuitem]")) button.click();
+    for (const button of root.querySelectorAll<HTMLButtonElement>("li > button")) button.click();
   });
 }
 
@@ -111,4 +111,12 @@ it("keeps the source when Relay's browser storage rejects the destination write"
   expect(request).toHaveBeenCalledWith("mini.relay.layout.fixture.local:destination", expect.any(Function));
   expect(setItem).toHaveBeenCalledTimes(1);
   expect(layout.value.items.map((item) => item.id)).toEqual(["left", "right"]);
+});
+
+it("lists the other workspaces as buttons and says which one the view is in, with no menu in the dialog", () => {
+  act(() => { render(h(MoveDialog, { id: "left" }), root); });
+  expect(document.querySelector('[role="menu"], [role="menuitem"]')).toBeNull();
+  const list = document.querySelector('[role="dialog"] [role="list"]');
+  expect(list?.getAttribute("aria-label")).toMatch(/^Workspaces, now in /);
+  expect(list?.querySelectorAll("li > button").length).toBeGreaterThan(0);
 });

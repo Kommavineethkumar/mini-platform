@@ -126,7 +126,7 @@ function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; bus
         )}
         {/* A viewing choice, not an action: it rests until the card is hovered or focused (frame/quiet.css). */}
         <span data-rest="hover" title="Glass shows where your computer supports it. Flat is the same widget with Reduce transparency.">
-          <Segmented<PreviewLook> label={`Preview ${w.title} as`} value={look} onChange={setLook} items={PREVIEW_LOOKS} />
+          <Segmented<PreviewLook> kind="choice" label={`Preview ${w.title} as`} value={look} onChange={setLook} items={PREVIEW_LOOKS} />
         </span>
       </div>
       <div class="wg-foot">

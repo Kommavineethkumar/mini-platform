@@ -939,7 +939,7 @@ function Customize({ view, fit, onClose }: { view: BandView; fit: Fit | null; on
           <li key={it.id} class="bb-cust-row">
             <Icon name={it.icon} size={15} />
             <span class="t">{it.name ?? it.title}{it.live === false && <span class="sub">Shown only when it is in use</span>}</span>
-            <Segmented label={`${it.name ?? it.title} placement`} items={PLACE_ITEMS} value={it.placement} onChange={(p) => void placeToolbarItem(appId, it.id, p)} />
+            <Segmented kind="choice" label={`${it.name ?? it.title} placement`} items={PLACE_ITEMS} value={it.placement} onChange={(p) => void placeToolbarItem(appId, it.id, p)} />
             <IconButton icon="up" label={`Move ${it.name ?? it.title} up`} disabled={i === 0} onClick={() => void moveToolbarItem(appId, it.id, i - 1)} />
             <IconButton icon="down" label={`Move ${it.name ?? it.title} down`} disabled={i === all.length - 1} onClick={() => void moveToolbarItem(appId, it.id, i + 1)} />
           </li>

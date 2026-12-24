@@ -112,7 +112,7 @@ export function AccessibilityGroup() {
             </div>
             {rows.length > 0 && (
               <dl class="a11y-bar-nums" aria-label="What changed">
-                {rows.map((r) => <div key={r.id} data-row={r.id}><dt>{r.label}</dt><dd>{r.from} → {r.to}</dd></div>)}
+                {rows.map((r) => <div key={r.id} data-row={r.id}><dt>{r.label}</dt><dd>{r.from}<span aria-hidden="true"> → </span><span class="sr-only"> to </span>{r.to}</dd></div>)}
               </dl>
             )}
             {!hasKeepable(p.from, p.draft) && <p class="a11y-bar-note">A colour-vision check is a look only: there is nothing to keep.</p>}

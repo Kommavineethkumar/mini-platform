@@ -67,8 +67,8 @@ describe("Locked panel, recovery key field", () => {
     expect(hint()?.querySelector("svg")).toBeNull();
     expect(input().getAttribute("aria-invalid")).toBeNull();
     // With the recovery key the only way in, there is no "Unlock with" choice to make.
-    expect(document.querySelector('[role="tablist"]')).toBeNull();
-    expect(document.querySelector('[role="tab"]')).toBeNull();
+    expect(document.querySelector('[role="radiogroup"]')).toBeNull();
+    expect(document.querySelector('[role="radio"]')).toBeNull();
   });
 
   it("counts as the person types and marks the field once the shape is right", async () => {
