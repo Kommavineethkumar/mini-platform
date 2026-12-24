@@ -174,6 +174,16 @@ describe("or not at all", () => {
     expect(kept.size).toBe(0);
     expect(r.run.files ?? []).toEqual([]);
   });
+  it("leaves an item an app made off the run too, once the app took it back", async () => {
+    const event = action("schedule.event.create.v1", "local"), undo = action("schedule.event.undo.v1", "local");
+    const { p } = setup([["schedule__event__create__v1", { title: "Dentist" }], BILL], {
+      "bills.add.v1": no, "schedule.event.create.v1": { status: "ok", output: { created: true, id: "e1", undo: { action: undo.id, input: { id: "e1", version: 1 } } } }, "schedule.event.undo.v1": { status: "ok", output: { removed: true } },
+    });
+    p.actions.push(event, undo);
+    const r = await runTurn(p, { text: "plan Lisbon", options: opts() });
+    expect(did(p)).toContain("schedule.event.undo.v1");
+    expect(r.run.files ?? []).toEqual([]);
+  });
   it("says what stays when an app can't put its change back, and keeps what that was built on", async () => {
     const { p, kept } = setup([TRIP, BOOKING, BILL], { "bills.add.v1": no, "trips.booking.remove.v1": no });
     const r = await runTurn(p, { text: "plan Lisbon", options: opts() });
