@@ -56,9 +56,12 @@ describe("two versions of an app, for the team to choose from", () => {
     expect(pickLines([])).toEqual([]);
     expect(pickLines([pick("Ben", 5), pick("Chen", 3), pick("You", 3)]).map((l) => l.text)).toEqual(["You and Chen prefer version 3.", "Ben prefers version 5."]);
     expect(pickLines([pick("You", 5)])[0].text).toBe("You prefer version 5.");
-    expect(otherPreferred([pick("Ben", 3)], "v5")).toBe("Ben prefers version 3.");
-    expect(otherPreferred([pick("Ben", 3), pick("Chen", 5)], "v5")).toBeUndefined();
-    expect(otherPreferred([pick("Ben", 5)], "v5")).toBeUndefined();
+    const two = { version: "v3", other: { number: 5, version: "v5" } };
+    expect(otherPreferred([pick("Ben", 3)], "v5", two)).toBe("Ben prefers version 3.");
+    expect(otherPreferred([pick("Ben", 3), pick("Chen", 5)], "v5", two)).toBeUndefined();
+    expect(otherPreferred([pick("Ben", 5)], "v5", two)).toBeUndefined();
+    // A version from after the question is neither of the two.
+    expect(otherPreferred([pick("Ben", 3)], "v6", two)).toBeUndefined();
     expect(teamNews([], [], 2, [], undefined, [pick("Ben", 3)])).toBe("Ben prefers version 3.");
     expect(teamNews([], [], 3, [], undefined, [pick("Ben", 3)])).toBeUndefined();
   });

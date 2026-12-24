@@ -15,8 +15,10 @@ import { activeTab, boot, dispatch, tabs } from "./state";
 import { owners } from "./pages";
 import { teamPagesProblem, type TeamEntry } from "./core/teamPages";
 import { teamGroupProblem, type TeamGroup, type TeamGroupPage } from "./core/teamGroups";
+import { teamPickProblem, type TeamChoice, type TeamPicked } from "./core/teamPicks";
 import { shareGroupRows, teamGroupAsk } from "./teamGroups";
-import { laterSide, teamGroups } from "./teamPages";
+import { pickLabel, pickTab } from "./teamPicks";
+import { laterSide, openTeamPages, teamGroups } from "./teamPages";
 
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 const need = <T>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`Expected ${what} to exist.`); return v; };
@@ -27,7 +29,7 @@ let root: HTMLElement;
 let spies: { mockRestore(): void }[] = [];
 let toast: ReturnType<typeof vi.fn>;
 
-type Entry = TeamEntry | TeamGroup | TeamGroupPage;
+type Entry = TeamEntry | TeamGroup | TeamGroupPage | TeamPicked | TeamChoice;
 let entries: Map<string, CollabEntry<Entry>>;
 let listeners: Set<() => void>;
 let seq = 0, failAfter = Infinity;
@@ -44,7 +46,7 @@ const collab = {
       scope: at, readOnly: !at.capabilities.canWrite, status: "live",
       get: (id: string) => entries.get(id), entries: () => [...entries.values()],
       update: async (id: string, value: Entry) => {
-        const group = teamGroupProblem(id, value), problem = group === undefined ? teamPagesProblem(id, value) : group;
+        const picked = teamPickProblem(id, value), group = picked === undefined ? teamGroupProblem(id, value) : picked, problem = group === undefined ? teamPagesProblem(id, value) : group;
         if (problem) throw new Error(problem);
         if (failAfter-- <= 0) throw Object.assign(new Error("offline"), { collabCode: "collab_offline" });
         write(need(at.self).id, id, value);
@@ -223,5 +225,91 @@ describe("the sharer", () => {
     expect(inGroup("gtrip")).toHaveLength(3);
     expect(tabs.value.groups.find((g) => g.id === "gtrip")?.team).toBeUndefined();
     expect(offered("a")).toBe("Share group with the team…");
+  });
+});
+
+describe("choosing between the pages", () => {
+  const item = (name: string) => need([...root.querySelectorAll<HTMLElement>(".tg-pages li")].find((x) => x.textContent?.includes(name)), name);
+  const line = () => need(root.querySelector<HTMLElement>(".tg-item .ho")).textContent;
+  const openRow = async () => { await list(); await act(async () => { need(root.querySelector<HTMLElement>(".tg-item .lnk")).click(); await wait(); }); };
+  const star = (page: string) => button(`Pick Page ${page}`);
+
+  it("shows who picked what, and marks the page somebody chose until it is undone", async () => {
+    await bens([["one1", "one"], ["two2", "two"]]);
+    await openRow();
+    expect(star("one1").getAttribute("aria-pressed")).toBe("false");
+    expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Choose")).toBe(false);
+    await act(async () => { write("u_ben", "k:u_ben", { v: 1, picks: ["gben1:two2"], by: people.ben }); await wait(); });
+    expect(item("Page two2").textContent).toContain("Picked by Ben");
+    await press("Pick Page two2");
+    expect(entries.get("k:u_asha")).toMatchObject({ by: "u_asha", value: { picks: ["gben1:two2"] } });
+    expect(star("two2").getAttribute("aria-pressed")).toBe("true");
+    expect(item("Page two2").textContent).toContain("Picked by you and Ben");
+    expect(line()).toContain("2 picks");
+    await press("Choose Page two2 for the team");
+    expect(entries.get("c:gben1")).toMatchObject({ by: "u_asha", value: { page: "two2" } });
+    expect(item("Page two2").textContent).toContain("Chosen by you");
+    expect(line()).toContain("Chosen: Page two2");
+    await press("Undo choosing Page two2");
+    expect(entries.has("c:gben1")).toBe(false);
+    expect(line()).toContain("2 picks");
+  });
+
+  it("keeps the keyboard in the row when undoing the choice of a page nobody picked", async () => {
+    await bens([["one1", "one"]]);
+    await act(async () => { write("u_ben", "c:gben1", { v: 1, page: "one1", at: 1, by: people.ben }); await wait(); });
+    await openRow();
+    expect(item("Page one1").textContent).toContain("Chosen by Ben");
+    await press("Undo choosing Page one1");
+    expect(document.activeElement).toBe(star("one1"));
+  });
+
+  it("says why when a pick was not saved, and leaves the star as it was", async () => {
+    await bens([["one1", "one"]]);
+    await openRow();
+    failAfter = 0;
+    await press("Pick Page one1");
+    expect(root.querySelector('[role="alert"]')?.textContent).toMatch(/\S/);
+    expect(star("one1").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("shows the picks without the buttons to somebody who may only look", async () => {
+    scope = scopeOf("viewer");
+    await act(async () => { await openTeamPages(); await wait(); });
+    await bens([["one1", "one"]]);
+    await act(async () => { write("u_ben", "k:u_ben", { v: 1, picks: ["gben1:one1"], by: people.ben }); await wait(); });
+    await openRow();
+    expect(item("Page one1").textContent).toContain("Picked by Ben");
+    expect(item("Page one1").querySelectorAll("button")).toHaveLength(1);
+  });
+
+  it("is offered on the page itself, only in the group that follows the team's, and never on a private tab", async () => {
+    await bens([["one1", "one"]]);
+    const at = () => tabs.value.tabs.find((t) => t.url.startsWith("https://one.example"));
+    await act(async () => { await open("loose", { url: "https://one.example/" }); await wait(); });
+    expect(pickLabel(at())).toBeUndefined();
+    await act(async () => { await dispatch({ type: "close", id: "loose" }); await wait(); });
+    await list();
+    await press("Open Ferries as a tab group");
+    const tab = need(at());
+    expect(tab.group).toBe("gben1");
+    expect(pickLabel(tab)).toBe("Pick this page for the team");
+    expect(pickLabel({ ...tab, private: true })).toBeUndefined();
+    await act(async () => { await pickTab(tab); await wait(); });
+    expect(entries.get("k:u_asha")).toMatchObject({ value: { picks: ["gben1:one1"] } });
+    expect(pickLabel(tab)).toBe("Take back your pick");
+    expect(toast).toHaveBeenLastCalledWith("Picked for the team in Ferries.");
+  });
+
+  it("takes the choice away with a group that is no longer shared", async () => {
+    await trip();
+    await share();
+    await press("Share 2 pages");
+    const page = need(teamGroups.value[0]?.pages[0]);
+    await act(async () => { write("u_ben", "c:gtrip", { v: 1, page: page.id, at: 1, by: people.ben }); await wait(); });
+    await openRow();
+    await press("Stop sharing…");
+    await press("Stop sharing", need(dialog()));
+    expect(entries.size).toBe(0);
   });
 });

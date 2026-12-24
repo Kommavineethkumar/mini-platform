@@ -20,6 +20,8 @@ export interface Desk {
   today: string;
   /** Says what was done, with a way back. */
   tell: (message: string, undo?: Undo, show?: { label: string; run: () => void }) => void;
+  /** The same for a screen reader alone, where the page shows it already. */
+  say: (message: string) => void;
   /** Says what went wrong. */
   fail: (e: unknown) => void;
   refresh: () => Promise<void>;

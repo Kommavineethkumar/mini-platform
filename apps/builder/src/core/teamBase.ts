@@ -14,6 +14,8 @@ export const MAX_BEFORE = 8;
 export const TEAM_KEY = /^app~[a-z0-9-]{1,60}~[^~]{1,80}$/i;
 
 const SHA = /^[0-9a-f]{64}$/;
+/** The most an app's page holds (app/history.ts MAX_SOURCE_BYTES). */
+const MAX_PAGE = 160 * 1024;
 /** From a teammate's entry or from storage; undefined when it is not one. */
 export function readBase(raw: unknown): TeamBase | undefined {
   if (!raw || typeof raw !== "object") return undefined;
@@ -26,5 +28,5 @@ export function readOrigin(raw: unknown, deep = MAX_BEFORE): TeamOrigin | undefi
   const base = readBase(raw);
   if (!base) return undefined;
   const { page, at, before } = raw as Record<string, unknown>, first = deep > 0 ? readOrigin(before, deep - 1) : undefined;
-  return { ...base, ...(typeof page === "string" && page.length <= 96 * 1024 ? { page } : {}), ...(typeof at === "string" && SHA.test(at) ? { at } : {}), ...(first ? { before: first } : {}) };
+  return { ...base, ...(typeof page === "string" && page.length <= MAX_PAGE ? { page } : {}), ...(typeof at === "string" && SHA.test(at) ? { at } : {}), ...(first ? { before: first } : {}) };
 }

@@ -196,7 +196,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
           {onLayout && !narrow && (
             <div class="river-direction">
               <span class="lbl" aria-hidden="true">Direction</span>
-              <Segmented label="Which way the day runs" items={DIRECTIONS} value={layout} onChange={onLayout} />
+              <Segmented kind="choice" label="Which way the day runs" items={DIRECTIONS} value={layout} onChange={onLayout} />
             </div>
           )}
           <h2>Tasks to plan</h2>

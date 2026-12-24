@@ -32,8 +32,9 @@ export function CostsTab({ data, costs }: { data: TripOut; costs: TripCosts }) {
           {g.costs > 0 && <p class="tr-cost-mine">{g.mine}</p>}
         </section>
         {latest.length > 0 && <section class="tr-part" aria-label="Latest">
-          <header class="tr-part-head"><h3>Latest</h3></header>
-          <ul class="tr-card">{latest.map((e) => <li key={e.id}><ListRow title={e.what} sub={dots(dateText(e.date, data.today), e.about)} trail={<span class="num">{money(e.amount, e.currency)}</span>} /></li>)}</ul>
+          <header class="tr-part-head"><h2>Latest</h2></header>
+          {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+          <ul role="list" class="tr-card">{latest.map((e) => <li key={e.id}><ListRow title={e.what} sub={dots(dateText(e.date, data.today), e.about)} trail={<span class="num">{money(e.amount, e.currency)}</span>} /></li>)}</ul>
         </section>}
       </>}
     </div>
