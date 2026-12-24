@@ -12,6 +12,7 @@ import { Popup } from "./common";
 import { downloadsLandOn, openShelf } from "../landing";
 import { downloadOriginOf } from "../askWhere";
 import { downloadOriginLine } from "../core/askDownload";
+import { canMove, moveToProject, movingDownloads } from "../projectDownloads";
 import { ProjectOnlyRow, useProjectOnly } from "./ProjectOnly";
 import { fileSize, groupByDay, isFreshDownload } from "../core/downloadDays";
 import { DOWNLOAD_FILTERS, downloadFilterCounts, downloadKind, emptyFilterTitle, filterDownloads, type DownloadFilter } from "../core/downloadKinds";
@@ -65,6 +66,16 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
   const closeMore = (id: string) => { setMore(undefined); rowsBox.current?.querySelector<HTMLElement>(`[data-more-for="${CSS.escape(id)}"] button`)?.focus({ preventScroll: true }); };
   // Clear takes the whole list, or, while only the project's downloads show, just the ones that show.
   const finished = (project.on ? shown : list).filter(d => d.state !== "started");
+  // While only the project's show: the ones that can still go to its folder. A press moves exactly these.
+  const moving = movingDownloads.value;
+  const toMove = project.on && project.takes ? shown.filter(canMove) : [];
+  const isMoving = toMove.some(d => moving.has(d.id));
+  const moveFrom = (rows: readonly Download[], event: MouseEvent) => {
+    if (!live.current || !project.key) return;
+    // The button goes away once they are moved: the heading keeps the keyboard's place in the popup.
+    const trigger = event.currentTarget;
+    void moveToProject(project.key, rows).then(() => { if (live.current && (document.activeElement === document.body || document.activeElement === trigger)) heading.current?.focus({ preventScroll: true }); });
+  };
   const cancelling = cancellingDownloads.value;
   const opening = openingDownloads.value;
   const retrying = retryingDownloads.value;
@@ -275,6 +286,9 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           action={{ label: "Retry downloads", icon: "refresh", onClick: () => void readHistory(retryButton()) }} />
       </div>}
       <ProjectOnlyRow project={project} noun={["download", "downloads"]} />
+      {toMove.length > 0 && <p class="dl-move">
+        <Button size="sm" icon="folder" disabled={isMoving} onClick={(e) => moveFrom(toMove, e)}>{isMoving ? "Moving…" : `Move ${toMove.length === 1 ? "1 file" : `${toMove.length} files`} to ${project.name}`}</Button>
+      </p>}
       {filtering && <div class="dl-filter">
         <span class="dl-find">
         <input ref={searchBox} type="search" class="dl-search" placeholder="Search downloads" aria-label="Search downloads by file name or site"
@@ -322,12 +336,13 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           <span class="dl-file" aria-hidden="true"><Icon name={d.state === "failed" ? "warn" : KIND_ICON[downloadKind(d.name)]} size={16} /></span>
           <div class="dl-main">
             <div class="dl-name" dir="auto" title={d.name}>{d.name}</div>
-            <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{size ?? statusLine(d, now)}{d.private ? " · Private" : ""}</div>
+            <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{size ?? statusLine(d, now)}{d.private ? " · Private" : ""}{d.filed ? (project.key === d.filed ? ` · In ${project.name}` : " · In a project") : ""}</div>
             {from && <div class="dl-sub dl-from" data-download-from="" title={from}>{from}</div>}
             {warning && <div class="dl-sub dl-warn" data-download-warning="">{warning}</div>}
             {canOpenInReader(d) && <Button size="sm" kind="ghost" class="dl-do" disabled={opening.includes(d.id)} onClick={() => actOnList(() => void openDownloadInReader(d))}>{opening.includes(d.id) ? "Opening…" : "Open in Reader"}</Button>}
             {retryable && <Button size="sm" kind="ghost" class="dl-do" disabled={retrying.has(d.id) || (!!d.wvId && retryingViews.has(d.wvId))} onClick={(e) => retryFrom(d, e)}>{retrying.has(d.id) ? "Trying again…" : "Try again"}</Button>}
             {more === d.id && <div class="dl-more">
+              {toMove.length > 1 && toMove.includes(d) && <Button size="sm" kind="ghost" icon="folder" disabled={moving.has(d.id)} onClick={(e) => { closeMore(d.id); moveFrom([d], e); }}>Move to {project.name}</Button>}
               {hasLocation(d) && <Button size="sm" kind="ghost" icon="copy" onClick={() => { closeMore(d.id); copyLocation(d); }}>Copy file location</Button>}
               {sourceAddress(d) && <Button size="sm" kind="ghost" icon="link" onClick={() => { closeMore(d.id); copySource(d); }}>Copy address it came from</Button>}
             </div>}

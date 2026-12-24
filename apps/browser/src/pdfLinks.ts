@@ -5,6 +5,7 @@
 import { finishedPdf, pdfLinkAction, pdfLinkNote, readPdfLinks } from "./core/pdfLinks";
 import type { Download } from "./core/downloads";
 import { downloadChanges, openDownloadInReader, quietToast } from "./live";
+import { whereItLands } from "./projectDownloads";
 import { settings, tabs } from "./state";
 
 export interface PdfLinkDeps {
@@ -13,7 +14,8 @@ export interface PdfLinkDeps {
 }
 
 const live: PdfLinkDeps = {
-  open: openDownloadInReader,
+  // A file on its way to a project's folder is opened there.
+  open: async (d) => openDownloadInReader(await whereItLands(d)),
   note: (text, action) => { quietToast(text, action, action ? 8000 : 4200); },
 };
 

@@ -267,6 +267,8 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .dl-head h2 { flex: 1; margin: 0; font: inherit; font-weight: 650; }
 /* What Remove or Clear took off the list, with Undo. */
 .dl-undo { display: flex; align-items: center; gap: var(--sp-15); margin: 0; padding: 0 var(--sp-2) var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
+.dl-move { margin: 0; padding: 0 var(--sp-2) var(--sp-2); }
+.dl-move .btn { max-width: 100%; height: auto; white-space: normal; text-align: left; }
 .dl-undo-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* Each download is a named group (a fieldset), drawn as a plain row: no frame, and free to shrink so long names truncate. */
 .dl-row { position: relative; display: flex; align-items: flex-start; gap: var(--sp-25); min-width: 0; margin: 0; border: 0; padding: var(--sp-15) var(--sp-1) var(--sp-15) var(--sp-2); border-radius: var(--c-row-r, 7px); }

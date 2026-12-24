@@ -85,6 +85,35 @@ remembered. The Reader remembers the page of the last 30 PDFs only, so an older 
 opened. How long is left is not said, since the Reader knows a PDF's words only while it is open. The pages are read by Reader's own view
 from its own storage: no action hands them out. Code: `apps/reader/src/shelf/`.
 
+### Its downloads
+
+A file the person downloads in a project's page can go to the project's folder, without looking for it in Downloads later.
+
+* **On a press.** When the file is there, the line that says so has "Move to Lisbon". In Downloads, while only the project's show, one
+  button moves the files that show and are not moved yet: "Move 4 files to Lisbon". More on a row moves that one. Mini then says where it
+  went, with Undo, which puts everything back: the file, the project's row, and a folder that was made for it.
+* **By itself, when the person says so.** "Always do this" on that line, or "Move downloads here" in the project's menu. From then on each
+  new one is moved when it is there, with the same line and Undo, also when the person has left the project by then. Nothing changes where a
+  file goes before that, and "Stop moving downloads here" ends it.
+* **Where it goes.** The folder of the project's environment when the workspace holds it. Otherwise a folder with the project's name at the
+  top of the workspace, made on the first press and followed when either gets another name in Mini. A taken name gets a number, as in Files;
+  nothing is ever replaced. It is a move, not a copy, so there is one file. The project then points at it in Files, so it is in the
+  sidebar and in the tray, and the row in Downloads says "In Lisbon" and opens it there. A PDF opens in Reader from its new place.
+* **What never goes.** A private tab's download, one from an agent's tab or from any time an agent may use the person's tabs, one the
+  organization blocked, one whose name is not what it looks like, and one still on its way. Files downloaded before this was there, or
+  with the lab off, are not marked as the person's own, so they are not offered.
+* **Who does what.** The Browser cannot reach files and gets no new permission. It asks by the ids of rows in its own list
+  (`project.downloads`) and is told whether a project can take one (`takes`), never where. Mini's window decides which folder, only
+  for a press in the Browser frame in use or a project that was told to take them, and not while presenting, locked or with someone beside
+  the person. The host moves the file, for Mini's window alone: it reads the path from the Browser's saved list, takes only a plain file
+  that lies directly in the Downloads folder, and checks each step of the way to the folder on the disk, links too.
+* **Sharing.** It shares nothing. In a team's project the file stays in the folder the workspace has on this computer.
+* **When it is not there.** The workspace needs a folder and the Files app. When Mini works on another computer than the one that
+  downloads, the host finds no such file and says so; nothing is moved.
+
+Code: `apps/browser/src/projectDownloads.ts`, `ui/shell/src/frame/projectDownloads.ts`, `sdk/types/projectDownloads.ts`,
+`crates/mini-host/src/project_downloads.rs`.
+
 ## From inside an app
 
 A thing goes into a project from where the person sees it, not only from the sidebar. "Add to project…" is in Files (a row's menu, the More of

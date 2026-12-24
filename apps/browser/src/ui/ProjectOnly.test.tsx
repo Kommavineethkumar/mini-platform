@@ -29,8 +29,8 @@ let root: HTMLElement, stop: () => void;
 const wait = (ms = 15) => new Promise((r) => setTimeout(r, ms));
 const now = Date.now();
 const show = (what: ComponentChild) => act(async () => { render(what, root); await wait(); });
-const project = (urls: string[], name = "Lisbon", key = "pj_a") => act(async () => {
-  setProjectHere(parseProjectHere({ key, name, color: "#0a84ff", ids: ["t"], pages: urls.map((url, i) => ({ id: `t${i}`, title: url, url })) }));
+const project = (urls: string[], name = "Lisbon", key = "pj_a", takes?: string) => act(async () => {
+  setProjectHere(parseProjectHere({ key, name, color: "#0a84ff", ids: ["t"], takes, pages: urls.map((url, i) => ({ id: `t${i}`, title: url, url })) }));
   await wait();
 });
 const leave = () => act(async () => { setProjectHere(null); await wait(); });
@@ -217,5 +217,35 @@ describe("Downloads", () => {
     expect(titles()).toEqual(["map.pdf"]);
     await leave();
     expect(button("Clear")).toBeTruthy();
+  });
+  it("offers to move the project's files that show, and the row then says where it is", async () => {
+    const sent: { ids?: string[] }[] = [];
+    vi.stubGlobal("parent", { postMessage: (m: { type: string }) => { if (m.type === "project.downloads") sent.push(m as never); } });
+    const mine = { mine: true, path: "/home/v/Downloads/x.pdf", pageUrl: "https://food.example/" };
+    live.downloads.value = [row("map", mine), row("menu", mine), row("agents", { ...mine, mine: undefined }), row("there", { ...mine, filed: "pj_a" }), row("tax", { ...mine, pageUrl: undefined })];
+    store.set(KV.downloads, live.downloads.value);
+    const offers = () => buttons().map((b) => b.textContent?.trim()).filter((t) => t?.startsWith("Move"));
+    await project(["https://food.example/"], "Lisbon", "pj_a", "ask");
+    await show(<DownloadsPopover x={0} y={0} onClose={() => {}} />);
+    expect(offers()).toEqual([]); // Everything shows: which project a file is for is not plain.
+    await press("In Lisbon");
+    expect(offers()).toEqual(["Move 2 files to Lisbon"]);
+    expect(text()).toContain("In Lisbon");
+    await type(".dl-search", "map");
+    expect(offers()).toEqual(["Move 1 file to Lisbon"]);
+    await type(".dl-search", "");
+    await press("More for menu.pdf");
+    expect(offers()).toEqual(["Move 2 files to Lisbon", "Move to Lisbon"]);
+    await press("Move 2 files to Lisbon");
+    expect(sent.map((m) => m.ids)).toEqual([["map", "menu"]]);
+    expect(button("Moving…").disabled).toBe(true);
+    await act(async () => { live.moveDownloads(["map", "menu"].map((id) => ({ id, path: `/w/Lisbon/${id}.pdf`, name: `${id}.pdf`, filed: "pj_a" }))); await wait(); });
+    expect(offers()).toEqual([]);
+    expect([...document.body.querySelectorAll(".dl-row")].find((r) => r.getAttribute("aria-label") === "map.pdf")?.textContent).toContain("· In Lisbon");
+    // A project that can take none offers nothing.
+    live.downloads.value = [row("map", mine)];
+    await project(["https://food.example/"]);
+    expect(offers()).toEqual([]);
+    vi.unstubAllGlobals();
   });
 });

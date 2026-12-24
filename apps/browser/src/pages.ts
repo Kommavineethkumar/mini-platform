@@ -33,6 +33,7 @@ import { forgetNotes, noteForAgent } from "./agentNotes";
 import { allowedForTask, askWhereOn, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
 import { followPopupEvent, notePopup } from "./askPopup";
 import { noteDownloadStart } from "./askDownload";
+import { downloadForProject, isPersonsDownload } from "./projectDownloads";
 import { noteTrailSaved } from "./projectTrail";
 import { endPopupOpenerMarks } from "./askPopupMarks";
 import { endPageMarks } from "./askPageMarks";
@@ -2941,9 +2942,10 @@ function onEvent(e: WebviewEvent) {
       const waits = !!heldId;
       const answered = waits || (!!e.downloadId && heldDownloads.has(heldKey(e.id, e.downloadId)));
       if (heldId) answerHeldDownload(e.id, heldId, policy.rule !== "block");
-      const row = noteDownload(e, { private: tab.private, tabId, wvId: e.id, blocked: policy.rule === "block", pageUrl: tab.url });
-      // Labs, Projects: Downloads can show one project's (projectTrail.ts).
-      if (policy.rule !== "block" && (e.state === "started" || e.state === "completed")) noteTrailSaved(tab, tabs.peek().tabs, row.url);
+      const row = noteDownload(e, { private: tab.private, tabId, wvId: e.id, blocked: policy.rule === "block", pageUrl: tab.url, mine: isPersonsDownload(tab) });
+      // Labs, Projects: Downloads can show one project's (projectTrail.ts), and a file can go to its folder (projectDownloads.ts).
+      const inProject = policy.rule !== "block" && (e.state === "started" || e.state === "completed") ? noteTrailSaved(tab, tabs.peek().tabs, row.url) : undefined;
+      const toProject = policy.rule === "block" ? undefined : downloadForProject(row, inProject);
       if (e.state === "completed" || e.state === "failed") { if (e.downloadId) heldDownloads.delete(heldKey(e.id, e.downloadId)); }
       if (policy.rule === "block") {
         if (answered) { if (waits) quietToast(`${row.name} was blocked. ${policy.heldNote}`); }
@@ -2959,7 +2961,8 @@ function onEvent(e: WebviewEvent) {
         if (policyLine) quietToast(policyLine);
         void noteDownloadStart({ tab, rowId: row.id, name: row.name, say: !policyLine, plain: `Downloading ${row.name}`, at: Date.now() }, { run: evalIn, engine: anchorIn, toast: quietToast });
       } else if (e.state === "started" && policy.rule === "ask" && policy.note) quietToast(policy.note);
-      else if (e.state === "completed") quietToast(`${row.name} downloaded`);
+      else if (toProject === "moving") { /* Mini's window says so, or projectDownloads.ts when it stayed. */ }
+      else if (e.state === "completed") quietToast(`${row.name} downloaded`, toProject, toProject ? 8000 : undefined);
       else if (e.state === "failed") quietToast(`${row.name} didn't download`);
       else if (e.state === "started") quietToast(`Downloading ${row.name}`);
       break;

@@ -59,9 +59,9 @@ const rid = () => `d_${Date.now().toString(36)}${Math.random().toString(36).slic
 /** Told of every change a live download event makes to this view's list (not of the saved list being read back). Downloads land uses it. */
 export const downloadChanges = new Set<(before: Download[], after: Download[]) => void>();
 
-export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?: string; wvId?: string; now?: number; blocked?: boolean; pageUrl?: string }) {
+export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?: string; wvId?: string; now?: number; blocked?: boolean; pageUrl?: string; mine?: boolean }) {
   const before = downloads.value;
-  const next = applyDownload(before, e, { now: ctx.now ?? Date.now(), id: rid, private: ctx.private, tabId: ctx.tabId, wvId: ctx.wvId, blocked: ctx.blocked, pageUrl: ctx.pageUrl });
+  const next = applyDownload(before, e, { now: ctx.now ?? Date.now(), id: rid, private: ctx.private, tabId: ctx.tabId, wvId: ctx.wvId, blocked: ctx.blocked, pageUrl: ctx.pageUrl, mine: ctx.mine });
   downloads.value = next;
   for (const fn of downloadChanges) { try { fn(before, next); } catch { /* a listener never breaks the list */ } }
   const previousRows = new Set(before);
@@ -71,6 +71,23 @@ export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?:
   downloadsUnseen.value++;
   if (!ctx.private && !saveTimer) saveTimer = setTimeout(() => { saveTimer = null; void saveDownloadHistory(); }, 1500);
   return row;
+}
+/** The Downloads list as it is now is saved. False when that could not be confirmed. */
+export function saveDownloads(): Promise<boolean> {
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+  return saveDownloadHistory();
+}
+/** Files were moved (Labs, Projects): these rows say where they are now. */
+export function moveDownloads(rows: readonly { id: string; path: string; name: string; filed?: string }[]): void {
+  const to = new Map(rows.map((r) => [r.id, r]));
+  if (!downloads.value.some((d) => to.has(d.id))) return;
+  downloads.value = downloads.value.map((d) => {
+    const now = to.get(d.id);
+    if (!now) return d;
+    const { filed: _, ...row } = d;
+    return { ...row, path: now.path, name: cleanName(now.name) || d.name, ...(now.filed ? { filed: now.filed } : {}) };
+  });
+  void saveDownloads();
 }
 export const clearDownloads = (reviewed?: readonly Download[]) => {
   const current = downloads.value;
@@ -253,8 +270,8 @@ function isSavedDownload(value: unknown): value is SavedDownload {
     (d.state === "started" || d.state === "completed" || d.state === "failed" || d.state === "cancelled") &&
     Number.isFinite(d.startedAt) &&
     [d.endedAt, d.receivedBytes, d.totalBytes].every(v => v === undefined || Number.isFinite(v)) &&
-    [d.url, d.path, d.downloadId, d.wvId, d.tabId, d.suggestedFilename].every(v => v === undefined || typeof v === "string") &&
-    [d.private, d.blocked, d.nameCleaned].every(v => v === undefined || typeof v === "boolean");
+    [d.url, d.path, d.downloadId, d.wvId, d.tabId, d.suggestedFilename, d.filed].every(v => v === undefined || typeof v === "string") &&
+    [d.private, d.blocked, d.nameCleaned, d.mine].every(v => v === undefined || typeof v === "boolean");
 }
 
 function readSavedDownloadRows(raw: unknown): SavedDownload[] | undefined {

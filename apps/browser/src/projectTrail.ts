@@ -104,20 +104,22 @@ export function flushTrail(): Promise<void> {
 }
 
 type NotedTab = Pick<Tab, "id" | "parentId" | "openedAt" | "private" | "agent" | "peek">;
-function note(tab: NotedTab | null | undefined, tabs: readonly Tab[], url: string, row: TrailRow): void {
+/** Answers the project, when the tab is in it. */
+function note(tab: NotedTab | null | undefined, tabs: readonly Tab[], url: string, row: TrailRow): string | undefined {
   const p = projectHere(), id = p?.key;
-  if (!p || !id || !tab || tab.private || tab.agent || tab.peek) return;
+  if (!p || !id || !tab || tab.private || tab.agent || tab.peek) return undefined;
   let mine = opened.get(id);
   if (!mine) { mine = new Set(); opened.set(id, mine); }
-  if (!tabInProject(tab, tabs, { ids: p.ids, opened: mine, since })) return;
+  if (!tabInProject(tab, tabs, { ids: p.ids, opened: mine, since })) return undefined;
   if (!p.ids.has(tab.id)) mine.add(tab.id);
   const key = trailKey(url);
   if (key) add(id, key, row);
+  return id;
 }
 /** A page was visited in `tab`, at the very time History has for it. */
-export const noteTrailVisit = (tab: NotedTab, tabs: readonly Tab[], url: string, at: number): void => note(tab, tabs, url, { at });
-/** A page was bookmarked, put in Read later or downloaded in `tab`. */
-export const noteTrailSaved = (tab: NotedTab | null | undefined, tabs: readonly Tab[], url: string): void => note(tab, tabs, url, { at: Date.now(), saved: true });
+export const noteTrailVisit = (tab: NotedTab, tabs: readonly Tab[], url: string, at: number): void => { note(tab, tabs, url, { at }); };
+/** A page was bookmarked, put in Read later or downloaded in `tab`. Answers the project's key when that was in the project. */
+export const noteTrailSaved = (tab: NotedTab | null | undefined, tabs: readonly Tab[], url: string): string | undefined => note(tab, tabs, url, { at: Date.now(), saved: true });
 
 // ---------------------------------------------------------------- forgetting
 

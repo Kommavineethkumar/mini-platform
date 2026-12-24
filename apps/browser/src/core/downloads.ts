@@ -20,6 +20,10 @@ export interface Download {
   pageUrl?: string;
   /** The desktop took hidden characters out of the name the page suggested before it saved the file (it sends only the clean name). */
   nameCleaned?: boolean;
+  /** Labs, Projects: the person downloaded it, in a tab that is not private and that no agent works in. Only such a file may go to a project. */
+  mine?: boolean;
+  /** Labs, Projects: the file is in this project's folder now (the project's key), and `path` is there. */
+  filed?: string;
 }
 
 export interface DownloadEvent { id?: string; downloadId?: string; suggestedFilename?: string; nameCleaned?: boolean; receivedBytes?: number; totalBytes?: number; state?: string; url?: string; path?: string | null; filename?: string | null; name?: string | null }
@@ -46,7 +50,7 @@ export function fileName(e: DownloadEvent): string {
 }
 
 /** Chromium events carry a stable download id; WebKit correlates by page/path/address. */
-export function applyDownload(list: Download[], e: DownloadEvent, ctx: { now: number; id: () => string; private?: boolean; tabId?: string; wvId?: string; blocked?: boolean; pageUrl?: string }): Download[] {
+export function applyDownload(list: Download[], e: DownloadEvent, ctx: { now: number; id: () => string; private?: boolean; tabId?: string; wvId?: string; blocked?: boolean; pageUrl?: string; mine?: boolean }): Download[] {
   const url = typeof e.url === "string" ? e.url.slice(0, 2000) : "";
   let i = -1;
   if (e.downloadId) {
@@ -75,6 +79,8 @@ export function applyDownload(list: Download[], e: DownloadEvent, ctx: { now: nu
     ...(e.receivedBytes !== undefined ? { receivedBytes: e.receivedBytes } : {}), ...(e.totalBytes !== undefined ? { totalBytes: e.totalBytes } : {}),
     ...(state !== "started" ? { endedAt: ctx.now } : {}), ...(e.path ? { path: e.path } : {}),
     ...(ctx.private ? { private: true } : {}), ...(ctx.tabId ? { tabId: ctx.tabId } : {}), ...(ctx.blocked ? { blocked: true } : {}),
+    // Said when it starts and kept: whose tab it is later says nothing about the file.
+    ...(!previous && ctx.mine && !ctx.private ? { mine: true } : {}),
     // The first event's page wins (the row spreads `previous`); a later event never replaces it.
     ...(!previous?.pageUrl && ctx.pageUrl ? { pageUrl: ctx.pageUrl.slice(0, 2000) } : {}),
   };

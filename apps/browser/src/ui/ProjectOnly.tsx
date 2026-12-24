@@ -3,7 +3,7 @@
 // ../core/projectTrail.ts. A list starts as the person last left the choice, and on Everything until they made one; leaving the project,
 // presenting or locking shows everything again at once, because the shell then says nothing of a project.
 import { useEffect, useMemo, useRef } from "preact/hooks";
-import { Segmented, inProjectLabel, useProjectHere } from "@mini/kit";
+import { Segmented, inProjectLabel, type ProjectHere, useProjectHere } from "@mini/kit";
 import { trailKey } from "../core/projectTrail";
 import { projectOnly, setProjectOnly, tieTrail, trailHere } from "../projectTrail";
 import "./ProjectOnly.css";
@@ -20,6 +20,9 @@ export interface ProjectOnly<T> {
   offered: boolean;
   name: string;
   color: string;
+  /** Which project it is, and whether it can take downloads. */
+  key?: string;
+  takes?: ProjectHere["takes"];
   choose(on: boolean): void;
   showAll(): void;
   emptyTitle: string;
@@ -49,7 +52,7 @@ export function useProjectOnly<T>(all: T[], urlsOf: (x: T) => readonly (string |
   useEffect(() => { if (here) void tieTrail(); }, [here]);
   const name = project?.name ?? "";
   return {
-    list: on ? inside : all, on, offered, name, color: project?.color ?? "",
+    list: on ? inside : all, on, offered, name, color: project?.color ?? "", key: project?.key, takes: project?.takes,
     choose: setProjectOnly, showAll: () => setProjectOnly(false),
     emptyTitle: `Nothing from ${name} here`,
     emptySub: (more) => (more ? `Only what is in ${name} was looked through.` : `Pages you open, save or download while you work in ${name} show up here.`),
