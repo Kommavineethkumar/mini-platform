@@ -6,13 +6,13 @@ import { makeKv, type CapCaller } from "./caps";
 import type { CollabHost } from "./collab";
 import { errorFrom } from "./http";
 import { MiniApiError } from "./errors";
-import { isRecord } from "./protocol";
-import { mountTeamBar, type TableWords } from "./teamBar";
+import { isRecord, sameData } from "./protocol";
+import { didWords, mountTeamBar, titleOfAll, type DidWhat, type TableWords } from "./teamBar";
 import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
 
 /** What the page's boot gives. `raw` answers with the status and body as they came; it takes team room paths only. */
 export interface PageBridge {
-  init(): { context: Context; appId: string; collab?: unknown };
+  init(): { context: Context; appId: string; collab?: unknown; /** The version of the app that is open. */ version?: string };
   on(type: string, cb: (m: Record<string, unknown>) => void): void;
   post(type: string, payload: Record<string, unknown>): void;
   raw(method: string, path: string, body?: unknown): Promise<{ status: number; data: unknown; retryAfter?: string | null }>;
@@ -21,6 +21,8 @@ export interface PageBridge {
   onSharePressed?(cb: () => void): void;
   /** Opens Builder where the person can suggest a change to this app. Rejects, in words for them, when it did not open. */
   suggest?(): Promise<void>;
+  /** Mini opened the app from the team's "What changed": `cb` shows what teammates changed here. */
+  onNewsPressed?(cb: () => void): void;
 }
 
 const EVENTS = ["portal.collab.ops", "portal.collab.presence", "portal.resync", "events.lagged"];
@@ -120,8 +122,17 @@ function privateSide(own: PageStore, table: string, me: () => { id: string; name
   };
 }
 
+/** Tells the team's "What changed" that this person did something to the shared records of a table, or of all of them. */
+export type Did = (what: DidWhat, table: string | null, many?: number) => void;
+const NONE: Record<DidWhat, number> = { added: 0, changed: 0, removed: 0, "put back": 0, "commented on": 0, shared: 0 };
+/** Whether a change comes from a press or a key just now. What the app does by itself, on a timer or when it opens, is nobody's news. */
+const byHand = (): boolean => (typeof navigator === "undefined" ? undefined : navigator.userActivation)?.isActive ?? true;
+
+/** The key of the item "What changed" names for a table's records. Mini gives it back when someone presses it there. */
+const itemKey = (table: string | null) => (table && table.length <= 100 ? `records:${table}` : "records");
+
 /** One store for the page over both: the app's own while records are private, the team's while they are shared. */
-export function pageStore(own: PageStore, team: TeamRecords, tables: readonly string[]): PageStore {
+export function pageStore(own: PageStore, team: TeamRecords, tables: readonly string[], did: Did = () => {}): PageStore {
   /** What the page was last given of each shared record: what an edit started from. */
   const given = new Map<string, Map<string, RecordValue>>(tables.map((t) => [t, new Map()]));
   const seen = (t: string) => { const m = given.get(t) ?? new Map<string, RecordValue>(); given.set(t, m); return m; };
@@ -152,14 +163,15 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
     },
     put(t, record, from) {
       if (!shared()) { own.put(t, record, from); return; }
-      const base = seen(t).get(record.id), value = outgoing(t, record);
+      const base = seen(t).get(record.id), value = outgoing(t, record), hand = byHand();
       seen(t).set(record.id, value);
-      team.store(t).set(record.id, value, base).catch((e) => undo(e, t, record));
+      team.store(t).set(record.id, value, base).then(() => { if (hand && !(base && sameData(base, value))) did(base ? "changed" : "added", t); }, (e) => undo(e, t, record));
     },
     drop(t, id) {
       if (!shared()) { own.drop(t, id); return; }
       seen(t).delete(id);
-      team.store(t).remove(id).catch((e) => undo(e));
+      const hand = byHand();
+      team.store(t).remove(id).then(() => { if (hand) did("removed", t); }, (e) => undo(e));
     },
     flush: () => own.flush(),
     async saveAll(moves, saved) {
@@ -167,13 +179,15 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
         if (!own.saveAll) throw new Error("Mini could not save them.");
         return own.saveAll(moves, saved);
       }
+      const hand = byHand();
       for (const t of tables) {
-        const part = moves.filter((m) => m.table === t);
+        const part = moves.filter((m) => m.table === t), held: Record<DidWhat, number> = { ...NONE };
         if (!part.length) continue;
+        const told = () => { if (hand) for (const what of ["removed", "changed", "added"] as const) if (held[what]) did(what, t, held[what]); };
         await team.many(t, part.map((m) => {
           const id = (m.to ?? m.from)?.id ?? "", base = seen(t).get(id);
           return m.to ? { id, value: outgoing(t, m.to), ...(base ? { base } : {}) } : { id, value: null };
-        }), (i) => { const m = part[i]; if (!m) return; if (m.to) seen(t).set(m.to.id, outgoing(t, m.to)); else seen(t).delete(m.from?.id ?? ""); saved([m]); });
+        }), (i) => { const m = part[i]; if (!m) return; held[!m.to ? "removed" : m.from ? "changed" : "added"]++; if (m.to) seen(t).set(m.to.id, outgoing(t, m.to)); else seen(t).delete(m.from?.id ?? ""); saved([m]); }).finally(told);
       }
     },
     sharing() {
@@ -208,10 +222,16 @@ const OPEN_WAIT_MS = 2500;
 export async function openTeamPage(bridge: PageBridge, o: { key: string; tables: string[]; store: PageStore; words?: TableWords; open?(table: string, id: string): void; doc?: Document }): Promise<PageStore> {
   const mine = new Map<string, RecordStore>();
   let who = () => ({ id: "", name: "" });
-  const team = await openTeamRecords(pageHost(bridge), { key: o.key, tables: o.tables, mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t, () => who()); mine.set(t, s); return s; } });
+  const { version } = bridge.init();
+  const team = await openTeamRecords(pageHost(bridge), { key: o.key, ...(version ? { version } : {}), tables: o.tables, mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t, () => who()); mine.set(t, s); return s; } });
   who = team.me;
-  const store = pageStore(o.store, team, o.tables);
-  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}) });
+  // One line for a table and never which record: the list is for all the team's apps, and what it says stays there after sharing ends.
+  const did: Did = (what, table, many) => {
+    const on = table ?? (o.tables.length === 1 ? (o.tables[0] ?? null) : null);
+    bridge.post("shared.did", { words: didWords(what, on, o.words, many), item: { key: itemKey(on), title: titleOfAll(on ? [on] : o.tables, o.words) } });
+  };
+  const store = pageStore(o.store, team, o.tables, did);
+  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}) });
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);
   return store;
 }

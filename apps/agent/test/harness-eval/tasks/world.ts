@@ -255,6 +255,14 @@ export class World extends FakePlatform {
       case "agent.receipt.review.v1":
         // The action's own code, reading the apps above as the worker does: through the app, not as a call of the run's.
         return receiptReview(input, { read: async <T,>(a: string, i: unknown) => (await this.app(a, i as Obj)) as T, kv: this.store, today: TODAY, newId: () => this.id("receipt") });
+      // As Spending answers (apps/spending/src/overview.ts): the sum is worked out there, never by the model.
+      case "spending.overview.v1": {
+        const month = TODAY.slice(0, 7), limit = 60_000, inSpending = this.spending.filter((e) => e.date.startsWith(month)).reduce((s, e) => s + e.amount, 0);
+        const coming = this.bills.filter((b) => !b.paid && b.date.startsWith(month)), billsToCome = coming.reduce((s, b) => s + b.amount, 0), left = limit - inSpending - billsToCome;
+        const named = coming.map((b) => `${b.name} ₹${b.amount}`).join(", ");
+        return { month, currency: "INR", limit, left, inSpending, spent: inSpending, billsToCome: { total: billsToCome }, notIncluded: [],
+          text: `₹${left} left of ₹${limit} in March.\n\nHow it adds up:\n- In Spending: ₹${inSpending}\n- Bills still to come: ₹${billsToCome} (${named})\n- ₹${limit} less ₹${inSpending} less ₹${billsToCome} is ₹${left}` };
+      }
       case "bills.upcoming.v1": {
         const until = plusMinutes(`${TODAY}T00:00`, Number(input.days ?? 30) * 1440).slice(0, 10);
         const payments = this.bills.filter((b) => !b.paid && b.date <= until);

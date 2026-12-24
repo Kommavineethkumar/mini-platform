@@ -102,6 +102,7 @@ const USAGE: &str = "Usage:
   mini export --out FILE [--profile DIR]            save your own data, decrypted by the running host after you approve it in Mini
   mini backup --out FILE.minibackup [--no-vault] [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--force] [--profile DIR]
                                                      save an encrypted backup of your data (approve it in Mini; asks for a passphrase)
+  mini backup --status [--profile DIR]              how the automatic backups are doing (set them up in Mini's Settings)
   mini restore FILE.minibackup [--look] [--app ID]... [--newer] [--without-undo] [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--profile DIR]
                                                      add a backup's data to this computer (approve it in Mini). What is here
                                                      stays; with --newer, the newer copy wins where the two differ. --look
@@ -181,7 +182,7 @@ fn register_assets() {
         shell_build_id: mini_assets::SHELL_BUILD_ID,
         local_package_ids: || mini_assets::LOCAL_PACKAGES.iter().map(|p| p.id).collect(),
         local_package: |id| mini_assets::local_package(id).map(|p| p.bytes()),
-        local_catalog: mini_assets::LOCAL_CATALOG,
+        local_catalog_gz: mini_assets::LOCAL_CATALOG_GZ,
         third_party_licenses_gz: mini_assets::THIRD_PARTY_LICENSES_GZ,
     });
 }

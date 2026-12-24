@@ -43,6 +43,7 @@ import { runOnPicked, runOnRows } from "./runOn";
 import { makeAppRows, type OpenFile } from "./makeAppRow";
 import { toTaskRows } from "./toTask";
 import { focusFell } from "./focus";
+import { useOnBoards } from "./onBoards";
 import { tablesRow } from "./openInTables";
 import { useDraftKeep } from "./draftKeep";
 import { placeOfKey, shownPlace, stillThere, useOpenPlaces } from "./openPlaces";
@@ -1722,16 +1723,26 @@ export function App() {
       setSaveError(text);
       if (premendedOn()) {
         const details = { name: basename(selection), error: e };
-        const failure = { path: selection, text, card: filesSaveFailureCard({ ...details, checkpoint: false }) };
+        const found: { checkpoint: boolean; disk?: "same" | "unsure" } = { checkpoint: false };
+        let failure = { path: selection, text, card: filesSaveFailureCard({ ...details, ...found }) };
         setSaveFail(failure);
+        const learned = (more: Partial<typeof found>) => {
+          if (!sameView() || workspace !== mini.context?.workspace) return;
+          const was = failure;
+          failure = { ...was, card: filesSaveFailureCard({ ...details, ...Object.assign(found, more) }) };
+          const now = failure;
+          setSaveFail(current => current === was ? now : current);
+        };
+        // On a full disk the old file is normally still whole: say so only when it is there (saveFailure.ts).
+        if (failure.card.kind === "full") void api.read(selection, { trackRecent: false }).then(
+          now => learned({ disk: now?.path === selection && now.revision === openedRevision ? "same" : "unsure" }),
+          () => learned({ disk: "unsure" }));
         // Recovery is available now; only enrich this same failure if its exact checkpoint can be confirmed.
         void api.checkpoints(selection).then(result => {
-          if (!sameView() || workspace !== mini.context?.workspace) return;
           const rows = result?.checkpoints;
           if (Array.isArray(rows) && rows.every(readableCheckpoint) &&
               rows.some(c => c.path === selection && c.hash === openedRevision)) {
-            setSaveFail(current => current === failure
-              ? { ...failure, card: filesSaveFailureCard({ ...details, checkpoint: true }) } : current);
+            learned({ checkpoint: true });
           }
         }, () => { /* The save failure is already shown without a checkpoint claim. */ });
       }
@@ -1956,6 +1967,7 @@ export function App() {
       ];
     },
   });
+  const onBoards = useOnBoards(selection, itemWorkspace);
   const copies = useCopies({ folder: path, workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard }); // Clear out copies (Labs: copies/)
   const tidy = useTidy({ folder: path, workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard, send: runOnHost.send, list: () => listRef.current });
   openTidy.current = tidy.openFor;
@@ -2242,7 +2254,7 @@ export function App() {
     // All of it while it fits; else the rarer ones wait behind "More…", the other way to copy too when "Send to…" is there.
     const project = foreign ? [] : toProject([{ path: file, kind: "file" }]);
     const all = groups([copyName], [duplicate, copyTo, ...project]);
-    const run = [...(foreign ? [] : contactsRow(file, unsaved)), ...runOnRows("file", file, runOnHost), ...toTaskRows("file", file, runOnHost), ...(makeApp && !foreign && preview ? makeAppRows({ path: file, preview, draft: edit ? currentDraft.current : undefined, table: tableRead }, runOnHost) : [])];
+    const run = [...(foreign ? [] : [...onBoards.rows(file, unsaved()), ...contactsRow(file, unsaved)]), ...runOnRows("file", file, runOnHost), ...toTaskRows("file", file, runOnHost), ...(makeApp && !foreign && preview ? makeAppRows({ path: file, preview, draft: edit ? currentDraft.current : undefined, table: tableRead }, runOnHost) : [])];
     if (roomFor(past.length, all, run.length > 0)) return { groups: [...all.slice(0, 1), past, ...all.slice(1)], extra: run };
     return sendable ? { groups: groups([], []), extra: [...project, ...past, copyName, duplicate, copyTo, ...run] } : { groups: groups([], [copyTo]), extra: [...project, ...past, copyName, duplicate, ...run] };
   };

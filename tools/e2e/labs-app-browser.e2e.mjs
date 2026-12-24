@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, openLabsTab, setup } from "./lib.mjs";
+import { browserMenuRow, check, done, openLabsTab, setup } from "./lib.mjs";
 
 process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM ??= chromePath();
 const argOf = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
@@ -142,7 +142,9 @@ try {
   };
   const more = async (name) => {
     await page.getByRole("button", { name: "More", exact: true }).first().click(); await page.waitForTimeout(500);
-    await page.getByRole("menuitem", { name }).first().click({ timeout: 4000 });
+    const item = await browserMenuRow(page, name);
+    assert.ok(item, `the menu has no ${name}`);
+    await item.click({ timeout: 4000 });
   };
   const until = waitFor;
 
