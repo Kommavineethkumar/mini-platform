@@ -7,7 +7,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { InstalledApp, WidgetData, WidgetState } from "@mini/types";
 import { api, bootstrap } from "../../api/client";
-import { peekFooter } from "../../frame/TopbarPeek";
+import { peekFooter, peekWords } from "../../frame/TopbarPeek";
 import { TopbarWidgets } from "../../frame/TopbarWidgets";
 import { orgAudience, presenting } from "../../state/audience";
 import { protection } from "../../state/lock";
@@ -174,4 +174,17 @@ it("a footer that goes where the card's own button goes is only its words, and n
   expect(peekFooter({ text: "2 of 3 open" }, here)).toEqual({ beside: "2 of 3 open" });
   for (const open of [{ app: "core", view: "activity" }, { app: APP, view: "reports" }, { app: APP, params: { tab: 1 } }]) expect(peekFooter({ text: "More", open }, here)).toEqual({ footer: { text: "More", open } });
   expect(peekFooter(undefined, here)).toEqual({ footer: undefined });
+});
+
+describe("the words beside the title", () => {
+  it("say a list's figure with the words that end it, and leave a sentence or a value alone", () => {
+    const d = (o: Partial<WidgetData>) => peekWords({ kind: "list", items: [{ title: "a" }, { title: "b" }], ...o } as WidgetData);
+    expect(d({ value: 8, subtitle: "open, 2 overdue" })).toBe("8 open, 2 overdue");
+    expect(d({ subtitle: "due or soon" })).toBe("2 due or soon");
+    expect(d({ value: 14, unit: "shapes" })).toBe("14 shapes");
+    expect(d({ subtitle: "2 open" })).toBe("2 open");
+    expect(d({ kind: "chart", value: 73, unit: "%", subtitle: "Running smoothly" })).toBe("Running smoothly");
+    expect(d({})).toBe("");
+    expect(peekWords(undefined)).toBe("");
+  });
 });

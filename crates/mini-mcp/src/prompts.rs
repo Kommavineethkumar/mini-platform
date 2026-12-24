@@ -29,7 +29,7 @@ const PROMPTS: &[Prompt] = &[
         description: "What your team did in the workspace or project you have open in Mini, with where each thing is from.",
         args: &[Arg { name: "since", title: "Since when", description: "For example: yesterday at 5 pm, or Monday. The last day when you leave it out.", required: false }],
         actions: &["platform.team.recap.v1"],
-        text: "Tell me what my team did in Mini while I was away{since}. Call {0}. Start with what waits for me (handed to me, sent to me, asked of me), then what was decided, then the rest in a few lines. Name the item or task behind each thing, say from when it is, and pass on what `gaps` says is not known. Do not answer or change anything for me; offer it instead.",
+        text: "Tell me what my team did in Mini while I was away{since}. Call {0}. Start with what waits for me (handed to me, sent to me, asked of me, a question of `questions` I have not answered), then what was decided, then the rest in a few lines. Name the item or task behind each thing, say from when it is, and pass on what `gaps` says is not known. Do not answer or change anything for me; offer it instead.",
     },
     Prompt {
         name: "who_is_here",
@@ -37,7 +37,7 @@ const PROMPTS: &[Prompt] = &[
         description: "Who of your team has Mini open now, and what they are looking at, as far as they show it.",
         args: &[],
         actions: &["platform.team.people.v1"],
-        text: "Tell me who of my team is in Mini now and what they have open. Call {0}. Keep to those who are here and one line on the others. If it says it cannot know, say that instead of calling someone away.",
+        text: "Tell me who of my team is in Mini now and what they have open. Call {0}. Keep to those who are here, give what people say of themselves (`status`) as they say it, and one line on the others. If it says it cannot know, say that instead of calling someone away.",
     },
     Prompt {
         name: "with_me",
@@ -67,6 +67,18 @@ const PROMPTS: &[Prompt] = &[
         text: "Note for my team in Mini what was decided.\nItem: {item}\nDecision: {decision}\nFind the item with {0}; when I say \"this\", call it with {\"show\": \"on_screen\"} and take the one with front. If more than one fits, or none does, ask me which. If its `decided` says this already, tell me and stop; if something there goes against it, tell me before you go on. If I gave no decision, take the one we came to in this conversation, in one line that a teammate understands without it; if we came to none, ask me. Then call {1} with the item's app, key and title as given there, and that line as text, without seq. Mini asks me before anyone sees it.",
     },
     Prompt {
+        name: "ask_team",
+        title: "Ask the team",
+        description: "Asks your team a question with answers to pick from, on an item. Mini asks you before they see it.",
+        args: &[
+            Arg { name: "question", title: "Question", description: "What you want to know. For example: Which day do we ship?", required: true },
+            Arg { name: "answers", title: "Answers", description: "Two to five to pick from. When you leave them out, the agent suggests some.", required: false },
+            Arg { name: "item", title: "Item", description: "What it is about: the name of a board, a file or a list, or \"this\" for what is open in Mini.", required: false },
+        ],
+        actions: &["platform.team.items.v1", "platform.team.question.ask.v1", "platform.team.questions.v1"],
+        text: "Ask my team a question in Mini, with answers they pick from.\nQuestion: {question}\nAnswers: {answers}\nItem: {item}\nFind the item with {0}; when I say \"this\" or gave none, call it with {\"show\": \"on_screen\"} and take the one with front. If more than one fits, or none does, ask me which. Look at {2} with {\"show\": \"open\"}: if this is asked already, tell me what people picked and stop. If I gave no answers, suggest two to five short ones that leave nobody out, and wait for my word on them. Then call {1} with the item's app, key and title as given there, my question as I wrote it, and the answers. Mini asks me before anyone sees it.",
+    },
+    Prompt {
         name: "with_teammate",
         title: "What is with a teammate?",
         description: "What one teammate has on their plate in Mini, and what they did lately.",
@@ -93,6 +105,17 @@ const PROMPTS: &[Prompt] = &[
         ],
         actions: &["platform.team.items.v1", "platform.team.item.handover.v1"],
         text: "Hand an item over to a teammate for me in Mini.\nItem: {item}\nTo: {to}\nNote: {note}\nFind the item with {0}; when I say \"this\", call it with {\"show\": \"on_screen\"} and take the one with front. If more than one fits, or none does, ask me which. Then call {1} with its app, key and title as given there, the person, and my note word for word if I gave one. Mini asks me before anyone sees it.",
+    },
+    Prompt {
+        name: "set_status",
+        title: "Set my status",
+        description: "Tells your team in a few words how things are with you. Mini asks you before they see it.",
+        args: &[
+            Arg { name: "say", title: "Status", description: "For example: Out today.", required: true },
+            Arg { name: "until", title: "Until", description: "For example: Monday, 3 pm, or until I clear it.", required: false },
+        ],
+        actions: &["platform.team.status.set.v1"],
+        text: "Set my status in Mini, which my team sees beside my name.\nStatus: {say}\nUntil: {until}\nCall {0} with my words as they are, up to 60 characters, and work out `until` from what I gave and the time now where I am. When I gave no end and my words do not say one, ask me. Mini asks me before anyone sees it. Then say in one line until when it stands, and name any workspace it did not reach.",
     },
 ];
 

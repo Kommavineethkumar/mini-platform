@@ -15,7 +15,7 @@ export interface MeetingFindInput {
 /** Ids, a day and counts. Never a note's words. */
 export interface MeetingFindOutput {
   /** This meeting's own note, when it has one that is not in Trash. */
-  note?: { noteId: string; openTodos: number; /** Lines the note says were decided, as "Write a follow-up" reads them. */ decisions: number };
+  note?: { noteId: string; openTodos: number; /** What the note says was decided, as "Add to Board" lists it. */ decisions: number };
   /** The newest earlier note of the same repeating event. `stays`: its to-dos can't be moved (the person marked it read only for agents and apps). */
   last?: { noteId: string; day: string; openTodos: number; stays?: true };
   /** How many things are to be brought up: those in the note's list, and those waiting for a note. Left out when there are none. */
