@@ -2,8 +2,8 @@
 // Task lines carry their line number, so ticking a box in the preview changes exactly that line of the note.
 import { Component, isValidElement, type ComponentChildren } from "preact";
 import { Checkbox } from "@mini/kit";
-import { TAG_BODY, TASK_LINE, WIKI_LINK, safeUrl } from "./core";
-import { trimBareLinkTail } from "./kinLinks";
+import { TASK_LINE, safeUrl } from "./core";
+import { INLINE_RE, trimBareLinkTail } from "./inline";
 import type { NotePicture } from "./pictures/model";
 import { citesOf } from "./sources/parse";
 import { QuoteOpen, SourceLine, sourceMarks, type OpenSource, type SourceMarks } from "./sources/QuoteSource";
@@ -62,19 +62,6 @@ const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 /** A first line longer than this reads as a paragraph, not as a title. */
 const TITLE_MAX = 80;
 
-const INLINE = [
-  "(`+)([\\s\\S]*?)\\1", // 1 2: code span
-  WIKI_LINK, // 3 4: [[title|shown]]
-  "!?\\[([^\\]\\n]*)\\]\\(([^)\\s]+)\\)", // 5 6: [label](url), and ![label](url), a picture, shown as its link
-  "\\*\\*([^*\\n]+)\\*\\*", // 7: bold
-  "~~([^~\\n]+)~~", // 8: struck
-  "\\*([^*\\s](?:[^*\\n]*[^*\\s])?)\\*", // 9: emphasis
-  "(https?:\\/\\/[^\\s<>\\]]+)", // 10: bare link
-  `(^|[^\\w&/#])#(${TAG_BODY})`, // 11 12: #tag
-  "(?<![\\w_])__([^_\\n](?:[^\\n]*?[^_\\n])?)__(?!\\.?\\w)", // 13: bold, written with underscores (never part of a name: a_file_name and __init__.py stay)
-  "(?<![\\w_])_([^_\\s](?:[^_\\n]*[^_\\s])?)_(?!\\.?\\w)", // 14: emphasis, the same way
-].join("|");
-const INLINE_RE = new RegExp(INLINE, "g");
 const TAG_TRAIL = /[/-]+$/;
 const DIGIT_RE = /\d/;
 
