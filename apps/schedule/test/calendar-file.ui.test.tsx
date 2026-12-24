@@ -337,6 +337,27 @@ it("takes the last import back later, from the import window", async () => {
   expect(said()).not.toContain("Last import");
 });
 
+it("keeps the way back when it is asked for before the schedule has opened", async () => {
+  mock.kind = "personal";
+  const toasts: string[] = [];
+  mock.toast = (text) => { toasts.push(text); };
+  const shared = fakeRoom("first", "personal");
+  useRooms(shared, fakeRoom("private", "personal"));
+  await start();
+  await choose(file("family.ics", sample()));
+  await act(async () => { need(anyButton("Add 2 events"), "Add").click(); });
+  await vi.waitFor(() => expect(toasts).toEqual(["Added 2 events."]));
+  const held = new Map(shared.held);
+  shared.status = "loading";
+  shared.held.clear();
+  await act(async () => { mock.command?.({ name: "toast.action", args: { action: "Take them back" } }); });
+  await vi.waitFor(() => expect(root.querySelector(".notice")?.textContent).toContain("Your schedule is still opening."));
+  shared.status = "live";
+  for (const [id, e] of held) shared.held.set(id, e);
+  await act(async () => { mock.command?.({ name: "toast.action", args: { action: "Take them back" } }); });
+  await vi.waitFor(() => expect(toasts[1]).toBe("Took back 2 events."));
+});
+
 it("lets the person choose calendars of a ZIP, and leaves out what is over unless they ask for everything", async () => {
   mock.kind = "personal";
   const shared = fakeRoom("first", "personal");

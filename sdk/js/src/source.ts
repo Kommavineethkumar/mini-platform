@@ -18,7 +18,9 @@ export interface PageSource extends SourceWords { kind: "page"; url: string }
 export interface DocumentSource extends SourceWords { kind: "document"; path: string; page?: number }
 export interface NoteSource extends SourceWords { kind: "note"; id: string }
 export interface ChatSource extends SourceWords { kind: "chat"; id: string }
-export type SourceRef = PageSource | DocumentSource | NoteSource | ChatSource;
+/** A file as Files names it (its path in the workspace): a picture, a table, plain text. A PDF is a `document`. */
+export interface FileSource extends SourceWords { kind: "file"; path: string }
+export type SourceRef = PageSource | DocumentSource | NoteSource | ChatSource | FileSource;
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are exactly what is being looked for
 const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
@@ -64,9 +66,10 @@ export function parseSource(raw: unknown): SourceRef | null {
     const url = sourceUrl(r.url);
     return url ? { kind: "page", url, ...words } : null;
   }
-  if (r.kind === "document") {
+  if (r.kind === "document" || r.kind === "file") {
     const path = typeof r.path === "string" ? r.path.trim() : "";
     if (!path || path.length > SOURCE_LIMITS.path || CONTROL.test(path) || path.split(/[\\/]/).includes("..")) return null;
+    if (r.kind === "file") return { kind: "file", path, ...words };
     const page = Number.isSafeInteger(r.page) && (r.page as number) >= 1 && (r.page as number) <= SOURCE_LIMITS.page ? (r.page as number) : undefined;
     return { kind: "document", path, ...(page ? { page } : {}), ...words };
   }
@@ -83,6 +86,7 @@ export function sourceView(s: SourceRef): { app: string; view: string; slot: "pa
   switch (s.kind) {
     case "page": return { app: "dev.mini.browser", view: "main", slot: "pane", params: { url: s.url, ...quote } };
     case "document": return { app: "dev.mini.reader", view: "main", slot: "pane", params: { path: s.path, ...(s.page ? { page: s.page } : {}), ...quote } };
+    case "file": return { app: "dev.mini.files", view: "main", slot: "pane", params: { path: s.path } };
     case "note": return { app: "dev.mini.notes", view: "main", slot: "pane", params: { noteId: s.id } };
     case "chat": return { app: "dev.mini.agent", view: "main", slot: "pane", params: { conversationId: s.id } };
   }
@@ -96,6 +100,7 @@ export function sourceLabel(s: SourceRef): string {
   switch (s.kind) {
     case "page": return s.title ? `${s.title} · ${hostOf(s.url)}` : hostOf(s.url);
     case "document": return `${s.title || fileOf(s.path)}${s.page ? `, p. ${s.page}` : ""}`;
+    case "file": return s.title || fileOf(s.path);
     case "note": return s.title || "A note";
     case "chat": return s.title || "A chat";
   }
@@ -106,6 +111,7 @@ export function sourceOpenLabel(s: SourceRef): string {
   switch (s.kind) {
     case "page": return `Open ${hostOf(s.url)}`;
     case "document": return s.page ? `Open in Reader · p. ${s.page}` : "Open in Reader";
+    case "file": return "Open in Files";
     case "note": return "Open the note";
     case "chat": return "Open the chat";
   }
@@ -115,7 +121,7 @@ export function sourceOpenLabel(s: SourceRef): string {
 export function sourceKey(s: SourceRef): string {
   switch (s.kind) {
     case "page": return `page:${s.url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "")}`;
-    case "document": return `document:${s.path}`;
+    case "document": case "file": return `${s.kind}:${s.path}`;
     default: return `${s.kind}:${s.id}`;
   }
 }

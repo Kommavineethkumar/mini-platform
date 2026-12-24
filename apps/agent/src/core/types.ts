@@ -207,6 +207,8 @@ export interface Step {
   unsettled?: boolean;
   /** For an ask step: what it waits for (sign-in, MFA, captcha) and the question. `questions` carries several at once. */
   ask?: { prompt: string; choices?: { id: string; label: string }[]; allowText?: boolean; waitFor?: WaitFor; questions?: AskQuestionPart[] };
+  /** What the sub-agent of this step waits on the person for right now. Written only for a chat's own board (liveboard/now.ts). */
+  held?: HeldOnPerson;
   /** How risky the call is, as classified before it ran. */
   risk?: RiskClass;
   /** What a write changes (or changed), for the preview. */
@@ -233,7 +235,11 @@ export interface FanoutChild {
   startedAt: number;
   endedAt?: number;
   lastAction?: string;
+  held?: HeldOnPerson;
 }
+
+/** A request that a sub-agent's run holds on the person, as the run that started it passes it on: a question (`ask`) or an approval. */
+export interface HeldOnPerson { request: string; title: string; ask?: Step["ask"] }
 
 /** One question of a multi-question ask (`AskQuestion.questions`). */
 export interface AskQuestionPart {
@@ -382,6 +388,8 @@ export interface Run {
   interactionMode?: InteractionMode;
   /** The plan a plan-mode run produced, or the approved plan an act-mode run executes. */
   plan?: PlanArtifact;
+  /** The run turned out to be a big job and only looks from here on, until its plan is started (core/plan-first.ts). */
+  planning?: { why: "list" | "spread" | "asked"; at: number };
   /** The project playbook revision this run follows (core/playbooks.ts), so the result shows which version made it. */
   playbook?: PlaybookRef;
   /** The report of a review-mode run. */
@@ -435,6 +443,12 @@ export type WaitFor = { kind: "sign-in" | "mfa" | "captcha" | "other"; appId?: s
  */
 export interface RanCommand { command: string; cwd?: string; session?: string }
 
+/**
+ * The app that handed this over and what it can take back: "Use as commit message" sends the answer there on the person's press
+ * (core/commitMessage.ts). `ref` is the app's own word for what it was about and goes back as it came. Not part of the prompt.
+ */
+export interface ReplyTo { app: string; intent: string; ref?: string }
+
 export interface ContextAttachment {
   /** `skill` is a `/name` the person invoked; `image` is a base64 image block sent directly to `model/complete`. */
   kind: "page" | "terminal" | "file" | "text" | "skill" | "image" | "memory" | "bot" | "run" | "doc" | "chat";
@@ -463,6 +477,8 @@ export interface ContextAttachment {
   untrusted?: true;
   /** Of a `terminal` attachment: the command that failed, to offer it again (ui/afterChanges.tsx). Not part of the prompt. */
   ran?: RanCommand;
+  /** Who waits for the answer (ui/answerBack.tsx). */
+  reply?: ReplyTo;
   /** When the note a `doc` chip from the split holds last changed (`notes.get.v1`'s `updatedAt`), so a write to it can be guarded. */
   updatedAt?: number;
 }
@@ -471,7 +487,7 @@ export interface ContextAttachment {
 export const MAX_PROVENANCE_EXCERPT = 2_000;
 
 export type ConvItem =
-  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef; ran?: RanCommand; /** Of a teammate's shared chat: which one it is. */ refId?: string }[] }
+  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef; ran?: RanCommand; reply?: ReplyTo; /** Of a teammate's shared chat: which one it is. */ refId?: string }[] }
   | { kind: "run"; id: string; runId: string; at: number }
   /** A line in the thread that is not a message, e.g. "Earlier messages were summarized". */
   | { kind: "note"; id: string; text: string; at: number };
@@ -591,6 +607,8 @@ export interface Conversation {
   permission?: Mode;
   /** The plan this chat is working from. */
   activePlan?: PlanArtifact;
+  /** Whether this chat shows a plan before a big job, when the person chose it here (core/plan-first.ts). Absent: their setting. */
+  planFirst?: boolean;
   /** The same-project task graph this chat proposed (`task-graph:<id>`, core/task-graph.ts), shown in the Plan tab. */
   activeGraphId?: string;
   /** The chat this one was forked from. */
@@ -671,6 +689,7 @@ export interface ConversationSummary {
   unread?: boolean;
   interactionMode?: InteractionMode;
   permission?: Mode;
+  planFirst?: boolean;
   forkOf?: { conversationId: string; title: string };
   branchCount?: number;
   worktree?: WorktreeInfo;
@@ -731,7 +750,15 @@ export interface PlanStep {
   verification?: string;
   /** A skill's step where the run checks with the person before going on (core/skillSteps.ts). */
   stop?: true;
+  /** What came of the step when the result was checked against the plan (core/plan-check.ts). */
+  outcome?: PlanOutcome;
+  /** One plain sentence with it: what shows it was done, or what is missing and why. */
+  note?: string;
+  /** What Mini itself recorded that speaks against "done" (a change that was refused or failed). */
+  doubt?: string;
 }
+
+export type PlanOutcome = "done" | "partly" | "not_done";
 
 export interface PlanArtifact {
   id: string;
@@ -739,9 +766,16 @@ export interface PlanArtifact {
   summary: string;
   steps: PlanStep[];
   risks?: string[];
-  status: "draft" | "approved" | "executing" | "completed" | "revised";
+  /** `dropped`: the person said not now. */
+  status: "draft" | "approved" | "executing" | "completed" | "revised" | "dropped";
   createdAt: number;
   approvedAt?: number;
+  /** What the run had already changed when it showed this plan, in words (core/plan-first.ts). */
+  before?: string[];
+  /** The person changed the steps before they started it. */
+  edited?: true;
+  /** The result was held against the plan: by the agent (`check_plan`), or by Mini from its own record when the agent did not. */
+  check?: { at: number; by: "agent" | "mini" };
   /** The skill whose steps these are, by name (core/skillSteps.ts): its words are the skill's, so they never go in the system prompt. */
   skill?: string;
 }
@@ -891,6 +925,11 @@ export interface FileSnapshot {
   truncated?: boolean;
   /** Action id used to delete a newly created item on restore (`notes.delete.v1`). */
   deleteAction?: string;
+  /**
+   * Out-of-band KV ref holding the person's own later version, kept when they chose to replace it while going back, so
+   * undoing that writes their version again and not the agent's.
+   */
+  mineRef?: string;
   /** Replay (labs): when the person let go of this snapshot's texts to free space; what it was about stays (core/replay-copies.ts). */
   letGoAt?: number;
   at: number;
@@ -905,6 +944,10 @@ export interface RunCheckpoint {
   historyLength: number;
   createdAt: number;
   files: FileSnapshot[];
+  /** Files the run changed whose copies were not kept because it changed too many: they stay as they are when going back. */
+  lost?: string[];
+  /** The person undid this run's changes from its reply: the files that went back, by label, so Redo can write them again. */
+  undone?: { at: number; files: string[]; /** Of those, the ones that held the person's own later version, kept to come back. */ mine?: string[] };
 }
 
 /**
@@ -940,6 +983,8 @@ export interface ReplayUndoRecord {
   runIds: string[];
   /** The files the rewind actually put back; absent until it has. */
   changed?: string[];
+  /** Of those, the ones that held the person's own later version, replaced at their word: Undo brings that version back. */
+  mine?: string[];
   /**
    * Steps of the set-aside turns the rewind took back through their own apps, in the order they ran (newest first), each
    * with the app's own way back from that: Undo puts them back in the reverse order (core/replay-turn-apps.ts).
@@ -947,14 +992,11 @@ export interface ReplayUndoRecord {
   apps?: import("./replay-to-step-apps").AppTakeBackDone[];
   /** Where taking steps back through their apps stopped (refused, or waiting for an OK in Requests); the toast says so. */
   appsStopped?: import("./replay-to-step-apps").AppStop;
+  /** Steps their app would not take back, each with why: they stay done. */
+  appsRefused?: import("./replay-to-step-apps").AppStop[];
   /** How the toast names the message. */
   text: string;
   at: number;
-  /**
-   * "picker": made by the checkpoint picker (AGT-22, on, files only), so Undo is offered whether or not the Replay lab
-   * is on. Absent: made by Replay, whose Undo shows only while the lab is on.
-   */
-  via?: "picker";
 }
 
 /** Where a kept snapshot is: its checkpoint and what it was taken for. Never its text. */
@@ -1022,8 +1064,12 @@ export interface BotLook {
   hue?: number;
   /** One character or emoji drawn in place of the generated artwork. */
   glyph?: string;
+  /** Which of Mini's bot icons it wears (`botIcons.ts` of `@mini/kit`); absent: the one that goes with its job (`botIconFor`). */
+  icon?: string;
   /** A picture is stored under the bot's picture key (never inline, and never in a pack). */
   picture?: boolean;
+  /** That picture is an icon drawn for this bot (core/bot-icon.ts), shown in its own outline. Goes with `picture` and never without it. */
+  drawn?: boolean;
 }
 
 /**
@@ -1295,7 +1341,8 @@ export interface AgentPlatform {
    * `mode` is the run's mode now: the host applies it as a downgrade only (CR A4). `extra.stain` (Labs: Stain) says the input
    * carries text read from other sites; the host then always asks, and offers only Allow once and Don't allow.
    */
-  invoke(action: string, input: unknown, task: string, mode?: Mode, context?: RunContext, extra?: InvokeExtra, signal?: AbortSignal): Promise<InvokeResponse>;
+  /** `task` names the run the call belongs to; without one it is the Agent app's own call, for a press of the person's. */
+  invoke(action: string, input: unknown, task: string | undefined, mode?: Mode, context?: RunContext, extra?: InvokeExtra, signal?: AbortSignal): Promise<InvokeResponse>;
   /**
    * Long-poll an approval request. An `allowed` answer carries the action's `result` when the host ran it, or says
    * `execution: "not_run"` only when the host's contract guarantees it did not; otherwise the action may have run (see
@@ -1489,6 +1536,10 @@ export interface RunOptions {
   pinnedContext?: PinnedContextItem[];
   /** The approved plan this run executes. */
   activePlan?: PlanArtifact;
+  /** What the person chose for a new chat before its first message (`Conversation.planFirst`), kept on the chat. */
+  keepPlanFirst?: boolean;
+  /** Someone is there to say yes, and wants a plan before a big job: the run holds its changes until they started one (core/plan-first.ts). */
+  planFirst?: boolean;
   hooks?: AgentHooks;
   /** The playbook revision this run follows (core/playbook-run.ts sets it): recorded on the run as `Run.playbook`. */
   playbook?: PlaybookRef;
@@ -1536,7 +1587,7 @@ export interface RunControl {
   /** Called when the run starts or ends being paused at a checkpoint. */
   onPausedAt?: (waiting: boolean) => void;
   /** Take the messages the person sent to steer the run (oldest first). */
-  takeSteers(): { text: string; id?: string; attachments?: ContextAttachment[] }[];
+  takeSteers(): { text: string; id?: string; attachments?: ContextAttachment[]; picture?: string }[];
   hasSteers(): boolean;
   /** A listener fires when a steer message arrives (to stop the model reply at once). Returns the off function. */
   onSteer(fn: () => void): () => void;
@@ -1705,6 +1756,10 @@ export interface RewindPlanStep {
   op: "restore" | "delete" | "skip";
   input?: unknown;
   reason?: string;
+  /** What a person calls it, when it has no path (a note's title). */
+  title?: string;
+  /** Left as it is because it is already as it was before the run, so there is nothing to put back. */
+  already?: boolean;
 }
 
 export interface RewindReviewedFile {
@@ -1725,6 +1780,8 @@ export interface RewindFilesResult {
   errors: string[];
   /** Labels (path, or note title) whose restore or delete action returned ok, in the order they ran. */
   changed: string[];
+  /** The person's own versions this replaced at their word, kept under `ref` (`FileSnapshot.mineRef`). */
+  mine?: { path: string; ref: string }[];
 }
 
 export interface BotMemoryEntry {

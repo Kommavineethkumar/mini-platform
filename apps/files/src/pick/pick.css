@@ -39,7 +39,7 @@
 @container (max-width: 340px) { .pick-acts { display: grid; grid-template-columns: 1fr 1fr; } .pick-acts .pick-share, .pick-acts .pick-wide { grid-column: 1 / -1; } }
 .pick-result { align-items: flex-start; }
 .pick-result > svg { margin-top: var(--sp-15); }
-.pick-result > .pick-grow { padding: var(--sp-1) 0; line-height: 1.4; overflow-wrap: anywhere; }
+.pick-result > .pick-grow { padding: var(--sp-1) 0; line-height: var(--lh); overflow-wrap: anywhere; }
 /* With somewhere to go beside its Undo, the words have the first line to themselves. */
 .pick-result.wide { flex-wrap: wrap; }
 .pick-result.wide > .pick-grow { flex: 1 0 calc(100% - 64px); }
@@ -54,7 +54,7 @@
 .pick-failed > summary:focus-visible { outline-offset: -2px; } /* inside: the list clips what stands outside it */
 .pick-failed > summary:hover { color: var(--ink); }
 .pick-failed ul { margin: var(--sp-05) 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); }
-.pick-failed li { overflow-wrap: anywhere; line-height: 1.4; }
+.pick-failed li { overflow-wrap: anywhere; line-height: var(--lh); }
 .pick-failed li strong { font-weight: var(--fw-medium); color: var(--ink); }
 
 /* The folder chooser: a picked folder is listed, but it cannot be entered. */
@@ -65,7 +65,7 @@
 .pick-fields > .mini-seg, .pick-way { align-self: flex-start; }
 .pick-names > p { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); }
 .pick-names ul { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--hair); }
-.pick-names li { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: var(--sp-2); align-items: baseline; padding: var(--sp-15) 0; border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); line-height: 1.4; content-visibility: auto; contain-intrinsic-size: auto 32px; }
+.pick-names li { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: var(--sp-2); align-items: baseline; padding: var(--sp-15) 0; border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); line-height: var(--lh); content-visibility: auto; contain-intrinsic-size: auto 32px; }
 .pick-old { color: var(--muted); overflow-wrap: anywhere; }
 .pick-new { color: var(--ink); overflow-wrap: anywhere; }
 .pick-names .same .pick-new { color: var(--muted); }
