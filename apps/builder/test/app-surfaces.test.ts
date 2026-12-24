@@ -234,6 +234,15 @@ describe("the widget summary", () => {
     expect(widgetData({ value: 5, delta: -2, good: true }, "B")).toMatchObject({ delta: { value: -2, good: true } });
   });
   it("falls back to what it can draw when a shape is broken", () => {
+    // The figure over bars answers the label: what they add up to, or what the app says; never the last day's under "this week".
+    const week = { points: [["Mon", 3], ["Tue", 7], ["Wed", 4], ["Thu", 5], ["Fri", 5]], label: "Orders this week" };
+    expect(widgetData({ ...week, chart: "bar" }, "B").value).toBe(24);
+    expect(widgetData({ ...week, chart: "bar", value: "€240" }, "B").value).toBe("€240");
+    for (const level of [{ chart: "area" }, { chart: "bar", unit: "%" }]) expect(widgetData({ ...week, ...level }, "B")).not.toHaveProperty("value");
+    // A ring names what is left, and its words do not repeat its numbers.
+    const ring = (more: object) => widgetData({ progress: { value: 3, max: 5 }, label: "Delivered today", ...more }, "B");
+    expect(ring({ caption: "3 of 5 done", items: [{ title: "Lee Wong", subtitle: "Sunflowers" }] })).toEqual({ kind: "progress", title: "Delivered today", progress: { value: 3, max: 5 }, items: [{ title: "Lee Wong", subtitle: "Sunflowers" }] });
+    expect(ring({ caption: "3 of 5 done, 1 late" }).progress).toEqual({ value: 3, max: 5, label: "3 of 5 done, 1 late" });
     const broken: unknown[] = [{ progress: { value: 1, max: 0 }, value: 7 }, { progress: "half" }, { points: [["a", 1]], value: 3 }, { points: [[{}, Infinity], null, 4] }, { items: [{ title: "x", icon: "<svg>", tint: "red", time: "soon", badge: {} }] }, { value: 1, delta: "up" }];
     for (const b of broken) expect(checkWidgetData(widgetData(b, "B")), JSON.stringify(b)).toBeNull();
     expect(widgetData(broken[0], "B")).toMatchObject({ kind: "metric", value: 7 });
