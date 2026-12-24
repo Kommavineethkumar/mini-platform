@@ -1,7 +1,7 @@
 // App settings page (L3): grants with revoke, settings form from the manifest, exported actions, data, uninstall.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree, Grant, Manifest, SettingDef, TrustLine as HostTrustLine } from "@mini/types";
-import { Banner, Button, ErrorNote, Field, Icon, Locked, Pill, Radio, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
+import { Banner, Button, ErrorNote, Field, Icon, Locked, Pill, Radio, reducedMotion, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
@@ -35,7 +35,7 @@ import type { RestoreStop } from "./areasNote";
 import { restoreRefusal, type LedgerAreas } from "../settings/trustLogic";
 import { humanError } from "../common/errors";
 import { tellAccess, withTold } from "../../frame/touchTold";
-import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, slotsOf, sourceText, uninstallSub } from "./logic";
+import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, sourceText, uninstallSub } from "./logic";
 import { isJsonDef, jsonError, rangeHint, typedBuildSettings, typedInitialValues } from "./typedFields";
 import { appPartCount, appPartDefs, appPartMarksStatus, appPartSays, type AppPartFilter } from "./appPartFilter";
 import { partMarksSay } from "../settings/partMarks";
@@ -266,7 +266,6 @@ export function AppSettings(props: {
   const undrawn = labTouch.value ? undrawnAreas(props.focus?.areas, m.capabilities, new Set(touchAreas(mapLines).flatMap((x) => x.tiles.map((t) => t.id)))) : [];
   const undrawnSays = undrawnText(undrawn, m.name);
   const defaultView = m.views.find((v) => v.default) ?? m.views[0];
-  const slots = slotsOf(a);
 
   const doSave = async () => {
     const { payload, errors: errs } = (typed ? typedBuildSettings : buildSettings)(defs, values);
@@ -334,7 +333,7 @@ export function AppSettings(props: {
           <AppIcon appId={a.id} name={m.name} category={m.category} size={48} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <h1 class="t-head" style={{ margin: 0 }}>{m.name}</h1>
-            <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{kindLabel(rich as never)} · {m.publisher.name} · {a.version}{slots.length ? ` · ${slots.join(", ")}` : ""}</div>
+            <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{kindLabel(rich as never)} · Made by {m.publisher.name} · Version {a.version}</div>
           </div>
           {a.source === "dev" && <Pill kind="progress">Dev</Pill>}
           {!a.enabled && <Pill>Disabled</Pill>}
@@ -412,7 +411,8 @@ export function AppSettings(props: {
             empty={<div class="muted" style={{ padding: "var(--sp-25) var(--sp-05)", fontSize: textPx(12.5) }}>No permission decisions to show. Automatic access doesn’t appear in this table.</div>}
             rows={a.grants}
             columns={[
-              { key: "cap", title: "Capability", render: (g) => <span class="mono" style={{ fontSize: "var(--fs-sm)" }}>{g.capability}</span> },
+              // The plain name leads; the exact id stays under it for whoever needs it.
+              { key: "cap", title: "Permission", render: (g) => { const t = capabilityInfo(g.capability, m.capabilities.find((c) => c.id === g.capability)).title; return <span class="lib-cap"><b>{t}</b>{t !== g.capability && <span class="mono muted">{g.capability}</span>}</span>; } },
               { key: "for", title: "For", render: (g) => <span title={capabilityInfo(g.capability, m.capabilities.find((c) => c.id === g.capability)).sentence}>{capabilityInfo(g.capability, m.capabilities.find((c) => c.id === g.capability)).sentence}</span> },
               { key: "dec", title: "Decision", render: (g) => <Pill kind={g.decision === "allow" ? "ok" : g.decision === "deny" ? "danger" : "warn"}>{g.decision === "allow" ? "Allowed" : g.decision === "deny" ? "Denied" : "Asks"}</Pill> },
               { key: "until", title: "Until", render: (g) => grantUntil(g.expiresAt) },
@@ -460,7 +460,7 @@ export function AppSettings(props: {
 
         <div data-app-section="data"><Section title="Data">
           <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
-            <SettingRow first title="Stored on this Mac" sub={a.storageBytes === undefined ? "Size not reported" : `${bytes(a.storageBytes)} in its own space`} />
+            <SettingRow first title="Stored on this computer" sub={a.storageBytes === undefined ? "Size not reported" : `${bytes(a.storageBytes)} in its own space`} />
             <SettingRow title="Installed for" sub={scopeLabel(a.scope, props.tree)} />
             <SettingRow title="Comes from" sub={sourceText(a.source)} />
             <SettingRow title="Enabled" sub={a.enabled ? "Its views and actions are available." : "Turned off. Its data stays."}
@@ -476,7 +476,7 @@ export function AppSettings(props: {
         <ConfirmDialog title={`Uninstall ${m.name}?`} sub={uninstallSub(a, props.tree)} confirm="Uninstall" danger busy={uninstall.busy} disabled={uninstallNeedsCheck} error={uninstall.error}
           onConfirm={doUninstall} onClose={() => { if (!uninstalling.current) setReviewedInstall(null); }}>
           <fieldset disabled={uninstall.busy || uninstallNeedsCheck} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", margin: 0, padding: 0, border: 0 }}>
-            <Radio name="purge" checked={!purge} onChange={() => { if (!uninstalling.current) setPurge(false); }} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Keep my data</b>} sub="It stays on this Mac for 30 days, so reinstalling brings it back." />
+            <Radio name="purge" checked={!purge} onChange={() => { if (!uninstalling.current) setPurge(false); }} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Keep my data</b>} sub="It stays on this computer for 30 days, so reinstalling brings it back." />
             <Radio name="purge" checked={purge} onChange={() => { if (!uninstalling.current) setPurge(true); }} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Delete my data now</b>} sub="Notes, settings and storage are erased. This cannot be undone." />
           </fieldset>
           {uninstallNeedsCheck && <Button size="sm" onClick={() => {
@@ -540,6 +540,9 @@ function AppConnections({ manifest }: { manifest: Pick<Manifest, "schema" | "pro
   );
 }
 
+/** A choice as a person reads it: a plain lower-case word from the manifest ("recent", "most-used") as "Recent", "Most used". Anything else (a name, a code, a model) is shown as written. */
+export const optionLabel = (o: string): string => (/^[a-z]{2,}(?:[-_ ][a-z]+)*$/.test(o) ? `${o.charAt(0).toUpperCase()}${o.slice(1).replace(/[-_]/g, " ")}` : o);
+
 /** One generated settings field (L3). */
 export function SettingField({ def, value, error, first, typed, marked, onChange }: { def: SettingDef; value: string | boolean; error?: string; first?: boolean; typed?: boolean;
   /** One of the rows of the part this page was opened from (Change it by pointing): a small dot before its title. Only a mark. */
@@ -561,7 +564,7 @@ export function SettingField({ def, value, error, first, typed, marked, onChange
     return <SettingRow first={first} title={title} sub={def.description} control={<Toggle label={def.title} on={Boolean(value)} onChange={onChange} />} />;
   }
   const control = def.type === "enum"
-    ? <Select width={220} value={String(value)} onChange={onChange} options={(def.options ?? []).map((o) => ({ value: o, label: o }))} />
+    ? <Select width={220} value={String(value)} onChange={onChange} options={(def.options ?? []).map((o) => ({ value: o, label: optionLabel(o) }))} />
     : <Field width={220} type={def.type === "secret" ? "password" : def.type === "number" ? "text" : "text"} value={String(value)} onInput={onChange} error={error}
         placeholder={def.type === "secret" ? "Stored in the vault" : undefined} />;
   return (
@@ -582,7 +585,7 @@ export function lightAppSetting(root: ParentNode, section: string, row?: string,
   const rowEl = row && section === "settings" ? sec?.querySelector<HTMLElement>(`[data-app-setting="${clean(row)}"]`) ?? null : null;
   const el = rowEl ?? sec;
   if (!el) return null;
-  el.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  el.scrollIntoView?.({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
   el.classList.remove("app-set-flash");
   void el.offsetWidth; // restart the animation when the same row is lit twice
   el.classList.add("app-set-flash");
@@ -622,7 +625,7 @@ export function lightAppAreas(root: ParentNode, areas: readonly string[], ms = 1
   if (note) lit.push(note);
   const first = lit[0];
   if (!first) return [];
-  first.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  first.scrollIntoView?.({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
   for (const el of lit) {
     el.classList.remove("app-set-flash");
     void el.offsetWidth; // restart the animation when the same area is lit twice

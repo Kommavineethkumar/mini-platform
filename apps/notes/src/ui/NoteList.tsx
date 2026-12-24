@@ -161,7 +161,7 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
   return (
     <>
       {(inTrash && trashError !== null && !shown?.length) || (!inTrash && ((hits?.query === query && hits.error) || (notes === null && listError))) ? null : shown === null || (!inTrash && notes === null) ? (
-        <div class="skel" aria-busy="true" aria-label="Loading notes">{[0, 1, 2, 3].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</div>
+        <div class="skel skel-rows" aria-busy="true" aria-label="Loading notes">{[0, 1, 2, 3, 4, 5].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</div>
       ) : inTrash && shown.length === 0 ? (
         <Empty icon="trash" title="Trash is empty" sub="Deleted notes wait here until you restore them or delete them for good." />
       ) : !inTrash && room?.status === "offline" && notes?.length === 0 && !error && !listError ? (

@@ -14,10 +14,10 @@ describe("leaving the terminal", () => {
     for (const os of ["win", "linux"] as const) {
       expect(shortcutFor(k("O", { ctrlKey: true, shiftKey: true }), os, false), os).toBe("leave");
       expect(shortcutFor(k("o", { ctrlKey: true }), os, false), os).toBeNull();
-      expect(shortcutLabel("leave", os)).toBe("Ctrl+Shift+O");
+      expect(shortcutLabel("leave", os)).toBe("Ctrl+Shift+X");
     }
     expect(shortcutFor(k("Tab"), "mac", false)).toBeNull();
-    expect(shortcutLabel("leave", "mac")).toBe("⌘⇧O");
+    expect(shortcutLabel("leave", "mac")).toBe("⌘⇧X");
   });
 });
 

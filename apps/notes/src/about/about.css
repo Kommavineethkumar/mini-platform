@@ -10,7 +10,8 @@
 .about .about-sec h3 { display: flex; align-items: baseline; gap: var(--sp-15); margin: 0; padding: var(--sp-25) var(--sp-4) var(--sp-1); }
 .about .about-sec h3 .num { color: var(--muted); }
 .about .about-more { margin: 0; padding: var(--sp-05) var(--sp-4) 0; font-size: var(--fs-sm); color: var(--muted); }
-.about .about-wait { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3); }
+.about .about-wait { display: flex; flex-direction: column; gap: var(--sp-5); padding: var(--sp-3) var(--sp-4); }
+.about .about-wait-row { display: flex; flex-direction: column; gap: var(--sp-15); }
 .about .about-error { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); }
 .about .about-foot { flex: none; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3) calc(var(--sp-25) + var(--safe-bottom)); border-top: 1px solid var(--hair); }
 .about .about-foot .about-acts { display: flex; align-items: center; gap: var(--sp-2); }

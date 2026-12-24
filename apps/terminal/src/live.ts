@@ -12,6 +12,8 @@ import { dragLabel, readDropped, type Dropped } from "./drop";
 import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
 import { isSecretPrompt } from "./history";
 import { shortcutFor, shortcutLabel, type Shortcut } from "./keys";
+import { SessionLog } from "./sessionLog";
+import { StickyCommand } from "./stickyCommand";
 import { LineTracker } from "./linetrack";
 import { needsPasteConfirm, sanitizePaste } from "./paste";
 import { attachRenderer, probeGl, type GlProbe, type RendererDeps, type RendererHandle, type RendererKind } from "./renderer";
@@ -77,6 +79,8 @@ export interface LiveHooks {
   onFileLink?(link: FileLink, cwd: string, id: string): void;
   /** Labs, Drop files to paste paths: something was dropped on this pane. Only names and URLs were read, never a file's contents. */
   onDropped?(drop: Dropped, id: string): void;
+  /** Labs, Commands in this session and Errors you can open: a session's command log changed. */
+  onLogChange?(): void;
   /** Living seams (labs): a paste from the clipboard (not a drop, a snippet or a history entry) reached this session's shell. */
   onPasted?(text: string, id: string): void;
 }
@@ -349,6 +353,10 @@ export class LiveSession {
   /** Labs, Drop files to paste paths: the cue shown while something is dragged over the pane. */
   private dropCue: HTMLDivElement | null = null;
 
+  /** Labs: this session's commands (sessionLog.ts) and the pinned one (stickyCommand.tsx). Null while no lab needs them. */
+  log: SessionLog | null = null;
+  private sticky: StickyCommand | null = null;
+
   constructor(host: HTMLElement, private o: LiveOptions) {
     this.settings = o.settings;
     this.dark = o.dark;
@@ -377,6 +385,7 @@ export class LiveSession {
     this.copilotUi = new CopilotOverlay(this.el);
     this.askPill = new AskPill(this.el, () => o.hooks.onAskAgent());
     this.shellIntegration();
+    this.syncCommandLabs();
     this.renderer = attachRenderer(this.term, o.settings.renderer, realDeps, { suspended: true }); // the GL context is taken in show()
     this.renderer.onChange((k, why) => { this.el.dataset.renderer = k; o.hooks.onRenderer?.(k, why); });
     this.term.attachCustomKeyEventHandler((e) => this.key(e));
@@ -424,6 +433,22 @@ export class LiveSession {
     const show = !this.dragging && !this.disposed && this.visible && g && !this.blankSelection && !this.foundSelection && this.term.hasSelection() && (this.o.hooks.askAvailable?.() ?? true);
     const sel = show ? this.term.getSelectionPosition() : undefined;
     this.askPill.render(show && g ? pillPlace(sel, { ...g, cols: this.term.cols, viewportY: this.term.buffer.active.viewportY }) : null);
+  }
+
+  /** Make or drop the command log and the pinned line, as the Labs settings say. Off, neither exists and no mark is kept. */
+  private syncCommandLabs(): void {
+    const { labsCommandList, labsStickyCommand, labsOpenErrors } = this.settings;
+    if (!(labsCommandList || labsStickyCommand || labsOpenErrors)) {
+      this.sticky?.dispose(); this.sticky = null;
+      this.log?.dispose(); this.log = null;
+      return;
+    }
+    this.log ??= new SessionLog(this.term, { cwd: () => this.cwd, changed: () => { this.sticky?.schedule(); this.o.hooks.onLogChange?.(); } });
+    const log = this.log;
+    log.errors = labsOpenErrors;
+    if (labsStickyCommand) this.sticky ??= new StickyCommand(this.el, this.term, log, () => { if (this.id) this.o.hooks.onFocus?.(this.id); this.term.focus(); });
+    else { this.sticky?.dispose(); this.sticky = null; }
+    this.o.hooks.onLogChange?.();
   }
 
   /** OSC 133 marks, OSC 7 folders, titles, bells and `path:line` links. */
@@ -665,7 +690,7 @@ export class LiveSession {
   }
 
   private key(e: KeyboardEvent): boolean {
-    const sc = shortcutFor(e, this.o.os, this.term.hasSelection());
+    const sc = shortcutFor(e, this.o.os, this.term.hasSelection(), this.settings.labsCommandList);
     if (!sc) return true;
     e.preventDefault();
     const h = this.o.hooks;
@@ -737,7 +762,7 @@ export class LiveSession {
   }
 
   /** Clear the screen and the scrollback, keeping the current prompt line. */
-  clear(): void { this.term.clear(); this.search?.clearDecorations(); }
+  clear(): void { this.term.clear(); this.search?.clearDecorations(); if (this.log) this.o.hooks.onLogChange?.(); }
 
   // ---- Labs: Co-pilot terminal (copilot.ts). Only reads the screen and the keys already typed; it never sends anything itself.
 
@@ -914,7 +939,7 @@ export class LiveSession {
       // that replaces the screen only if this session has already shown output.
       const wipe = info.end === null ? replay : info.fresh && this.at !== null;
       replay = false;
-      if (wipe) { this.term.reset(); this.search?.clearDecorations(); }
+      if (wipe) { this.term.reset(); this.search?.clearDecorations(); this.log?.wipe(); }
       fresh = false;
       this.o.hooks.onActivity?.(this.id);
       // Data is arriving: the grace period (for an empty replay) is over, and only the parsed write ends the notice.
@@ -925,7 +950,10 @@ export class LiveSession {
       const done = () => { conn.processed(bytes.length); this.settle(conn); };
       if (repeated >= bytes.length) { done(); return; }
       this.at = info.end;
-      this.term.write(repeated ? bytes.subarray(repeated) : bytes, done);
+      const log = this.log;
+      // What a link sends first, and what follows a lost connection, was printed earlier: its marks do not say when.
+      log?.chunk(info.fresh || conn.received === bytes.length || this.settling?.link === conn);
+      this.term.write(repeated ? bytes.subarray(repeated) : bytes, log ? () => { log.parsed(); done(); } : done);
     }));
     this.connOffs.push(conn.onExit((code) => {
       this.finish(code, fresh ? "This session ended while disconnected." : null);
@@ -957,6 +985,8 @@ export class LiveSession {
     this.copilotUi?.clear();
     if (this.ended) return;
     this.ended = true; this.exitCode = code;
+    // xterm may still have the last output to parse, which can hold the end mark of the last command.
+    if (this.log) this.term.write("", () => this.log?.ended());
     const text = message ?? `process exited${code !== null ? ` with code ${code}` : ""}`;
     this.term.write(`\r\n\x1b[2m[${text}]\x1b[0m\r\n\x1b[?25l`); // no cursor: nothing can be typed here any more
     this.o.hooks.onExit(code, this.id);
@@ -1036,6 +1066,7 @@ export class LiveSession {
     }
     this.settings = s;
     if (!s.labsTermDrop) this.hideDropCue();
+    this.syncCommandLabs();
     this.refreshCopilot();
     if (!this.o.scheme && s.scheme !== this.scheme) this.setScheme(s.scheme);
     this.renderer.prefer(s.renderer);
@@ -1101,6 +1132,8 @@ export class LiveSession {
     this.hideDropCue();
     this.scheduleFit.cancel();
     this.copilotUi?.clear();
+    this.sticky?.dispose(); this.sticky = null;
+    this.log?.dispose(); this.log = null;
     this.offs.forEach((f) => { try { f(); } catch { /* ignore */ } });
     this.offs = [];
     this.cancelSettling();

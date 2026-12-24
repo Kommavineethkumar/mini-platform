@@ -1,7 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { collapse, diffLines, diffStats, parseUnified } from "../src/diff";
+import { changedParts, collapse, diffLines, diffStats, parseUnified } from "../src/diff";
 
 const numbered = (n: number) => Array.from({ length: n }, (_, i) => `line ${i + 1}`);
+
+describe("changedParts", () => {
+  const parts = (before: string, after: string) => {
+    const rows = diffLines(before, after);
+    return [...changedParts(rows)].map(([i, [s, e]]) => { const r = rows[i]!; return `${r.kind} ${r.text.slice(s, e)}`; });
+  };
+  it("marks whole words that changed in a changed line, on both sides", () => {
+    expect(parts("const total = 12;", "const total = 1200;")).toEqual(["del 12", "add 1200"]);
+    expect(parts("return sum;", "return sum; // cents")).toEqual(["add  // cents"]);
+  });
+  it("marks nothing in a line that was replaced, added or removed whole", () => {
+    expect(parts("alpha beta", "something else")).toEqual([]);
+    expect(parts("one\ntwo", "one\ntwo\nthree")).toEqual([]);
+  });
+  it("pairs a run of changed lines in order", () => {
+    expect(parts("let aa = 1;\nlet bb = 2;", "let aa = 3;\nlet bb = 4;")).toEqual(["del 1", "add 3", "del 2", "add 4"]);
+  });
+});
 
 describe("diffLines", () => {
   it("marks a changed line as removed then added, with line numbers on each side", () => {

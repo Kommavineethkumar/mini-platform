@@ -1,11 +1,12 @@
 // The editor's quieter menus. `EditorMore`: the one "More" button at the end of the note toolbar, holding what used to be a
-// row of buttons (change kind, copy, Also on…, share as a brief, the Team board, delete), and the note as a file: export as
-// Markdown or as a web page, import Markdown files (NoteFiles.tsx). `StartFromMenu`: the empty editor's
+// row of buttons (change kind, copy, Also on…, share as a brief, the Team board, delete), the note as a file: export as
+// Markdown, as a web page or as slides, import Markdown files (NoteFiles.tsx), and what agents may do with it. `StartFromMenu`: the empty editor's
 // "Start from a template…", holding the starters that used to be a row of buttons. Both are kit menus (Popover + MenuItem).
+import { deckWorthy } from "@mini/deck/markdown";
 import { mini } from "@mini/sdk";
 import { Button, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
-import { kindOf, type NoteKind, type NoteView } from "../core";
+import { agentsOnlyRead, kindOf, type AgentAccess, type NoteKind, type NoteView } from "../core";
 import { KIND_ICON } from "../kinds";
 import type { Surface } from "../labs/useSurface";
 import { RUN_STARTERS } from "../runs/starters";
@@ -29,13 +30,16 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, onShareBrief, onDelete, changeKind }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
   /** The note as a file, and files as notes. `files.pick` is absent where importing does not apply. */
-  files: Pick<NoteFiles, "exportAs" | "pick">;
-  surface: Surface; copy: () => Promise<boolean>; onShareBrief: () => void; onDelete: () => void; changeKind: (kind: NoteKind) => Promise<void>;
+  files: Pick<NoteFiles, "exportAs" | "exportSlides" | "pick">;
+  surface: Surface; copy: () => Promise<boolean>; onShareBrief: () => void; onDelete: () => void;
+  /** Offer "Publish to your organisation…": in a team workspace, whose organisation the page is for. */
+  onPublish?: () => void; changeKind: (kind: NoteKind) => Promise<void>;
+  setAgentAccess?: (access: AgentAccess) => Promise<void>;
 }) {
   const [at, setAt] = useState<At | null>(null);
   const [open, setOpen] = useState(false);
@@ -68,10 +72,15 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           <MenuItem icon="copy" disabled={!draft} onClick={() => { close(); void copy().then((ok) => { if (ok) void mini.ui.toast("Copied"); }); }}>Copy as Markdown</MenuItem>
           <MenuItem icon="download" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("markdown"); }}>Export as Markdown</MenuItem>
           <MenuItem icon="globe" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("html"); }}>Export as web page</MenuItem>
+          {/* A note in sections, or with a table, makes slides; any other is one paragraph on one slide. */}
+          {deckWorthy(draft) && <MenuItem icon="present" onClick={() => { close(); files.exportSlides(); }}>Export as slides</MenuItem>}
           {files.pick && <MenuItem icon="upload" onClick={() => { close(); files.pick?.(); }}>Import Markdown files…</MenuItem>}
           {canAlso && <MenuItem icon="link" disabled={!current} onClick={() => { close(); setFollow("also"); setAlsoMenu({ x: at.x, y: at.y }); }}>Also on…</MenuItem>}
           {canShare && <MenuItem icon="note" disabled={!draft.trim()} onClick={() => { close(); onShareBrief(); }}>Share as project brief…</MenuItem>}
+          {onPublish && current && <MenuItem icon="org" disabled={!draft.trim()} onClick={() => { close(); onPublish(); }}>Publish to your organisation…</MenuItem>}
           {board && <MenuItem icon="kanban" onClick={() => { close(); void mini.ui.openView({ app: "dev.mini.teamboard", view: "main" }); }}>Open Team board</MenuItem>}
+          {setAgentAccess && current && <MenuItem icon="lock" check={agentsOnlyRead(current)} disabled={deleting !== null}
+            onClick={() => { close(); void setAgentAccess(agentsOnlyRead(current) ? "change" : "read"); }}>Agents can only read</MenuItem>}
           {canDelete && <MenuSep />}
           {canDelete && <MenuItem icon="trash" danger disabled={!current || deleting !== null} onClick={() => { close(); onDelete(); }}>Delete note</MenuItem>}
         </Popover>

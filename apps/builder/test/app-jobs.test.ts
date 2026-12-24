@@ -111,6 +111,8 @@ describe("reading the jobs of a page", () => {
     for (const code of ['document.title = "x";', "window.x = 1;", 'alert("x");', "setInterval(f, 1);", "await mini.fs.read('a');", 'new Intl.RelativeTimeFormat("en");', 'd.toLocaleString("en", { dateStyle: "medium" });']) {
       expect(messages(page(block(code))), code).toContain('The job "daily-summary" uses');
     }
+    expect(messages(page(block('const f = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", currencyDisplay: "narrowSymbol" }); return f.format(1);')))).toContain("leave it out; style, currency");
+    expect(messages(page(block('const f = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }); return f.format(1);')))).toBe("");
     expect(messages(page(block('// document.title\nreturn "Read the document. window. alert(now)";')))).toBe("");
   });
 
@@ -133,6 +135,37 @@ describe("reading the jobs of a page", () => {
 
   it("gives a job the kit helpers it calls", () => {
     expect(sanitize(page(block('save("app:x", { id: uid() });\nreturn "ok";'))).html).toMatch(/text\/mini-job[^>]*>[^<]*function uid\(\)[^<]*function save\(/);
+  });
+
+  it("reads a day of the month", () => {
+    const when = (attrs: string) => jobsOf(page(block("return 1;", `id="a" data-title="A" ${attrs}`)))[0]?.when;
+    expect(when('data-daily="09:00" data-date="1"')).toEqual({ daily: "09:00", date: 1 });
+    expect(when('data-daily="09:00" data-date="Last"')).toEqual({ daily: "09:00", date: "last" });
+    expect(messages(page(block("return 1;", 'id="a" data-title="A" data-daily="09:00" data-date="31"')))).toContain('or "last"');
+    expect(messages(page(block("return 1;", 'id="a" data-title="A" data-daily="09:00" data-date="1" data-days="mon"')))).toContain("Use one");
+    expect(jobWords({ daily: "09:00", date: 22 })).toBe("Every month on the 22nd at 09:00");
+    expect(jobWords({ daily: "09:00", date: "last" })).toBe("Every month on the last day at 09:00");
+    const schedule = (date: string) => (draftToManifest(draft(page(block("return 1;", `id="a" data-title="A" data-daily="09:05" data-date="${date}"`)))) as Json);
+    expect(schedule("1").background.triggers[0].schedule).toEqual({ cron: "5 9 1 * *" });
+    expect(schedule("last").background.triggers[0].schedule).toEqual({ cron: "5 9 28-31 * *" });
+    expect(manifestProblems(schedule("last"))).toEqual([]);
+  });
+
+  it("reads a job that keeps to some hours and days", () => {
+    const html = (attrs: string) => page(block("return 1;", `id="a" data-title="A" ${attrs}`));
+    const when = (attrs: string) => jobsOf(html(attrs))[0]?.when;
+    const cron = (attrs: string) => (draftToManifest(draft(html(attrs))) as Json).background.triggers[0].schedule;
+    expect(when('data-every="1h" data-between="9-18" data-days="weekdays"')).toEqual({ every: 60, between: [9, 18], days: [1, 2, 3, 4, 5] });
+    expect(when('data-every="30m" data-between="09:00 to 18:00"')).toEqual({ every: 30, between: [9, 18] });
+    expect(cron('data-every="1h" data-between="9-18" data-days="weekdays"')).toEqual({ cron: "0 9-18 * * 1,2,3,4,5" });
+    expect(cron('data-every="2h" data-between="8-20"')).toEqual({ cron: "0 8-20/2 * * *" });
+    expect(cron('data-every="15m" data-between="9-18"')).toEqual({ cron: "*/15 9-17 * * *" });
+    expect(cron('data-every="3h" data-days="mon"')).toEqual({ cron: "0 0-23/3 * * 1" });
+    expect(manifestProblems(draftToManifest(draft(html('data-every="2h" data-between="8-20"'))) as Json)).toEqual([]);
+    expect(messages(html('data-every="1h" data-between="18-9"'))).toContain("two whole hours");
+    expect(messages(html('data-every="50m" data-between="9-18"'))).toContain("whole hours up to");
+    expect(jobWords({ every: 60, between: [9, 18], days: [1, 2, 3, 4, 5] })).toBe("Every weekday, every hour from 09:00 to 18:00");
+    expect(jobWords({ every: 180, between: [0, 24], days: [1] })).toBe("Every Monday, every 3 hours");
   });
 
   it("says the times in words", () => {
@@ -254,6 +287,24 @@ describe("a run while the app is closed", () => {
     expect((await run({ why: "start" }, m)).text).toBe(String(at(8, 30, 24)));
     vi.setSystemTime(at(7, 5, 25));
     expect((await run({}, m)).text).toBe(String(at(7, 5, 25)));
+  });
+
+  it("runs a monthly job on its day, and one for the last day only on the last day", async () => {
+    const job = (date: string) => jobOf(draft(page(block("return mini.due.toDateString();", `id="daily-summary" data-title="T" data-daily="09:00" data-date="${date}"`))));
+    const m = mini();
+    const last = job("last");
+    vi.setSystemTime(at(8, 0, 20));
+    await last({ why: "start" }, m);
+    vi.setSystemTime(at(9, 0, 28));
+    expect((await last({ why: "time" }, m)).text).toBe("Not today.");
+    vi.setSystemTime(at(9, 0, 31));
+    expect((await last({ why: "time" }, m)).text).toBe("Thu Dec 31 2026");
+    // Mini was closed on the 1st and started on the 3rd.
+    const first = mini();
+    vi.setSystemTime(at(8, 0, 20));
+    await job("1")({ why: "start" }, first);
+    vi.setSystemTime(at(8, 0, 34));
+    expect((await job("1")({ why: "start" }, first)).text).toBe("Fri Jan 01 2027");
   });
 
   it("tells the person once when a job stops working, and only an app that may notify", async () => {
@@ -400,6 +451,14 @@ describe("the kit both sides share", () => {
     expect(kit.lastDue({ daily: "08:30", days: [1] }, at(9))).toBe(at(8, 30, 21));
     expect(kit.lastDue({}, at(9))).toBeNull();
   });
+  it("knows when a job that keeps to some hours is late", () => {
+    const when = { every: 60, between: [9, 18] as [number, number], days: [4] };
+    const ran = (t: number) => ({ since: at(0, 0, 1), runs: [{ at: t, ok: true, text: "" }] });
+    expect(kit.dueSince(when, ran(at(10)), at(11, 5))).toBe(at(11));
+    expect(kit.dueSince(when, ran(at(17, 0, 17)), at(9, 5))).toBe(at(9));
+    expect(kit.dueSince(when, ran(at(10)), at(20))).toBeNull();
+    expect(kit.dueSince(when, ran(at(10)), at(11, 5, 25))).toBeNull();
+  });
   it("keeps a run's writes apart until it is done", () => {
     const base = new Map([["a", "1"], ["b", "2"]]);
     const over = kit.storageOver({ getItem: (k) => base.get(k) ?? null }, () => [...base.keys()]);
@@ -435,9 +494,12 @@ describe("the page", () => {
     expect(panel()).toContain("Write the daily summary");
     expect(panel()).toMatch(/Every day at 0?8:30/);
     expect(panel()).toContain("Has not run yet.");
+    expect(panel()).not.toContain("Earlier runs");
     expect(await win.go()).toEqual({ ok: true, text: "Summed up 1 notes" });
     expect(win.document.getElementById("n").textContent).toContain("1 notes");
     expect(panel()).toMatch(/Ran today at .*: Summed up 1 notes/);
+    await win.go();
+    expect(panel()).toMatch(/Earlier runs.*today at .*: Summed up 1 notes/);
     expect(win.__mb.errors).toEqual([]);
     win.close();
   });

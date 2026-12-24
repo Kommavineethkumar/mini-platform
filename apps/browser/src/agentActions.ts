@@ -13,6 +13,7 @@ import { fitScreenshot, type Shot } from "./screenshotFit";
 import { evalIn, navigate, settled, webviewIdOf, ensurePage, waitLoaded } from "./pages";
 import { dispatch, tabs, uid } from "./state";
 import { AUTOMATION_ACTIONS, clickByRef, consoleAction, networkAction } from "./automation";
+import { assertMayChange } from "./agentReadPages";
 import { agentTabs, assertNotBlocked, assertNotStopped, ensureLive, mustBeDriving, noteTab, pickTab } from "./agentGuard";
 import { PROMPT_ACTIONS, withPrompts } from "./agentPrompts";
 import { takeNotes } from "./agentNotes";
@@ -127,6 +128,7 @@ async function clickAction(input: { selector?: string; text?: string; tabId?: st
   mustBeDriving(t);
   assertNotBlocked(t);
   await ensureLive(t);
+  await assertMayChange(tabs.value.tabs.find((x) => x.id === t.id) ?? t);
   const r = await evalIn<PageActionResult & { tag?: string; text?: string }>(t.id, clickScript({ selector: input.selector, text: input.text }));
   pageResult(r, "Click");
   await settled(t.id); // a click that navigates is waited for; one that doesn't returns right away
@@ -140,6 +142,7 @@ async function typeAction(input: { selector?: string; text?: string; submit?: bo
   mustBeDriving(t);
   assertNotBlocked(t);
   await ensureLive(t);
+  await assertMayChange(tabs.value.tabs.find((x) => x.id === t.id) ?? t);
   const r = await evalIn<PageActionResult & { submitted?: boolean }>(t.id, typeScript({ selector: input.selector, text: input.text, submit: !!input.submit }));
   pageResult(r, "Type");
   if (input.submit) await settled(t.id);

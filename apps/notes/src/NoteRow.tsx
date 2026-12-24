@@ -1,6 +1,6 @@
 import { Component } from "preact";
 import { Icon, PeerSelection, ago, type CollabPeerLike } from "@mini/kit";
-import { kindOf, previewOf, words, type NoteView } from "./core";
+import { agentsOnlyRead, kindOf, previewOf, words, type NoteView } from "./core";
 import { KIND_ICON, KIND_LABEL } from "./kinds";
 import { openTaskCount } from "./quickFilters";
 
@@ -40,6 +40,7 @@ export class NoteRow extends Component<NoteRowProps> {
         <div class="top">
           <span class="title"><Highlight text={n.title} query={marked} /></span>
           {kind !== "note" && <span class="kind" role="img" aria-label={KIND_LABEL[kind]} title={KIND_LABEL[kind]}><Icon name={KIND_ICON[kind]} size={11} /></span>}
+          {agentsOnlyRead(n) && <span class="kind" role="img" aria-label="Agents can only read" title="Agents can only read"><Icon name="lock" size={11} /></span>}
           {n.pinned && <span class="pin" role="img" aria-label="Pinned" title="Pinned"><Icon name="pin" size={11} /></span>}
           {tasks > 0 && <span class="tasks" title="Unchecked tasks in this note">{tasks === 1 ? "1 open task" : `${tasks} open tasks`}</span>}
           <span class="when" title={new Date(inTrash ? (n.trashedAt ?? n.updatedAt) : n.updatedAt).toLocaleString()}>{inTrash ? `deleted ${ago(n.trashedAt ?? n.updatedAt)}` : ago(n.updatedAt)}</span>

@@ -143,7 +143,7 @@ describe("out of the terminal and along its tabs", () => {
     await startApp();
     await act(async () => { fixture.panes.get("one")?.onContextMenu(10, 10); });
     const row = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent?.startsWith("Go to the tabs"));
-    expect(row?.textContent).toMatch(/Ctrl\+Shift\+O|⌘⇧O/);
+    expect(row?.textContent).toMatch(/Ctrl\+Shift\+X|⌘⇧X/);
     await act(async () => { row?.click(); });
     await settle();
     expect(at()).toBe(tabs()[0]);
