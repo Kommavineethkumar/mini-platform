@@ -46,6 +46,9 @@
 }
 .live-person-left { color: var(--faint); font-size: var(--fs-meta); }
 
+/* "left" is a word to read, and --faint is under 4.5:1 in several theme packs. */
+.live-person-left { color: var(--muted); }
+
 /* Reduced motion: nothing blooms, rolls or slides in. The ghost and the words stay. */
 :root[data-motion="reduced"] .door-bloom { display: none; }
 :root[data-motion="reduced"] .door-roll > span, :root[data-motion="reduced"] .door-away { animation: none; }

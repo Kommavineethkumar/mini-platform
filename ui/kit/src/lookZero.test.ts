@@ -299,6 +299,12 @@ const ADDED_RULES: readonly string[] = [
   "select.inp{overflow: hidden;}",
   ":is(.mini-dialog, .mini-sheet) > .db > :is(.mini-tabs, .tbl-fit[data-wide]){flex: none;}",
   ":is(.mini-dialog, .mini-sheet) > .db.db.db:has(.mini-dialog, .mini-sheet){-webkit-mask-image: none;mask-image: none;}",
+  // A code field is 16 px under a finger; Pour's small buttons are full targets; three small lines a person reads leave --faint.
+  ".live-person-left{color: var(--muted);}",
+  '.mini-empty-panel[data-size="inline"] .mini-empty-panel-body{color: var(--muted);}',
+  ".pour-chip, .pour-more, .pour-keep{min-height: var(--hit-sm);box-sizing: border-box;}",
+  ".mk-rewind-count{color: var(--muted);}",
+  ':root[data-pointer="coarse"]{--field-mono-fs: var(--field-fs);}',
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

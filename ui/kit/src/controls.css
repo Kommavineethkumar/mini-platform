@@ -201,8 +201,8 @@ textarea.inp::-webkit-resizer {
    contrast themes (its accent fill and shadow ring both go there). */
 @media (forced-colors: active) {
   .mini-range::-webkit-slider-runnable-track { background: linear-gradient(to right, Highlight var(--p), ButtonText var(--p)); forced-color-adjust: none; }
-  .mini-range::-webkit-slider-thumb { background: Highlight; box-shadow: 0 0 0 2px Canvas, 0 0 0 3px ButtonText; forced-color-adjust: none; }
-  .mini-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px Canvas, 0 0 0 4px Highlight; }
+  .mini-range::-webkit-slider-thumb { background: Highlight; box-shadow: 0 0 0 2px Canvas, 0 0 0 3px ButtonText; forced-color-adjust: none; } /* style-ok: rings in the system's own colours, not an elevation shadow */
+  .mini-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px Canvas, 0 0 0 4px Highlight; } /* style-ok: rings in the system's own colours, not an elevation shadow */
   .mini-range:disabled::-webkit-slider-thumb { background: GrayText; }
 }
 

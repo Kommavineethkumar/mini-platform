@@ -150,6 +150,8 @@ button.mk-metric-pill:active { transform: scale(var(--press-scale)); }
 :root[data-pointer="coarse"] :is(.mk-rewind-rail, .mk-rewind-fill) { top: 21px; }
 :root[data-pointer="coarse"] .mk-rewind-tick { top: 16px; }
 :root[data-pointer="coarse"] .mk-rewind-thumb { top: 12px; width: 22px; height: 22px; margin-left: -11px; }
+/* Which version of how many: read, so not --faint. */
+.mk-rewind-count { color: var(--muted); }
 :root[data-pointer="coarse"] .mk-setup-item { min-height: var(--hit); }
 :root[data-pointer="coarse"] .mk-setup-x { width: var(--icon-hit); height: var(--icon-hit); }
 @media (forced-colors: active) {
