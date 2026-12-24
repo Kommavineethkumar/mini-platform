@@ -24,9 +24,9 @@ describe("what is kept", () => {
     expect(parseKept(raw, DAY)).toEqual(kept({ [DAY]: { picks: [pick("a", 45), pick("b"), pick("c")] } }));
     expect(picksOn(parseKept({ v: 1, days: { [DAY]: { picks: Array.from({ length: 90 }, (_, n) => pick(`t${n}`)) } } }, DAY), DAY)).toHaveLength(MAX_PICKS);
   });
-  it("drops days older than a week, and any that are not here yet", () => {
-    const days = Object.fromEntries(["2026-12-16", "2026-12-17", "2026-12-23", DAY, "2026-12-25", "2026-12-26"].map((d) => [d, { picks: [pick("a")] }]));
-    expect(Object.keys(parseKept({ v: 1, days }, DAY).days)).toEqual(["2026-12-17", "2026-12-23", DAY, "2026-12-25"]);
+  it("drops days older than a week, and any more than a week ahead", () => {
+    const days = Object.fromEntries(["2026-12-16", "2026-12-17", "2026-12-23", DAY, "2026-12-25", "2027-01-01", "2027-01-02"].map((d) => [d, { picks: [pick("a")] }]));
+    expect(Object.keys(parseKept({ v: 1, days }, DAY).days)).toEqual(["2026-12-17", "2026-12-23", DAY, "2026-12-25", "2027-01-01"]);
   });
   it("has one list for each board", () => {
     expect([todayKey({}), todayKey({ project: "acct/prj_1" })]).toEqual(["teamboard.today.workspace", "teamboard.today.prj_1"]);
@@ -46,6 +46,8 @@ describe("what is kept", () => {
     const k = kept({ "2026-12-21": { picks: [pick("old")] }, "2026-12-23": { picks: [pick("a"), pick("b", 60), pick("c")] }, [DAY]: { picks: [pick("c")] } });
     expect(leftOver(k, DAY, (id) => id !== "a")).toEqual({ day: "2026-12-23", picks: [pick("b", 60)] });
     expect(leftOver(k, DAY, () => false)).toBeNull();
+    // Carried over to a day still to come: that was settled the evening before.
+    expect(leftOver({ v: 1, days: { ...k.days, "2026-12-28": { picks: [pick("b"), pick("a")] } } }, DAY, () => true)).toBeNull();
     const settled = settleDay(k, "2026-12-23", true);
     expect(leftOver(settled, DAY, () => true)).toBeNull();
     expect(parseKept(settled, DAY)).toEqual(settled);

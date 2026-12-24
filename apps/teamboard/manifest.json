@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -662,6 +662,65 @@
         ]
       },
       "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "teamboard.today.pick.v1",
+      "title": "Put tasks in your plan for a day",
+      "description": "Puts tasks in the person's own Plan today list for a day up to a week ahead, or takes them out again, keeping how long each was planned for. The list is kept on this device: the board, its due dates and what teammates see do not change. Only for the person, and for the Dashboard when they press for it; agents and other apps are refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "description": "YYYY-MM-DD, from today to 7 days ahead"
+          },
+          "add": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Task ids, at most 100"
+          },
+          "remove": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Task ids to take out, at most 100"
+          }
+        },
+        "required": [
+          "day"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string"
+          },
+          "added": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those that were not in that day's list before"
+          },
+          "removed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "day",
+          "added",
+          "removed"
+        ]
+      },
+      "sideEffect": "local",
       "handler": "worker"
     },
     {
