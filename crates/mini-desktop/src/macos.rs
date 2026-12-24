@@ -994,6 +994,16 @@ pub fn show_panel(window: &Window, on: bool) {
     win.invalidateShadow();
 }
 
+/// Another height for a window, its top edge staying where it is.
+pub fn set_height(window: &Window, height: f64) {
+    if let Some(win) = ns_window(window) {
+        let mut frame = win.frame();
+        frame.origin.y += frame.size.height - height;
+        frame.size.height = height;
+        win.setFrame_display(frame, true);
+    }
+}
+
 pub fn set_alpha(window: &Window, alpha: f64) {
     if let Some(win) = ns_window(window) {
         win.setAlphaValue(alpha);

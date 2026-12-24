@@ -12,9 +12,16 @@ icon avatar as animated one. That will also reflect the state or status of Mini.
 
 Mini's opening, small and quick, for a window that opens many times a day: 560 ms (1.75 × `--dur-settle`) on one clock.
 
-1. **Drop (0–22%).** A drop of warm glass falls out of the icon, drawn long by its weight, with Mini's face in the front of it.
-2. **Spread (22–58%).** It lands flat and grows until the window's rounded edge holds it. The face swings over to its place in the head.
-3. **Clear (58–92%).** The glass lightens and goes, the rows rise under it, and Mini blinks.
+1. **Drop (0–15%).** A drop of warm glass comes out of the icon, with Mini's face in it.
+2. **Grow (5–54%).** Its edges run to the window's edges, the far one first and the sides after it, while it cools from Mini's orange to
+   the window's own colour. The face swings over to its place in the head.
+3. **Clear (54–88%).** What is left of the glass goes, the rows rise under it, and Mini blinks.
+
+**One outline from the first frame to the last.** The drop is a rounded box with the window's own corner radius and hairline, at first as
+small as those corners allow, which is a circle. So the outline that arrives is the one that stays: nothing is cut off by the window's edge,
+and no line snaps in when the glass goes. (Asked for on December 24: "even more smoother and richer, including no visual regression for
+animation for the borders or outlines". Before, the drop was one large circle that the window's edge cut flat, its size jumped and then
+stood still, and the window's line came at the end.)
 
 - It comes out of the icon wherever that is: the desktop says how far along the window's edge, and which edge (a taskbar at the bottom of
   the screen turns the motion over). Opened by its key with no icon to be found, it comes out of the corner the system keeps its icons in.
@@ -24,16 +31,25 @@ Mini's opening, small and quick, for a window that opens many times a day: 560 m
 - In a view without Mini's face (the control panel, a bot's conversation) the face melts into the glass.
 - Reduced motion, motion off, macOS Low Power Mode and Windows battery saver: no unfolding.
 
-**How.** `pages/menubar/unfold.tsx` and `unfold.css` play it when `menubarShown` carries `unfold: {x, below}`
-(`window_state::popover_origin`). macOS draws a glass panel and a shadow behind the page, which would show as a finished empty window
+**How.** `pages/menubar/unfold.tsx` plays it when `menubarShown` carries `unfold: {x, below}` (`window_state::popover_origin`).
+`unfoldShape.ts` works out where everything is, 60 times a second, and is tested without a screen: the shape is nine parts (four corners,
+four edges, a middle), and each is put in place by a transform. A corner only moves and an edge gets longer along itself, so no line is
+ever stretched. They lie 1 px over each other, so no gap shows between two of them. The colours and the fading are `unfold.css`. macOS draws a glass panel and a shadow behind the page, which would show as a finished empty window
 under the drop. So the desktop takes both away (`macos::show_panel`) until the page says that the warm glass covers the window
 (`{type:"menubar.unfolded"}`). It gives them back on its own 0.9 s after the window opened, or 0.6 s after the page was told to
 play, whatever the page does.
 
 A page draws nothing while its window is hidden, so a window that opens again would first show the finished window of the time before.
 On macOS and Linux it stays all but invisible until the page says that its first frames are drawn (`{type:"menubar.unfolding"}`), or for
-0.25 s; the drop is still in the icon then. The motion is made of `transform`
-and `opacity` only: these run apart from the page, which is busy when the window is new.
+0.25 s; the motion waits 50 ms for that. What moves is made of `transform` and `opacity` only: these run apart from the page, which is busy
+when the window is new.
+
+## Its height
+
+The window is as tall as what is in it. While it is seen to open it keeps the height it has, and takes the new one after. Then a new height
+(another view, an answer that grows) is a glide of 200 ms (`auxiliary::Glide`), on macOS with the top edge held in the same step
+(`macos::set_height`). Only with the switch on. Linux changes height at once: while a window shrinks there, WebKitGTK draws the page's last
+picture on the window's lower edge with its top cut off, for as long as the glide would last.
 
 ## The icon
 
@@ -42,7 +58,7 @@ says it so that it is noticed.
 
 | Mini | How it moves | Then |
 | --- | --- | --- |
-| starts to work | the eyes part into three dots, the petals make one slow turn (12 s, as in the window) and the dots ripple | the dots ripple once every 7 s (macOS); still (Windows) |
+| starts to work | the eyes part into three dots, and a second layer of petals comes out from behind the flower and turns there, one and a half times round in 12 s. The flower and the face stay as they are | the petals turn on by one every 5 s (macOS); they rest (Windows) |
 | needs you | it hops, and the dot pops out | still, with the dot |
 | needs you, high risk | it hops twice, with the larger dot | still, with the larger dot |
 | is done | the dots draw together into eyes, it nods and blinks once | still |
@@ -52,9 +68,14 @@ says it so that it is noticed.
 
 A change starts from where the icon is, so two in a row do not jump.
 
+**The petals behind** (asked for on December 24: "rotate the petals on the background of it, the underneath layer"; before, the flower itself
+turned and its dots rippled, which at this size read as an unsteady outline). They are paler than the flower in the one-colour icon and a
+deeper orange in the coloured ones, with a clear line between, so the two layers stay apart at 18 points. The flower makes room for them,
+except that its three dots keep their size and place. They belong to the motion: an icon that may not move shows the three dots alone.
+
 **A still icon costs nothing.** There is no timer that runs all the time: `TrayMotion::next` says when the next picture is due, and says
 nothing while the icon rests, so the event loop sleeps as before. A picture is drawn about 30 times a second for a change (about a second),
-10 times a second for the first turn, and then 12 pictures every 7 seconds: under two a second for work that goes on for an hour
+15 times a second for the first 12 s, and then 21 pictures every 5 seconds: under five a second for work that goes on for an hour
 (a test holds it to that). It stops with reduced motion, in Low Power Mode and under battery saver.
 
 **Each system as far as it goes** (`tray_motion::Moves`):

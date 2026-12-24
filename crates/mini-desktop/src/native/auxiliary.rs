@@ -27,6 +27,38 @@ pub(super) struct Menubar {
     pub unfold: Option<((f64, bool), Instant)>,
     /// It is on screen but not to be seen until then: what its page last drew is the finished window of the time before.
     pub veiled: Option<Instant>,
+    /// Its height is on the way to the one last fitted.
+    pub height: Option<Glide>,
+}
+
+/// A height on its way from one to another: quick to leave, slow to arrive.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Glide {
+    from: f64,
+    to: f64,
+    since: Instant,
+    /// The height it was last given, and when it is to be given the next.
+    given: f64,
+    next: Instant,
+}
+
+impl Glide {
+    const LASTS: std::time::Duration = std::time::Duration::from_millis(200);
+    /// Between two steps, about one picture on a display: windows asked more often than that run the steps together into a jump.
+    const STEP: std::time::Duration = std::time::Duration::from_millis(15);
+
+    fn new(from: f64, to: f64, now: Instant) -> Glide {
+        Glide { from, to, since: now, given: from, next: now }
+    }
+
+    /// The height at `now`, and whether it has arrived. Whole points, so an edge is never blurred.
+    fn at(&self, now: Instant) -> (f64, bool) {
+        let t = now.saturating_duration_since(self.since).as_secs_f64() / Self::LASTS.as_secs_f64();
+        if t >= 1.0 {
+            return (self.to, true);
+        }
+        ((self.from + (self.to - self.from) * (1.0 - (1.0 - t).powi(3))).round(), false)
+    }
 }
 
 /// The person moving the window by its head.
@@ -595,14 +627,23 @@ impl Native {
     }
 
     /// Keep the window's opening going. Says when the event loop has to come back for it.
-    pub fn tick_menubar(&mut self, now: Instant) -> Option<Instant> {
+    pub fn tick_menubar(&mut self, target: &EventLoopWindowTarget<UserEvent>, now: Instant) -> Option<Instant> {
         if self.menubar_state.veiled.is_some_and(|t| t <= now) {
             self.unveil_menubar();
         }
         if self.menubar_state.unfold.is_some_and(|(_, by)| by <= now) {
             self.menubar_unfolded();
         }
-        [self.menubar_state.veiled, self.menubar_state.unfold.map(|(_, by)| by)].into_iter().flatten().min()
+        if let Some(mut glide) = self.menubar_state.height.filter(|g| g.next <= now) {
+            let (height, there) = glide.at(now);
+            if height != glide.given {
+                self.fit_menubar(target, height);
+            }
+            (glide.given, glide.next) = (height, now + Glide::STEP);
+            self.menubar_state.height = (!there).then_some(glide);
+        }
+        let step = self.menubar_state.height.map(|g| g.next);
+        [self.menubar_state.veiled, self.menubar_state.unfold.map(|(_, by)| by), step].into_iter().flatten().min()
     }
 
     fn open_menubar(&mut self, target: &EventLoopWindowTarget<UserEvent>, ask: MenubarAsk) {
@@ -662,13 +703,13 @@ impl Native {
         }
     }
 
-    /// Where the window belongs now, at the height last fitted: where the person keeps it, or hanging from its icon.
-    fn menubar_rect(&self, target: &EventLoopWindowTarget<UserEvent>) -> Option<(f64, f64, f64, f64)> {
+    /// Where the window belongs now, `height` high: where the person keeps it, or hanging from its icon.
+    fn menubar_rect(&self, target: &EventLoopWindowTarget<UserEvent>, height: f64) -> Option<(f64, f64, f64, f64)> {
         let state = &self.menubar_state;
         if state.kept {
-            state.placed.and_then(|at| crate::window_state::kept_rect(at, (MENUBAR_W, self.menubar_h), &work_areas(target)))
+            state.placed.and_then(|at| crate::window_state::kept_rect(at, (MENUBAR_W, height), &work_areas(target)))
         } else {
-            state.at.map(|(anchor, work_area)| crate::window_state::popover_rect(anchor, work_area, MENUBAR_W, self.menubar_h))
+            state.at.map(|(anchor, work_area)| crate::window_state::popover_rect(anchor, work_area, MENUBAR_W, height))
         }
     }
 
@@ -700,7 +741,7 @@ impl Native {
             return;
         }
         if self.menubar.as_ref().is_some_and(|m| !m.shown) {
-            if let Some(rect) = self.menubar_rect(target) {
+            if let Some(rect) = self.menubar_rect(target, self.menubar_h) {
                 self.show_menubar(rect);
             }
         }
@@ -721,18 +762,44 @@ impl Native {
             return;
         }
         self.menubar_moved();
+        let now = Instant::now();
+        let state = &self.menubar_state;
+        let was = state.height.map_or(self.menubar_h, |g| g.at(now).0);
+        // While it unfolds it takes its size at once: the page fits the opening to it.
+        // Not on Linux: while its window shrinks, WebKitGTK draws the page's last picture on the window's lower edge, with the top cut off.
+        let glides = !cfg!(target_os = "linux") && state.unfold.is_none() && state.veiled.is_none() && state.drag == Drag::No && self.menubar.as_ref().is_some_and(|m| m.shown) && crate::platform::may_move(self.unfold);
         self.menubar_h = h;
-        let Some((x, y, w, h)) = self.menubar_rect(target) else { return };
+        self.menubar_state.height = glides.then(|| Glide::new(was, h, now));
+        if !glides {
+            self.fit_menubar(target, h);
+        }
+    }
+
+    /// Give the open window this height where it is.
+    fn fit_menubar(&mut self, target: &EventLoopWindowTarget<UserEvent>, height: f64) {
+        let Some((x, y, w, h)) = self.menubar_rect(target, height) else { return };
         let Some(m) = self.menubar.as_ref().filter(|m| m.shown) else { return };
         self.menubar_state.placed = Some((x, y));
+        // In one go on macOS, with its top edge where it is, so no frame shows the new size in the old place.
+        #[cfg(target_os = "macos")]
+        crate::macos::set_height(&m.window, h);
+        #[cfg(not(target_os = "macos"))]
         m.window.set_inner_size(LogicalSize::new(w, h));
         m.window.set_outer_position(LogicalPosition::new(x, y));
         #[cfg(any(target_os = "macos", windows))]
         let _ = m.view.set_bounds(Bounds { x: 0.0, y: 0.0, w, h }.to_rect());
     }
 
+    /// The height it is on the way to, now.
+    fn settle_menubar(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
+        if self.menubar_state.height.take().is_some() {
+            self.fit_menubar(target, self.menubar_h);
+        }
+    }
+
     /// The person pressed the window's head: moved from there, it is torn off.
-    pub fn drag_menubar(&mut self) {
+    pub fn drag_menubar(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
+        self.settle_menubar(target);
         if self.menubar.as_ref().is_some_and(|m| m.shown) {
             self.menubar_state.drag = Drag::Held;
             if !self.menubar_state.kept && drag_tells_no_place(Current::display()) {
@@ -794,6 +861,7 @@ impl Native {
 
     fn close_menubar(&mut self) {
         self.menubar_state.drag = Drag::No;
+        self.menubar_state.height = None;
         let hidden = self.menubar_shown(false);
         if let Some(m) = self.menubar.as_mut() {
             if m.shown {
@@ -931,6 +999,31 @@ impl Native {
                     }
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn a_new_height_is_reached_in_small_steps_that_only_go_there() {
+        let t0 = Instant::now();
+        for (from, to) in [(480.0, 700.0), (700.0, 240.0)] {
+            let glide = Glide::new(from, to, t0);
+            let (mut last, mut largest) = (from, 0.0f64);
+            for ms in (0..=208).step_by(8) {
+                let (h, there) = glide.at(t0 + Duration::from_millis(ms));
+                assert!((h - last) * (to - from) >= 0.0, "never back: {last} then {h}");
+                assert_eq!(h, h.round());
+                assert_eq!(there, ms >= 200);
+                largest = largest.max((h - last).abs());
+                last = h;
+            }
+            assert_eq!(last, to);
+            assert!(largest < (to - from).abs() / 6.0, "{largest} at once");
         }
     }
 }
