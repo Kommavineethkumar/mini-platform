@@ -13,7 +13,7 @@ import { loadUsage, usageInfo } from "../state/usage";
 import { activeChordHints, shortcutOs } from "../state/shortcuts";
 import { DEFAULT_KEYS, formatChord, platformKeys } from "../state/shortcutsModel";
 import { api } from "../api/client";
-import { framesOf, post } from "./bridge";
+import { framesOf } from "./bridge";
 import { SCOPE_KINDS, groupByKind, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type PaletteKind, type Scope } from "../state/rank";
 import { initialValues, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
@@ -66,7 +66,7 @@ import { commandFor, pluginCommands } from "../state/contributions";
 import { addOnReadFailed, READ_RETRY_MS, refreshAddOnHosts } from "../state/addOnLoad";
 import { occlude } from "../state/occlusion";
 import { useFittingPlaceholder, useScrollCue, useVScrollCue } from "./paletteFit";
-import { paletteCommands, runCommand } from "./commands";
+import { askAgent, paletteCommands, runCommand } from "./commands";
 import { checkKinClosedTargets, checkKinFileTargets, kinFocusName, kinOneRowsCapped } from "./roomsCommands";
 import { kinKeptAtOpen, kinThereAtOpen } from "./sidebar/kinReopen";
 import { KIN_FOCUS_GROUP_KEY, holdFoundFocus, releaseFoundFocus } from "./sidebar/kinFoundFocus";
@@ -266,16 +266,6 @@ export function buildItems(actions: ActionInfo[]): PaletteItem[] {
   if (!have.has("settings")) out.push({ id: "page:settings", kind: "setting", title: "Settings", sub: "settings", keywords: ["preferences", "appearance", "theme"], icon: "gear", data: { route: "settings" } });
   if (!have.has("library")) out.push({ id: "page:library", kind: "view", title: "Library", sub: "Mini", keywords: ["apps", "install", "catalog"], icon: "grid", data: { route: "library" } });
   return out;
-}
-
-export function askAgent(text: string) {
-  const ag = agentApp.value;
-  if (!ag) { toast("Install an agent app to ask it things.", { icon: "agent" }); return false; }
-  const params = { prompt: text, source: "palette" };
-  openView({ appId: ag.id, params, placement: "beside" });
-  // A running agent view only reads params at start, so also hand the text to it live.
-  for (const f of framesOf(ag.id)) if (f.ready) post(f, { type: "command", name: "palette.ask", args: { text } });
-  return true;
 }
 
 /**
