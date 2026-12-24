@@ -47,8 +47,10 @@ pub mod error;
 mod grants; // per-app file grants: an app's files reach only its own frame
 pub mod hygiene;
 mod packet_presence;
+mod icon_tile; // a bare outline icon on a coloured tile, so an app is recognisable wherever it is shown
 mod housekeeping; // request expiry, portal refresh, token purge: event-driven, no polling
 pub mod intents;
+pub mod linux_desktop; // which Linux desktop this is, its words and folders, and starting other programs from it
 pub mod links; // `mini://` links clicked outside Mini, held for the shell
 pub mod listing;
 pub mod logfile;

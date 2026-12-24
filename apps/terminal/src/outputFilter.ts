@@ -1,5 +1,5 @@
 // Labs: Only the lines that match. One command's output as numbered lines, and which of them a filter leaves. Pure: no DOM, no
-// SDK, no xterm (OutputFilter.tsx draws it, sessionLog.ts says where the output is).
+// SDK, no xterm (OutputFilterPanel.tsx draws it, sessionLog.ts says where the output is).
 import type { Rows, Span } from "./cmdLog";
 
 /** The newest rows of an output that are read; the panel says so when there were more. */

@@ -3,7 +3,7 @@
 // bots and recent chats without opening the full Agent.
 import { Button, Empty, EmptyPanel, Icon, IconButton, MenuItem, Pill, Popover, ago } from "@mini/kit";
 import { Fragment } from "preact";
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { agentsLaunchParams } from "../core/launch";
 import type { ConversationSummary, Run } from "../core/types";
 import { AgentsStrip } from "./agents/AgentsStrip";
@@ -24,6 +24,8 @@ const LazySetupsSheet = lazyModule(() => import("./Setups").then((m) => m.Setups
 import { inShell } from "./common";
 import { useFollowLatest } from "./panel/follow";
 import { runEnded } from "./panel/Results";
+import { botName } from "./bots/Thread";
+import { RunAnnouncer } from "./RunAnnouncer";
 import { PanelThread } from "./panel/Thread";
 import { RunPreview } from "./Porthole";
 import { AgentBarDryRun } from "./BarDryRun";
@@ -87,6 +89,12 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
     };
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
+  }, [open]);
+  // A row that was picked goes with the menu: the keyboard is back on the button.
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (wasOpen.current && !open && (!document.activeElement || document.activeElement === document.body)) trigger.current?.focus();
+    wasOpen.current = open;
   }, [open]);
   const pick = (id: string) => {
     setOpen(false);
@@ -237,12 +245,14 @@ export function Panel({ c }: { c: Controller }) {
         )}
         {merged && <IconButton icon="x" label="Close agent panel" onClick={() => c.mini.ui.close()} />}
       </header>
+      <h1 class="visually-hidden">{s.conv?.title || "New chat"}</h1>
+      <RunAnnouncer s={s} conv={s.conv} run={run} name={s.conv?.bot ? botName(s.conv) : undefined} />
       <div class="ag-scroll" ref={thread} data-mini-region="thread" data-mini-region-label="Conversation">
         <div class="ag-thread">
           {noModels && !run ? (
             <NoModels c={c} />
           ) : !run && !s.conv?.items.length ? (
-            <Empty icon="agent" title={s.conv?.bot ? `${s.conv.title} is idle` : "Nothing running"} sub={s.conv?.bot ? "Ask it something, or switch to another bot or chat above." : "Ask the agent to do something. Its steps and what it may touch show here."} />
+            <Empty icon="agent" title={<h2 style={{ font: "inherit", margin: 0 }}>{s.conv?.bot ? `${s.conv.title} is idle` : "Nothing running"}</h2>} sub={s.conv?.bot ? "Ask it something, or switch to another bot or chat above." : "Ask the agent to do something. Its steps and what it may touch show here."} />
           ) : (
             <>
               <PanelThread c={c} s={s} run={run} />

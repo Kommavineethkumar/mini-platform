@@ -20,6 +20,7 @@ import { glanceIsQuiet, NeedsYou, PickUp, QuickActions, rowIcon, StatusRow, Work
 import type { MiniMood } from "./MiniFace";
 import { CloseKept, isKept, KeepOpenItem, useHeadDrag } from "./tearOff";
 import { Face, WhoName } from "./Who";
+import { useMenubarUnfold } from "./unfold";
 import "./menubar.css";
 
 /** How long Pause pauses background work: crates/mini-desktop/src/background.rs `PAUSE_MINUTES`, which the op runs. */
@@ -179,10 +180,13 @@ export function MenuBarPopover() {
     requestAnimationFrame(() => input.current?.focus());
   };
   const stays = isKept();
+  const [heldFromHome, setHeldFromHome] = useState(false);
+  useEffect(() => { if (view !== "chat") setHeldFromHome(false); }, [view]);
   const inPanel = view === "panel" && !!model && !locked;
   const now = modes.includes(mode) ? mode : modes[0] ?? "agent";
   useFit(root, shown);
   useHeadDrag(root);
+  const unfold = useMenubarUnfold(root);
 
   const kept = model?.keep;
   useEffect(() => {
@@ -299,8 +303,9 @@ export function MenuBarPopover() {
   const fresh = !!model && glanceIsQuiet(model) && !model.recent?.length && !model.made && !chat && !model.widgets.length && !model.status.length;
 
   return (
-    // `is-open` is on only while the window is up, so the open motion plays again each time it appears.
-    <div class={`mb-pop${shown ? " is-open" : ""}`} data-view={inChat ? "chat" : inPanel ? "panel" : "home"} data-kept={stays ? "" : undefined} role="dialog" aria-label="Mini" ref={root}>
+    <>
+    {/* `is-open` is on only while the window is up, so the open motion plays again each time it appears. */}
+    <div class={`mb-pop${shown ? " is-open" : ""}`} data-unfold={unfold.phase} data-view={inChat ? "chat" : inPanel ? "panel" : "home"} data-kept={stays ? "" : undefined} role="dialog" aria-label="Mini" ref={root}>
       <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{said}</div>
       {inChat ? (
         // The conversation has Mini on top, looking at the person: what it does while it works is said by its face and the line under it.
@@ -353,7 +358,7 @@ export function MenuBarPopover() {
             <NeedsYou model={model} />
           </Body>
           <AskBox {...box} modes={["agent"]} mode="agent" bot={who?.id} busy={!!chat?.busy} hint={chat?.busy ? "Write your next message" : who ? `Message ${who.title}` : "Send a message"} recall={talk && lastAsked(talk)}
-            hold={chat?.busy ? "going" : chat?.turns[chat.turns.length - 1]?.state === "done" ? "done" : "stopped"} />
+            hold={chat?.busy ? "going" : chat?.turns[chat.turns.length - 1]?.state === "done" ? "done" : "stopped"} startHeld={heldFromHome} />
         </>
       ) : inPanel ? (
         <Body>
@@ -364,7 +369,9 @@ export function MenuBarPopover() {
         </Body>
       ) : (
         <>
-          {modes.length > 0 && <AskBox {...box} mode={now} onMode={setMode} busy={now === "agent" ? !!chat?.busy : !!model?.made?.busy} onSent={(to) => { if (to === "agent") { setWho(null); setView("chat"); } }} />}
+          {modes.length > 0 && <AskBox {...box} mode={now} onMode={setMode} busy={now === "agent" ? !!chat?.busy : !!model?.made?.busy} onSent={(to) => { if (to === "agent") { setWho(null); setView("chat"); } }}
+            // Mini is busy in its own chat: the words go there and wait, with what it is writing in sight.
+            onBusy={now === "agent" && chat?.busy && !chat.with ? () => { setHeldFromHome(true); setWho(null); setView("chat"); requestAnimationFrame(() => input.current?.focus()); } : undefined} />}
           <Body>
             {paused && (
               <div class="mb-notice"><Icon name="pause" size={14} /><span class="t">Background work is paused.</span><Button size="sm" label={RESUME_LABEL} onClick={() => sendMenubarAction("resume")}>Resume</Button></div>
@@ -406,5 +413,7 @@ export function MenuBarPopover() {
         </>
       )}
     </div>
+    {unfold.layer}
+    </>
   );
 }

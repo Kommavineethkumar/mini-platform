@@ -9,6 +9,8 @@ import { BotPicker } from "./BotPicker";
 import { useHeld } from "./drafts";
 import { StepFail } from "./StepFail";
 import { useLab } from "./useLab";
+import type { IdeaNote } from "../ideas";
+import { IdeaIntro } from "./IdeaIntro";
 
 const ICONS = ["wand", "note", "globe", "term", "code", "reader", "bookmark", "kanban", "mail", "cal", "chart", "zap", "star", "search"];
 /** The plain name each icon choice reads out, instead of its kit id. */
@@ -53,13 +55,15 @@ const formOf = (r: Recipe): RecipeForm => ({
  * `draft`: what the person had written before, over the recipe as saved. `onDraft` hears each change (null: as saved), and
  * `asking` shows the question whether to discard it.
  */
-export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved, onDeleted, onDraft, onHeld, asking, onKeep }: {
+export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved, onDeleted, onDraft, onHeld, asking, onKeep, idea }: {
   recipe?: Recipe; draft?: RecipeForm; actions: ActionInfo[]; routines?: RoutineRow[]; onClose: () => void; onSaved: (r: Recipe) => void; onDeleted?: () => void;
   onDraft?: (form: RecipeForm | null) => void; onHeld?: (held: boolean) => void; asking?: boolean; onKeep?: () => void;
+  /** `draft` is Mini's own suggestion (../ideas.ts), not the person's words: it is not kept as a draft until they change it. */
+  idea?: IdeaNote;
 }) {
   const base = recipe ?? BLANK;
   const failLab = useLab("labsStepRetry");
-  const [asSaved] = useState(() => JSON.stringify(formOf(base)));
+  const [asSaved] = useState(() => JSON.stringify(idea ? { ...formOf(base), ...draft } : formOf(base)));
   const [start] = useState<RecipeForm>(() => ({ ...formOf(base), ...draft }));
   const [title, setTitle] = useState(start.title);
   const [description, setDescription] = useState(start.description);
@@ -201,6 +205,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
   return (
     <Sheet title={recipe ? `Edit “${recipe.title}”` : "New recipe"} sub={recipe?.builtin ? "Built-in recipe: your changes apply to this workspace." : "A reusable task for your agent and apps."} width={540} onClose={close} label="Recipe editor"
       footer={<><span style={{ flex: 1 }} /><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy || isComposing}>{busy ? "Saving…" : "Save"}</Button></>}>
+      {idea && <IdeaIntro note={idea} />}
       <Field label="Title" value={title} disabled={busy} onInput={(v) => setText("title", v)} onCompositionStart={() => startComposition("title")} onCompositionEnd={value => finishComposition("title", value)} placeholder="Summarise this page into a note" />
       <Field label="Description" value={description} disabled={busy} onInput={(v) => setText("description", v)} onCompositionStart={() => startComposition("description")} onCompositionEnd={value => finishComposition("description", value)} placeholder="One line on what it does" />
       <div onCompositionStart={() => startComposition("prompt")} onCompositionEnd={event => {

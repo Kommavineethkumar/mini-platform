@@ -346,7 +346,8 @@ function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPil
           <div class="collab-pop-head">People here</div>
           {peers.length
             ? (
-              <ul class="collab-pop-people">
+              // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+              <ul role="list" class="collab-pop-people">
                 {peers.map((peer) => {
                   const editing = peer.editing ? p.editingLabel?.(peer.editing, peer) ?? peer.editing : undefined;
                   return (
@@ -388,7 +389,8 @@ export function PresenceStack({ peers, max = 4, onOverflow }: { peers: CollabPee
   const shown = peers.slice(0, limit);
   const more = peers.length - shown.length;
   return (
-    <ul class="presence-stack" aria-label="People here">
+    // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+    <ul role="list" class="presence-stack" aria-label="People here">
       {shown.map((peer) => (
         <li key={peer.session ?? peer.id}>
           <span class="peer-chip" data-peer-hue={peerHue(peer.hue)} role="img" aria-label={peerName(peer)} title={peerName(peer)}>

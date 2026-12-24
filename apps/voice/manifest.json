@@ -450,11 +450,12 @@
       "preview": {
         "kind": "list",
         "title": "Voice",
+        "subtitle": "settings",
         "items": [
           {
             "id": "shortcut",
-            "title": "Talk shortcut",
-            "subtitle": "⌘/Ctrl+Shift+Space",
+            "title": "⌘/Ctrl+Shift+Space",
+            "subtitle": "Talk shortcut",
             "icon": "keyboard",
             "open": {
               "app": "dev.mini.voice",
@@ -508,7 +509,7 @@
     {
       "id": "recent",
       "title": "Recent transcripts",
-      "description": "The last things you said to Voice, with when and which bot they went to. Only while Keep my last 5 transcripts is on.",
+      "description": "Your last 5 requests to Voice, while Keep my last 5 transcripts is on.",
       "action": "voice.widget.recent.v1",
       "sizes": [
         "s",
@@ -529,6 +530,7 @@
       "preview": {
         "kind": "list",
         "title": "Recent transcripts",
+        "subtitle": "requests",
         "items": [
           {
             "id": "t0",

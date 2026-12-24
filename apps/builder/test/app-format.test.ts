@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ICONS } from "@mini/kit/src/icons";
+import { isGlyph } from "../src/core/appIcon";
 import { ICON_ALIASES, type ParsedReply, parseBlocks, parseReply } from "../src/core/app/format";
 
 const DOC = `<!doctype html>
@@ -86,7 +86,7 @@ describe("parseReply: full app", () => {
 
   it("falls back to the <title> when the header is missing", () => {
     const r = full(DOC);
-    expect(r.header).toEqual({ name: "Habit Streaks", description: "", icon: "box", permissions: [] });
+    expect(r.header).toEqual({ name: "Habit Streaks", description: "", icon: "", permissions: [] });
     expect(r.fixes).toEqual([expect.stringMatching(/page title/)]);
   });
 
@@ -99,14 +99,14 @@ describe("parseReply: full app", () => {
     expect(full(`${header('{"name":"Shine","icon":"sparkle"}')}${DOC}`).header.icon).toBe("star");
   });
 
-  it("maps every alias to a real kit icon", () => {
-    for (const target of Object.values(ICON_ALIASES)) expect(ICONS).toHaveProperty(target);
+  it("maps every alias to a symbol Mini has", () => {
+    for (const target of Object.values(ICON_ALIASES)) expect(isGlyph(target), target).toBe(true);
   });
 
-  it("turns an unknown icon into box with a warning", () => {
-    const r = full(`${header('{"name":"Launch","icon":"rocket"}')}${DOC}`);
-    expect(r.header.icon).toBe("box");
-    expect(r.fixes).toEqual([expect.stringMatching(/"rocket".*"box"/)]);
+  it("leaves an unknown icon out with a warning, so the app shows its initials", () => {
+    const r = full(`${header('{"name":"Launch","icon":"spaceship"}')}${DOC}`);
+    expect(r.header.icon).toBe("");
+    expect(r.fixes).toEqual([expect.stringMatching(/"spaceship".*initials/)]);
   });
 
   it("drops the schedule permission and keeps the allowed ones once", () => {

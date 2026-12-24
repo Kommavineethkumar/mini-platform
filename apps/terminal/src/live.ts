@@ -12,7 +12,7 @@ import { dragLabel, readDropped, type Dropped } from "./drop";
 import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
 import { SecretCovers } from "./coverSecrets";
 import { isSecretPrompt } from "./history";
-import { shortcutFor, type Shortcut } from "./keys";
+import { pasteChord, shortcutFor, shortcutLabel, type Shortcut } from "./keys";
 import { SessionLog } from "./sessionLog";
 import { StickyCommand } from "./stickyCommand";
 import { LineTracker } from "./linetrack";
@@ -382,6 +382,8 @@ export class LiveSession {
     this.term.unicode.activeVersion = "11";
     this.term.loadAddon(new WebLinksAddon((e, uri) => { if (o.os === "mac" ? e.metaKey : e.ctrlKey) o.hooks.onLink(uri); }));
     this.term.open(this.el);
+    // Tab goes to the shell, so the way out is said where a screen reader reads the terminal's own field.
+    this.term.textarea?.setAttribute("aria-description", `Tab goes to the shell. ${shortcutLabel("leave", o.os)} leaves the terminal.`);
     // The strip the scroll bar already has: with a width set, xterm draws the find matches and failed commands on it.
     if (canDraw()) this.term.options.overviewRuler = { width: 14 };
     this.copilotUi = new CopilotOverlay(this.el);
@@ -440,8 +442,8 @@ export class LiveSession {
 
   /** Make or drop the command log and the pinned line, as the Labs settings say. Off, neither exists and no mark is kept. */
   private syncCommandLabs(): void {
-    const { labsCommandList, labsStickyCommand, labsOpenErrors, labsLocalSite, labsOutputFilter } = this.settings;
-    if (!(labsCommandList || labsStickyCommand || labsOpenErrors || labsLocalSite || labsOutputFilter)) {
+    const { labsCommandList, labsStickyCommand, labsOpenErrors, labsLocalSite, labsOutputFilter, labsSetups } = this.settings;
+    if (!(labsCommandList || labsStickyCommand || labsOpenErrors || labsLocalSite || labsOutputFilter || labsSetups)) {
       this.sticky?.dispose(); this.sticky = null;
       this.log?.dispose(); this.log = null;
       return;
@@ -504,7 +506,7 @@ export class LiveSession {
       provideLinks: (y, cb) => {
         if (!this.settings.fileLinks) { cb(undefined); return; }
         const line = t.buffer.active.getLine(y - 1)?.translateToString(true) ?? "";
-        const found = findFileLinks(line);
+        const found = findFileLinks(line, { windows: this.o.os === "win" });
         if (!found.length) { cb(undefined); return; }
         cb(found.map((f) => ({
           range: { start: { x: f.start + 1, y }, end: { x: f.end, y } },
@@ -705,12 +707,17 @@ export class LiveSession {
   }
 
   private key(e: KeyboardEvent): boolean {
+    if (pasteChord(e, this.o.os)) return false; // the webview's own paste follows, and `onPaste` takes it
     const sc = shortcutFor(e, this.o.os, this.term.hasSelection(), this.settings.labsCommandList);
     if (!sc) return true;
     e.preventDefault();
     const h = this.o.hooks;
     switch (sc) {
-      case "copy": void this.copy(); break;
+      case "copy":
+        void this.copy();
+        // Plain Ctrl+C (Windows): the next one must reach the program, so the selection goes once it is copied.
+        if (!e.shiftKey && this.o.os === "win") this.term.clearSelection();
+        break;
       case "paste": void this.pasteFromClipboard().catch(() => {}); break;
       case "find": h.onFind(); break;
       case "findNext": h.onFindStep(1); break;
@@ -749,6 +756,9 @@ export class LiveSession {
     this.term.paste(text);
     this.term.focus();
   }
+
+  /** What the person has typed at the prompt, null when it can't be followed (setupsLab.tsx). */
+  get typedNow(): string | null { return this.tracker.current; }
 
   /**
    * Copy as call (callType.ts): what this pane is doing now, for a `mini call` line Mini offers to type here. `agent` is the
@@ -811,7 +821,7 @@ export class LiveSession {
     // Never at an echo-off prompt ("Password:"): what is typed there is not a command.
     if (isSecretPrompt(before.slice(0, Math.max(0, before.length - typed.length)))) return null;
     const after = row.translateToString(false, x);
-    return copilotView(typed, this.o.hooks.copilotHistory?.() ?? [], { before, after, room: this.term.cols - x });
+    return copilotView(typed, this.o.hooks.copilotHistory?.() ?? [], { before, after, room: this.term.cols - x }, this.o.os);
   }
 
   private cellGeometry(): CellGeometry | null {

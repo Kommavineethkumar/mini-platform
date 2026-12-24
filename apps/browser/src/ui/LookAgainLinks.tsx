@@ -7,7 +7,7 @@
 //
 // Nothing renders with the switch off, in a private or Agent tab, or when no linked page changed. Nothing is drawn in the page.
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
-import { Chip, Icon, IconButton } from "@mini/kit";
+import { Chip, Icon, IconButton, isApplePlatform, keyClick, keyWord, modKey } from "@mini/kit";
 import { barChipText } from "../core/lookAgainBar";
 import { linkName, linkOpenHow, linkRowLabel, linksChipText, linksChipTitle, type LinkChange, type LinkOpen } from "../core/lookAgainLinks";
 import { closeLinks, linkChangesFor, linkOpened, linksPanel, openLinks } from "../lookAgainLinks";
@@ -99,7 +99,7 @@ export function LookAgainLinksPanel({ tab, onOpen, now = Date.now }: {
         {/* The lookup is already bounded; every page named by the count has a row in the scrollable panel. */}
         {l.rows.map((r) => (
           <li key={r.url}>
-            <button type="button" class="lal-row" title={`${r.url}\n${linkRowLabel(r, t)}. Click opens it at the change; ⌘-click in a new tab; Option-click as it is now.`}
+            <button type="button" class="lal-row" title={`${r.url}\n${linkRowLabel(r, t)}. Click opens it at the change; ${keyClick("Mod")} in a new tab; ${keyClick("Alt")} as it is now.`}
               aria-label={linkRowLabel(r, t)}
               onClick={(e) => go(r, linkOpenHow({ alt: e.altKey, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey }))}
               onKeyDown={(e) => {
@@ -117,7 +117,7 @@ export function LookAgainLinksPanel({ tab, onOpen, now = Date.now }: {
         ))}
       </ul>
       <div class="la-foot">
-        <p class="la-foot-t">Counted from text kept on this device. Nothing was fetched, and nothing is shown to the page. Enter opens at the change, ⌘Enter in a new tab, Option-Enter as it is now.</p>
+        <p class="la-foot-t">Counted from text kept on this device. Nothing was fetched, and nothing is shown to the page. Enter opens at the change, {modKey()}{isApplePlatform() ? "" : "+"}Enter in a new tab, {keyWord("Alt")}{isApplePlatform() ? "-" : "+"}Enter as it is now.</p>
       </div>
     </section>
   );

@@ -138,7 +138,7 @@ describe("worker: portal.widget.approvals.v1", () => {
   });
   it("asks for an organisation workspace when the account has no org in the context", async () => {
     const f = fake({}, { account: "a", workspace: "a/ws" });
-    expect((await run({}, f.ctx)).empty?.text).toMatch(/organisation workspace/);
+    expect((await run({}, f.ctx)).empty?.text).toMatch(/team workspace/);
     expect(f.calls).toEqual([]);
   });
   it("still answers when the org name cannot be read, and fails honestly when the requests cannot", async () => {

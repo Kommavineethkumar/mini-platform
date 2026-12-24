@@ -1,5 +1,8 @@
 // Settings, Privacy and data: the words and rules that do not need a screen (unit tested in tests/privacy.model.test.ts).
+import { platformKind, type PlatformKind } from "@mini/kit";
+import { keyKeeper } from "../onboarding/recoveryModel";
 import type { AutoLock, BackupInfo, DataProtectionStatus, RestoreReport } from "../../api/client";
+import { keychainWord } from "../onboarding/recoveryModel";
 
 type Keystore = DataProtectionStatus["keystore"];
 
@@ -9,7 +12,7 @@ export const ownerCheckFirst = (s: Pick<DataProtectionStatus, "touchId">): strin
 
 /** Said under that setting: who asks and what happens when the first way fails, or what it cannot do here. */
 export function ownerCheckHelp(s: Pick<DataProtectionStatus, "touchId" | "hasOsSlot">): string {
-  if (!s.hasOsSlot) return "This computer does not keep Mini's key, so it can't open Mini for you. Mini only asks before it shows a secret.";
+  if (!s.hasOsSlot) return "This computer does not keep Mini's key, so it can't open Mini for you. Mini only asks before a secret is shown or used.";
   return ownerCheckName(s) === "Touch ID" ? "Mini asks for your account password if your fingerprint does not work." : "Your system asks in its own window. Mini never sees what you enter.";
 }
 
@@ -52,6 +55,9 @@ export function unlockText(s: Pick<DataProtectionStatus, "state" | "reason" | "u
 
 const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
+/** Said when the system keeps no key for Mini, without a full stop. */
+export const noKeychain = (p: PlatformKind = platformKind()): string => (p === "windows" ? "Windows data protection is not available to Mini here" : `This computer has no ${keychainWord()} Mini can use`);
+
 /** One sentence under the level badge, matching the keystore. */
 export function levelNote(level: string, ks: Keystore): string {
   const where = storeName(ks.backend);
@@ -61,8 +67,8 @@ export function levelNote(level: string, ks: Keystore): string {
     case "Passphrase": return "Your passphrase guards the key. It is as strong as the passphrase.";
     case "Weak":
       return ks.backend === "key-file"
-        ? "The key sits in a file next to your data. This only stops other user accounts. Use a passphrase or a keychain."
-        : "This computer has no keychain Mini can use. Use a passphrase.";
+        ? `The key sits in a file next to your data. This only stops other user accounts. Use a passphrase or ${keyKeeper().a}.`
+        : `${noKeychain()}. Use a passphrase.`;
     default: return "";
   }
 }

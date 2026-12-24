@@ -524,6 +524,21 @@ describe("the menu bar popover", () => {
     expect(box().value).toBe("");
   });
 
+  it("holds a message sent from home while Mini works, in the conversation it is about", async () => {
+    await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; presenter.glance.value = model({ ...ASK, chat: turns(true) }); });
+    await show(model({ ...ASK, chat: turns(true) }));
+    await tap(named("Back"));
+    expect(view()).toBe("home");
+    await type("And tomorrow?");
+    await act(() => { box().focus(); });
+    await key("Enter");
+    expect(view()).toBe("chat");
+    expect(box().value).toBe("And tomorrow?");
+    expect(text()).toContain("Sends when Mini is done");
+    await show(model({ ...ASK, chat: turns() }));
+    expect(send).toHaveBeenLastCalledWith({ kind: "ask", to: "agent", text: "And tomorrow?" });
+  });
+
   it("sends held words into the run at once when asked, and keeps them held when it is too late", async () => {
     await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; presenter.glance.value = model({ ...ASK, chat: turns(true) }); });
     await show(model({ ...ASK, chat: turns(true) }));
@@ -750,5 +765,83 @@ describe("dragged off the menu bar", () => {
     expect(posted.filter((m) => m.type === "menubar.close")).toHaveLength(1);
     await kept(false);
     expect(named("Close")).toBeNull();
+  });
+});
+
+describe("the window comes out of Mini's icon (labs.unfold)", () => {
+  const session = (over: Record<string, unknown>) => act(() => { bridge.receiveMenubarShown({ shown: true, snapshot: snapshot(), ...over }); });
+  const phase = () => root.querySelector(".mb-pop")?.getAttribute("data-unfold");
+  const layer = () => root.querySelector<HTMLElement>(".mb-unfold");
+  const reopen = async (over: Record<string, unknown>) => { await session({ shown: false }); await session(over); };
+  let covered: ReturnType<typeof vi.spyOn>, drawn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    covered = vi.spyOn(bridge, "menubarUnfolded").mockImplementation(() => {});
+    drawn = vi.spyOn(bridge, "menubarUnfolding").mockImplementation(() => {});
+  });
+  afterEach(() => { document.documentElement.removeAttribute("data-motion"); localStorage.clear(); });
+
+  it("plays from where the desktop says the icon is, over a window that can already be used", async () => {
+    await show(model(ASK));
+    await reopen({ unfold: { x: 180, below: false } });
+    expect(phase()).toBe("play");
+    expect(layer()?.style.getPropertyValue("--mu-x")).toBe("180px");
+    expect(layer()?.style.getPropertyValue("--mu-y0")).toBe("-14px");
+    expect(layer()?.getAttribute("aria-hidden")).toBe("true");
+    await type("hello");
+    expect(box().value).toBe("hello");
+  });
+
+  it("tells the desktop when its first frames are drawn, once each time, and not when nothing plays", async () => {
+    const frames = () => act(() => new Promise<void>((r) => setTimeout(r, 80)));
+    await reopen({});
+    await frames();
+    expect(drawn).not.toHaveBeenCalled();
+    await reopen({ unfold: { x: 180, below: false } });
+    await frames();
+    expect(drawn).toHaveBeenCalledTimes(1);
+  });
+
+  it("rises out of a taskbar under it", async () => {
+    await reopen({ unfold: { x: 90, below: true } });
+    const at = (k: string) => Number.parseFloat(layer()?.style.getPropertyValue(`--mu-${k}`) ?? "");
+    expect(at("y0")).toBe(innerHeight + 14);
+    expect(at("y1")).toBeLessThan(innerHeight);
+  });
+
+  it("opens as before when the desktop names no icon, and when it is only told more about an open window", async () => {
+    await reopen({});
+    expect([phase(), layer()]).toEqual([null, null]);
+    await session({ unfold: { x: 180, below: false } });
+    expect([phase(), layer()]).toEqual([null, null]);
+  });
+
+  it("news about the open window does not start it again or cut it short, and closing ends it", async () => {
+    await reopen({ unfold: { x: 180, below: false } });
+    const el = layer();
+    await session({ kept: true });
+    expect(layer()).toBe(el);
+    await session({ shown: false });
+    expect([phase(), layer()]).toEqual([null, null]);
+  });
+
+  it("a key ends it at once and tells the desktop that the window is there", async () => {
+    await reopen({ unfold: { x: 180, below: false } });
+    await key("a");
+    expect(phase()).toBe("skip");
+    expect(covered).toHaveBeenCalled();
+    await act(() => new Promise<void>((r) => setTimeout(r, 200)));
+    expect([phase(), layer()]).toEqual(["done", null]);
+  });
+
+  it("does not play with reduced motion, whatever the desktop says", async () => {
+    document.documentElement.setAttribute("data-motion", "reduced");
+    await reopen({ unfold: { x: 180, below: false } });
+    expect([phase(), layer()]).toEqual([null, null]);
+  });
+
+  it("refuses a place that is not a number", async () => {
+    await reopen({ unfold: { x: "left" } });
+    expect(bridge.menubarSession.peek().unfold).toBeUndefined();
+    expect(phase()).toBeNull();
   });
 });

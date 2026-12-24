@@ -76,13 +76,13 @@ The first action is what Return does. All of them are in the row's Actions menu 
 
 | `do` | What it does |
 | --- | --- |
-| `run` | Runs one of your actions. `after`: `close` (default), `stay`, `refresh` (asks for the screen again) or `back` |
+| `run` | Runs one of your actions. `after`: `close` (default), `stay`, `refresh` (asks for the screen again, as many pages of it as are shown) or `back` |
 | `form` | Shows the form Mini draws from one of your actions' input schema, filled with `input`. Same `after` |
 | `screen` | Steps into another screen of yours. The action needs `sideEffect: "none"` |
 | `open` | Opens one of your views with `params` |
 | `copy` | Copies `text` |
 | `insert` | Types `text` where the person was; copies it when there is no such place |
-| `link` | Opens an `https://`, `http://` or `mailto:` address |
+| `link` | Opens an `https://`, `http://` or `mailto:` address. Unless your app came with Mini, the launcher first shows the whole address and asks |
 
 An action may also have an `icon`, a `key`, `tone: "danger"` and a `section` it is listed under. Mod+K, Mod+Enter and Mod+1 to 9 are Mini's.
 

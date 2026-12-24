@@ -4,7 +4,7 @@ import type { OsKind } from "./settings";
 export type Shortcut =
   | "copy" | "paste" | "find" | "clear" | "zoomIn" | "zoomOut" | "zoomReset" | "askAgent" | "findNext" | "findPrev" | "history"
   | "newTab" | "splitRight" | "splitDown" | "closePane" | "nextPane" | "prevPane" | "nextTab" | "prevTab"
-  | "prevPrompt" | "nextPrompt" | "commands" | "chatView" | "broadcast" | "export" | "snippets" | "focusLeft" | "focusRight" | "focusUp" | "focusDown"
+  | "prevPrompt" | "nextPrompt" | "commands" | "chatView" | "broadcast" | "export" | "snippets" | "focusLeft" | "focusRight" | "focusUp" | "focusDown" | "leave"
   | `tab${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 
 export interface KeyLike { type?: string; key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }
@@ -17,16 +17,24 @@ export function shortcutLabel(sc: Shortcut, os: OsKind): string {
     nextPane: ["⌘]", "Ctrl+Shift+]"], prevPane: ["⌘[", "Ctrl+Shift+["], nextTab: ["⌘⇧]", "Ctrl+PgDn"], prevTab: ["⌘⇧[", "Ctrl+PgUp"],
     prevPrompt: ["⌘↑", "Ctrl+Shift+↑"], nextPrompt: ["⌘↓", "Ctrl+Shift+↓"], broadcast: ["⌘⇧B", "Ctrl+Shift+B"], export: ["⌘⇧S", "Ctrl+Shift+S"],
     snippets: ["⌘⇧P", "Ctrl+Shift+P"], history: ["Ctrl+Alt+R", "Ctrl+Alt+R"], find: ["⌘F", "Ctrl+Shift+F"], clear: ["⌘K", "Ctrl+Shift+K"],
-    commands: ["⌘⇧O", "Ctrl+Shift+O"], askAgent: ["⌘⇧A", "Ctrl+Shift+A"], chatView: ["⌘⇧M", "Ctrl+Shift+M"],
+    commands: ["⌘⇧O", "Ctrl+Shift+O"], askAgent: ["⌘⇧A", "Ctrl+Shift+A"], chatView: ["⌘⇧M", "Ctrl+Shift+M"], leave: ["⌘⇧X", "Ctrl+Shift+X"],
   };
   const v = L[sc];
   return v ? v[m ? 0 : 1] : "";
 }
 
 /**
+ * Ctrl+V on Windows pastes, as in Windows Terminal: the chord is kept from the shell (it would type ^V) and left to the webview,
+ * whose own paste event then brings the text. Nothing reads the clipboard for it.
+ */
+export const pasteChord = (e: KeyLike, os: OsKind): boolean =>
+  os === "win" && (!e.type || e.type === "keydown") && e.key.toLowerCase() === "v" && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey;
+
+/**
  * macOS uses Command for app shortcuts (Control stays with the shell). Elsewhere Ctrl+Shift is used, because plain Ctrl+letter
  * belongs to the shell (Ctrl+F forward-char, Ctrl+K kill-line, Ctrl+C interrupt).
  * `hasSelection` makes Copy a shortcut only when there is something to copy; without it Ctrl+Shift+C does nothing special.
+ * On Windows plain Ctrl+C also copies while text is selected, as Windows Terminal does; with nothing selected it still stops the program.
  * `commandList` (Labs, Commands in this session) adds its shortcut; without it that chord means nothing here.
  */
 export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean, commandList = false): Shortcut | null {
@@ -41,6 +49,7 @@ export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean, comma
   if (e.altKey) return null;
   // Ctrl+PageDown / Ctrl+PageUp switch tabs off macOS (as in browsers and most terminals); the shell has no use for them.
   if (os !== "mac" && e.ctrlKey && !e.shiftKey && !e.metaKey && (k === "pagedown" || k === "pageup")) return k === "pagedown" ? "nextTab" : "prevTab";
+  if (os === "win" && hasSelection && k === "c" && e.ctrlKey && !e.shiftKey && !e.metaKey) return "copy";
   const mod = os === "mac" ? e.metaKey && !e.ctrlKey : e.ctrlKey && e.shiftKey && !e.metaKey;
   if (!mod) return null;
   // On macOS Shift is a separate modifier; on the others Shift is already part of the chord.
@@ -57,6 +66,7 @@ export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean, comma
     if (k === "s") return "export";
     if (k === "p") return "snippets";
     if (k === "m") return "chatView";
+    if (k === "x") return "leave";
     return null;
   }
   if (k === "arrowup") return "prevPrompt";
@@ -83,6 +93,8 @@ export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean, comma
     case "a": return os === "mac" ? null : "askAgent";
     // Terminal or Chat for the focused pane (M for messages); on a Mac it is ⌘⇧M, handled above.
     case "m": return os === "mac" ? null : "chatView";
+    // Out of the terminal, to its tabs: Tab itself belongs to the shell (completion), so this is the way out.
+    case "x": return os === "mac" ? null : "leave";
     default: return null;
   }
 }

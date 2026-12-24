@@ -147,7 +147,7 @@ describe("the Agent's memory inside Notes", () => {
     expect(entry(MEM)?.getAttribute("aria-current")).toBe("page");
     expect(texts(".shelf-title")).toEqual(["Memory3"]);
     expect(texts(".shelf-where")[0]).toMatch(/Kept in Agent\. Only you can read this/);
-    expect(texts(".shelf-rows h3.sec")).toEqual(["Follows you everywhere", "This project"]);
+    expect(texts(".shelf-rows h2.sec")).toEqual(["Follows you everywhere", "This project"]);
     expect(texts('.shelf-rows [aria-label="Filter by kind"] button')).toEqual(["All", "Preference1", "How-to1", "Fact1"]);
     // the kind is under the title, so every title starts at the same place
     expect(texts(".kept-row .top > :first-child")).toEqual(texts(".kept-row .title"));

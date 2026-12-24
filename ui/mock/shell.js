@@ -467,7 +467,7 @@ const setPref = patch => prefs.set(patch);
 const radio = (key, values) => values.map(v => { const [val, text] = Array.isArray(v) ? v : [v, v]; return { label: text, checked: prefs.get()[key] === val, keep: true, run: () => setPref({ [key]: val }) }; });
 function workspaceItems() {
   return [...radio("workspace", WORKSPACES), "-",
-    { label: "New local workspace…", icon: "plus", run: async () => { const n = await prompt({ title: "New local workspace", label: "Name", placeholder: "Side project", confirmLabel: "Create" }); if (n) { WORKSPACES.push(n); setPref({ workspace: n }); toast(`Switched to ${n}`); } } },
+    { label: "New personal workspace…", icon: "plus", run: async () => { const n = await prompt({ title: "New personal workspace", label: "Name", placeholder: "Side project", confirmLabel: "Create" }); if (n) { WORKSPACES.push(n); setPref({ workspace: n }); toast(`Switched to ${n}`); } } },
     { label: "Join an organisation…", icon: "org", run: () => soon("Joining an organisation") },
     { label: "Map of all workspaces", icon: "map", run: () => soon("The Map") }];
 }

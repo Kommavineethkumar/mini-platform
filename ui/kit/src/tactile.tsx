@@ -56,7 +56,9 @@ export function IconSwapButton(p: IconSwapButtonProps) {
   };
 
   const text = p.children !== undefined && p.children !== null && p.children !== false;
+  // The words said when it is done stand outside the button: what a button holds is only its name, so a status in there is never heard.
   return (
+    <>
     <button type="button" class={cx("mk-swap", text ? "btn" : "mk-swap-ib", p.kind, p.class)} data-state={active ? "active" : "idle"}
       aria-label={active && p.activeLabel ? p.activeLabel : p.label} title={p.label} disabled={p.disabled} onClick={press as any}>
       <span class="mk-swap-icons" aria-hidden="true" style={{ width: size, height: size }}>
@@ -64,8 +66,9 @@ export function IconSwapButton(p: IconSwapButtonProps) {
         <span class="mk-swap-icon" data-on={active ? "1" : "0"}><Icon name={p.activeIcon} size={size} /></span>
       </span>
       {text && <span class="mk-swap-text">{p.children}</span>}
-      <span class="mk-sr" role="status" aria-live="polite">{active ? p.activeLabel ?? "" : ""}</span>
     </button>
+    <span class="mk-sr" role="status" aria-live="polite">{active ? p.activeLabel ?? "" : ""}</span>
+    </>
   );
 }
 
@@ -390,7 +393,8 @@ export function SetupChecklistCard(p: SetupChecklistCardProps) {
           </button>
         )}
       </div>
-      <ul class="mk-setup-list">
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+      <ul role="list" class="mk-setup-list">
         {p.items.map((x) => (
           <li class={cx("mk-setup-item", x.done && "done")} data-id={x.id}>
             <span class="mk-setup-mark" aria-hidden="true">{x.done && <Icon name="check" size={11} stroke={1.8} />}</span>

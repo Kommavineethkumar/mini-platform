@@ -21,7 +21,7 @@ export function LockSection({ s, reload }: { s: DataProtectionStatus; reload: ()
       <Setting id="lock-sleep" title="Lock when the computer sleeps" sub="Also when the lid closes or the screen locks." help="As far as Mini can tell, which depends on what your system reports."
         control={<Toggle on={al.onSleep} label="Lock when the computer sleeps" onChange={(v) => void set({ onSleep: v })} />} />
       {s.touchId?.available && (
-        <Setting id="lock-touch-id" title={`Use ${ownerCheckName(s)}`} sub={`${ownerCheckFirst(s)} opens Mini after Lock now, and confirms before a saved secret is shown.`}
+        <Setting id="lock-touch-id" title={`Use ${ownerCheckName(s)}`} sub={`${ownerCheckFirst(s)} opens Mini after Lock now, and confirms before a saved secret is shown or an agent or app uses a saved login.`}
           help={ownerCheckHelp(s)}
           control={<Toggle on={s.touchId.enabled} label={`Use ${ownerCheckName(s)}`} onChange={(v) => void (async () => { if (await act.run(() => api.dpTouchId(v))) reload(); })()} />} />
       )}

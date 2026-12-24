@@ -197,6 +197,62 @@ pub fn window_up(profile: &Path, plan: &Plan) {
     }
 }
 
+// ---------------------------------------------------------------- the desktop's own file dialog
+
+/// GTK reads this once, while it starts: `1` sends its file dialogs through the desktop's portal.
+const PORTAL_VAR: &str = "GTK_USE_PORTAL";
+/// Whether Mini chose the portal's dialogs.
+#[cfg(target_os = "linux")]
+static PORTAL_DIALOGS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Are Mini's file dialogs the desktop's own, through the portal?
+#[cfg(target_os = "linux")]
+pub fn portal_dialogs() -> bool {
+    PORTAL_DIALOGS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Use the portal for file dialogs? Only on KDE, whose dialog is not GTK's; only when KDE's half of the portal is
+/// installed and the portal can answer; and only when the person did not choose themselves.
+pub fn wants_portal_dialogs(env: &dyn Fn(&str) -> Option<String>, kde_installed: &dyn Fn() -> bool, answers: &dyn Fn() -> bool) -> bool {
+    use mini_host::linux_desktop::Desktop;
+    env(PORTAL_VAR).is_none() && Desktop::from_names(&env("XDG_CURRENT_DESKTOP").unwrap_or_default()) == Desktop::Kde && kde_installed() && answers()
+}
+
+/// Before GTK starts: choose whose file dialogs Mini shows.
+#[cfg(target_os = "linux")]
+pub fn prepare_dialogs() {
+    let kde_installed = || mini_host::linux_desktop::data_dirs(&|k| std::env::var_os(k), "xdg-desktop-portal/portals").iter().any(|d| d.join("kde.portal").is_file());
+    if wants_portal_dialogs(&|k| std::env::var(k).ok(), &kde_installed, &portal_answers) {
+        std::env::set_var(PORTAL_VAR, "1");
+        PORTAL_DIALOGS.store(true, std::sync::atomic::Ordering::Relaxed);
+        tracing::debug!("file dialogs are KDE's, through the desktop portal");
+    }
+}
+
+/// GTK has started and read [`PORTAL_VAR`]: take it out again, so that no program Mini starts inherits Mini's choice.
+#[cfg(target_os = "linux")]
+pub fn dialogs_prepared() {
+    if portal_dialogs() {
+        std::env::remove_var(PORTAL_VAR);
+    }
+}
+
+/// Are the portal and KDE's half of it running, or started now? Asked before it is relied on: a portal whose KDE half does
+/// not start answers every request for a file with "cancelled". In a Plasma session both run already, so this is quick.
+#[cfg(target_os = "linux")]
+fn portal_answers() -> bool {
+    use zbus::blocking::{connection::Builder, fdo::DBusProxy};
+    let ask = || -> zbus::Result<()> {
+        let conn = Builder::session()?.method_timeout(std::time::Duration::from_millis(1500)).build()?;
+        let bus = DBusProxy::new(&conn)?;
+        for name in ["org.freedesktop.impl.portal.desktop.kde", "org.freedesktop.portal.Desktop"] {
+            bus.start_service_by_name(zbus::names::WellKnownName::try_from(name)?, 0)?;
+        }
+        Ok(())
+    };
+    ask().map_err(|e| tracing::debug!("file dialogs are GTK's: {e}")).is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,6 +263,17 @@ mod tests {
 
     const WAYLAND: &[(&str, &str)] = &[("XDG_SESSION_TYPE", "wayland"), ("WAYLAND_DISPLAY", "wayland-0"), ("DISPLAY", ":0")];
     const WAYLAND_ONLY: &[(&str, &str)] = &[("XDG_SESSION_TYPE", "wayland"), ("WAYLAND_DISPLAY", "wayland-0")];
+
+    #[test]
+    fn file_dialogs_are_kdes_own_only_on_kde_and_only_when_they_can_be_shown() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
+        let kde = env(&[("XDG_CURRENT_DESKTOP", "KDE")]);
+        assert!(wants_portal_dialogs(&kde, &|| true, &|| true));
+        assert!(!wants_portal_dialogs(&kde, &|| false, &|| true), "KDE's half is not installed");
+        assert!(!wants_portal_dialogs(&kde, &|| true, &|| false), "nothing answers");
+        assert!(!wants_portal_dialogs(&env(&[("XDG_CURRENT_DESKTOP", "KDE"), ("GTK_USE_PORTAL", "0")]), &|| true, &|| true), "the person's choice");
+        assert!(!wants_portal_dialogs(&env(&[("XDG_CURRENT_DESKTOP", "ubuntu:GNOME")]), &|| true, &|| true), "GTK's dialog is GNOME's");
+    }
 
     #[test]
     fn x11_and_headless_sessions_are_left_alone() {

@@ -18,6 +18,10 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // A split widget card: a longer title, and the words beside a ring, take a second line before they are cut (widgets.css).
+  ".wg[data-split] .wg-chip{height: auto;min-height: 24px;border-radius: var(--r-lg);}",
+  ".wg[data-split] .wg-chip-t{display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;white-space: normal;line-height: 1.25;padding-block: var(--sp-05);overflow-wrap: anywhere;}",
+  ".wv-pdetail .wv-sub{white-space: normal;display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;}",
   // The switch thumb stretches toward the side it would go to while pressed (affectUI-inspired press feel).
   ".mini-switch:not(:disabled):active .thumb{width: 18px;}",
   '.mini-switch[aria-checked="true"]:not(:disabled):active .thumb{transform: translateX(8px);}',
@@ -28,6 +32,10 @@ const ADDED_RULES: readonly string[] = [
   ":root[data-motion-off]{--dur-overlay: 1ms;}",
   ".mini-dialog, .mini-sheet, .mini-scrim, .mini-sheet-scrim{animation-duration: var(--dur-overlay);animation-timing-function: var(--ease-settle);}",
   ".mini-menu{animation-duration: var(--dur-layout);animation-timing-function: var(--ease-settle);}",
+  // An error note rises in as a Banner does (motion.css), and its reduced forms.
+  ".mini-error-note{animation: mini-line-in var(--dur-enter) var(--ease) backwards;}",
+  ':root[data-motion="reduced"] .mini-error-note{animation-name: mini-fade;}',
+  '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]) .mini-error-note{animation-name: mini-fade;}}',
   // Settling into place (settle.ts, motion.css): the tokens, the two keyframes, the classes and their reduced forms.
   ":root{--dur-settle: 320ms;--ease-settle: cubic-bezier(.22,1,.36,1);--motion-settle: .97;--motion-settle-sm: .985;}",
   ':root[data-motion="reduced"]{--dur-settle: 90ms;}',
@@ -100,6 +108,8 @@ const ADDED_RULES: readonly string[] = [
   ".mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub){white-space: normal;align-items: flex-start;padding-block: var(--sp-1);}",
   ".mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub) > :is(.mi-ic, .mi-k){min-height: calc(var(--fs-body) * var(--lh-tight, 1.25));display: flex;align-items: center;}",
   ".mini-menu-rows:has(.mi-stack) .mi .mi-sub{display: block;margin-left: 0;}",
+  // A dialog or sheet body that is a Tab stop so it can be scrolled draws its ring inside its edges (keyboard.css).
+  ".mini-dialog > .db:focus-visible, .mini-sheet > .db:focus-visible{outline: 2px solid var(--focus-ring);outline-offset: -2px;}",
   // The middle line width (selected cards and choices) is a whole pixel below a 2x screen.
   "@media (max-resolution: 1.99dppx){html:root{--bw-md:2px}}",
   // So are the rings of an empty checkbox, radio and setup step.
@@ -149,7 +159,7 @@ const ADDED_RULES: readonly string[] = [
   "@media (max-resolution: 1.99dppx){.mini-trail-story-rail{width: 15px;}}",
   "@media (max-resolution: 1.99dppx){.mini-trail-story-line{left: 7px;width: 1px;}}",
   "@media (max-resolution: 1.99dppx){.wg, .wg-themed{--wg-rim: var(--wgl-rim, inset 0 1px 0 var(--highlight), inset 0 0 0 1px var(--hair-0));--wg-pane-rim: var(--wgl-pane-rim, inset 0 0 0 1px var(--hair-0));}}",
-  ".wg-chip > .wg-chip-t:first-child{padding-left: 7px;}",
+  ".wg-chip > .wg-chip-t:first-child{padding-left: var(--sp-2);}",
   // Choosing between kept versions of the same text (versions.tsx).
   ".versions-line{color: var(--ink2);}",
   ".versions{list-style: none;margin: 0;padding: 0;display: grid;gap: var(--sp-35);}",

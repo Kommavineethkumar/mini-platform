@@ -44,10 +44,12 @@ it("explains a dropped file that is not a package", async () => {
 });
 
 it("asks for the location of a file the engine gave without a path", async () => {
+  vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", maxTouchPoints: 0 });
   const file = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], "notes.minipkg");
   await drop("drop", {}, [file]);
   await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-  expect(root.ownerDocument.body.textContent).toContain("Mini got notes.minipkg but not where it is on disk.");
+  expect(root.ownerDocument.body.textContent).toContain("Mini got notes.minipkg but not where it is on disk. Drag it from File Explorer, or paste its full path.");
+  vi.unstubAllGlobals();
 });
 
 it("shows the dropped package's name and size, and drops the line once the path is typed over (LIB-05)", async () => {

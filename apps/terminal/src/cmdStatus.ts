@@ -61,3 +61,13 @@ export function commandAlert(run: CmdRun | undefined, exit: number | null, now: 
     fallback: { title: `${exit === 0 ? "Command finished" : "Command failed"} in ${name}`, priority: (exit === 0 ? "normal" : "high") as "normal" | "high" },
   };
 }
+
+/** Commands shorter than this end without a word: their output is already the answer. */
+export const CMD_SAY_MIN_MS = 3_000;
+
+/** What a screen reader hears when the command in front ends: a failure always, a success once it took a while. */
+export function commandSaid(run: CmdRun): string {
+  if (run.took === undefined || run.exit === null || run.exit === undefined) return "";
+  if (run.exit !== 0) return `Command failed with exit code ${run.exit}`;
+  return run.took < CMD_SAY_MIN_MS ? "" : `Command finished in ${took(run.took)}`;
+}

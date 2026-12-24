@@ -46,7 +46,10 @@ export function useBandRooms(header: RefObject<HTMLElement>, on: boolean): { lef
       const half = hr.width / 2 - islW / 2 - 55;
       const leftOff = left ? left.getBoundingClientRect().left - hr.left : 120;
       const rightOther = right ? right.getBoundingClientRect().width - (mine ? mine.getBoundingClientRect().width : 0) : 220;
-      const next = { left: Math.floor(half - leftOff), right: Math.floor(half - rightOther - 10) };
+      // Windows: the window buttons end the band (WindowCaption.tsx), one band gap after the group.
+      const caption = h.querySelector<HTMLElement>(".win-room");
+      const buttons = caption ? caption.getBoundingClientRect().width + 6 : 0;
+      const next = { left: Math.floor(half - leftOff), right: Math.floor(half - rightOther - 10 - buttons) };
       setRoom((p) => (Math.abs(p.left - next.left) < 2 && Math.abs(p.right - next.right) < 2 ? p : next));
     };
     measure();
@@ -136,34 +139,6 @@ function ChangesChip({ view }: { view: BandView }) {
   );
 }
 
-/** Which engine draws the page, when the band should ring the address for it: a web page whose app says so. */
-export const lensOf = (s: BandView["state"]) => (s.web ? s.lens : undefined);
-
-/** The mark's accessible name and tooltip: the app's sentence, led by the engine's name when the sentence leaves it out, so the name
- *  is always said (an app's sentence is its own words; the name is what the colour means). */
-export const lensSentence = (l: Pick<NonNullable<BandView["state"]["lens"]>, "name" | "label">): string =>
-  l.label.toLowerCase().includes(l.name.trim().toLowerCase()) ? l.label : `Engine lens: ${l.name.trim()}. ${l.label}`;
-
-/**
- * The Browser's engine lens mark, drawn in the pill because the address field that wears it stepped aside for the band. The pill
- * takes the ring in the engine's colour; the mark is a dot in that colour with the engine's name beside it (the name stays while
- * there is room, and is always the mark's accessible name, so colour is never the only sign). A press sends the app's own id and
- * the app opens its lens there, as its own ring does.
- */
-function LensMark({ view, named }: { view: BandView; named: boolean }) {
-  const l = lensOf(view.state);
-  if (!l) return null;
-  const said = lensSentence(l);
-  return (
-    <button type="button" class="bb-lens" aria-label={said} title={said} aria-haspopup="dialog" data-testid="band-lens"
-      onClick={(e) => press(view, l.id, e.currentTarget as Element)}>
-      <i class="bb-lens-dot" aria-hidden="true" />
-      {named && <span>{l.name}</span>}
-      {named && l.site && <span class="bb-lens-site">site</span>}
-    </button>
-  );
-}
-
 // ---------------------------------------------------------------- presses
 
 /** Where an element sits in the app's own frame, so the app can hang its popup from it. */
@@ -238,17 +213,15 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all", 
   const pillStyle = iconOnly ? undefined : snug ? { maxWidth: pillW, "--bb-pill-max": `${pillW}px` } : { width: pillW };
   const blank = !s.url || s.url === "mini://newtab";
   const label = blank ? "Search or type an address" : s.text || s.url;
-  const lens = lensOf(s);
   // The lock is a warning, not a badge: it appears only when the connection is not secure, private tab or not. A private tab keeps its
   // eye-off mark beside it; an icon-only pill has room for one glyph, and the warning wins (the pill still says "not secure" to a reader).
   const showLock = !blank && s.security === "insecure";
   const showIndicator = showLock ? s.private && !iconOnly : blank || s.private || iconOnly;
   const title = !iconOnly && !blank && pillW >= TITLE_MIN_W ? s.title : undefined;
-  // The pill keeps one mark, the first that applies: not secure (the lock) or private, then an agent at the wheel, then an engine
-  // other than the person's default (the app only names one then). The others are said in the pill's tooltip.
-  const engine = s.engine && !lens ? s.engine : undefined;
-  const mark = iconOnly || showLock ? null : s.private ? "private" : s.agent ? "agent" : engine && pillW > 200 ? "engine" : null;
-  const unsaid = [s.private && mark !== "private" && "Private", s.agent && mark !== "agent" && "Agent", engine && mark !== "engine" && `Opened in ${engine}`].filter(Boolean);
+  // The pill keeps one mark, the first that applies: not secure (the lock) or private, then an agent at the wheel. The others are said
+  // in the pill's tooltip, and so is an engine other than the person's default (the app only names one then): it never takes room here.
+  const mark = iconOnly || showLock ? null : s.private ? "private" : s.agent ? "agent" : null;
+  const unsaid = [s.private && mark !== "private" && "Private", s.agent && mark !== "agent" && "Agent", s.engine && `Opened in ${s.engine}`].filter(Boolean);
   const indicator = <Icon name={secIcon(s)} size={14} />;
   return (
     <>
@@ -261,7 +234,7 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all", 
             {fit?.reload !== false && <ReloadButton key={viewTabKey} view={view} />}
           </>
         )}
-        {part !== "nav" && <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}${variant === "bare" ? " bare" : ""}${lens ? ` lens lens-${lens.kind}` : ""}${snug ? ` snug${blank && !iconOnly ? " blank" : ""}` : ""}`} style={pillStyle} data-testid="band-pill" aria-busy={s.loading}>
+        {part !== "nav" && <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}${variant === "bare" ? " bare" : ""}${snug ? ` snug${blank && !iconOnly ? " blank" : ""}` : ""}`} style={pillStyle} data-testid="band-pill" aria-busy={s.loading}>
           {showLock && (
             <button type="button" class="bb-lock sec-insecure" aria-label={LOCK_NAME} title={LOCK_NAME} onClick={(e) => press(view, "site", e.currentTarget as Element)}>
               <Icon name="warn" size={14} />
@@ -274,9 +247,7 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all", 
             {title && <><span class="bb-rule" aria-hidden="true" /><span class="bb-title">{title}</span></>}
             {mark === "private" && <Chip size="sm" tone="private" class="bb-tag">Private</Chip>}
             {mark === "agent" && <Chip size="sm" tone="agent" icon="agent" class="bb-tag">Agent</Chip>}
-            {mark === "engine" && <Chip size="sm" class="bb-tag" title={`Opened in ${engine}`}>{engine}</Chip>}
           </button>
-          <LensMark view={view} named={!iconOnly && pillW > 200} />
         </div>}
         {part !== "nav" && <ChangesChip view={view} />}
       </div>

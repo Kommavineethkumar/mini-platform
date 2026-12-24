@@ -18,6 +18,7 @@ import { dur } from "../common";
 import type { Controller, UiState } from "../controller";
 import { useFlowedText } from "../flow";
 import { Markdown } from "../markdown";
+import { useSentMotion } from "../motion";
 import { stepTitleMasked } from "../numbersShown";
 import { AskCard, LiveDur, QuietLiveSteps, RequestCard, STATUS_LABEL, StepsBlock } from "../parts";
 import { runEnd } from "../run/summary";
@@ -83,11 +84,11 @@ export const looseNotes = (conv: Pick<Conversation, "items"> | undefined): strin
 
 /**
  * The chat's own lines ("Earlier messages were summarized"), drawn as the full chat draws them (`.note-line`, Chat.tsx).
- * One in the latest turn is announced; one in an earlier turn that was opened is only read.
+ * `RunAnnouncer` says one that arrives while the chat is open.
  */
-function Notes({ notes, quiet }: { notes: readonly string[] | undefined; quiet?: boolean }) {
+function Notes({ notes }: { notes: readonly string[] | undefined }) {
   if (!notes?.length) return null;
-  return <>{notes.map((t, i) => <div key={i} class="note-line" role={quiet ? "note" : "status"}><span>{t}</span></div>)}</>;
+  return <>{notes.map((t, i) => <div key={i} class="note-line" role="note"><span>{t}</span></div>)}</>;
 }
 
 /** What a turn was about, in the person's words or else the run's. */
@@ -237,7 +238,6 @@ export function Activity({ c, run, open: shown, onOpen, omit }: { c: Controller;
       ) : (
         <div class="pn-act-line">{inner}</div>
       )}
-      {live && <span class="visually-hidden" role="status">{now}</span>}
       {/* The line above holds the one spinner: a call in hand in the opened list is a static dot (`QuietLiveSteps`). */}
       {open && listed.length > 0 && <div id={id} class="pn-act-steps"><QuietLiveSteps.Provider value={true}><StepsBlock steps={listed} run={run} c={c} compact /></QuietLiveSteps.Provider></div>}
     </div>
@@ -357,6 +357,8 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
   const omit = runEnded(run) && agentSteps.size ? agentSteps : undefined;
   const used = <AgentsUsed c={c} s={s} run={run} />;
   return (
+    <>
+    <h2 class="visually-hidden">{conv?.bot ? botName(conv) : "The agent"} answered</h2>
     <div class="pn-run" data-run={run.id} data-status={run.status}>
       <ReplyBy s={s} conv={conv} live={live || run.status === "waiting"} />
       <Activity c={c} run={run} open={stepsOpen} onOpen={setStepsOpen} omit={omit} />
@@ -370,8 +372,9 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
       {(writing || !agentAt || !placed.has(agentAt)) && used}
       {!writing && [...answered].filter(([id]) => !placed.has(id)).map(([id, lines]) => <Answered key={id} lines={lines} />)}
       {needs}
-      {run.status === "error" && run.error && <div class="pn-error" role="alert">{run.error}</div>}
+      {run.status === "error" && run.error && <div class="pn-error">{run.error}</div>}
     </div>
+    </>
   );
 }
 
@@ -450,8 +453,8 @@ export function PastTurn({ c, s, turn, conv, loaded = 0 }: { c: Controller; s: U
       </button>
       {open && (
         <div id={id} class="pn-past-body">
-          <Notes notes={turn.lead} quiet />
-          <Notes notes={turn.notes} quiet />
+          <Notes notes={turn.lead} />
+          <Notes notes={turn.notes} />
           {turn.runIds.length ? <TurnRuns c={c} s={s} turn={turn} conv={conv} /> : <div class="pn-quiet">No reply was written for this message.</div>}
         </div>
       )}
@@ -558,6 +561,20 @@ export function AllowedLine({ c, run, request }: { c: Controller; run: Run; requ
   );
 }
 
+/** What the person asked in the latest turn, and when. One just sent settles into place. */
+function Asked({ at, text }: { at: number; text: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useSentMotion(ref, at);
+  const when = new Date(at);
+  return (
+    <div ref={ref} class="pn-ask">
+      <h2 class="visually-hidden">You said</h2>
+      <time class="pn-when" dateTime={when.toISOString()} title={when.toLocaleString()}>{ago(at)}</time>
+      <div class="pn-prompt">{text}</div>
+    </div>
+  );
+}
+
 /** The transcript: earlier turns folded, the latest shown whole, and the handoff card while a live run waits on the person. */
 export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run | undefined }) {
   const conv = s.conv;
@@ -575,7 +592,6 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
     const loose = looseNotes(conv);
     return loose.length ? <div class="pn-turn"><Notes notes={loose} /></div> : null;
   }
-  const when = new Date(current.at);
   // The card that answers what the run waits on sits in its run, after the activity line ("Waiting for you") and the
   // agent's lead-in to it, before what the task was allowed.
   const handoff = run && (waiting || child) ? (
@@ -598,10 +614,7 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
       )}
       <div class="pn-turn" data-turn={current.id}>
         <Notes notes={current.lead} />
-        <div class="pn-ask">
-          <time class="pn-when" dateTime={when.toISOString()} title={when.toLocaleString()}>{ago(current.at)}</time>
-          <div class="pn-prompt">{turnPrompt(current, s.runs)}</div>
-        </div>
+        <Asked key={current.id} at={current.at} text={turnPrompt(current, s.runs)} />
         <Notes notes={current.notes} />
         <TurnRuns c={c} s={s} turn={current} conv={conv} needs={inTurn && run ? { runId: run.id, node: handoff } : undefined} />
       </div>

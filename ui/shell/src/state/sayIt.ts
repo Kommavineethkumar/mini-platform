@@ -4,6 +4,7 @@
 // model and nothing sent. A plan that would reach another person, spend, delete, send data out or have the Agent send something is
 // never a step that runs: it opens the existing review (the bar's own form and confirm, then the host's approval) or a draft.
 // The runtime (Voice's words, the bar, running the step) is sayItStore.ts; the bar is frame/SayItBar.tsx.
+import { enterWord } from "@mini/kit";
 
 export interface SayApp { id: string; name: string }
 /** A pane on screen: its view item id, its app and the name Mini shows it under. */
@@ -344,7 +345,7 @@ export function stepOf(plan: SayPlan, cat: SayCatalog): SayStep | null {
 /** The line under the plan: what confirming will and will not do. */
 export function gateLine(plan: SayPlan): string {
   switch (plan.gate) {
-    case "run": return "Nothing runs until you say “do it” or press Return.";
+    case "run": return `Nothing runs until you say “do it” or press ${enterWord()}.`;
     case "review": return "Voice alone never runs this: confirming opens it in the bar to review, and the usual approval still asks.";
     case "draft": return "Confirming puts these words in the Agent's message box. Nothing is sent until you send it there.";
   }

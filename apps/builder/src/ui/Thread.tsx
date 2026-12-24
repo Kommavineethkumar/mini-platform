@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { useKeepFocus } from "./keepFocus";
 import { Button, Chip, ChipGroup, Icon, IconButton, Pill, TextArea, ago } from "@mini/kit";
 import { pinLabel, splitPointed, tweaksFor, type Pointed } from "../core/point";
 import { capabilityInfo } from "@mini/types";
@@ -277,7 +278,7 @@ function TurnView({ turn, version, last, current, undone, problem, running, onUn
   const asked = splitPointed(turn.ask);
   const changed = turn.parent !== turn.sha;
   return (
-    <article class={`bd-turn${undone ? " bd-turn-undone" : ""}`} aria-current={current ? "step" : undefined}>
+    <article class={`bd-turn${undone ? " bd-turn-undone" : ""}`} aria-label={asked.said.trim() ? `You asked: ${asked.said.trim()}` : undefined} aria-current={current ? "step" : undefined}>
       <div class="bd-turn-askrow">
         {onReuse && asked.said.trim() && <span class="bd-turn-reuse"><IconButton icon="rotate-left" size={12} label="Put this ask back in the box" onClick={onReuse} /></span>}
         <p class="bd-turn-ask">{asked.said}</p>
@@ -336,7 +337,8 @@ function EarlierTurns({ turns, view }: { turns: readonly Turn[]; view: (i: numbe
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
   const toggle = (id: string) => setShown((was) => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next; });
   return (
-    <section class="bd-earlier" aria-label="Earlier changes">
+    // Inside the chat's live log: opening an old change is the person's own press, so it is not read out like news.
+    <section class="bd-earlier" aria-label="Earlier changes" aria-live="off">
       <button type="button" class="bd-earlier-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name={open ? "down" : "right"} size={12} />{turns.length} earlier changes
       </button>
@@ -380,6 +382,20 @@ export function lastAsk(turns: readonly Pick<Turn, "ask">[]): string | undefined
   return undefined;
 }
 
+/** The words last handed in to a box. Kept outside the component, since the chat goes away while another screen shows. */
+let lastHandedIn = "";
+
+/**
+ * What the box holds once `ask` is handed in. Words handed in before and left as they were are replaced; words the person
+ * typed stay, with the new ones on a line under them. A box that already has the ask in it stays as it is.
+ */
+export function handIn(text: string, ask: string): string {
+  const kept = lastHandedIn && text.endsWith(lastHandedIn) ? text.slice(0, text.length - lastHandedIn.length).trimEnd() : text.trimEnd();
+  if (kept.includes(ask.trim())) return text;
+  lastHandedIn = ask;
+  return kept ? `${kept}\n${ask}` : ask;
+}
+
 export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, onFilled, words, top, ask, lineUp, question: planQuestion, where, unsent }: ThreadProps) {
   const [text, setText] = useState(() => words?.get() ?? "");
   const wordsRef = useRef(words);
@@ -416,6 +432,9 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     setText(text.trim() ? `${said}\n${text}` : said);
   };
   const boxRef = useEnterSend(send);
+  // A button that goes once it is pressed (Allow, Undo, Go back, a pin or a line taken out) hands the keyboard to the box.
+  const chat = useRef<HTMLElement>(null);
+  useKeepFocus(chat, () => chat.current?.querySelector<HTMLElement>(".bd-thread-composer textarea"), { only: ".bd-turn-foot, .bd-turn-acts, .bd-turn-problem, .bd-pins, .bd-notes-offer, .bd-line, .bd-thread-send" });
   // Up in an empty box brings back the last thing asked, to send again or tweak, the way a terminal recalls a command.
   const recallLast = (e: KeyboardEvent) => {
     // Esc in the box while a change is being made stops it, as in most chat apps; what was asked comes back into the box.
@@ -461,21 +480,17 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     setFilled(idea);
     boxRef.current?.querySelector("textarea")?.focus();
   };
-  // Words handed in from outside the chat (a note that came back, a part to change from About this
-  // app): they wait for Send. Words the person typed stay above them; only words handed in the same way are replaced.
+  // Words handed in from outside the chat (a note that came back, a part to change from About this app): they wait for Send.
+  // What the person typed is never lost: `handIn` says what the box holds after it.
   const fillKey = fillAsk?.key;
   const fillRef = useRef(fillAsk);
   fillRef.current = fillAsk;
   const onFilledRef = useRef(onFilled);
   onFilledRef.current = onFilled;
-  const handedIn = useRef("");
   useEffect(() => {
     const fillAsk = fillRef.current;
     if (fillKey === undefined || !fillAsk) return;
-    const typed = text.trim() && text !== handedIn.current && text.trim() !== fillAsk.ask.trim();
-    const next = typed ? `${text.trimEnd()}\n${fillAsk.ask}` : fillAsk.ask;
-    handedIn.current = next;
-    setText(next);
+    setText(handIn(text, fillAsk.ask));
     onFilledRef.current?.(fillKey);
     setFilled(null);
     boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true });
@@ -499,13 +514,14 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     ];
   };
   return (
-    <section class="bd-thread" aria-label="Chat">
+    <section ref={chat} class="bd-thread" aria-label="Chat">
       {top}
       <div class="bd-thread-log" role="log" aria-live="polite" ref={logRef}>
         {folded > 0 && <EarlierTurns key={turns[0]?.id} turns={turns.slice(0, folded)} view={turnAt} />}
         {turns.slice(folded).map((_, k) => turnAt(folded + k))}
         {ask?.answering && (
-          <article class="bd-turn bd-asked" aria-busy="true">
+          // The answer is written word by word: silent here, and read once when it takes its place in the chat.
+          <article class="bd-turn bd-asked" aria-busy="true" aria-live="off" aria-label={`You asked: ${ask.answering.q}`}>
             <p class="bd-turn-ask"><span class="bd-asked-tag">Question</span>{ask.answering.q}</p>
             {ask.answering.soFar
               ? <p class="bd-asked-say">{ask.answering.soFar}</p>

@@ -2,6 +2,7 @@
 // activities: widgets, quick actions, and which apps' activities and status items appear. The popover's "Customize…" opens this
 // section in the main window. The controls are the ones the Customize dialog had (frame/MenubarCustomize.tsx); changes apply at once.
 import { Button, Kbd } from "@mini/kit";
+import { onLinux } from "../../state/desktopWords";
 import { MenubarCustomizeBody, MenubarReset } from "../../frame/MenubarCustomize";
 import "../../frame/topbarActions.css";
 import "../../frame/menubarCustomize.css";
@@ -30,7 +31,7 @@ function KeyRow({ navigate }: Pick<PageProps, "navigate">) {
 export function MenuBarSettings({ navigate }: PageProps) {
   return (
     <>
-      <SectionHead title="Menu bar" sub="The window shows its box, what waits for you, what is running, your recent chats, and what you choose below. The actions are in its control panel too. The notch island shows the same activities." right={<MenubarReset />} />
+      <SectionHead title={onLinux("System tray", "Menu bar")} sub={onLinux("The panel under Mini's tray icon shows its box, what waits for you, what is running, your recent chats, and what you choose below. The actions are in its control panel too.", "The window shows its box, what waits for you, what is running, your recent chats, and what you choose below. The actions are in its control panel too. The notch island shows the same activities.")} right={<MenubarReset />} />
       {isDesktop() && <SettingGroup id="menubar-open"><KeyRow navigate={navigate} /></SettingGroup>}
       <SettingGroup id="menubar">
         <div class="mbc-page"><MenubarCustomizeBody /></div>

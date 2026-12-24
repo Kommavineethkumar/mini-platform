@@ -11,7 +11,7 @@ import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, layout, rea
 import { isLayout, keyOf, type SbEntry, type SidebarLayout } from "./sidebarModel";
 import { horizontalTabApps } from "./toolbar";
 import { appViewsNow, viewRows, watchUsedViews, type AppViews } from "./viewRows";
-import { DEFAULT_ROW_SHOW, parseRowShow, sameRowShow, type RowProp, type RowShow } from "./rowFacts";
+import { DEFAULT_ROW_SHOW, parseRowShow, sameRowShow, usesTwoEngines, type RowProp, type RowShow } from "./rowFacts";
 import { visibleInterval } from "./visibleInterval";
 import { labClosedTabs, labKin } from "./labSignals";
 import { defaultLens, isLens, type Lens } from "./threadModel";
@@ -299,6 +299,9 @@ const published = computed<SbEntry[]>(() => {
  * in `closedRows`, for the Earlier fold and the time ribbon, so no lens, count, Tidy or other reader takes one for an open tab.
  */
 export const entries = computed<SbEntry[]>(() => published.value.filter(e => !isClosedRow(e)));
+
+/** The open Browser tabs use two or more engines: only then does a row carry the engine's dot (state/rowFacts.ts). */
+export const enginesMixed = computed(() => usesTwoEngines(entries.value));
 
 /** Changing tab placement must never look like a tab closing to activity or permission tracking. */
 export const sidebarLayoutEntries = computed(() => {

@@ -1,6 +1,6 @@
 import { blockedHostNotice } from "../../state/hostCompatibility";
 // Library logic that does not need the DOM (unit tested).
-import type { AppKind, CapabilityRequest, CatalogEntry, ContextsTree, Extends, InstalledApp, Manifest, SettingDef, Slot } from "@mini/types";
+import type { AppKind, CapabilityRequest, CatalogEntry, ContextsTree, Extends, Grant, InstalledApp, Manifest, SettingDef, Slot } from "@mini/types";
 import { HostError, type ExistingApp, type InstallReview, type ShellApp } from "../../api/client";
 import { orgIndex, orgName, scopeLabel } from "../common/scopes";
 import { badgeLabel } from "../../state/appList";
@@ -320,6 +320,28 @@ export function reviewLines(review: InstallReview, previous?: { capabilities: Ca
   });
 }
 
+/** What a permission is limited to, as text to compare: the order its parts are written in says nothing. */
+function limits(raw: unknown): string {
+  const flat = (v: unknown): unknown => Array.isArray(v) ? v.map(flat).map((x) => JSON.stringify(x)).sort()
+    : v && typeof v === "object" ? Object.entries(v).filter(([k]) => k !== "id" && k !== "reason").sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, flat(x)]) : v;
+  return JSON.stringify(flat(raw ?? {}));
+}
+
+/**
+ * The review of a local build of an app that is already here starts from what the person decided about the one they have: a
+ * permission they turned off, or let run out, stays off until they turn it on. Only what the app did not ask for before is new.
+ */
+export function keptLines(lines: ReviewLine[], had: { capabilities: CapabilityRequest[] }, grants: readonly (Pick<Grant, "capability" | "decision"> & { expiresAt?: number })[], now = Date.now()): ReviewLine[] {
+  return lines.map((l) => {
+    const before = had.capabilities.find((c) => c.id === l.id);
+    const grant = grants.find((g) => g.capability === l.id);
+    if (!before && !grant) return { ...l, isNew: !l.autoGranted, ...(l.autoGranted ? {} : { change: "new" as const }) };
+    const wider = Boolean(before) && limits(before) !== limits(l.constraints);
+    const { change: _was, ...line } = l;
+    return { ...line, isNew: wider, ...(wider ? { change: "wider" as const } : {}), accepted: l.autoGranted || (grant !== undefined && grant.decision !== "deny" && !(grant.expiresAt && grant.expiresAt <= now)) };
+  });
+}
+
 /** Capability ids to confirm: automatic ones always, the rest only when the person left them on. */
 export function acceptedIds(lines: ReviewLine[]): string[] {
   return lines.filter((l) => l.autoGranted || l.accepted).map((l) => l.id);
@@ -427,7 +449,7 @@ export function takenBy(e: unknown): ExistingApp | undefined {
 
 /** Where an installed app came from, in words ("local" = the catalog bundled with Mini, "portal:<id>" = a connected portal). */
 export function sourceText(source: string): string {
-  if (source === "local") return "Mini's built-in catalog";
+  if (source === "local") return "Mini's built-in catalogue";
   if (source.startsWith("portal:")) return "your organisation's portal";
   if (source === "dev") return "a development build";
   if (source === "file") return "a package file";
@@ -448,7 +470,8 @@ export const REPLACE_LOSSES = ["Everything the app stored on this computer", "It
 export function uninstallSub(a: Pick<InstalledApp, "scope" | "installs">, tree?: ContextsTree): string {
   const same = (x: { kind: string; id?: string }) => x.kind === a.scope.kind && (x.id ?? "") === (a.scope.id ?? "");
   const others = (a.installs ?? []).filter((i) => !same(i.scope)).map((i) => badgeLabel(i.scope, tree));
-  const base = `This removes it from ${scopeLabel(a.scope, tree)} only.`;
+  // "Just me" is a choice's name, not a place: in this sentence it is the person, everywhere on this computer.
+  const base = a.scope.kind === "user" ? "This removes it for you, in every workspace." : `This removes it from ${scopeLabel(a.scope, tree)} only.`;
   return others.length ? `${base} Your other install${others.length > 1 ? "s" : ""} (${others.join(", ")}) ${others.length > 1 ? "stay" : "stays"} and ${others.length > 1 ? "take" : "takes"} over here.` : base;
 }
 

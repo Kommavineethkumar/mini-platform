@@ -1,6 +1,6 @@
 // The queue of line review notes in the Changes pane: each note with its quoted line, whether the agent was given it,
 // and sending, editing and clearing. Presentational: the pane owns the queue.
-import { Button, IconButton, Pill } from "@mini/kit";
+import { Button, IconButton, Pill, useListMotion } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
 import { matchesNoteVersion, noteCounts, noteVersion, unsentNotes, type ReviewNote, type SentSnapshot } from "./reviewNotes";
@@ -63,6 +63,8 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
     const doc = owned.ownerDocument;
     if (target.ownerDocument === doc && doc.hasFocus() && doc.activeElement === doc.body) target.focus({ preventScroll: true });
   }, [orphan, owned]);
+  const list = useRef<HTMLElement>(null);
+  useListMotion(list, notes.map((n) => n.id), { layout: editing?.id ?? "" });
   if (!notes.length && !orphan) return null;
   const counts = noteCounts(notes);
   const summary = [
@@ -105,7 +107,7 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
     if (path === undefined) onSend(); else onSend(path);
   };
   return (
-    <section class="ag-notes" aria-label="Review notes">
+    <section ref={list} class="ag-notes" aria-label="Review notes">
       {summary && <div role="status">{summary}</div>}
       {orphan && <div class="ag-notes-file">
         <p role="status">The saved comment was removed. You can copy your unsent wording here; it cannot be saved to that comment.</p>
@@ -132,7 +134,7 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
                 const next = draft?.text.trim() ?? "";
                 const changed = draft !== null && !matchesNoteVersion(n, draft.original);
                 return (
-                  <li key={n.id} class="ag-note">
+                  <li key={n.id} data-flip-key={n.id} class="ag-note">
                     <div class="ag-note-head">
                       <span class="muted">{where}</span>
                       {n.sentAt !== undefined && <Pill kind="ok">Sent</Pill>}

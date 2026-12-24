@@ -32,14 +32,14 @@ async function open(params: Record<string, unknown>) {
   await act(() => render(<App />, root));
 }
 const emit = (event: string, data: unknown) => act(() => listeners.get(event)?.(data));
-const tabs = () => root.querySelectorAll('.tabs [role="tab"]');
+const tabs = () => root.querySelectorAll('.tabs li');
 /** A hand-off shows once the editor it needs has loaded: wait for its tab, by count. */
 const shown = (count: number) => vi.waitFor(() => { expect(tabs()).toHaveLength(count); expect(root.querySelector(".cm-editor")).toBeTruthy(); });
 const editor = () => EditorView.findFromDOM(root.querySelector(".cm-editor")!)!;
 const click = async (label: string) => act(() => [...document.querySelectorAll("button")].find((b) => b.textContent === label)!.click());
 const assertDraft = (text: string, title: string) => {
   expect(editor().state.doc.toString()).toBe(text);
-  expect(root.querySelector('.tabs [role="tab"][aria-selected="true"]')?.textContent).toContain(title);
+  expect(root.querySelector('.tabs li[data-on="true"]')?.textContent).toContain(title);
   expect(root.textContent).toContain("Unsaved");
   expect(mini.cap).not.toHaveBeenCalled();
   expect(mini.fs.write).not.toHaveBeenCalled();
@@ -92,9 +92,9 @@ it("keeps existing drafts when another selection arrives and saves edited text o
   await act(() => { input.value = "snippets/example.txt"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await click("Save draft");
   expect(mini.cap).toHaveBeenCalledWith("host.fs", "create", { path: "${workspace}/snippets/example.txt", content: "edited selection", createDirs: true });
-  expect(root.querySelector('.tabs [role="tab"][aria-selected="true"]')?.textContent).toContain("example.txt");
+  expect(root.querySelector('.tabs li[data-on="true"]')?.textContent).toContain("example.txt");
   expect(editor().state.doc.toString()).toBe("edited selection");
-  expect(root.querySelector('[role="status"]')?.textContent).toContain("Saved");
+  expect(root.querySelector('.status')?.textContent).toContain("Saved");
 });
 
 it("ignores malformed drafts", async () => {
@@ -126,7 +126,7 @@ it("retains the draft and reports a create conflict without overwriting the file
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("File already exists");
   expect(editor().state.doc.toString()).toBe("keep me");
   expect(mini.fs.write).not.toHaveBeenCalled();
-  expect(root.querySelector('[role="status"]')?.textContent).toContain("Unsaved");
+  expect(root.querySelector('.status')?.textContent).toContain("Unsaved");
 });
 
 it("does not ask Agent directly about an old workspace when its hand-off fails late", async () => {

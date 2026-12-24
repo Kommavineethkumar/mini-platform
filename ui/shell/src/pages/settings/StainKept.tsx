@@ -86,7 +86,7 @@ import { Button, Empty, ErrorNote, Field, Kbd, LinkButton, Portal, Sheet } from 
 import { useSlashFind } from "./slashFind";
 import { api } from "../../api/client";
 import { humanError } from "../common/errors";
-import { useLoad } from "../common/hooks";
+import { useLoad, useRowMotion } from "../common/hooks";
 import { Cap, ConfirmDialog, ListRow } from "../common/ui";
 import { agoText } from "./runningModel";
 import {
@@ -340,6 +340,8 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
   // Forget this value, "undo" its Undo, "row" the pressed value's row (each else Close). A passive effect, so it runs after the confirm's own
   // focus restore (to the Forget all a confirmed forget has just disabled) and after a busy button is enabled again.
   const box = useRef<HTMLDivElement>(null);
+  // A value forgotten leaves and the ones under it close up; Undo brings it back into its place. The site above the rows is not one.
+  useRowMotion(box, load.data ? bySite.flatMap(([, rows]) => rows.map((e) => e.id)) : undefined, { view: words, selector: "[data-stain-site] > :not(:first-child)" });
   const findBox = useRef<HTMLDivElement>(null);
   useSlashFind(findBox, () => confirming); // "/" jumps to the find box, unless the Forget all question is up
   // Round two hundred and six: "find" is the find box.

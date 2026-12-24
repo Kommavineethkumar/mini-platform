@@ -43,7 +43,7 @@ export function RelayPairing({ enabled, toast }: { enabled: boolean; toast: (mes
     <Setting id="relay-pair-remember" title="Let this device reconnect without a new code"
       sub={remember ? "After Relay restarts, the device can sign itself back in for 30 days since it was last used, with the same access. It appears under Remembered devices, where you can forget it. Off by default." : "Each device needs a fresh pairing code after Relay restarts."}
       control={<Toggle label="Remember this device" on={remember} disabled={!enabled || action.busy} onChange={(on) => { request.current++; setPair(undefined); setRemember(on); }} />} />
-    <Setting id="relay-pair-link" title="Pairing link" sub="Open the pairing link on the other device to sign in once. It expires in five minutes."
+    <Setting id="relay-pair-link" title="Pairing link" sub={enabled ? "Open the pairing link on the other device to sign in once. It expires in five minutes." : "Start Relay above first. A link can be made while it runs."}
       control={<Button disabled={!enabled || action.busy} onClick={() => void create()}>Create pairing link</Button>} />
     {action.error && <div class="set-row"><ErrorNote error={action.error} /></div>}
     {visible && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch", gap: "var(--sp-2)" }}>

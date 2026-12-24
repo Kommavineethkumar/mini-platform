@@ -69,7 +69,7 @@ export function ShortcutRecorder({ value, onChange }: { value: string; onChange:
         ) : (
           <>
             <Button size="sm" onClick={() => { setNote(null); setRec((r) => !r); }}>{rec ? "Cancel" : "Change"}</Button>
-            {value !== DEFAULT_SHORTCUT && !rec && <Button size="sm" kind="ghost" onClick={() => { setNote(null); void onChange(DEFAULT_SHORTCUT); }}>Reset</Button>}
+            {value !== DEFAULT_SHORTCUT && !rec && <Button size="sm" kind="ghost" onClick={(e) => { const b = e.currentTarget as HTMLElement; if (document.activeElement === b) (b.previousElementSibling as HTMLElement | null)?.focus(); setNote(null); void onChange(DEFAULT_SHORTCUT); }}>Reset</Button>}
           </>
         )}
       </div>
