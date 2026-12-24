@@ -6,10 +6,11 @@ import manifest from "../manifest.json";
 import { addBring, giveBring, tickBring, updateBring } from "../src/bring";
 import type { TripRow } from "../src/core";
 import { bestOf, suggestDates, type DatesOut } from "../src/dates";
-import { addDays } from "../src/days";
+import { addDays, localDay } from "../src/days";
 import { shownOf } from "../src/team";
 import { type Made, TeamTrips } from "../src/teamRooms";
 import worker, { type Actions, type TripOut, type Undo } from "../src/worker";
+import { fakeSchedule } from "./schedule";
 import { misfit, type Schema } from "./schema";
 import { later, type Person, Team } from "./teamHarness";
 
@@ -403,6 +404,29 @@ describe("what to do before going", () => {
     await fresh();
   });
 
+  it("is told in the morning to each who still has to do it, and to who does not go only what they took on", async () => {
+    const day = localDay(Date.now()), vic = mini("u3", "Vic"), notice = fakeSchedule();
+    await until(async () => (await vic.rows()).some((t) => t.id === lisbon && !t.shared?.unread));
+    const morning = async (who: Mini): Promise<string | undefined> => {
+      const host = createTestHost({ manifest, caps: { ...notice.caps, "storage.kv": (op: string, a: unknown) => (op === "get" && (a as { key: string }).key === "reminded" ? { value: null } : who.host.ctx.cap("storage.kv", op, a)) } });
+      notice.told.length = 0;
+      await host.run(worker, "trips.remind.v1", {}, { actor: { kind: "app", appId: "dev.mini.trips" }, settings: { remind: true, remindAt: "00:00" } });
+      return notice.told[0]?.text;
+    };
+    const all = async () => { await fresh(asha, ben, vic); return [await morning(asha), await morning(ben), await morning(vic)]; };
+    await change(asha, visa, { day });
+    expect(await all()).toEqual(["“Get a visa” is due today", "“Get a visa” is due today", undefined]);
+    await ben.trips.finish(lisbon, visa, true);
+    expect(await all()).toEqual(["“Get a visa” is due today", undefined, undefined]);
+    await asha.trips.finish(lisbon, visa, true);
+    await change(asha, money, { day });
+    const nobody = "“Change money” is due today and nobody does it yet";
+    expect(await all()).toEqual([nobody, nobody, undefined]);
+    await change(vic, money, { who: "me" });
+    expect(await all()).toEqual([undefined, undefined, "“Change money” is due today"]);
+    // Nor does a trip of others stand on Vic's widget.
+    expect((await vic.run("trips.widget.next.v1", {})).kind).toBe("empty");
+  });
   it("is ticked by each for themselves, also when both press at once, and by one person's two windows", async () => {
     await Promise.all([asha.trips.finish(lisbon, visa, true), ben.trips.finish(lisbon, visa, true)]);
     await fresh();
