@@ -52119,14 +52119,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.17.0",
+    "version": "1.18.0",
     "sha256": "2bc8fe708143cc4e1fa1b529f25b2ae4742fbc17ab7402f8be3e8c61e6169ba5",
     "size": 820742,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.17.0",
+      "version": "1.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
