@@ -92,6 +92,15 @@ it("does not add the same file twice, and takes it back later but for what was c
   expect(stored().tasks).toHaveLength(4);
 });
 
+it("does not let a file that is dropped beside the box take the place of the app", async () => {
+  const drop = (on: EventTarget) => { const e = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), { dataTransfer: { types: ["Files"], files: [new File(["Task\nPack"], "list.csv")], items: [], dropEffect: "copy" } }); on.dispatchEvent(e); return e; };
+  expect(drop(document.body).defaultPrevented).toBe(false);
+  await open();
+  await act(async () => { expect(drop(document.body).defaultPrevented).toBe(true); });
+  await settle();
+  expect(button(/^Add /, must(dialog()))).toBeUndefined();
+});
+
 it("lets the person say which column of a table is what, and which way its dates go", async () => {
   await open();
   await give("list.csv", "Was,Phase,Bis\nFenster,Erledigt,03/04/2027\nKeller,Offen,\n");
