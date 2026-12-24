@@ -38,6 +38,7 @@ import { canAddCard, collectPage, collecting } from "../collectCard";
 import { startCollections } from "../collections";
 import { startHistoryWhere } from "../historyWhere";
 import { noteTrailSaved, startProjectTrail } from "../projectTrail";
+import { startWatchesPages, watchesPages } from "../watchesPages";
 import { laterReading, learnArticle, markTabRead, saveTabForLater, startReadLater, waitingRow } from "../readLater";
 import { WATCHED_LABEL, canWatch, openWatched, startWatched, watchAsk, watchLabel, watchTab, watched } from "../watchPages";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
@@ -93,6 +94,7 @@ import { startTeamPassages, teamLineFor, teamPassageAsk } from "../teamPassages"
 import { pickLabel, pickTab } from "../teamPicks";
 import { askTeamLink, teamLinkAsk } from "../teamLinks";
 import { askSiteNote, siteNotesFor, startTeamSites, teamSiteAsk } from "../teamSites";
+import { askTeamWatch, startTeamWatches, teamWatchAsk } from "../teamWatches";
 import { askTeamPage, canAskTeamPage, sendPage, startTeamPages, teamAsk, teamLinks } from "../teamPages";
 import { lazyModule } from "./lazy";
 
@@ -125,11 +127,13 @@ const LazyDetailsDialog = lazyModule(() => import("./DetailsDialog").then((m) =>
 const LazyReadLaterPage = lazyModule(() => import("./ReadLater").then((m) => m.ReadLaterPage));
 const LazyWatchDialog = lazyModule(() => import("./WatchDialog").then((m) => m.WatchDialog));
 const LazyWatchedPages = lazyModule(() => import("./WatchedPages").then((m) => m.WatchedPages));
+const LazyPageUpdatesPage = lazyModule(() => import("./PageUpdates").then((m) => m.PageUpdatesPage));
 const LazyTeamPageDialog = lazyModule(() => import("./TeamPageDialog").then((m) => m.TeamPageDialog));
 const LazyTeamPassageDialog = lazyModule(() => import("./TeamPassageDialog").then((m) => m.TeamPassageDialog));
 const LazyTeamGroupDialog = lazyModule(() => import("./TeamGroupDialog").then((m) => m.TeamGroupDialog));
 const LazyTeamLinkDialog = lazyModule(() => import("./TeamLinkDialog").then((m) => m.TeamLinkDialog));
 const LazyTeamSiteNote = lazyModule(() => import("./TeamSiteNote").then((m) => m.TeamSiteNote));
+const LazyTeamWatchDialog = lazyModule(() => import("./TeamWatchDialog").then((m) => m.TeamWatchDialog));
 const LazyTeamSiteDialog = lazyModule(() => import("./TeamSiteDialog").then((m) => m.TeamSiteDialog));
 const LazyTeamPageNote = lazyModule(() => import("./TeamPageNote").then((m) => m.TeamPageNote));
 const LazyReaderView = lazyModule(() => import("./Reader").then((m) => m.ReaderView));
@@ -201,6 +205,7 @@ import { siteKey, tabGetsLayout } from "../siteLayout";
 import { editSite, siteEditCount } from "../siteLayoutLive";
 import { openKeptAbout } from "../keptAbout";
 import { canTakeFiles, filesTab } from "../pageFiles";
+import { takeNotesBeside } from "../readingNote";
 import { articleMenuOpened, canFollow, followSite } from "../articles";
 import { readPageAloud } from "../readAloud";
 import { OPEN_PDF_ITEM, OPEN_PDF_LABEL, openPdfInReader, pdfInTab } from "../openPdf";
@@ -242,7 +247,7 @@ import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../cor
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
 import { DATES_ITEM, DATES_LABEL } from "../core/toolbar";
 import { PAGE_LINKS_ITEM } from "../core/toolbar";
-import { WATCHED_ITEM, WATCH_PAGE_ITEM, REFRESH_ITEM, REFRESH_LABEL, REFRESH_SUB, DETAILS_ITEM, DETAILS_ROW, EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, LAYOUT_ITEM, MENU_GROUPS, PACK_CHECKS_ITEM, PACK_ITEM, READ_ALOUD_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { WATCHED_ITEM, WATCH_PAGE_ITEM, REFRESH_ITEM, REFRESH_LABEL, REFRESH_SUB, DETAILS_ITEM, DETAILS_ROW, EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, LAYOUT_ITEM, MENU_GROUPS, PACK_CHECKS_ITEM, PACK_ITEM, READ_ALOUD_ITEM, TAKE_NOTES_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { COLLECT_ITEM, COLLECTIONS_ITEM, COLLECT_LABEL } from "../core/toolbar";
 import { postShell } from "../shell";
 import { signedInThrough } from "../signIns";
@@ -717,6 +722,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     stops.push(startReadPages());
     stops.push(startReadLater());
     stops.push(startWatched());
+    stops.push(startWatchesPages());
     stops.push(startCollections());
     stops.push(startProjectTrail()); // Labs, Projects: which pages belong to the project the person is in
     stops.push(startHistoryWhere()); // Labs, History by workspace: whether History shows every workspace
@@ -724,6 +730,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     stops.push(startTeamGroups());
     stops.push(startTeamPassages());
     stops.push(startTeamSites());
+    stops.push(startTeamWatches());
     stops.push(startSiteSearches());
     // The shell's top band draws this view's bar (docs/design/browser-chrome-in-topbar.md): it says when, and sends its presses here.
     const offHosted = mini.handle("toolbar.hosted", async (a: { on?: boolean; tabs?: boolean }) => {
@@ -1475,7 +1482,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     color: waits ? undefined : info?.color,
     canBack: info?.canBack, canForward: info?.canForward, loading: !!info?.loading,
     engineBadge: badge?.label, engineName: shortName(engInfo), tabCount: summary.visibleNonPrivateCount + (tab && !tab.peek && !tab.snoozedUntil && tab.private ? 1 : 0),
-    bookmarked: !!bookmarked, waitsToBeRead: toRead, reader: rd ? (rd.state === "ready" ? "ready" : "loading") : "off", zoom: zoomed,
+    bookmarked: !!bookmarked, waitsToBeRead: toRead, watchesPages: watchesPages.value, reader: rd ? (rd.state === "ready" ? "ready" : "loading") : "off", zoom: zoomed,
     downloadsBusy: busy, downloadsUnseen: unseen, closedCount: closed, inspectable, print: canSavePdf(engInfo, tab, info) ? printLabel(engInfo) : undefined, standalone, canShare: !!shareData(tab), teamPage: canAskTeamPage(tab), pick: pickLabel(tab),
     walkthroughOn: walkthroughOn(),
     designPick: canPointOut,
@@ -1631,11 +1638,13 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         case "menu:readLater": await openInternal("readlater"); break;
         case WATCHED_ITEM: await openWatched(); break;
         case WATCH_PAGE_ITEM: if (canWatch(tab)) watchTab(tab); break;
+        case "menu:updates": await openInternal("updates"); break;
         case "menu:copyLink": if (tab) await copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); break;
         case "menu:share": await sharePage(); break;
         case "menu:teamPage": if (tab) askTeamPage(tab); break;
         case "menu:pickPage": if (tab) void pickTab(tab); break;
         case "menu:teamLink": if (tab) askTeamLink(tab); break;
+        case "menu:teamWatch": if (tab) askTeamWatch(tab); break;
         case "menu:siteNote": if (tab) askSiteNote(tab); break;
         case "menu:sendPage": if (tab) sendPage(tab); break;
         case "menu:walkthrough": if (!walkthroughOn()) setWalkthroughOpen(true); break;
@@ -1663,6 +1672,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         case DATES_ITEM: if (tab && canDates) void addPageDates(tab.id); break;
         case FILES_ITEM: if (tab && canFiles) filesTab.value = tab.id; break;
         case SITE_SEARCH_ITEM: if (tab && siteSearchLabel) siteSearchPanel.value = { view: "page", tabId: tab.id }; break;
+        case TAKE_NOTES_ITEM: if (tab) takeNotesBeside(tab.id); break;
         case KEPT_ABOUT_ITEM: if (tab) openKeptAbout(tab.id); break;
         case READ_ALOUD_ITEM: if (tab) void readPageAloud(tab.id); break;
         case OPEN_PDF_ITEM: if (tab) openPdfInReader(tab.id); break;
@@ -1939,6 +1949,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
             reader={{ prefs, onPrefs: setPrefs, gather: settings.value.labsGathered && !tab?.private }} />}
           {internal === "watched" && <LazyWatchedPages onOpenBackground={(w) => void openTab(w.url, { after: tab?.id, activate: false }).catch(toastErr)}
             onOpen={(w) => void openTab(w.url, { after: tab?.id }).then((id) => { const said = w.lastMatch?.quote?.replace(/^…|…$/g, ""); if (said) return import("../passageOpen").then((m) => { void m.showPassage(id, said); }); }).catch(toastErr)} />}
+          {internal === "updates" && <LazyPageUpdatesPage onOpen={(u) => void import("../viewHandoff").then((m) => m.handleViewParams({ url: u.url, ...(u.quote ? { quote: u.quote.replace(/^…|…$/g, "") } : {}) })).catch(toastErr)} />}
           {internal === "collections" && <LazyCollectionsPage viewerId={tab?.id} onOpen={(x) => void openCard(x, true).catch(toastErr)} onOpenBackground={(x) => void openCard(x, false).catch(toastErr)} onOpenBeside={beside}
             onOpenGroup={tab?.private ? undefined : (name, urls) => openFolderAsGroup({ name, urls, viewerId: tab?.id })} />}
           {internal === "extensions" && <LazyExtensionsPage />}
@@ -2055,6 +2066,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       {teamAsk.value && <LazyTeamPageDialog />}
       {teamLinkAsk.value && <LazyTeamLinkDialog />}
       {teamSiteAsk.value && <LazyTeamSiteDialog />}
+      {teamWatchAsk.value && <LazyTeamWatchDialog />}
       {teamPassageAsk.value && <LazyTeamPassageDialog />}
       {teamGroupAsk.value && <LazyTeamGroupDialog />}
       {(packetOpen || packetRevision) && <LazyPacketDialog key={packetRevision?.snapshotId ?? "new-packet"} revisionLink={packetRevision ?? undefined}
@@ -2101,6 +2113,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
             <MenuItem icon="book" onClick={() => { setMenu(null); void openInternal("readlater"); }}>Read later</MenuItem>
             <MenuItem icon="layers" onClick={() => { setMenu(null); void openInternal("collections"); }}>Collections</MenuItem>
             {watched.value.length > 0 && <MenuItem icon="eye" onClick={() => { setMenu(null); void openWatched().catch(toastErr); }}>{WATCHED_LABEL}</MenuItem>}
+            {watchesPages.value && <MenuItem icon="eye" onClick={() => { setMenu(null); void openInternal("updates"); }}>Page updates</MenuItem>}
             {!standalone && canWatch(tab) && <MenuItem icon="eye" onClick={() => { setMenu(null); watchTab(tab); }}>{watchLabel(tab.url)}</MenuItem>}
             {/* Its place at rest went to Send to…; the address field's and a tab's own menu have it at once. */}
             <MenuItem icon="link" disabled={!menu.pageSource} onClick={() => {
@@ -2143,6 +2156,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
             {!standalone && <MenuGroup {...MENU_GROUPS.share} groups={menuGroups}>
               {canAskTeamPage(tab) && <MenuItem icon="users" onClick={() => { setMenu(null); if (tab) sendPage(tab); }}>Send to a teammate…</MenuItem>}
               {canAskTeamPage(tab) && <MenuItem icon="share" onClick={() => { setMenu(null); if (tab) askTeamPage(tab); }}>Add to team reading list…</MenuItem>}
+              {canAskTeamPage(tab) && <MenuItem icon="eye" onClick={() => { setMenu(null); if (tab) askTeamWatch(tab); }}>Watch with the team…</MenuItem>}
               {canAskTeamPage(tab) && <MenuItem icon="link" onClick={() => { setMenu(null); if (tab) askTeamLink(tab); }}>Short link for this page…</MenuItem>}
               {canAskTeamPage(tab) && <MenuItem icon="edit" onClick={() => { setMenu(null); if (tab) askSiteNote(tab); }}>Note about this site…</MenuItem>}
               {pickLabel(tab) && <MenuItem icon="star" onClick={() => { setMenu(null); if (tab) void pickTab(tab); }}>{pickLabel(tab)}</MenuItem>}
@@ -2332,7 +2346,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     if (activate && card.words) void (await import("../passageOpen")).showPassage(id, card.words);
   }
 
-  async function openInternal(page: "history" | "bookmarks" | "readlater" | "collections") {
+  async function openInternal(page: "history" | "bookmarks" | "readlater" | "collections" | "updates") {
     const url = `mini://${page}`;
     // Opening the tool is not a request to bring a snoozed tab back early.
     const existing = tabs.value.tabs.find((t) => t.url === url && !t.private && !t.snoozedUntil);

@@ -8,6 +8,9 @@ const booked = (v: unknown): unknown[] => { const how = (v as { booked?: unknown
 const doing = (v: unknown): unknown[] => { const how = (v as { doing?: unknown } | null)?.doing; return Array.isArray(how) ? how : []; };
 const parsed = (was: string | null): Record<string, unknown> | null => (was === null ? null : (JSON.parse(was) as Record<string, unknown>));
 
+/** What bringing back something that was deleted is called, by the kind of its entry. */
+export const backWords = (row: string): string => ({ "p.": "brought something back to the plan", "b.": "brought back a booking", "d.": "brought back suggested dates", "j.": "brought back something to do" }[row.slice(0, 2)] ?? "brought back something to bring");
+
 export function didWords(changes: readonly Change[], undo?: boolean): string | null {
   const first = changes[0];
   if (!first) return null;

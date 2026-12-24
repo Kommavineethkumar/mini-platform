@@ -493,6 +493,7 @@ export type LabId =
   | "workspacehistory"
   | "lookphotos"
   | "pdfpages"
+  | "copyacross"
   | "fillsign"
   | "tablemath"
   | "pdfechoes"
@@ -2837,7 +2838,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "notetemplates",
     name: "Your own templates",
-    sentence: "Make a template out of a note you already have. Mini marks what changes each time by comparing it with your other notes like it, fills in today's date, and Tab goes from blank to blank. Your templates stay on this device.",
+    sentence: "Make a template out of a note you already have. Mini marks what changes each time by comparing it with your other notes like it, fills in today's date, and Tab goes from blank to blank. Your templates stay on this device until you share one with your team, who then find it in the same menu.",
     where: "Open note: More, \"Make a template…\", then \"Start from\" in a new note",
     switch: { kind: "app", app: NOTES_APP, key: "labsTemplates" },
   },
@@ -3129,6 +3130,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: FILES_APP, key: "labsPdfPages" },
   },
   {
+    id: "copyacross",
+    name: "Copy files to another workspace",
+    sentence: "Copy a file or a folder to another workspace of yours. You choose which, and Mini says what goes along and what stays. The original does not change, and one Undo takes the copies back.",
+    where: "Files: a file's or folder's menu, or picked files, \"Copy to another workspace…\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsOtherWorkspace" },
+  },
+  {
     id: "filestory",
     name: "About this file",
     sentence: "Says where a file came from and what uses it: the page it was saved from, the notes, tasks and files that point to it, its copies. When you rename or move a linked file, one press updates the link.",
@@ -3201,7 +3209,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "runerrors",
     name: "Errors from your last run, in the code",
-    sentence: "When a command in Terminal fails and names lines in your files, those lines are marked in the Editor and the status bar counts them. Go from one to the next with a key, also across files, and see what is left after the next run. Commands are never run from the Editor.",
+    sentence: "When a command in Terminal fails and names lines in your files, those lines are marked in the Editor and the status bar counts them. Go from one to the next with a key, also across files, and see what is left after the next run. It never runs a command by itself.",
     get where() { return `Editor status bar: "Last run: 2 errors", or ${formatShortcut("F8")}`; },
     switch: { kind: "app", app: EDITOR_APP, key: "labsRunErrors" },
   },

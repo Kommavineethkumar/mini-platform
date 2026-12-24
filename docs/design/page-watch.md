@@ -42,8 +42,8 @@ what Mini will do (`means`).
 A watch tells when a rule **becomes** true. After a match it is done, unless `once` is false (the default for `change`): then it goes on,
 and tells again when it was false in between, or when a new line makes it true again.
 
-A page that rewrites itself all day would tell of a change at every check. From the third in a row, there is one notice a day; every
-event is still kept.
+When the person hears of a match is decided apart from the watch, in [page-updates.md](page-updates.md): in one summary a day, or right
+away for the watches they marked. Every event is kept either way.
 
 ## Reading the page
 
@@ -85,7 +85,7 @@ another app sees and changes **only the watches it made**. The owner is the host
 
 | Action | Input | Answer |
 | --- | --- | --- |
-| `browser.watch.plan.v1` | `{ask}` | `{rule, means, needsModel, modelReady}`. Sets nothing up |
+| `browser.watch.plan.v1` | `{ask}` | `{rule, means, needsModel, modelReady, quietUntil}`. Sets nothing up. `quietUntil`: when the person's quiet hours end, or null outside them |
 | `browser.watch.try.v1` | `{url, ask?, allowModel?, tabId?, private?}` | `{means, title, met, quote?, problem?}`: what a check would find now. Sets nothing up and keeps nothing. The person's own form also gets `page`, the page's lines |
 | `browser.watch.create.v1` | `{url, ask?, title?, every?, at?, once?, days?, tell?, allowModel?, ref?, call?, tabId?, private?, check?}` | `{watch, created, check?, alreadyTrue}`. Looks once right away (`check: false` leaves that to the schedule). The same page and words from the same maker are one watch (`created: false`) |
 | `browser.watch.edit.v1` | `{id, …the same}` | `{watch}`. Other words or another page start from a first look; one that was done goes on |
@@ -97,12 +97,16 @@ another app sees and changes **only the watches it made**. The owner is the host
 | `browser.watch.check.v1` | `{id}` | `{watch, check}`. Looks now; a match is told as usual |
 | `browser.watch.results.v1` | `{id, limit?}` | `{watch, checks, prices?}`, checks newest first; `prices` is how a watched price has moved, oldest first |
 | `browser.watch.events.v1` | `{after?, limit?, kind?}` | `{events, next, more}`, oldest first |
+| `browser.watch.updates.v1` | `{}` | `{updates}`: watched pages with news the person has not looked at, one row a page |
+| `browser.watch.seen.v1` | `{ids?, seen?}` | `{changed}`. The person looked, at these or at all; `seen: false` puts it back |
+| `browser.watch.updates.tell.v1` | `{}` | Sends what is due. The scheduler's own |
 | `browser.prices.read.v1` | `{url}` | `{title, prices}`: every price on the page that is paid again and again ([shop-prices.md](shop-prices.md)). Looks once, within the same limits, and keeps nothing |
 | `browser.watch.tick.v1` | `{}` | The scheduler's own. Refused for agents and other apps |
 
 * `every`: `hour` (default), `day`, `week`, `month`, `30m`, `6h`, `2d` or minutes; 15 minutes to 31 days. `at: "08:00"` with a day or more.
 * `days`: how long it lasts, 1 to 366, 90 unless given.
-* `tell`: `notice` (default) shows a notice, also as a system notification when no Mini window is in front; `quiet` keeps only the event.
+* `tell`: `summary` (default) waits for the daily summary; `notice` tells right away, also as a system notification when no Mini window is
+  in front; `quiet` keeps only the event.
 * `shop`: for a price or stock, `{size}` or `{pick}` when the page has several ([shop-prices.md](shop-prices.md)); `null` takes it back.
 * `ref`: the maker's own name for what the watch is about, given back with each event.
 * `call`: for an app, one of **its own** actions; the Browser runs it with `{event}` on a match.
@@ -170,7 +174,7 @@ visitor half an article. Those are compared like any page.
 2. Far less text than last time, or words that disappeared, is `again`: a second look 15 minutes later decides.
 3. `settle` makes the new state, the check and the events. They are saved in **one** write, only if the watch is as it was when the check
    began. A watch the person paused, changed or removed meanwhile keeps their word, and two checks at once are told of once.
-4. The notice (one for everything that matched in the same go), then every sink in `tell.ts`.
+4. Every sink in `tell.ts`, then, once for all that matched in the same go, what the person is told (`updates.ts`).
 
 Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.trouble` (the last notice about pages that cannot be read), `.page.<id>` (the lines of the last good check, 120,000 characters) and
 `.checks.<id>`.
@@ -184,7 +188,7 @@ Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.trouble` (
 | Prices and stock | Done: `core/shop.ts`. With one part of a page watched, the reader needs that part's lines in the `Reading`, and no `data` or `shop` |
 | Dates | A kind in `Rule`, a pattern in `core/rule.ts` and a case in `judge` |
 | What is said about failures | `trouble`, `checkedSays` and `note` on every watch; the `trouble` and `recovered` events; `core/trouble.ts` for the words. A feature that finds a new way to fail adds a code there and in `core/types.ts` |
-| A daily summary | `tell: "quiet"`, or the events of the day from `events` |
+| A daily summary | Built: [page-updates.md](page-updates.md) |
 | A log in Tables or Notes | [A log](#a-log): `log/`, and `<WatchLog watch={watch} />` (`ui/WatchLog.tsx`) as a row of a screen that shows one watch |
 | A recipe | Done: `startRecipes` in `recipes.ts` ([recipes-page-change.md](recipes-page-change.md)). A watch's own screen can open Recipes with the page chosen |
 | A tab that comes back | A `Sink` in a file of its own, added to `SINKS` in `tell.ts` |
@@ -231,7 +235,7 @@ that it can tell the person only inside its own window, with the way to turn the
 | One part of a page | In the form under the words, beside the ways to start. The list names it in `wants` (`core/list.ts`) |
 | Prices and stock | A way to start in `starters` and a hint in `hintFor` (`core/ask.ts`) |
 | What is said about a page that can't be checked | `trouble` from `core/trouble.ts`: its words in the row (`lineOf`), its one `fix` on the row's button (`fixOf` in `ui/WatchedPages.tsx`) |
-| One summary a day, or an alert at once | More options in the form, and in the line under that heading, which says when the person will hear |
+| One summary a day, or at once | "When Mini tells you" in More options, in the line under that heading before it is opened, and "Tell me right away" in the row's menu. Certain words, a price or stock are one moment the person waits for, so the form starts with right away; "anything new" starts with the summary |
 | A log in Tables or Notes | The row's own menu, after Edit: Keep a log, which opens `ui/WatchLog.tsx` in a dialog. Undo of a removal brings the log back too |
 | Offers to watch, on or off | The menu for all pages, beside "Watch a page": Offer to watch pages ([watch-offers.md](watch-offers.md)) |
 | Another way into the form | `askWatch({url, title, tabId, ask})`, filled in as far as is known. Nothing is watched until the person presses the button |

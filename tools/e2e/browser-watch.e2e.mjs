@@ -60,7 +60,7 @@ try {
     assert.equal(await fits(frame), 0);
     await frame.getByLabel("What should Mini look for?").focus();
     await win.keyboard.press("Enter");
-    await frame.getByText(/Watching “.*”\. Mini checks it every day\./).waitFor();
+    await frame.getByText(/Watching “.*”\. Mini checks it every day and tells you right away\./).waitFor();
     const { watches } = await invoke("browser.watch.list.v1");
     assert.deepEqual(watches.map((w) => [w.url, w.ask, w.every, w.once]), [[SITE, "When “Sold out” is gone", 1440, true]]);
   });

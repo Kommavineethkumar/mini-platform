@@ -11,7 +11,7 @@ import { problemWords } from "../watch/core/trouble";
 import { checkWords, dayWords, sentence } from "../watch/core/list";
 import { ruleOf } from "../watch/core/rule";
 import { ASK_MAX, DAY, DEFAULT_DAYS, type Check } from "../watch/core/types";
-import { changeWatch, lastChecks, planWatch, removeWatch, startWatch, tryWatch, watchAsk, type Tried, type WatchAsk, type WatchChoice } from "../watchPages";
+import { changeWatch, heardWords, lastChecks, planWatch, quietWords, removeWatch, startWatch, tryWatch, watchAsk, type Tried, type WatchAsk, type WatchChoice } from "../watchPages";
 import { SiteTile } from "./common";
 import { useFocusBack } from "./focusFell";
 import "./Watch.css";
@@ -69,6 +69,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
   const [every, setEvery] = useState(String(watch?.every ?? 60));
   const [at, setAt] = useState(watch?.at ?? "");
   const [once, setOnce] = useState<boolean | null>(watch?.once ?? null);
+  const [heard, setHeard] = useState<boolean | null>(watch ? watch.tell === "notice" : null);
   const [days, setDays] = useState(watch ? "" : String(DEFAULT_DAYS));
   const [allow, setAllow] = useState(watch?.allowModel ?? false);
   const [model, setModel] = useState<boolean | null>(null);
@@ -80,7 +81,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
 
   const page = usePageNow(url, given ? tabId : undefined), now = page.state === "read" ? page.page : null;
   const rule = ruleOf(ask), hint = hintFor(ask, now, rule), said = useSettled(ask, SAY_MS), shown = hintFor(said, now);
-  const reader = hint.kind === "reader", tellOnce = once ?? rule.kind !== "change", slow = Number(every) >= 1440;
+  const reader = hint.kind === "reader", tellOnce = once ?? rule.kind !== "change", rightAway = heard ?? rule.kind !== "change", slow = Number(every) >= 1440;
   // A tab that never got a name is called by its address: the page's own name says more.
   const name = watch?.title || (title && title !== displayHost(given) ? title : "") || now?.title || "";
   useEffect(() => { if (reader && model === null) planWatch(ask).then((p) => setModel(p.modelReady === true), () => setModel(false)); }, [reader]);
@@ -108,7 +109,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
     if (busy || stopped) return;
     if (reader && !allow) { setNeedsYes(true); box.current?.querySelector<HTMLElement>(".wd-yes input")?.focus(); return; }
     setBusy(true); setError("");
-    const choice: WatchChoice = { ask: ask.trim(), every: Number(every), at: at || null, once: tellOnce, allowModel: allow, ...(days ? { days: Number(days) } : {}) };
+    const choice: WatchChoice = { ask: ask.trim(), every: Number(every), at: at || null, once: tellOnce, rightAway, allowModel: allow, ...(days ? { days: Number(days) } : {}) };
     try {
       await (watch ? changeWatch(watch, choice, to) : startWatch({ url: to, title: to === url ? name : "", tabId }, choice));
       watchAsk.value = null;
@@ -122,7 +123,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
   const paces = PACES.some(([v]) => v === every) ? PACES : [...PACES, [every, sentence(everyWords(Number(every)).replace(/^every /, ""))] as const];
   const end = days ? Date.now() + Number(days) * DAY : watch?.until ?? 0;
   return (
-    <Dialog title={watch ? "Edit watch" : given ? "Watch this page" : "Watch a page"} width={440} onClose={close} typed={[address, ask, every, at, once, days, allow]} class="wd"
+    <Dialog title={watch ? "Edit watch" : given ? "Watch this page" : "Watch a page"} width={440} onClose={close} typed={[address, ask, every, at, once, heard, days, allow]} class="wd"
       footer={<>
         {watch && <Button kind="danger" disabled={busy} onClick={() => void remove()}>Remove</Button>}
         <span style={{ flex: 1 }} />
@@ -158,11 +159,16 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
           {slow && <TimeField label="At (optional)" value={at} onInput={setAt} step={60} width={118} />}
         </div>
 
-        <Disclosure title="More options" sub={`Tells you ${tellOnce ? "once" : "every time"}, stops ${dayWords(end, Date.now())}`}>
+        <Disclosure title="More options" sub={`Tells you ${heardWords(rightAway)}, ${tellOnce ? "once" : "every time"}. Stops ${dayWords(end, Date.now())}`}>
           <div class="wd-more">
+            <div class="wd-when">
+              <span class="lbl" aria-hidden="true">When Mini tells you</span>
+              <Segmented kind="choice" label="When Mini tells you" value={rightAway ? "now" : "summary"} onChange={(v) => setHeard(v === "now")} items={[{ value: "now", label: "Right away" }, { value: "summary", label: "In the daily summary" }]} />
+              {quietWords() && <p class="muted">{quietWords()}</p>}
+            </div>
             <div>
-              <span class="lbl" aria-hidden="true">Tell me</span>
-              <Segmented kind="choice" label="Tell me" value={tellOnce ? "once" : "each"} onChange={(v) => setOnce(v === "once")} items={[{ value: "once", label: "Once" }, { value: "each", label: "Every time" }]} />
+              <span class="lbl" aria-hidden="true">How often</span>
+              <Segmented kind="choice" label="How often" value={tellOnce ? "once" : "each"} onChange={(v) => setOnce(v === "once")} items={[{ value: "once", label: "Once" }, { value: "each", label: "Every time" }]} />
             </div>
             <Select label="Stop after" value={days} onChange={setDays} options={[...(watch ? [{ value: "", label: `As it is: ${dayWords(watch.until, Date.now())}` }] : []), ...LASTS.map(([value, label]) => ({ value, label }))]} />
           </div>

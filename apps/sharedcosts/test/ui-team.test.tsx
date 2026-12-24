@@ -90,7 +90,7 @@ describe("whoever shares", () => {
     // Mini knows that the group is on screen by then, so the others hear that it was shared.
     expect(shell.did).toEqual(["shared it"]);
     await press("More");
-    expect(names("[role=menuitem]")).toEqual(["Record a payment", "People", "Name and currency", "Set a budget", "Export as a spreadsheet", "Archive group", "Stop sharing…"]);
+    expect(names("[role=menuitem]")).toEqual(["Record a payment", "People", "Name and currency", "Set a budget", "Export as a spreadsheet", "Recently deleted…", "Archive group", "Stop sharing…"]);
     await press("Stop sharing…");
     await says("The group is yours alone again");
     await press("Stop sharing");
@@ -137,7 +137,7 @@ describe("a teammate", () => {
     await press("Ben");
     await says("You owe ₹300");
     if (!button("My shares in Spending")) await press("More");
-    expect(names("[role=menuitem]")).toEqual(["Record a payment", "People", "Name and currency", "Set a budget", "Export as a spreadsheet", "My shares in Spending", "Archive group"]);
+    expect(names("[role=menuitem]")).toEqual(["Record a payment", "People", "Name and currency", "Set a budget", "Export as a spreadsheet", "My shares in Spending", "Recently deleted…", "Archive group"]);
     await press("My shares in Spending");
     expect(text()).toContain("The others in this group do not see any of this.");
     await press("Write my shares into Spending");
@@ -145,6 +145,36 @@ describe("a teammate", () => {
     await until("the share", async () => (await spending.rows()).length === 1);
     expect((await spending.rows())[0]).toContain("Rent 300");
     expect(JSON.stringify([...team.rooms].map(([k, v]) => [k, [...v]]))).not.toMatch(/spen[dt]/i);
+  });
+  it("finds a cost that somebody deleted, and brings it back for everyone", async () => {
+    await ashaShares();
+    await asha.groups.run((ctx) => (worker["sharedcosts.cost.add.v1"] as (i: unknown, c: unknown) => Promise<unknown>)({ group: flat, what: "Gas", amount: 60, paidBy: "Cara" }, ctx));
+    await open(team.person("u2", "Ben"));
+    await says("Shared by Asha");
+    await act(async () => { document.querySelector<HTMLElement>("[data-group] button")?.click(); });
+    await press("Ben");
+    await press("More");
+    await press("Recently deleted…");
+    await says("Nothing was deleted in the last 30 days.");
+    await press("Close");
+    await press("More for Gas");
+    await act(async () => { [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.startsWith("Delete"))?.click(); });
+    await says("Deleted Gas");
+    await until("no Gas in the room", () => ![...team.room(`group.${flat}`).values()].some((e) => e.value.what === "Gas"));
+    await press("More");
+    await press("Recently deleted…");
+    await says("Everyone in Mini HQ sees these.");
+    await until("the row", () => document.querySelector(".past-deleted li")?.textContent?.includes("Deleted by you, just now · ₹60, today"));
+    await press("Bring back Gas");
+    await says("Nothing was deleted in the last 30 days.");
+    // The Undo of the deletion has nothing left to undo.
+    expect(names()).not.toContain("Undo");
+    expect([...team.room(`group.${flat}`).values()].filter((e) => e.value.what === "Gas")).toHaveLength(1);
+    await press("Close");
+    expect(document.querySelector(".costs")?.textContent).toContain("Gas");
+    expect(shell.did.slice(-2)).toEqual(["deleted a cost", "brought back a cost"]);
+    // It is on nobody's list of deleted things any more.
+    await until("an empty past", () => team.room(`group.${flat}-past`).size === 0);
   });
   it("reads that a group is not shared any more, also when their shares were on their way into Spending just then", async () => {
     await ashaShares();
@@ -364,7 +394,7 @@ describe("a teammate", () => {
     expect(names().filter((n) => /^(Add|Paid|Undo|More for)/.test(n))).toEqual([]);
     expect(document.querySelector(".who")).toBeNull();
     await press("More");
-    expect(names("[role=menuitem]")).toEqual(["Export as a spreadsheet"]);
+    expect(names("[role=menuitem]")).toEqual(["Export as a spreadsheet", "Recently deleted…"]);
     await act(async () => { document.querySelector<HTMLElement>("[data-entry] button")?.click(); });
     await says("Asha’s share");
     expect(names(".mini-dialog button").filter((n) => /Save|Delete/.test(n))).toEqual([]);

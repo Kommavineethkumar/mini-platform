@@ -7,7 +7,7 @@
 // nothing moves from one to the other by itself.
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Empty, IconButton, MenuItem, PageHead, Segmented, Select, formatShortcut, useDelayed, useListMotion } from "@mini/kit";
+import { Button, Checkbox, Empty, IconButton, MenuItem, PageHead, Segmented, Select, formatShortcut, useDelayed, useListMotion, useMakesRoom } from "@mini/kit";
 import { minutesLeftOf } from "../core/laterCopy";
 import { LATER_COPIES_MAX, isWaiting, laterOrderOf, midSentence, minutesWords, orderLater, removeLater, restoreLater, savedWords, setLaterRead, type LaterItem, type LaterList, type LaterOrder } from "../core/readLater";
 import { SAVE_LATER_KEY } from "../core/tabMenuKeys";
@@ -96,7 +96,11 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
   useEffect(() => { setSaid(null); setProblem(""); setMenu(null); }, [viewerId]);
 
   const list = useRef<HTMLUListElement>(null);
-  useListMotion(list, rows.map((x) => x.id), { ready: status === "ready", view: [view, search, order, project.on].join("\u0001") });
+  // The first page marked as read brings the choice between Unread and All: the person is still looking at the same list, so its row goes and the rest close up.
+  // The line that says what was done, with its Undo, comes a moment after the row went.
+  const saidRoom = useRef<HTMLDivElement>(null);
+  useMakesRoom(saidRoom, said?.text ?? "");
+  useListMotion(list, rows.map((x) => x.id), { ready: status === "ready", view: [picked, search, order, project.on].join("\u0001") });
 
   // A row that goes takes its own button with it: focus goes to the row now in its place, and to the heading after the last one.
   const gone = useRef<{ at: number; button: "done" | "trash" }>();
@@ -188,7 +192,7 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
         </div>
       )}
       {copies >= LATER_COPIES_MAX && <p class="muted">{LATER_COPIES_MAX} pages have a saved copy, the most Mini keeps. A new one takes the place of the page you read longest ago.</p>}
-      <div class="rl-said" role="status">{said && <>{said.text}<Button size="sm" kind="ghost" onClick={() => void undo(said)}>Undo</Button></>}</div>
+      <div ref={saidRoom} class="rl-said" role="status">{said && <><span>{said.text}</span><Button size="sm" kind="ghost" onClick={() => void undo(said)}>Undo</Button></>}</div>
       {problem && <p role="alert">{problem}</p>}
       {status === "ready" && !waiting && all.length > 0 && !isSearching && <p class="muted">Nothing is waiting. These are the pages you have read.</p>}
       {status === "ready" && !rows.length && (isSearching

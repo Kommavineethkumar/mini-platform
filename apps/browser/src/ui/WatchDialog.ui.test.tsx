@@ -40,7 +40,7 @@ describe("setting a watch up", () => {
     expect(watchAsk.value).toBeNull();
     expect(watched.value).toMatchObject([{ url: URL_, title: "Tickets", ask: "", every: 60, once: false, }]);
     expect(Math.round(((watched.value[0]?.until ?? 0) - Date.now()) / 86_400_000)).toBe(90);
-    expect(toasts.at(-1)?.text).toBe("Watching “Tickets”. Mini checks it every hour.");
+    expect(toasts.at(-1)?.text).toBe("Watching “Tickets”. Mini checks it every hour and tells you in the summary at 09:00.");
     // The first check, from which changes are counted, ran behind the form.
     await loadWatched();
     expect(watched.value[0]?.lastOkAt).toBeDefined();
@@ -170,6 +170,29 @@ describe("words only a reader can check", () => {
     await settle(400);
     expect(text()).toContain("couldn’t tell from this page");
     expect(button("When “Sold out” is gone")).toBeTruthy();
+  });
+});
+
+describe("when the person hears", () => {
+  const foot = () => [...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("More options"))?.textContent ?? document.querySelector(".wd-form")?.textContent ?? "";
+  it("is right away for certain words, and in the summary for anything new, and says so before it starts", async () => {
+    await open();
+    expect(foot()).toContain("Tells you in the summary at 09:00, every time.");
+    await type("when it says “Book now”");
+    expect(foot()).toContain("Tells you right away, once.");
+    expect(text()).toContain("Between 22:00 and 08:00 Mini waits until 08:00.");
+    await press("Watch page");
+    expect(watched.value).toMatchObject([{ tell: "notice" }]);
+  });
+  it("is the person's to pick", async () => {
+    await open();
+    await press("Right away");
+    await press("Watch page");
+    expect(watched.value).toMatchObject([{ tell: "notice" }]);
+    await open({ url: URL_, watch: watched.value[0] });
+    await press("In the daily summary");
+    await press("Save");
+    expect(watched.value).toMatchObject([{ tell: "summary" }]);
   });
 });
 

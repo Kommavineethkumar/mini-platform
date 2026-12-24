@@ -1,0 +1,15 @@
+/* "Take notes beside this": a strip over the notes that says which note the words go to. Kit tokens only. */
+.beside { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--ground); color: var(--ink); font-family: var(--font); }
+.beside-notes { flex: 1; min-height: 0; min-width: 0; }
+.beside-notes[hidden] { display: none; }
+.beside-strip { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--raised); font-size: var(--fs-sm); }
+.beside-strip > svg { flex: none; color: var(--muted); }
+.beside-what { flex: 1 1 180px; min-width: 0; }
+.beside-title { font-weight: var(--fw-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.beside-how { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); color: var(--muted); }
+.beside-team { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.beside-team > svg { flex: none; }
+.beside-error { color: var(--danger); }
+.beside-choose { flex: 1; min-height: 0; height: auto; }
+.beside-rows { border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; }
+.beside-choose .beside-new { justify-content: flex-start; }

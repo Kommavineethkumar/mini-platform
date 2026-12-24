@@ -3,6 +3,7 @@
 //
 // Other parts of the Browser open the form with `askWatch`, filled in or not. Nothing is watched until the person presses the button there.
 import { signal } from "@preact/signals";
+import { readPrefs, type UpdatePrefs } from "./core/updateSummary";
 import { isWebUrl } from "./core/url";
 import type { Tab } from "./core/types";
 import { quietToast } from "./live";
@@ -109,9 +110,18 @@ export interface Tried {
 export const tryWatch = (input: { url: string; ask?: string; allowModel?: boolean; tabId?: string }): Promise<Tried> => call("try", input, 125_000);
 export const planWatch = (ask: string): Promise<{ needsModel: boolean; modelReady: boolean | null }> => call("plan", { ask });
 
-export interface WatchChoice { ask: string; every: number; at: string | null; once: boolean; days?: number; allowModel: boolean }
-const wire = (c: WatchChoice) => ({ ask: c.ask, every: `${c.every}m`, at: c.every >= 1440 ? c.at : null, once: c.once, allowModel: c.allowModel, ...(c.days ? { days: c.days } : {}) });
+export interface WatchChoice { ask: string; every: number; at: string | null; once: boolean; /** Of its own, or with the others in the daily summary (docs/design/page-updates.md). */ rightAway: boolean; days?: number; allowModel: boolean }
+const wire = (c: WatchChoice) => ({ ask: c.ask, every: `${c.every}m`, at: c.every >= 1440 ? c.at : null, once: c.once, tell: c.rightAway ? "notice" : "summary", allowModel: c.allowModel, ...(c.days ? { days: c.days } : {}) });
 const nameOf = (w: Pick<ShownWatch, "title" | "url">): string => cut(w.title || hostName(w.url), 50);
+
+/** When the person hears of it, after "tells you": "right away", "in the summary at 09:00". */
+export const heardWords = (rightAway: boolean, p: UpdatePrefs = readPrefs(mini.settings)): string => (rightAway ? "right away" : p.summaryAt ? `in the summary at ${p.summaryAt}` : "in Page updates");
+/** What quiet hours change about that, or nothing without them. */
+export const quietWords = (p: UpdatePrefs = readPrefs(mini.settings)): string => (p.quiet ? `Between ${p.quiet.from} and ${p.quiet.to} Mini waits until ${p.quiet.to}.` : "");
+export async function setRightAway(w: ShownWatch, on: boolean): Promise<void> {
+  try { await call("edit", { id: w.id, tell: on ? "notice" : "summary" }); await loadWatched(); quietToast(`Mini tells you about “${nameOf(w)}” ${heardWords(on)}.`); }
+  catch { sorry("Couldn’t save that. Try again."); }
+}
 
 /** Start it. The form closes at once; the first check, from which changes are counted, runs behind it. */
 export async function startWatch(page: { url: string; title?: string; tabId?: string }, c: WatchChoice): Promise<void> {
@@ -120,7 +130,7 @@ export async function startWatch(page: { url: string; title?: string; tabId?: st
   await Promise.all([loadWatched(), loadNoticesOutside()]);
   if (!created) { quietToast("You already watch this page for that."); return; }
   void call("check", { id: watch.id }, 125_000).catch(() => { /* it is due, so the schedule takes it */ });
-  const said = `Watching “${nameOf(watch)}”. Mini checks it ${everyWords(watch.every, watch.at)}.`;
+  const said = `Watching “${nameOf(watch)}”. Mini checks it ${everyWords(watch.every, watch.at)} and tells you ${heardWords(c.rightAway)}.`;
   // The first time it matters, and only then: a watch that can tell nobody outside Mini's window is half a watch.
   if (noticesOutside.peek() === false) quietToast(`${said} Notifications are off, so you’ll hear about it only inside Mini.`, { label: "Turn on", run: openNoticeSettings }, 9000);
   else quietToast(said, { label: "Undo", run: () => { void removeWatch(watch, true); } });

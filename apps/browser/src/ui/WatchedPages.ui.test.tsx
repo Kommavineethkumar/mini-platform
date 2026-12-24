@@ -120,6 +120,17 @@ describe("one row", () => {
     await settle(20);
     expect([host.now.kv.get(LOG_KV.log(id)), host.now.kv.get(LOG_KV.state(id))]).toEqual([log, state]);
   });
+  it("tells right away or in the summary, from its own menu", async () => {
+    await press("More for B");
+    const item = () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((m) => m.textContent === "Tell me right away");
+    expect(item()?.getAttribute("aria-current")).toBeNull();
+    await act(async () => { item()?.click(); });
+    await settle();
+    expect(watched.value.find((w) => w.title === "B")?.tell).toBe("notice");
+    expect(toasts.at(-1)?.text).toBe("Mini tells you about “B” right away.");
+    await press("More for B");
+    expect(item()?.getAttribute("aria-current")).toBe("true");
+  });
   it("opens the form with E and walks with the arrows", async () => {
     const links = rows().map((r) => r.querySelector<HTMLElement>(".lnk") as HTMLElement);
     const key = (el: HTMLElement | undefined, k: string) => act(async () => { el?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });

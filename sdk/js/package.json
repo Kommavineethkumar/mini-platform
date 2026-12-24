@@ -164,6 +164,10 @@
       "types": "./src/codingSite.ts",
       "default": "./src/codingSite.ts"
     },
+    "./agent-changes": {
+      "types": "./src/agentChanges.ts",
+      "default": "./src/agentChanges.ts"
+    },
     "./coding-checks": {
       "types": "./src/codingChecks.ts",
       "default": "./src/codingChecks.ts"
@@ -217,6 +221,14 @@
     "./portal-refresh": {
       "types": "./src/portalRefresh.ts",
       "default": "./src/portalRefresh.ts"
+    },
+    "./readingNote": {
+      "types": "./src/readingNote.ts",
+      "default": "./src/readingNote.ts"
+    },
+    "./selection": {
+      "types": "./src/selection.ts",
+      "default": "./src/selection.ts"
     },
     "./source": {
       "types": "./src/source.ts",
