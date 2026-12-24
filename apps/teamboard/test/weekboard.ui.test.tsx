@@ -113,6 +113,9 @@ describe("on a personal board", () => {
     await key(",", {}, document.body);
     expect(titles(slipped())).toEqual(["late"]); // the other stands on its own day there
     expect(titles(day("2026-12-12"))).toEqual(["old"]);
+    card("old")?.focus();
+    await key(",");
+    expect(document.activeElement).toBe(root.querySelector(".wk-bar h2")); // its card is not on that week, and the search does not take the next key
     await key("v", {}, document.body);
     expect(root.querySelector(".wk")).toBeNull();
     expect((h.kv.get(VIEW) as { view: string }).view).toBe("board");

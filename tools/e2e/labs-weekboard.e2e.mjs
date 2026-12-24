@@ -34,7 +34,6 @@ const board = async (o = {}) => {
 const day = (f, n) => f.locator(`[data-day="${iso(n)}"]`);
 const titles = (at) => at.locator(".t-title").allTextContents();
 const card = (f, title) => f.locator("[data-task]").filter({ hasText: title });
-const focusedCard = (f) => f.evaluate(() => document.activeElement?.closest("[data-task]")?.querySelector(".t-title")?.textContent ?? document.activeElement?.textContent ?? "");
 const fits = (f) => f.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 /** Lets the page's own drag and drop run, as a hand would: down, a little, there, up. */
 const dragTo = async (page, from, to) => {
@@ -95,13 +94,14 @@ try {
     await card(frame, c).focus();
     await page.keyboard.press("Alt+ArrowRight");
     await until("Friday", () => due(c), iso(2));
-    await frame.waitForFunction((x) => document.activeElement?.textContent?.includes(x), c);
+    await frame.waitForFunction((x) => document.activeElement?.closest("[data-task]")?.textContent.includes(x), c);
     await page.keyboard.press("Alt+ArrowRight");
     await until("Monday", () => due(c), iso(5));
-    await frame.waitForFunction((x) => document.activeElement?.textContent?.includes(x), c);
+    await frame.waitForFunction((x) => document.activeElement?.closest("[data-task]")?.textContent.includes(x), c);
     assert.equal(await frame.locator(".wk-bar h2").textContent(), "Next week");
     await page.keyboard.press("z");
     await until("back in one go", () => due(c), iso(1));
+    await until("the week behind it stays", () => frame.locator(".wk-bar h2").textContent(), "Next week");
     await page.keyboard.press("w");
     await frame.waitForFunction(() => document.querySelector(".wk-bar h2")?.textContent === "This week");
     await page.keyboard.press(","); await frame.waitForFunction(() => document.querySelector(".wk-bar h2")?.textContent === "Last week");
@@ -117,6 +117,7 @@ try {
   });
   await check("an empty day takes a new task with its date", async () => {
     await frame.getByRole("button", { name: "Add a task for Friday" }).click();
+    await frame.waitForFunction(() => document.activeElement?.matches(".quick input"));
     await page.keyboard.type("Thank the speakers"); await page.keyboard.press("Enter");
     await until("added", () => due("Thank the speakers"), iso(2));
     await page.keyboard.press("Escape");

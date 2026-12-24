@@ -138,7 +138,7 @@ export function WeekBoard(p: WeekBoardProps) {
   const week = useMemo(() => lay(monday), [p.tasks, p.columns, p.doneColumn, today, monday, weekend, proposed, moving]);
   const days = useMemo(() => (overOpen ? [...week.over, ...week.days] : week.days), [week, overOpen]);
 
-  const lastDay = addDays(monday, 6), busy = useBusy(monday > today ? monday : today, lastDay);
+  const lastDay = addDays(monday, 6), busy = useBusy(week.now === "ahead" ? monday : today, lastDay);
   const clock = new Date(), minute = clock.getHours() * 60 + clock.getMinutes();
   const left = (day: string, from = busy) => openMinutes(day, today, minute, from?.get(day) ?? []);
   const full = fullWords(week.days, p.lengths, (day) => (busy ? left(day) : null));
@@ -195,6 +195,8 @@ export function WeekBoard(p: WeekBoardProps) {
     if (!p.leaveAdd()) return;
     const next = to === weekStart(today) ? null : to;
     turns.current++;
+    // A card that had the keyboard may not be on that week: its name has it then, so the next key is still for the week.
+    if (cols.current?.contains(document.activeElement)) want.current = () => (!document.activeElement || document.activeElement === document.body ? find(".wk-bar > h2") : null);
     setAt(next); setPick(null); setOverOpen(false); setMenu(null);
     const from = next ?? weekStart(today);
     p.say(`${weekName(from, today)}, ${rangeWords(from, addDays(from, 4))}`);
@@ -245,6 +247,7 @@ export function WeekBoard(p: WeekBoardProps) {
     // The keyboard stays with the card, so the week and the day follow it.
     if (!week.days.some((d) => d.day === to)) { if (!p.leaveAdd()) return; turns.current++; setAt(weekStart(to) === weekStart(today) ? null : weekStart(to)); }
     setPick(to);
+    want.current = () => [...(cols.current?.querySelectorAll<HTMLElement>("[data-task]") ?? [])].find((el) => el.dataset.task === t.id);
     moveTo(t, to);
   };
   const dropAt = (e: DragEvent, place: Place) => {
@@ -362,7 +365,7 @@ export function WeekBoard(p: WeekBoardProps) {
     const words = headWords(d, p.lengths), taken = busy && !d.past ? eventWords(takenMinutes(busy.get(d.day) ?? [])) : "", why = full.get(d.day), name = longDay(d.day);
     const adding = addDay === d.day, nothing = d.open.length + d.done.length === 0;
     return (
-      <section key={d.day} class={`col wk-day${lit(d.day) ? " over" : ""}`} role="listitem" data-day={d.day} data-today={d.today ? "" : undefined} data-past={d.past ? "" : undefined} aria-current={d.today ? "date" : undefined}
+      <section key={d.day} class={`col wk-day${lit(d.day) ? " over" : ""}`} data-day={d.day} data-today={d.today ? "" : undefined} data-past={d.past ? "" : undefined} aria-current={d.today ? "date" : undefined}
         aria-label={[`${name}, ${rangeDay(d.day)}`, d.today ? "today" : "", words || "no tasks", why ?? ""].filter(Boolean).join(", ")} {...drop(d.day)}>
         <div class="col-head wk-head">
           <h3 class="wk-name"><span>{name}</span> <span class="num">{Number(d.day.slice(8))}</span></h3>
@@ -383,7 +386,7 @@ export function WeekBoard(p: WeekBoardProps) {
     );
   };
   const slipped = () => (
-    <section key="slipped" class={`col wk-slipped${lit("slipped") ? " over" : ""}`} role="listitem" aria-label={`Slipped, ${tasksWord(week.slipped.length)} past their date`} {...drop("slipped")}>
+    <section key="slipped" class={`col wk-slipped${lit("slipped") ? " over" : ""}`} aria-label={`Slipped, ${tasksWord(week.slipped.length)} past their date`} {...drop("slipped")}>
       <div class="col-head wk-head">
         <h3 class="wk-name">Slipped <span class="num">{week.slipped.length}</span></h3>
         <p class="wk-sub">Past their date</p>
@@ -395,7 +398,7 @@ export function WeekBoard(p: WeekBoardProps) {
   const group = (id: string, title: string, tasks: Task[], due: boolean) => {
     const cut = capped(id, tasks);
     return <div class="wk-group" key={id}>
-      <h4>{title} <span class="num">{tasks.length}</span></h4>
+      <h4>{title} <span class="num wk-n">{tasks.length}</span></h4>
       {tasks.length > 0 && cards(cut, title, due)}
       {cut.length < tasks.length && <Button size="sm" kind="ghost" onClick={() => setCaps((c) => new Map(c).set(id, cut.length + 30))}>Show {Math.min(30, tasks.length - cut.length)} more</Button>}
     </div>;
@@ -403,13 +406,13 @@ export function WeekBoard(p: WeekBoardProps) {
   const restWords = [week.none.length ? `No date ${week.none.length}` : "No date", week.before.length ? `Before ${week.before.length}` : "", week.later.length ? `Later ${week.later.length}` : ""].filter(Boolean).join(" · ");
   const toggleRest = (open: boolean) => { setRestOpen(open); want.current = () => { if (open) find(".wk-rest")?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); return find(open ? ".wk-rest .mini-ib" : ".wk-rail-rest"); }; };
   const drawer = () => (!restOpen && !narrow ? (
-    <div key="rest" class="wk-rail-wrap" role="listitem">
+    <div key="rest" class="wk-rail-wrap">
       <button type="button" class={`wk-rail wk-rail-rest${lit("rest") ? " over" : ""}`} aria-expanded={false} aria-label={`Not on these days: ${restWords}`} title={p.drag ? "Drop here to take the date off" : "Show tasks with no date and later ones"} onClick={() => toggleRest(true)} {...drop("rest")}>
         <Icon name="left" size={12} /><span class="num">{p.drag ? "Take the date off" : restWords}</span>
       </button>
     </div>
   ) : (
-    <section key="rest" class={`col wk-rest${lit("rest") ? " over" : ""}`} role="listitem" aria-label={`Not on these days, ${tasksWord(rest)}`} {...drop("rest")}>
+    <section key="rest" class={`col wk-rest${lit("rest") ? " over" : ""}`} aria-label={`Not on these days, ${tasksWord(rest)}`} {...drop("rest")}>
       {!narrow && <div class="col-head wk-head"><h3 class="wk-name">Not on these days</h3><IconButton icon="right" label="Fold the tasks that are not on these days" expanded size={13} onClick={() => toggleRest(false)} /></div>}
       <div class="col-body">
         {group("none", "No date", week.none, false)}
@@ -430,7 +433,7 @@ export function WeekBoard(p: WeekBoardProps) {
   return (
     <section ref={root} class="wk" aria-label="The week">
       <div class="wk-bar" data-mini-region="week" data-mini-region-label="Week">
-        <h2>{weekName(monday, today)}</h2>
+        <h2 tabIndex={-1}>{weekName(monday, today)}</h2>
         <span class="wk-range num">{rangeWords(monday, addDays(monday, week.days.some((d) => d.weekend) ? 6 : 4))}{weekAll > 0 && !plan && ` · ${weekDone} of ${weekAll} done`}</span>
         <span class="grow" />
         <Chip pressed={weekend} title="Always show Saturday and Sunday" onClick={showWeekend}>Weekend</Chip>
@@ -469,10 +472,10 @@ export function WeekBoard(p: WeekBoardProps) {
           })}
         </ol>
       )}
-      <div ref={cols} class="tb-cols wk-cols" role="list" aria-label="Days of the week" data-mini-region="columns" data-mini-region-label="Days of the week" data-narrow={narrow ? "" : undefined} onScrollCapture={cue}>
+      <div ref={cols} class="tb-cols wk-cols" data-mini-region="columns" data-mini-region-label="Days of the week" data-narrow={narrow ? "" : undefined} onScrollCapture={cue}>
         {narrow ? (shownPlace === "slipped" ? slipped() : shownPlace === "rest" ? drawer() : [...week.over, ...week.days].filter((d) => d.day === shownPlace).map(dayColumn)) : <>
           {week.slipped.length > 0 && slipped()}
-          {week.over.length > 0 && <div key="over" class="wk-rail-wrap" role="listitem">
+          {week.over.length > 0 && <div key="over" class="wk-rail-wrap">
             <button type="button" class="wk-rail" aria-expanded={overOpen} aria-label={`Days that are over: ${overWords}`} title={overOpen ? "Fold the days that are over" : "Show the days that are over"} onClick={() => setOverOpen(!overOpen)}>
               <Icon name={overOpen ? "left" : "right"} size={12} /><span class="num">{overWords}</span>
             </button>

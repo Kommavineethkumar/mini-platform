@@ -7,7 +7,7 @@ const MON = "2026-12-21";
 const columns = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }] as Column[];
 const task = (id: string, due: string | null, o: Partial<Task> = {}): Task => ({ id, title: id, order: 0, column: "todo", due, createdAt: 1, updatedAt: 1, labels: [], ...o } as Task);
 const lay = (tasks: Task[], o: Partial<Parameters<typeof layWeek>[0]> = {}) => layWeek({ tasks, columns, doneColumn: "done", today: T, monday: MON, weekend: false, dueOf: (t) => t.due, ...o });
-const ids = (l: Task[]) => l.map((t) => t.id);
+const ids = (l: Task[] = []) => l.map((t) => t.id);
 
 describe("where a task stands", () => {
   const tasks = [task("old", "2026-12-01"), task("tue", "2026-12-22"), task("tueDone", "2026-12-22", { column: "done" }), task("now2", T, { column: "doing" }), task("now", T), task("nowDone", T, { column: "done" }),
@@ -16,14 +16,14 @@ describe("where a task stands", () => {
     const w = lay(tasks);
     expect([w.now, w.days.map((d) => d.day), w.over.map((d) => d.day)]).toEqual(["this", [T, "2026-12-25"], [MON, "2026-12-22", "2026-12-23"]]);
     expect([ids(w.slipped), ids(w.later), ids(w.none), ids(w.before)]).toEqual([["old", "tue"], ["next"], ["none", "odd"], []]);
-    expect([ids(w.days[0]!.open), ids(w.days[0]!.done)]).toEqual([["now", "now2"], ["nowDone"]]);
-    expect(ids(w.over[1]!.done)).toEqual(["tueDone"]);
+    expect([ids(w.days[0]?.open), ids(w.days[0]?.done)]).toEqual([["now", "now2"], ["nowDone"]]);
+    expect(ids(w.over[1]?.done)).toEqual(["tueDone"]);
   });
   it("another week: an earlier one shows what was due on its days, a later one what comes before it", () => {
     const last = lay(tasks, { monday: "2026-11-30" });
-    expect([last.now, last.over, ids(last.days[1]!.open), ids(last.slipped)]).toEqual(["earlier", [], ["old"], ["tue"]]);
+    expect([last.now, last.over, ids(last.days[1]?.open), ids(last.slipped)]).toEqual(["earlier", [], ["old"], ["tue"]]);
     const next = lay(tasks, { monday: "2026-12-28" });
-    expect([next.now, ids(next.before), ids(next.later), ids(next.days[1]!.open), ids(next.slipped)]).toEqual(["ahead", ["now", "now2", "fri"], [], ["next"], ["old", "tue"]]);
+    expect([next.now, ids(next.before), ids(next.later), ids(next.days[1]?.open), ids(next.slipped)]).toEqual(["ahead", ["now", "now2", "fri"], [], ["next"], ["old", "tue"]]);
   });
   it("the weekend shows when it holds something, when it is today, or when it is asked for", () => {
     expect(lay([]).days).toHaveLength(2);
@@ -33,7 +33,7 @@ describe("where a task stands", () => {
     expect([isWeekend("2026-12-25"), isWeekend("2026-12-26"), isWeekend("2026-12-27"), isWeekend("2026-12-28")]).toEqual([false, true, true, false]);
   });
   it("goes by the date on screen", () => {
-    expect(ids(lay([task("a", null)], { dueOf: () => "2026-12-25" }).days[1]!.open)).toEqual(["a"]);
+    expect(ids(lay([task("a", null)], { dueOf: () => "2026-12-25" }).days[1]?.open)).toEqual(["a"]);
   });
 });
 
