@@ -126,4 +126,5 @@
 @media (forced-colors: active) {
   .creative-app .show-dot { forced-color-adjust: none; background: CanvasText; }
   .creative-app .show-dot.now { background: Highlight; }
+  .creative-app .show-card { border: 1px solid CanvasText; }
 }

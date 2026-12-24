@@ -9,7 +9,7 @@ import type { HookConfig, HookEvent, RunContext } from "./types";
 export const HOOK_PROJECTS_KEY = "hook-projects";
 const MAX_PROJECTS = 50;
 /** Said at the start of a run, and by each step such a command would have checked. */
-export const PROJECT_WAITS = "This project has its own checks, which run commands on this computer. They wait for your yes in Automatic checks.";
+export const PROJECT_WAITS = "This project has its own checks, which run commands on this computer. They wait for your yes in Your rules.";
 
 /** `allow`: they run. `skip`: Mini works without them. `ask`: nobody has said yet, so none runs. */
 export type ProjectHookChoice = "allow" | "skip" | "ask";

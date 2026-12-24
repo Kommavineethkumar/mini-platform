@@ -675,6 +675,9 @@ fieldset.rc-panel { padding: 0; background: none; }
   .tb-btn.on, .tb-btn.follow-toggle.on, .tb-pill.on, .chip.on, .chip.follow.on, .sl-chip.on, .seg button.on, .pocket-opt[aria-pressed="true"], .tb-btn.rc-stop, .tb-btn.pp-next:not(:disabled) { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   .m-tabs button.on { border-top: 3px solid Highlight; }
   .panel, .notice, .rh-pad, .rc-card, .pp-notes, .sl-item, .actv { border: 1px solid CanvasText; }
+  .tb, .modal, .pair-card, .ms-group, .deck-sec, .stepper button { border: 1px solid CanvasText; }
+  .ms-group > .deck-sec { border: 0; }
+  .ms-group > .deck-sec + .deck-sec { border-top: 1px solid CanvasText; }
   .mini-bar, .rc-bar { border: 1px solid CanvasText; }
   .mini-bar > span, .rc-bar > i, .actv .bar > span, .live-dot, .pulse, .rh-dot { forced-color-adjust: none; background: Highlight; }
   .m-badge { border: 1px solid CanvasText; }
