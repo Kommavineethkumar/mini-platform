@@ -23,6 +23,8 @@ it("says what a changed setting becomes and was, before it is saved, and takes i
   world.rows.mockResolvedValue([{ area: "agent", version: 2, isDraft: false, json: { allowFull: true }, publishedAt: 1 }]);
   await act(async () => { render(<Policies />, root); });
   await vi.waitFor(() => expect(row("Full mode")).toBeDefined());
+  // The page takes its draft from what it loaded in an effect; on a busy machine that has not run when the row first shows.
+  await act(async () => {});
   expect(root.textContent).toContain("Who it affects: Everyone who uses an agent");
   expect(list()).toEqual([]);
   const flip = () => act(async () => { row("Full mode")?.querySelector<HTMLElement>('[role="switch"]')?.click(); });
