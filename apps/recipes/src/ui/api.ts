@@ -96,9 +96,10 @@ export const api = {
   /**
    * (Re)schedule the routine with the host, then keep it in kv. The host fires recipes.routine.fire.v1. Scheduling goes
    * first, so a schedule the host refuses (or a Mini that cannot run routines) leaves no routine behind; if keeping it
-   * fails, the host's schedule goes back to what it was.
+   * fails, the host's schedule goes back to what it was. One that waits for something is the worker's to register
+   * (`registerWhen`), and leaves as little behind.
    */
-  saveRoutine: async (row: Routine): Promise<HostSchedule> => {
+  saveRoutine: async (row: Routine): Promise<HostSchedule | undefined> => {
     const id = row.id;
     if (savingRoutines.has(id)) throw new Error("This routine is already being saved. Wait for it to finish, then try again.");
     savingRoutines.add(id);
@@ -109,6 +110,7 @@ export const api = {
       const before = await mini.kv.get<Routine>(KEY.routine + r.id).catch(() => {
         throw new Error("Could not check the saved routine. No schedule was changed.");
       });
+      if (r.when) { await registerWhen(r, before ?? undefined); return undefined; }
       const res = await mini.cap<{ schedule: HostSchedule }>("schedule", "set", hostSchedule(r));
       if (typeof res.schedule?.nextAt === "number") r.nextSlot = res.schedule.nextAt;
       else delete r.nextSlot;
@@ -118,6 +120,7 @@ export const api = {
         await (before ? mini.cap("schedule", "set", hostSchedule(before)) : mini.cap("schedule", "remove", { id: r.id })).catch(() => {});
         throw e;
       }
+      if (before?.when) await arm(r.id).catch(() => {}); // it has a time now: what it waited for is let go
       return res.schedule;
     } finally { savingRoutines.delete(id); }
   },
@@ -183,10 +186,36 @@ export const api = {
     await mini.cap("schedule", "remove", { id });
     await mini.cap("schedule", "remove", { id: `${id}:retry` }).catch(() => {}); // a run held back by Focus
     await mini.kv.delete(KEY.deferral + id).catch(() => {});
+    const was = await mini.kv.get<Routine>(KEY.routine + id).catch(() => null);
     await mini.kv.delete(KEY.routine + id);
     await mini.kv.delete(KEY.history + id);
+    if (was?.when) await arm(id).catch(() => {}); // it is gone, so this only tidies up (the worker does it later otherwise)
   },
 };
+
+/** Have the worker register a stored routine with the host, as it is stored (worker.ts `recipes.routine.arm.v1`). */
+const arm = (id: string) => mini.call("recipes.routine.arm.v1", { id });
+
+/**
+ * Keep a routine that waits for something and register it: the worker knows what the host needs for each kind, and reads the
+ * stored one, so it is kept first. If it can't be registered, the one before it goes back, with its schedule, or nothing stays.
+ */
+async function registerWhen(r: Routine, before: Routine | undefined): Promise<void> {
+  delete r.nextSlot;
+  await mini.kv.set(KEY.routine + r.id, r);
+  try {
+    await arm(r.id);
+  } catch (e) {
+    if (!before) {
+      await mini.kv.delete(KEY.routine + r.id).catch(() => {});
+      await arm(r.id).catch(() => {});
+    } else {
+      await mini.kv.set(KEY.routine + r.id, before).catch(() => {});
+      await (before.when ? arm(r.id) : mini.cap("schedule", "set", hostSchedule(before))).catch(() => {});
+    }
+    throw e;
+  }
+}
 
 /** The host's `schedule/set` input for a routine (the same as the worker's `hostSet`). */
 function hostSchedule(r: Routine) {

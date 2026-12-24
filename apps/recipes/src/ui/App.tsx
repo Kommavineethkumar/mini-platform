@@ -2,7 +2,7 @@
 import { Badge, Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Popover, Segmented, Skeleton, Tabs, Toggle, inShell, useListMotion, useRovingGrid, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Mode, type Recipe, CATEGORIES, KEY, appInfo, isHeartbeat, describeSchedule, deviceTzOffset, deviceZone, formatWhen, isZoned, runFailure } from "../core";
+import { type Mode, type Recipe, CATEGORIES, KEY, appInfo, isHeartbeat, describeRoutine, describeSchedule, deviceTzOffset, deviceZone, formatWhen, isZoned, runFailure } from "../core";
 import { type ActionInfo, type DeletedRoutine, NOTES_APP, type RoutineRow, api, explain } from "./api";
 import { Detail } from "./Detail";
 import { newDraftKey, openAnother, useDrafts } from "./drafts";
@@ -88,6 +88,7 @@ export function App() {
   // Labs, "Your week of routines": the Routines tab as a list or as a week.
   const week = useRoutineWeek(open, setOpen, tabPanel);
   const runDetail = useLab("labsRunDetail");
+  const canWait = useLab("labsWhen");
   // Labs, "Share a recipe as a file": opening one, from More or by a drop on the gallery.
   const files = useRecipeFiles({
     ready: tab === "recipes" && panel.kind === "none", recipes: d.recipes ?? [],
@@ -283,7 +284,7 @@ export function App() {
           ) : (
             <>
               <PageHead icon="wand" title="Recipes" count={d.recipes?.length || undefined}
-                sub="Reusable tasks for your agent and apps, and routines that run them on a schedule."
+                sub={`Reusable tasks for your agent and apps, and routines that run them on a schedule${canWait ? " or when something happens" : ""}.`}
                 right={<>{newButton}{moreButton}</>} />
               {tabs}
             </>
@@ -330,7 +331,7 @@ export function App() {
             {week.on && !!d.routines?.length && <RoutineViewSwitch week={week} />}
             {week.view === "week" && d.routines?.length ? (
               <Week rows={d.routines} onOpen={week.openInList} onList={() => week.setView("list")} onRecipes={() => setTab("recipes")} />
-            ) : <Routines rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} historyVersion={historyVersion} tz={tz} refresh={d.refresh} dry={dryRoutine} runDetail={runDetail} actions={d.actions} shownRun={shownRun} onShowRun={setShownRun}
+            ) : <Routines rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} historyVersion={historyVersion} tz={tz} refresh={d.refresh} dry={dryRoutine} runDetail={runDetail} actions={d.actions} shownRun={shownRun} onShowRun={setShownRun} canWait={canWait}
               onEdit={(r) => {
                 // A note's schedule is changed where the note is: its copy, inputs and time are set from the note's run block.
                 if (r.note) mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId: r.note.noteId } });
@@ -390,7 +391,7 @@ function RecipeCard({ r, routines, installed, catalogue, tz, dry, tabIndex, onOp
       {r.description && <div class="desc">{r.description}</div>}
       {/* The whole card opens the recipe, where it can be tried or set to run. The meta says only what is worth knowing. */}
       <div class="meta" id={`recipe-${r.id}-meta`}>
-        {active && <span><Icon name="clock" size={11} />{active.host?.nextAt ? `Next ${formatWhen(nextRunOf(active, Date.now()) ?? active.host.nextAt, tz, Date.now())}` : describeSchedule(active.schedule)}</span>}
+        {active && <span><Icon name={active.when ? "zap" : "clock"} size={11} />{active.when ? describeRoutine(active) : active.host?.nextAt ? `Next ${formatWhen(nextRunOf(active, Date.now()) ?? active.host.nextAt, tz, Date.now())}` : describeSchedule(active.schedule)}</span>}
         {r.mode === "full" && <span><Icon name="shield" size={11} />Full mode</span>}
         {r.steps.length > 0 && <span><Icon name="list" size={11} />{r.steps.length} {r.steps.length === 1 ? "step" : "steps"}</span>}
         {lastRun && <span title={new Date(lastRun.at).toLocaleString()}>{lastRun.text}</span>}
@@ -406,8 +407,8 @@ const HEAD_MENU_WIDTH = 240;
 /** Category filters: the core list with "Other" before "Yours", so a recipe saved as "Other" can be found too. */
 const FILTERS: typeof CATEGORIES = CATEGORIES.flatMap((c) => (c.value === "mine" ? [{ value: "other", label: "Other" }, c] : [c]));
 
-function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, refresh, dry, runDetail, actions, shownRun, onShowRun, onEdit, onNew, onDeleted }: {
-  rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; historyVersion: { current: number }; tz: number; refresh: () => Promise<void>; dry: string | null; runDetail: boolean; actions: ActionInfo[]; shownRun: string | null; onShowRun: (id: string) => void; onEdit: (r: RoutineRow) => void; onNew: () => void; onDeleted: (d: DeletedRoutine) => void;
+function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, refresh, dry, runDetail, actions, shownRun, onShowRun, canWait, onEdit, onNew, onDeleted }: {
+  rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; historyVersion: { current: number }; tz: number; refresh: () => Promise<void>; dry: string | null; runDetail: boolean; actions: ActionInfo[]; shownRun: string | null; onShowRun: (id: string) => void; /** Labs: a routine can also start when something happens. */ canWait: boolean; onEdit: (r: RoutineRow) => void; onNew: () => void; onDeleted: (d: DeletedRoutine) => void;
 }) {
   const running = useRef(new Set<string>());
   const [runningRows, setRunningRows] = useState<ReadonlySet<string>>(() => new Set());
@@ -433,7 +434,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
   useListMotion(list, (rows ?? []).map((r) => r.id), { selector: ":scope > .card", layout: open ?? "" });
   if (rows === null) return <div class="rc-list" aria-busy="true">{[0, 1].map((i) => <Card key={i}><Skeleton width="30%" height={12} /></Card>)}</div>;
   if (error && !rows.length) return <ErrorNote error={error} />;
-  if (!rows.length) return <Empty icon="clock" title="No routines yet" sub="Open a recipe and choose “Make it a routine” to run it on a schedule while Mini is open." action={<Button kind="primary" icon="wand" onClick={onNew}>Browse recipes</Button>} />;
+  if (!rows.length) return <Empty icon="clock" title="No routines yet" sub={canWait ? "Open a recipe and choose “Make it a routine”. It can run at a time, or start when something happens: a file arrives, an event is about to start, a download finishes." : "Open a recipe and choose “Make it a routine” to run it on a schedule while Mini is open."} action={<Button kind="primary" icon="wand" onClick={onNew}>Browse recipes</Button>} />;
 
   const runNow = async (r: RoutineRow) => {
     if (running.current.has(r.id) || deleting.current === r.id) return;
@@ -483,6 +484,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
   return (
     <div ref={list} class="rc-list" data-mini-region="routine-list" data-mini-region-label="Routines">
       {err && <ErrorNote error={err} />}
+      {canWait && <div class="rc-sub wh-lead">A routine runs at a time, or when something happens. Open a recipe and choose “Make it a routine” to add one.</div>}
       {rows.map((r) => {
         const busy = runningRows.has(r.id) ? r.id : otherBusy;
         const mutating = togglePending.has(r.id) || otherBusy === r.id;
@@ -509,8 +511,8 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
                 <span class="main">
                   <span class="t">{r.label}</span>
                   <span class="s" id={`routine-${r.id}-when`}>
-                    <span><Icon name="clock" size={11} />{isZoned(r.schedule) ? describeSchedule(r.schedule) : r.host?.describe ?? describeSchedule(r.schedule)}</span>
-                    <span>{skipped !== undefined ? `Skipping runs until ${formatWhen(next ?? skipped, tz, Date.now(), r.schedule.timeZone)}` : r.enabled ? (next ? `Next ${formatWhen(next, tz, Date.now(), r.schedule.timeZone)}` : "Not scheduled") : paused ? <span class="rc-err">{/^(paused|waiting)\b/i.test(paused) ? paused : `Paused: ${paused}`}</span> : "Paused"}</span>
+                    <span><Icon name={r.when ? "zap" : "clock"} size={11} />{r.when ? describeRoutine(r) : isZoned(r.schedule) ? describeSchedule(r.schedule) : r.host?.describe ?? describeSchedule(r.schedule)}</span>
+                    {r.when && r.enabled ? null : <span>{skipped !== undefined ? `Skipping runs until ${formatWhen(next ?? skipped, tz, Date.now(), r.schedule.timeZone)}` : r.enabled ? (next ? `Next ${formatWhen(next, tz, Date.now(), r.schedule.timeZone)}` : "Not scheduled") : paused ? <span class="rc-err">{/^(paused|waiting)\b/i.test(paused) ? paused : `Paused: ${paused}`}</span> : "Paused"}</span>}
                     {hb ? <span title={r.heartbeat?.prompt}><Icon name="agent" size={11} /><span title={r.heartbeat?.chatTitle ? undefined : r.heartbeat?.conversationId}>{r.heartbeat?.chatTitle ?? "A chat"}</span>: {clip(r.heartbeat?.prompt ?? "", 60)}</span>
                       : note ? <span title="Runs a copy of the note, taken when it was scheduled in Notes"><Icon name="note" size={11} />A recipe note in Notes</span>
                       : <span>{recipe ? recipe.title : <span class="rc-err">Recipe deleted</span>}</span>}
@@ -519,7 +521,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
               </button>
               {ATTENTION.has(lastStatus ?? "") && <StatusPill status={lastStatus} />}
               <div class="rc-row-acts">
-                <Toggle on={r.enabled} disabled={mutating} label={`Run ${r.label} on its schedule`} onChange={(v) => void toggle(r, v)} />
+                <Toggle on={r.enabled} disabled={mutating} label={r.when ? `Run ${r.label} by itself` : `Run ${r.label} on its schedule`} onChange={(v) => void toggle(r, v)} />
                 <Button size="sm" icon={failed ? "refresh" : "play"} label={`${runLabel}: ${r.label}`} onClick={() => void runNow(r)} disabled={busy === r.id}>{busy === r.id ? "Running…" : runLabel}</Button>
               </div>
               <IconButton icon="more" label={`More for ${r.label}`} haspopup="menu" expanded={menu?.id === r.id}
@@ -560,7 +562,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
                   const line = <>
                     <span class="when">{formatWhen(h.at, tz, Date.now())}</span>
                     <StatusPill status={h.status} />
-                    <span class="sum">{h.note && h.note !== h.summary ? `${h.note}. ` : ""}{h.summary}{h.via === "schedule" ? "" : " · run by hand"}</span>
+                    <span class="sum">{h.note && h.note !== h.summary ? `${h.note}. ` : ""}{h.summary}{h.why || h.via === "schedule" ? "" : h.via === "event" ? " · started by an event" : " · run by hand"}{h.why && <span class="rc-why">{h.why.text}</span>}</span>
                   </>;
                   return runDetail && hasDetail(h) ? <RunRow key={h.id} run={h} history={r.history} tz={tz} start={h.id === shownRun} did={changedOf(h, actions) ? <RunDid run={h} actions={actions} onUndone={refresh} /> : undefined}>{line}</RunRow>
                     : <RunDidFold key={h.id} run={h} actions={actions} onUndone={refresh} start={h.id === shownRun}>{line}</RunDidFold>;

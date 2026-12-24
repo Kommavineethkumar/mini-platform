@@ -460,3 +460,51 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rdid-fold { min-width: 0; }
 .rdid-fold > .rc-more { padding-bottom: var(--sp-1); }
 .rc-hist > .rdid-fold:not(:first-child) > .h { border-top: 1px solid var(--hair); }
+
+/* Why a run started, under its line in the history. */
+.rc-why { display: block; color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+
+/* Labs: a routine that starts when something happens (ui/When.tsx). */
+.wh-kinds { display: flex; flex-direction: column; gap: var(--sp-15); }
+.wh-kind { border-radius: var(--r-md); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
+.wh-kind > .mini-radio { padding: var(--sp-2) var(--sp-25); border-radius: inherit; }
+.wh-kind:hover { background: var(--hover); }
+.wh-kind[data-on] { background: var(--sel); box-shadow: inset 0 0 0 var(--bw) var(--hair2); }
+.wh-kind-l { display: inline-flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-medium); }
+.wh-place { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.wh-folders { display: flex; flex-direction: column; gap: var(--sp-05); max-height: 220px; /* style-ok: about seven folders, then it scrolls */ overflow: auto; outline: none; }
+.wh-folder { flex: none; align-items: center; justify-content: flex-start; min-height: var(--row); }
+.wh-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wh-folder:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.wh-input { display: flex; flex-direction: column; gap: var(--sp-1); }
+.wh-offer { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.wh-filled { display: flex; align-items: center; gap: var(--sp-15); min-height: var(--row); padding-left: var(--sp-25); border-radius: var(--r-md); background: var(--fill2); font-size: var(--fs-body); }
+.wh-lead { box-shadow: none; background: none; }
+.rc-side .item .wh-side { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The routine as one sentence: a tile, a line, a tile. On a narrow pane the line runs down instead. */
+.wh-pair { display: flex; align-items: stretch; }
+.wh-tile { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 var(--bw) var(--hair)); }
+.wh-ic { flex: none; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-md); background: var(--fill2); color: var(--ink2); }
+.wh-ic.do { background: var(--ink-fill); color: var(--on-ink); }
+.wh-says { min-width: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.wh-cap { display: block; color: var(--muted); font-size: var(--fs-meta); }
+.wh-what { font-weight: var(--fw-medium); color: var(--ink); }
+.wh-line { flex: none; align-self: center; width: var(--sp-5); height: var(--bw-md); background: var(--hair2); }
+@media (max-width: 420px) {
+  .wh-pair { flex-direction: column; }
+  .wh-tile { flex: none; }
+  .wh-line { align-self: flex-start; width: var(--bw-md); height: var(--sp-3); margin-left: calc(var(--sp-25) + 14px); /* style-ok: under the middle of the tile's icon */ }
+}
+@keyframes wh-in { from { opacity: 0; transform: translateY(var(--sp-1)); } }
+@keyframes wh-draw { from { opacity: 0; transform: scale(0); } }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .wh-tile { animation: wh-in var(--dur-base) var(--ease) backwards; }
+  :root:not([data-motion="reduced"]) .wh-line { transform-origin: 0 0; animation: wh-draw var(--dur-base) var(--ease) calc(var(--dur-base) / 2) backwards; }
+  :root:not([data-motion="reduced"]) .wh-line + .wh-tile { animation-delay: var(--dur-base); }
+}
+@media (forced-colors: active) {
+  .wh-kind, .wh-filled, .wh-tile { border: 1px solid CanvasText; box-shadow: none; }
+  .wh-kind[data-on] { outline: 2px solid Highlight; }
+  .wh-line { background: CanvasText; }
+}
