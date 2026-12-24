@@ -24,6 +24,9 @@ It is there where Builder is open in a workspace or project, and nothing about i
    person, with a word from the maker.
 3. They try it in Builder's sealed preview, with the comments beside it. **Select a part** lets them press a part of the app, and the
    comment then says which one it is about. Pressing that part's name in a comment lights it up in the app.
+   Each part with an open comment has a numbered mark on it, and the comment has the same number. A press on a mark brings its comment
+   forward. **Mark the comments on the app**, under it, turns the marks off for someone who wants to try it undisturbed. For the maker,
+   **See them on the app** shows the same, and **Change this** goes from there back to their own app with the comment in the box.
 4. The maker sees one line on the working screen, "There is a new comment on this app from your team", and **Read** opens them.
    **Change this** puts the comment in the box to read and send, as any other ask; **Mark as done** ticks it off for everyone.
    When more than one is open, **Change all 3** puts them in the box as one list, to shorten before it is sent.
@@ -61,6 +64,20 @@ It is there where Builder is open in a workspace or project, and nothing about i
    copy has and which one Asha shows.
 10. **Stop showing it** says first that the comments go too, then removes the page, the comments, the answers and the card.
 
+### Trying it together
+
+An app that keeps records for a team can't be judged by one person alone: does the board fill up, does the other one see who took a job?
+
+1. **Try it together** is under any app that keeps records in tables ([records](builder-app-records.md)), and in the maker's window.
+   The app starts again, and what anyone adds to it this way is there for everyone who does the same, at once. The line under it says
+   who is here: "Ben is here too. You see what each other adds."
+2. The app's own code runs as it will when it is finished and its records are shared ([shared records](builder-team-data.md)): it reads
+   who added a record, and `mini.people()` gives the names of those who are trying it.
+3. They are records to try with. Nobody's own records are read, and none of these go into an app that someone copies or adds. They stay
+   when the maker shows a newer version, or suggests one, so the same example can be tried with both. **Clear…** takes them away for
+   everyone, and asks first. They also go when the maker stops showing the app.
+4. Without that press the app is tried alone, as before: what is typed in it stays in its frame and is not kept.
+
 ### Asking for an app
 
 Under the apps shown, **Asked for in Garden** has what someone needs an app for and has not made.
@@ -84,6 +101,8 @@ to a teammate. Only an app that its maker shows is ever named there.
 | --- | --- |
 | The rooms, and what is taken from them | `apps/builder/src/core/teamApps.ts` |
 | What is asked for, who wants it and who makes it | `src/core/teamAsks.ts`, `src/ui/TeamAsks.tsx` |
+| The marks on the parts that were commented on | `src/core/teamSpots.ts` |
+| What people add while they try it together | `src/core/teamTry.ts`, `src/ui/TeamTogether.tsx` |
 | What the answers say, in words | `src/core/teamAnswers.ts` |
 | Two versions to choose from, and who prefers which | `src/core/teamPicks.ts` |
 | Opening them, what is new, the shared item | `src/ui/useTeamApps.ts` |
@@ -108,6 +127,10 @@ to a teammate. Only an app that its maker shows is ever named there.
   nobody can show an app as another person, tick off a comment for its maker or change what someone said.
 - **What an app can do:** in the preview it has no network, no model, no files and none of the person's records, whatever its header
   asks for. A copy asks for its permissions as any app does when it is added.
+- **What an app can do while it is tried together:** ask Builder to keep or drop a record of a table that its page declares, and nothing
+  else. Builder decides: at most 300 records of 8 KB, and 40 changes in ten seconds from one person, so an app that answers each change
+  with another one stops there and says why. The records go out under the name of the person who pressed **Try it together**. A viewer
+  sees them and can't change them.
 - **What is read:** names, comments, icons and headers are checked and cut to length, and a page that does not match its card is not run.
 
 ## Limits
@@ -117,6 +140,10 @@ to a teammate. Only an app that its maker shows is ever named there.
 - **Show what changed** compares what each version shows when it starts. A change further in, behind a press, is not found, and what the
   person typed doesn't count. The team has no page of an older version, so someone who opens the app after the maker showed a newer one
   has nothing to compare it with.
+- A mark stands on the part at the place where it was when the comment was written, in that version only. In an app that lists things
+  in another order by then, that can be another one of them. A comment on another version has no mark.
+- A picture or file added while an app is tried together stays with the person who added it; the others see its name. An app that keeps
+  what it has with `localStorage` instead of tables can't be tried together.
 - Showing needs a connection. A comment written offline waits on the device and says so.
 - The team has one version of each app at a time, or two while the maker asks which one they prefer, and one suggested version from
   each copy. Mini before this shows a teammate the first of the two only.

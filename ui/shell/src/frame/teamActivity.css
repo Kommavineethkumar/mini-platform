@@ -1,0 +1,13 @@
+/* What changed (frame/TeamActivity.tsx): the kit's Sheet, narrower, with a list of the kit's rows. Its place, its movement and what
+   it does on a phone are the kit's (`.mini-sheet`). */
+.activity { width: 360px; }
+.activity .dh > .ib { flex: none; }
+.activity-name { flex: 1; min-width: 0; }
+.activity-name .tt { margin: 0; }
+.mini-sheet .activity-body { padding: var(--sp-15); gap: var(--sp-2); }
+.activity-part { margin: 0; padding: var(--sp-2) var(--sp-3) var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.activity section[data-line] { padding-top: var(--sp-1); border-top: var(--bw) solid var(--hair); }
+.activity-who { color: var(--ink2); font-weight: var(--fw-medium); }
+.activity-at { white-space: nowrap; }
+.activity-off { display: block; }
+.activity-more { padding-inline: var(--sp-2); }
