@@ -31,11 +31,11 @@
 .tb-peek-s { flex: 1; min-width: 0; font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A name beside a state and a time was down to four letters: the state stays, the time is in the app. */
 .tb-peek .wv-badge ~ .wv-time { display: none; }
-/* What went wrong and how old the card is are said in full. */
-.tb-peek .wv-state { border-radius: var(--r-xl); }
-.tb-peek .wv-state .t { white-space: normal; overflow-wrap: anywhere; }
 .tb-peek-f { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .tb-peek-said { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
 .tb-peek-said:empty { flex: none; }
 .tb-peek-f > .btn:last-child { margin-inline-start: auto; }
 .tb-peek-said .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What went wrong and how old the card is are said in full. */
+.tb-peek .wv-state { border-radius: var(--r-xl); }
+.tb-peek .wv-state .t { white-space: normal; overflow-wrap: anywhere; }
