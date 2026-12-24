@@ -13,7 +13,7 @@ export const Figures = ({ text }: { text: string }) => <>{text.split(FIGURE).map
 /** An amount that may be below zero, with its sign in words for a screen reader. `about`: words only it is told. */
 export const Sum = ({ money, minor, decimals, about = "" }: { money: Money; minor: number; decimals?: number; about?: string }) => {
   const shown = <RollingTally key={decimals} value={decimals === undefined ? money.say(minor) : money.column(minor, decimals)} />;
-  return minor < 0 ? <><span aria-hidden="true">{shown}</span><span class="sr-only">{`${spokenMoney(money, minor)}${about}`}</span></> : <>{shown}{about && <span class="sr-only">{about}</span>}</>;
+  return <>{minor < 0 ? <span role="img" aria-label={spokenMoney(money, minor)}>{shown}</span> : shown}{about && <span class="sr-only">{about}</span>}</>;
 };
 
 /** True in the render where `value` is not what the last one drew. */

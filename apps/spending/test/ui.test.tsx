@@ -388,8 +388,8 @@ describe("to a screen reader (a11y)", () => {
     await open();
     expect(nameOf(control(/^Market/))).toBe("Market, ₹300, Food, for the week");
     expect(nameOf(control(/^Lamp/))).toBe("Lamp, ₹50 money back, Home");
-    const spoken = (e: Element | null): string => [...(e?.querySelectorAll("*") ?? [])].filter((n) => !n.children.length && !n.closest('[aria-hidden="true"]')).map((n) => n.textContent).join(" ");
-    expect(spoken(all("h3")[1] ?? null)).toBe("Yesterday minus ₹50 in all");
+    const spoken = (e?: Element): string => [...(e?.querySelectorAll("*") ?? [])].filter((n) => n.getAttribute("role") === "img" || (!n.children.length && !n.closest('[role="img"], [aria-hidden="true"]'))).map((n) => (n.getAttribute("aria-label") ?? n.textContent ?? "").trim()).join(" ");
+    expect(spoken(all("h3")[1])).toBe("Yesterday minus ₹50 in all");
     expect(spoken(control(/^Home/))).toBe("Home minus ₹50");
     expect(all("ul").every((l) => l.getAttribute("role") === "list")).toBe(true);
     // The day is a heading already: a landmark for each would say it twice.
