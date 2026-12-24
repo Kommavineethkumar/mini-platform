@@ -5,7 +5,7 @@
 // project never closes or deletes it, and putting it in never shows it to anyone. A private tab is never written down. No
 // signals and no storage here (state/projectsStore.ts owns those).
 import { type ProjectEnv, readEnv } from "@mini/types/projectEnv";
-import { pageUrl } from "@mini/types/pageUrl";
+import { pageUrl } from "@mini/types/pageAddress";
 import { envWords } from "./projectEnv";
 import { colorOf, keyOf, type EntryKind, type SbEntry } from "./sidebarModel";
 

@@ -4,7 +4,7 @@
 //
 // Never a private, an Agent's or a Peek tab: a record starts as a `closedEntry`, which has none of them. The address is kept as a
 // project keeps it (`pageUrl`), with no sign-in in it.
-import { pageUrl } from "@mini/types/pageUrl";
+import { pageUrl } from "@mini/types/pageAddress";
 import { CLOSED_CAP, isTabId, readClosed, type ClosedTab } from "./closed";
 import type { Tab, TabsState } from "./types";
 

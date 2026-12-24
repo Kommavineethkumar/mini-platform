@@ -1,5 +1,4 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { pageUrl } from "@mini/types/pageAddress";
 import { describe, expect, it } from "vitest";
 import { TIE_GRACE_MS, TRAIL_CHARS_MAX, TRAIL_ROWS_MAX, addRows, cutPages, cutSince, emptyTrail, newestVisits, readTrail, storeTrail, tabInProject, tie, trailKey, type Trail, type TrailRow } from "./projectTrail";
 
@@ -20,14 +19,9 @@ describe("a page's address in a note", () => {
   it("is nothing for what is not a web page, or too long", () => {
     for (const u of ["", "mini://history", "file:///a", "blob:https://a.example/1", "javascript:1", `https://a.example/${"x".repeat(3000)}`]) expect(trailKey(u)).toBeNull();
   });
-  it("leaves out the same parts as the shell does for a page in a project", () => {
-    const shell = readFileSync(resolve(import.meta.dirname, "../../../../ui/shell/src/state/projects.ts"), "utf8");
-    const mine = readFileSync(resolve(import.meta.dirname, "projectTrail.ts"), "utf8");
-    for (const name of ["SECRET", "CAMEL_SECRET"]) {
-      const line = new RegExp(`^const ${name} = .*$`, "m");
-      expect(mine.match(line)?.[0]).toBeTruthy();
-      expect(mine.match(line)?.[0]).toBe(shell.match(line)?.[0]);
-    }
+  it("leaves out the same parts as a page in a project does", () => {
+    const url = "https://a.example/x?id=4&access_token=abc&userToken=1&sig=2&state=3";
+    expect(trailKey(url)).toBe(trailKey(pageUrl(url) ?? ""));
   });
 });
 

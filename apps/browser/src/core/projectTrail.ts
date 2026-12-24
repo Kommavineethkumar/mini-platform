@@ -6,6 +6,7 @@
 // that last happened. Never a title or text, and never a private or an agent's tab (the store refuses those).
 //
 // A note says nothing History, Bookmarks, Read later or Downloads does not: a row whose page is in none of them any more goes (`tie`).
+import { isSecret } from "@mini/types/pageAddress";
 import { historyUrlKey } from "./history";
 import type { HistoryEntry, Tab } from "./types";
 import { isWebUrl } from "./url";
@@ -27,10 +28,6 @@ export const emptyTrail = (): Trail => ({ used: 0, rows: new Map() });
 
 // ---------------------------------------------------------------- a page's address
 
-// The same two rules as `pageUrl` in ui/shell/src/state/projects.ts (projectTrail.test.ts holds them together).
-const SECRET = /(?:^|[_.-])(?:access|auth|authorization|code|credentials?|id_token|jwt|key|nonce|otp|pass|passwd|password|pwd|saml\w*|secret|session|sessionid|sid|sig|signature|state|ticket|token)$/i;
-const CAMEL_SECRET = /(?:Token|Secret|Password|Signature|Session|SessionId|Key)$/;
-
 const known = new Map<string, string | null>();
 /**
  * A page as the notes and the lists both name it: History's own way to tell two addresses apart, with every part of the query that
@@ -45,7 +42,7 @@ export function trailKey(url: string): string | null {
     if (url.includes("?")) {
       try {
         const u = new URL(url);
-        const names = [...u.searchParams.keys()].filter((k) => SECRET.test(k) || CAMEL_SECRET.test(k));
+        const names = [...u.searchParams.keys()].filter(isSecret);
         for (const k of names) u.searchParams.delete(k);
         if (names.length) clean = u.href;
       } catch { clean = ""; }
