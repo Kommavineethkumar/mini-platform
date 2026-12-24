@@ -66,7 +66,7 @@ export function PagePhoto({ contact, name, file, over, onFiles, onRemove }: Page
         title={has ? "Change or remove the photo" : "Add a photo. You can also paste a picture, or drop one here"}
         onClick={(e) => { if (!has) { choose(); return; } const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }); }}>
         <Face name={name} size={72} photo={contact.photo} />
-        <span class="pp-photo-mark" aria-hidden="true"><Icon name="image" size={13} /></span>
+        <span class="pp-photo-mark" aria-hidden="true"><Icon name="image" size={14} /></span>
       </button>
       <input ref={file} type="file" hidden accept={ACCEPT} aria-label="Choose a picture" onChange={(e) => { const files = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ""; if (files.length) onFiles(files); }} />
       {menu && <Popover x={menu.x} y={menu.y} width={200} label={`Photo of ${name}`} onClose={() => setMenu(null)}><PhotoRows has choose={choose} onRemove={() => { setMenu(null); onRemove(); }} /></Popover>}
