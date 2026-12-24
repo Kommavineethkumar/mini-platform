@@ -283,6 +283,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   openerrors: "When a command fails, lists the errors it named and opens each at its line.",
   stickycmd: "Shows which command printed what you are reading while you scroll back.",
   // Reader
+  pagebeside: "Keep one page of a PDF in view while you read on.",
+  copytable: "Copy a table from a PDF into a spreadsheet as real cells.",
   pdfchanges: "Compare two versions of a PDF and go to each change.",
   keyfacts: "Lists the dates, amounts, duties and contacts in a PDF.",
   termsexplained: "Rest on a term in a PDF to see how the PDF defines it.",

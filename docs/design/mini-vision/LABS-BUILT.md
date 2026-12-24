@@ -59,6 +59,8 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Cover secrets on screen | Terminal app setting `labsCoverSecrets` | The terminal itself, and More › Secrets covered | Off: a help, not a guarantee; not yet seen in a running Mini |
 | Share a recipe as a file | Recipes app setting `labsRecipeFile` | Recipes, open a recipe: More, and More in the header › Open a recipe file… | Off: checked with made-up files; not yet seen in a running Mini |
 | When a step fails | Recipes app setting `labsStepRetry` | Recipes, edit a recipe: under each step | Off: waiting and trying again checked with a stand-in clock; not yet seen in a running Mini |
+| Keep a page beside | Reader app setting `labsPageBeside` | Reader, More › Keep this page beside | Off: the layout around 800 px needs a look; not yet seen in a running Mini |
+| Copy a table as cells | Reader app setting `labsCopyTable` | Reader, point at a table, and More › Tables in this PDF | Off: small tables can be missed; not yet seen in a running Mini |
 
 | Gathered highlights | Browser app setting `labsGathered` | Browser, in Reader | Off: needs a check in a running Mini |
 | Stream | Agent app setting `labsStream` | Agent › Stream | Off: companions run models unasked; not yet seen in a running Mini |
