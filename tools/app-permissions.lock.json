@@ -91,7 +91,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.68.0",
+    "version": "1.69.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -562,7 +562,7 @@
     }
   },
   "dev.mini.remote": {
-    "version": "1.22.0",
+    "version": "1.23.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -617,7 +617,7 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.10.0",
+    "version": "0.11.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
