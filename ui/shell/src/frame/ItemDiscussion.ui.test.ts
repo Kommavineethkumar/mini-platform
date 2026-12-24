@@ -312,8 +312,9 @@ describe("a link to an item in a comment", () => {
     await show(); await open();
     expect(said()).toEqual(["An item in Canvas"]);
     await click(chips()[0]); await flush();
+    // What opens a link is loaded on the first press, which takes longer than a flush on a busy computer
+    await vi.waitFor(() => expect(toasts.value.map((t) => t.text)).toEqual(["That link is for a workspace you are not in."]), 4000);
     expect(openItems()).toEqual([]);
-    expect(toasts.value.map((t) => t.text)).toEqual(["That link is for a workspace you are not in."]);
   });
 
   it.each([
