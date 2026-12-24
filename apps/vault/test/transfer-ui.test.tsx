@@ -151,7 +151,7 @@ it("marks a login typed into the form with a password another new login already 
 
 it("refuses a 50 MB file without reading it, and a file that is not a password export without saving anything", async () => {
   await start();
-  await press("Import logins");
+  await press("Bring in passwords from a browser");
   const read = await pick("name,url,username,password\n", "passwords.csv", 50 * 1024 * 1024);
   expect(read).not.toHaveBeenCalled();
   expect(alertText()).toBe("This file is too large to import (over 10 MB). A password export is usually much smaller.");
@@ -182,7 +182,7 @@ it("when the import is stopped part way, says how many were added and how many w
     return created;
   });
   await start();
-  await press("Import logins");
+  await press("Bring in passwords from a browser");
   await pick(file);
   await press("Import 4 logins");
   const report = cardText();
@@ -197,7 +197,7 @@ it("when the import is stopped part way, says how many were added and how many w
 
 it("drops a file that is waiting for review when the app is hidden", async () => {
   await start();
-  await press("Import logins");
+  await press("Bring in passwords from a browser");
   await pick(file);
   expect(button("Import 4 logins")).toBeDefined();
   await act(async () => mock.handlers.visibility?.(false));
