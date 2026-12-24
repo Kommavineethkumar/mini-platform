@@ -4,6 +4,7 @@ import { Button, Checkbox, Dialog, Field, Icon, IconButton, Segmented, Select, S
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Category, type InputType, type Mode, type OnFail, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, STEP_EVENT, allowed, appInfo, setAllowedAction, validateRecipe } from "../core";
+import { followersOf, goneWords, renamedWords } from "../chain";
 import { EarlierVersions } from "./EarlierVersions";
 import { UNDO } from "../recentlyDeleted";
 import { KEPT_DAYS } from "../undo";
@@ -216,6 +217,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
     return made;
   };
 
+  const followers = recipe ? followersOf(routines, { recipeId: recipe.id }) : [];
   const deletable = recipe && !recipe.builtin ? recipe : undefined;
   const dependants = deletable ? routines.filter((r) => r.recipeId === deletable.id && r.enabled).length : 0;
   const remove = async () => {
@@ -263,6 +265,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
         </div>
       )}
       <Field label="Title" value={title} disabled={busy} onInput={(v) => setText("title", v)} onCompositionStart={() => startComposition("title")} onCompositionEnd={value => finishComposition("title", value)} placeholder="Summarise this page into a note" />
+      {recipe && title.trim() && title.trim() !== recipe.title && followers.length > 0 && <div class="rc-sub" role="status">{renamedWords(followers)}</div>}
       <Field label="Description" value={description} disabled={busy} onInput={(v) => setText("description", v)} onCompositionStart={() => startComposition("description")} onCompositionEnd={value => finishComposition("description", value)} placeholder="One line on what it does" />
       <div onCompositionStart={() => startComposition("prompt")} onCompositionEnd={event => {
         if (event.target instanceof HTMLTextAreaElement) finishComposition("prompt", event.target.value);
@@ -284,8 +287,9 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
           <Select<Category> label="Category" value={category} onChange={setCategory} options={[{ value: "notes", label: "Notes" }, { value: "browser", label: "Browser" }, { value: "developer", label: "Developer" }, { value: "team", label: "Team" }, { value: "other", label: "Other" }]} />
           <div>
             <div class="lbl">Icon</div>
-            <div style={{ display: "flex", gap: "var(--sp-05)", flexWrap: "wrap" }} role="radiogroup" aria-label="Icon">
-              {ICONS.map((n) => <IconButton key={n} icon={n} label={ICON_NAMES[n] ?? n} active={icon === n} onClick={() => setIcon(n)} />)}
+            {/* biome-ignore lint/a11y/useSemanticElements: a fieldset would bring a frame and a legend of its own; the caption is above */}
+            <div style={{ display: "flex", gap: "var(--sp-05)", flexWrap: "wrap" }} role="group" aria-label="Icon">
+              {ICONS.map((n) => <IconButton key={n} icon={n} label={ICON_NAMES[n] ?? n} active={icon === n} pressed={icon === n} onClick={() => setIcon(n)} />)}
             </div>
           </div>
         </div>
@@ -347,7 +351,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
       )}
       {confirmDelete && deletable && (
         <Dialog title="Delete this recipe?" width={420} onClose={cancelDelete}
-          sub={`"${deletable.title}" goes to Recently deleted, under More, where you can put it back for ${KEPT_DAYS} days.${dependants ? ` ${dependants === 1 ? "The routine that runs it is paused and keeps its history." : `The ${dependants} routines that run it are paused and keep their history.`}` : ""}`}
+          sub={`"${deletable.title}" goes to Recently deleted, under More, where you can put it back for ${KEPT_DAYS} days.${dependants ? ` ${dependants === 1 ? "The routine that runs it is paused and keeps its history." : `The ${dependants} routines that run it are paused and keep their history.`}` : ""}${followers.length ? ` ${goneWords(followers)}` : ""}`}
           footer={<><Button onClick={cancelDelete} disabled={busy}>Cancel</Button><Button kind="danger" icon="trash" onClick={remove} disabled={busy}>Delete recipe</Button></>} />
       )}
   </>);

@@ -23,8 +23,8 @@ import type { WeekDay } from "./week";
 import "./week.css";
 
 const EVENTS = "schedule.events.list.v1";
-/** Tasks shown under No date and under Later before "Show n more". */
-const CAP = 20;
+/** Tasks shown under No date and under Later, and under Slipped, before "Show n more". */
+const CAP = 20, SLIPPED_CAP = 40;
 const NARROW = "(max-width: 700px)";
 
 /** What a card shows here on top of what it shows on the board. */
@@ -159,12 +159,12 @@ export function WeekBoard(p: WeekBoardProps) {
 
   // ---- motion: the board's own, and another week settles in
   const rowsOf = (place: Place): Task[] => {
-    if (place === "slipped") return week.slipped;
+    if (place === "slipped") return capped("slipped", week.slipped);
     if (place === "rest") return restOpen || narrow ? [...capped("none", week.none), ...capped("before", week.before), ...capped("later", week.later)] : [];
     const d = [...week.over, ...week.days].find((x) => x.day === place);
     return d ? [...d.open, ...d.done] : [];
   };
-  const capped = (id: string, tasks: Task[]) => { const cap = caps.get(id) ?? CAP; return tasks.length > cap + 1 ? tasks.slice(0, cap) : tasks; };
+  const capped = (id: string, tasks: Task[]) => { const cap = caps.get(id) ?? (id === "slipped" ? SLIPPED_CAP : CAP); return tasks.length > cap + 1 ? tasks.slice(0, cap) : tasks; };
   const drawn: Place[] = narrow ? [shownPlace] : places.filter((x) => overOpen || !week.over.some((d) => d.day === x));
   const land = useBoardMotion(cols, drawn.map((id) => ({ id, cards: rowsOf(id).map((t) => t.id) })), JSON.stringify([p.view, monday, narrow && shownPlace]));
   const turns = useRef(0);
@@ -385,6 +385,10 @@ export function WeekBoard(p: WeekBoardProps) {
       </section>
     );
   };
+  const more = (id: string, tasks: Task[]) => {
+    const cut = capped(id, tasks).length;
+    return cut < tasks.length && <Button size="sm" kind="ghost" onClick={() => setCaps((c) => new Map(c).set(id, cut + 30))}>Show {Math.min(30, tasks.length - cut)} more</Button>;
+  };
   const slipped = () => (
     <section key="slipped" class={`col wk-slipped${lit("slipped") ? " over" : ""}`} aria-label={`Slipped, ${tasksWord(week.slipped.length)} past their date`} {...drop("slipped")}>
       <div class="col-head wk-head">
@@ -392,7 +396,7 @@ export function WeekBoard(p: WeekBoardProps) {
         <p class="wk-sub">Past their date</p>
         {offered && !plan && <Button size="sm" class="wk-spread" disabled={!!saving} onClick={propose}>{spread.label}</Button>}
       </div>
-      <div class="col-body">{cards(week.slipped, "Tasks past their date", true)}</div>
+      <div class="col-body">{cards(capped("slipped", week.slipped), "Tasks past their date", true)}{more("slipped", week.slipped)}</div>
     </section>
   );
   const group = (id: string, title: string, tasks: Task[], due: boolean) => {
@@ -400,7 +404,7 @@ export function WeekBoard(p: WeekBoardProps) {
     return <div class="wk-group" key={id}>
       <h4>{title} <span class="num wk-n">{tasks.length}</span></h4>
       {tasks.length > 0 && cards(cut, title, due)}
-      {cut.length < tasks.length && <Button size="sm" kind="ghost" onClick={() => setCaps((c) => new Map(c).set(id, cut.length + 30))}>Show {Math.min(30, tasks.length - cut.length)} more</Button>}
+      {more(id, tasks)}
     </div>;
   };
   const restWords = [week.none.length ? `No date ${week.none.length}` : "No date", week.before.length ? `Before ${week.before.length}` : "", week.later.length ? `Later ${week.later.length}` : ""].filter(Boolean).join(" · ");

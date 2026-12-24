@@ -224,6 +224,16 @@ describe("on a personal board", () => {
     expect(root.textContent).not.toContain("Dentist");
   });
 
+  it("draws a long Slipped a part at a time, and spreads all of it", async () => {
+    save(Array.from({ length: 60 }, (_, i) => task(`s${i}`, { due: "2026-12-10", order: i })));
+    await week();
+    expect([titles(slipped()).length, slipped()?.querySelector("h3")?.textContent]).toEqual([40, "Slipped 60"]);
+    await press(named("Show 20 more"));
+    expect(titles(slipped())).toHaveLength(60);
+    await press(named("Spread over this week"));
+    expect(named("Move 60 tasks")).toBeTruthy();
+  });
+
   it("filters as the board does, and says once that nothing matches", async () => {
     await week();
     const search = root.querySelector<HTMLInputElement>('input[type="search"]');

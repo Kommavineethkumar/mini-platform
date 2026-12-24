@@ -24,7 +24,8 @@ export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled,
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const page = useRef<HTMLDivElement>(null);
   useKeepFocus(page);
-  useListMotion(page, row.users.map((u) => u.id));
+  const prices = row.past.length ? [{ amount: sub.amount, currency: sub.currency, until: "" }, ...row.past] : [];
+  useListMotion(page, [...row.users.map((u) => u.id), ...prices.map((p) => `price ${p.until}`)]);
   const pick = (what: (row: Row) => void) => () => { setMenu(null); what(row); };
   const days = sub.cancelDays, uses = row.users.find((u) => u.id === me.id)?.uses;
   const facts = [
@@ -57,6 +58,10 @@ export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled,
           <Button size="sm" pressed={uses === false} onClick={() => onUse(row, uses === false ? undefined : false)}>I don't need it</Button></fieldset>}
       </section>}
       <dl class="bi-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      {prices.length > 0 && <section>
+        <h3 class="bi-group">Prices</h3>
+        <ul class="bi-prices">{prices.map((p, i) => <li key={p.until} data-flip-key={`price ${p.until}`}><span>{p.until ? `Until ${fullDate(p.until)}` : `Since ${fullDate(row.past[0]?.until ?? "")}`}</span><span class="num">{sayPrice(p.amount, p.currency, i === 0 && sub.varies)}</span></li>)}</ul>
+      </section>}
       {sub.about && <section><h3 class="bi-group">Good to know</h3><p class="bi-note">{sub.about}</p></section>}
       <p class="hint">{`Everyone in ${team} sees this page. Bills never pays or cancels anything itself${isLong(sub) || over ? "." : ", and does not ask about one that is paid this often."}`}</p>
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${sub.name}`} onClose={() => setMenu(null)}>
