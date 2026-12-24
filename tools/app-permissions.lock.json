@@ -261,7 +261,7 @@
     }
   },
   "dev.mini.focus": {
-    "version": "0.14.0",
+    "version": "0.15.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
