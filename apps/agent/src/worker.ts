@@ -45,6 +45,7 @@ import { botMemoryKey, clearBotMemoryFor, deleteBotMemoryEntry, flattenBotMemory
 import { botMemCustomsNote, botMemoryFor } from "./core/customs-botmem";
 import { runBotSandboxTest } from "./core/bot-test";
 import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, markTriggerMaker, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, portableBotIdentity } from "./core/bot-limits";
+import { boardForgetter } from "./core/liveboard/forget";
 import { deliverEdits, parseEdit } from "./core/liveboard/inbox";
 import { MAX_EDITS, type BoardEdit } from "./core/liveboard/types";
 import { liveBoardOptions } from "./core/liveboard/view";
@@ -257,6 +258,12 @@ async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
  * (`agent`, `external`). Undefined for the owner: the person, Mini itself, and the Agent's own view and worker (a model's run
  * reaches the host as `agent`).
  */
+/** What a run said since the person last wrote to it. A reader that shows their words between its answers needs the last one alone. */
+function saidSince(run: Pick<Run, "segments">): string {
+  const at = run.segments.map((s) => s.type).lastIndexOf("steer");
+  return run.segments.slice(at + 1).flatMap((s) => (s.type === "text" ? [s.text] : [])).join("\n\n").trim();
+}
+
 function notOwner(ctx: WorkerCtx): string | undefined {
   const a = ctx.actor as { kind?: string; appId?: string } | undefined;
   if (a?.kind === "user" || a?.kind === "system" || (a?.kind === "app" && a.appId === AGENT_APP_ID)) return undefined;
@@ -2615,7 +2622,7 @@ export default {
     if (jsonSize(input.pack) > MAX_PACK_BYTES) throw invalid(`pack must be at most ${MAX_PACK_BYTES / 1024} KB`);
     if (input.dryRun !== undefined && typeof input.dryRun !== "boolean") throw invalid("dryRun must be true or false");
     const kv = createWorkerPlatform(ctx).store;
-    const store = new AgentStore(kv);
+    const store = new AgentStore(kv, { onDeleted: boardForgetter(kv, (action, input) => ctx.invoke(action, input)) });
     const summaries = (await store.listConversations()).filter((c) => c.bot);
     const existing = (await Promise.all(summaries.map((c) => store.getConversation(c.id).catch(() => undefined)))).filter((c): c is Conversation => !!c?.bot);
     const result = importBotPack(input.pack, { existing, newId: (prefix) => (prefix === "bot" ? `bot_${globalThis.crypto.randomUUID()}` : newId(prefix)) });
@@ -2718,7 +2725,7 @@ export default {
       throw Object.assign(new Error(r.run.error ?? "The agent run failed."), { code: "upstream_error", detail: { runId: r.run.id } });
     }
     return {
-      ...(gate.withhold ? { text: "", resultsHeld: true as const } : { text: r.text }),
+      ...(gate.withhold ? { text: "", resultsHeld: true as const } : { text: (input.live === true && !notOwner(ctx) && saidSince(r.run)) || r.text }),
       runId: r.run.id,
       conversationId: r.conversation.id,
       status: r.run.status,
@@ -2910,7 +2917,7 @@ export default {
       ...(held ? { resultsHeld: true as const } : {}),
       ...(over && !held && text ? { text: text.length > 8000 ? `${text.slice(0, 8000)}…` : text } : {}),
       // The person's own window shows an answer as it is written. No app, agent or phone card gets words before the end.
-      ...(!over && text && input?.live === true && ctx.actor?.kind === "user" ? { soFar: text.length > 8000 ? `${text.slice(0, 8000)}…` : text } : {}),
+      ...(!over && input?.live === true && ctx.actor?.kind === "user" && saidSince(run) ? { soFar: saidSince(run).slice(0, 8000) } : {}),
       ...(run.error ? { error: run.error } : {}),
       steps: workSteps(run),
       // What it wrote, once it has finished: with its text, not before (D63).

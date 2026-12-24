@@ -1,6 +1,7 @@
 // What "About this app" says (docs/design/builder-no-code.md, part 2): the app described in one place from the app itself, so
 // it can never say something the package does not do. Pure: no DOM, no Preact.
 import { type PlanView, planForPeople, viewsOf } from "./app/planread";
+import { jobsOf } from "./app/jobs";
 import type { TableSpec } from "./app/records";
 import { surfaceNotes, surfacesOf } from "./app/surfaces";
 import { AUTO_GRANTED, review } from "./capabilities";
@@ -26,20 +27,21 @@ export function keptThings(app: Pick<AppDraft, "html">): Kept[] {
 }
 
 /** One thing the app could do in Mini and does not yet: pressing it writes the ask in the chat box, never sends it. */
-export interface Offer { key: "records" | "widget" | "add" | "reminders"; label: string; ask: string }
+export interface Offer { key: "records" | "widget" | "add" | "reminders" | "jobs"; label: string; ask: string }
 
 const OFFERS: readonly Offer[] = [
   { key: "records", label: "Let the Agent look things up", ask: "Keep what this app stores as records, so Mini's Agent can look them up, add to them and change them." },
   { key: "widget", label: "Show it on the Dashboard", ask: "Add a widget for the Dashboard that shows the most useful number or list from this app." },
   { key: "add", label: "Add to it from anywhere", ask: "Let me add to this app from Mini's search and the Agent, one line at a time." },
   { key: "reminders", label: "Remind me", ask: "Remind me with a notification when something in this app is due." },
+  { key: "jobs", label: "Do work by itself", ask: "Every weekday morning at 9, go through what this app keeps and tell me what needs doing that day." },
 ];
 
 /** What Mini can do with the app now, in sentences, and what it could do if asked. */
 export function inMini(app: Pick<AppDraft, "html">): { now: string[]; offers: Offer[] } {
   const uses = surfacesOf(app.html);
   const has: Record<Offer["key"], boolean> = {
-    records: Boolean(uses.tables?.length), widget: uses.widget, add: uses.inbox, reminders: uses.reminders,
+    records: Boolean(uses.tables?.length), widget: uses.widget, add: uses.inbox, reminders: uses.reminders, jobs: jobsOf(app.html).length > 0,
   };
   return { now: surfaceNotes(app), offers: OFFERS.filter((o) => !has[o.key]) };
 }

@@ -1,12 +1,12 @@
 // What the person put in the menu bar popover (and so the notch island): placed widgets, pinned quick actions, and the apps whose
 // activities or status items they hid there. One core setting, saved the way the top bar saves its choices. The glance relay
 // (glanceBoot.ts) turns this into what is drawn; nothing here draws.
-import { signal } from "@preact/signals";
+import { computed, signal } from "@preact/signals";
 import type { Manifest } from "@mini/types";
 import { supportsPlacement } from "@mini/types";
 import { api } from "../api/client";
 import { GLANCE_ACTIONS_MAX, GLANCE_WIDGETS_MAX } from "./glanceModel";
-import { eventTaps, readSetting, failToast, toast } from "./store";
+import { appById, eventTaps, readSetting, failToast, toast } from "./store";
 
 export const MENUBAR_KEY = "menubar.surface";
 
@@ -14,6 +14,8 @@ export interface MenubarWidgetRef { app: string; widget: string }
 export interface MenubarActionRef { appId: string; id: string }
 export interface MenubarPrefs {
   widgets: MenubarWidgetRef[];
+  /** Widgets shown without being placed (`MENUBAR_DEFAULT_WIDGETS`) that the person turned off. Absent when there are none. */
+  offWidgets?: MenubarWidgetRef[];
   actions: MenubarActionRef[];
   /** Apps whose live activities are kept out of the menu bar. */
   hideActivities: string[];
@@ -22,6 +24,15 @@ export interface MenubarPrefs {
 }
 export type MenubarHideKind = "activities" | "status";
 export const EMPTY_MENUBAR: MenubarPrefs = { widgets: [], actions: [], hideActivities: [], hideStatus: [] };
+/**
+ * Shown until the person turns them off in Customize, each only while it has something to say (glanceBoot.ts `glanceWidgets`): the
+ * next event, the focus timer and my tasks. In the order they are drawn.
+ */
+export const MENUBAR_DEFAULT_WIDGETS: readonly MenubarWidgetRef[] = [
+  { app: "dev.mini.schedule", widget: "next" },
+  { app: "dev.mini.focus", widget: "active" },
+  { app: "dev.mini.teamboard", widget: "my-open" },
+];
 const HIDDEN_MAX = 200;
 const ID_MAX = 200;
 
@@ -47,10 +58,12 @@ export function parseMenubarPrefs(raw: unknown): MenubarPrefs {
   const r = rec(raw);
   if (!r) return EMPTY_MENUBAR;
   const arr = (v: unknown) => (Array.isArray(v) ? v : []);
-  const widgets = arr(r.widgets).flatMap((x) => { const o = rec(x); return o && id(o.app) && id(o.widget) ? [{ app: o.app, widget: o.widget }] : []; });
+  const refs = (v: unknown) => arr(v).flatMap((x) => { const o = rec(x); return o && id(o.app) && id(o.widget) ? [{ app: o.app, widget: o.widget }] : []; });
+  const off = uniq(refs(r.offWidgets), wKey, HIDDEN_MAX);
   const actions = arr(r.actions).flatMap((x) => { const o = rec(x); return o && id(o.appId) && id(o.id) ? [{ appId: o.appId, id: o.id }] : []; });
   return {
-    widgets: uniq(widgets, wKey, GLANCE_WIDGETS_MAX),
+    widgets: uniq(refs(r.widgets), wKey, GLANCE_WIDGETS_MAX),
+    ...(off.length ? { offWidgets: off } : {}),
     actions: uniq(actions, aKey, GLANCE_ACTIONS_MAX),
     hideActivities: uniq(arr(r.hideActivities).filter(id), (x) => x, HIDDEN_MAX),
     hideStatus: uniq(arr(r.hideStatus).filter(id), (x) => x, HIDDEN_MAX),
@@ -62,12 +75,40 @@ export const menubarActionsFull = (p: MenubarPrefs) => p.actions.length >= GLANC
 export const hasMenubarWidget = (p: MenubarPrefs, w: MenubarWidgetRef) => p.widgets.some((x) => wKey(x) === wKey(w));
 export const hasMenubarAction = (p: MenubarPrefs, a: MenubarActionRef) => p.actions.some((x) => aKey(x) === aKey(a));
 
-/** The same prefs back when the widget is already there or the menu bar is full. */
-export function addMenubarWidget(p: MenubarPrefs, w: MenubarWidgetRef): MenubarPrefs {
-  return hasMenubarWidget(p, w) || menubarWidgetsFull(p) ? p : { ...p, widgets: [...p.widgets, { app: w.app, widget: w.widget }] };
+type WidgetApp = { enabled: boolean; manifest: Pick<Manifest, "widgets"> };
+/** Installed apps by id, as the store keeps them. */
+export type WidgetApps = ReadonlyMap<string, WidgetApp>;
+const same = (a: MenubarWidgetRef, b: MenubarWidgetRef) => wKey(a) === wKey(b);
+export const isMenubarDefaultWidget = (w: MenubarWidgetRef) => MENUBAR_DEFAULT_WIDGETS.some((d) => same(d, w));
+/** The default widgets that can be drawn now: their app is installed, on, and lets them be placed here. */
+const offered = (apps: WidgetApps) => MENUBAR_DEFAULT_WIDGETS.filter((d) => {
+  const a = apps.get(d.app);
+  return !!a?.enabled && !!a.manifest.widgets?.some((w) => w.id === d.widget && supportsPlacement(w, "menubar"));
+});
+
+/**
+ * The choices as they take effect: what the person placed, then the default widgets they did not turn off, while there is room.
+ * What is drawn, counted and called full is read from this; what is saved is the plain choices, so a default never becomes one.
+ */
+export function withMenubarDefaults(p: MenubarPrefs, apps: WidgetApps): MenubarPrefs {
+  const add = offered(apps).filter((d) => !hasMenubarWidget(p, d) && !p.offWidgets?.some((x) => same(x, d)));
+  return add.length && !menubarWidgetsFull(p) ? { ...p, widgets: [...p.widgets, ...add].slice(0, GLANCE_WIDGETS_MAX) } : p;
 }
-export function removeMenubarWidget(p: MenubarPrefs, w: MenubarWidgetRef): MenubarPrefs {
-  return hasMenubarWidget(p, w) ? { ...p, widgets: p.widgets.filter((x) => wKey(x) !== wKey(w)) } : p;
+const withOff = ({ offWidgets: _was, ...p }: MenubarPrefs, off: MenubarWidgetRef[]): MenubarPrefs => (off.length ? { ...p, offWidgets: uniq(off, wKey, HIDDEN_MAX) } : p);
+
+/** The same prefs back when the widget is already there or the menu bar is full. A default widget is only no longer off. */
+export function addMenubarWidget(p: MenubarPrefs, w: MenubarWidgetRef): MenubarPrefs {
+  if (hasMenubarWidget(p, w) || menubarWidgetsFull(p)) return p;
+  if (!isMenubarDefaultWidget(w)) return { ...p, widgets: [...p.widgets, { app: w.app, widget: w.widget }] };
+  const off = p.offWidgets ?? [];
+  return off.some((x) => same(x, w)) ? withOff(p, off.filter((x) => !same(x, w))) : p;
+}
+/** `apps` says which default widgets had no room: they stay out, so taking one widget away never brings another in. */
+export function removeMenubarWidget(p: MenubarPrefs, w: MenubarWidgetRef, apps: WidgetApps = new Map()): MenubarPrefs {
+  const shown = withMenubarDefaults(p, apps);
+  if (!hasMenubarWidget(shown, w)) return p;
+  const out = offered(apps).filter((d) => same(d, w) || !hasMenubarWidget(shown, d));
+  return withOff({ ...p, widgets: p.widgets.filter((x) => !same(x, w)) }, [...(p.offWidgets ?? []), ...out]);
 }
 export function pinMenubarAction(p: MenubarPrefs, a: MenubarActionRef): MenubarPrefs {
   return hasMenubarAction(p, a) || menubarActionsFull(p) ? p : { ...p, actions: [...p.actions, { appId: a.appId, id: a.id }] };
@@ -81,7 +122,7 @@ export function setMenubarAppShown(p: MenubarPrefs, appId: string, kind: Menubar
   if (shown === !has) return p;
   return { ...p, [field]: shown ? p[field].filter((x) => x !== appId) : [...p[field], appId] };
 }
-export const isMenubarDefault = (p: MenubarPrefs) => !p.widgets.length && !p.actions.length && !p.hideActivities.length && !p.hideStatus.length;
+export const isMenubarDefault = (p: MenubarPrefs) => !p.widgets.length && !p.offWidgets?.length && !p.actions.length && !p.hideActivities.length && !p.hideStatus.length;
 
 type ManifestOf = (appId: string) => Pick<Manifest, "widgets" | "topbar"> | undefined;
 
@@ -104,6 +145,9 @@ export function placedInMenubar(p: MenubarPrefs, manifestOf: ManifestOf): { widg
 // ---------------------------------------------------------------- state
 
 export const menubarPrefs = signal<MenubarPrefs>(EMPTY_MENUBAR);
+
+/** The choices as they take effect with the apps installed now (`withMenubarDefaults`). */
+export const menubarChoices = computed(() => withMenubarDefaults(menubarPrefs.value, appById.value));
 
 let wired = false;
 /** Read the saved choices and keep them fresh (another window may change them). */
@@ -131,7 +175,7 @@ export async function saveMenubar(next: MenubarPrefs): Promise<void> {
   menubarPrefs.value = next;
   try { await api.saveCoreSettings({ [MENUBAR_KEY]: isMenubarDefault(next) ? null : next }); } catch (e) { menubarPrefs.value = before; failToast(e); }
 }
-/** Nothing placed, nothing pinned, nothing hidden. */
+/** Nothing placed, nothing pinned, nothing hidden, and the default widgets back. */
 export const resetMenubar = () => saveMenubar(EMPTY_MENUBAR);
 
 // ---------------------------------------------------------------- the Customize dialog's rows
@@ -144,7 +188,7 @@ export interface CustomizeRows {
 }
 type AppLike = { id: string; enabled: boolean; manifest: Pick<Manifest, "name" | "widgets" | "topbar" | "capabilities"> };
 
-/** Everything the dialog offers, from the apps that are installed and on. Pure. */
+/** Everything the dialog offers, from the apps that are installed and on. `p` is the choices as they take effect. Pure. */
 export function customizeRows(p: MenubarPrefs, apps: readonly AppLike[]): CustomizeRows {
   const on = apps.filter((a) => a.enabled);
   return {

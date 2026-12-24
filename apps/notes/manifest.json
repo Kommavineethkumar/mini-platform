@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -175,7 +175,16 @@
           "notes": {
             "type": "array",
             "items": {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "title": {"type": "string"},
+                "text": {"type": "string"},
+                "kind": {"type": "string"},
+                "pinned": {"type": "boolean"},
+                "createdAt": {"type": "number", "description": "ms time"},
+                "updatedAt": {"type": "number", "description": "ms time"}
+              }
             }
           }
         },
@@ -224,7 +233,17 @@
           "notes": {
             "type": "array",
             "items": {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "title": {"type": "string"},
+                "text": {"type": "string"},
+                "kind": {"type": "string"},
+                "pinned": {"type": "boolean"},
+                "createdAt": {"type": "number", "description": "ms time"},
+                "updatedAt": {"type": "number", "description": "ms time"},
+                "snippet": {"type": "string", "description": "the words around the match"}
+              }
             }
           }
         },
@@ -262,7 +281,16 @@
         "type": "object",
         "properties": {
           "note": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "id": {"type": "string"},
+              "title": {"type": "string"},
+              "text": {"type": "string"},
+              "kind": {"type": "string"},
+              "pinned": {"type": "boolean"},
+              "createdAt": {"type": "number", "description": "ms time"},
+              "updatedAt": {"type": "number", "description": "ms time"}
+            }
           }
         },
         "required": [
@@ -1091,7 +1119,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, nothing is copied into Notes. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule",
+      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, nothing is copied into Notes. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down",
       "actions": [
         "*.kept.list.v1",
         "*.kept.about.v1",
@@ -1102,7 +1130,9 @@
         "moldable.notebook.run.v1",
         "moldable.notebook.stop.v1",
         "moldable.notebook.runs.v1",
-        "recipes.note.schedule.v1"
+        "recipes.note.schedule.v1",
+        "portal.page.publish.v1",
+        "portal.page.takeDown.v1"
       ]
     }
   ],

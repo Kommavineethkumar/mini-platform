@@ -1071,6 +1071,8 @@ export type RecipesActions = {
   "recipes.routine.restore.v1": { input: { id: string; keptAt: number }; output: { routine: Routine; undo?: RecipesUndo } };
   "recipes.activity.v1": { input: { day?: "today" | "yesterday"; tzOffsetMinutes?: number }; output: { text: string; count: number; apps: string[] } };
   "recipes.widget.next.v1": { input: { limit?: number } | undefined; output: RoutinesWidget };
+  "recipes.launcher.recipes.v1": { input: Record<string, never> | undefined; output: import("@mini/types").LauncherAnswer };
+  "recipes.launcher.routines.v1": { input: Record<string, never> | undefined; output: import("@mini/types").LauncherAnswer };
   "recipes.note.run.v1": { input: NoteRunInput; output: RunOutput };
   "recipes.note.stop.v1": { input: { runKey: string }; output: { stopping: boolean } };
   "recipes.note.runs.v1": { input: { noteId: string }; output: { runs: RunRecord[]; schedule: NoteScheduleView | null } };

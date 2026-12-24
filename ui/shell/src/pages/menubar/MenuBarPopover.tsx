@@ -11,6 +11,7 @@ import type { GlanceAskTo, GlanceBot } from "../../state/glanceChat";
 import { type GlanceModel, menubarActivities } from "../../state/glanceModel";
 import { glance, sendGlanceAct } from "../../state/glancePresenter";
 import { formatChord, osOf } from "../../state/shortcutsModel";
+import type { Attachment } from "./attach";
 import { AskBox } from "./AskBox";
 import { ControlPanel } from "./ControlPanel";
 import { Conversation, lastAsked } from "./Conversation";
@@ -152,6 +153,8 @@ export function MenuBarPopover() {
   const [mode, setMode] = useState<GlanceAskTo>("agent");
   // What is typed and not sent stays while the window is hidden: a click outside closes it, and must not lose the words.
   const [text, setText] = useState("");
+  // Copied things wait in this window only: they are let go with it, a minute after it closes.
+  const [files, setFiles] = useState<readonly Attachment[]>([]);
   // The desktop lets the hidden window go after a while, so what it is left with is handed to the main shell, and a new window starts
   // from that. It is taken up once, before the person has done anything in this one.
   const fresh0 = useRef(true);
@@ -159,6 +162,8 @@ export function MenuBarPopover() {
   // The desktop learns of a lock before the main shell republishes: a model made for an unlocked session is not drawn then.
   const model = glance.value && (!snap.locked || glance.value.audience === "locked") ? glance.value : null;
   const locked = snap.locked || model?.audience === "locked";
+  // What was copied may be private: a lock puts it away, as it does what was asked.
+  useEffect(() => { if (locked) setFiles([]); }, [locked]);
   const chat = !locked ? model?.chat : undefined;
   const modes = (!locked && model?.ask) || [];
   // Who the conversation is with: Mini, or a bot. The one held may be with someone else than the one picked just now.
@@ -285,7 +290,7 @@ export function MenuBarPopover() {
   const others = running - (chat?.busy ? 1 : 0);
   const line = !inChat || pauseLeft(snap.pausedUntil, Date.now()) ? state : others > 0 ? `${others} more running` : who?.line ?? "Your conversation";
   const face: MiniMood = locked || paused ? "paused" : waiting > 0 ? "needs-you" : chat?.busy ? "thinking" : running > 0 ? "working" : "idle";
-  const box = { modes, text, onText: setText, inputRef: input, voice: !!model?.voice, onVoice: () => sendMenubarAction("voice") };
+  const box = { modes, text, onText: setText, files, onFiles: setFiles, inputRef: input, voice: !!model?.voice, onVoice: () => sendMenubarAction("voice") };
   const fresh = !!model && glanceIsQuiet(model) && !model.recent?.length && !model.made && !chat && !model.widgets.length && !model.status.length;
 
   return (
@@ -363,7 +368,7 @@ export function MenuBarPopover() {
             {model ? (
               <>
                 <NeedsYou model={model} />
-                <WorkingNow model={model} />
+                <WorkingNow model={model} withRows />
                 {chat && (
                   <button type="button" class="mb-row is-held" onClick={() => pick(chat.with ?? null)}>
                     <Icon name="agent" size={15} />

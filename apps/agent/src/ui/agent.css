@@ -230,6 +230,9 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 @container ag-composer (max-width: 840px) {
   .composer .pick-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
+@container ag-composer (max-width: 560px) {
+  .composer .talk-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 @container ag-composer (max-width: 500px) {
   .composer:not(.hero) .bar { flex-wrap: wrap; }
   .composer:not(.hero) .bar > .pick-model { flex: 999 1 0%; min-width: calc(var(--sp-12) * 2); max-width: max-content; }
@@ -1507,7 +1510,8 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-hero .ag-head .ib:hover:not(:disabled) { background: rgba(8,10,6,.62); }
 .ag-hero .ag-head .crumb, .ag-hero .ag-head .crumb-sep, .ag-hero .ag-head .title { color: var(--on-art); text-shadow: 0 1px 2px rgba(0,0,0,.55); }
 .ag-hero .ag-session-error { margin-top: 56px; }
-.composer-wrap.hero { --hero-grow: 0px; flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: var(--sp-6) var(--sp-6) calc(24px + var(--safe-bottom)); }
+/* It starts under the header's floating buttons (.ag-hero .ag-head), so a note above the message box never slides beneath them. */
+.composer-wrap.hero { --hero-grow: 0px; flex: 1; min-height: 0; margin-top: 44px; overflow-y: auto; display: flex; flex-direction: column; padding: var(--sp-2) var(--sp-6) calc(24px + var(--safe-bottom)); }
 /* The stack is centred by two equal spacers. What the message box grows by as it is typed in (--hero-grow, set by
    Composer.tsx) is taken back from the lower spacer, so the stack is centred on its idle height and grows downwards
    only: typing a second line never moves the card up. */
@@ -1562,7 +1566,7 @@ button.todo-strip:hover { background: var(--hover); }
 .hero-bot-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 @media (max-width: 719px) {
-  .composer-wrap.hero { padding: var(--sp-4) var(--sp-3) calc(16px + var(--safe-bottom)); }
+  .composer-wrap.hero { margin-top: 48px; padding: var(--sp-1) var(--sp-3) calc(16px + var(--safe-bottom)); }
   .composer.hero { border-radius: 18px; padding: var(--sp-4) var(--sp-4) var(--sp-25); }
   .composer.hero .drop-hint { border-radius: 18px; }
   .composer.hero textarea { font-size: var(--fs-head); }
@@ -1781,7 +1785,6 @@ button.todo-strip:hover { background: var(--hover); }
 .bd-dot.done { background: var(--ok); }
 .bd-note { display: flex; align-items: center; gap: var(--sp-1); color: var(--warn-ink); }
 .bd-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.bd-toggle { display: inline-flex; align-items: center; gap: var(--sp-1); }
 
 /* Labs: Porthole (labsPorthole): a card for the run, with its plan, a window onto where it acts, and Stop. */
 .ph-card { background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); border-radius: var(--c-card-r, var(--r-2xl)); padding: var(--sp-2) var(--sp-25); animation: ph-in var(--dur-base, .18s) var(--ease, ease-out); }
@@ -2139,7 +2142,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-find-chip { border: 0; border-radius: var(--r-pill); padding: var(--sp-05) var(--sp-15); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-micro); cursor: pointer; }
 .ag-find-chip:hover { background: var(--hover); color: var(--ink); }
 .ag-find-chip.on { background: var(--fill2); color: var(--ink); }
-.ag-find-chip:focus-visible { outline: 2px solid var(--agent); outline-offset: 1px; }
+.ag-find-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 ::highlight(ag-find) { background-color: var(--agent-wash); color: var(--ink); }
 /* Where today's spending is heading (labs: labsSpendPace; spendPaceModel.ts): what was spent, and the rest of the day at this pace. */
 .spend-pace { display: grid; gap: var(--sp-1); }
