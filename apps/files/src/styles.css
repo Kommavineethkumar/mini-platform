@@ -137,7 +137,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .quick-filters {
   display: flex;
   gap: var(--sp-05);
-  padding: 0 var(--sp-2) 7px;
+  /* The row scrolls sideways, so it clips: this keeps a chip's focus ring whole, where its top was cut. */
+  margin-top: calc(-1 * var(--sp-1));
+  padding: var(--sp-1) var(--sp-2) 7px;
   border-bottom: 1px solid var(--hair);
   overflow-x: auto;
   flex: none;
