@@ -2,7 +2,8 @@
    `isolation` gives the scrolling page its own layer: without one, WebKit left its first text (or the whole sheet) unpainted
    until something else changed on it. */
 .capture {
-  display: flex; flex-direction: column; gap: var(--sp-4); height: 100%; min-width: 0; box-sizing: border-box; overflow: auto; isolation: isolate;
+  display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--sp-4); /* a grid: in a flex column WebKit counts a legend's height twice and leaves that much room under its group */
+  height: 100%; min-width: 0; box-sizing: border-box; overflow: auto; isolation: isolate;
   padding: var(--sp-4); max-width: 520px; font-family: var(--font); background: var(--ground); color: var(--ink);
 }
 .capture-head h1 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
