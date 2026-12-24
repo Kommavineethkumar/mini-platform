@@ -2415,12 +2415,12 @@ export const LABS: readonly Lab[] = [
   // Portal hub: Apps that grow (portal.html "Apps that grow"; CRITIQUE row 2/2/4). Library › Installed shows each app as a tile
   // whose size follows how often it is opened and how long it has your focus on this device, fading after two unused weeks and
   // wilting after six, each with a sentence saying why (state/grow.ts, growStore.ts, pages/library/Garden.tsx). A wilted app offers
-  // "Remove it?", which only opens its own Uninstall and confirmation. Nothing is removed, disabled or hidden on its own, and usage
+  // "Uninstall it?", which only opens its own Uninstall and confirmation. Nothing is removed, disabled or hidden on its own, and usage
   // stays on this device (the hub's org-wide admin view is not built).
   {
     id: "grow",
     name: "Apps sized by use",
-    sentence: "Tiles grow with how often and how long you use an app, and fade when you stop. After six weeks one may ask \"Remove it?\", but only you can remove it. What Mini notes about your use stays on this device and is never sent.",
+    sentence: "Tiles grow with how often and how long you use an app, and fade when you stop. After six weeks one may ask \"Uninstall it?\", but only you can uninstall it. What Mini notes about your use stays on this device and is never sent.",
     where: "Library › Installed (Garden), and the sidebar's app buttons",
     switch: { kind: "core", key: "labs.grow" },
     place: "library",

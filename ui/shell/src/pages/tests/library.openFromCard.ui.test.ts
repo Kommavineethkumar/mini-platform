@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// An app that is already here opens from its own card in Library › Apps; one that is not still says Get.
+// An app that is already here opens from its own card in Library › Apps; one that is not still says Install.
 import { afterEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -24,11 +24,11 @@ const show = (apps: ShellApp[]) => act(() => render(h(CatalogGrid, {
   onOpen: vi.fn(), onGet: vi.fn(), onUpdate: vi.fn(),
 } as never), root));
 
-it("opens an installed app from its card, and offers Get for the rest", () => {
+it("opens an installed app from its card, and offers Install for the rest", () => {
   const opened = vi.spyOn(launcher, "openApp").mockImplementation(() => {});
   const notes = app("Notes");
   show([notes]);
-  expect(labels()).toEqual(["Open Notes", "Get Timer"]);
+  expect(labels()).toEqual(["Open Notes", "Install Timer"]);
   act(() => { root.querySelector<HTMLButtonElement>('button[aria-label="Open Notes"]')?.click(); });
   expect(opened).toHaveBeenCalledWith(notes);
 });
@@ -36,7 +36,7 @@ it("opens an installed app from its card, and offers Get for the rest", () => {
 it("just says Installed when there is nothing to open: no screen, or switched off", () => {
   for (const o of [{ enabled: false }, { manifest: { name: "Notes", views: [] } }]) {
     show([app("Notes", o)]);
-    expect(labels()).toEqual(["Get Timer"]);
+    expect(labels()).toEqual(["Install Timer"]);
     expect(root.textContent).toContain("Installed");
   }
 });
