@@ -1,10 +1,14 @@
 // A page's find hits as boxes over its picture. The layer sits between the canvas and the text layer, so selection and
 // links stay above it, and it takes no pointer events. Only geometry is inline (it is data); the look is the stylesheet's.
 import type { JSX } from "preact";
+import { joinLines, locatePassage, type Passage } from "../labs/passage";
+import type { PageItems } from "../pdf";
 import type { ItemRange, PageMatch } from "./find";
 
 /** A marked box in fractions of the page box; `current` for the match the reader is on. */
-export interface MarkRect { x: number; y: number; w: number; h: number; current: boolean }
+export interface MarkRect { x: number; y: number; w: number; h: number; current: boolean;
+  /** A line of a whole passage lit by one of the Labs tools (labs/passage.ts), rather than a match. */
+  passage?: true }
 
 /** The most boxes one page draws. A page can hold far more matches than anyone reads, and every box is a DOM node. */
 export const MAX_PAGE_MARKS = 2000;
@@ -18,7 +22,7 @@ export function MarksLayer({ rects }: { rects: MarkRect[] }): JSX.Element {
   if (rects.length === 0) return <></>;
   return (
     <div class="marksLayer" aria-hidden="true" style={LAYER_STYLE}>
-      {rects.map((r, i) => <div key={i} class={r.current ? "mark current" : "mark"} style={markStyle(r)} />)}
+      {rects.map((r, i) => <div key={i} class={`mark${r.current ? " current" : ""}${r.passage ? " passage" : ""}`} style={markStyle(r)} />)}
     </div>
   );
 }
@@ -78,4 +82,15 @@ export function marksFor(textDivs: readonly HTMLElement[], matches: readonly Pag
     for (const r of rectsFor(textDivs, m.ranges, pageEl).slice(0, budget - others)) { out.push({ ...r, current: false }); others++; }
   }
   return out;
+}
+
+/** The boxes of one lit passage: its lines, with the words that matter most in it marked as the current ones. With no such
+ *  words the lines themselves are current, so going to the passage always has something to bring to the middle. */
+export function passageMarks(textDivs: readonly HTMLElement[], items: PageItems, passage: Passage, pageEl: HTMLElement): MarkRect[] {
+  const at = locatePassage(items, passage);
+  const lines = joinLines(rectsFor(textDivs, at.text, pageEl)), words = joinLines(rectsFor(textDivs, at.marks, pageEl));
+  return [
+    ...lines.map((r) => ({ ...r, current: !words.length, passage: true as const })),
+    ...words.map((r) => ({ ...r, current: true })),
+  ].slice(0, MAX_PAGE_MARKS);
 }

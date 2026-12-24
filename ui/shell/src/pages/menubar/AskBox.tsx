@@ -2,7 +2,7 @@
 // (state/glancePresenter.ts); the main shell runs them (state/glanceAsk.ts) and publishes what comes of it.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Ref } from "preact";
-import { Icon, IconButton } from "@mini/kit";
+import { Button, Icon, IconButton } from "@mini/kit";
 import { askProblem, type GlanceAskTo } from "../../state/glanceChat";
 import { sendGlanceAct } from "../../state/glancePresenter";
 
@@ -61,13 +61,22 @@ export function AskBox({ modes, mode, onMode, text, onText, busy, voice, onVoice
     setHeld(false);
     if (hold === "done") void send();
   }, [held, busy, hold]);
+  /** Held words, handed to the run that is going instead of waiting for its answer. */
+  const sendNow = async () => {
+    if (sending.current || !text.trim() || problem) return;
+    sending.current = true;
+    setError("");
+    const r = await sendGlanceAct({ kind: "steer", text: text.trim() });
+    sending.current = false;
+    if (r.ok) { setHeld(false); onText(""); inputRef.current?.focus(); } else setError(r.message || "That did not work.");
+  };
   const step = (by: number) => { const at = modes.indexOf(mode), next = modes[(at + by + modes.length) % modes.length]; if (next) onMode?.(next); return next; };
   return (
     <form class="mb-ask" data-mode={mode} onSubmit={(e) => { e.preventDefault(); void send(); }}>
       <textarea ref={inputRef} class="mb-ask-in" rows={1} value={text} placeholder={hint ?? m.hint} aria-label={hint ?? m.hint} spellcheck
         onInput={(e) => { setError(""); if (!e.currentTarget.value.trim()) setHeld(false); onText(e.currentTarget.value); }}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); void send(); }
+          if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); void (busy && hold && (e.metaKey || e.ctrlKey) ? sendNow() : send()); }
           else if (e.key === "ArrowUp" && !text && recall) { e.preventDefault(); onText(recall); }
           // ⌘1 to ⌘3 (Ctrl elsewhere) pick where the words go without leaving them.
           else if ((e.metaKey || e.ctrlKey) && /^[1-3]$/.test(e.key) && modes[Number(e.key) - 1]) { e.preventDefault(); onMode?.(modes[Number(e.key) - 1] as GlanceAskTo); }
@@ -93,7 +102,7 @@ export function AskBox({ modes, mode, onMode, text, onText, busy, voice, onVoice
         )}
         <span class="mb-ask-gap" />
         {voice && onVoice && <IconButton icon="mic" label="Start voice" onClick={onVoice} />}
-        {held && <span class="mb-held" role="status">Sends when Mini is done</span>}
+        {held && <><span class="mb-held" role="status">Sends when Mini is done</span><Button size="sm" kind="ghost" title="Mini takes it into account in what it is doing now" onClick={() => { void sendNow(); }}>Send now</Button></>}
         {busy && hold
           ? <button type="submit" class="mb-send" disabled={!text.trim() || !!problem} aria-pressed={held} aria-label="Send when Mini is done" title="Send when Mini is done"><Icon name={held ? "clock" : "send"} size={15} /></button>
           : <button type="submit" class="mb-send" disabled={!can} aria-label={bot ? "Send" : m.send} title={bot ? "Send" : m.send}><Icon name="send" size={15} /></button>}

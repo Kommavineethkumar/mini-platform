@@ -60,13 +60,15 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
   const night = useRef<HTMLCanvasElement>(null);
   const aurora = useRef<HTMLCanvasElement>(null);
   const wave = useRef<HTMLCanvasElement>(null);
+  const status = useRef<HTMLSpanElement>(null);
+  const caption = useRef<HTMLSpanElement>(null);
   const orbBox = useRef<HTMLButtonElement>(null);
   const barUi = useRef<HTMLDivElement>(null);
   const stageUi = useRef<HTMLDivElement>(null);
   const scene = useRef<Scene | null>(null);
 
   useEffect(() => {
-    const els = { root: root.current!, night: night.current!, aurora: aurora.current!, wave: wave.current!, orbBox: orbBox.current!, barUi: barUi.current!, stageUi: stageUi.current! };
+    const els = { root: root.current!, night: night.current!, aurora: aurora.current!, wave: wave.current!, words: caption.current!, orbBox: orbBox.current!, barUi: barUi.current!, stageUi: stageUi.current! };
     const sc = new Scene(els);
     scene.current = sc;
     sc.inputs = () => feed.inputs();
@@ -78,6 +80,7 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
 
     const follow = (e: IslandModeEvent) => {
       sc.setSafeLeft(e.safeLeft);
+      sc.setChip(e.chip.right + e.chip.width);
       els.root.style.setProperty("--chip-r", `${e.chip.right + e.chip.width}px`);
       if (e.phase === "start") {
         if (e.mode === "stage") sc.startFold(0, e.durationMs, e.reduceMotion);
@@ -91,6 +94,9 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
     const offFeed = feed.subscribe(() => { tick(); sc.wake(); });
     const ro = new ResizeObserver(() => sc.resize());
     ro.observe(els.root);
+    const captionSize = new ResizeObserver(() => sc.layWave());
+    captionSize.observe(status.current!);
+    captionSize.observe(els.words);
     const offTheme = mini.on("theme", (t: string) => sc.setDark(t === "dark"));
     const offVis = mini.on("visibility", (v: boolean) => sc.setVisible(!!v));
     const onDoc = () => sc.wake();
@@ -118,7 +124,7 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
     window.addEventListener("blur", blur);
     sc.wake();
     return () => {
-      offEv(); offMode(); offFeed(); ro.disconnect(); offTheme(); offVis();
+      offEv(); offMode(); offFeed(); ro.disconnect(); captionSize.disconnect(); offTheme(); offVis();
       mq?.removeEventListener?.("change", onMq);
       document.removeEventListener("visibilitychange", onDoc);
       window.removeEventListener("keydown", down);
@@ -164,8 +170,8 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
 
       <div ref={barUi} class="vi-bar">
         <div class="vi-cap">
-          <span class="vi-status">{statusText}</span>
-          <span class="vi-text"><Words words={words.slice(start)} from={start} /></span>
+          <span ref={status} class="vi-status">{statusText}</span>
+          <span ref={caption} class="vi-text"><Words words={words.slice(start)} from={start} /></span>
         </div>
         <div class="vi-bar-btns">
           {slotButton("vi-btn")}

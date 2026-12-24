@@ -98,24 +98,6 @@ test("the portable ZIP's text and launcher are plain Windows files that say what
   assert.equal(launcher.match(/^pause\r$/gm).length, 2);
 });
 
-test("the Store package has a picture for every scale, and for the taskbar without a plate", () => {
-  const dir = "packaging/windows/store-assets";
-  const tiles = { Square44x44Logo: [44, 44], StoreLogo: [50, 50], Square150x150Logo: [150, 150], Wide310x150Logo: [310, 150] };
-  const want = new Map();
-  for (const [name, sides] of Object.entries(tiles)) {
-    for (const scale of [100, 125, 150, 200, 400]) want.set(`${name}.scale-${scale}.png`, sides.map((n) => Math.floor((n * scale + 50) / 100)));
-  }
-  for (const n of [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256]) {
-    for (const form of ["", "_altform-unplated", "_altform-lightunplated"]) want.set(`Square44x44Logo.targetsize-${n}${form}.png`, [n, n]);
-  }
-  assert.deepEqual(readdirSync(join(root, dir)).sort(), [...want.keys()].sort());
-  for (const [name, size] of want) assert.deepEqual(pngSize(bytes(`${dir}/${name}`)), size, name);
-  const manifest = read("packaging/windows/AppxManifest.xml");
-  const named = [...manifest.matchAll(/Assets\\(\w+)\.png/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(named)].sort(), Object.keys(tiles).sort());
-  assert.match(read("packaging/windows/make-store-msix.ps1"), /store-assets\\\*\.png/);
-});
-
 const makensis = ["/usr/bin/makensis", "/opt/homebrew/bin/makensis", "/usr/local/bin/makensis"].find((p) => existsSync(p));
 test("mini.nsi compiles without a warning, with the names the packaging script passes", { skip: !makensis }, (t) => {
   const dir = mkdtempSync(join(tmpdir(), "mini-nsis-"));

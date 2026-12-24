@@ -293,7 +293,7 @@ pub fn describe(spec: &Spec) -> String {
                 }
             }
         }
-        Spec::Cron { expr } => monthly(expr).unwrap_or_else(|| format!("Cron {expr}")),
+        Spec::Cron { expr } => monthly(expr).or_else(|| hourly(expr)).unwrap_or_else(|| format!("Cron {expr}")),
         Spec::Calendar { .. } => "Calendar schedule".into(),
     }
 }
@@ -307,6 +307,30 @@ fn monthly(expr: &str) -> Option<String> {
         None => format!("day {}", day.parse::<u8>().ok()?),
     };
     Some(format!("Every month on {days} at {h:02}:{m:02}"))
+}
+
+/// A cron line that repeats within some hours of the day (`*/15 9-17 * * *`, `0 9-18/2 * * 1,2,3,4,5`), in words.
+fn hourly(expr: &str) -> Option<String> {
+    let [m, h, "*", "*", days] = expr.split(' ').collect::<Vec<_>>()[..] else { return None };
+    let (hours, step) = match h.split_once('/') {
+        Some((r, s)) => (r, s.parse::<i64>().ok()?),
+        None => (h, 1),
+    };
+    let (from, to) = hours.split_once('-')?;
+    let (from, to) = (from.parse::<u8>().ok()?, to.parse::<u8>().ok()?);
+    let (every, until) = match m.strip_prefix("*/") {
+        Some(n) if step == 1 => (plural(n.parse().ok()?, "minute"), to + 1),
+        None if m == "0" => (plural(step, "hour"), to),
+        _ => return None,
+    };
+    let days: Vec<u8> = if days == "*" { Vec::new() } else { days.split(',').map(|d| d.parse().ok().filter(|n| *n < 7)).collect::<Option<_>>()? };
+    // The words `Daily` uses for the same days, without its time.
+    let on = match describe(&Spec::Daily { at: String::new(), days }).trim_end_matches(" at ") {
+        "Daily" => String::new(),
+        d => format!(", {}", if d.starts_with("Week") { d.to_lowercase() } else { d.to_string() }),
+    };
+    let between = if from == 0 && to == 23 { String::new() } else { format!(" from {from:02}:00 to {until:02}:00") };
+    Some(format!("{every}{between}{on}"))
 }
 
 fn plural(n: i64, unit: &str) -> String {
@@ -1957,6 +1981,10 @@ mod tests {
         let cron = |expr: &str| describe(&Spec::Cron { expr: expr.into() });
         assert_eq!(cron("5 9 1 * *"), "Every month on day 1 at 09:05");
         assert_eq!(cron("0 18 28-31 * *"), "Every month on days 28 to 31 at 18:00");
+        assert_eq!(cron("0 9-18 * * 1,2,3,4,5"), "Every hour from 09:00 to 18:00, weekdays");
+        assert_eq!(cron("*/15 9-17 * * *"), "Every 15 minutes from 09:00 to 18:00");
+        assert_eq!(cron("0 0-23/3 * * 1"), "Every 3 hours, Mon");
+        assert_eq!(cron("5 9-18 * * *"), "Cron 5 9-18 * * *");
         assert_eq!(cron("0 9 1 1 *"), "Cron 0 9 1 1 *");
         assert_eq!(cron("*/5 9 1 * *"), "Cron */5 9 1 * *");
         assert_eq!(describe(&Spec::Every { minutes: 120 }), "Every 2 hours");

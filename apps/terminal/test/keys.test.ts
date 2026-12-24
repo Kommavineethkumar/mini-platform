@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shortcutFor, type KeyLike } from "../src/keys";
+import { shortcutFor, shortcutLabel, type KeyLike } from "../src/keys";
 
 const k = (key: string, mods: Partial<KeyLike> = {}): KeyLike => ({ type: "keydown", key, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...mods });
 
@@ -90,5 +90,18 @@ describe("tab, split and integration shortcuts", () => {
     for (const key of ["t", "d", "w", "e", "b", "s", "p"]) expect(shortcutFor(k(key, { ctrlKey: true }), "linux", false)).toBeNull();
     // Cmd+1 is a Mac-only chord.
     expect(shortcutFor(k("1", { ctrlKey: true, shiftKey: true }), "linux", false)).toBeNull();
+  });
+});
+
+describe("the command list's shortcut", () => {
+  it("exists only while that lab is on, and never takes plain Ctrl+O or Cmd+O", () => {
+    const mac = k("O", { metaKey: true, shiftKey: true }), other = k("O", { ctrlKey: true, shiftKey: true });
+    expect(shortcutFor(mac, "mac", false)).toBeNull();
+    expect(shortcutFor(other, "linux", false)).toBeNull();
+    expect(shortcutFor(mac, "mac", false, true)).toBe("commands");
+    expect(shortcutFor(other, "linux", false, true)).toBe("commands");
+    expect(shortcutFor(k("o", { metaKey: true }), "mac", false, true)).toBeNull();
+    expect(shortcutFor(k("o", { ctrlKey: true }), "linux", false, true)).toBeNull();
+    expect(shortcutLabel("commands", "mac")).toBe("⌘⇧O");
   });
 });

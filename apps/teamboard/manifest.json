@@ -96,7 +96,18 @@
           "tasks": {
             "type": "array",
             "items": {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "title": {"type": "string"},
+                "notes": {"type": "string"},
+                "column": {"type": "string", "description": "the column's name"},
+                "columnId": {"type": "string"},
+                "assignee": {"type": ["string", "null"], "description": "a name, or null"},
+                "due": {"type": ["string", "null"], "description": "YYYY-MM-DD, or null"},
+                "labels": {"type": "array", "items": {"type": "string"}},
+                "updatedAt": {"type": "number", "description": "ms time"}
+              }
             }
           }
         },

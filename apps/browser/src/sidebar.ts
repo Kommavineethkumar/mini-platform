@@ -518,7 +518,7 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
     case "snoozed":
       noteSnoozed();
       void ensureWakeSchedule();
-      mini.ui.toast(`${tab ? pageTitle(tab).slice(0, 40) : "Tab"} snoozed until ${snoozeLabel(e.until)}`);
+      if (!e.quiet) mini.ui.toast(`${tab ? pageTitle(tab).slice(0, 40) : "Tab"} snoozed until ${snoozeLabel(e.until)}`);
       break;
   }
 }

@@ -7,7 +7,8 @@ import { groupColor, groupNameLine } from "../core/sidebar";
 /** At most this many rows show; older groups are still reachable from the sidebar's closed tabs and Shift+Cmd+T. */
 export const CLOSED_GROUPS_SHOWN = 5;
 
-const TIME = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
+// The clock the person's own language uses, as the rest of Mini writes times (History's rows do the same).
+const TIME = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
 /** `onReopen` brings the group back; its row stays disabled until that settles, so a second press cannot reopen it twice. */
 export function ClosedGroupsList({ groups, onReopen }: { groups: readonly ClosedGroupRow[]; onReopen(id: string): Promise<void> }) {
@@ -23,7 +24,7 @@ export function ClosedGroupsList({ groups, onReopen }: { groups: readonly Closed
   };
   return (
     <section aria-label="Recently closed groups">
-      <div class="start-sec" style={{ margin: "var(--sp-15) 0" }}>Recently closed groups</div>
+      <div class="start-sec">Recently closed groups</div>
       {groups.slice(0, CLOSED_GROUPS_SHOWN).map((g) => {
         const name = groupNameLine(g.name) || "Group";
         const tabs = `${g.count} ${g.count === 1 ? "tab" : "tabs"}`;
