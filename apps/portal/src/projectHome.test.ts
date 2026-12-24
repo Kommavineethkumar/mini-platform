@@ -35,8 +35,11 @@ beforeEach(() => {
   fresh.mockReset().mockResolvedValue({ portfolios: [] });
 });
 vi.mock("./sections/DocumentReviews", () => ({ DocumentReviews: () => null }));
-// What the team is working from has reads of its own (team-items.ui.test.tsx).
+// What the team is working from, and what changed, have reads of their own (team-items.ui.test.tsx, project-changes.ui.test.tsx).
 vi.mock("./sections/TeamItems", () => ({ ProjectItems: () => null }));
+// So has "Open in" (project-apps.ui.test.tsx).
+vi.mock("./sections/ProjectApps", () => ({ ProjectApps: () => null }));
+vi.mock("./sections/ProjectChanges", () => ({ ProjectChanges: () => null }));
 vi.mock("./sections/Projects", () => ({ openBoard: vi.fn() }));
 
 const TODAY = "2026-11-21";
@@ -184,7 +187,7 @@ it("pins the latest picked evidence once when selection and Pin happen before re
   pin.mockResolvedValue({ changed: true });
   try {
     if (!row) throw new Error("Missing project fixture");
-    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY }), root));
+    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY, onTab: () => {} }), root));
     await vi.waitFor(() => expect(root.querySelector("select")).not.toBeNull());
     const pick = root.querySelector("select");
     const submit = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Pin");
@@ -213,7 +216,7 @@ it.each(["missing-change", "wrong-snapshot"] as const)("does not show a false pi
   pinReply.mockReset().mockResolvedValue(scenario === "missing-change" ? { snapshot: { ...entry, pinnedAt: 22 } } :
     { snapshot: { ...entry, id: "different", pinnedAt: 22 }, changed: true });
   try {
-    await act(() => render(h("div", {}, h(ProjectHome, { row: must(row, "row"), tasks: [], today: TODAY }), h(ToastHost, {})), root));
+    await act(() => render(h("div", {}, h(ProjectHome, { row: must(row, "row"), tasks: [], today: TODAY, onTab: () => {} }), h(ToastHost, {})), root));
     await vi.waitFor(() => expect(root.querySelector("select")).not.toBeNull());
     await act(() => {
       const select = must(root.querySelector("select"), "select");
@@ -252,7 +255,7 @@ it("does not let members change pins until a failed evidence refresh is retried 
   const action = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
   const refresh = () => act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["snapshots"] } })); });
   try {
-    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY }), root));
+    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY, onTab: () => {} }), root));
     await vi.waitFor(() => expect(action("Unpin")).toBeDefined());
     const staleUnpin = action("Unpin");
     if (!staleUnpin) throw new Error("Missing original Unpin button");
@@ -293,7 +296,7 @@ it("retires expired project evidence and blocks stale actions at the expiry boun
   pin.mockResolvedValue({ changed: true });
   const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
   try {
-    await act(async () => render(h(ProjectHome, { row, tasks: [], today: TODAY }), root));
+    await act(async () => render(h(ProjectHome, { row, tasks: [], today: TODAY, onTab: () => {} }), root));
     await vi.waitFor(() => expect(root.querySelector("select")).not.toBeNull());
     const oldOpen = must(root.querySelector<HTMLButtonElement>('[aria-label="Open Earlier pinned evidence in Shared"]'), "oldOpen");
     const select = must(root.querySelector("select"), "select");
@@ -348,7 +351,7 @@ it("shows already confirmed linked work and retries using the same bounded, unca
     return { ...fixtureLink(id, "Unrelated"), projects: [] };
   });
   try {
-    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY }), root));
+    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY, onTab: () => {} }), root));
     await vi.waitFor(() => expect(root.textContent).toContain("Already visible link"));
     expect(root.textContent).toContain("Some linked work could not be checked.");
     expect(root.textContent).toContain("This view checks at most the first 8 portfolios.");
@@ -385,7 +388,7 @@ it("keeps the first failed linked work check visible while retrying it", async (
   });
   const find = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry linked work");
   try {
-    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY }), root));
+    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY, onTab: () => {} }), root));
     const retry = await vi.waitFor(() => {
       const button = find();
       if (!button) throw new Error("Missing linked work Retry");
@@ -421,7 +424,7 @@ it.each(["list", "detail"] as const)("drops a benign held %s read across a revie
     if (path === listed && stage === "detail") return { portfolios: [{ id: "held" }] };
     return new Promise(resolve => { complete = resolve; });
   });
-  const draw = () => render(h(ProjectHome, { row, tasks: [], today: TODAY }), root);
+  const draw = () => render(h(ProjectHome, { row, tasks: [], today: TODAY, onTab: () => {} }), root);
   try {
     await act(draw);
     await vi.waitFor(() => expect(complete).toBeDefined());
@@ -451,7 +454,7 @@ it.each([false, true])("does not describe a cached empty evidence read as curren
   const section = () => [...root.querySelectorAll("section")].find(el => el.querySelector("h3")?.textContent === "Pinned evidence");
   const empty = shared ? "Nothing pinned yet" : "Nothing has been shared";
   try {
-    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY }), root));
+    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY, onTab: () => {} }), root));
     await vi.waitFor(() => expect(section()?.textContent).toContain(empty));
     await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["snapshots"] } })); });
     expect(section()?.querySelector('[role="status"]')?.textContent).toBe("Checking pinned evidence…");
@@ -491,7 +494,7 @@ it("reveals loaded cross-project dependencies past six without expanding the por
   const rows = () => [...root.querySelectorAll('ul[aria-label="Work in other projects linked to Project"] > li')];
   const button = () => [...root.querySelectorAll("button")].find(b => /^Show (?:first |\d+ more linked)/.test(b.textContent?.trim() ?? ""));
   try {
-    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY }), root));
+    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY, onTab: () => {} }), root));
     await vi.waitFor(() => expect(rows()).toHaveLength(6));
     expect(root.textContent).toContain("6 of 13 loaded");
     const more = must(button(), "reveal linked items");

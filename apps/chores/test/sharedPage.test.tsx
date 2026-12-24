@@ -40,6 +40,11 @@ async function press(name: string) {
   await act(async () => { hit.focus(); hit.click(); });
   await settle();
 }
+async function tick(label: string) {
+  const box = [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')].find((i) => i.closest("label")?.textContent?.startsWith(label) || [...(i.labels ?? [])].some((l) => l.textContent?.startsWith(label)));
+  if (!box) throw new Error(`No box “${label}”`);
+  await act(async () => { box.click(); });
+}
 async function type(label: string, value: string) {
   const el = [...document.querySelectorAll<HTMLInputElement>("input,textarea")].find((i) => [...(i.labels ?? [])].some((l) => l.textContent === label) || i.getAttribute("aria-label") === label);
   if (!el) throw new Error(`No field “${label}”`);
@@ -90,6 +95,29 @@ describe("whose chores", () => {
     expect(team.all("chores")[0]?.value).toMatchObject({ name: "Water the plants", every: 1, unit: "month" });
     await press("Undo");
     expect(ids()).toEqual([]);
+  });
+  it("starts the shared list from ideas in one go, and takes them all back", async () => {
+    await put("asha", factsId("bins1"), { ...bins(), name: "Wash the car" });
+    await mount();
+    await press("More"); await press("Ideas");
+    expect(dialog()).toContain("Pick what you do together. Everyone in");
+    expect(dialog()).toContain("On the shared list");
+    await tick("Wipe the whiteboards"); await tick("Order coffee and tea");
+    await press("Add 2 chores");
+    expect(text()).toContain("Wipe the whiteboards"); expect(text()).toContain("Added 2 chores");
+    expect(shell.did.mock.calls.map(([w]) => w)).toEqual(["added 2 chores"]);
+    expect(await run("chores.list.v1", {})).toMatchObject({ chores: [] });
+    await press("Undo");
+    expect(text()).not.toContain("Wipe the whiteboards"); expect(row("bins1")).toContain("Wash the car");
+  });
+  it("adds none of the ideas when there is no room for all of them, and says so", async () => {
+    for (let i = 0; i < 59; i++) await put("asha", factsId(`more${i}`), { ...bins(), name: `Chore ${i}` });
+    await mount();
+    await press("More"); await press("Ideas");
+    await tick("Wipe the whiteboards"); await tick("Order coffee and tea");
+    await press("Add 2 chores");
+    expect(dialog()).toContain("At most 60 chores can be shared in one place.");
+    expect(team.all("chores").filter((e) => e.id.startsWith("c:"))).toHaveLength(59);
   });
   it("refuses a second shared chore of the same name, in the dialog", async () => {
     await put("asha", factsId("bins1"), bins());
@@ -252,6 +280,7 @@ describe("a shared chore", () => {
     await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 2 });
     await put("me1", turnId("bins1", "me1"), { name: "Ben", since: 1 });
     await mount();
+    const region = root.querySelector('.ch-main [role="status"]');
     expect(row("bins1")).toContain("Your turn");
     await press("More"); await press("Say when you are away");
     expect(dialog()).toContain("Everyone in Flat 4 can see the day you return.");
@@ -259,6 +288,7 @@ describe("a shared chore", () => {
     expect(dialog()).toContain("The day you are back comes after the day you leave.");
     await type("Back on", "2027-01-02"); await press("Save");
     expect(text()).toContain("You are away until 2 Jan. Your turns go to the others.");
+    expect(root.querySelector('.ch-away > [role="status"]')).toBe(region); // it was there before the words, so they are spoken
     expect(row("bins1")).toContain("Asha's turn");
     await press("Take out the bins");
     expect(dialog()).toContain("Youaway, back on 2 Jan");
@@ -432,5 +462,14 @@ describe("when it cannot be changed or reached", () => {
     await press("Mark Take out the bins done");
     expect(text()).toContain("Mini cannot reach your team just now. Try again when you are back online.");
     expect(has("Mark Take out the bins done")).toBe(true);
+  });
+  it("says that it went offline in a region that was already there", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await mount();
+    const region = root.querySelector('.ch-main [role="status"]');
+    expect(region?.textContent).toBe("");
+    await act(async () => { team.setStatus("offline"); }); await settle();
+    expect(root.querySelector('.ch-notice > [role="status"]')).toBe(region);
+    expect(region?.textContent).toMatch(/^You are offline/);
   });
 });

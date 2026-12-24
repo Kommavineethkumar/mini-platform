@@ -2,6 +2,7 @@
 // in full what was understood, and only an app that is installed gets one. Pure: the palette runs the row through its own `verb`
 // path (an action that shares or deletes asks first), and `quickAddMade.ts` says afterwards what was made.
 import type { ActionInfo } from "@mini/types";
+import { readByTime, readingAt } from "../../state/byTime";
 import type { PaletteItem } from "../../state/rank";
 import { titleMatch } from "../../state/rank";
 import type { Field, FormValues } from "../../state/schema";
@@ -141,11 +142,12 @@ export function quickRow(q: QuickAdd, find: Find, now: number): PaletteItem | nu
   if (q.kind === "event") return eventRow(q, a, now);
   if (q.kind === "task") {
     const due = q.due === null ? "" : daySaid(q.due, now);
-    return row("task", `Add to the board: ${clip(q.title, 48)}${due ? ` · Due ${low(due)}` : ""}`, "kanban", {
+    const who = q.who;
+    return row(who ? `task:${who.id}` : "task", `${who ? `Task for ${who.name}` : "Add to the board"}: ${clip(q.title, 48)}${due ? ` · Due ${low(due)}` : ""}`, "kanban", {
       action: a, quick: q, ask: false, label: "Add the task", lines: q.notes,
-      input: { title: q.title.slice(0, 200), ...(q.due === null ? {} : { due: dateValue(q.due) }) },
-      parts: [{ label: "What", value: q.title }, { label: "Due", value: due || "No day" }],
-      made: `Added “${clip(q.title, 60)}” to the board${due ? `, due ${low(due)}` : ""}.`,
+      input: { title: q.title.slice(0, 200), ...(who ? { assignee: `user:${who.id}` } : {}), ...(q.due === null ? {} : { due: dateValue(q.due) }) },
+      parts: [{ label: "What", value: q.title }, ...(who ? [{ label: "For", value: who.name }] : []), { label: "Due", value: due || "No day" }],
+      made: `Added “${clip(q.title, 60)}” to the board${who ? ` for ${who.name}` : ""}${due ? `, due ${low(due)}` : ""}.`,
     }, q.notes);
   }
   const long = `${q.minutes} minutes`;
@@ -165,6 +167,8 @@ let order: ReturnType<typeof dateOrder> | null = null;
 export function quickAddItems(typed: string, actions: readonly ActionInfo[], now: number): PaletteItem[] {
   const find: Find = (id) => actions.find((a) => a.id === id);
   if (!find(EVENT_CREATE) && !find(REMINDER_SET) && !find(TASK_CREATE) && !find(FOCUS_START)) return [];
+  // "tasks due friday" asks for the ones that are; "send invoice by friday" makes one.
+  if (/^\s*(?:\S+\s+){0,2}tasks\b/i.test(typed) && readByTime(typed, readingAt(now))) return [];
   order ??= dateOrder();
   const q = parseQuickAdd(typed, { now, order });
   if (!q) return [];
@@ -184,7 +188,7 @@ const LEADING: ReadonlySet<string> = new Set(["calc", "quicklink"]);
  */
 export function placeQuickAdd(groups: PaletteGroup[], items: PaletteItem[], typed: string, keep = 0): PaletteGroup[] {
   if (!items.length) return groups;
-  const rest = items.some((i) => i.id === `${PREFIX}task`) ? groups.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== "verb:task" && i.id !== "typed:launch:dev.mini.teamboard/add") })).filter((g) => g.items.length) : groups;
+  const rest = items.some((i) => i.id.startsWith(`${PREFIX}task`)) ? groups.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== "verb:task" && i.id !== "typed:launch:dev.mini.teamboard/add") })).filter((g) => g.items.length) : groups;
   let at = Math.min(keep, rest.length);
   rest.forEach((g, i) => {
     if (i < keep) return;

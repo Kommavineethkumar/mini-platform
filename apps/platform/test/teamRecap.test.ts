@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
 import { entryValue, type DiscussionEntry } from "@mini/types/discussionIndex";
+import { activityId } from "@mini/types/teamActivity";
 import { shelfValue, type ShelfEntry } from "@mini/types/teamShelf";
 import worker from "../src/worker";
 import { fakePortal, type FakePortal } from "./fakePortal";
@@ -16,6 +17,8 @@ const onShelf = (key: string, over: Partial<ShelfEntry> = {}): [string, unknown]
   return [id, shelfValue({ id, app: APP, key, title: `Board ${key}`, by: { id: "u_ben", name: "Ben" }, at: NEW, pos: 0, seq: 1, ...over })];
 };
 const link = (key: string) => `mini://open?app=${APP}&item=${key}&ws=w1&prj=p1`;
+const did = (key: string, by: string, words: string[], at = NEW, over: Record<string, unknown> = {}): [string, unknown, string, number] =>
+  [activityId(APP, key, by), { v: 1, app: APP, key, title: `Board ${key}`, by, byName: { u_ben: "Ben", u_vic: "Vic", u_asha: "Asha" }[by], ...(words.length ? { did: words } : {}), ...over }, by, at];
 const task = (id: string, over: Record<string, unknown> = {}) => ({ id, title: `Task ${id}`, column: "todo", assignee: null, assigneeLabel: null, createdBy: { id: "u_ben", name: "Ben" }, createdAt: OLD, updatedAt: OLD, ...over });
 const event = (type: string, id: string, actorId: string, data: Record<string, unknown> = {}, at = NEW) => ({ type, at, actorId, target: { kind: "task", id }, data: { title: `Task ${id}`, ...data } });
 // biome-ignore lint/suspicious/noExplicitAny: read field by field
@@ -170,5 +173,48 @@ describe("platform.team.recap", () => {
     const out = { status: 403, code: "forbidden", message: "You are not in this project." };
     expect(await failed(run(fakePortal({ refuse: { "/core/": out, "projects/p1": out, "/notifications": out, "/conversations": out } })))).toMatchObject({ code: "forbidden", message: "You are not in this project." });
     expect((await failed(run(fakePortal({}), {}, { context: { workspace: "local:ws_1" } }))).message).toMatch(/personal workspace/);
+  });
+});
+
+describe("what changed in the apps", () => {
+  const at = new Date(NEW).toISOString();
+  it("says who did what to which item, the newest first, without the person's own", async () => {
+    const p = fakePortal({ activity: [did("a", "u_ben", ["added 3 shapes", "added a frame"]), did("old", "u_ben", ["added a shape"], OLD), did("b", "u_vic", []), did("a", "u_vic", ["moved a frame"]), did("mine", "u_asha", ["added a shape"])] });
+    const r = await run(p);
+    expect(r.changes).toEqual([
+      { app: APP, key: "a", title: "Board a", link: link("a"), at, did: [{ who: "Vic", what: "moved a frame", at }, { who: "Ben", what: "added 3 shapes and added a frame", at }] },
+      { app: APP, key: "b", title: "Board b", link: link("b"), at, did: [{ who: "Vic", what: "changed it", at }] },
+    ]);
+    expect(r.gaps).toEqual([]);
+    expect((await run(p, { person: "Ben" })).changes.map((c: Out) => [c.key, c.did.length])).toEqual([["a", 1]]);
+    expect((await run(p, { person: "me" })).changes).toMatchObject([{ key: "mine", did: [{ who: "You" }] }]);
+    expect(p.sent).toEqual([]);
+  });
+  it("leaves out what the recap says already, and an entry that names somebody else than wrote it", async () => {
+    const ben = { id: "u_ben", name: "Ben" };
+    const forged = did("x", "u_vic", ["deleted it all"]);
+    const p = fakePortal({
+      items: [talk("h", { lastAt: OLD, with: { to: { id: "u_asha", name: "Asha" }, by: ben, at: NEW } }), talk("r", { lastAt: OLD, resolved: { by: ben, at: NEW } })], shelf: [onShelf("s")],
+      activity: [did("h", "u_ben", ["handed it to Asha"]), did("r", "u_ben", ["resolved its discussion", "added a shape"]), did("s", "u_ben", ["put it on the team shelf"]), did("gone", "u_ben", ["put it on the team shelf"]), [forged[0], forged[1], "u_ben", NEW]],
+    });
+    // What was taken off the shelf since is nowhere else in the answer.
+    expect((await run(p)).changes.map((c: Out) => [c.key, c.did[0].what])).toEqual([["gone", "put it on the team shelf"], ["r", "added a shape"]]);
+  });
+  it("counts what does not fit, says when older ones are gone, and is one part that may fail", async () => {
+    const r = await run(fakePortal({ activity: Array.from({ length: 180 }, (_, i) => did(`k${i}`, "u_ben", [])) }));
+    expect([r.changes.length, r.more]).toEqual([30, { changes: 150 }]);
+    expect(r.gaps).toEqual([expect.stringMatching(/only the newest changes to items/)]);
+    const no = { status: 503, code: "upstream_error", message: "Try later." };
+    expect(await run(fakePortal({ refuse: { "core/activity": no } }))).toMatchObject({ changes: [], gaps: ["What changed in the apps could not be read: Try later."] });
+  });
+});
+
+describe("what was decided", () => {
+  const decided = (by: { id: string; name: string }, at: number, text: string) => ({ id: `m_${text.length}`, seq: 1, text, by, at });
+  const BEN = { id: "u_ben", name: "Ben" }, ME = { id: "u_asha", name: "Asha" };
+  it("is news on its own, also in a discussion that was never opened, and by whom it was marked", async () => {
+    const p = fakePortal({ items: [talk("a", { lastAt: OLD, decided: [decided(BEN, NEW, "Friday"), decided(ME, NEW, "Mine"), decided(BEN, OLD, "Old")] }), talk("b", { lastAt: OLD, decided: [decided(ME, NEW, "Mine too")] })] });
+    expect((await run(p)).discussions).toEqual([{ app: APP, key: "a", title: "Board a", link: link("a"), lastBy: "Ben", lastAt: new Date(OLD).toISOString(), notOpened: true, decided: [{ text: "Friday", decidedBy: "Ben", at: new Date(NEW).toISOString(), seq: 1 }] }]);
+    expect((await run(p, { person: "me" })).discussions.map((d: Out) => d.decided.map((x: Out) => x.text))).toEqual([["Mine"], ["Mine too"]]);
   });
 });

@@ -49,11 +49,13 @@ export interface FormatBarProps {
   noteId: string | null;
   /** The text is not the person's to change now (view only, being deleted, or two versions to choose from). */
   blocked: boolean;
+  /** Comment on the chosen words, where the note takes comments: one bar by the words, not two. */
+  onComment?: () => void;
 }
 interface Asking { from: number; to: number; /** The words the link will be on. */ on: { from: number; to: number }; value: string; start: string; linked: boolean }
 interface Place { left: number; top: number; over: boolean }
 
-export function FormatBar({ taRef, text, notes, noteId, blocked }: FormatBarProps) {
+export function FormatBar({ taRef, text, notes, noteId, blocked, onComment }: FormatBarProps) {
   const [asking, setAsking] = useState<Asking | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; up: boolean } | null>(null);
   const [place, setPlace] = useState<Place | null>(null);
@@ -254,6 +256,12 @@ export function FormatBar({ taRef, text, notes, noteId, blocked }: FormatBarProp
                   <>
                     <span class="format-rule" aria-hidden="true" />
                     <Button size="sm" kind="ghost" class="format-turn" haspopup="menu" expanded={!!menu} onClick={openMenu}>Turn into<Icon name="down" size={12} /></Button>
+                  </>
+                )}
+                {onComment && (
+                  <>
+                    <span class="format-rule" aria-hidden="true" />
+                    <Button size="sm" kind="ghost" class="format-turn" icon="chat" onClick={() => { putAway(); onComment(); }}>Comment</Button>
                   </>
                 )}
               </>

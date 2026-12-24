@@ -166,6 +166,8 @@ export interface Settings {
   labsMarkup: boolean;
   /** Labs, Make a how-to guide (guide/): record the steps of doing something on a site as a guide. Off by default. */
   labsGuide: boolean;
+  /** Labs, Save what's on this page (collect/): pick the files and pictures a page holds and keep them in one folder. Off by default. */
+  labsCollect: boolean;
   /** Labs, This site does not allow embedding (frameRefused.ts, flow SET-39): when pages open in a frame, a site that refuses to be embedded gets a note with Open in a new tab instead of a blank frame. Off by default. */
   labsFrameRefused: boolean;
   /** Labs, Page checks (pagecheck/): record what you do on a page and run it again later as a check that passes or fails. Off by default. */
@@ -178,6 +180,12 @@ export interface Settings {
   translateTo: string;
   /** Labs, Compare pages (core/compare.ts, comparePages.ts): what several open pages state, side by side, every value a way back to its place. Off by default. */
   labsComparePages: boolean;
+  /** Labs, Say no to cookie notices (noticesLab.ts, notices.ts): Mini presses the site's own "no" in a cookie notice. Off by default. */
+  labsNotices: boolean;
+  /** Labs, Dark websites (darkPagesLab.ts, darkPages.ts): while Mini is dark, pages with no dark look of their own are shown dark. Off by default. */
+  labsDarkPages: boolean;
+  /** Labs, Fill in your details (detailsGate.ts, details.ts): a form's name, address, phone and email fields filled in one press. Off by default. */
+  labsDetails: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -211,12 +219,16 @@ export const DEFAULT_SETTINGS: Settings = {
   labsPractice: false,
   labsMarkup: false,
   labsGuide: false,
+  labsCollect: false,
   labsFrameRefused: false,
   labsPageChecks: false,
   labsPlayer: false,
   labsTranslate: false,
   translateTo: "",
   labsComparePages: false,
+  labsNotices: false,
+  labsDarkPages: false,
+  labsDetails: false,
 };
 
 export const KV = {
@@ -273,6 +285,8 @@ export const KV = {
   askSystem: "browser.askSystem",
   /** Recently closed tabs, newest first (B1b), for Shift+Cmd+T. Never from private or agent tabs. */
   closed: "browser.closed",
+  /** Labs, Projects (core/projectTabs.ts): closed pages of the person's projects, as they were. Never from private or agent tabs. */
+  projectTabs: "browser.projectTabs",
   /** The engine Mini browsed with when this view last looked (the host's core setting `browser.engine` is not readable by apps). */
   engine: "browser.engine",
   /** Project profiles (core/identity.ts `ProjectProfile[]`). */
@@ -289,12 +303,18 @@ export const KV = {
   translate: "browser.translate",
   /** Mute by site (host name → true). Never from private or agent tabs (siteMute.ts). */
   siteMute: "browser.siteMute",
+  /** Labs, Say no to cookie notices (notices.ts): how many were answered and the sites left alone. Nothing from a private tab. */
+  notices: "browser.notices",
+  /** Labs, Dark websites: sites that always show as they made themselves (host name → true). Never from private or agent tabs (darkPages.ts). */
+  plainSites: "browser.plainSites",
   /** Labs, Live cards for websites (siteCards.ts): the person's cards (sites, names and places on a page, never what was read) and the ready-made ones turned off. */
   siteCards: "browser.siteCards",
   /** Labs, Live cards for websites (cardOffer.ts): when Mini last suggested a card, how that went, and marks of the pages it was turned down for. No address. */
   cardOffers: "browser.cardOffers",
   /** Labs, Compare pages (comparePages.ts): the comparisons the person made, with the pages' addresses and the values read last. Never from private or agent tabs. */
   comparePages: "browser.comparePages",
+  /** Labs, Fill in your details (details.ts): the person's own name, address, phone and email, by set. Read only while they look at them; no agent action, widget or message reads it. */
+  details: "browser.details",
   /** Pages agents can only read (site and path, no query). Never from private tabs (agentReadPages.ts). */
   agentReadPages: "browser.agentReadPages",
   /**
@@ -302,6 +322,10 @@ export const KV = {
    * so listing this prefix lists every site that has agent storage. Never written from private tabs.
    */
   agentStoragePrefix: "browser.agentStorage.",
+  /** Labs, Projects (projectTrail.ts): a prefix, one key for each project, with the addresses of the pages that belong to it. Addresses only; never from private or agent tabs. */
+  projectTrailPrefix: "browser.projectTrail.",
+  /** Labs, Projects: whether the person's lists last showed only the project they were in. */
+  projectOnly: "browser.projectOnly",
 } as const;
 
 export const HISTORY_CAP = 5000;

@@ -193,6 +193,13 @@ export type PickOutcome = { state: "picked"; selector: string; url: string } | {
 export type PopOutcome = "opened" | "cancelled" | "unavailable";
 /** One pick at a time, whoever asked for it: popping a part out and pointing one out never run together. */
 let picking = false;
+/** Take the turn for another kind of pick (partsPicker.ts); call what it answers when done. Null while a pick is on. */
+export function claimPick(): (() => void) | null {
+  if (picking) return null;
+  picking = true;
+  let mine = true;
+  return () => { if (mine) { mine = false; picking = false; } };
+}
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 

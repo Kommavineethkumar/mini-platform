@@ -140,7 +140,7 @@ describe("walls on Terminal and Editor panes (pure)", () => {
     const step = { id: "s1", kind: "tool", action: "files.read.v1", title: "Kept at the border", status: "ok", summary: "Kept at the border", customs: asPaneStop({ room: ATLAS.id, roomName: ATLAS.name, itemId: "f_1", kind: "files", count: 1 }) } as unknown as Step;
     const root = document.createElement("div");
     render(<StepRow step={step} />, root);
-    expect(root.querySelector("[aria-label='Customs: workspace files you put in another room']")).not.toBeNull();
+    expect(root.querySelector("[aria-label='Workspace files you put in another room']")).not.toBeNull();
     expect(root.textContent).toContain("1 workspace file you put in Client Atlas stays there.");
     expect(root.textContent).not.toContain("Bring");
   });

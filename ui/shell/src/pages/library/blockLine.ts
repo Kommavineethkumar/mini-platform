@@ -1,5 +1,5 @@
 // LIB-23, App blocked by an admin or yanked (portal.html, FLOWS.md LIB-23): what a Library card says about an app that was
-// blocked or yanked, in words, and the plain line that stands in place of Get. Pure (unit tested); the card, the detail sheet
+// blocked or yanked, in words, and the plain line that stands in place of Install. Pure (unit tested); the card, the detail sheet
 // and the Installed tab draw it with the lab "Blocked or yanked, in words" (labs.libblocked) on.
 //
 // Three sources, read in this order, and nothing is said unless one is there:
@@ -33,7 +33,7 @@ export interface BlockLine {
   who: string;
   /** The admin's own note or the index's reason, when one is sent. */
   note?: string;
-  /** In place of Get: what it means for a copy here. */
+  /** In place of Install: what it means for a copy here. */
   line: string;
   /** Update stays offered: installing the newer version moves this copy off the blocked or yanked one. */
   update: boolean;

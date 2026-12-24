@@ -129,7 +129,7 @@ describe("small parts", () => {
   });
   it("editing a command that runs something keeps what it runs", async () => {
     const asked: unknown[] = [];
-    const p = commandPlace(own({ do: "run", action: "books.add.v1", input: { title: "Dune" } }), [], async (...c) => { asked.push(...c); return null; }, () => {});
+    const p = commandPlace(own({ do: "run", action: "books.add.v1", input: { title: "Dune" } }), [], async (...c) => { asked.push(...c); return null; }, () => {}, { aliases: {}, found: [], name: () => "" });
     expect(p.kind === "form" && p.fields.map((f) => f.key)).toEqual(["title"]);
     if (p.kind === "form") await p.done({ title: "Dune again" });
     expect(asked).toEqual([{ do: "command", command: { id: "x", title: "Dune again", do: "run", action: "books.add.v1", input: { title: "Dune" } } }]);

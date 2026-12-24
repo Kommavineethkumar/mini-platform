@@ -3,6 +3,7 @@ import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { App } from "./App";
 import { watchGravity } from "./gravitySoon";
+import { watchOthers } from "./useOtherPlaces";
 import { JOIN_ACTION, joinAndSay } from "./joinAction";
 import { CREATE_ACTION, UNDO_ACTION, aboutRefused, addTyped, runCreate, runUndo, takeBackTyped, type Say } from "./askedEvent";
 import { TypedLine, UNDO, addedWords } from "./typedAsk";
@@ -10,12 +11,15 @@ import { TYPE_ACTION } from "./typedLine";
 import { localeHour12, localeWeekStart } from "./locale";
 import { watchReminderJoin } from "./reminderJoin";
 import { watchCardNotes } from "./aroundPress";
+import { watchCardReady } from "./readyPress";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
 // Gravity (labs): the shell's word on the switch, heard before the first render so the one sent right after `init` is not
 // missed, for telling it what the events on now or soon link to (gravitySoon.ts).
 watchGravity();
+// Your events from other workspaces (labs): the switch and what the shell found, heard as early (useOtherPlaces.ts).
+watchOthers();
 // "Join meeting" (joinAction.ts): registered here, not in App, so it is there when the first command arrives; it waits for the
 // open schedule to be ready (a press right after Mini opens Schedule can come first). A refusal is also said as a failure toast (it did not work), since the
 // sidebar and the Dashboard show nothing of the answer.
@@ -40,6 +44,8 @@ mini.on("command", (cmd: { name: string; args?: unknown }) => {
 watchReminderJoin(mini, (text) => mini.ui.toastError(text));
 // Its Notes button, and Review on the card after a meeting (aroundPress.ts).
 watchCardNotes(mini, (text) => mini.ui.toastError(text));
+// And the button that opens what was wanted ready (readyPress.ts, Labs).
+watchCardReady(mini, (text, wrong) => { if (wrong) mini.ui.toastError(text); else mini.ui.toast(text); });
 mini.ready().then(
   () => render(<App />, root),
   (e) => { root.innerHTML = ""; const p = document.createElement("p"); p.className = "boot-error"; p.textContent = e instanceof Error ? e.message : String(e); root.append(p); },

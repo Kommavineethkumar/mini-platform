@@ -14,8 +14,10 @@ import { modal, useStore } from "./ctx";
 import { TeamLinksView } from "./TeamLinks";
 import { buildBriefing, type AppSource, type BriefingInput, type SectionState } from "../core/briefing";
 import { audience, redact } from "./Redacted";
-import { Capture, Composer } from "./Capture";
+import { Capture, Composer, Lately } from "./Capture";
+import { Countdown } from "./Countdown";
 import { PinTile } from "./PinTiles";
+import { Resume } from "./Resume";
 import { NEEDS_YOU_LABEL, dashboardMayAllow, needsYouOffers } from "../core/needsYouOffers";
 
 export function BuiltinView({ inst, state, id, preview }: { inst: Instance; state: WState; id: string; preview?: boolean }) {
@@ -28,6 +30,7 @@ export function BuiltinView({ inst, state, id, preview }: { inst: Instance; stat
     case "activity": return <Activity state={state} />;
     case "links": return <Links inst={inst} />;
     case "team-links": return <TeamLinksView state={state} preview={preview} />;
+    case "countdown": return <Countdown inst={inst} preview={preview} />;
     case "clock": return <ClockView />;
     case "summary": return <Summary state={state} />;
     default: return <EmptyPanel size="compact" fill icon={null} title="This built-in widget is not available in this version." />;
@@ -100,13 +103,16 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
       <div class="g-top">
         <h2 class="g-hello">Good {c.part}{name ? `, ${name}` : ""}</h2>
         <span class="g-date num">{c.date} · {c.time}</span>
+        {!preview && inst.input?.back !== false && <Resume />}
       </div>
       <Composer inst={inst} preview={preview} first="ask" label="Ask the Agent, or write something down" placeholder="Ask the Agent, or write something down…"
         idle={(ask, busy) => (
           <>
-            <div class="chips" role="group" aria-label="Suggestions">
-              {(fresh ? FIRST_SUGGESTIONS : SUGGESTIONS).map((s) => <Chip key={s} disabled={preview || busy} onClick={() => ask(s)}>{s}</Chip>)}
-            </div>
+            <Lately preview={preview} other={
+              <div class="chips" role="group" aria-label="Suggestions">
+                {(fresh ? FIRST_SUGGESTIONS : SUGGESTIONS).map((s) => <Chip key={s} disabled={preview || busy} onClick={() => ask(s)}>{s}</Chip>)}
+              </div>
+            } />
             <span class="c-spacer" />
             <button type="submit" class="c-send" aria-label="Send to the Agent" disabled><Icon name="send" size={14} /></button>
           </>

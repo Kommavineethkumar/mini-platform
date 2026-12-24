@@ -13,6 +13,7 @@ vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
   members: calls.members,
   people: calls.directory,
+  orgTasks: async () => [],
   patchMember: async (_o: string, user: string, body: unknown) => {
     calls.patch.push({ user, body });
     if (calls.fail) throw calls.fail;

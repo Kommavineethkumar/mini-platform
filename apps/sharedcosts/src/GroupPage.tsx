@@ -2,10 +2,10 @@
 import { Button, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover, RollingTally, Segmented, SETTLE_SM, Skeleton, useKeepFocus, useListMotion, useSettle } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import type { PayOut } from "./answers";
-import { DidItCome } from "./DidItCome";
 import { EntryList } from "./EntryList";
 import { andWords } from "./group";
 import { Figures } from "./motion";
+import { CameAgain, DidItCome, IsItRight } from "./Questions";
 import { type Desk, type EntryOut, type GroupFull, minorOf, personCalled, sharedBy, type Sharing } from "./shared";
 import { WhoAreYou } from "./ShareDialog";
 import { capital, stateWords, payWords } from "./words";
@@ -18,13 +18,13 @@ function sharedLine(s: NonNullable<GroupFull["shared"]>, fixed: boolean, offline
 }
 export type Ask = "add" | "payment" | "people" | "edit" | "export" | "summary" | "archive" | "unarchive" | "delete" | "spending" | "share" | "stop";
 
-export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEntry, onRemove, onSpend, onConfirm, onPaid, onExplain, onWho }: {
+export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEntry, onRemove, onSpend, onConfirm, onQuestion, onRight, onAgain, onPaid, onExplain, onWho }: {
   desk: Desk; group: GroupFull;
   /** The team this view is in, if any. */
   sharing: Sharing | null;
   /** The entry just added, marked for a moment. */
   newest: string | null;
-  onBack: () => void; onAsk: (a: Ask) => void; onEntry: (e: EntryOut) => void; onRemove: (e: EntryOut) => void; onSpend: (e: EntryOut) => void; onConfirm: (e: EntryOut, came: boolean) => void; onPaid: (p: PayOut) => void; onExplain: (person: string) => void;
+  onBack: () => void; onAsk: (a: Ask) => void; onEntry: (e: EntryOut) => void; onRemove: (e: EntryOut) => void; onSpend: (e: EntryOut) => void; onConfirm: (e: EntryOut, came: boolean) => void; onQuestion: (e: EntryOut, open: boolean) => void; onRight: (e: EntryOut) => void; /** Add the next of a monthly cost. */ onAgain: (e: EntryOut) => void; onPaid: (p: PayOut) => void; onExplain: (person: string) => void;
   onWho: (person: { id: string } | "new") => void;
 }) {
   const [tab, setTab] = useState<"costs" | "balances">("costs");
@@ -43,7 +43,7 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
         <IconButton icon="left" label="All groups" onClick={onBack} />
         <div class="head-text">
           <h1 class="t-head" tabIndex={-1}>{g.name}</h1>
-          <p class="muted"><span aria-hidden="true"><Figures text={state} /></span><span class="sr-only" aria-live="polite">{state}</span></p>
+          <p class="muted" aria-hidden="true"><Figures text={state} /></p><p class="sr-only" aria-live="polite">{state}</p>
           {g.shared && <p class="muted shared"><Icon name="users" size={13} /><span>{sharedLine(g.shared, fixed, !!sharing?.offline)}</span></p>}
         </div>
         <div class="head-acts">
@@ -53,7 +53,9 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
         </div>
       </header>
       {g.shared && !waiting && !fixed && !g.archived && !mine && <WhoAreYou group={g} onPick={onWho} />}
-      {!waiting && !fixed && <DidItCome desk={desk} group={g} onConfirm={(e) => onConfirm(e, true)} onOpen={onEntry} />}
+      {!waiting && !fixed && <DidItCome desk={desk} group={g} onAnswer={(e) => onConfirm(e, true)} onOpen={onEntry} />}
+      {!waiting && !fixed && <IsItRight desk={desk} group={g} onAnswer={onRight} onOpen={onEntry} />}
+      {!waiting && !fixed && <CameAgain desk={desk} group={g} onAnswer={onAgain} onOpen={onEntry} />}
       {waiting ? (sharing?.offline
         ? <EmptyPanel level={2} icon="cloudoff" title="Not read on this computer yet" body="The costs show here once you are online." />
         : <div class="waiting" role="status" aria-label="Reading the costs"><Skeleton height={48} /><Skeleton height={48} /><Skeleton height={48} /></div>
@@ -63,7 +65,7 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
       ) : (
         <div class="group" data-tab={tab}>
           <div class="tabs"><Segmented label="Show" value={tab} onChange={setTab} items={[{ value: "costs", label: "Costs" }, { value: "balances", label: "Who owes whom" }]} /></div>
-          <div ref={list} class="costs"><EntryList key={g.id} desk={desk} group={g} newest={newest} fixed={fixed} onOpen={onEntry} onRemove={onRemove} onSpend={onSpend} onConfirm={onConfirm} /></div>
+          <div ref={list} class="costs"><h2 class="sr-only">Costs</h2><EntryList key={g.id} desk={desk} group={g} newest={newest} fixed={fixed} onOpen={onEntry} onRemove={onRemove} onSpend={onSpend} onConfirm={onConfirm} onQuestion={onQuestion} /></div>
           <aside ref={side} class="side" aria-label="Who owes whom">
             <Settle desk={desk} group={g} fixed={fixed} onPaid={onPaid} onAsk={onAsk} />
             <Balances desk={desk} group={g} onExplain={onExplain} />
@@ -135,7 +137,7 @@ function Balances({ desk, group: g, onExplain }: { desk: Desk; group: GroupFull;
           </li>
         ))}
       </ul>
-      {g.costs > 0 && <p class="all muted"><Figures text={`${say(minorOf(g.total, g.currency))} spent in all. Your share is ${say(mine)}.`} /></p>}
+      {g.costs > 0 && <p class="all muted"><Figures text={`${say(minorOf(g.total, g.currency))} spent in all.${me ? ` Your share is ${say(mine)}.` : ""}`} /></p>}
     </section>
   );
 }

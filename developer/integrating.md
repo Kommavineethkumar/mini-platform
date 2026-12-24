@@ -16,7 +16,7 @@ All snippets below run in a view after `await mini.ready()`. They are type-check
 
 ## The sidebar
 
-Declare `shell.sidebar`, then publish a list of entries. Mini decides how they look (grouped, flat, as a rail) and sorts them; you provide an `id`, a `title`, and optionally a `subtitle`, `lastActiveAt` and a few context-menu `actions`. Entries are per workspace. Use `set` to replace your whole list, `upsert` to add or change a few, and `remove` to drop some.
+Declare `shell.sidebar`, then publish a list of entries. Mini decides how they look (grouped, flat, as a rail) and sorts them; you provide an `id`, a `title`, and optionally a `subtitle`, `lastActiveAt` and a few context-menu `actions`. Entries are per workspace. Use `set` to replace your whole list, `upsert` to add or change a few, and `remove` to drop some. For something that takes place at a set time, send `time: {start, end}` (milliseconds) and leave the time out of the `subtitle`: Mini says "In 5 min" or "On now · 12 min left" before it and keeps that true while your app is closed.
 
 ```ts file=examples/cap-tour/src/integration.ts region=sidebar
 // Publish what the person may want to jump back to. Mini draws the sidebar; you only send entries.

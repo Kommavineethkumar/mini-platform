@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.reader",
   "name": "Reader",
-  "version": "1.10.0",
+  "version": "1.12.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -726,7 +726,7 @@
       "key": "labsFormBlanks",
       "type": "boolean",
       "title": "Labs: Blanks in a form",
-      "description": "Use More › Blanks in this form to list the fields of a PDF form that are still empty, the required ones first, each with its name and page. Press one to go to it. The list goes by what is saved in the file; Reader does not fill in forms, and nothing you wrote in one is kept. Read on this device. Off by default; also in Settings › Labs.",
+      "description": "Use More › Blanks in this form to list the fields of a PDF form that are still empty, the required ones first, each with its name and page. Press one to go to it. The list goes by what is saved in the file. To type in a form, use Fill in and sign (Labs). Read on this device. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -758,6 +758,13 @@
       "default": false
     },
     {
+      "key": "labsFillSign",
+      "type": "boolean",
+      "title": "Labs: Fill in and sign",
+      "description": "Fill in a form or a contract on its own pages: type in its boxes, or on the lines and in the squares a page only draws, tick, put today's date, and add your signature, drawn, typed or taken from a picture. A filled copy is saved beside the original, which is never changed. What you have filled in so far is kept on this device, your signature only when you ask, and your name, email, phone and address when you choose to be offered them again; no app and no agent can read them. The signature is a picture, not a certified digital signature. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsReadAloud",
       "type": "boolean",
       "title": "Labs: Read a PDF aloud",
@@ -776,7 +783,14 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember your recent PDFs, where on the web each came from, reading position, the PDFs you pin and where you were in them, and reading preferences on this device"
+      "reason": "Remember your recent PDFs, where on the web each came from, reading position, the PDFs you pin and where you were in them, reading preferences, forms you are filling in, and the details and signature you ask it to keep, on this device"
+    },
+    {
+      "id": "actions.invoke",
+      "actions": [
+        "files.pdf.keep.v1"
+      ],
+      "reason": "Save a filled copy of a form beside the original, through the Files app, when you press Save a filled copy (Labs)"
     },
     {
       "id": "portal.api",
@@ -784,7 +798,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open Notes when you choose Save PDF to Notes, Notes about this PDF or Send to Notes, Canvas when you map a study or put excerpts on a board, and the Browser when you choose Open the web page"
+      "reason": "Open Notes when you choose Save PDF to Notes, Notes about this PDF or Send to Notes, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, and the Browser when you choose Open the web page"
     },
     {
       "id": "shell.sidebar",

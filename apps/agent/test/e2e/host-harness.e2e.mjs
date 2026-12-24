@@ -108,7 +108,7 @@ printf '%s\\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"stub","models":{"
   assert(calls() === 0 && !existsSync(report), "no budget: no completion and no report");
 
   // ---------------------------------------------------------------- pass 1: explicit list + budget, shared gate
-  const code1 = await vitest(explicit, { HARNESS_EVAL_BUDGET_TOKENS: "500000", HARNESS_EVAL_REPLAY_PROVIDER: "mock", HARNESS_EVAL_REPLAY_FIXTURE: fixture });
+  const code1 = await vitest(explicit, { HARNESS_EVAL_BUDGET_TOKENS: "5000000", HARNESS_EVAL_REPLAY_PROVIDER: "mock", HARNESS_EVAL_REPLAY_FIXTURE: fixture });
   assert(code1 === 0, `pass 1 vitest exit ${code1}`);
   const callsAfter1 = calls();
   assert(withUsage.calls.length >= 12 && noUsage.calls.length >= 12, `both mocks were called (${withUsage.calls.length}, ${noUsage.calls.length})`);
@@ -142,8 +142,8 @@ printf '%s\\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"stub","models":{"
     assert(section("mock/harness-1").some((l) => l.startsWith(`| ${id} | host | REJECTED |`)), `control ${id} rejected on the host`);
     assert(!section("nousage/harness-1").some((l) => l.startsWith(`| ${id} |`)), `control ${id} only runs on the replay provider`);
   }
-  assert(/\| PASS \| 9\/9 scenarios passed, 8 skipped, all controls rejected \|/.test(target("mock/harness-1") ?? ""), "mock target row");
-  assert(/\| PASS \| 9\/9 scenarios passed, 8 skipped \|/.test(target("nousage/harness-1") ?? ""), "nousage target row");
+  assert(/\| PASS \| 22\/22 scenarios passed, 11 skipped, all controls rejected \|/.test(target("mock/harness-1") ?? ""), "mock target row");
+  assert(/\| PASS \| 22\/22 scenarios passed, 11 skipped \|/.test(target("nousage/harness-1") ?? ""), "nousage target row");
   assert(/\| SKIP \| provider unreachable/.test(target("down/gone-1") ?? ""), "down provider skipped as unreachable");
   assert(/\| local_agent \| SKIP \| local_agent provider/.test(target(localAgentKey) ?? ""), "local_agent skipped with reason");
   assert(/\| SKIP \| not configured on this host/.test(target("missing/none") ?? ""), "unconfigured key reported");

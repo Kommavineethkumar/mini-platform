@@ -305,7 +305,9 @@ describe("reviewing", () => {
     const at0 = async () => (await run("flashcards.answered.v1", {})).days;
     expect((await at0()).map((d) => d.answers)).toEqual([0, 0, 0, 0, 0, 0, 0]);
     await add("A", 3); await add("B", 1);
-    const item = await first(), { card } = await answer(item, "again");
+    const [item] = await review("A");
+    if (!item) throw new Error("nothing to review in A");
+    const { card } = await answer(item, "again");
     for (const other of (await review("B")).slice(0, 1)) await answer(other, "easy");
     expect((await at0())[0]).toMatchObject({ date: "2026-12-24", answers: 2, decks: [{ name: "A", answers: 1 }, { name: "B", answers: 1 }] });
     await run("flashcards.review.undo.v1", { deck: item.deck, card: item.card.id, before: item.card.plan, after: card.plan });

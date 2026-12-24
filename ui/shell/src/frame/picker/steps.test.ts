@@ -49,14 +49,14 @@ describe("the hand-over from the floating launcher", () => {
 describe("editing one", () => {
   const edit = async (values: Record<string, unknown>, own = START): Promise<{ no: unknown; changes: LauncherChange[] }> => {
     const changes: LauncherChange[] = [];
-    const p = commandPlace(own, [own], async (...c) => { changes.push(...c); return null; }, () => {}, [ADD]);
+    const p = commandPlace(own, [own], async (...c) => { changes.push(...c); return null; }, () => {}, { aliases: {}, found: [], name: (r) => r }, [ADD]);
     if (p.kind !== "form") throw new Error("not a form");
     return { no: await p.done(values), changes };
   };
   const all = { title: "Start my day", step1: true, step2: true, step3: true };
 
   it("shows every step whole, and what it had", () => {
-    const p = commandPlace({ ...START, subtitle: "Books first" }, [], async () => null, () => {}, [ADD]);
+    const p = commandPlace({ ...START, subtitle: "Books first" }, [], async () => null, () => {}, { aliases: {}, found: [], name: (r) => r }, [ADD]);
     expect(p.kind === "form" && p.fields.map((f) => [f.label, f.description])).toEqual([["Name", undefined], ["Description", undefined], ["Step 1", 'It runs “Add” in Books with {"title":"Dune"}.'], ["Step 2", "It opens https://a.example/?q={input}"], ["Step 3", "It asks the agent: “Plan {input}\nand more”"]]);
     expect(p.kind === "form" && p.values).toEqual({ ...all, subtitle: "Books first" });
   });

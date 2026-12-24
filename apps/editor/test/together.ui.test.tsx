@@ -303,6 +303,13 @@ describe("one's own file", () => {
     await act(async () => { v.contentDOM.dispatchEvent(new Event("compositionend", { bubbles: true })); });
     await until(() => expect(doc()).toBe(`Ben ${PLAN}`));
   });
+  it("says so when stopping cannot clear what the team has yet", async () => {
+    await mount(); await start();
+    for (const r of mine) r.readOnly = true;
+    await press(button("Stop"));
+    expect(mocks.toast).toHaveBeenCalledWith("You stopped here, but may no longer change what the team shares: its copy of plan.txt goes only when you can");
+    expect(bar()).toBeNull();
+  });
   it("can also stop it then", async () => {
     await mount(); const ben = await start(); ben.go();
     act(() => render(null, root)); root.remove();
@@ -409,6 +416,40 @@ describe("a teammate's file", () => {
     await press(button("Close"));
     expect(root.querySelector(".tabs .tab")).toBeNull();
     expect(mocks.toast).not.toHaveBeenCalled();
+  });
+  it("says when the last words reached nobody, and asks before they are closed away", async () => {
+    const { ben, lobby } = await joined(), room = mine.find((r) => r.name.startsWith("together."));
+    await act(async () => { room?.line(false); });
+    await type(0, "Ada ");
+    await act(async () => { await ben.room.remove(HEAD); lobby.close(); });
+    await act(async () => { room?.line(true); });
+    await until(() => expect(text(bar())).toContain("Ben Ito stopped editing together. This is the text as it was. What you typed last reached nobody: save a copy to keep it."));
+    expect(doc()).toBe(`Ada ${PLAN}`);
+    await press(button("Close"));
+    expect(text(dialog())).toContain("Save a copy of cart.js?What you typed last reached nobody. It will be lost if you don't save a copy.");
+    await press(button("Save a copy…", dialog() ?? undefined));
+    mocks.invoke.mockResolvedValue({});
+    await press(button("Create copy"));
+    await until(() => expect(mocks.invoke).toHaveBeenCalledWith("host.fs", "create", expect.objectContaining({ content: `Ada ${PLAN}` })));
+    await until(() => expect(root.querySelector(".tabs .tab")).toBeNull());
+  });
+  it("stays as a draft of one's own when the person goes to their own space, and joining again leaves it alone", async () => {
+    await joined();
+    const team = scope;
+    scope = { ...scopeOf("personal"), workspaceId: "ws-a" };
+    await act(async () => { for (const fn of [...onScope]) fn(scope); });
+    await settle(50);
+    expect([bar(), mocks.toast.mock.calls.at(-1)?.[0]]).toEqual([null, "cart.js is no longer shared with you here. Its text stays open as a draft of your own."]);
+    await type(0, "Mine ");
+    scope = team;
+    await act(async () => { for (const fn of [...onScope]) fn(scope); });
+    await until(async () => { await pick("Join Ben Ito"); });
+    await until(() => expect(text(bar())).toContain("Ben Ito's cart.js."));
+    expect(doc()).toBe(PLAN);
+    const tabs = [...root.querySelectorAll<HTMLElement>(".tabs .tab .name")];
+    expect(tabs).toHaveLength(2);
+    await press(tabs[0]);
+    expect(doc()).toBe(`Mine ${PLAN}`);
   });
   it("can be read, not changed, by someone who may only look", async () => {
     readOnly = true;
