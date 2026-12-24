@@ -2,11 +2,16 @@
 // `{query}` in the URL is what you type after the name in ⌘K. Saved when a row is complete and valid.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton, formatShortcut } from "@mini/kit";
+import { useRowMotion } from "../common/hooks";
 import { hasQuery, parseQuicklinks, QUICKLINK_URL_MAX, QUICKLINKS_KEY, safeUrl, type Quicklink } from "../../state/quicklinks";
 
 export interface QuicklinksProps { value: unknown; save: (key: string, value: unknown) => Promise<void> }
 
 type Draft = { title: string; url: string; icon?: string };
+/** A row as this editor holds it: its key stays with it while it is edited, so the row that is removed is the one that leaves. */
+type Held = Draft & { key: string };
+let made = 0;
+const held = (d: Draft): Held => ({ ...d, key: `ql${++made}` });
 
 /** Problems with a draft row, or undefined when it can be saved. */
 export function quicklinkError(d: Draft, all: readonly Draft[]): string | undefined {
@@ -19,11 +24,11 @@ export function quicklinkError(d: Draft, all: readonly Draft[]): string | undefi
 }
 
 export function QuicklinksEditor({ value, save }: QuicklinksProps) {
-  const [rows, setRows] = useState<Draft[]>(() => parseQuicklinks(value));
+  const [rows, setRows] = useState<Held[]>(() => parseQuicklinks(value).map(held));
   const [status, setStatus] = useState("");
-  const pendingName = useRef<{ row: Draft; opener: HTMLButtonElement }>();
+  const pendingName = useRef<{ row: Held; opener: HTMLButtonElement }>();
   const nameField = useRef<HTMLInputElement>(null);
-  const untouched = useRef(new WeakSet<Draft>());
+  const untouched = useRef(new WeakSet<Held>());
 
   useLayoutEffect(() => {
     const pending = pendingName.current;
@@ -34,7 +39,7 @@ export function QuicklinksEditor({ value, save }: QuicklinksProps) {
     if (doc.hasFocus() && doc.activeElement === pending.opener && nameField.current?.isConnected) nameField.current.focus();
   }, [rows]);
 
-  const commit = async (next: Draft[]) => {
+  const commit = async (next: Held[]) => {
     if (next.some((d) => quicklinkError(d, next))) return;
     const clean: Quicklink[] = parseQuicklinks(next.filter((d) => d.title.trim() && d.url.trim()));
     try { await save(QUICKLINKS_KEY, clean); setStatus(`Saved ${clean.length} ${clean.length === 1 ? "quicklink" : "quicklinks"}.`); }
@@ -42,7 +47,7 @@ export function QuicklinksEditor({ value, save }: QuicklinksProps) {
   };
   const edit = (i: number, patch: Partial<Draft>) => setRows((r) => r.map((d, j) => (j === i ? { ...d, ...patch } : d)));
   const add = (e: MouseEvent) => {
-    const row = { title: "", url: "" };
+    const row = held({ title: "", url: "" });
     const opener = e.currentTarget;
     if (e.detail === 0 && opener instanceof HTMLButtonElement && opener.ownerDocument.activeElement === opener) {
       // Auto-focus shouldn't make leaving a new, untouched row re-save the existing list.
@@ -51,27 +56,42 @@ export function QuicklinksEditor({ value, save }: QuicklinksProps) {
     }
     setRows((r) => [...r, row]);
   };
-  const blur = (row: Draft) => { if (!untouched.current.has(row)) void commit(rows); };
-  const remove = (i: number) => { const next = rows.filter((_, j) => j !== i); setRows(next); void commit(next); };
+  const blur = (row: Held) => { if (!untouched.current.has(row)) void commit(rows); };
+  // The row after a removed one takes the keyboard, on its own Remove, when the pressed one had it.
+  const box = useRef<HTMLDivElement>(null);
+  const nextRemove = useRef<number>();
+  const remove = (i: number, e: MouseEvent) => {
+    const from = e.currentTarget as HTMLElement | null;
+    if (from && from.ownerDocument.activeElement === from) nextRemove.current = i;
+    const next = rows.filter((_, j) => j !== i);
+    setRows(next);
+    void commit(next);
+  };
+  useLayoutEffect(() => {
+    const i = nextRemove.current;
+    nextRemove.current = undefined;
+    if (i !== undefined) box.current?.querySelectorAll<HTMLElement>(".ql-row:not([data-exit]) button")[i]?.focus();
+  }, [rows]);
+  useRowMotion(box, [...rows.map((d) => d.key), "~add"]);
 
   return (
-    <div class="ql-ed" role="group" aria-label="Quicklinks">
+    <div class="ql-ed" ref={box} role="group" aria-label="Quicklinks">
       {rows.map((d, i) => {
         const err = quicklinkError(d, rows);
         return (
-          <div class="ql-row" key={i}>
+          <div class="ql-row" key={d.key} data-flip-key={d.key}>
             <input class="inp ql-t" ref={pendingName.current?.row === d ? nameField : undefined} value={d.title} placeholder="Name" aria-label={`Quicklink ${i + 1} name`} aria-invalid={!!err && !d.title.trim()}
               onInput={(e) => edit(i, { title: (e.target as HTMLInputElement).value })} onBlur={() => blur(d)} />
             <input class="inp ql-u mono" value={d.url} placeholder="https://example.com/search?q={query}" aria-label={`Quicklink ${i + 1} address`} aria-invalid={!!err && !!d.title.trim()}
               aria-describedby={err ? `ql-err-${i}` : undefined} spellcheck={false}
               onInput={(e) => edit(i, { url: (e.target as HTMLInputElement).value })} onBlur={() => blur(d)} onKeyDown={(e) => { if (e.key === "Enter") void commit(rows); }} />
-            <IconButton icon="trash" label={`Remove ${d.title || "quicklink"}`} onClick={() => remove(i)} />
+            <IconButton icon="trash" label={`Remove ${d.title || "quicklink"}`} onClick={(e) => remove(i, e)} />
             {err ? <div class="hint ql-err" id={`ql-err-${i}`} role="alert">{err}</div>
               : d.url && <div class="hint ql-hint">{hasQuery(d.url) ? `Type "${d.title || "name"} something" in ${formatShortcut("Mod+K")}.` : `Type "${d.title || "name"}" in ${formatShortcut("Mod+K")}.`}</div>}
           </div>
         );
       })}
-      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
+      <div data-flip-key="~add" style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
         <Button size="sm" icon="plus" onClick={add}>Add quicklink</Button>
         <span class="muted" style={{ fontSize: "var(--fs-sm)" }} role="status" aria-live="polite">{status}</span>
       </div>

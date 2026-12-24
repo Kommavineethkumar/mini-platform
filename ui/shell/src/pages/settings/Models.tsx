@@ -8,7 +8,7 @@ import { labPremended } from "../../state/labSignals";
 import { connectError, modelKeyError, planFix, routingError } from "../common/fixPlanners";
 import { keepFix, scopeOf } from "../common/fixKeep";
 import { hasModel } from "../onboarding/logic";
-import { useAction, useLoad, useWatch } from "../common/hooks";
+import { useAction, useLoad, useRowMotion, useWatch } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading, useStagedFix } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { PROVIDER_KINDS, ROUTING_TASKS, detectedActions, detectedChip, detectedSub, kindLabel, modelOptions, hasSpeech, providerBody, validateProvider, type ProviderForm, type ProviderKind } from "./modelsLogic";
@@ -29,6 +29,9 @@ export function Models(props: PageProps) {
   const routing = useLoad(() => api.routing(), []);
   // The host says providers or routing changed (another window, the Agent, the CLI): read them again.
   useWatch(() => modelsTick.value, () => { void providers.reload(); void routing.reload(); void registrations.reload(); });
+  // A provider added settles into the table, and one removed lets the others close up.
+  const table = useRef<HTMLDivElement>(null);
+  useRowMotion(table, providers.data?.map((p) => p.id), { selector: "tbody tr" });
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<ModelProvider | undefined>();
   // A preset picked under Agent harness › Set up another opens the Register agent provider dialog with it filled in.
@@ -90,7 +93,7 @@ export function Models(props: PageProps) {
         <Setting id="add-provider" title="Add provider" sub="Connect a model so the agent can think."
           help="You can use several providers and route tasks between them. Gateways set by an organisation appear here, locked, when you join one."
           control={<Button icon="plus" onClick={() => setAdding(true)}>Add provider</Button>} />
-        <div class="set-list">
+        <div ref={table} class="set-list">
           {labPremended.value && connectFix && <ErrorState title="No model is connected" error={connectFix.message} safe="Apps that do not need a model keep working." fix={connectFix} />}
           {providers.error && !providers.data ? <ErrorState error={providers.error} cause={providers.cause} onRetry={providers.reload} title="Mini cannot load providers" safe="Your providers and keys were not changed." />
             : providers.loading && !providers.data ? <Loading rows={3} />
@@ -250,6 +253,8 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
   onPresetOpened?: () => void;
 }) {
   const action = useAction();
+  const list = useRef<HTMLDivElement>(null);
+  useRowMotion(list, registrations.data?.map((row) => row.id));
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [command, setCommand] = useState("");
@@ -323,7 +328,7 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
     await registrations.reload();
   };
 
-  return <SettingGroup id="acp" title="Other assistants" sub="Assistants installed on this computer that Mini can start and use (agent providers).">
+  return <SettingGroup boxRef={list} id="acp" title="Other assistants" sub="Assistants installed on this computer that Mini can start and use (agent providers).">
     <Setting id="add-acp" title="Add an assistant" sub="Register one that is installed here (a local runtime), or find one in the ACP Registry." control={<>
       <Button size="sm" disabled={action.busy} onClick={() => {
         action.setError(undefined);
@@ -337,7 +342,7 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
       return result;
     }} />}
     {registrations.loading && !registrations.data && <Loading rows={1} />}
-    {registrations.data?.map((row) => <div key={row.id}>
+    {registrations.data?.map((row) => <div key={row.id} data-flip-key={row.id}>
       <Setting id={row.id} title={row.name}
         sub={checking === row.id ? "Refreshing…" : row.status
           ? `${row.status.models.length} models · refreshed ${new Date(row.status.checkedAt).toLocaleString()}`
