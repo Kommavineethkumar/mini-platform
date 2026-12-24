@@ -926,6 +926,7 @@ export class Controller {
       suggestSkills: cfg.suggestSkills,
       autoCompact: cfg.autoCompact,
       tzOffsetMinutes: -new Date().getTimezoneOffset(),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       // Customs (labs): the shell names the window's Room only while the lab is on; with it off this adds nothing.
       context: { workspace: this.mini.context?.workspace, project: this.mini.context?.project, workspaceName: this.state.workspaceName, org: this.mini.context?.org, ...this.customsRoom(), ...this.customsCrossed(conversationId) },
       origin: "ui" as const,

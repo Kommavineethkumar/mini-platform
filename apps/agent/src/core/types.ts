@@ -1506,6 +1506,8 @@ export interface RunOptions {
   memoryConfig?: MemoryConfig;
   /** Minutes east of UTC on the person's device, for actions that take a time zone (routines). */
   tzOffsetMinutes?: number;
+  /** The name of the time zone on the person's device, like `Europe/Paris`: with it a day after a clock change is right too. */
+  timeZone?: string;
   origin?: "ui" | "worker";
   /**
    * Which view of the app runs this (`RunOwnerView`): kept on the run's checkpoint (`ResumePoint.options`), so another

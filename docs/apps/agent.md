@@ -80,7 +80,7 @@ Mini holds each change against what the app answered: an app that says nothing w
 
 ## What is coming up
 
-Ask "What's coming up?" or "What do I have on Friday?" and the agent looks once in every app that holds dates: Schedule, Trips, Reminders, Board, Notes, Bills, Keep in touch, Belongings, Chores, Cookbook and Habits. The answer says what matters most, and a card under it has the whole list by day, with what is late first. Press a row to open it in its app. An app that could not be read is named on the card. How it handles time zones, whole days and things that repeat is in [agent-coming-up.md](../design/agent-coming-up.md).
+Ask "What's coming up?" or "What do I have on Friday?" and the agent looks once in every app that holds dates: Schedule, Trips, Reminders, Board, Notes, Bills, Shared costs, Keep in touch, Belongings, Chores, Cookbook and Habits. Of what a team shares in Chores and Bills it lists what waits for you or for nobody, and counts what is other people's. The answer says what matters most, and a card under it has the whole list by day, with what is late first. Press a row to open it in its app. An app that could not be read is named on the card. How it handles time zones, whole days and things that repeat is in [agent-coming-up.md](../design/agent-coming-up.md).
 
 ## Moving to another model
 

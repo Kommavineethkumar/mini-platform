@@ -6748,9 +6748,79 @@
    }
   },
   {
+   "id": "sharedcosts.coming.v1",
+   "title": "See what is coming up",
+   "description": "The costs that come every month and when each comes next, and the day a group agreed to settle up by while somebody still owes something. In a group shared with a team, only what the person has a part in. A date that is over is one that still waits: the cost was not added yet, or nobody settled up. Use this when the person asks what is coming up or which cost they still have to add. It writes nothing down.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "to": {
+      "type": "string",
+      "description": "The last day, YYYY-MM-DD. 31 days from today when left out"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "today": {
+      "type": "string"
+     },
+     "coming": {
+      "type": "array",
+      "description": "The earliest first",
+      "items": {
+       "type": "object",
+       "properties": {
+        "kind": {
+         "type": "string",
+         "enum": [
+          "monthly",
+          "settle"
+         ]
+        },
+        "id": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string",
+         "description": "What the cost is for"
+        },
+        "group": {
+         "type": "string",
+         "description": "The group's id"
+        },
+        "groupName": {
+         "type": "string"
+        },
+        "date": {
+         "type": "string",
+         "description": "YYYY-MM-DD"
+        }
+       },
+       "required": [
+        "kind",
+        "id",
+        "name",
+        "group",
+        "groupName",
+        "date"
+       ]
+      }
+     }
+    },
+    "required": [
+     "today",
+     "coming"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
    "id": "sharedcosts.dates.list.v1",
    "title": "Give Schedule its dates",
-   "description": "For the person's Schedule: when each cost that comes every month comes next, by what it is for and its group. Never an amount or who pays. Schedule asks only when the person picked Shared costs there; other apps and assistants are refused. To answer a question, use sharedcosts.costs.list.v1 instead.",
+   "description": "For the person's Schedule: when each cost that comes every month comes next, by what it is for and its group. Never an amount or who pays. Schedule asks only when the person picked Shared costs there; other apps and assistants are refused. To answer a question, use sharedcosts.coming.v1 instead.",
    "input": {
     "type": "object",
     "properties": {

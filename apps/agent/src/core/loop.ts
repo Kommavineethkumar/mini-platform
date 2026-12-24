@@ -3626,6 +3626,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (opts.tzOffsetMinutes !== undefined && takes(action, "tzOffsetMinutes") && isPlain(scoped) && (scoped as Record<string, unknown>).tzOffsetMinutes === undefined) {
       scoped = { ...(scoped as Record<string, unknown>), tzOffsetMinutes: opts.tzOffsetMinutes };
     }
+    // The look at the days ahead takes the zone by name as well, as the distance from UTC changes with the clocks.
+    if (action.id === COMING_UP && opts.timeZone && isPlain(scoped)) scoped = { ...(scoped as Record<string, unknown>), timeZone: opts.timeZone };
     // An app may tell a run that nobody is in less than it tells a chat (Schedule: a yes to Chat about Only me events is not
     // one to routines; People: a contact only when the person asks). Which it is, is never the model's to say (asked.ts).
     if (takes(action, "unattended") && isPlain(scoped)) scoped = sayAttended(scoped, run, askedByPerson(run, conv!, opts, { sub: isSub, driven: goalDriven }));
