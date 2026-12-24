@@ -1,7 +1,7 @@
 import { Segmented } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
-import type { Act, ActAll, Row } from "./core";
+import { type Act, type ActAll, categoryName, type Row } from "./core";
 import { focusSoon } from "./focusSoon";
 import { MoreMenu, type MoreItem } from "./MoreMenu";
 import { clockWord, closedAsPlanned, comingUp, dayWord, leftOpen } from "./planTimes";
@@ -40,7 +40,7 @@ const Heading = ({ title, count }: { title: string; count: number }) =>
 function DayRow({ hour, today, edit, children }: { hour: Row; children: ComponentChildren } & Pick<Shared, "today" | "edit">) {
   return <article data-row={String(hour.id)} class="cap-row">{edit(hour) || <>
     <div class="row-main"><strong><span class="time">{dayWord(String(hour.date), today)} {clockWord(hour.startTime)}</span> · {String(hour.intention)}</strong>
-      <p>{String(hour.category ?? "")}</p></div>
+      <p>{categoryName(hour.category)}</p></div>
     <div class="row-acts">{children}</div>
   </>}</article>;
 }

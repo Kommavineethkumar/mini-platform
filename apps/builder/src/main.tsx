@@ -233,6 +233,7 @@ async function boot() {
       readApp: (action, input) => mini.call(action, input),
       side: { api: mini.sidebar, me: mini.view.instance, shown: () => mini.visible },
       another: (params: Record<string, unknown>) => { mini.ui.openView({ view: "main", params, newInstance: true }); },
+      settle: (appId: string) => { parent.postMessage({ type: "mini.builder.settle", appId }, "*"); },
       share: (pkg: SharePackage) => { parent.postMessage({ type: "mini.builder.share", ...pkg }, "*"); },
       // The shell's own window asks where the copy goes (ui/shell/src/frame/CarryApp.tsx); Builder is not told which workspaces there are.
       carry: (parcel: CarryParcel) => { parent.postMessage({ type: "mini.builder.carry", ...parcel }, "*"); },

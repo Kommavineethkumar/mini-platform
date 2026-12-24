@@ -28,7 +28,8 @@
 .home-ask:focus-within { box-shadow: 0 0 0 var(--bw-strong) var(--focus-ring); }
 .home-ask-icon { align-self: flex-start; display: inline-flex; align-items: center; flex: none; height: calc(var(--sp-12) - 2 * var(--sp-15)); }
 .home-ask-input { flex: 1; min-width: 0; box-sizing: border-box; max-height: calc(var(--sp-12) * 3); margin: 0; padding: calc((var(--sp-12) - 2 * var(--sp-15) - 1lh) / 2) 0; resize: none; overflow: auto; font-family: inherit; line-height: var(--lh); border: 0; outline: none; background: transparent; color: var(--ink); font-size: max(var(--fs-lead), var(--field-fs)); }
-.home-ask-input::placeholder { color: var(--muted); opacity: 1; }
+/* One line in a narrow pane too: the field is one line high until something is typed, so a second line of it would be cut in half. */
+.home-ask-input::placeholder { overflow: hidden; color: var(--muted); opacity: 1; white-space: nowrap; text-overflow: ellipsis; }
 .home-ask .btn.home-ask-go { flex: none; min-height: var(--hit); margin-block: max(0px, calc((var(--sp-12) - 2 * var(--sp-15) - var(--hit)) / 2)); padding-inline: var(--sp-35); border-radius: var(--r-md); }
 
 /* Sections and rows */
@@ -86,7 +87,9 @@
 /* The proposals of other labs keep their own look and take the page's width. */
 .home :is(.season-card, .mise, .next-thing) { box-sizing: border-box; width: 100%; }
 /* The one suggestion lies along the page like its lists do: the words from the left edge, the answers at the end of the row. */
-.home :is(.season-card, .mise, .next-thing) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--sp-4); row-gap: var(--sp-05); align-items: center; padding: var(--sp-3) var(--sp-4); text-align: start; }
+/* The grid is said without the page's weight: a card that waits for the one above it is hidden with two classes (newHere.css, kickOff.css, coming.css …), and that has to win. */
+:where(.home) :is(.season-card, .mise, .next-thing) { display: grid; }
+.home :is(.season-card, .mise, .next-thing) { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--sp-4); row-gap: var(--sp-05); align-items: center; padding: var(--sp-3) var(--sp-4); text-align: start; }
 .home .mise { grid-template-columns: auto minmax(0, 1fr) auto; }
 .home .mise-mini { grid-row: 1 / span 3; }
 .home .mise > :is(.mise-title, .mise-because, .mise-apps) { grid-column: 2; }
