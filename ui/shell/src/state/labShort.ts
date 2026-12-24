@@ -339,6 +339,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   findnames: "Press a name in code to go to where it is defined, or see everywhere it is used.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
+  fittasks: "Finds time in your week for each Board task you tick, before it is due.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */
