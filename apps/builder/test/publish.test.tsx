@@ -180,6 +180,8 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     expect(lines()).toBe(3);
     const more = buttons(panel() ?? root).find((b) => /more things? it does in Mini/.test(b.textContent ?? ""));
     expect(more).toBeTruthy();
+    // The panel opens on what Publish is for, though the "more" button stands above it.
+    expect((document.activeElement as HTMLElement | null)?.textContent).toBe("Add to my Mini");
     await act(async () => { more?.click(); });
     expect(lines()).toBeGreaterThan(3);
     // The same button stays, so the keyboard keeps its place.

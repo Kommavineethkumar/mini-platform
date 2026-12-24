@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sectionEntries } from "./nav";
 import { hitName, ROW_NAMES } from "./rowNames";
-import { noSettingFor, ROW_IDS, searchSettings } from "./search";
+import { noSettingFor, searchSettings } from "./search";
 
 const all = sectionEntries({ cairn: false }).map((e) => ({ value: e.section as string, label: e.path, icon: e.icon }));
 

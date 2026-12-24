@@ -562,3 +562,22 @@ it("copies what got done", async () => {
   await press("Copy what you finished today");
   expect(write.mock.calls[0]?.[0]).toBe("Finished today, Wednesday, January 14\n- Buy stamps (to-do in Home)\n- Launch plan (50 min of focus)");
 });
+
+it("carries a task to the person's own next working day, when they set their hours in Schedule", async () => {
+  const h = host();
+  const asked: unknown[] = [];
+  // Thursdays off, and Friday to Saturday: 2026-01-14 is a Wednesday.
+  const list = Array.from({ length: 16 }, (_, i) => { const d = new Date(2026, 0, 14 + i, 12), day = `2026-01-${d.getDate()}`, off = [4, 5, 6].includes(d.getDay()); return { day, off, hours: off ? [] : [{ start: `${day}T09:00`, end: `${day}T17:00` }] }; });
+  h.readHours = async (input) => { asked.push(input); return { own: true, days: list }; };
+  store = (await mountLab(root, { host: h, settings: ON })).store;
+  expect(asked).toEqual([{ from: "2026-01-14", to: "2026-01-29" }]);
+  expect(button("Move to Sunday")).toBeTruthy();
+  render(null, root); store.dispose();
+  // The common hours, or a Schedule that fails: the weekend where the person is.
+  for (const readHours of [async () => ({ own: false, days: list }), async () => null, async () => { throw new Error("no"); }]) {
+    const next = host(); next.readHours = readHours;
+    store = (await mountLab(root, { host: next, settings: ON })).store;
+    expect(button("Move to tomorrow")).toBeTruthy();
+    render(null, root); store.dispose();
+  }
+});

@@ -14,7 +14,7 @@
   border-radius: var(--r-round) var(--r-round) var(--r-round) var(--r-2xs);
   background: var(--peer, var(--accent)); color: var(--on-peer);
   box-shadow: var(--pill-shadow);
-  font: inherit; font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1;
+  font: inherit; font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-flat);
   transform: translate(calc(var(--tx) + var(--dx, 0px)), calc(var(--ty) + var(--dy, 0px)));
   transform-origin: 3px 25px;
   transition: transform var(--dur-layout) var(--ease-pop), box-shadow var(--dur-fast) var(--ease), left var(--dur-layout) var(--ease), top var(--dur-layout) var(--ease);
@@ -115,7 +115,7 @@
 .pin-msg { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-15); align-items: start; animation: creative-pin-msg var(--dur-enter) var(--ease) both; animation-delay: calc(var(--i, 0) * var(--t-stagger) * 2); }
 .pin-msg-who { margin: 0; font-size: var(--fs-sm); }
 .pin-msg-who > .muted { font-size: var(--fs-meta); }
-.pin-msg-text { margin: 0; font-size: var(--fs-body); line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pin-msg-text { margin: 0; font-size: var(--fs-body); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; }
 .pin-mention { padding: 0 var(--sp-05); border-radius: var(--r-xs); background: var(--info-wash, var(--wash)); color: var(--info-ink); font-weight: var(--fw-medium); }
 .pin-mention.me { background: var(--accent-fill); color: var(--on-accent); }
 .pin-avatar { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-round) var(--r-round) var(--r-round) var(--r-2xs); background: var(--peer, var(--accent)); color: var(--on-peer); font-size: var(--fs-micro); font-weight: var(--fw-semibold); }

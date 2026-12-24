@@ -188,7 +188,10 @@ in one list (`frame/TeamWordsDialog.tsx`).
   Resting on it, with the pointer or the keyboard, shows what it means and who wrote that; pressing it opens the list there. Each word is
   marked once in a text. "NPI" and "IT" are found as they are written, "Ship room" in any case, and never inside another word, a link or a
   file's name. Only words of the same workspace are marked, because another one may mean something else. Whoever knows them all switches
-  the marks off in the list, on that computer. Apps can do the same with `markWords` of the kit (`ui/kit/src/teamWords.tsx`).
+  the marks off in the list, on that computer.
+* **In the apps.** The same marks are in Canvas chat, in the Board's comments and decisions, in check-ins with their replies and the round,
+  and in a project's check-ins in the Portal. An app draws them with `useTeamWords(mini.words)` of the kit and reads nothing itself: Mini
+  hands the list to an app that came with it, and to no other (CONTRACT § 5, "The team's words").
 * **Asking.** A word that is not there is asked with one press. Teammates who may change the workspace hear of it once, with "Explain it",
   and it waits at the top of the list until somebody has. Whoever asked is told once when it is explained.
 * **Writing.** Anybody who may change the workspace may add, change and take out words. If a teammate has changed one meanwhile, the form
