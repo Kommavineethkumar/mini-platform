@@ -27,6 +27,7 @@ import { siteIcons } from "./icons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
 import { activeTab, dispatch, mutateBookmarks, noteSnoozed, refreshTabs, settings, tabs, uid } from "./state";
+import { askTeamGroup, shareGroupRows } from "./teamGroups";
 import { closableGroups, closedList, closeGroupTabs, closeTab, copyAndToast, duplicateTab, groupToClose, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, reopenSessionClosed, reopenSessionGroup, sleepNow, splitTab, tidyTabs, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
 import { CLOSED_CAP, closedGroups, closedToday, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
@@ -208,6 +209,7 @@ const liveEntries = (now: number): SidebarEntry[] => {
     closedCount: closedReopenCount(now),
     tidyReady: tidyCandidates(now).ids.length > 0,
     closeGroups: closableGroups(),
+    shareGroups: shareGroupRows.value,
     compare: compareOn.value,
     reopenGroup: reopenGroupOffer(now),
     siteMuted: (t) => (tabTakesSiteMute(t) ? siteMutedFor(siteMutes.value, t.url) : undefined),
@@ -267,7 +269,7 @@ export function startSidebarPublisher(): () => void {
   if (standalone && !hasHost()) return () => {};
   const stop = effect(() => {
     // Read everything an entry is built from so the effect re-runs when any of it changes.
-    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, mediaPaused.value, sharing.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, pinAccents.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value, settings.value];
+    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, mediaPaused.value, sharing.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, pinAccents.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value, settings.value, shareGroupRows.value];
     schedulePublish();
   });
   // The workspace changed: the host keeps entries per workspace, so what it holds for the new one is unknown.
@@ -485,6 +487,7 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
       mini.ui.toast(words, TIDY_UNDO);
       break;
     }
+    case "shareGroup": askTeamGroup(e.groupId); break;
     case "ungrouped": {
       const label = groupNameLine(e.name, 24);
       mini.ui.toast(`Ungrouped${label ? ` “${label}”` : ""} (${e.count} ${e.count === 1 ? "tab" : "tabs"}).`);

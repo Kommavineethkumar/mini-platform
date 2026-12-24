@@ -13,6 +13,8 @@
 // number of parts, and a cap on the unpacked size checked while it streams out (not after). Relationships are read only to
 // order slides and sheets and to find a slide's notes; a target must stay inside the zip and exist in it.
 
+import { ZipError, unzipEntry, zipIndex, type ZipEntry } from "./zip";
+
 /** What the Agent's model reads of one file. */
 export const OFFICE_MAX_CHARS = 40_000;
 
@@ -84,62 +86,8 @@ const refuse = (message: string) => new Error(message);
 
 // ---- The zip
 
-type Entry = { method: number; size: number; local: number };
-
-/** The central directory, read without unpacking anything. */
-function zipIndex(bytes: Uint8Array): Map<string, Entry> {
-  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  // End of central directory: the last 22 bytes, or up to 64 KB earlier when the archive has a comment.
-  let end = -1;
-  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 0xffff); i--) if (v.getUint32(i, true) === 0x06054b50) { end = i; break; }
-  if (end < 0) throw refuse(OFFICE_ERRORS.damaged);
-  const count = v.getUint16(end + 10, true), size = v.getUint32(end + 12, true), at = v.getUint32(end + 16, true);
-  if (v.getUint16(end + 4, true) !== 0 || v.getUint16(end + 6, true) !== 0 || v.getUint16(end + 8, true) !== count) throw refuse(OFFICE_ERRORS.packing);
-  if (count === 0xffff || size === 0xffffffff || at === 0xffffffff) throw refuse(OFFICE_ERRORS.packing);
-  if (count > MAX_ENTRIES) throw refuse(OFFICE_ERRORS.tooMany);
-  if (at + size > end) throw refuse(OFFICE_ERRORS.damaged);
-  const entries = new Map<string, Entry>();
-  const dec = new TextDecoder();
-  let p = at;
-  for (let n = 0; n < count; n++) {
-    if (p + 46 > end || v.getUint32(p, true) !== 0x02014b50) throw refuse(OFFICE_ERRORS.damaged);
-    const flags = v.getUint16(p + 8, true), method = v.getUint16(p + 10, true);
-    const csize = v.getUint32(p + 20, true), usize = v.getUint32(p + 24, true), local = v.getUint32(p + 42, true);
-    const nlen = v.getUint16(p + 28, true), xlen = v.getUint16(p + 30, true), clen = v.getUint16(p + 32, true);
-    if (flags & 1) throw refuse(OFFICE_ERRORS.password);
-    if (csize === 0xffffffff || usize === 0xffffffff || local === 0xffffffff) throw refuse(OFFICE_ERRORS.packing);
-    if (p + 46 + nlen > end) throw refuse(OFFICE_ERRORS.damaged);
-    const name = dec.decode(bytes.subarray(p + 46, p + 46 + nlen));
-    if (entries.has(name)) throw refuse(OFFICE_ERRORS.damaged);
-    entries.set(name, { method, size: csize, local });
-    p += 46 + nlen + xlen + clen;
-  }
-  return entries;
-}
-
-/** Inflate while it streams, and stop as soon as this part or the whole file is over its limit. */
-async function inflateCapped(data: Uint8Array, used: { n: number }): Promise<Uint8Array> {
-  if (typeof DecompressionStream === "undefined") throw refuse(OFFICE_ERRORS.window);
-  const reader = new Blob([data as unknown as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
-  const chunks: Uint8Array[] = [];
-  let part = 0;
-  for (;;) {
-    let next: ReadableStreamReadResult<Uint8Array>;
-    try { next = await reader.read(); } catch { throw refuse(OFFICE_ERRORS.damaged); }
-    if (next.done) break;
-    part += next.value.length;
-    used.n += next.value.length;
-    if (part > MAX_PART_BYTES || used.n > MAX_TOTAL_BYTES) {
-      await reader.cancel().catch(() => undefined);
-      throw refuse(OFFICE_ERRORS.unpackedBig);
-    }
-    chunks.push(next.value);
-  }
-  const out = new Uint8Array(part);
-  let at = 0;
-  for (const c of chunks) { out.set(c, at); at += c.length; }
-  return out;
-}
+/** The shared reader (zip.ts), with this file's words for what it refuses. */
+const worded = (e: unknown) => (e instanceof ZipError ? refuse(OFFICE_ERRORS[e.fault]) : e);
 
 /** Strict XML in, a root element out. A DOCTYPE or ENTITY means someone is doing something clever: refuse it unparsed. */
 function parseXml(text: string): Element {
@@ -335,28 +283,18 @@ export async function readOfficeFile(file: Blob & { name?: string }, maxChars = 
   const pk = bytes[0] === 0x50 && bytes[1] === 0x4b && ((bytes[2] === 3 && bytes[3] === 4) || (bytes[2] === 5 && bytes[3] === 6));
   if (!pk) throw refuse(OFFICE_ERRORS.type);
 
-  const entries = zipIndex(bytes);
+  let entries: Map<string, ZipEntry>;
+  try { entries = zipIndex(bytes, MAX_ENTRIES); } catch (e) { throw worded(e); }
   const has = (part: string) => entries.has(part);
   const kind = has("word/document.xml") ? "word" : has("xl/workbook.xml") ? "sheet" : has("ppt/presentation.xml") ? "slides" : undefined;
   if (!kind) throw refuse(OFFICE_ERRORS.type);
 
-  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const used = { n: 0 };
+  const cap = { entry: MAX_PART_BYTES, total: MAX_TOTAL_BYTES, used: { n: 0 } };
   const dec = new TextDecoder();
   const text = async (part: string): Promise<string | undefined> => {
     const e = entries.get(part);
     if (!e) return undefined;
-    if (e.local + 30 > bytes.length || v.getUint32(e.local, true) !== 0x04034b50) throw refuse(OFFICE_ERRORS.damaged);
-    const start = e.local + 30 + v.getUint16(e.local + 26, true) + v.getUint16(e.local + 28, true);
-    if (start + e.size > bytes.length) throw refuse(OFFICE_ERRORS.damaged);
-    const data = bytes.subarray(start, start + e.size);
-    if (e.method === 0) {
-      used.n += data.length;
-      if (data.length > MAX_PART_BYTES || used.n > MAX_TOTAL_BYTES) throw refuse(OFFICE_ERRORS.unpackedBig);
-      return dec.decode(data);
-    }
-    if (e.method !== 8) throw refuse(OFFICE_ERRORS.packing);
-    return dec.decode(await inflateCapped(data, used));
+    try { return dec.decode(await unzipEntry(bytes, e, cap)); } catch (err) { throw worded(err); }
   };
   const xml = async (part: string): Promise<Element | undefined> => {
     const t = await text(part);

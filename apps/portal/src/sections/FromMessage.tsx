@@ -73,8 +73,9 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
     if (!here) return { error: "Pick a board." };
     const link = messageLink(conv.id, m.id, here), notes = backLine(link);
     const t = await api.createTask(here, { title: d.title.trim(), ...(notes ? { notes } : {}), ...(d.day ? { due: d.day } : {}), ...(who ? { assignee: who } : {}) });
-    if (show && say) await say(withItems("", [{ kind: "task", id: t.id, ...here }]));
-    return { note: `Task added to ${place}.`, open: () => openBoard(s, { workspaceId: here.workspace, projectId: here.project ?? null, task: t.id }) };
+    // The task is there whether or not the message goes, so a failed message must not lead to a second task.
+    const shown = !(show && say) || await say(withItems("", [{ kind: "task", id: t.id, ...here }])).then((r) => r !== "failed", () => false);
+    return { note: `Task added to ${place}.${shown ? "" : " It could not be shown here."}`, open: () => openBoard(s, { workspaceId: here.workspace, projectId: here.project ?? null, task: t.id }) };
   };
   const addOwn = async (): Promise<Sent> => {
     const link = here && messageLink(conv.id, m.id, here);
@@ -85,7 +86,8 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
     if (r.status !== "ok") return { error: (r as { error?: { message?: string } }).error?.message ?? `The ${as} was not added. Try again.` };
     if (as === "note") return { note: "Added to your Notes." };
     const out = (r.output ?? {}) as { created?: boolean; id?: string; message?: string };
-    if (out.created) return { note: `Added to your Schedule.${out.message ? ` ${out.message}` : ""}` };
+    const more = out.message?.replace(/^Added\.\s*/, "");
+    if (out.created) return { note: `Added to your Schedule.${more ? ` ${more}` : ""}` };
     // The same event is there already: that is what was wanted.
     return out.id && out.message ? { note: out.message } : { error: out.message ?? "The event was not added. Try again." };
   };

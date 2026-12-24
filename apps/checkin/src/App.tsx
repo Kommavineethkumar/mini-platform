@@ -24,6 +24,7 @@ import { RoundUpPage } from "./RoundUpPage";
 import { WhoLine } from "./WhoLine";
 import { GlanceBody, WrittenBody, type DrawBlockers } from "./GlanceBody";
 import { BlockerLines } from "./BlockerLines";
+import { dayAsked, dayWords, finishedSince } from "./fromDay";
 import { lastOwn as ownIn } from "./leftOff";
 import { EntryTalk } from "./Talk";
 import { useTalk } from "./useTalk";
@@ -261,7 +262,7 @@ export function App() {
       setError(null);
       setNotice("");
       setStep(null); setPosted(null);
-      setHeldCheckin(null); setShare(false); setForm(empty); setHealth("on_track"); setSelected(""); setList([]); setMilestonesLoaded(false); setTasks([]); setGatesLoaded(false); setSignsLoaded(false); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); healthTouched.current = false;
+      setHeldCheckin(null); setShare(false); setForm(empty); setHealth("on_track"); setSelected(""); setList([]); setMilestonesLoaded(false); setTasks([]); setGatesLoaded(false); setSignsLoaded(false); setChecklist([]); setGathered(null); setDayAsk(null); setPicked(new Set()); setMoved({}); healthTouched.current = false;
       setCtx(next);
     });
     const b = mini.on("visibility", v => { visible.current = v; if (v) void reload(); });
@@ -581,22 +582,23 @@ export function App() {
       applyStep("tasks", { ...words, health: healthTouched.current ? currentHealth.current : draft.suggestedHealth }, addedLines(added, `your tasks ${draft.from}`), draft.more);
     });
   };
-  const pullSources = () => {
+  const pullSources = (today = false) => {
     const scope = contextRevision.current;
     return run(async () => {
-      const sources = await gather(client, ctx);
+      const sources = await gather(client, ctx, Date.now(), today);
       if (scope !== contextRevision.current) return;
       const selected = new Set<string>();
       const buckets: Record<string, Bucket> = {};
       for (const item of sources.items) {
         const choice = sourceChoices.current.get(item.key);
         // A renamed item is not the same text the person opted into or moved.
-        if (choice ? choice.title === item.title && choice.picked : selectedByDefault(item)) selected.add(item.key);
+        if (choice ? choice.title === item.title && choice.picked : today ? finishedSince(item) : selectedByDefault(item)) selected.add(item.key);
         if (choice?.title === item.title && choice.bucket) buckets[item.key] = choice.bucket;
       }
       setGathered(sources);
       setPicked(selected);
       setMoved(buckets);
+      setPickedDay(today ? { some: selected.size > 0 } : null);
     });
   };
   /** The open tasks a draft did not list, while the check-in still does not say them. */
@@ -607,6 +609,25 @@ export function App() {
     applyStep("rest", { ...words, health: currentHealth.current }, addedLines(added, "your other open tasks"));
     firstBox();
   };
+  // Opened from the Dashboard's wrap-up to write today's check-in (fromDay.ts): once the check-ins are read, which say what was told already.
+  const [dayAsk, setDayAsk] = useState<number | null>(null), [pickedDay, setPickedDay] = useState<{ some: boolean } | null>(null);
+  const lastAsk = useRef<number>(), gatheringDay = useRef<number>();
+  useEffect(() => {
+    try {
+      return mini.onViewParams(p => {
+        const at = dayAsked(p, Date.now());
+        if (at === null || at === lastAsk.current) return;
+        lastAsk.current = at;
+        setMode("checkins");
+        setDayAsk(at);
+      });
+    } catch { return undefined; }
+  }, []);
+  useEffect(() => {
+    if (dayAsk === null || gatheringDay.current === dayAsk || mode !== "checkins" || busy || (feed === null && !feedError)) return;
+    gatheringDay.current = dayAsk;
+    void pullSources(true).finally(() => setDayAsk(ask => (ask === dayAsk ? null : ask)));
+  }, [dayAsk, mode, busy, feed, feedError]);
   const shell = inShell();
   const viewTitle = mode === "gates" ? (chosen ? `Release gates · ${chosen.title}` : "Release gates") : mode === "check" ? "Weekly check" : APP_NAME;
   useEffect(() => { setTitle(viewTitle); }, [viewTitle]);
@@ -667,8 +688,9 @@ export function App() {
         mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: `Refine this check-in while preserving its meaning:\n\n${markdown(currentForm.current)}`, send: false, source: "checkin" } });
       }}>Ask Agent to refine</MenuItem>}
       </Popover>}
+      {dayAsk !== null && <p class="muted" role="status">Gathering your day…</p>}
       {gathered ? <section class="stack" aria-label="Draft sources">
-        <div class="entry-head"><p class="muted">{gathered.since}. Nothing is shared unless you pick it.</p><IconButton icon="x" label="Close" onClick={() => setGathered(null)} /></div>
+        <div class="entry-head"><p class="muted">{pickedDay ? dayWords(pickedDay.some, !blank(form)) : `${gathered.since}. Nothing is shared unless you pick it.`}</p><IconButton icon="x" label="Close" onClick={() => setGathered(null)} /></div>
         {gathered.items.length === 0 && !Object.values(gathered.state).includes("unavailable") && <p role="status" class="muted">Nothing to pick from right now.</p>}
         {(Object.keys(sourceLabel) as SourceId[]).map(id => {
           const items = gathered.items.filter((i: Candidate) => i.source === id), n = items.filter(i => picked.has(i.key)).length;
@@ -816,7 +838,7 @@ export function App() {
       {talk.problem && !!feed?.length && <div class="actions"><p class="muted">{talk.problem}</p><Button size="sm" kind="ghost" onClick={() => { talk.retry(); if (way.problem) way.retry(); if (days.problem) days.retry(); }}>Retry replies</Button></div>}
       {way.problem && !talk.problem && <div class="actions"><p class="muted">{way.problem}</p><Button size="sm" kind="ghost" onClick={() => { way.retry(); if (days.problem) days.retry(); }}>Try again</Button></div>}
       {days.problem && !!feed?.length && !talk.problem && !way.problem && <div class="actions"><p class="muted">{days.problem}</p><Button size="sm" kind="ghost" onClick={days.retry}>Try again</Button></div>}
-      {feed?.length === 0 && !feedError && <Empty icon="check" title="No check-ins yet." sub="Your check-ins show up here once you post one." action={<Button onClick={() => (view.current?.querySelector(".composer textarea") as HTMLTextAreaElement | null)?.focus()}>Write your first check-in</Button>} />}
+      {feed?.length === 0 && !feedError && <Empty icon="check" title="No check-ins yet" sub="Your check-ins show up here once you post one." action={<Button onClick={() => (view.current?.querySelector(".composer textarea") as HTMLTextAreaElement | null)?.focus()}>Write your first check-in</Button>} />}
       {feed === null && !feedError && <p class="muted" role="status">Loading check-ins…</p>}
       {weeks.weeks && <HealthWeeks key={milestoneScope} filter={weeks} />}
       {feed && feed.length > 3 && <div class="feed-search" ref={searchBox}><Field ariaLabel="Search check-ins" placeholder="Search check-ins" icon="search" value={search} onInput={setSearch} trailing={search ? <IconButton icon="x" label="Clear search" onClick={() => setSearch("")} /> : <Kbd>/</Kbd>} /></div>}

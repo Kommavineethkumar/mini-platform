@@ -9,7 +9,7 @@ import type { Session } from "./session";
 const me = "user:amy" as Address;
 const world = vi.hoisted(() => ({
   tasks: [] as unknown[][], sent: [] as unknown[], invoked: [] as unknown[][], opened: [] as unknown[], conv: {} as Record<string, unknown>,
-  refuse: null as { code: string; message: string } | null, answer: { status: "ok", output: { created: true } } as unknown,
+  refuse: null as { code: string; message: string } | null, answer: { status: "ok", output: { created: true } } as unknown, offline: false,
 }));
 
 vi.mock("./portal", async (orig) => ({
@@ -26,7 +26,7 @@ vi.mock("./host", async (orig) => {
     get: async () => ({ ...world.conv, names: { "user:amy": "Amy", "user:bea": "Bea Lund" } }),
     open: (id: string) => ({
       id, close() {}, subscribe: () => () => {}, markRead: async () => {},
-      send: async (m: { body: string }) => { world.sent.push(m); return { id: "m3", conversation: id, seq: 3, from: "user:amy", body: m.body, mentions: [], hops: 0, at: 3 }; },
+      send: async (m: { body: string }) => { if (world.offline) throw new Error("offline"); world.sent.push(m); return { id: "m3", conversation: id, seq: 3, from: "user:amy", body: m.body, mentions: [], hops: 0, at: 3 }; },
       history: async () => [
         { id: "m1", conversation: id, seq: 1, from: "user:bea", body: "Call the print shop", mentions: [], hops: 0, at: 1 },
         { id: "m2", conversation: id, seq: 2, from: "user:bea", body: "And the florist", mentions: [], hops: 0, at: 2 },
@@ -47,7 +47,7 @@ const root = document.createElement("div");
 // Loading Messages takes seconds when every suite runs at once: it does not count against the first test.
 beforeAll(async () => { await Promise.all([import("./session"), import("./sections/Messages")]); }, 60_000);
 beforeEach(() => {
-  Object.assign(world, { tasks: [], sent: [], invoked: [], opened: [], refuse: null, answer: { status: "ok", output: { created: true } } });
+  Object.assign(world, { tasks: [], sent: [], invoked: [], opened: [], refuse: null, offline: false, answer: { status: "ok", output: { created: true } } });
   world.conv = { id: "c1", org: "org1", kind: "channel", title: "launch", scope: { kind: "project", id: "p1", workspaceId: "ws1" }, members: ["user:amy", "user:bea"], createdBy: "bea", createdAt: 1, head: 2, lastAt: 2, mine: [{ address: me, readSeq: 2, unread: 0 }], unread: 0 };
   document.body.append(root);
 });
@@ -93,6 +93,17 @@ it("makes a task on the conversation's board that leads back, says nothing of wh
   await press(inForm("Add task"));
   expect(world.tasks[1]).toEqual([{ workspace: "ws1" }, { title: "Call the print shop", notes: `From a message: ${LINK("")}` }]);
   expect(world.sent).toEqual([{ body: "mini://open?app=dev.mini.teamboard&item=task%3At9&ws=ws1" }]);
+});
+
+it("closes on a task that was made though the message showing it did not go, so it is not made twice", async () => {
+  await mount();
+  world.offline = true;
+  await press(adds()[0]);
+  await act(async () => { form()?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click(); });
+  await press(inForm("Add task"));
+  expect(world.tasks).toHaveLength(1);
+  expect(form()).toBeNull();
+  expect(document.body.textContent).toContain("It could not be shown here.");
 });
 
 it("keeps what was written when the board refuses, and says why", async () => {
