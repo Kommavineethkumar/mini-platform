@@ -164,6 +164,8 @@ export interface Settings {
   labsPractice: boolean;
   /** Labs, Mark up a page (markup/): picture a page, number what to look at, cover what is private, and hand it on. Off by default. */
   labsMarkup: boolean;
+  /** Labs, Make a how-to guide (guide/): record the steps of doing something on a site as a guide. Off by default. */
+  labsGuide: boolean;
   /** Labs, This site does not allow embedding (frameRefused.ts, flow SET-39): when pages open in a frame, a site that refuses to be embedded gets a note with Open in a new tab instead of a blank frame. Off by default. */
   labsFrameRefused: boolean;
   /** Labs, Controls for what's playing (player.ts, core/player.ts): the shell's top bar shows what plays in a tab that is not in front, with its controls. Off by default. */
@@ -206,6 +208,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsDesignPick: false,
   labsPractice: false,
   labsMarkup: false,
+  labsGuide: false,
   labsFrameRefused: false,
   labsPlayer: false,
   labsTranslate: false,
