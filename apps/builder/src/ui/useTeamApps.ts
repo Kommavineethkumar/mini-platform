@@ -1,0 +1,86 @@
+// Apps shown to the team while they are being made (core/teamApps.ts), for the App: opened after the first frame and only in a
+// workspace or project, with the app a teammate is looked at in, what is new since the maker last read, and the open app named as
+// one of the team's shared items (CONTRACT § 5), so Mini can show who else has it open and hand it on.
+import { useCallback, useEffect, useState } from "preact/hooks";
+import type { MiniShared } from "@mini/sdk";
+import type { TeamApp, TeamApps, TeamComment } from "../core/teamApps";
+
+export interface TeamHost {
+  /** The apps shown in the workspace or project that Builder is open in; null in a person's own copy. */
+  teamApps?: () => Promise<TeamApps | null>;
+  /** When the person last read what was said about each of their apps, by its key, kept on this device. */
+  teamSeen?: { get(): Promise<unknown>; set(v: Record<string, number>): Promise<void> };
+  /** `mini.shared`. Absent outside Mini. */
+  shared?: Pick<MiniShared, "show" | "onOpen">;
+}
+
+const readSeen = (v: unknown): Record<string, number> =>
+  v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, number] => typeof e[1] === "number")) : {};
+
+/** What teammates said since `since`, that the maker has not dealt with. */
+export const newComments = (comments: readonly TeamComment[], since = 0): number => comments.filter((c) => !c.mine && !c.done && c.at > since).length;
+
+export interface TeamAppsUi {
+  /** Null until it is open, and always in a person's own copy. */
+  team: TeamApps | null;
+  /** The open app as the team has it, and what they said. */
+  card?: TeamApp;
+  comments: TeamComment[];
+  /** How many comments on one of the person's apps they have not read. */
+  fresh: (key: string) => number;
+  read: (key: string) => void;
+}
+
+/**
+ * `open` is the app on the working screen, and `viewing` the one that is looked at as a teammate sees it. `onOwn` opens the person's
+ * own project that `is` names, with what the team said, and answers false when that project is not on this device.
+ */
+export function useTeamApps(host: TeamHost, open: string | undefined, viewing: string | null, view: (key: string | null) => void, onOwn: (is: (projectId: string) => boolean) => Promise<boolean>): TeamAppsUi {
+  const [team, setTeam] = useState<TeamApps | null>(null);
+  const [, redraw] = useState(0);
+  const [seen, setSeen] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!host.teamApps) return;
+    let gone = false, stop: (() => void) | undefined, mine: TeamApps | null = null;
+    const wait = setTimeout(() => {
+      void Promise.all([host.teamApps?.() ?? null, host.teamSeen?.get().catch(() => null)]).then(([opened, kept]) => {
+        if (gone) { opened?.close(); return; }
+        mine = opened;
+        // What was read while this was on its way stays read.
+        setSeen((now) => ({ ...readSeen(kept), ...now }));
+        if (opened) stop = opened.onChange(() => redraw((n) => n + 1));
+        setTeam(opened);
+      }, () => { if (!gone) view(null); /* no team to show: Builder is as it is for one person */ });
+    }, 0);
+    return () => { gone = true; clearTimeout(wait); stop?.(); mine?.close(); };
+  }, [host]);
+
+  const key = team && open ? team.keyOf(open) : undefined;
+  const card = team && key ? team.list().find((a) => a.key === key) : undefined;
+  const comments = team && card ? team.comments(card.key) : [];
+
+  // Only an app that the team has is named to them.
+  const item = viewing ? team?.list().find((a) => a.key === viewing) : card;
+  const itemKey = item?.key, title = item?.name;
+  useEffect(() => { host.shared?.show(itemKey && title ? { key: itemKey, title } : null); }, [host, itemKey, title]);
+  // A key is a teammate's word: the view looks it up in the list, and says so when the app is not there.
+  useEffect(() => host.shared?.onOpen((k) => { if (/^app~[a-z0-9-]{1,60}~[^~]{1,80}$/i.test(k)) view(k); }), [host]);
+  // One's own app is opened to be worked on, not to be looked at, wherever it was pressed.
+  const mine = Boolean(viewing && item?.mine);
+  useEffect(() => {
+    if (!mine || !team || !viewing) return;
+    let gone = false;
+    void onOwn((id) => team.keyOf(id) === viewing).then((here) => { if (here && !gone) view(null); }, () => { /* it is shown as the team has it */ });
+    return () => { gone = true; };
+  }, [mine, team, viewing]);
+
+  const fresh = useCallback((k: string) => (team ? newComments(team.comments(k), seen[k]) : 0), [team, seen]);
+  const read = useCallback((k: string) => {
+    const last = Math.max(0, ...(team?.comments(k) ?? []).map((c) => c.at));
+    if (!last || last <= (seen[k] ?? 0)) return;
+    const next = { ...seen, [k]: last };
+    setSeen(next);
+    void host.teamSeen?.set(next).catch(() => { /* shown as new once more the next time */ });
+  }, [host, team, seen]);
+  return { team, ...(card ? { card } : {}), comments, fresh, read };
+}
