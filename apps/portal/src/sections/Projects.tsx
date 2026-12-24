@@ -77,7 +77,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const [q, setQ] = useState("");
   const typed = useDebounced(q); // the list follows the search box 250 ms after the last keystroke
   const [scope, setScope] = useState<RowScope>("all");
-  const [ws, setWs] = useState(s.nav.params.workspace ?? "");
+  const [ws, setWs] = useState((s.org.workspaces.length > 1 && s.nav.params.workspace) || "");
   // The page comes back the way it was left: cards or roadmap, and the order of the cards.
   const [sort, setSort] = useChoice<RowSort>("projects-order", SORTS.map((o) => o.value), "attention");
   const [view, setView] = useChoice<View>("projects-view", VIEWS, "cards", s.nav.params.view === "roadmap" ? "roadmap" : undefined);
@@ -196,7 +196,7 @@ export function Progress({ row }: { row: Pick<ProjectRow, "total" | "done" | "op
   return (
     <div class="portal-meter">
       <div role="img" aria-label={words}>
-        {row.total ? <SegBar height={6} parts={[[row.done, "var(--ok)"], [Math.max(0, row.open - row.overdue), "var(--progress)"], [row.overdue, "var(--danger)"]]} /> : <div style={{ height: 6, borderRadius: 3, background: "var(--fill2)" }} />}
+        {row.total ? <SegBar height={6} parts={[[row.done, "var(--ok)"], [Math.max(0, row.open - row.overdue), "var(--fill2)"], [row.overdue, "var(--danger)"]]} /> : <div style={{ height: 6, borderRadius: 3, background: "var(--fill2)" }} />}
       </div>
       <div class="muted" style={{ fontSize: "var(--fs-meta)", display: "flex", gap: "var(--sp-2)" }} aria-hidden="true">
         <span class="num">{row.total ? `${row.done} of ${row.total} done` : "No tasks yet"}</span>

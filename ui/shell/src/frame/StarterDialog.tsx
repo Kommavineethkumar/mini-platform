@@ -6,7 +6,7 @@ import { Button, Checkbox, Dialog, ErrorNote, Field, Radio, ago } from "@mini/ki
 import type { CollabScope } from "@mini/types";
 import { AppIcon } from "../pages/common/ui";
 import { announce } from "../state/announce";
-import { appById, toast } from "../state/store";
+import { toast } from "../state/store";
 import { canKeepSet, closeStarters, openShape, placeName, placeWord, readStarted, starterAppHere, starterOffer, starterSheet, undoStarter, type Started } from "../state/starters";
 import { putSetBack, removeSet, savedSets } from "../state/savedSets";
 import type { SavedSet } from "../state/shapeOf";
@@ -100,7 +100,7 @@ function Starter({ scope }: { scope: CollabScope }) {
           if (!mine.length) return null;
           return (
             <fieldset key={kind} disabled={busy}>
-              <legend><AppIcon icon={appById.value.get(app.id)?.manifest.icon} name={app.name} size={18} /><span>{app.name}</span></legend>
+              <legend><AppIcon appId={app.id} name={app.name} size={18} /><span>{app.name}</span></legend>
               {mine.map((p) => (
                 <Checkbox key={p.id} checked={!off.has(p.id)} disabled={busy} label={p.title} sub={itemLine(p)}
                   onChange={(on) => { const next = new Set(off); if (on) next.delete(p.id); else next.add(p.id); setOff(next); }} />
