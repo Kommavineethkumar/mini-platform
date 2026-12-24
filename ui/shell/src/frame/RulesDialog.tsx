@@ -128,7 +128,7 @@ function Did({ scope, runs, busy, onUndo }: { scope: CollabScope; runs: readonly
     <ul class="rules-list" aria-label="What the rules did">{(all ? runs : runs.slice(0, SHOWN)).map((r) => (
       <li key={r.id} class="rules-one" data-run={r.id} data-off={r.state === "undone" ? "" : undefined}>
         <h3 tabIndex={-1}><Button class="rules-item" kind="ghost" size="sm" onClick={() => open(r)}>{r.item.title}</Button></h3>
-        <ul class="rules-steps">{r.steps.map((s, i) => <li key={i} data-not={s.ok ? undefined : ""}>{s.words}</li>)}</ul>
+        <ul class="rules-steps">{r.steps.map((s) => <li key={s.words} data-not={s.ok ? undefined : ""}>{s.words}</li>)}</ul>
         {r.state === "doing" && <p>Began, and did not say how it went</p>}
         <p title={r.words}>{r.state === "undone" ? "Taken back. " : ""}{r.who.id === me ? "You set it off" : `${r.who.name} set it off`} {agoInline(r.at)}</p>
         {r.who.id === me && scope.capabilities.canWrite && undoable(r) && <div class="rules-acts"><Button size="sm" kind="ghost" icon="undo" label={`Take back what the rule did for “${r.item.title}”`} disabled={busy} onClick={() => onUndo(r)}>Take it back</Button></div>}
