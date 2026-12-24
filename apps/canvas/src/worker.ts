@@ -3,13 +3,15 @@
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { BoardKit } from "@mini/boardkit";
+import type { LauncherAnswer } from "@mini/types";
 import { chatBoard } from "./chatBoard";
 import { chatRooms, goneKey } from "./chatGone";
 import { type BrokenKit, type KitStore, listKits, removeKit, saveKit, useKit } from "./kits";
-import { READ_CAP, boardPrefixes, boardsWidget, ownBoards, ownBoardsKey, summarizeBoard, type Board, type BoardKind, type CanvasWidget } from "./widgets";
+import { READ_CAP, boardPrefixes, boardsFound, boardsWidget, ownBoards, ownBoardsKey, summarizeBoard, type Board, type BoardKind, type CanvasWidget } from "./widgets";
 
 export type CanvasActions = {
   "canvas.widget.boards.v1": { input: Record<string, never> | undefined; output: CanvasWidget };
+  "canvas.launcher.boards.v1": { input: { query?: string }; output: LauncherAnswer };
   "canvas.board.forget.v1": { input: { session: string }; output: { forgotten: boolean } };
   "canvas.kit.save.v1": { input: { kit: unknown; use?: boolean }; output: { saved: boolean; id?: string; problems?: string[] } };
   "canvas.kit.list.v1": { input: { inUse?: boolean } | undefined; output: { kits: BoardKit[]; using: string | null; broken?: BrokenKit[] } };
@@ -74,6 +76,10 @@ async function readBoards(ctx: WorkerCtx): Promise<Board[]> {
 export default defineWorker<CanvasActions>({
   async "canvas.widget.boards.v1"(_input, ctx) {
     return boardsWidget(await readBoards(ctx));
+  },
+  /** The boards the person made in this workspace, by name, for the launcher. */
+  async "canvas.launcher.boards.v1"(_input, ctx) {
+    return boardsFound(await kitStore(ctx).get(ownBoardsKey(ctx.context.workspace)));
   },
   /** The Agent deleted a chat or a bot: its board goes too. Only the Agent app itself may ask, never an agent's run or another app. */
   async "canvas.board.forget.v1"(input, ctx) {

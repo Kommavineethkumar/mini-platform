@@ -224,3 +224,20 @@ it("goes to a whole board that view params name: {} is the shared one, { board }
   expect(label()).toBe("Canvas with 1 shape");
   expect(active()).toEqual(["Board 2"]);
 });
+
+it("goes to a board the launcher found while Canvas is open, an empty one too, and stays for one that is not on the list", async () => {
+  const found = async (board: string) => {
+    const p = { board, listed: true };
+    await act(async () => { for (const f of mocks.commands) f({ name: "view.params", args: { ...p, params: p } }); });
+    await settle();
+  };
+  await command("create", { id: "" });
+  await settle();
+  const id = own("Board 2").id;
+  await command("activate", { id: must([...mocks.rows.values()].find((r) => r.title === "My space"), "the shared board").id });
+  expect(active()).toEqual(["My space"]);
+  await found("canvas.copy.nowhere");
+  expect(active()).toEqual(["My space"]);
+  await found(id);
+  expect(active()).toEqual(["Board 2"]);
+});

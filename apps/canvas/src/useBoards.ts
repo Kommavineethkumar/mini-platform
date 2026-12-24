@@ -47,6 +47,8 @@ export interface BoardsApi {
   /** Can boards be made here: not in an older Mini, or outside it. */
   can: boolean;
   create(): Promise<void>;
+  /** Show one of the person's own boards, as a press on its row in the sidebar does. One that is not on the list is left alone. */
+  open(board: string): void;
   rename(title: string): void;
   /** A copy made for another pane (duplicate.ts) has a name. */
   note(board: string, title: string): void;
@@ -178,6 +180,7 @@ export function useBoards(host: BoardsHost): BoardsApi {
       };
     },
     title, naming: naming !== null && naming === copyBoard, named: () => setNaming(null), can: !!real() && !!host.kvApi(),
+    open: (board) => { if (isOwnBoard(board)) quietly(answer("activate", { id: board })); },
     create: () => create().catch((e) => h.current.setToast(h.current.explain(e))),
     rename: (t) => { if (copyBoard) quietly(change((b) => renamed(b, copyBoard, t))); },
     drop: (board) => quietly(change((b) => forgotten(deleted(b, board, Date.now()), [board]))),
