@@ -98,6 +98,10 @@ An action may declare what it would do as one plain sentence, for the command ba
 - **Validity.** An invalid preview is ignored (the action itself is unaffected). The rules are `checkActionPreview` / `fillPreview` in `@mini/types` (`sdk/types/actionPreview.ts`) and their twin `mini_contract::action_preview` (`check_action_preview` / `fill_preview`); both run the shared cases in `sdk/js/contract/action-preview.cases.json`.
 - **Host.** The Rust host keeps the field: `mini-contract`'s `ActionDef` has `preview: Option<ActionPreview>` (skipped when absent), so `GET /api/v1/actions` and app rows (full, and slim, which keeps it as is) carry it as declared. A preview is checked against the action's own `input` when the manifest is read: an invalid one, or one of a kind the host does not know, is dropped (the host logs a warning at install and dev link naming the action and why) and never fails the install or the action.
 
+### What an action says when it worked (`message` in its answer, optional)
+
+An action the person runs from the command bar, the launcher or the menu bar ends in one notice. With `"message": "Saved to Reading."` in the answer the notice is that sentence; without a `message` it is "<the action's title>: done.". An empty `message` says that the app has shown it already (it opened a dialog, moved to what was asked for, or gave a message of its own), so nothing is said on top of it (`ui/shell/src/state/actionSaid.ts`).
+
 ### Undo from the bar (`undo` in an action's answer, optional; LABS-BUILT.md "The bar knows the pane", one undo)
 
 An action's answer may say how to take its change back, as one of the same app's own actions:
