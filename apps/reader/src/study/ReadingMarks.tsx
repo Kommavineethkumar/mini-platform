@@ -71,4 +71,15 @@ export const StudySpots = ({ spots, onPick }: { spots: readonly ReadingSpot[]; o
 
 const studyWords = ({ of }: Passage<ReadingSpot>, words: string) => <span class="study-words" data-hue={of.hue} data-focused={of.focused ? "" : undefined}>{words}</span>;
 export const StudySpans = ({ spans, ranges }: { spans: readonly Span[]; ranges: readonly Passage<ReadingSpot>[] }) => <PassageSpans spans={spans} ranges={ranges} draw={studyWords} />;
-export const studyRanges = (spans: readonly Span[], spots: readonly ReadingSpot[]) => passagesIn(spans, spots);
+/** Where the excerpts are in this run. Words that two of them hold show the one whose card is open, or else the shorter, so one kept
+ *  inside another is still told apart. */
+export function studyRanges(spans: readonly Span[], spots: readonly ReadingSpot[]): Passage<ReadingSpot>[] {
+  const all = spots.flatMap((s) => passagesIn(spans, [s])), size = (p: Passage<ReadingSpot>) => (p.of.focused ? 0 : p.end - p.start);
+  const cuts = [...new Set(all.flatMap((p) => [p.start, p.end]))].sort((a, b) => a - b), out: Passage<ReadingSpot>[] = [];
+  cuts.forEach((start, i) => {
+    const end = cuts[i + 1] ?? start, of = all.filter((p) => p.start <= start && p.end >= end).sort((a, b) => size(a) - size(b))[0]?.of, last = out.at(-1);
+    if (!of || end === start) return;
+    if (last?.of === of && last.end === start) last.end = end; else out.push({ start, end, of });
+  });
+  return out;
+}

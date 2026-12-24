@@ -43,6 +43,16 @@ it("washes the words in the card's colour, and the dot opens the card", async ()
   expect(onPick).toHaveBeenCalledWith("one");
 });
 
+it("tells an excerpt inside another apart: the shorter, or the one whose card is open", async () => {
+  const outer = (focused = false) => kept("all", 1, "Worms turn the soil at night", "amber", focused), inner = kept("in", 1, "the soil", "blue");
+  const seen = ({ words }: Awaited<ReturnType<typeof show>>) => words.map((w) => [w.textContent, w.dataset.hue]);
+  const first = await show([outer(), inner]);
+  expect(seen(first)).toEqual([["Worms turn ", "amber"], ["the soil", "blue"], [" at night", "amber"]]);
+  expect(first.dots.length).toBe(2);
+  await act(() => { render(null, first.root); }); first.root.remove();
+  expect(seen(await show([outer(true), inner]))).toEqual([["Worms turn the soil at night", "amber"]]);
+});
+
 it("has a dot at the top of the page, and no wash, for words it can't place", async () => {
   const { words, dots, root } = await show([kept("two", 2, "Another page.")]);
   expect([words.length, dots.length]).toEqual([0, 1]);
