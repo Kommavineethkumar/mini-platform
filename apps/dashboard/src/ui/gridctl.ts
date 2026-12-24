@@ -7,12 +7,15 @@ import type { Store } from "../store";
 
 export const GAP = 14;
 export const ROW_H = 150;
+/** A grid row at the text size in use: with larger text (Settings › General › Text size) the rows grow with it, so a tile's words are not cut. */
+export function rowHeight(root: HTMLElement = document.documentElement): number {
+  const s = Number.parseFloat(root.style.getPropertyValue("--text-scale"));
+  return Math.round(ROW_H * Math.min(1.6, Math.max(1, Number.isFinite(s) ? s : 1)));
+}
 /** How long a tile that was just added, put back or looked up stays marked: the ring's --dur-loop in styles.css. */
 export const SHOWN_MS = 1600;
 const PHANTOM = "\u0000drop";
-/** The width from which the greeting, the date and the way back fit on one line. */
-const ONE_LINE_W = 600;
-/** The Greeting is a hello and one box: across the whole grid it needs one row, not two. */
+/** The Greeting is a hello and one box: across the grid it needs one row, not two, however narrow that is. */
 const isLow = (i: Instance): boolean => i.ref.t === "builtin" && i.ref.id === "greeting";
 
 /** Where a widget of `size` lands when its centre is under the point (px, py), relative to the grid's top-left corner. */
@@ -58,7 +61,7 @@ export class GridCtl {
   constructor(private store: Store) {}
 
   get columns(): Cols { return this.cols; }
-  metrics(): Metrics { return { width: this.width || 800, cols: this.cols, gap: GAP, rowH: ROW_H }; }
+  metrics(): Metrics { return { width: this.width || 800, cols: this.cols, gap: GAP, rowH: this.rowH }; }
 
   attach(box: HTMLElement) {
     this.box = box;
@@ -75,8 +78,11 @@ export class GridCtl {
       this.layout();
     });
     this.ro.observe(box);
+    this.rowH = rowHeight();
+    this.scaleMo = new MutationObserver(() => { const h = rowHeight(); if (h !== this.rowH) { this.rowH = h; this.layout(); } });
+    this.scaleMo.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
   }
-  detach() { this.ro?.disconnect(); this.ro = null; this.box = null; }
+  detach() { this.ro?.disconnect(); this.ro = null; this.scaleMo?.disconnect(); this.scaleMo = null; this.box = null; }
 
   register(id: string, el: HTMLElement | null) { if (el) this.els.set(id, el); else this.els.delete(id); }
 
@@ -109,8 +115,8 @@ export class GridCtl {
   }
   private shown = new Map<string, number>();
 
-  /** One row is enough: nothing in it but a line, or the Greeting in a grid of two columns that still has room for its one line. */
-  private oneRow(i: Instance): boolean { return this.rest.has(i.id) || (isLow(i) && this.sizeOf(i) === "xl" && this.cols === 2 && this.width >= ONE_LINE_W); }
+  /** One row is enough: nothing in it but a line. */
+  private oneRow(i: Instance): boolean { return this.rest.has(i.id); }
   private sizeOf(i: Instance): Size { return this.sizes.get(i.id) ?? i.size; }
 
   /** Where everything goes for an order (ids) and size overrides. Writes transforms; `skip` is the card being dragged. */
@@ -289,7 +295,7 @@ export class GridCtl {
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pid) return;
       const w = r0.w + (ev.clientX - sx), h = r0.h + (ev.clientY - sy);
-      const next = sizeForCells((w + GAP) / (cw + GAP), (h + GAP) / (ROW_H + GAP), allowed, this.cols);
+      const next = sizeForCells((w + GAP) / (cw + GAP), (h + GAP) / (this.rowH + GAP), allowed, this.cols);
       if (next !== this.sizeOf(inst)) { this.sizes.set(id, next); this.layout(); }
     };
     const end = (ev: PointerEvent) => {

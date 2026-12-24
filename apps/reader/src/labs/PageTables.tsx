@@ -53,7 +53,7 @@ export function PageTables({ api, doc, box, rotation, label }: { api: LabsApi; d
         return (
           <div key={t.id} class="tbl-spot" data-table={t.id} data-on={on === t.id ? "" : undefined}
             style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }}>
-            <Button size="sm" icon="grid" label={tables.length > 1 ? `Copy table ${t.nth} on page ${label}` : `Copy table on page ${label}`} onClick={() => api.tables.show(t)}>Copy table</Button>
+            <Button size="sm" icon="copy" label={tables.length > 1 ? `Copy table ${t.nth} on page ${label}` : `Copy table on page ${label}`} onClick={() => api.tables.show(t)}>Copy table</Button>
           </div>
         );
       })}

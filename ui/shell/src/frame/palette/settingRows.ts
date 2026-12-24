@@ -81,7 +81,7 @@ const background = (e: Omit<OnOff, "on" | "turn" | "stored" | "here">, key: Back
 const ALL: readonly SettingEntry[] = [
   // ------------------------------------------------------------ look
   {
-    id: "command:toggleTheme", title: "Dark mode", icon: "wand", names: ["theme", "light or dark", "appearance", "dark theme", "night mode", "toggle theme", "toggle light or dark theme", "wipe to dark theme", "wipe to light theme"],
+    id: "command:toggleTheme", title: "Dark mode", icon: "sunmoon", names: ["theme", "light or dark", "appearance", "dark theme", "night mode", "toggle theme", "toggle light or dark theme", "wipe to dark theme", "wipe to light theme"],
     at: { section: "appearance", row: "theme" }, stored: { core: "appearance" }, covers: ["system:toggleTheme", "command:theme.wipe"],
     about: "Draws Mini in dark colours, or in light ones while it is off.",
     value: () => themePref.value,
@@ -95,7 +95,7 @@ const ALL: readonly SettingEntry[] = [
     now: () => `${resolvedTheme.value === "dark" ? "On" : "Off"}${themePref.value === "system" ? ", like your system" : ""}`,
   },
   {
-    id: "command:setting.accent", title: "Accent colour", icon: "wand", names: ["accent", "accent color", "highlight colour"],
+    id: "command:setting.accent", title: "Accent colour", icon: "sun", names: ["accent", "accent color", "highlight colour"],
     at: { section: "appearance", row: "accent" }, stored: { core: ACCENT_KEY }, about: "The colour of buttons, the selection and focus rings.",
     value: () => accentPref.value,
     options: () => ACCENTS.map((a) => ({ value: a.id, label: a.label, ...(ACCENT_WORDS[a.id] ? { words: ACCENT_WORDS[a.id] } : {}) })),

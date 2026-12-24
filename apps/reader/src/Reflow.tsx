@@ -90,7 +90,7 @@ function BlockView({ block, query, lit, uses, notes, team, onTable }: { block: B
     }
     case "table": {
       const table = <div class="tablewrap" tabIndex={0} role="region" aria-label="Table" {...common}><table><tbody>{block.rows.map((row, r) => <tr key={r}>{row.map((c, i) => (c.header ? <th scope="col" key={i}><Spans spans={c.spans} query={query} /></th> : <td key={i}><Spans spans={c.spans} query={query} /></td>))}</tr>)}</tbody></table></div>;
-      return onTable ? <>{table}<div class="tbl-under"><Button size="sm" icon="grid" onClick={() => onTable(block)}>Copy table</Button></div></> : table;
+      return onTable ? <>{table}<div class="tbl-under"><Button size="sm" icon="copy" onClick={() => onTable(block)}>Copy table</Button></div></> : table;
     }
   }
 }

@@ -33,6 +33,8 @@ describe("a line about a cost", () => {
   });
 });
 
+it("names a cost without the word that belongs to its amount", () => { expect(read("Deposit ₹2 lakh for the flat")).toEqual({ what: "Deposit for the flat", amount: "200000", currency: "INR" }); });
+
 describe("a receipt", () => {
   it("is named by its first line, and its total counts", () => {
     expect(read("Luigi's Trattoria\nTel. 030 1234567\n24.11.2026 19:45\nTable 4\n2 x Pizza 18,00\nWasser 3,50\nZwischensumme 1.230,00\nTotal: 1.234,50\nVISA **** 4821", "EUR"))
@@ -47,6 +49,9 @@ describe("a receipt", () => {
     ["Pizza 12, wine 20, €32 in total", "32 EUR"],
     ["Total savings 5.00\nTotal 44.00", "44.00"],
     ["Summe EUR 1 234,50", "1 234,50 EUR"],
+    // How many things there are is no amount, and neither is the cash before the change.
+    ["Total items 5\nAmount 44.00", "44.00"], ["Total qty: 3\nAmount: 44.00", "44.00"], ["Items total: 3\n€44.00", "44.00 EUR"], ["Items total 44.00", "44.00"], ["Total items 5", ""],
+    ["Total 44.00\nAmount paid 50.00\nChange 6.00", "44.00"], ["Amount paid 50.00\nChange 6.00", ""], ["Total 44.00\nTip 6.00\nAmount paid 50.00", "50.00"],
     // Two totals that differ, or none among several sums: the person knows better.
     ["Total 40.00\nTotal 44.00", ""],
     ["Pizza 12.00\nWine 20.00", ""],
@@ -60,6 +65,7 @@ describe("the amount", () => {
     ["Split €40 and €12", ""], ["Dinner 40 for 4", ""], ["Beer 3 120", ""],
     ["40€", "40 EUR"], ["40 €", "40 EUR"], ["EUR 40", "40 EUR"], ["40eur", "40 EUR"], ["Coffee 3 €12.50", "12.50 EUR"], ["Coffee 3 € 12.50", ""],
     ["¥1200", "1200 JPY"], ["$40 CAD", "40 CAD"], ["US$40", "40 USD"], ["KWD 1.250", "1.250 KWD"], ["1'234.50 CHF", "1'234.50 CHF"], ["1,23,456.50", "1,23,456.50"], ["1 250,00 zł", "1 250,00 PLN"],
+    ["Deposit ₹2 lakh", "200000 INR"], ["₹1.5 lakhs", "150000 INR"], ["2 lakh rupees", "200000 INR"], ["$1.2 million", "1200000 USD"], ["Rent 40 thousand", "40000"], ["Flat 1.25 crore", "12500000"], ["₹500 Cr", ""], ["€900 billion", ""],
     // A price for one is not what was paid.
     ["₹1,250, ₹312.50 each", "1,250 INR"], ["€40 per person", ""], ["€40/night", ""], ["2 x 12.50", ""], ["Refund -€40", ""], ["20% off, 80", "80"],
   ])("%s", (text, is) => { expect(sum(text)).toBe(is); });

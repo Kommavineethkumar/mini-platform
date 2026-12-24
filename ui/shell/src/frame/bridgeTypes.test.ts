@@ -10,7 +10,7 @@ import type { lookMessages } from "../state/appLooks";
 
 /** Every `type` of the union. The `Record` makes the compiler fail when the union gains or loses a member. */
 const KNOWN = {
-  hello: true, init: true, "events.sub": true, "host.event": true, "events.status": true, "handoff.done": true, "handoff.mode": true, setTitle: true, "sidebar.shows": true, "phone.show": true, "phone.press": true, "shared.show": true, "shared.ask": true, "shared.open": true, "shared.did": true, "shared.info": true, island: true, openView: true, closeView: true, toast: true, focus: true, requestRect: true,
+  hello: true, init: true, "events.sub": true, "host.event": true, "events.status": true, "handoff.done": true, "handoff.mode": true, setTitle: true, "sidebar.shows": true, "phone.show": true, "phone.press": true, "words.want": true, "words.open": true, words: true, "shared.show": true, "shared.ask": true, "shared.open": true, "shared.did": true, "shared.info": true, island: true, openView: true, closeView: true, toast: true, focus: true, requestRect: true,
   theme: true, accent: true, contrast: true, appearance: true, pack: true, context: true, team: true, visibility: true, rect: true, settings: true, lifecycle: true, slot: true, token: true,
   sidebar: true, motion: true, audience: true, room: true, command: true, commandResult: true, occlude: true, keepClear: true, "seam.crossed": true, "seam.lifted": true, "seam.changed": true, "action.did": true, "surface.hello": true, "surface.put": true, "surface.edit": true, "surface.seen": true, "surface.unlink": true, "surface.open": true, "surface.restore": true, "surface.long": true, "surface.choose": true, selection: true, "lasso.run": true, "glass.panels": true, contextMenu: true,
   "intent.send": true, "intent.result": true,
@@ -35,7 +35,7 @@ const KNOWN = {
   "layoutEdit.ready": true, "layoutEdit.selected": true, "layoutEdit.change": true, "layoutEdit.changes": true, "layoutEdit.regions": true, "layoutEdit.key": true,
   "layoutEdit.sites": true, "layoutEdit.sitesWanted": true, "layoutEdit.siteRevert": true, "layoutEdit.siteEdit": true, "layoutEdit.page": true,
   "overlay.rects": true, "overlay.live": true, "webview.bounds": true, "webview.bounds.clear": true,
-  "places.count": true, "places.count.result": true, "places.read": true, "places.read.result": true, "places.take": true, "places.take.result": true,
+  "places.count": true, "places.count.result": true, "places.read": true, "places.read.result": true, "places.look": true, "places.look.result": true, "places.take": true, "places.take.result": true,
   "beside.list": true, "beside.list.result": true, "beside.note": true, "pages.into": true,
 } satisfies Record<BridgeMessage["type"], true>;
 const known = (t: string) => t in KNOWN;

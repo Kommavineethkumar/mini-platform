@@ -776,7 +776,7 @@ function ReviewPane(p: ReviewPanelProps) {
         {busy && keepingLocalDraft.current && <span class="note-status" role="status">Keeping draft on this device…</span>}
         <PresenceStack peers={people} max={3} onOverflow={() => body.current?.scrollTo?.({ top: 0 })} />
         {active && !commentsDenied() && p.work?.more}
-        <button type="button" class="tool plain" aria-label="Close review" disabled={busy && keepingLocalDraft.current} onClick={requestClose}><Icon name="x" size={14} /></button>
+        <button type="button" class="tool plain" aria-label="Close review" title="Close review" disabled={busy && keepingLocalDraft.current} onClick={requestClose}><Icon name="x" size={14} /></button>
       </div>
       {active && !commentsDenied() && p.work?.head}
       <div class="side-body" ref={body}>

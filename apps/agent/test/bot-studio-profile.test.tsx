@@ -2,10 +2,12 @@
 // Bot Studio's Profile tab: who the bot is, edited in the same fields the create flow uses (name, tagline, about,
 // avatar, greeting, starters), with its empty chat beside them as a preview that follows every keystroke. Nothing is
 // written until Save; Discard puts the fields back; a field nobody touched here is never written back as an older copy.
+import { botLook } from "@mini/kit";
 import { act } from "preact/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { K } from "../src/core/store";
 import * as images from "../src/ui/images";
+import { KETTLE } from "./drawings";
 import { studioHarness } from "./studioHarness";
 
 const h = studioHarness();
@@ -16,7 +18,7 @@ const named = <T extends HTMLElement = HTMLInputElement>(label: string) => h.fie
 const save = () => h.button("Save profile", profile());
 const discard = () => h.button("Discard changes", profile());
 /** The look a bot's stored record holds. */
-const lookOf = (bot: Record<string, unknown> | undefined) => (bot?.botIdentity as { look?: { hue?: number; seed?: string } } | undefined)?.look;
+const lookOf = (bot: Record<string, unknown> | undefined) => (bot?.botIdentity as { look?: { hue?: number; seed?: string; icon?: string; drawn?: boolean } } | undefined)?.look;
 const said = (role: "status" | "alert") => [...profile().querySelectorAll(`[role="${role}"]`)].map((x) => x.textContent?.trim() ?? "");
 
 describe("Bot Studio's Profile tab", () => {
@@ -75,7 +77,7 @@ describe("Bot Studio's Profile tab", () => {
     expect(named("Name").value).toBe("Hawk");
   });
 
-  it("changes the avatar's colour in the preview, and Shuffle goes back to the new face's own colour", async () => {
+  it("changes the avatar's colour in the preview, and Shuffle gives it a new face and that face's colour", async () => {
     const { c, data, scout } = await h.setup();
     await h.open(c, scout);
     const face = () => preview()?.querySelector<HTMLElement>(".bot-welcome .mini-bot");
@@ -88,7 +90,7 @@ describe("Bot Studio's Profile tab", () => {
     await h.click(save());
     await h.settle(60);
     const look = lookOf(h.stored(data, scout));
-    expect(look?.hue).toBeUndefined();
+    expect(look?.hue).toBe(botLook(look?.seed ?? "").hue);
     expect(look?.seed).toBeTruthy();
     expect(look?.seed).not.toBe(scout);
   });
@@ -153,22 +155,64 @@ describe("Bot Studio's Profile tab", () => {
     Object.defineProperty(input, "files", { configurable: true, value: [new File([new Uint8Array(2000)], "face.png", { type: "image/png" })] });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     await h.settle(60);
-    expect(preview()?.querySelector(".bot-welcome .mini-bot img")).not.toBeNull();
+    expect(preview()?.querySelector(".bot-welcome .mini-bot .mini-bot-pic")).not.toBeNull();
     expect(data.get(K.botPicture(scout))).toBeUndefined(); // not kept until Save
     expect(said("status")).toContain("Unsaved changes");
     await h.click(save());
     await h.settle(80);
     expect(String(data.get(K.botPicture(scout)))).toMatch(/^data:image\//);
     expect((await c.store.getConversation(scout))?.botIdentity?.look?.picture).toBe(true);
-    expect(preview()?.querySelector(".bot-welcome .mini-bot img")).not.toBeNull();
+    expect(preview()?.querySelector(".bot-welcome .mini-bot .mini-bot-pic")).not.toBeNull();
 
     await h.click(h.button("Remove picture", profile()));
-    expect(preview()?.querySelector(".bot-welcome .mini-bot img")).toBeNull();
+    expect(preview()?.querySelector(".bot-welcome .mini-bot .mini-bot-pic")).toBeNull();
     expect(String(data.get(K.botPicture(scout)))).toMatch(/^data:image\//); // still the bot's until Save
     await h.click(save());
     await h.settle(80);
     expect(data.get(K.botPicture(scout))).toBeUndefined();
     expect((await c.store.getConversation(scout))?.botIdentity?.look?.picture).toBeUndefined();
+  });
+
+  it("changes the icon to another of Mini's, and draws a new one that is kept only on Save", async () => {
+    const { c, data, scout } = await h.setup({ reply: KETTLE });
+    await h.open(c, scout);
+    const face = () => preview()?.querySelector<HTMLElement>(".bot-welcome .mini-bot");
+    const choice = (name: string) => profile().querySelector<HTMLElement>(`[data-bot-icon="${name}"]`);
+    // Nobody chose one: it wears the one that goes with its name, and the grid says so.
+    expect(face()?.dataset.icon).toBe("research");
+    expect(choice("research")?.getAttribute("aria-checked")).toBe("true");
+    await h.click(choice("garden"));
+    expect(face()?.dataset.icon).toBe("garden");
+    await h.click(save());
+    await h.settle(60);
+    expect(lookOf(h.stored(data, scout))?.icon).toBe("garden");
+
+    await h.type(named("What the icon should be"), "a kettle");
+    await h.click(h.button("Draw a new icon", profile()));
+    await h.settle(200);
+    expect(face()?.hasAttribute("data-drawn")).toBe(true);
+    expect(data.get(K.botPicture(scout))).toBeUndefined(); // not kept until Save
+    await h.click(save());
+    await h.settle(80);
+    expect(String(data.get(K.botPicture(scout)))).toMatch(/^data:image\/png;/);
+    expect(lookOf(h.stored(data, scout))).toMatchObject({ icon: "garden", picture: true, drawn: true });
+
+    // One of Mini's again: the drawing goes.
+    await h.click(choice("mail"));
+    await h.click(save());
+    await h.settle(80);
+    expect(data.get(K.botPicture(scout))).toBeUndefined();
+    expect(lookOf(h.stored(data, scout))).toMatchObject({ icon: "mail" });
+    expect(lookOf(h.stored(data, scout))?.drawn).toBeUndefined();
+  });
+
+  it("says why no icon was drawn and leaves the one it has", async () => {
+    const { c, scout } = await h.setup();
+    await h.open(c, scout);
+    await h.click(h.button("Draw a new icon", profile()));
+    await h.settle(200);
+    expect(said("status").join(" ")).toContain("No drawing came out well enough");
+    expect(preview()?.querySelector<HTMLElement>(".bot-welcome .mini-bot")?.dataset.icon).toBe("research");
   });
 
   it("keeps the newer avatar when the older file finishes reading last", async () => {
@@ -184,7 +228,7 @@ describe("Bot Studio's Profile tab", () => {
       Object.defineProperty(input, "files", { configurable: true, value: [new File(["fixture"], name, { type: "image/png" })] });
       input.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    const source = () => preview()?.querySelector(".bot-welcome .mini-bot img")?.getAttribute("src");
+    const source = () => preview()?.querySelector(".bot-welcome .mini-bot .mini-bot-pic")?.getAttribute("src");
     await choose("old.png");
     await choose("new.png");
     expect(read).toHaveBeenCalledTimes(2);
@@ -227,7 +271,7 @@ describe("Bot Studio's Profile tab", () => {
         expect(save()?.disabled).toBe(false);
       }
       await act(async () => { finish(src); await held; });
-      const shown = () => preview()?.querySelector(".bot-welcome .mini-bot img")?.getAttribute("src");
+      const shown = () => preview()?.querySelector(".bot-welcome .mini-bot .mini-bot-pic")?.getAttribute("src");
       if (outcome === "complete") await vi.waitFor(() => expect(shown()).toBe(src));
       else expect(shown()).toBeUndefined();
       expect(said("status")).not.toContain("Reading the selected picture…");
@@ -270,7 +314,7 @@ describe("Bot Studio's Profile tab", () => {
       Object.defineProperty(input, "files", { configurable: true, value: [file] });
       input.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    const source = () => preview()?.querySelector(".bot-welcome .mini-bot img")?.getAttribute("src");
+    const source = () => preview()?.querySelector(".bot-welcome .mini-bot .mini-bot-pic")?.getAttribute("src");
 
     try {
       await choose(oldFile);
@@ -308,7 +352,7 @@ describe("Bot Studio's Profile tab", () => {
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     await h.settle(40);
     expect(said("alert").join(" ")).toMatch(/picture/i);
-    expect(preview()?.querySelector(".bot-welcome .mini-bot img")).toBeNull();
+    expect(preview()?.querySelector(".bot-welcome .mini-bot .mini-bot-pic")).toBeNull();
     expect(save()?.disabled).toBe(true);
   });
 });

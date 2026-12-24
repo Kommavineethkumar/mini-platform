@@ -20,9 +20,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 }
 .voice .cap {
   padding: 0;
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
-  letter-spacing: 0;
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-semibold);
+  letter-spacing: .01em;
   text-transform: none;
   color: var(--muted);
 }
@@ -43,7 +43,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   padding: var(--sp-3) var(--sp-4) 0;
   box-sizing: border-box;
 }
-.voice .faint { color: var(--faint); }
+.voice .faint { color: var(--muted); }
 .voice .grow { flex: 1 1 96px; min-width: 0; }
 /* At rest the words get their room first, so in a narrow pane the two buttons go under them together instead of squeezing them. */
 .voice .grow.wide { flex-basis: 230px; }
@@ -64,7 +64,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .voice .vkeep[hidden] { display: none; }
 
 /* Before anything was said: what Voice is for, and two things that need no microphone. */
-.voice .lead { margin: 0 0 var(--sp-1); font-size: var(--fs-body); line-height: 1.5; color: var(--muted); text-wrap: pretty; }
+.voice .lead { margin: 0 0 var(--sp-1); font-size: var(--fs-body); line-height: var(--lh); color: var(--muted); text-wrap: pretty; }
 .voice .starters { display: flex; flex-direction: column; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
 .voice .starter { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-4); border: 0; background: none; color: var(--muted); font: inherit; text-align: start; }
 .voice .starter + .starter { border-top: 1px solid var(--hair-0); }
@@ -82,9 +82,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-15) var(--sp-25);
-  font-size: calc(12.5px * var(--text-scale));
-  font-weight: var(--fw-medium);
-  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--ink);
   min-width: 0;
 }
 .voice .vbody > label select {
@@ -98,7 +98,8 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   background: var(--field);
   color: var(--ink);
   font: inherit;
-  font-size: calc(12.5px * var(--text-scale));
+  font-size: var(--fs-body);
+  font-weight: var(--fw-regular);
 }
 .voice .vbody > label select:hover { border-color: var(--muted); }
 .voice .vbody > label select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
@@ -117,7 +118,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .voice .vcard.live { box-shadow: var(--c-card-sh, var(--card-lift)); }
 .voice .vcard.err { background: var(--danger-wash); box-shadow: inset 0 0 0 1px var(--hair); }
 .voice .vcard.setup { padding: var(--sp-15) var(--sp-3) var(--sp-4); }
-.voice .title { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: -.01em; color: var(--ink); }
+.voice .title { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); color: var(--ink); }
 .voice .state-line { min-width: 0; display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
 .voice .state-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .voice .listen-timer { flex: none; }
@@ -129,14 +130,14 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   background: var(--agent);
   flex: none;
 }
-.voice .sub { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); line-height: 1.45; text-wrap: pretty; }
+.voice .sub { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); line-height: var(--lh); text-wrap: pretty; }
 .voice .vcard.err .sub { color: var(--danger-ink); }
 /* VOI-05: the steps to allow the microphone, since Mini can't open the system's settings itself. */
-.voice .err-steps { margin: 0; padding-inline-start: var(--sp-5); display: grid; gap: var(--sp-05); font-size: var(--fs-sm); line-height: 1.45; color: var(--ink); text-wrap: pretty; }
-.voice .quote { margin: 0; overflow-wrap: anywhere; font-size: var(--fs-lg); line-height: 1.44; font-weight: var(--fw-medium); letter-spacing: -.01em; min-height: 24px; color: var(--ink); }
+.voice .err-steps { margin: 0; padding-inline-start: var(--sp-5); display: grid; gap: var(--sp-05); font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink); text-wrap: pretty; }
+.voice .quote { margin: 0; overflow-wrap: anywhere; font-size: var(--fs-lg); line-height: var(--lh); font-weight: var(--fw-medium); letter-spacing: var(--track-title); min-height: 24px; color: var(--ink); }
 .voice .quote.faint { color: var(--muted); font-weight: var(--fw-regular); }
-.voice .said { margin: 0; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: 1.5; color: var(--muted); text-wrap: pretty; }
-.voice .hints { display: flex; gap: var(--sp-3); flex-wrap: wrap; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); align-items: center; }
+.voice .said { margin: 0; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: var(--lh); color: var(--muted); text-wrap: pretty; }
+.voice .hints { display: flex; gap: var(--sp-3); flex-wrap: wrap; font-size: var(--fs-meta); color: var(--muted); align-items: center; }
 .voice .hints kbd { padding: 1px var(--sp-15); border-radius: var(--c-badge-r, var(--r-xs)); background: var(--c-badge-c, var(--fill2)); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink); font-family: var(--mono); font-size: var(--fs-meta); }
 .voice .btns { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
 
@@ -218,11 +219,11 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 }
 .voice .history li:hover { box-shadow: var(--c-card-sh, var(--card-lift)); }
 .voice .history .q { font-size: var(--fs-body); color: var(--ink); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.voice .history .meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: calc(11.5px * var(--text-scale)); font-variant-numeric: tabular-nums; }
-.voice .foot { font-size: calc(11.5px * var(--text-scale)); margin: var(--sp-1) 0 0; }
+.voice .history .meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.voice .foot { font-size: var(--fs-sm); margin: var(--sp-1) 0 0; }
 
 .voice .settings { min-width: 0; }
-.voice .settings .h2 { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: -.01em; }
+.voice .settings .h2 { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .voice .settings .vnote { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); }
 /* The fold's own padding hangs outside the column, so its rows line up with the rows above it. */
 .voice .settings .vmore { margin: var(--sp-3) calc(-1 * var(--sp-2)) 0; }
@@ -238,8 +239,8 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 /* The kit centres a row on its control; this control grows while keys are recorded, and the words beside it should not move with it. */
 .voice [data-voice-row="shortcut"] > div > div { align-self: flex-start; }
 .voice .rec-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); justify-content: flex-end; }
-.voice .rec-hint { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); text-align: right; text-wrap: pretty; }
-.voice .rec-note { font-size: calc(11.5px * var(--text-scale)); max-width: 280px; text-align: right; text-wrap: pretty; }
+.voice .rec-hint { font-size: var(--fs-sm); color: var(--muted); text-align: right; text-wrap: pretty; }
+.voice .rec-note { font-size: var(--fs-sm); max-width: 280px; text-align: right; text-wrap: pretty; }
 .voice .rec-note.err { color: var(--danger-ink); }
 .voice .rec-note.warn { color: var(--warn-ink); }
 .voice .rec-note.ok { color: var(--ok-ink); }

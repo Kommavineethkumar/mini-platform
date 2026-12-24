@@ -157,7 +157,7 @@ function CueSheetPanel() {
         <section class="cs-panel" role="dialog" aria-label={`Meeting plan for ${roomName}`}>
           <header class="cs-head">
             <span class="cs-title">Meeting plan · {roomName}</span>
-            <button type="button" class="cs-x" aria-label="Close the meeting plan" onClick={hide}><Icon name="x" size={12} /></button>
+            <button type="button" class="cs-x" aria-label="Close the meeting plan" title="Close the meeting plan" onClick={hide}><Icon name="x" size={12} /></button>
           </header>
           {!s?.cues.length ? <Empty /> : (
             <>
@@ -339,8 +339,8 @@ function CueDetail({ s, c }: { s: Sheet; c: Cue }) {
           <p class="cs-note">Sets the desk to {deskWords(c)}.</p>
           <div class="cs-row">
             <button type="button" class="cs-quiet" onClick={() => { setCueDesk(c.id); }}>Use the desk as it is now</button>
-            <button type="button" class="cs-quiet" aria-label={`Move ${c.title} up`} disabled={i === 0} onClick={() => moveCueBy(c.id, -1)}><Icon name="up" size={11} /></button>
-            <button type="button" class="cs-quiet" aria-label={`Move ${c.title} down`} disabled={i === s.cues.length - 1} onClick={() => moveCueBy(c.id, 1)}><Icon name="down" size={11} /></button>
+            <button type="button" class="cs-quiet" aria-label={`Move ${c.title} up`} title="Move up" disabled={i === 0} onClick={() => moveCueBy(c.id, -1)}><Icon name="up" size={12} /></button>
+            <button type="button" class="cs-quiet" aria-label={`Move ${c.title} down`} title="Move down" disabled={i === s.cues.length - 1} onClick={() => moveCueBy(c.id, 1)}><Icon name="down" size={12} /></button>
             <button type="button" class="cs-quiet" onClick={() => { removeCueWithUndo(c.id); }}>Remove</button>
           </div>
         </div>
@@ -371,7 +371,7 @@ function Objects({ c }: { c: Cue }) {
           {c.objects.map((o) => (
             <li key={`${o.kind}:${o.ref}`}>
               <button type="button" class="cs-src" onClick={() => { openSource(o); }}>{o.label}<SourceLine o={o} onOpen={false} /></button>
-              <button type="button" class="cs-quiet" aria-label={`Take ${o.label} off this step`} onClick={() => removeCueObject(c.id, o)}><Icon name="x" size={10} /></button>
+              <button type="button" class="cs-quiet" aria-label={`Take ${o.label} off this step`} title="Take off this step" onClick={() => removeCueObject(c.id, o)}><Icon name="x" size={12} /></button>
             </li>
           ))}
         </ul>
