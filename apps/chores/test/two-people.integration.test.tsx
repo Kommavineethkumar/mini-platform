@@ -75,6 +75,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared chore, its turns and a thank y
       return c?.me === t.of("Asha").id && waitingFor(c.entries, c.me, later) === 1;
     });
 
+    // And for an answer about it: the worker finds the same copy by the workspace it is asked in.
+    expect(await t.of("Asha").action("chores.team.v1", {})).toMatchObject({ place: "Studio", count: 1, chores: [{ name: "Take out the bins", lastDoneBy: ["Ben"], turn: "You", takeTurns: ["You", "Ben"] }] });
+
     const room = await vic.mini.collab.room("chores", { presenceMs: 0 });
     const id = (who: string) => t.of(who).id;
     const kinds = room.entries().map((e) => [e.id.split(":")[0], e.by]).sort();

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.30.0",
+  "version": "1.32.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1840,6 +1840,292 @@
         "kind": "text",
         "template": "Adds each Markdown file as a new note. No note is changed or replaced"
       }
+    },
+    {
+      "id": "notes.import.check.v1",
+      "title": "Check notes before importing",
+      "description": "Says which of the given texts are already notes here, by a short mark of each text that Notes' import window works out, and what the last import was. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "marks": {
+            "type": "array",
+            "maxItems": 40000,
+            "description": "The marks of the texts to look for",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "here": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The marks a note here already has"
+          },
+          "last": {
+            "type": "object",
+            "description": "The last import, when it can still be taken back: its id, where it came from, when, and how many notes it added"
+          }
+        },
+        "required": [
+          "here"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
+      "id": "notes.import.add.v1",
+      "title": "Add imported notes",
+      "description": "Adds up to 200 notes read from another tool's export, each with its text and, when known, when it was made and last edited. Notes only: no note is changed or replaced, and one whose text is already here is left out unless duplicates is keep. Give the import id the first call answered to add more to the same import. The whole import can be taken back with notes.import.undo.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "notes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "description": "The note in Markdown, at most 200,000 characters. Its first line is its title"
+                },
+                "createdAt": {
+                  "type": "number",
+                  "description": "When it was made, ms time"
+                },
+                "updatedAt": {
+                  "type": "number",
+                  "description": "When it was last edited, ms time"
+                },
+                "pinned": {
+                  "type": "boolean"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "note",
+                    "clip",
+                    "bookmark",
+                    "transcript",
+                    "recipe",
+                    "notebook"
+                  ]
+                },
+                "agentAccess": {
+                  "type": "string",
+                  "enum": [
+                    "read"
+                  ],
+                  "description": "read when agents may only read it"
+                }
+              },
+              "required": [
+                "text"
+              ]
+            }
+          },
+          "from": {
+            "type": "string",
+            "enum": [
+              "obsidian",
+              "notion",
+              "evernote",
+              "keep",
+              "mini",
+              "files"
+            ],
+            "description": "The tool the notes come from; files for any other"
+          },
+          "import": {
+            "type": "string",
+            "description": "The import these notes belong to, from the first call's answer"
+          },
+          "duplicates": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "keep"
+            ],
+            "description": "skip (the default) leaves out a note whose text is already here; keep adds it as another note"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "notes",
+          "from"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string",
+            "description": "The import's id"
+          },
+          "added": {
+            "type": "integer"
+          },
+          "here": {
+            "type": "integer",
+            "description": "Notes left out because they are already here"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "import",
+          "added",
+          "here"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds these notes to your notes. No note is changed or replaced"
+      }
+    },
+    {
+      "id": "notes.import.undo.v1",
+      "title": "Take back the last import",
+      "description": "Moves the notes the last import added to Trash, where they can be restored. Notes changed since the import stay.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string",
+            "description": "The import's id, from notes.import.add.v1 or notes.import.check.v1"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "import"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "integer"
+          },
+          "stayed": {
+            "type": "integer",
+            "description": "Notes left alone because they were changed since"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "removed",
+          "stayed",
+          "message"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker",
+      "timeoutMs": 120000,
+      "preview": {
+        "kind": "text",
+        "template": "Moves the notes that import added to Trash, except the ones changed since"
+      }
+    },
+    {
+      "id": "notes.export.all.v1",
+      "title": "Export all notes",
+      "description": "Gives every note as a Markdown file that Notes can import again exactly as it is, with its dates, pin and kind, up to 200 notes or about 1 MB in one answer. When there are more, the answer holds a cursor: ask again with it until it holds none. Notes in Trash are left out. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sinceMs": {
+            "type": "number",
+            "description": "Only notes changed at or after this time, ms time"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "How many notes in one answer, 200 unless you say"
+          },
+          "cursor": {
+            "type": "string",
+            "description": "The cursor of the answer before, to go on from there"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "The note's title. Two notes with one title have the same name"
+                },
+                "content": {
+                  "type": "string",
+                  "description": "The whole file"
+                }
+              }
+            }
+          },
+          "count": {
+            "type": "number",
+            "description": "How many files are in this answer"
+          },
+          "text": {
+            "type": "string",
+            "description": "What this answer holds, in a line"
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Only when there are more notes"
+          }
+        },
+        "required": [
+          "files",
+          "count",
+          "text"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "widgets": [
@@ -2215,7 +2501,8 @@
             "title": "Note",
             "required": true
           }
-        ]
+        ],
+        "fallback": true
       },
       {
         "id": "ask",

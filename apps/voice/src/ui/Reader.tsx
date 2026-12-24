@@ -7,6 +7,7 @@ import { ago, Banner, Button, Icon, IconButton, LinkButton, MenuItem, Popover, r
 import { appLabel, minutesLeft, readPasted, type Block, type Readable, type ToRead } from "../core/readAloud";
 import { isReading, type ReadingState } from "../core/reading";
 import { KEPT_DAYS, type KeptPlace } from "../core/readKept";
+import { UpNext } from "./UpNext";
 import { READ_RATES, type OpenText, type Reader as ReaderState } from "./useReader";
 import { sendTo } from "./sendTo";
 import { installable } from "../core/installs";
@@ -18,9 +19,15 @@ const openModels = () => mini.ui.openView({ app: "core", view: "settings", param
 type Packs = Pick<Host, "packs">;
 export function ReadAloud({ reader, host, onVoice, onDownload }: { reader: ReaderState; host: Packs; /** Open the setting that picks the voice. */ onVoice: () => void; /** Open the list of voices that can be downloaded. */ onDownload: () => void }) {
   const none = reader.hasVoice === false ? <NeedsVoice reader={reader} host={host} onDownload={onDownload} /> : null;
-  return reader.text && reader.state
-    ? <ReaderView key={reader.text.id} reader={reader} text={reader.text} state={reader.state} none={none} onVoice={onVoice} />
-    : <ReadStart reader={reader} none={none} />;
+  const [adding, setAdding] = useState(false);
+  if (!reader.text || !reader.state) return <ReadStart reader={reader} none={none} />;
+  // What is up next stands outside the text's own part, which starts afresh with each text.
+  return (
+    <div class="vbody reader">
+      <ReaderView key={reader.text.id} reader={reader} text={reader.text} state={reader.state} none={none} onVoice={onVoice} onAdd={() => setAdding(true)} />
+      <UpNext reader={reader} adding={adding} onAdding={setAdding} />
+    </div>
+  );
 }
 
 /** Nothing here can speak (Linux has no voice of its own, for one): what to do about it, in the place of a Play that could not work. */
@@ -74,6 +81,7 @@ function ReadStart({ reader, none }: { reader: ReaderState; none: VNode | null }
         <div class="btns"><Button kind="primary" icon="play" disabled={!reader.draft.trim()} onClick={go}>Read aloud</Button></div>
         {reader.busy && reader.draft.trim() !== "" && <p class="sub">Mini is listening or talking. The text opens now, and you press Play when that is over.</p>}
       </section>}
+      <UpNext reader={reader} start={!none} />
       {reader.kept.length > 0 && (
         <>
           <div class="hist-head"><h3 class="cap" id="read-kept">Go on listening</h3></div>
@@ -109,7 +117,8 @@ export function readingSaid(s: ReadingState, of: number): string {
 }
 
 /** The quiet line under the controls: why it is not reading, else how far it is. */
-export function readingLine(s: ReadingState, doc: Readable, rate: number, busy: boolean): string {
+export function readingLine(s: ReadingState, doc: Readable, rate: number, busy: boolean, coming = false): string {
+  if (coming) return "Up next, in a moment.";
   if (busy) return "Mini is listening or talking. Press Play when that is over.";
   if (s.phase === "paused" && s.why === "talking") return "Paused when Mini started listening or talking. Press Play to go on.";
   if (s.phase === "paused" && s.why === "stopped") return "Stopped. Press Play to go on from here.";
@@ -157,11 +166,11 @@ const HANDS_OFF_MS = 4000;
 
 const inField = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || !!t.closest("input, textarea, select, [role=tablist], [role=menu], [role=listbox]"));
 
-function ReaderView({ reader, text, state: s, none, onVoice }: { reader: ReaderState; text: OpenText; state: ReadingState; /** Shown in the place of the controls when nothing here can speak. */ none: VNode | null; onVoice: () => void }) {
+function ReaderView({ reader, text, state: s, none, onVoice, onAdd }: { reader: ReaderState; text: OpenText; state: ReadingState; /** Shown in the place of the controls when nothing here can speak. */ none: VNode | null; onVoice: () => void; /** Read another text after this one. */ onAdd: () => void }) {
   const { doc, reading, what } = text;
   const body = useRef<HTMLDivElement>(null), bar = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const on = isReading(s), app = appLabel(what.from);
+  const on = isReading(s) || reader.coming, app = appLabel(what.from);
   const marked = s.phase === "done" || (s.phase === "ready" && s.at === 0) ? -1 : s.at;
   const blocks = useBlocks(doc, marked);
 
@@ -170,7 +179,9 @@ function ReaderView({ reader, text, state: s, none, onVoice }: { reader: ReaderS
   const placed = useRef<Element | null>(null);
   useEffect(() => {
     const at = document.activeElement;
-    if (placed.current && at !== placed.current && at !== document.body) return;
+    // Nor from what they are doing in the list below, or from anything when this text opened by itself after another.
+    const busyThere = placed.current ? at !== placed.current : reader.coming || !!at?.closest(".un");
+    if (busyThere && at !== document.body) return;
     const to = bar.current?.querySelector<HTMLElement>(".rd-play:not(:disabled)") ?? body.current;
     to?.focus({ preventScroll: true });
     placed.current = to ?? null;
@@ -186,8 +197,8 @@ function ReaderView({ reader, text, state: s, none, onVoice }: { reader: ReaderS
     box.scrollTo?.({ top: box.scrollTop + r.top - b.top - b.height * 0.3, behavior: reducedMotion() ? "auto" : "smooth" });
   }, [marked]);
 
-  const live = useRef({ busy: reader.busy, can: !none });
-  live.current = { busy: reader.busy, can: !none };
+  const live = useRef({ busy: reader.busy, can: !none, on });
+  live.current = { busy: reader.busy, can: !none, on };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || inField(e.target)) return;
@@ -195,7 +206,7 @@ function ReaderView({ reader, text, state: s, none, onVoice }: { reader: ReaderS
         // A focused button already takes Space as its own press.
         if (e.target instanceof HTMLElement && e.target.closest("button, a, summary")) return;
         e.preventDefault();
-        if (!e.repeat && (reading.reading || (!live.current.busy && live.current.can))) reading.toggle();
+        if (!e.repeat && (live.current.on || (!live.current.busy && live.current.can))) reader.toggle();
       } else if (e.key === "ArrowRight") { e.preventDefault(); reading.forward(); } else if (e.key === "ArrowLeft") { e.preventDefault(); reading.back(); }
     };
     window.addEventListener("keydown", key);
@@ -221,8 +232,8 @@ function ReaderView({ reader, text, state: s, none, onVoice }: { reader: ReaderS
   const play = on ? "Pause" : s.phase === "done" ? "Read again" : "Play";
 
   return (
-    <div class="vbody reader" data-phase={s.phase}>
-      <div class="sr-only" role="status">{readingSaid(s, doc.sentences.length)}</div>
+    <div class="rd-one" data-phase={s.phase}>
+      <div class="sr-only" role="status">{reader.coming ? `Up next: ${text.name}` : readingSaid(s, doc.sentences.length)}</div>
       <div class="rd-head">
         <div class="rd-from">{!app ? "Your text" : goBack ? <LinkButton size="inline" title={`Open it in ${app}`} onClick={goBack}>{origin}</LinkButton> : origin}</div>
         <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu(menu ? null : { x: r.right - 220, y: r.bottom + 4 }); }} />
@@ -232,6 +243,7 @@ function ReaderView({ reader, text, state: s, none, onVoice }: { reader: ReaderS
         <Popover x={menu.x} y={menu.y} width={220} label="More" onClose={() => setMenu(null)}>
           <MenuItem icon="send" onClick={pick(() => void sendTo(text.name, what.page ? [what.text, what.page.url].filter((x) => x.trim()).join("\n\n") : what.text))}>Send to…</MenuItem>
           {s.at > 0 && s.phase !== "done" && <MenuItem icon="refresh" onClick={pick(() => reading.goTo(0))}>Start from the beginning</MenuItem>}
+          {!none && s.phase !== "done" && <MenuItem icon="plus" onClick={pick(onAdd)}>Read another text next</MenuItem>}
           {!none && <MenuItem icon="speaker" onClick={pick(onVoice)}>Choose a voice</MenuItem>}
         </Popover>
       )}
@@ -251,12 +263,12 @@ function ReaderView({ reader, text, state: s, none, onVoice }: { reader: ReaderS
         <div class="rd-line" aria-hidden="true"><i style={{ transform: `scaleX(${s.phase === "done" ? 1 : s.at / Math.max(1, doc.sentences.length)})` }} /></div>
         <div class="rd-ctl">
           <IconButton icon="left" label="Back a sentence" shortcut="ArrowLeft" disabled={s.at === 0 && s.phase !== "done"} onClick={() => reading.back()} />
-          <Button class="rd-play" kind="primary" icon={on ? "pause" : s.phase === "done" ? "refresh" : "play"} busy={s.phase === "starting"} disabled={(reader.busy || reader.hasVoice === null) && !on} onClick={() => reading.toggle()}>{play}</Button>
+          <Button class="rd-play" kind="primary" icon={on ? "pause" : s.phase === "done" ? "refresh" : "play"} busy={s.phase === "starting"} disabled={(reader.busy || reader.hasVoice === null) && !on} onClick={reader.toggle}>{play}</Button>
           <IconButton icon="right" label="Forward a sentence" shortcut="ArrowRight" disabled={s.phase === "done" || s.at >= doc.sentences.length - 1} onClick={() => reading.forward()} />
           <span class="rd-gap" />
           <Select ariaLabel="Speed" width={76} value={String(reader.rate)} options={READ_RATES.map((r) => ({ value: String(r), label: `${r}×` }))} onChange={(x) => reader.setRate(Number(x))} />
         </div>
-        <p class="sub num rd-say">{readingLine(s, doc, reader.rate, reader.busy && !on)}{doc.code && s.phase !== "done" && " · Code is shown, not read"}</p>
+        <p class="sub num rd-say">{readingLine(s, doc, reader.rate, reader.busy && !on, reader.coming)}{doc.code && s.phase !== "done" && " · Code is shown, not read"}</p>
         {reader.sentTo && <p class="sub rd-say">Read by {reader.sentTo}. The text is sent there to be spoken.</p>}
       </div>}
     </div>

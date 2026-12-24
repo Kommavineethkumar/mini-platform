@@ -36,6 +36,7 @@ import { HomeShelf } from "./HomeShelf";
 import { WithTeam, useTeamNews } from "./HomeTeam";
 import { MiseCard } from "./MiseCard";
 import { FirstDayCard } from "./FirstDayCard";
+import { FirstStepsCard } from "./FirstStepsCard";
 import { NewHereCard } from "./NewHereCard";
 import { NextThingCard } from "./NextThingCard";
 import { SeasonCard } from "./SeasonCard";
@@ -97,13 +98,14 @@ function AskLine({ column }: { column: number }) {
   }, []);
   const agent = agentApp.value;
   if (!agent) return null;
-  const name = agent.manifest.name;
+  // Mini's own is "the Agent"; another goes by its name.
+  const name = agent.manifest.name === "Agent" ? "the Agent" : agent.manifest.name;
   const ready = text.trim() !== "";
   const ask = () => { if (ready && askHere(column, text.trim())) setText(""); };
   return (
     <form class="home-ask" onSubmit={(e) => { e.preventDefault(); ask(); }}>
       <span class="home-ask-icon"><AppIcon src={api.iconUrl(agent.id)} size={18} fallback="agent" /></span>
-      <textarea ref={box} class="home-ask-input" rows={1} value={text} aria-label={`Ask the ${name}`} placeholder={`Ask the ${name} to do something`} autocomplete="off" enterkeyhint="send"
+      <textarea ref={box} class="home-ask-input" rows={1} value={text} aria-label={`Ask ${name}`} placeholder={`Ask ${name} to do something`} autocomplete="off" enterkeyhint="send"
         onInput={(e) => setText(e.currentTarget.value)}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.isComposing) { e.preventDefault(); ask(); } }} />
       <Button type="submit" kind={ready ? "primary" : ""} size="sm" class="home-ask-go" disabled={!ready}>Ask</Button>
@@ -311,6 +313,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
         {note}
         <AskLine column={column} />
         <NewHereCard quiet={quiet === true} />
+        <FirstStepsCard quiet={quiet === true} />
         <FirstDayCard quiet={quiet === true} />
         <SeasonCard />
         <MiseCard />

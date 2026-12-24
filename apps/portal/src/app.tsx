@@ -9,6 +9,8 @@ import { answerLaunch, type AnswerLaunch } from "./answerLaunch";
 import { pageParam } from "./orgPages";
 import { spotParams } from "./widgets";
 import { placeOf } from "./place";
+import { messageOfKey } from "./fromMessage";
+import { boardOf, launcherPlace } from "./launcherOpen";
 import { projectOfKey } from "./sharedProject";
 import { SessionEnded } from "./SessionEnded";
 import { LiveUpdated } from "./LiveUpdated";
@@ -34,7 +36,7 @@ export function App({ initialSection, initialParams }: { initialSection?: string
     setCtx(c);
   }), [initialParams]);
   const answer = acceptedAnswer && answerLaunch(initialParams, ctx);
-  const place = placeOf(initialParams);
+  const place = useMemo(() => launcherPlace(initialParams) ?? placeOf(initialParams), [initialParams]);
   return (
     <>
       {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={place?.section ?? initialSection} initialEntry={entryParam(initialParams)} initialPage={pageParam(initialParams)} initialSpot={place?.params ?? spotParams(initialParams)} answer={answer} />}
@@ -111,8 +113,8 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
     if (page) { setPendingParams({ tab: "snapshots", snapshot: page }); setPending("shared"); return; }
     // A row or the foot of the widget while the Portal is already open.
     const at = (args?.params ?? args) as { section?: unknown } | undefined;
-    // A mention in the inbox, or a link to a conversation or a project. `at` opens it again after the person went elsewhere.
-    const place = placeOf(at);
+    // A row of the launcher's search, a mention in the inbox, or a link to a conversation or a project. `at` opens it again after the person went elsewhere.
+    const place = launcherPlace(at) ?? placeOf(at);
     if (place) { setPendingParams({ ...place.params, at: String(Date.now()) }); setPending(place.section); return; }
     if (at?.section === "approvals" || at?.section === "requests") { setPendingParams(spotParams(at) ?? {}); setPending(at.section); return; }
     const entry = entryParam(args?.params ?? args);
@@ -121,8 +123,10 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
     setPending("knowledge");
   }), []);
 
-  // A project a teammate has open, wrote about or handed over. `at` opens it again after the person closed it.
+  // A project a teammate has open, wrote about or handed over, or the message a task was made from. `at` opens it again after the person closed it.
   useEffect(() => mini.shared?.onOpen((key) => {
+    const said = messageOfKey(key);
+    if (said) { setPendingParams({ ...said, at: String(Date.now()) }); setPending("messages"); return; }
     const project = projectOfKey(key);
     if (!project) { toast("Portal cannot find that item. It may have been removed.", "error"); return; }
     setPendingParams({ project, at: String(Date.now()) });
@@ -147,6 +151,16 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
   const allowed = useMemo(() => sectionsFor(s.role, s.isOperator), [s.role, s.isOperator]);
   useSlashKey();
   useEffect(() => { if (pendingSection && isSectionId(pendingSection) && canOpenSection(pendingSection, s.role, s.isOperator)) s.go(pendingSection, pendingParams ?? {}); if (pendingSection) clearPending(); }, [pendingSection]);
+
+  // "Open board" on a project in the launcher: on to Board, once, with the project left open here.
+  useEffect(() => {
+    const { board, ...rest } = s.nav.params;
+    if (s.nav.section !== "projects" || !board) return;
+    s.go("projects", rest);
+    const at = boardOf(rest.project ?? "", s.org.workspaces);
+    // The section is loading here anyway; its module comes with it.
+    if (at) loadSection("projects").promise.then(() => import("./sections/Projects")).then((m) => m.openBoard(s, at), () => toast("Board could not be opened. Try again.", "error"));
+  }, [s.nav]);
 
   const [openedAnswer, setOpenedAnswer] = useState(false);
   useEffect(() => {

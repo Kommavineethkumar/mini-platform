@@ -79,7 +79,7 @@ describe("your own templates", () => {
     expect(host.querySelector(".tpl-line")).toBeNull();
     render(null, host); await mount(false, {});
     await press(named("Start from a template…"));
-    expect(all('[role="menu"] [role="menuitem"]').map((b) => b.textContent)).toEqual(["Meeting notes", "To-do list", "Daily journal", "New recipe", "New notebook", "Import Markdown files…"]);
+    expect(all('[role="menu"] [role="menuitem"]').map((b) => b.textContent)).toEqual(["Meeting notes", "To-do list", "Daily journal", "New recipe", "New notebook", "Import notes…"]);
     await press(all('[role="menuitem"]')[0]);
     expect(box().value).toMatch(/^# Meeting notes\n\nAttendees: /);
     expect(mini.kv.getPrefix).not.toHaveBeenCalled(); expect(mini.kv.get).not.toHaveBeenCalled();
@@ -203,7 +203,7 @@ describe("your own templates", () => {
     const rows = () => all('[role="menu"] [role="menuitem"]').map((b) => b.textContent);
     expect(rows()).toEqual(["T1", "T2", "T3", "T4", "T5", "Meeting notes", "To-do list", "Daily journal", "More…", "Manage your templates…"]);
     await press(all('[role="menuitem"]').find((b) => b.textContent === "More…"));
-    expect(rows()).toEqual(expect.arrayContaining(["T6", "T7", "New recipe", "Import Markdown files…"])); expect(document.activeElement?.textContent).toBe("T6");
+    expect(rows()).toEqual(expect.arrayContaining(["T6", "T7", "New recipe", "Import notes…"])); expect(document.activeElement?.textContent).toBe("T6");
   });
 
   it("offers it once under a note of a series; turned down, never again for that layout", async () => {
