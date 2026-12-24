@@ -6,6 +6,7 @@ import {
   type Booking, type BookingFields, type Contents, type PackFields, type PackItem, type PlanFields, type PlanItem, type Trip, type TripFields, type TripRow,
 } from "./core";
 import { dateText, dayTitle, localDay, localTime } from "./days";
+import { nextTrip, type NextOut } from "./nextTrip";
 import { EXTRAS, groupsOf, missing, NIGHTS_MAX, progressOf, suggest, usualGroup, type Answers, type Packable, type PackGroup, type Progress } from "./packs";
 import { byStart, isOver, layOut, nextEntries, whenText, type Entry, type Layout } from "./plan";
 import { addTrip, change, deleteTrip, newId, readGone, readIn, readLists, readOne, readTrips, removeList, restoreTrip, writeList } from "./store";
@@ -24,6 +25,7 @@ interface Added { id: string; name: string; amount: number; group: string }
 export type Actions = {
   "trips.list.v1": { input: { filter?: "ahead" | "past" | "all" }; output: TripList };
   "trips.get.v1": { input: Which & { bookings?: boolean }; output: TripOut };
+  "trips.next.v1": { input: Record<string, never>; output: NextOut };
   "trips.add.v1": { input: TripFields; output: { trip: TripRow; undo: Undo } };
   "trips.update.v1": { input: TripFields & { trip: string }; output: { trip: TripRow; undo: Undo } };
   "trips.duplicate.v1": { input: { trip: string; name?: string; from?: string }; output: { trip: TripRow; undo: Undo } };
@@ -134,6 +136,12 @@ export default defineWorker<Actions>({
       bookings: [...c.bookings].sort(byStart).map((b) => outOf(b, day)).map((b) => (open ? b : covered(b))),
       packing: { ...progressOf(c.packing), groups: groupsOf(c.packing) },
     };
+  },
+
+  async "trips.next.v1"(_input, ctx) {
+    const day = today(), row = (await readTrips(ctx)).map((t) => rowOf(t, day)).sort(compareTrips)[0];
+    const c = row && row.status !== "past" ? await readOne(ctx, row.id) : emptyContents(), l = layOut(row ?? {}, c, day);
+    return nextTrip(row, { days: l.days.map((d) => ({ ...d, entries: d.entries.map(bare) })), outside: l.outside.map(bare), ideas: l.ideas.map(bare) }, groupsOf(c.packing), progressOf(c.packing), day);
   },
 
   async "trips.add.v1"(input, ctx) {

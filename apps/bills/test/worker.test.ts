@@ -38,6 +38,21 @@ describe("the manifest", () => {
   });
 });
 
+describe("the coming payments as text", () => {
+  it("lists them with their total and what to cancel in time, and says nothing when there is nothing", async () => {
+    expect(await run("bills.upcoming.v1", { days: 7 })).toMatchObject({ count: 0, text: "" });
+    await add("Music", 119);
+    await run("bills.add.v1", { name: "Power", amount: 900, howOften: "1 month", next: "2026-12-24", payMyself: true, changesEachTime: true });
+    const r = await run("bills.upcoming.v1", { days: 7 });
+    expect(r.count).toBe(2);
+    expect(r.text).toBe("- Power: about ₹900, today\n- Music: ₹119, in 3 days, 27 Dec\n\nAbout ₹1,019 together.");
+    await run("bills.add.v1", { name: "Films", amount: 499, howOften: "1 month", next: "2027-01-05", cancelDaysBefore: 3 });
+    const d = await run("bills.upcoming.v1", { days: 7 });
+    expect(d.count).toBe(3);
+    expect(d.text).toMatch(/\n\n- Films: cancel by 2 Jan if you do not want to pay ₹499$/);
+  });
+});
+
 describe("adding and changing", () => {
   it("adds with a sentence that says how it was understood, and takes it back without a trace", async () => {
     const r = await add("Music", 119);

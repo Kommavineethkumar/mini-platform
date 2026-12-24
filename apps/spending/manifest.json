@@ -322,6 +322,10 @@
           "more": {
             "type": "integer",
             "description": "Entries left out by limit."
+          },
+          "text": {
+            "type": "string",
+            "description": "The total, how it compares and each category in words, to keep in a note. No single entries. Empty for a month without any"
           }
         },
         "required": [
@@ -335,7 +339,8 @@
           "compared",
           "byCategory",
           "entries",
-          "more"
+          "more",
+          "text"
         ]
       },
       "sideEffect": "none",

@@ -7,6 +7,7 @@ import {
 } from "./core";
 import { currencyOf, guessCurrency, isCurrency } from "./currencies";
 import { addDays, compareDays, dateText, daysBetween, isDay, localDay, whenText } from "./days";
+import { paymentsText } from "./forNote";
 import { upcomingScreen, upcomingWidget } from "./glances";
 import { type Cash, plainMoney, toDecimal } from "./money";
 import { add, averageText, type BillOut, billOut, type BillPage, billPage, type CurrencyOut, currencyOut, type Decision, type MonthOut, type Overview, overview, paymentsWord, type Say, toComeText, year } from "./outlook";
@@ -18,7 +19,7 @@ interface Which { id?: string; name?: string }
 interface UpcomingPayment { id: string; name: string; date: string; when: string; amount: number; estimated: boolean; waiting: boolean }
 
 export type Actions = {
-  "bills.upcoming.v1": { input: { days?: number }; output: { today: string; until: string; summary: string; currency: string; total: number; estimated: boolean; payments: UpcomingPayment[]; decisions: Decision[] } };
+  "bills.upcoming.v1": { input: { days?: number }; output: { today: string; until: string; summary: string; currency: string; total: number; estimated: boolean; payments: UpcomingPayment[]; decisions: Decision[]; count: number; text: string } };
   "bills.list.v1": { input: Record<string, never>; output: Overview & { summary: string } };
   "bills.bill.v1": { input: Which; output: { bill: BillOut } & BillPage };
   "bills.year.v1": { input: Record<string, never>; output: { currency: string; months: MonthOut[] } };
@@ -117,7 +118,8 @@ export default defineWorker<Actions>({
       return [...waiting, ...paymentsIn(b, day, until).filter((p) => !dates.has(p.date) && !b.log[p.date]?.paid)]
         .map((p) => ({ id: b.id, name: b.name, date: p.date, when: p.date < day ? `was due ${dateText(p.date, day)}` : whenText(p.date, day), amount: toDecimal(p.amount, cash), estimated: p.estimated, waiting: dates.has(p.date) }));
     }).sort((a, b) => compareDays(a.date, b.date) || a.name.localeCompare(b.name));
-    return { today: day, until, summary: `${toComeText(all, sayIn(cash))}.`, currency: cash.code, total: add(payments.map((p) => p.amount), cash), estimated: payments.some((p) => p.estimated), payments, decisions: all.decisions };
+    const total = add(payments.map((p) => p.amount), cash), { decisions } = all;
+    return { today: day, until, summary: `${toComeText(all, sayIn(cash))}.`, currency: cash.code, total, estimated: payments.some((p) => p.estimated), payments, decisions, count: payments.length + decisions.length, text: paymentsText(payments, total, decisions, sayIn(cash)) };
   },
 
   async "bills.list.v1"(_input, ctx) {

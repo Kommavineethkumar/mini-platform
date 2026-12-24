@@ -93,6 +93,9 @@ describe("a month", () => {
     expect(m.byCategory).toEqual([{ name: "Food", total: 300, count: 1, limit: null }, { name: "Transport", total: 40, count: 1, limit: null }]);
     expect(m.entries.map((e) => e.what)).toEqual(["bus", "groceries"]);
     expect((await run("spending.month.v1", { limit: 1 })).more).toBe(1);
+    // In words, for a note: never what a single entry was for.
+    expect(m.text).toBe("₹340 in December, in 2 entries. ₹1,160 less than by this day in November.\n\n- Food: ₹300\n- Transport: ₹40");
+    expect((await run("spending.month.v1", { month: "2026-08" })).text).toBe("");
     expect(await run("spending.month.v1", { month: "2026-11" })).toMatchObject({ total: 2400, comparison: null });
     expect(await refusal("spending.month.v1", { month: "December" })).toBe("month must be written like 2026-12.");
   });
