@@ -26,8 +26,8 @@ export interface CardDraft {
   name: string; parts: CardPart[]; where: Where; look: Look;
   /** The pages a kept card is for, until the person picks another choice. */
   match?: CardMatch;
-  /** Set on a card the agent suggested (agentCardAction.ts): the dialog says so. Nothing is kept until the person saves it. */
-  suggested?: boolean;
+  /** Set on a card the agent suggested (agentCardAction.ts), or Mini by itself (cardOffer.ts): the dialog says so. Nothing is kept until the person saves it. */
+  suggested?: "agent" | "mini";
   /** What the person said they want on it before the dialog opened (core/cardWish.ts), for its box. */
   want?: string;
   /** Whether the person changed anything. */
@@ -65,6 +65,12 @@ export async function openCardDraft(tabId: string, want?: string): Promise<boole
     : { tabId, url: tab.url, host, name: line(host.split(".").length > 2 ? host.split(".").slice(-2).join(".") : host, MAX_NAME), parts: [], where: whereChoices(tab.url)[0]?.value ?? "site", look: "page", ...(want ? { want } : {}), changed: false };
   return true;
 }
+/** Open the dialog with a card Mini suggested, to change it before it is kept. */
+export async function openOfferDraft(tabId: string, card: SiteCard): Promise<boolean> {
+  if (cardDraft.peek()?.changed || !(await openCardDraft(tabId)) || cardDraft.peek()?.id) return false;
+  patch({ name: card.name, parts: card.parts, look: card.look ?? "facts", suggested: "mini", where: whereOf(card.match, tabOf(tabId)?.url ?? "") });
+  return true;
+}
 export const closeCardDraft = (): void => { cardDraft.value = null; };
 
 const patch = (p: Partial<CardDraft>): void => { const d = cardDraft.peek(); if (d) cardDraft.value = { ...d, ...p, changed: true }; };
@@ -97,6 +103,13 @@ async function partAt(tabId: string, selector: string, d: EditDeps, name?: strin
   if (!text && !rows && !(pictured && cardDraft.peek()?.look === "page")) return "empty";
   const mark = markOf(raw.mark);
   return { id: d.newId(), label: line(name ?? raw.label, MAX_LABEL), as: guessKind(text, rows), find: { path: selector, ...(mark ? { mark } : {}) } };
+}
+
+/** The parts at these places, for a card Mini suggests by itself (cardOffer.ts); a place that has nothing to say is left out. */
+export async function partsAt(tabId: string, places: readonly string[], deps: Partial<EditDeps> = {}): Promise<CardPart[]> {
+  const d = { ...defaults, ...deps };
+  const got = await Promise.all(places.slice(0, MAX_PARTS).map((p) => partAt(tabId, p, d)));
+  return got.filter((p): p is CardPart => typeof p !== "string");
 }
 
 /** Let the person click a part of the page and add it to the draft. A cancelled pick changes nothing. */
@@ -148,7 +161,7 @@ export async function suggestCardDraft(tabId: string, name: string, wanted: read
   if (!good.length) return { state: "none" };
   if (working()) return { state: "busy" };
   if (!(await openCardDraft(tabId))) return { state: "unavailable" };
-  patch({ parts: good, suggested: true, look, ...(line(name, MAX_NAME) ? { name: line(name, MAX_NAME) } : {}) });
+  patch({ parts: good, suggested: "agent", look, ...(line(name, MAX_NAME) ? { name: line(name, MAX_NAME) } : {}) });
   return { state: "shown", found: parts.map((p) => p !== null) };
 }
 

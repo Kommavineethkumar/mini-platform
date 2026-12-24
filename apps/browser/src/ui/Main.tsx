@@ -36,6 +36,7 @@ import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, 
 import { activate, closedCount, closedList, closeTab, copyAndToast, loadClosed, newTab, openFolderAsGroup, openTab, openToolTab, reopenClosedGroup, reopenClosedTab, reopenClosedWindow, switchableTabs } from "../tabActions";
 import { elementView } from "../elementView";
 import { startSiteZoom, zoomTab } from "../siteZoom";
+import type { SiteCard } from "../core/siteCards";
 import { cardEditAsked, cardShown, mayHaveCard, siteCardsOn, startSiteCards } from "../siteCards";
 import { BookmarkDialog, bookmarkedToast, type BookmarkChoice, type BookmarkRemoveProblem, type BookmarkSaveProblem } from "./BookmarkDialog";
 import { closedGroupRows, closedToday } from "../core/closed";
@@ -467,7 +468,7 @@ export function Main() {
   useEffect(() => {
     if (!cardAsk || cardAsk.tabId !== tab?.id) return;
     cardEditAsked.value = null;
-    void editCard(cardAsk.tabId, cardAsk.want);
+    void editCard(cardAsk.tabId, cardAsk.want, cardAsk.offer);
   }, [cardAsk, tab?.id]);
 
   // --- one-time wiring
@@ -1851,9 +1852,10 @@ export function Main() {
   }
 
   /** Live cards (Labs): make a card for the tab's site, or change the one it has. Loaded on first use, like the picker. */
-  async function editCard(tabId: string, want?: string) {
+  async function editCard(tabId: string, want?: string, offer?: SiteCard) {
     cardShown.value = true;
     const flow = await import("../siteCardEdit").catch(() => null);
+    if (flow && offer && await flow.openOfferDraft(tabId, offer)) return;
     if (!flow || !(await flow.openCardDraft(tabId, want))) mini.ui.toastError("This page can't have a live card.");
   }
 
