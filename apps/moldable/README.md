@@ -80,6 +80,27 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   beside it, cut the same way, on their device only. One for each person and snippet, under a key with the owner's id that is checked
   against the room's word, and never for a page of one's own. Pins have a room of their own: the pages' room is limited to about 2,000
   snippets, and an older Moldable that removes a page there would leave its pins in it.
+- **How a page ran is told, never watched.** After Run page on a shared page, "Share how it ran…" shows and then sends how many snippets
+  ran, which stopped with the first line of each error (8 at most, 200 letters each), how many examples passed, and a mark of the scripts
+  that ran (`src/core/pageRuns.ts`, `src/ui/PageRuns.tsx`). Results and printed lines stay. A path in an error is cut to the name at its
+  end, and an error that looks like it holds a secret stops it. Everyone reads it as one line at the top of the page, which counts the
+  runs of the page as it is now, or says that they are for an older version; a changed text does not make one older, a changed or moved
+  script does. One entry for each person and page, `ran/<person>/<page>`, in the pins' room: a Moldable from before 0.18 leaves out what is
+  no pin when it reads that room and never writes over it (`test/page-runs.test.ts`). Nothing is told of a page of one's own.
+- **What changed since you last looked stays on this device.** Each shared page the person opens is kept as they last saw it, in the
+  app's own storage (`src/seenPages.ts`, `src/core/pageSeen.ts`), never in the room: 40 pages, 2 MB in all and 256 KB for one, the
+  oldest dropped first. When teammates changed the page since, one line at the top says who and how much; "Show changes" marks the
+  snippets, shows before and after line by line (`src/core/lineDiff.ts`, bounded, with signs and words beside the colour) and lists the
+  removed ones. The first opening of a page counts as seen. After that "Mark as seen" moves the mark, or leaving once "Show changes"
+  was pressed; leaving without it keeps the line for the next time. What changes in front of the person is no news; what changed while
+  the view was hidden or offline is. Everything goes when the page is no longer shared or access ends. The room keeps only who changed
+  a snippet last, by id, so earlier writers and whoever removed one are not named, and a teammate this device never heard in the room
+  reads "Someone".
+- **Putting earlier words back is an ordinary edit.** "Put this back" writes only over the words the person was shown: when a teammate
+  changed the snippet again, also while the write waited for a connection, theirs stay and the page says so. It runs nothing, Undo is
+  held to the same rule, and words that look like a secret are not put back. A viewer reads the changes and is not offered it.
+- **"What changed" hears of finished work.** An edit is told once it has rested for 5 seconds or the page is left (`src/teamDid.ts`),
+  in counts ("changed 2 snippets") and never with words of the page; pins and shared views likewise. Nothing that waits or was refused.
 - **A shared view is text until you add it and turn it on.** In a team workspace Tools has a second group, the views the team shares
   (`src/teamViews.ts`, `src/core/teamViews.ts`, a room of their own). Sharing one sends its name, a line about it, its script and the
   sharer's name, as the dialog shows them, and nothing that was accepted by talking; anything in it that looks like a secret stops it. A teammate reads
@@ -116,8 +137,8 @@ native array methods). UI bundle: see the build output (JS about 215 kB, 73 kB g
   Tools surface shows "View turned off after an error: x is not defined" and you inline it.
 - Spotter, the Agent's page actions, the widget and Mini's sidebar rows cover the person's own pages, not the shared ones.
 - All shared pages of a team are in one room: about 2,000 snippets and 4 MB together, 64 KB for one snippet, 300 snippets a page.
-- A person has at most 50 pins in a team. Pins of a snippet or page that was removed are seen by nobody, and stay in the room until
-  their owner pins something again. A deleted snippet that is put back has a new id, so it comes back without its pins.
+- A person has at most 50 pins in a team. Pins of a snippet or page that was removed, and how that page ran, are seen by nobody, and stay in the room
+  until their owner pins or tells something again. A deleted snippet that is put back has a new id, so it comes back without its pins.
 - Examples and view builders called after a run use a fresh 5 M-step budget but no Stop button.
 - Tools are loaded when the app opens; one the Agent saved while it is open shows up after a reload.
 

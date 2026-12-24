@@ -3,12 +3,14 @@
 // one when it is absent) is only told what to show and reports what the person did; the shell routes that to the owning app.
 import { batch, computed, signal } from "@preact/signals";
 import {
-  applyActivityEvent, compactText, dismissActivity, dropApp, emptyActivities, isStale, legacyActivity, orderActivities, sweepActivities,
-  type ActivityEventBody, type ActivityState, type LiveActivity,
+  activityKey, applyActivityEvent, compactText, dismissActivity, dropApp, emptyActivities, isStale, legacyActivity, orderActivities, sweepActivities,
+  type ActivityAction, type ActivityEventBody, type ActivityState, type LiveActivity,
 } from "@mini/sdk/activities";
 import type { PresentedActivity } from "@mini/sdk/island";
 import { topbarActivities as ta, type AudienceContext } from "@mini/types";
+import { runEnding } from "./agentAttentionLogic";
 import type { IslandEntry } from "./island";
+import { applyKept, forgetClosed, parseKept, rememberClosed, wasClosed } from "./islandKept";
 
 export const activityState = signal<ActivityState>(emptyActivities());
 /**
@@ -28,12 +30,61 @@ export function parseActivityEvent(ev: Record<string, unknown>): { appId: string
   return null;
 }
 
+/** The start of each entry that came from the host, by its event's time. Entries Mini made itself have none. */
+let known = new Map<string, number>();
+/** What was heard since a read of the host's list began, or null while none is out. */
+let heard: { appId: string; body: ActivityEventBody }[] | null = null;
+/** The host process whose list was read last. */
+let lastSince = 0;
+/** Entries the host gave back to this window: they were announced when they came up, so nothing says them again until they change. */
+export const givenBack = signal<ReadonlySet<string>>(new Set());
+const letGo = (key: string) => { if (givenBack.peek().has(key)) givenBack.value = new Set([...givenBack.peek()].filter((k) => k !== key)); };
+
+/** What an event from the host says about the life of its entry. */
+function follow(ev: Record<string, unknown>, appId: string, body: ActivityEventBody, now: number): void {
+  const key = activityKey(appId, body.id);
+  if (typeof ev.at !== "number") return; // Mini's own entry: the host has never heard of it
+  heard?.push({ appId, body });
+  if (body.op === "update") { if (typeof body.patch.title === "string" && body.patch.title !== activityState.peek().items[key]?.title) letGo(key); return; }
+  letGo(key);
+  forgetClosed(key, now);
+  if (body.op === "start") known.set(key, ev.at); else known.delete(key);
+}
+
 export function receiveActivity(ev: Record<string, unknown>, now = Date.now()): boolean {
   const p = parseActivityEvent(ev);
   if (!p) return false;
+  follow(ev, p.appId, p.body, now);
   // The clock may not have moved for a while: draw the new state against the current time, in the same update.
   batch(() => { activityState.value = applyActivityEvent(activityState.value, p.appId, p.body, now); activityNow.value = now; });
   return true;
+}
+
+/**
+ * Take in the live entries that are up, from the host (`read`), when this window starts or comes back: as if their starts had just
+ * arrived, without announcing them, and without one the person closed. What is heard while the answer is on its way is newer than it.
+ * False when the host could not be asked, or does not know the question.
+ */
+export async function catchUp(read: () => Promise<unknown>, clock: () => number = Date.now): Promise<boolean> {
+  const mine: NonNullable<typeof heard> = [];
+  heard = mine;
+  try {
+    const kept = parseKept(await read());
+    if (!kept || heard !== mine) return false; // a later read is out: it has the newer answer
+    const now = clock(), keyOf = (e: (typeof mine)[number]) => activityKey(e.appId, e.body.id);
+    const settled = new Set(mine.filter((e) => e.body.op !== "update").map(keyOf));
+    const r = applyKept(activityState.peek(), kept, { settled, closed: wasClosed, known, sameHost: kept.since === lastSince, now });
+    lastSince = kept.since;
+    known = r.known;
+    // An update that came before its entry was here went nowhere; put on again, it changes nothing the answer had already.
+    const state = mine.filter((e) => e.body.op === "update" && !settled.has(keyOf(e))).reduce((st, e) => applyActivityEvent(st, e.appId, e.body, now), r.state);
+    batch(() => {
+      if (r.added.length) givenBack.value = new Set([...givenBack.peek(), ...r.added]);
+      activityState.value = state;
+      activityNow.value = now;
+    });
+    return true;
+  } catch { return false; } finally { if (heard === mine) heard = null; }
 }
 
 /** Who is looking when nothing says otherwise (tests, and a presenter that was not told). */
@@ -59,6 +110,13 @@ export function forAudience(a: LiveActivity, ctx: AudienceContext): LiveActivity
   return ta.present(a as never, { ...ctx, surface: undefined }) as unknown as LiveActivity | null;
 }
 
+/** A run that ended without getting to its end has its own mark (as on the shell's own island and its notice), never the tick
+ *  and the green a presenter gives an ended entry that names neither. */
+function endMark(e: IslandEntry): { icon: string; tint: "danger" | "accent" } | null {
+  const how = e.kind === "done" ? runEnding(e.text ?? "").how : "done";
+  return how === "done" ? null : how === "failed" ? { icon: "warn", tint: "danger" } : { icon: "stop", tint: "accent" };
+}
+
 /** Everything the person can see, in presentation order: live activities, then the old-style `notify/island` states as basic ones. */
 export function buildPresented(
   st: ActivityState,
@@ -68,7 +126,7 @@ export function buildPresented(
   ctx: AudienceContext = CALM,
 ): PresentedActivity[] {
   const live: LiveActivity[] = Object.values(st.items).flatMap((a) => { const p = forAudience(a, ctx); return p ? [p] : []; });
-  const old = legacy.filter((e) => e.kind !== "rest").map((e, i) => legacyActivity({ appId: e.appId, kind: e.kind, text: e.text, progress: e.progress, at: e.at, requestId: e.requestId }, -1 - i, nameOf(e.appId)));
+  const old = legacy.filter((e) => e.kind !== "rest").map((e, i) => ({ ...legacyActivity({ appId: e.appId, kind: e.kind, text: e.text, progress: e.progress, at: e.at, requestId: e.requestId }, -1 - i, nameOf(e.appId)), ...endMark(e) }));
   return orderActivities([...live, ...old]).map((a) => ({ ...a, appName: nameOf(a.appId), stale: isStale(a, now) })) as PresentedActivity[];
 }
 
@@ -83,8 +141,15 @@ export interface RouteEnv {
   toast(text: string): void;
   /** Run an app action as the person (a button that names one). Absent: the press goes to the app as `activity.action`. */
   invoke?(appId: string, action: string, input: unknown): Promise<unknown>;
+  /** A button's action answered: Undo is offered when the answer says how to take it back. */
+  ran?(entry: { key: string; appId: string }, button: ActivityAction, answer: unknown): void;
   /** Whether the app itself declares this action. The host refuses a live entry that names another's; this checks it again. */
   declares?(appId: string, action: string): boolean;
+}
+
+/** Run the action a button names, as the person, and say what takes it back. `invoke` says itself what went wrong. */
+function runButton(env: RouteEnv, a: LiveActivity, def: ActivityAction & { action: string }): void {
+  void Promise.resolve(env.invoke?.(a.appId, def.action, def.input)).then((answer) => { if (answer !== undefined) env.ran?.({ key: a.key, appId: a.appId }, def, answer); });
 }
 
 /** Activities the shell made itself, by owner name: what the person does with one is answered here and reaches no app. */
@@ -102,6 +167,9 @@ export function withoutShellActivities(st: ActivityState, keep: readonly string[
 export function routeAct(env: RouteEnv, op: string, key: string, action?: string, st = activityState.value, legacy: readonly IslandEntry[] = [], ctx: AudienceContext = CALM): "ok" | "ignored" {
   const a = st.items[key];
   if (!a) {
+    // Something a shell-owned kind can start (`core.timer/@new`): its owner decides what the press means.
+    const start = /^(.+)\/@new$/.exec(key), starter = start?.[1] ? shellActivities.get(start[1]) : undefined;
+    if (starter) { if (op !== "open" && op !== "action") return "ignored"; starter(op, action, "@new"); return "ok"; }
     // an old-style entry: its key is `appId/@island` (apps) or `core.requests/@island`
     const m = /^(.+)\/@island$/.exec(key);
     const e = m && legacy.find((x) => x.appId === m[1]);
@@ -124,11 +192,11 @@ export function routeAct(env: RouteEnv, op: string, key: string, action?: string
       const shown = forAudience(a, ctx) as (LiveActivity & { interactive?: boolean }) | null;
       if (!shown || shown.interactive !== true) return "ignored";
       // The manifest named an action of the app: it runs as the person, so the usual approvals and rules apply.
-      if (def.action && env.invoke) { void env.invoke(a.appId, def.action, def.input); return "ok"; }
+      if (def.action && env.invoke) { runButton(env, a, { ...def, action: def.action }); return "ok"; }
     } else if (def.action) {
       if (!mayRun(ctx)) return "ignored";
       // Runs as the person, with the usual approvals, and opens nothing: Pause pauses.
-      if (env.invoke && env.declares?.(a.appId, def.action)) { void env.invoke(a.appId, def.action, def.input); return "ok"; }
+      if (env.invoke && env.declares?.(a.appId, def.action)) { runButton(env, a, { ...def, action: def.action }); return "ok"; }
     }
     // The press must reach the app even when it has no open view (a worker-started Cancel): open its main view, as `open` does,
     // and say so when nothing took it, since the island has already closed.
@@ -138,6 +206,8 @@ export function routeAct(env: RouteEnv, op: string, key: string, action?: string
   if (op === "open") { void env.command(a.appId, "activity.open", { id: a.id }, { open: true }); return "ok"; }
   if (op === "dismiss") {
     activityState.value = dismissActivity(st, key);
+    const at = known.get(key);
+    if (at !== undefined) rememberClosed(key, at);
     void env.command(a.appId, "activity.dismissed", { id: a.id }, { open: false });
     return "ok";
   }
@@ -149,7 +219,16 @@ const showsTime = (a: LiveActivity, now: number) => `${isStale(a, now)}|${compac
 
 /** Housekeeping: drop ended entries once their time is up, and everything of an app that went away. Returns whether anything changed. */
 export function sweepNow(now = Date.now()): boolean {
-  const next = sweepActivities(activityState.value, now);
+  let next = sweepActivities(activityState.value, now);
+  // One that was given back and then went out of date has nobody behind it any more (the page that made it went with the reload). One
+  // the host ends by itself (`expiresAt`) waits for that.
+  const over = [...givenBack.peek()].filter((k) => { const a = next.items[k]; return !a || (a.expiresAt === undefined && isStale(a, now)); });
+  if (over.length) {
+    const items = { ...next.items };
+    for (const k of over) delete items[k];
+    if (Object.keys(items).length !== Object.keys(next.items).length) next = { ...next, items };
+    givenBack.value = new Set([...givenBack.peek()].filter((k) => !over.includes(k)));
+  }
   const changed = next !== activityState.value;
   const before = activityNow.peek();
   batch(() => {
@@ -158,6 +237,9 @@ export function sweepNow(now = Date.now()): boolean {
   });
   return changed;
 }
-export function forgetApp(appId: string) { activityState.value = dropApp(activityState.value, appId); }
+export function forgetApp(appId: string) {
+  activityState.value = dropApp(activityState.value, appId);
+  for (const key of [...known.keys()]) if (key.startsWith(`${appId}/`)) known.delete(key);
+}
 
 export const hasActivities = computed(() => Object.keys(activityState.value.items).length > 0);

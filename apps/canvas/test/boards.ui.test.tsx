@@ -200,3 +200,44 @@ it("empties a board deleted a while ago the next time Canvas opens", async () =>
   expect(again.entries()).toEqual([]);
   again.close();
 });
+
+it("goes to a whole board that view params name: {} is the shared one, { board } one of this device (linked work on a task)", async () => {
+  const params = async (p: unknown) => {
+    await act(async () => { for (const f of mocks.commands) f({ name: "view.params", args: { ...(p as object), params: p } }); });
+    await settle();
+  };
+  await command("create", { id: "" });
+  await settle();
+  const id = own("Board 2").id;
+  await params({ chat: true });
+  expect(active()).toEqual(["Board 2"]);
+  await params({});
+  expect(label()).toBe("Canvas with 2 shapes");
+  expect(active()).toEqual(["My space"]);
+  // An empty board, or one from another device, is not here to go to: the board on screen stays.
+  await params({ board: id });
+  expect(active()).toEqual(["My space"]);
+  const r = await (mocks.collab as MiniCollab).room<Shape, never>(id, { validate: validShape, scope: "personal" });
+  await r.batch([{ op: "set", id: LEFT, value: shape({}), ifSeq: 0 }]);
+  r.close();
+  await params({ board: id });
+  expect(label()).toBe("Canvas with 1 shape");
+  expect(active()).toEqual(["Board 2"]);
+});
+
+it("goes to a board the launcher found while Canvas is open, an empty one too, and stays for one that is not on the list", async () => {
+  const found = async (board: string) => {
+    const p = { board, listed: true };
+    await act(async () => { for (const f of mocks.commands) f({ name: "view.params", args: { ...p, params: p } }); });
+    await settle();
+  };
+  await command("create", { id: "" });
+  await settle();
+  const id = own("Board 2").id;
+  await command("activate", { id: must([...mocks.rows.values()].find((r) => r.title === "My space"), "the shared board").id });
+  expect(active()).toEqual(["My space"]);
+  await found("canvas.copy.nowhere");
+  expect(active()).toEqual(["My space"]);
+  await found(id);
+  expect(active()).toEqual(["Board 2"]);
+});

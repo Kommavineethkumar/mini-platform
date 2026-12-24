@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Job tracker</title>
+</head>
+<body>
+<main class="page">
+  <header class="toolbar"><h1 class="grow">Job tracker</h1><button class="button primary" id="add">Add job</button></header>
+  <nav class="view-tabs" role="tablist" id="tabs">
+    <button role="tab" data-view="board" aria-selected="true">Board</button>
+    <button role="tab" data-view="calendar" aria-selected="false">Calendar</button>
+    <button role="tab" data-view="money" aria-selected="false">Money</button>
+  </nav>
+  <section data-tab="board"><div class="toolbar"><div id="filter"></div></div><br><div id="lanes"></div></section>
+  <section data-tab="calendar" class="panel" hidden><div id="cal"></div></section>
+  <section data-tab="money" hidden>
+    <div class="form-grid">
+      <section class="panel whole"><h2>Value per week</h2><br><div id="bars"></div></section>
+      <section class="panel"><h2>Weight of the order book</h2><br><div id="line"></div></section>
+      <section class="panel"><h2>Value by stage</h2><br><div id="split"></div></section>
+      <section class="panel"><h2>Value by client</h2><br><div id="rows"></div></section>
+    </div>
+  </section>
+  <dialog class="dialog" id="edit" aria-labelledby="edit-title"><form id="job-form">
+    <h2 id="edit-title">Job</h2><br><div id="edit-fields"></div><br>
+    <div class="toolbar"><button class="button">Save</button><button class="button quiet" type="button" id="cancel">Cancel</button><span class="grow"></span><button class="button quiet danger" type="button" id="remove">Remove</button></div>
+  </form></dialog>
+</main>
+<script type="application/json" data-mini-tables>
+{"clients":{"one":"client","title":"name","fields":{"name":"text!","email":"email"}},
+ "jobs":{"one":"job","title":"title","fields":{"title":"text!","client":"link: clients","stage":"choice: New | Quoted | Doing | Done","value":"number","start":"date","followUp":"date","meeting":"datetime","urgent":"yesno","website":"url","tags":"list","photo":"file","notes":"long"}}}
+</script>
+<script>
+const $ = (id) => document.getElementById(id);
+const jobs = mini.table("jobs"), clients = mini.table("clients");
+const STAGES = ["New", "Quoted", "Doing", "Done"];
+const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+const day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+clients.examples([{ id: "c1", name: "Birch Dental" }, { id: "c2", name: "Harbour Bakery and Coffee House" }, { id: "c3", name: "Lowe Studio" }]);
+jobs.examples([
+  { title: "New sign for the front", client: "c1", stage: "New", value: 1200, start: day(0), followUp: day(2) },
+  { title: "Menu boards", client: "c2", stage: "New", value: 450, start: day(0), tags: ["print", "rush"] },
+  { title: "Window lettering in gold leaf, both sides", client: "c3", stage: "Quoted", value: 2600, start: day(-3), urgent: true },
+  { title: "Van wrap", client: "c2", stage: "Doing", value: 3900, start: day(0) },
+  { title: "Opening hours sticker", client: "c1", stage: "Done", value: 80, start: day(0) },
+  { title: "Trade show banner", client: "c3", stage: "Doing", value: 640, start: day(0) },
+]);
+let show = "All", at = day(0).slice(0, 7), opened = null, form = null;
+const client = (r) => { const c = clients.get(r.client); return c ? c.name : ""; };
+const total = (rows) => { let month = 0; for (const r of rows) month += r.value || 0; return month; };
+function open(id, start) {
+  opened = id ? jobs.get(id) : null;
+  $("edit-title").textContent = opened ? opened.title : "New job";
+  $("remove").hidden = !opened;
+  form = fields($("edit-fields"), "jobs", opened || (start ? { start } : {}));
+  $("edit").showModal();
+  form.focus();
+}
+function draw() {
+  const all = jobs.all(), rows = all.filter((r) => show === "All" || (show === "Urgent" ? r.urgent : r.stage !== "Done"));
+  picker($("filter"), { options: ["All", "Open", "Urgent"], value: show, label: "Show", onPick: (v) => { show = v; draw(); } });
+  board($("lanes"), { columns: STAGES, records: rows, by: "stage", title: (r) => r.title, sub: (r) => [client(r), r.value ? money.format(r.value) : ""].filter(Boolean).join(", "), onMove: (id, stage) => jobs.update(id, { stage }), onOpen: (id) => open(id) });
+  month($("cal"), { records: all, date: "start", end: "followUp", title: (r) => r.title, at, onOpen: (id) => open(id), onDay: (d) => open(null, d), onMonth: (m) => { at = m; draw(); } });
+  const weeks = [["Nov 9", 820], ["Nov 16", 1460], ["Nov 23", 0], ["Nov 30", 2210], ["Dec 7", 1730], ["Dec 14", 3120], ["Dec 21", total(all)]].map(([label, value]) => ({ label, value }));
+  chart($("bars"), { rows: weeks, kind: "bars", format: (v) => money.format(v), label: "Value per week" });
+  chart($("line"), { rows: days(all.map((r) => ({ at: r.start, n: r.value })), "at", "n", 30), kind: "line", format: (v) => money.format(v), label: "Value per day" });
+  chart($("split"), { rows: STAGES.map((s) => ({ label: s, value: total(all.filter((r) => r.stage === s)) })), kind: "split", format: (v) => money.format(v), label: "Value by stage" });
+  chart($("rows"), { rows: clients.all().map((c) => ({ label: c.name, value: total(all.filter((r) => r.client === c.id)) })), kind: "bars", format: (v) => money.format(v), label: "Value by client" });
+}
+$("add").addEventListener("click", () => open(null));
+$("cancel").addEventListener("click", () => $("edit").close());
+$("remove").addEventListener("click", () => { const gone = jobs.remove(opened.id); $("edit").close(); undoToast("Job removed", () => jobs.restore(gone)); });
+$("job-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  try { if (opened) jobs.update(opened.id, form.read(), opened); else jobs.add(form.read()); $("edit").close(); } catch (err) { form.error(err.message); }
+});
+$("tabs").addEventListener("click", (e) => {
+  const to = e.target.dataset.view;
+  if (!to) return;
+  for (const b of $("tabs").children) b.setAttribute("aria-selected", String(b.dataset.view === to));
+  for (const s of document.querySelectorAll("[data-tab]")) s.hidden = s.dataset.tab !== to;
+});
+jobs.onChange(draw); clients.onChange(draw); draw();
+</script>
+</body>
+</html>

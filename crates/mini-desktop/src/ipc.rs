@@ -299,6 +299,8 @@ pub enum WindowOp {
     TitleDoubleClick,
     /// The main window: quit. A pop-out: close just that window (and its view).
     Close,
+    /// An app in this window holds changes that are not saved, or none does any more ([`crate::unsaved`]).
+    Unsaved(bool),
     StartDrag,
     /// The page has put its first frame on screen (the boot stand-in or the shell): the main window, built hidden, may show.
     FirstPaint,
@@ -518,6 +520,8 @@ pub enum ShellIpc {
     MenubarFiles,
     /// `{type:"menubar.picture.settings"}`: open the list where the system lets Mini record the screen.
     MenubarPictureSettings,
+    /// `{type:"menubar.picture.lab", on}`: the main window says how the switch for screen pictures on Windows stands (Labs).
+    MenubarPictureLab { on: bool },
     /// `{type:"menubar.action", op, params?}`: execute a quick action from the menu bar popover.
     MenubarAction { op: String, params: Option<Value> },
     /// `{type:"glance", model}`: the main shell's summary of what Mini is doing, for the menu bar popover and the notch island.
@@ -645,6 +649,7 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::MenubarUnfolded
         | ShellIpc::MenubarPicture { .. }
         | ShellIpc::MenubarPictureSettings
+        | ShellIpc::MenubarPictureLab { .. }
         | ShellIpc::MenubarFiles
         | ShellIpc::MenubarAction { .. }
         | ShellIpc::IslandReady
@@ -722,6 +727,7 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::MenubarUnfolded => "menubar.unfolded",
         ShellIpc::MenubarPicture { .. } => "menubar.picture",
         ShellIpc::MenubarPictureSettings => "menubar.picture.settings",
+        ShellIpc::MenubarPictureLab { .. } => "menubar.picture.lab",
         ShellIpc::MenubarFiles => "menubar.files",
         ShellIpc::MenubarAction { .. } => "menubar.action",
         ShellIpc::Glance { .. } => "glance",
@@ -1171,6 +1177,10 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                 let by = v.get("by").and_then(|x| x.as_f64()).filter(|x| x.is_finite() && *x > 0.0 && *x <= MAX_STEP).ok_or_else(|| MiniError::invalid("by must be a positive number."))?;
                 Ok(ShellIpc::Window(WindowOp::Grow { edge, by }))
             }
+            Some("unsaved") => {
+                let on = v.get("value").and_then(|x| x.as_bool()).ok_or_else(|| MiniError::invalid("value must be true or false."))?;
+                Ok(ShellIpc::Window(WindowOp::Unsaved(on)))
+            }
             Some("float") => {
                 let on = v.get("value").and_then(|x| x.as_bool()).ok_or_else(|| MiniError::invalid("value must be true or false."))?;
                 Ok(ShellIpc::Window(WindowOp::Float(on)))
@@ -1317,6 +1327,7 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             Ok(ShellIpc::MenubarPicture { want })
         }
         Some("menubar.picture.settings") => Ok(ShellIpc::MenubarPictureSettings),
+        Some("menubar.picture.lab") => v.get("on").and_then(|x| x.as_bool()).map(|on| ShellIpc::MenubarPictureLab { on }).ok_or_else(|| MiniError::invalid("on must be true or false.")),
         Some("menubar.files") => Ok(ShellIpc::MenubarFiles),
         Some("menubar.action") => {
             let op = v.get("op").and_then(|x| x.as_str()).filter(|s| is_id(s, false)).ok_or_else(|| MiniError::invalid("op is required."))?.to_string();
@@ -1432,6 +1443,17 @@ pub fn open_external(url: &str) -> MiniResult<()> {
     open_with_command(&url)
 }
 
+/// Open a link pressed in this computer's own shell or in an app Mini came with: a web link in the system browser, a mail,
+/// phone or message link ([`crate::ops::validate_contact_url`]) in the app the system keeps for it. Another computer's
+/// shell gets web links only ([`remote_link_allowed`]), and so does the `openExternal` message.
+pub fn open_pressed_link(url: &str) -> MiniResult<()> {
+    let Ok(url) = crate::ops::validate_contact_url(url) else { return open_external(url) };
+    #[cfg(windows)]
+    return crate::win::open_external(&url).map_err(|e| MiniError::internal(format!("Could not open the link: {e}")));
+    #[cfg(not(windows))]
+    open_with_command(&url)
+}
+
 #[cfg(not(windows))]
 fn open_with_command(url: &str) -> MiniResult<()> {
     let (program, args) = external_command(url);
@@ -1503,6 +1525,8 @@ mod tests {
     fn window_float_parses_a_boolean_only() {
         assert_eq!(parse(r#"{"type":"window","op":"float","value":true}"#).unwrap(), ShellIpc::Window(WindowOp::Float(true)));
         assert_eq!(parse(r#"{"type":"window","op":"float","value":false}"#).unwrap(), ShellIpc::Window(WindowOp::Float(false)));
+        assert_eq!(parse(r#"{"type":"window","op":"unsaved","value":true}"#).unwrap(), ShellIpc::Window(WindowOp::Unsaved(true)));
+        assert!(parse(r#"{"type":"window","op":"unsaved"}"#).is_err());
         assert_eq!(parse(r#"{"type":"window","op":"forceGlass","value":true}"#).unwrap(), ShellIpc::Window(WindowOp::ForceGlass(true)));
         assert_eq!(parse(r#"{"type":"window","op":"forceGlass","value":false}"#).unwrap(), ShellIpc::Window(WindowOp::ForceGlass(false)));
         assert!(parse(r#"{"type":"window","op":"forceGlass","value":"full"}"#).is_err());
@@ -2043,6 +2067,8 @@ mod tests {
             assert!(parse(&format!(r#"{{"type":"menubar.picture"{bad}}}"#)).is_err(), "{bad}");
         }
         assert_eq!(parse(r#"{"type":"menubar.picture.settings"}"#).unwrap(), ShellIpc::MenubarPictureSettings);
+        assert_eq!(parse(r#"{"type":"menubar.picture.lab","on":true}"#).unwrap(), ShellIpc::MenubarPictureLab { on: true });
+        assert!(parse(r#"{"type":"menubar.picture.lab"}"#).is_err());
         assert_eq!(parse(r#"{"type":"menubar.files"}"#).unwrap(), ShellIpc::MenubarFiles);
         assert_eq!(
             parse(r#"{"type":"menubar.action","op":"openApp","params":{"appId":"dev.mini.voice"}}"#).unwrap(),

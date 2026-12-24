@@ -23,6 +23,8 @@ export interface Mute {
   /** What it was called when it was muted, for the list. */
   title: string;
   at: number;
+  /** Where a task or conversation is, so its name is let go of with the place. A mute kept before this has none. */
+  in?: { workspace: string; project?: string };
 }
 
 export const muteKey = (m: Pick<Mute, "account" | "org" | "kind" | "id">): string => JSON.stringify([m.account, bare(m.org), m.kind, bare(m.id)]);
@@ -36,7 +38,8 @@ export function parseMutes(raw: unknown): Mute[] {
     const account = text(r?.account, 200), org = text(r?.org, 200), id = text(r?.id, 200), title = text(r?.title, TITLE_MAX);
     const kind = KINDS.find((k) => k === r?.kind);
     if (!account || !org || !id || !title || !kind || typeof r.at !== "number" || !Number.isFinite(r.at)) continue;
-    const m: Mute = { account, org, kind, id, title, at: r.at }, k = muteKey(m);
+    const at = r.in as { workspace?: unknown; project?: unknown } | undefined, workspace = text(at?.workspace, 200), project = text(at?.project, 200);
+    const m: Mute = { account, org, kind, id, title, at: r.at, ...(workspace ? { in: { workspace, ...(project ? { project } : {}) } } : {}) }, k = muteKey(m);
     if ((out.get(k)?.at ?? Number.NEGATIVE_INFINITY) < m.at) out.set(k, m);
   }
   return [...out.values()].sort((a, b) => b.at - a.at).slice(0, MUTES_MAX);
@@ -51,7 +54,8 @@ export function thingOf(it: InboxItem, words?: NoteWords, at = 0): Mute | null {
   if (isAppNotification(n)) return null;
   // A direct message has no name of its own: say whose it is.
   const title = n.kind === "message" && !n.title?.trim() && n.sender ? `Messages with ${n.sender}` : noteTitle(it, words);
-  return { account: it.account, org: it.org, title: title.slice(0, TITLE_MAX), at, ...(n.kind === "message" ? { kind: "conversation" as const, id: n.conversationId } : { kind: "task" as const, id: n.taskId }) };
+  const place = n.workspaceId ? { in: { workspace: bare(n.workspaceId), ...(n.projectId ? { project: bare(n.projectId) } : {}) } } : {};
+  return { account: it.account, org: it.org, title: title.slice(0, TITLE_MAX), at, ...place, ...(n.kind === "message" ? { kind: "conversation" as const, id: n.conversationId } : { kind: "task" as const, id: n.taskId }) };
 }
 
 /** The place it happened in: the project, else the workspace. Null for a direct message, and for a place this person no longer sees. */
@@ -62,6 +66,16 @@ export function placeOf(tree: ContextsTree | null, it: InboxItem, at = 0): Mute 
   const ws = org?.workspaces.find((w) => bare(w.id) === bare(workspaceId));
   const found = projectId ? ws?.projects.find((p) => bare(p.id) === bare(projectId)) : ws;
   return found ? { account: it.account, org: it.org, kind: projectId ? "project" : "workspace", id: bare(found.id), title: found.name.slice(0, TITLE_MAX), at } : null;
+}
+
+/** Does this person still see where a notification comes from? Yes for one that is in no workspace. */
+export const inSight = (tree: ContextsTree | null, it: InboxItem): boolean => !it.note.workspaceId || placeOf(tree, it) !== null;
+/** Does this person still see what a mute is about? One of theirs from a place they left keeps nothing back, and its name is not shown. */
+export function muteInSight(tree: ContextsTree | null, m: Mute): boolean {
+  const all = tree?.accounts.find((a) => a.id === m.account)?.orgs.find((o) => bare(o.id) === bare(m.org))?.workspaces ?? [];
+  if (m.kind === "project") return all.some((w) => w.projects.some((p) => bare(p.id) === bare(m.id)));
+  const at = m.kind === "workspace" ? { workspace: m.id, project: undefined } : m.in;
+  return !at || all.some((w) => bare(w.id) === bare(at.workspace) && (!at.project || w.projects.some((p) => bare(p.id) === bare(at.project as string))));
 }
 
 /** The keys of the mutes that would cover a notification, the narrowest first. A workspace covers its projects. */
@@ -92,5 +106,5 @@ export function thingWords(n: InboxNote): string {
 
 /** How much a mute kept back: "Nothing new", "1 update", "4 updates". */
 export const heldWords = (n: number): string => (n === 0 ? "Nothing new" : n === 1 ? "1 update" : `${n} updates`);
-/** A mute's name as a list shows it: "a discussion in Canvas" starts a line there. */
-export const listed = (title: string): string => (/^an? /.test(title) ? `A${title.slice(1)}` : title);
+/** A name on a line of its own: "a discussion in Canvas" and "the note “Launch plan”" start a line there. */
+export const listed = (title: string): string => (/^(?:an?|the) /.test(title) ? `${title[0].toUpperCase()}${title.slice(1)}` : title);

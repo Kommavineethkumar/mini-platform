@@ -31,6 +31,26 @@ fn object(desc: &str) -> Value {
     json!({ "type": "object", "description": desc })
 }
 
+/// `widgets[].options`: what a person may choose about a placed widget (`widget_options.rs` has the rules across fields).
+fn widget_options() -> Value {
+    use crate::widget_options::{CHOICES_MAX, KINDS, OPTIONS_MAX, OPTION_LABEL_MAX};
+    json!({ "type": "array", "maxItems": OPTIONS_MAX, "description": "What a person may choose about the widget where they put it. The answers are the input of its runs.", "items": {
+        "type": "object", "required": ["id", "label", "kind"],
+        "properties": {
+            "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$", "description": "The key in the widget's input." },
+            "label": { "type": "string", "minLength": 1, "maxLength": OPTION_LABEL_MAX },
+            "kind": { "enum": KINDS },
+            "choices": { "type": "array", "minItems": 1, "maxItems": CHOICES_MAX, "description": "A choice: what is always offered, first what the widget shows when nothing is chosen.", "items": {
+                "type": "object", "required": ["value", "label"], "properties": { "value": { "type": "string" }, "label": { "type": "string" }, "hint": { "type": "string" } }
+            } },
+            "from": { "type": "string", "description": "A choice: one of the app's own actions with side effect none that answers more choices." },
+            "default": { "description": "What counts when nothing is chosen. Required for a number." },
+            "min": { "type": "number" },
+            "max": { "type": "number" }
+        }
+    } })
+}
+
 /// The schema as a JSON value.
 pub fn manifest_json_schema() -> Value {
     let kinds: Vec<&str> = AppKind::ALL.iter().map(|k| k.as_str()).collect();
@@ -61,7 +81,7 @@ pub fn manifest_json_schema() -> Value {
             "kind": { "enum": kinds, "description": "Optional. The kind is derived from the rest of the manifest; declare it only to say what you mean. A kind that disagrees is an install error. See developer/kinds.md." },
             "entry": {
                 "type": "object",
-                "properties": { "ui": string("HTML entry of the views, for example ui/index.html."), "worker": string("Headless ES module, for example worker.js. A pack has none.") }
+                "properties": { "ui": string("HTML entry of the views, for example ui/index.html."), "worker": string("Headless ES module, for example worker.js. A pack has none."), "widgetWorker": string("A second, small ES module with only the actions the app's own widgets read, for example widget-worker.js: Mini then runs those there and does not load all of worker.js for them. worker.js has them too.") }
             },
             "views": { "type": "array", "items": {
                 "type": "object", "required": ["id", "title"],
@@ -123,7 +143,7 @@ pub fn manifest_json_schema() -> Value {
             "requires": { "type": "array", "uniqueItems": true, "items": { "enum": CAPABILITIES }, "description": "The app's own capabilities it cannot do its job without, for example host.pty. Each one is also listed in capabilities. The Library says so before an install when this computer does not offer one." },
             "minHost": { "type": "string", "pattern": SEMVER, "description": "The oldest Mini this app works with (inclusive)." },
             "maxHost": { "type": "string", "pattern": SEMVER, "description": "The newest Mini this app works with (inclusive)." },
-            "dataVersion": { "type": "integer", "minimum": 0, "description": "The shape of the stored data this version reads. Raising it makes the host call the worker's migrateData before the new version opens; a lower number than the installed one is refused." },
+            "dataVersion": { "type": "integer", "minimum": 0, "description": "The shape of the stored data this version reads. Raising it makes the host call the worker's migrateData before the new version opens; a lower number than the installed one is refused. An app with its own confined server changes its data itself; the number tells Mini to give the earlier version the copy from before the update when the person goes back." },
             "hostApi": string("Supported Mini versions (Rust semver requirement)."),
             "widgets": { "type": "array", "items": {
                 "type": "object", "required": ["id", "title"],
@@ -145,7 +165,8 @@ pub fn manifest_json_schema() -> Value {
                         "action": { "type": "string" }, "app": { "type": "string" }, "input": { "type": "object" },
                         "kv": { "type": "string", "maxLength": 200 }, "url": { "type": "string", "pattern": "^https://" }
                     } },
-                    "needs": { "type": "array", "items": { "type": "string" }, "description": "Capabilities the widget's runs may use: fewer than the app has, never more." }
+                    "needs": { "type": "array", "items": { "type": "string" }, "description": "Capabilities the widget's runs may use: fewer than the app has, never more." },
+                    "options": widget_options()
                 }
             } },
             "intents": { "type": "array", "items": {

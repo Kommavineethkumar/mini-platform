@@ -6,9 +6,10 @@ import type { TeamPress } from "../../../../apps/remote/src/teamcard";
 import { must } from "../testSupport";
 import { answerThread } from "./itemThread";
 import { __resetPhoneTeamForTests, phoneTeamDigest, takeTeamFromPhone } from "./phoneTeam";
+import { answerInbox } from "./phoneInbox";
 import { apps } from "./store";
 
-const h = vi.hoisted(() => ({ locked: { value: false }, waits: { value: [] as unknown[] }, asks: { value: new Map<string, unknown>() }, scope: { value: null as unknown } }));
+const h = vi.hoisted(() => ({ locked: { value: false }, waits: { value: [] as unknown[] }, asks: { value: new Map<string, unknown>() }, scope: { value: null as unknown }, said: { value: [] as unknown[] } }));
 vi.mock("./audience", async (real) => { h.locked = signal(false); return { ...(await real<typeof import("./audience")>()), lockedNow: h.locked }; });
 vi.mock("./handed", () => {
   h.waits = signal<unknown[]>([]);
@@ -21,6 +22,10 @@ vi.mock("./joinMe", () => {
   return { asksToMe: h.asks, acceptAsk: vi.fn(gone), declineAsk: vi.fn(gone) };
 });
 vi.mock("./itemDiscussions", () => { h.scope = signal<unknown>(null); return { activeTeamScope: h.scope }; });
+vi.mock("./phoneInbox", () => {
+  h.said = signal<unknown[]>([]);
+  return { inboxWaiting: h.said, saidEntry: (s: { who: string }) => ({ kind: "said", who: s.who, title: "general", app: "Acme", at: 5, reply: true }), answerInbox: vi.fn(async () => ({ ok: true, say: "Cy has your reply." })) };
+});
 vi.mock("./itemThread", () => ({ answerThread: vi.fn(async () => null) }));
 
 const CANVAS = "dev.mini.canvas", priya = { id: "u_priya", name: "Priya" };
@@ -34,7 +39,7 @@ beforeEach(() => {
   apps.value = [{ id: CANVAS, enabled: true, scope: { kind: "local" }, manifest: { id: CANVAS, name: "Canvas", capabilities: [], views: [] } }] as never;
   h.scope.value = scope();
 });
-afterEach(() => { __resetPhoneTeamForTests(); h.waits.value = []; h.asks.value = new Map(); h.locked.value = false; vi.clearAllMocks(); });
+afterEach(() => { __resetPhoneTeamForTests(); h.waits.value = []; h.said.value = []; h.asks.value = new Map(); h.locked.value = false; vi.clearAllMocks(); });
 
 describe("what the phone gets", () => {
   it("is nothing while nothing waits", () => { expect(phoneTeamDigest.value).toBeNull(); });
@@ -68,12 +73,21 @@ describe("what the phone gets", () => {
 });
 
 describe("a press", () => {
-  it("On it writes one line in the item's discussion, once, and puts the hand-over away", async () => {
+  it("On it tells whoever handed it over, in the item's discussion, once, and puts the hand-over away", async () => {
     h.waits.value = [plan];
     const id = phoneTeamDigest.value?.items[0].id;
     await Promise.all([press("reply", id, "same"), press("reply", id, "same")]);
-    expect(vi.mocked(answerThread).mock.calls).toEqual([[{ appId: CANVAS, viewId: "main", key: "plan", title: "The plan", scope: scope() }, "On it.", "phone-same"]]);
-    expect(phoneTeamDigest.value).toEqual({ v: 1, items: [], count: 0, last: { cmd: "same", ok: true, say: "Priya can see that you are on it." } });
+    expect(vi.mocked(answerThread).mock.calls).toEqual([[{ appId: CANVAS, viewId: "main", key: "plan", title: "The plan", scope: scope() }, "@{user:u_priya} I have this.", "phone-same"]]);
+    expect(phoneTeamDigest.value).toEqual({ v: 1, items: [], count: 0, last: { cmd: "same", ok: true, say: "Priya is told that you have this." } });
+  });
+  it("lets go of what it last said when the person is somewhere else", async () => {
+    h.waits.value = [plan];
+    await press("open");
+    expect(phoneTeamDigest.value?.last).toMatchObject({ say: "The plan is open on your computer." });
+    h.scope.value = { ...scope(), key: "other" };
+    expect(phoneTeamDigest.value).toBeNull();
+    h.scope.value = null;
+    expect(phoneTeamDigest.value).toBeNull();
   });
   it("keeps it, and says why, when the line did not go", async () => {
     vi.mocked(answerThread).mockResolvedValueOnce("Mini could not reach the Portal.");
@@ -108,5 +122,20 @@ describe("a press", () => {
     await press("open", "made-up", "c-x");
     await takeTeamFromPhone({ press: "open" });
     expect(phoneTeamDigest.value).toMatchObject({ count: 1, last: { cmd: "c-x", ok: false, say: "That is no longer waiting." } });
+  });
+  it("passes a reply to what was said on to the inbox, once, also when newer ones came first", async () => {
+    const row = { who: "Cy", view: { item: { key: "k1" } } };
+    h.said.value = [row];
+    const id = phoneTeamDigest.value?.items[0].id;
+    h.said.value = [...Array.from({ length: 6 }, (_, i) => ({ who: "Di", view: { item: { key: `n${i}` } } })), row];
+    const wire = { team: 1, item: id, press: "answer", text: "Yes", cmd: "same" };
+    await Promise.all([takeTeamFromPhone(wire), takeTeamFromPhone(wire)]);
+    expect(vi.mocked(answerInbox).mock.calls).toEqual([[row, wire]]);
+    expect(phoneTeamDigest.value?.last).toEqual({ cmd: "same", ok: true, say: "Cy has your reply." });
+  });
+  it("shows what was handed over once, not a second time from the inbox", () => {
+    h.waits.value = [plan];
+    h.said.value = [{ who: "Priya", item: `${CANVAS}|plan`, view: { item: { key: "k1" } } }];
+    expect(phoneTeamDigest.value).toMatchObject({ count: 1, items: [{ kind: "handed" }] });
   });
 });

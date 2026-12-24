@@ -12,6 +12,7 @@ import { emptyActivities } from "@mini/sdk/activities";
 import { api } from "../api/client";
 import { ConfirmDialog } from "./Overlays";
 import { closeWindowOrAsk } from "./closeWindow";
+import { setUnsaved } from "../state/unsaved";
 import { must } from "../testSupport";
 
 const posted = vi.hoisted(() => [] as unknown[]);
@@ -80,4 +81,20 @@ it("closes without asking when the host cannot say what a close does", async () 
   vi.spyOn(api, "background").mockRejectedValue(new Error("offline"));
   expect(await closeWindowOrAsk()).toBe("closed");
   expect(posted).toEqual(["close"]);
+});
+
+it("with changes that are not saved, asks when the close quits or may quit, also when the host does not answer; hidden, the window keeps them", async () => {
+  setUnsaved("v1", true, "com.acme.visits");
+  try {
+    vi.spyOn(api, "background").mockResolvedValueOnce(background(true) as never);
+    expect(await closeWindowOrAsk()).toBe("closed");
+    vi.spyOn(api, "background").mockResolvedValueOnce(background(false) as never);
+    expect(await closeWindowOrAsk()).toBe("asked");
+    expect(confirmDlg.peek()).toMatchObject({ title: "Quit Mini?" });
+    vi.spyOn(api, "background").mockRejectedValueOnce(new Error("offline"));
+    confirmDlg.value = null;
+    expect(await closeWindowOrAsk()).toBe("asked");
+    expect(confirmDlg.peek()).toMatchObject({ title: "Close this window?" });
+    expect(posted).toEqual(["close"]);
+  } finally { setUnsaved("v1", false); }
 });

@@ -11,8 +11,8 @@ export const NOTE_MAX = 6_000;
 const TITLE_MAX = 160, EXCERPT_MAX = 600, URL_MAX = 4_096, BACK_MAX_BYTES = 4_096;
 
 export interface Back { view: string; params: Record<string, unknown> }
-export interface Origin { /** The sending app's id, as Mini told it. */ from?: string; back?: Back }
-export interface NotePin extends Origin { kind: "note"; text: string; title?: string; /** The text was longer than the tile keeps. */ cut?: boolean }
+export interface Origin { /** The sending app's id, as Mini told it. */ from?: string; back?: Back; /** When it was pinned, in ms. Absent on a tile from before this was kept. */ at?: number }
+export interface NotePin extends Origin { kind: "note"; text: string; title?: string; /** The text was longer than the tile keeps. */ cut?: boolean; /** Only some of the words of the thing it came from: it stays a copy. */ part?: boolean }
 export interface PagePin extends Origin { kind: "page"; url: string; title?: string; excerpt?: string }
 export type Pin = NotePin | PagePin;
 
@@ -47,6 +47,7 @@ const origin = (from: unknown, back: unknown): Origin => {
   const f = appId(from), b = f ? readBack(back) : undefined;
   return { ...(f ? { from: f } : {}), ...(b ? { back: b } : {}) };
 };
+const taken = (at: unknown): { at?: number } => (typeof at === "number" && Number.isFinite(at) && at > 0 ? { at } : {});
 
 function noteOf(v: Record<string, unknown>, from: unknown): NotePin | null {
   if (typeof v.text !== "string") return null;
@@ -54,7 +55,7 @@ function noteOf(v: Record<string, unknown>, from: unknown): NotePin | null {
   if (!whole.trim()) return null;
   const text = whole.length > NOTE_MAX ? cutAtLine(whole, NOTE_MAX) : whole;
   const title = line(v.title, TITLE_MAX);
-  return { kind: "note", text, ...(title ? { title } : {}), ...(text !== whole || v.cut === true ? { cut: true } : {}), ...origin(from, v.back) };
+  return { kind: "note", text, ...(title ? { title } : {}), ...(text !== whole || v.cut === true ? { cut: true } : {}), ...(v.part === true ? { part: true } : {}), ...origin(from, v.back) };
 }
 function pageOf(v: Record<string, unknown>, from: unknown): PagePin | null {
   const url = webUrl(v.url);
@@ -63,7 +64,7 @@ function pageOf(v: Record<string, unknown>, from: unknown): PagePin | null {
   return { kind: "page", url, ...(title ? { title } : {}), ...(excerpt && excerpt !== title ? { excerpt } : {}), ...origin(from, v.back) };
 }
 /** The end of the last whole line within `max`, so a list is never cut through a row. */
-function cutAtLine(text: string, max: number): string {
+export function cutAtLine(text: string, max: number): string {
   const at = text.lastIndexOf("\n", max);
   return text.slice(0, at > max / 2 ? at : max).trimEnd();
 }
@@ -82,7 +83,8 @@ export const isPin = (ref: Instance["ref"]): boolean => ref.t === "builtin" && (
 /** The pin a stored tile holds, read again from scratch, or null for another tile or a broken one. */
 export function pinOf(inst: Pick<Instance, "ref" | "input">): Pin | null {
   if (!isPin(inst.ref) || !inst.input) return null;
-  return (inst.ref as { id: string }).id === "note" ? noteOf(inst.input, inst.input.from) : pageOf(inst.input, inst.input.from);
+  const pin = (inst.ref as { id: string }).id === "note" ? noteOf(inst.input, inst.input.from) : pageOf(inst.input, inst.input.from);
+  return pin && { ...pin, ...taken(inst.input.at) };
 }
 
 /** A tile for a pin: its size follows how much there is to read. */
@@ -113,12 +115,35 @@ export function noteBody(p: NotePin): string {
 }
 const plain = (s: string): string => s.replace(/[*_`]/g, "").replace(/\s+/g, " ").trim();
 
-/** The tile that already holds this: the same page, or the same words from the same app. Ticks do not make it another note. */
+// ---------------------------------------------------------------- what a pin is about
+export const BOARD_APP = "dev.mini.teamboard", SCHEDULE_APP = "dev.mini.schedule", NOTES_APP = "dev.mini.notes", AGENT_APP = "dev.mini.agent";
+export const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const idOf = (v: unknown): string | undefined => (typeof v === "string" && v !== "" && v.length <= 200 ? v : undefined);
+export type LiveRef = { k: "task"; id: string } | { k: "event"; id: string; day: string } | { k: "note"; id: string } | { k: "chat"; id: string };
+/** The thing a pin is about, by the way back its own app gave; null for a plain copy (a page, a selection, words from any other app). */
+export function liveRef(pin: Pin | null): LiveRef | null {
+  return pin?.kind === "note" && !pin.part && pin.back ? aboutRef(pin.from, pin.back) : null;
+}
+/** What an app's own view params are about, where the Dashboard can ask that app about it. */
+export function aboutRef(app: string | undefined, way: Back): LiveRef | null {
+  const p = way.params;
+  switch (app) {
+    case BOARD_APP: { const t = idOf(p.task); return t ? { k: "task", id: t } : null; }
+    case SCHEDULE_APP: { const e = idOf(p.eventId); return e && isDay(p.day) ? { k: "event", id: e, day: p.day } : null; }
+    case NOTES_APP: { const n = idOf(p.noteId); return n ? { k: "note", id: n } : null; }
+    case AGENT_APP: { const c = idOf(p.conversationId); return c ? { k: "chat", id: c } : null; }
+    default: return null;
+  }
+}
+
+/** The tile that already holds this: the same page, the same task, event or note, or the same words from the same app. Ticks do not make it another note. */
 export function samePin(doc: Pick<Doc, "items">, p: Pin): Instance | undefined {
   const words = (t: string) => t.replace(/\[[xX]\]/g, "[ ]");
+  const about = (q: Pin) => { const r = liveRef(q); return r && r.k !== "chat" ? `${r.k} ${r.id}` : ""; }, mine = about(p);
   return doc.items.find((i) => {
     const q = pinOf(i);
     if (!q || q.kind !== p.kind) return false;
+    if (mine && about(q) === mine) return true;
     return p.kind === "page" ? (q as PagePin).url === p.url : words((q as NotePin).text) === words(p.text) && q.from === p.from;
   });
 }

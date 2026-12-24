@@ -88,7 +88,7 @@ export function useCustomsPaste(on: boolean, chat: string | undefined, text: str
 export function CustomsPasteLine({ text, actions }: { text: string; actions: { label: string; onClick: () => void }[] }) {
   return (
     <div class="customs-paste-line" role="status" data-customs-paste="" style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "var(--sp-2)", padding: "var(--sp-1) var(--sp-3)", fontSize: "var(--fs-meta)", lineHeight: 1.45 }}>
-      <span class="customs-paste-eyebrow" style={{ fontWeight: "var(--fw-semibold)" }}>Customs</span>
+      <span class="customs-paste-eyebrow" style={{ fontWeight: "var(--fw-semibold)" }}>From another room</span>
       <span class="customs-paste-text muted">{text}</span>
       {actions.map((a) => <LinkButton key={a.label} tone="muted" onClick={a.onClick}>{a.label}</LinkButton>)}
     </div>

@@ -4,7 +4,7 @@ import { reportScopeOf } from "../core/run-health-reports";
 import { runHealthSettingOf } from "../core/run-health-store";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
 import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeExtra, InvokeResponse, MailPort, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
-import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, islandText, swappedInputOf } from "./common";
+import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, endedText, islandText, swappedInputOf } from "./common";
 export { islandText };
 
 export interface UiPlatformOptions {
@@ -14,6 +14,8 @@ export interface UiPlatformOptions {
   onEvent: (ev: AgentEvent) => void;
   /** Ask the person whether a run over its token budget may go on. */
   onBudget: (q: BudgetQuestion, signal?: AbortSignal) => Promise<"continue" | "stop">;
+  /** The title of a run's chat while the person can see that chat in this view. */
+  chatOnScreen?: (run: Run) => string | undefined;
   /** Bots' mail (`platform/mail.ts`). */
   mail?: MailPort;
 }
@@ -136,7 +138,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       // Labs (Stain): a stained call carries its stain on every route, so the host asks (TRUST-HOST.md Part 2).
       const stain = extra?.stain ? { stain: extra.stain } : {};
       // The retry key goes on every route too, so a call sent twice (a resumed run) runs once.
-      const key = extra?.idempotencyKey ? { idempotencyKey: extra.idempotencyKey } : {};
+      const key = { ...(extra?.idempotencyKey ? { idempotencyKey: extra.idempotencyKey } : {}), ...(extra?.mustAsk ? { mustAsk: true } : {}) };
       // Whether the person is in this chat: the host takes it from an open view only (CONTRACT § 4.2).
       const here = extra?.attended ? { attended: true } : {};
       // A chat scoped to a project runs its calls in that project's context. Only the HTTP route takes a context.
@@ -155,7 +157,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       // The run's mode goes with the call: the host applies it as a downgrade only (CR A4), which is how a run that a
       // page pushed to Ask stays in Ask. The SDK's invoke has neither `mode`, a retry key nor `attended`, so a call with one goes
       // through the capability.
-      if (!mode && !extra?.idempotencyKey && !extra?.attended) return mini.invoke(action, input, { task, waitMs: 0, ...stain });
+      if (!mode && !extra?.idempotencyKey && !extra?.mustAsk && !extra?.attended) return mini.invoke(action, input, { task, waitMs: 0, ...stain });
       return mini.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, ...key, ...here });
     },
     ask(task, q, onRequest, signal) {
@@ -257,7 +259,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         // No progress fraction: `progress` is steps taken against the step budget, which says nothing about how far the
         // task is, so it is not drawn as a progress bar either.
         try {
-          mini.ui.island(ev.state, islandText(ev.text, runs.values()), undefined);
+          mini.ui.island(ev.state, endedText(islandText(ev.text, runs.values()), runs.values(), (run) => o.chatOnScreen?.(run)), undefined);
         } catch {
           // outside the shell
         }

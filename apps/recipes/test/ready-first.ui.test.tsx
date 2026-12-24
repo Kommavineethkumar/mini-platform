@@ -44,13 +44,14 @@ const cards = () => [...root.querySelectorAll<HTMLElement>(".rc-card")];
 const button = (text: string) => { const b = [...document.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent?.trim() === text); if (!b) throw new Error(`No ${text}`); return b; };
 const openCard = (title: string) => act(async () => { cards().find((c) => c.querySelector(".title")?.textContent === title)?.click(); });
 const sheet = () => document.querySelector('[role="dialog"][aria-label^="Recipe "]')?.textContent ?? "";
-const withAgent = BUILTIN.filter((r) => r.prompt.trim()).length;
+/** The cards in sight whose recipe has a part for the Agent (some wait under a group's own fold). */
+const withAgent = () => cards().filter((c) => BUILTIN.some((r) => r.prompt.trim() && r.title === c.querySelector(".title")?.textContent)).length;
 const saying = (text: string) => cards().filter((c) => c.querySelector(".meta")?.textContent === text).length;
 
 it("without a model, says so on the card, and gets one in one press from the recipe", async () => {
   await start();
-  expect(withAgent).toBeGreaterThan(0);
-  expect([saying("Needs a model"), saying("Uses the Agent")]).toEqual([withAgent, 0]);
+  expect(withAgent()).toBeGreaterThan(0);
+  expect([saying("Needs a model"), saying("Uses the Agent")]).toEqual([withAgent(), 0]);
   await openCard("Summarise this page into a note");
   expect(button("Run").classList.contains("primary")).toBe(false);
   await act(async () => button("Connect a model").click());
@@ -60,7 +61,7 @@ it("without a model, says so on the card, and gets one in one press from the rec
 it("with a model, nothing is asked for", async () => {
   models = [{ id: "m" }];
   await start();
-  expect([saying("Needs a model"), saying("Uses the Agent")]).toEqual([0, withAgent]);
+  expect([saying("Needs a model"), saying("Uses the Agent")]).toEqual([0, withAgent()]);
   await openCard("Summarise this page into a note");
   expect(sheet()).not.toContain("Needs a model");
   expect(button("Run").classList.contains("primary")).toBe(true);

@@ -6,6 +6,9 @@
   color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
 }
 .creative-app .card-task > svg { flex: none; }
+/* The row it is in, with when the card is planned (PlanChips.tsx) beside it. */
+.creative-app .card-led { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; }
+.creative-app .card-led:empty { display: none; }
 .creative-app .card-task:hover { color: var(--ink); background: var(--hover); }
 .creative-app .card-task:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; color: var(--ink); }
 .creative-app .card-task[data-done], .creative-app .card-task[data-done]:is(:hover, :focus-visible) { color: var(--ok-ink); }
@@ -22,3 +25,33 @@
 .creative-task-form p { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .creative-task-form > .set-disc > summary { min-height: var(--row); color: var(--muted); font-size: var(--fs-sm); cursor: pointer; }
 .creative-task-form > .set-disc > summary:hover { color: var(--ink); }
+
+/* Make tasks (MakeTasks.tsx): the offer sheet's list, with who does it, or where it is, at the end of a card's row. */
+/* The list scrolls and would cut the edge of a field at its end. */
+.creative-offer .offer-list:has(> .offer-task) { padding-inline-end: var(--sp-05); }
+.creative-offer .offer-task + .offer-task { margin-top: var(--sp-05); }
+.creative-offer .offer-task { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); min-height: var(--row); }
+.creative-offer .offer-task > .mini-check { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.creative-offer .offer-task > .mini-check + div { flex: 0 0 11rem; }
+.creative-offer .offer-task-is { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; color: var(--muted); font-size: var(--fs-sm); }
+.creative-offer .offer-task-is[data-made] { color: var(--ok-ink); }
+.creative-offer .offer-there { display: flex; flex-direction: column; gap: var(--sp-05); margin-inline: calc(-1 * var(--sp-2)); }
+.creative-offer .offer-there > h3 { margin: 0; padding-inline: var(--sp-2); color: var(--muted); }
+.creative-offer .offer-there > .offer-list { max-height: 24vh; }
+.creative-offer .offer-there-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); box-sizing: border-box; width: 100%; min-height: var(--row); padding: var(--sp-05) var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: inherit; font: inherit; font-size: var(--fs-body); text-align: start; cursor: pointer; }
+.creative-offer .offer-there-row > .muted { flex: none; max-width: 50%; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.creative-offer .offer-there-row:hover { background: var(--hover); }
+.creative-offer .offer-there-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.creative-offer .offer-there li > p { padding-inline: var(--sp-2); }
+@media (pointer: coarse) { .creative-offer :is(.offer-task, .offer-there-row) { min-height: 44px; } }
+
+/* What came of the cards, in the recap (taskOutcome.ts). */
+.creative-app .recap-came { margin: 0; font-size: var(--fs-sm); }
+/* What this person sent on (RecapSent.tsx): as quiet as the line above it, each with its way there. */
+.creative-app .recap-sent { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); color: var(--muted); }
+.creative-app .recap-sent li { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.creative-app .recap-sent li > svg { flex: none; }
+.creative-app .recap-sent li > span { min-width: 0; overflow-wrap: anywhere; }
+.creative-app .recap-task { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; overflow-wrap: anywhere; }
+.creative-app .recap-task > svg { flex: none; }
+.creative-app .recap-task[data-done] { color: var(--ok-ink); }

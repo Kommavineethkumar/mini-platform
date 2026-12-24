@@ -294,8 +294,8 @@ try {
   check(!(await api("GET", "/api/v1/apps")).body.some((a) => a.id === "dev.mini.agent"), "Agent is not installed yet");
   await page.fill('input[placeholder="Search library"]', "Agent");
   await page.waitForTimeout(500);
-  // Other packages mention agents too: each card's Get button is named after its app ("Get Agent").
-  await page.getByRole("button", { name: "Get Agent", exact: true }).click();
+  // Other packages mention agents too: each card's Install button is named after its app ("Install Agent").
+  await page.getByRole("button", { name: "Install Agent", exact: true }).click();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByText("Review install").waitFor({ timeout: 8000 });
   const reviewText = await page.locator('[role="dialog"]').innerText().catch(() => "");
@@ -478,10 +478,10 @@ try {
   }
 
 
-  // First-time sign-up from Settings > Accounts > Connect a portal > Create an account (the demo portal is self-serve).
+  // First-time sign-up from Settings > Accounts > Join an organisation > Create an account (the demo portal is self-serve).
   await openCore("settings", { section: "accounts" });
-  // Exact: the row's "?" help button is labelled "About Connect a portal" and comes first on the page.
-  await page.getByRole("button", { name: "Connect a portal", exact: true }).first().click();
+  // Exact: the row's "?" help button is labelled "About Join an organisation" and comes first on the page.
+  await page.getByRole("button", { name: "Join an organisation", exact: true }).first().click();
   await page.getByRole("tab", { name: "Create an account" }).click({ timeout: 8000 });
   await page.getByLabel("Portal address").fill(P);
   await page.getByLabel("Your name").fill("Nia New");

@@ -1,16 +1,17 @@
-// Answering in an inbox row (frame/Inbox.tsx): "I have this" and "Reply" under what was said, and the box a reply is written in.
+// Answering in an inbox row (frame/Inbox.tsx): "I have this", "Give back" and "Reply" under what was said, and the box a reply is written in.
 // The sending, and what was typed, are state/inboxAnswer.ts.
-import { useEffect, useId, useRef } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Icon } from "@mini/kit";
-import { answerAt, closeAnswer, openAnswer, readTarget, sendAnswer, takeIt, typeAnswer } from "../state/inboxAnswer";
-import { answersFor } from "../state/inboxAnswerLogic";
+import { answerAt, closeAnswer, giveBack, nod, openAnswer, pickAnswer, picksIn, readTarget, sendAnswer, takeIt, typeAnswer } from "../state/inboxAnswer";
+import { NO_ANSWERS, answersFor, plainWords, type Answers } from "../state/inboxAnswerLogic";
 import type { InboxItem } from "../state/inboxLogic";
 import { isAppNotification } from "@mini/types";
 import { noteWords } from "../state/itemDiscussions";
+import { pressed } from "../state/itemQuestionLogic";
 
 /** Whether a row can be answered where it is. */
-export function answerable(it: InboxItem): { reply: boolean; take: boolean } {
-  return isAppNotification(it.note) ? { reply: false, take: false } : answersFor(it.note, noteWords.me?.(it.account));
+export function answerable(it: InboxItem): Answers {
+  return isAppNotification(it.note) ? NO_ANSWERS : answersFor(it.note, noteWords.me?.(it.account));
 }
 
 /** What a row shows while it is answered, and after (`NoteWords.answer`). */
@@ -31,7 +32,31 @@ export function InboxSaid({ it, said, fresh }: { it: InboxItem; said: string | u
       {lines.map((l) => <li key={l.id} data-here={l.here ? "" : undefined} aria-current={l.here ? "true" : undefined}><b>{l.who}</b> {l.words}</li>)}
     </ul>
   );
-  return said && (fresh || open) ? <div class="inbox-said" data-whole={open ? "1" : undefined}>{said}</div> : null;
+  // Its answers are the buttons below.
+  const words = open || !fresh ? said : askedIn(it) ?? said;
+  return words && (fresh || open) ? <div class="inbox-said" data-whole={open ? "1" : undefined}>{words}</div> : null;
+}
+const askedIn = (it: InboxItem): string | undefined => { const p = picksIn(it); return p ? plainWords(p.q.text, p.scope.self?.id).replace(/^@you\b[,:]?\s*/, "") : undefined; };
+
+/** The answers of a teammate's question, to pick where it is. Where several may be picked they are chosen first and sent together. */
+export function InboxPicks({ it, who, fresh, follow, back }: { it: InboxItem; who: string; fresh: boolean; follow: () => () => void; back: () => void }) {
+  const [chosen, choose] = useState<readonly number[]>([]);
+  const a = answerAt(it.key), at = fresh && !a.open && a.phase !== "done" ? picksIn(it) : null, id = useId();
+  if (!at) return null;
+  if (a.over) return <p class="inbox-picks inbox-reads">{a.over}</p>;
+  const { q, scope } = at, busy = a.phase !== "idle";
+  const go = async (picked: readonly number[]) => { choose(picked); const then = follow(); if (await pickAnswer(it.key, picked)) then(); else if (answerAt(it.key).over) back(); };
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset has a frame and a legend of its own
+    <div class="inbox-picks" role="group" aria-label={`Answers to ${who}`} aria-describedby={id}>
+      {q.answers.map((answer, i) => (
+        <Button key={answer} size="sm" disabled={busy} busy={!q.several && a.phase === "picking" && chosen.includes(i)} pressed={q.several ? chosen.includes(i) : undefined}
+          onClick={() => (q.several ? choose(pressed(q, chosen, i)) : void go([i]))}>{answer}</Button>
+      ))}
+      {q.several && <Button size="sm" kind="primary" disabled={busy || !chosen.length} busy={a.phase === "picking"} onClick={() => void go(chosen)}>Send</Button>}
+      <p class="inbox-reads" id={id}>{q.several ? "Pick one or several. " : ""}{`Everyone in ${scope.label.project ?? scope.label.workspace} sees who picked what.`}</p>
+    </div>
+  );
 }
 
 /** The answers under a row's words. `follow` is asked before one is sent, and what it returns runs once it went, so the keyboard goes on to the next row; `back` runs when the box is closed. */
@@ -39,24 +64,29 @@ export function InboxAnswer({ it, who, fresh, follow, back }: { it: InboxItem; w
   const key = it.key, a = answerAt(key), can = answerable(it);
   if (a.phase === "done") return <span class="inbox-done"><Icon name="check" size={13} />{a.done}</span>;
   if (a.open) return <Box k={key} who={who} follow={follow} back={back} />;
-  if (!fresh || (!can.reply && !can.take)) return null;
-  const take = async () => { const then = follow(); if (await takeIt(key)) then(); };
+  if (!fresh || (!can.reply && !can.take && !can.nod)) return null;
+  const go = async (answer: (key: string) => Promise<boolean>) => { const then = follow(); if (await answer(key)) then(); };
+  const have = can.back ? "I still have this" : "I have this";
   return (
     <>
       {a.notice && <ErrorNote error={a.notice} quiet />}
       <div class="inbox-answers">
-        {can.take && <Button size="sm" busy={a.phase === "taking"} disabled={a.phase !== "idle"} label={`I have this, tell ${who}`} onClick={() => void take()}>I have this</Button>}
+        {can.back && <Button size="sm" busy={a.phase === "giving"} disabled={a.phase !== "idle"} label={`Give back to ${who}`} onClick={() => void go(giveBack)}>Give back</Button>}
+        {can.take && <Button size="sm" busy={a.phase === "taking"} disabled={a.phase !== "idle"} label={`${have}, tell ${who}`} onClick={() => void go(takeIt)}>{have}</Button>}
+        {can.nod && <Button size="sm" busy={a.phase === "nodding"} disabled={a.phase !== "idle"} label={`${can.nod}: ${who} sees a thumbs up`} onClick={() => void go(nod)}>{can.nod}</Button>}
         {can.reply && <Button size="sm" kind="ghost" disabled={a.phase !== "idle"} label={`Reply to ${who}`} onClick={() => openAnswer(key)}>Reply</Button>}
       </div>
     </>
   );
 }
 
-function Box({ k, who, follow, back }: { k: string; who: string; follow: () => () => void; back: () => void }) {
+/** `ask`: about something the reader gave them; its first words are marked, to be written over or sent as they are. */
+export function Box({ k, who, ask, follow, back }: { k: string; who: string; ask?: boolean; follow: () => () => void; back: () => void }) {
+  const verb = ask ? `Ask ${who}` : `Reply to ${who}`;
   const a = answerAt(k), field = useRef<HTMLTextAreaElement>(null), id = useId();
   const busy = a.phase !== "idle", closed = a.target?.closed;
   // Opened by a press, or drawn again because its row moved: either way the person is writing here.
-  useEffect(() => { const el = field.current; el?.focus({ preventScroll: true }); el?.setSelectionRange(el.value.length, el.value.length); el?.closest("li")?.scrollIntoView?.({ block: "nearest" }); }, []);
+  useEffect(() => { const el = field.current; el?.focus({ preventScroll: true }); el?.setSelectionRange(ask ? 0 : el.value.length, el.value.length); el?.closest("li")?.scrollIntoView?.({ block: "nearest" }); }, []);
   const send = async () => { const then = follow(); if (await sendAnswer(k)) then(); };
   const close = () => { closeAnswer(k); back(); };
   const onKeyDown = (e: KeyboardEvent) => {
@@ -67,7 +97,7 @@ function Box({ k, who, follow, back }: { k: string; who: string; follow: () => (
   };
   return (
     <form class="inbox-say" data-own-escape="" onKeyDown={onKeyDown} onSubmit={(e) => { e.preventDefault(); void send(); }}>
-      <textarea ref={field} class="inp" rows={2} aria-label={`Reply to ${who}`} aria-describedby={`${id}-r`} placeholder={`Reply to ${who}`} value={a.text} readOnly={busy} disabled={!!closed} onInput={(e) => typeAnswer(k, e.currentTarget.value)} />
+      <textarea ref={field} class="inp" rows={2} aria-label={verb} aria-describedby={`${id}-r`} placeholder={verb} value={a.text} readOnly={busy} disabled={!!closed} onInput={(e) => typeAnswer(k, e.currentTarget.value)} />
       <p class="inbox-reads" id={`${id}-r`} role={closed ? "alert" : undefined}>{closed ?? a.target?.reads ?? (a.notice ? "" : "Checking who can read it")}</p>
       {a.notice && a.notice !== closed && <ErrorNote error={a.notice} quiet />}
       <div class="inbox-send">

@@ -22,8 +22,14 @@ export const listEntry = (id: string): string => `d:${id}`;
 export const liveEntry = (id: string): string => `r:${id}`;
 /** Beside it, when somebody set a time for a live round. */
 export const planEntry = (id: string): string => `t:${id}`;
+/** Beside it, while people answer some of its cards in their own time (round.ts). */
+export const ownEntry = (id: string): string => `o:${id}`;
 /** Beside it, when somebody set a day by which people want to know its cards. */
 export const byEntry = (id: string): string => `b:${id}`;
+/** Beside it, how many of its cards somebody asks about (checks.ts). */
+export const askedEntry = (id: string): string => `q:${id}`;
+/** Beside it, how many cards of it wait for somebody who knows the answer (wanted.ts). */
+export const openEntry = (id: string): string => `n:${id}`;
 /** A room holds 2,000 entries: this many cards and some room to spare. */
 export const TEAM_CARDS_MAX = 1900;
 /** How many cards one answer of the worker sends on. */
@@ -59,6 +65,12 @@ export interface Listed extends Head { cards: number }
 export interface Live extends Head { at: number }
 /** `day` is a day of the calendar, the same one for people in different places (days.ts). */
 export interface KnowBy extends Head { day: number }
+/** `day` is the last one to answer on, `tag` the round's own. */
+export interface Own extends Head { tag: string; day: number; cards: number }
+/** `asked`: how many cards of it wait for somebody to say that they are right, or to change them. */
+export interface Asked extends Head { asked: number }
+/** `open`: how many cards wait for an answer. */
+export interface Open extends Head { open: number }
 export interface TeamCard extends Pair { who: string }
 
 export const TAG = /^[a-z0-9]{6,24}$/;
@@ -71,7 +83,10 @@ export const shortWho = (v: unknown): v is string => short(v, WHO_MAX);
 export function indexProblem(id: string, v: unknown): string | null {
   if (id.startsWith("r:")) return TAG.test(id.slice(2)) && isHead(v) && Number.isFinite(v.at) ? null : "not a live round";
   if (id.startsWith("t:")) return TAG.test(id.slice(2)) && isHead(v) && isMoment(v.at) ? null : "not a time for a live round";
+  if (id.startsWith("o:")) return TAG.test(id.slice(2)) && isHead(v) && typeof v.tag === "string" && TAG.test(v.tag) && isDay(v.day) && Number.isInteger(v.cards) && (v.cards as number) > 0 ? null : "not a round in one's own time";
   if (id.startsWith("b:")) return TAG.test(id.slice(2)) && isHead(v) && isDay(v.day) ? null : "not a day to know a deck by";
+  if (id.startsWith("q:")) return TAG.test(id.slice(2)) && isHead(v) && Number.isInteger(v.asked) && (v.asked as number) > 0 ? null : "not how many cards are asked about";
+  if (id.startsWith("n:")) return TAG.test(id.slice(2)) && isHead(v) && Number.isInteger(v.open) && (v.open as number) > 0 ? null : "not how many cards wait for an answer";
   const good = id.startsWith("d:") && TAG.test(id.slice(2)) && isHead(v) && Number.isInteger((v as unknown as Listed).cards) && (v as unknown as Listed).cards >= 0;
   return good ? null : "not a shared deck";
 }
@@ -162,7 +177,7 @@ export function freeName(name: string, where: string, taken: readonly string[]):
 
 export interface Incoming {
   /** Cards of the shared deck that are new or changed since the last time, in any number of parts. */
-  cards: readonly ({ id: string; /** The person wrote it, on another computer it may be. */ mine?: boolean } & Pair)[];
+  cards: readonly ({ id: string; /** The person wrote it, on another computer it may be. */ mine?: boolean; /** Just what this copy sent. */ sent?: boolean } & Pair)[];
   /** With the last part: every card the shared deck has now, and its name. */
   all?: { ids: readonly string[]; name: string };
   /** False for someone who may only look: then nothing is sent. */
@@ -171,8 +186,9 @@ export interface Incoming {
   taken: readonly string[];
   newId: () => string;
 }
-/** What the workspace does not have yet. `here`: cards that stay only in this copy, for lack of room or of a right to write. */
-export interface Outgoing { set: ({ id: string } & Pair)[]; del: string[]; name?: string; here: number }
+/** What the workspace does not have yet. `here`: cards that stay only in this copy, for lack of room or of a right to write.
+ *  `lost`: what the person had changed here and not sent, where the workspace's words stand now. */
+export interface Outgoing { set: ({ id: string } & Pair)[]; del: string[]; name?: string; here: number; lost?: ({ id: string } & Pair)[] }
 
 const remark = (book: Book, card: Card, shared: Mark, pair: Pair = card): Card => replaceCard(book, { ...card, front: pair.front, back: pair.back, shared });
 
@@ -181,6 +197,7 @@ export function bringTogether(book: Book, { cards, all, write, taken, newId }: I
   if (!team) throw new Refusal("This deck is not shared any more.", "conflict");
   const { edits } = team, own = new Map<string, Card>(), alone = new Map<string, Card>(), gone = new Set(team.gone);
   for (const c of allCards(book)) if (c.shared) own.set(c.shared.id, c); else alone.set(pairKey(c), c);
+  const lost: NonNullable<Outgoing["lost"]> = [];
   for (const theirs of cards) {
     if (gone.has(theirs.id)) continue;
     const as = saying(theirs), mark = { id: theirs.id, as }, mine = own.get(theirs.id);
@@ -192,11 +209,12 @@ export function bringTogether(book: Book, { cards, all, write, taken, newId }: I
       if (past) team.past = team.past.filter((p) => p !== past); else if (!theirs.mine) hear(team, theirs.id, "added");
       own.set(theirs.id, card);
     } else if (mine.shared?.as !== as) {
-      if (saying(mine) === as) own.set(theirs.id, remark(book, mine, mark));
-      else if (mine.shared?.as) { own.set(theirs.id, remark(book, mine, mark, theirs)); if (!theirs.mine) hear(team, theirs.id, "changed"); }
+      // Changed here once more while the words before it were on their way: the change goes next.
+      if (saying(mine) === as || theirs.sent) own.set(theirs.id, remark(book, mine, mark));
+      else if (mine.shared?.as) { if (saying(mine) !== mine.shared.as) lost.push({ id: theirs.id, front: mine.front, back: mine.back }); own.set(theirs.id, remark(book, mine, mark, theirs)); if (!theirs.mine) hear(team, theirs.id, "changed"); }
     }
   }
-  const out: Outgoing = { set: [], del: [], here: 0 };
+  const out: Outgoing = { set: [], del: [], here: 0, ...(lost.length ? { lost } : {}) };
   if (all) {
     const there = new Set(all.ids);
     for (const mine of own.values()) {

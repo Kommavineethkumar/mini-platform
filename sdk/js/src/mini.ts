@@ -9,6 +9,7 @@ import { MiniApiError, toMiniError } from "./errors";
 import { type FetchLike, HostClient, errorFrom, isHostPath, readJson } from "./http";
 import { makePty } from "./pty";
 import { makeGit } from "./git";
+import { makeDb } from "./db";
 import { type Envelope, type InitInfo, type Material, SLOTS, type Theme, type WireLook, isRecord, parseAccentColor, parseContrast, parseDensity, parseLook, parsePackFrame, parsePackLayout, parsePackTokens, parseTextScale, parseTransparency } from "./protocol";
 import { LOOK_PROPS } from "./themeLook";
 import type { ActionMap } from "./worker";
@@ -23,6 +24,7 @@ import { listenHand } from "./hand";
 import { makeDuplicate } from "./viewDuplicate";
 import { makePages } from "./pages";
 import { makePhone } from "./phone";
+import { makePlaces } from "./places";
 import { makeShared } from "./shared";
 import { sharedKeyOf } from "@mini/types/sharedItem";
 import { installSeamLift, makeSeam, type SeamUi } from "./seam";
@@ -30,6 +32,7 @@ import { makeSurface } from "./oneSurface";
 import { type FrameRect, frameRect, makeWebview } from "./webview";
 import { makeSidebar, sidebarCommandOf } from "./sidebar";
 import { makeAddOns } from "./addOns";
+import { makeLinks } from "./links";
 import { intentOf, makeIntents, type IntentDelivery } from "./intents";
 import { makeStatus } from "./status";
 import { makeActivities } from "./activities";
@@ -47,6 +50,7 @@ import { installFirstFocus } from "./firstFocus";
 import { installChromeWatch, installDismissWatch, installGlideKeys, installRecentsListener, installRunKeys, installShellKeys, installLabKeys } from "./shellKeys";
 import { isLabKey, isRunChord, isRunKey } from "@mini/types/shellKeys";
 import { installSwipeWatch } from "./swipes";
+import { installNewWindowLinks } from "@mini/types/newWindowLinks";
 import { installInk } from "./ink";
 import { installTail } from "./tail";
 import { installFaultReporter } from "./faults";
@@ -250,6 +254,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let stopSeamLift: (() => void) | null = null;
   let stopSeamDrops: (() => void) | null = null;
   let stopShellKeys: (() => void) | null = null;
+  let stopLinks: (() => void) | null = null;
   let firstFocusOn = false;
   let stopGlideKeys: (() => void) | null = null;
   let stopDismissWatch: (() => void) | null = null;
@@ -972,6 +977,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (!opts.standalone && e.document?.defaultView && !firstFocusOn) { firstFocusOn = true; installFirstFocus(e.document); }
       // The shell's global shortcuts (⌘K and friends) still work while keyboard focus is in this frame.
       if (!opts.standalone && e.document?.defaultView && !stopShellKeys) stopShellKeys = installShellKeys(bridge, e.document, { pointHere: () => pointRt.here() });
+      // A link that opens outside Mini opens on macOS too, where the window's navigation rule cancels it as a plain link.
+      if (!opts.standalone && e.document?.defaultView && !stopLinks) stopLinks = installNewWindowLinks(e.document);
       // "Change it by pointing" on touch: a two-finger hold here tells the shell, which sees no touches inside a frame (once per document).
       if (!opts.standalone && e.document?.defaultView) pointRt.watchHold(e.document);
       // An uncaught error in the page after it loaded is reported to the shell, which can then offer a reload.
@@ -1021,7 +1028,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       return init;
     })();
     readyPromise = p;
-    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopGlideKeys?.(); stopGlideKeys = null; stopDismissWatch?.(); stopDismissWatch = null; stopLabKeys?.(); stopLabKeys = null; stopRunKeys?.(); stopRunKeys = null; stopChromeWatch?.(); stopChromeWatch = null; stopSwipes?.(); stopSwipes = null; stopInk?.(); stopInk = null; stopTail?.(); stopTail = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
+    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopLinks?.(); stopLinks = null; stopGlideKeys?.(); stopGlideKeys = null; stopDismissWatch?.(); stopDismissWatch = null; stopLabKeys?.(); stopLabKeys = null; stopRunKeys?.(); stopRunKeys = null; stopChromeWatch?.(); stopChromeWatch = null; stopSwipes?.(); stopSwipes = null; stopInk?.(); stopInk = null; stopTail?.(); stopTail = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
     return p;
   }
 
@@ -1137,13 +1144,14 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     // The shell's mux replays a hello to each new hello listener; a direct socket that is already open has sent its hello.
     let greeted = !muxEvents && !!events?.connected;
     const fire = () => { try { cb(); } catch (e) { console.error("[mini] listener failed", e); } };
-    const offLagged = on("events.lagged", fire);
+    const offLagged = on("events.lagged", (e: MiniEvent) => { if (!(e as { reconnected?: boolean }).reconnected) fire(); }); // the `hello` below says that one
     const offHello = on("hello", () => { if (greeted) fire(); else greeted = true; });
     return () => { offLagged(); offHello(); };
   }
 
   const callerBase: CapCaller = { cap, capStream, request: (m, p, b) => http().request(m, p, b), fetch: (p, init) => http().fetch(p, init) };
-  const hostEvent = (t: string, cb: (e: MiniEvent) => void) => { if (!events) throw notReady(); return events.subscribe(t, cb); };
+  // The SDK's own listeners hear `hello` too, so a reconnect's `events.lagged` would make them read everything twice.
+  const hostEvent = (t: string, cb: (e: MiniEvent) => void) => { if (!events) throw notReady(); return events.subscribe(t, t === "events.lagged" ? (e) => { if (!(e as { reconnected?: boolean }).reconnected) cb(e); } : cb); };
   let cachedUi: { bridge: Bridge; doc: Document | undefined; ui: MiniUi } | null = null;
   const ui = () => {
     const b = bridge ?? (() => { throw notReady(); })();
@@ -1170,7 +1178,9 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     return (await b.request(type, payload, timeoutMs)) as Record<string, unknown>;
   };
   const intents = makeIntents(requestShell, () => state?.view.params, () => seam.placeNow());
+  const links = makeLinks(requestShell, (payload) => bridge?.post("links.open", payload));
   const addOns = makeAddOns(requestShell);
+  const places = makePlaces(requestShell);
 
   const collab = makeCollabLazy(callerBase, {
     init: need,
@@ -1351,6 +1361,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     fs: makeFs({ ...callerBase }, (type, cb) => on(type, cb)),
     /** `host.git`: status, diffs, history, blame, branches, worktrees, staging, commits, conflicts and remotes inside the granted folders. */
     git: makeGit({ ...callerBase }),
+    /** `host.fs` looking inside a SQLite file, read only: tables, rows, a SELECT, and what changed since a mark. CONTRACT § 3.12.1. */
+    db: makeDb({ ...callerBase }),
     net: makeNet({ ...callerBase }),
     model: makeModel({ ...callerBase }),
     /** Shorten text the app shows, for semantic zoom: `mini.condense.text({ text, level: "short" })`, or translate it: `mini.condense.translate({ texts, to: "en" })`. Needs `condense`. HOST_API "condense". */
@@ -1373,12 +1385,14 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     bar: { onPreview: (h) => barRt.onPreview(h), onFill: (h) => barRt.onFill(h) } satisfies MiniBar,
     /** Answer the shell's Copy with a real duplicate: `mini.duplicate.handle(() => ({ params, title }))`. Optional. CONTRACT § 5, "Duplicating what a pane shows". */
     duplicate,
-    /** Which item this view shows, so the team can see who has it open, discuss it and hand it over: `mini.shared.show({ key, title })`. CONTRACT § 5, "Shared items". */
+    /** Which item this view shows, so the team can see who has it open, discuss it and hand it over: `mini.shared.show({ key, title })`, with `ownPresence: true` while the app draws who has it open itself. CONTRACT § 5, "Shared items". */
     shared: shared.api,
     /** Browser tabs dropped on this view: `mini.pages.into("note")` says what is shown takes them, `mini.pages.onTake(({ pages, at }) => …)` puts them there. CONTRACT § 5, "Pages dropped on a view". */
     pages: pages.api,
     /** A few buttons, and words only the person sees, on their paired phone while this view presents: `mini.phone.show({ title, step, back, next, notes })`. CONTRACT § 5, "A pad on the phone". */
     phone: phone.api,
+    /** This app's own shared room in the person's other workspaces and projects, read once by their press: `mini.places.read("sessions")`. Only for the apps Mini lists. CONTRACT § 5, "This app's own room in the person's other places". */
+    places,
     /** One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". */
     surface,
     /** Take over the top bar or the voice stage: `mini.island.setMode("bar")`. CONTRACT § 5, "Island takeover". */
@@ -1388,6 +1402,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     sidebar,
     /** Hand content to other apps: `mini.intents.send({intent: "share.url", data: {url}})`. CONTRACT § 3.8. */
     intents,
+    /** Where this app's own items went with "Send to…" (labs): `mini.links.of(back)`, each with `open()`. Empty in an older Mini or with the lab off. CONTRACT § 3.8, "Went to". */
+    links,
     /** The rows add-ons add to a menu of this app (`extensionPoints`), and running one: `mini.addOns.menu("editor.command")`. CONTRACT § 5. */
     addOns,
     /** One small item in the top band: `mini.status.set({icon: "download", text: "2"})`. CONTRACT § 5. */

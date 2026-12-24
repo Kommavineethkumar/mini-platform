@@ -190,12 +190,30 @@ pub fn safe_text(text: &str) -> String {
     }
 }
 
+/// The answers that go with a question: the ones teammates get to pick from, or the one that is picked. "" for any other words.
+fn answers_of(input: &Value) -> String {
+    let list = |k: &str| input[k].as_array().map(|l| l.iter().filter_map(text_of).collect::<Vec<_>>());
+    if let Some(all) = list("answers") {
+        let rows: String = all.iter().enumerate().map(|(i, a)| format!("\n{}. {a}", i + 1)).collect();
+        return if input["several"] == true { format!("{rows}\nEach person can pick several.") } else { rows };
+    }
+    match list("pick") {
+        Some(p) if p.is_empty() => "\nTakes your answer back".into(),
+        Some(p) => format!("\nYour answer: {}", p.join(", ")),
+        None => String::new(),
+    }
+}
+
 /// The words an action would send, on its card: the start of them, and how many characters are not shown. A character that turns
 /// the direction of the text around it would make the card read as something else than what is sent, so it shows as a mark.
 fn words_preview(text: &str) -> CardPreview {
+    words_up_to(text, 280)
+}
+
+fn words_up_to(text: &str, max: usize) -> CardPreview {
     let turns = |c: char| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
-    let head: String = text.chars().take(280).map(|c| if turns(c) { '\u{fffd}' } else { c }).collect();
-    let more = text.chars().count().saturating_sub(280) as u64;
+    let head: String = text.chars().take(max).map(|c| if turns(c) { '\u{fffd}' } else { c }).collect();
+    let more = text.chars().count().saturating_sub(max) as u64;
     CardPreview { kind: "text".into(), text: safe_text(&head), more: (more > 0).then_some(more) }
 }
 
@@ -804,7 +822,14 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                 if let Some(to) = s.to.as_ref().and_then(|t| t.first()) {
                     where_ = cell(&format!("{app} · {}", middle_ellipsis(to, 40)), None, false, 60);
                 }
-                preview = s.text.as_deref().map(words_preview);
+                // How long it stands goes with the words: "Out today" until tomorrow is not the same as until March.
+                let input = &r.detail["input"];
+                preview = s.text.as_deref().map(|t| match (text_of(&input["until"]), answers_of(input).as_str()) {
+                    (Some(until), _) => words_preview(&format!("{t}\nUntil {until}")),
+                    (None, "") => words_preview(t),
+                    // The answers are what is said yes to: a question and five of them fit whole.
+                    (None, answers) => words_up_to(&format!("{t}{answers}"), 800),
+                });
             }
         }
     }
@@ -1378,6 +1403,13 @@ mod tests {
         assert!(p.text.starts_with("Finish the top row\u{fffd} xxx"), "text turned around does not read as other text");
         assert_eq!(p.more, Some(long.chars().count() as u64 - 280));
         assert_eq!((c.cost.text.as_str(), c.undo.text.as_str(), c.undo.sub.as_deref()), ("Free", "Partly undoable", Some("They have been told")));
+        let c = card_for(&team, &hand, json!({ "text": "Out today", "until": "2026-12-28" }), Some("run_1"), None, &Own::default());
+        assert_eq!(c.preview.as_ref().map(|p| p.text.as_str()), Some("Out today\nUntil 2026-12-28"));
+        let words = |input: Value| card_for(&team, &hand, input, Some("run_1"), None, &Own::default()).preview.map(|p| p.text);
+        assert_eq!(words(json!({ "text": "Blue or green?", "answers": ["Blue", "Green"] })).as_deref(), Some("Blue or green?\n1. Blue\n2. Green"));
+        assert_eq!(words(json!({ "text": "Which?", "answers": ["A", "B"], "several": true })).as_deref(), Some("Which?\n1. A\n2. B\nEach person can pick several."));
+        assert_eq!(words(json!({ "text": "Blue or green?", "pick": ["Green"] })).as_deref(), Some("Blue or green?\nYour answer: Green"));
+        assert_eq!(words(json!({ "text": "Blue or green?", "pick": [] })).as_deref(), Some("Blue or green?\nTakes your answer back"));
         assert_eq!(ids(&c), OD);
 
         // One that stays on this computer keeps its card as it was.

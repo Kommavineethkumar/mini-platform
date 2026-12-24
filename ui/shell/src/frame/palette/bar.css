@@ -106,23 +106,23 @@
 }
 .pal-answer-lines li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* A confirm step (SRC-06) where the detail is hidden (a narrow window; the floating palette is 680 px wide): the detail comes
-   up over the foot of the list while it asks, since the step's own press is the only way the row runs. */
+/* A confirm step (SRC-06) where the detail is hidden (a narrow window; the floating palette is 680 px wide): the detail stands
+   in place of the list while it asks, since the step's own press is the only way the row runs. The list keeps its place out of
+   sight (a list of one row was too short to hold the question). */
 @media (max-width: 760px) {
   .pal-body { position: relative; }
-  .pal-detail.asking {
-    display: flex;
-    position: absolute;
-    inset: auto 0 0;
-    width: auto;
-    max-height: 80%;
-    border-left: 0;
-    border-top: var(--bw) solid var(--hair);
-    background: var(--sheet);
-  }
+  .pal-detail.asking { display: flex; flex: 1; width: auto; min-width: 0; border-left: 0; }
+  .pal-body:has(> .pal-detail.asking) > .pal-results { position: absolute; inset: 0; visibility: hidden; }
 }
 /* The same over a narrow pane in a wide window: the launcher is too narrow for a list and a side, so the list has it all. */
 @container pal-root (max-width: 40em) {
   .pal-detail:not(.asking) { display: none; }
-  .pal-detail.asking { position: absolute; inset: auto 0 0; width: auto; max-height: 80%; border-left: 0; border-top: var(--bw) solid var(--hair); background: var(--sheet); }
+  .pal-detail.asking { flex: 1; width: auto; min-width: 0; border-left: 0; }
+  .pal-body:has(> .pal-detail.asking) > .pal-results { position: absolute; inset: 0; visibility: hidden; }
 }
+
+/* One example to try, where nothing was found (palette/SheetBits.tsx): in line with the sentence above it. */
+.pal-try { padding: var(--sp-05) var(--sp-4) 0; text-align: start; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.pal-empty .pal-try { padding: 0; text-align: center; }
+.pal-try-it { padding: 0; border: 0; background: none; font: inherit; color: var(--ink); text-align: start; cursor: default; }
+.pal-try-it:hover { text-decoration: underline; }

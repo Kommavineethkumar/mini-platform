@@ -1,6 +1,7 @@
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_COPY_FILE_BYTES, MAX_COPY_ITEMS, MAX_COPY_TOTAL_BYTES, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, TRASH_DIR, TRASH_PREFIX, type Checkpoint, type FileEntry, type RestoreReview, type TrashItem, formatBytes, isImage, isPdf, nextFreeName, previewOf, contentHash, unifiedDiff } from "./core";
+import { MAX_PDF_BYTES, isPdfHead, pdfName } from "./keepPdf";
 import { MAX_PICTURE_BYTES, PICTURES_FOLDER, type PictureType, bytesOf, firstBytes, isPictureType, kindWord, pictureName, pictureSource, pictureTypeOf } from "./pictures/keep";
 import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WORKSPACE } from "./policy";
 import { type FilesWidget, type RecentFile, checkpointable, checkpointsWidget, needsCheckpoint, recentFilesWidget } from "./widgets";
@@ -11,12 +12,14 @@ import { keepActions, type KeepActions } from "./keepfolder/keepActions";
 import { PUT_BACK_PREFIX } from "./keepfolder/putBack";
 import { KEPT_PREFIX as SAVED_COPY_PREFIX, MINE_PREFIX } from "./shelf/shelf";
 import { tidyActions, type TidyActions } from "./tidyActions";
+import { dropTrashed, followMark, followMarks } from "./flags/follow";
 import { type FilesUndo, undoBookmark, undoCopy, undoMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
-import { writeManyActions, type WriteManyActions } from "./writeMany";
+import { type PageFileActions, pageFileActions } from "./pageFiles";
+import { pruneMany, writeManyActions, type WriteManyActions } from "./writeMany";
 
-export type FilesActions = TidyActions & WriteManyActions & KeepActions & {
+export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFileActions & {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; name: string; entries: FileEntry[] } };
-  "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean }; output: { results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text" }[]; bytesScanned: number; truncated: boolean } };
+  "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean; since?: number; until?: number }; output: { results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text"; mtime?: number }[]; bytesScanned: number; truncated: boolean } };
   "files.read.v1": { input: { path: string; maxBytes?: number; trackRecent?: boolean }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
   "files.write.v1": { input: { path: string; content: string; checkpoint?: boolean; createDirs?: boolean; expectedRevision?: string }; output: { path: string; bytes: number; checkpointId?: string; revision?: string; undo?: FilesUndo } };
   "files.create.v1": { input: { path: string; content?: string }; output: { path: string; bytes: number; undo?: FilesUndo } };
@@ -29,6 +32,7 @@ export type FilesActions = TidyActions & WriteManyActions & KeepActions & {
   "files.copy.v1": { input: { path: string; to?: string; addToName?: string }; output: { path: string; from: string; files: number; bytes: number; skipped: number; undo?: FilesUndo } };
   "files.move.v1": { input: { path: string; to: string }; output: { path: string; from: string; trackingIncomplete?: true; undo?: FilesUndo } };
   "files.picture.keep.v1": { input: { name: string; mediaType: PictureType; data: string; source?: { url?: string; title?: string } }; output: { path: string; name: string; bytes: number } };
+  "files.pdf.keep.v1": { input: { beside: string; name: string; data: string }; output: { path: string; name: string; bytes: number } };
   "files.picture.read.v1": { input: { path: string }; output: { path: string; mediaType: PictureType; data: string; bytes: number } };
   "files.checkpoint.create.v1": { input: { path: string; label?: string }; output: { checkpoint: Checkpoint; deduplicated: boolean } };
   "files.checkpoint.list.v1": { input: { path?: string; limit?: number } | undefined; output: { checkpoints: Checkpoint[] } };
@@ -207,6 +211,13 @@ async function prune(ctx: WorkerCtx, knownRows?: StoredCheckpoint[]) {
   for (const key of snapshots) if (!used.has(key)) await kv.remove(ctx, key);
 }
 
+/** A moment in milliseconds that a search is limited by, or undefined when none was given. */
+function changeTime(value: unknown, name: string): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "number" || !Number.isFinite(value)) throw coded("invalid_input", `"${name}" must be a time in milliseconds.`);
+  return value;
+}
+
 async function noteRecent(ctx: WorkerCtx, path: string, size: number, mtime = Date.now()) {
   try {
     const recent = await kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY) ?? [];
@@ -225,8 +236,10 @@ function limitNumber(value: unknown, fallback: number, max: number) {
 }
 
 /** Bookmarks, Recent and checkpoints follow a renamed or moved file or folder (and anything inside it). False when some could not be updated. */
-const retrack = (ctx: WorkerCtx, from: string, to: string): Promise<boolean> =>
-  retrackAll(ctx, (p) => p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p);
+const retrack = async (ctx: WorkerCtx, from: string, to: string): Promise<boolean> =>
+  !(await Promise.all([retrackAll(ctx, (p) => p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p), followMark(ctx, from, to)])).includes(false);
+/** Many at once, as a tidy moves them. */
+const retrackMany = async (ctx: WorkerCtx, moved: (path: string) => string): Promise<boolean> => !(await Promise.all([retrackAll(ctx, moved), followMarks(ctx, moved)])).includes(false);
 
 /** The same for many at once: `moved` answers where a path is now. */
 async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string): Promise<boolean> {
@@ -392,13 +405,15 @@ async function stateOf(ctx: WorkerCtx, path: string): Promise<string | undefined
   return contentHash(seen.sort().join("\n"));
 }
 
-const writeMany = writeManyActions({ stat, list: listWire, read: readWire, hostPath, outsideTrash: requireOutsideTrash, recent: noteRecent, slot: newSlot, kv });
+const writeMany = writeManyActions({ stat, list: listWire, read: readWire, state: stateOf, hostPath, outsideTrash: requireOutsideTrash, recent: noteRecent, slot: newSlot, moved: followMark, kv });
+const pageFiles = pageFileActions({ stat, list: listWire, read: readWire, state: stateOf, hostPath, outsideTrash: requireOutsideTrash, kv, prune: (ctx) => pruneMany(kv, ctx) });
 const keep = keepActions({ stat, list: listWire, hostPath, outsideTrash: requireOutsideTrash, slot: newSlot, kv });
-const tidy = tidyActions({ list: listWire, hostPath, folder: requireFolder, renameToFreeName, retrack: retrackAll, isConflict, kv, skipped: SKIPPED_FOLDERS });
+const tidy = tidyActions({ list: listWire, hostPath, folder: requireFolder, renameToFreeName, retrack: retrackMany, isConflict, kv, skipped: SKIPPED_FOLDERS });
 
 export default defineWorker<FilesActions>({
   ...tidy,
   ...writeMany,
+  ...pageFiles,
   ...keep,
 
   async "files.list.v1"(input, ctx) {
@@ -420,13 +435,15 @@ export default defineWorker<FilesActions>({
   },
 
   async "files.search.v1"(input, ctx) {
-    if (typeof input?.query !== "string" || !input.query.trim()) throw new Error('Enter a file name or text to search for.');
+    // With `since` or `until`, only files last changed in that time count, and no words are needed: all of them are listed.
+    const since = changeTime(input?.since, "since"), until = changeTime(input?.until, "until"), timed = since !== undefined || until !== undefined;
+    if (typeof input?.query !== "string" || (!input.query.trim() && !timed)) throw new Error('Enter a file name or text to search for.');
     const query = foldSearchCase(input.query.trim());
     const start = requireSafePath(input.path ?? "");
     const depthLimit = limitNumber(input.maxDepth, 5, MAX_SEARCH_DEPTH);
     const budget = limitNumber(input.byteBudget, 1_000_000, 5_000_000);
     const todo = [{ path: start, depth: 0 }];
-    const results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text" }[] = [];
+    const results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text"; mtime?: number }[] = [];
     let bytesScanned = 0, filesScanned = 0, truncated = false;
     while (todo.length && filesScanned < MAX_SEARCH_FILES && bytesScanned < budget && results.length < 200) {
       const dir = todo.pop();
@@ -452,9 +469,11 @@ export default defineWorker<FilesActions>({
         }
         if (entry.kind !== "file") continue;
         filesScanned++;
+        if (timed && !(typeof entry.mtime === "number" && entry.mtime >= (since ?? 0) && entry.mtime <= (until ?? Number.POSITIVE_INFINITY))) continue;
+        const changed = timed && typeof entry.mtime === "number" ? { mtime: entry.mtime } : {};
         const nameHit = foldSearchCase(entry.name).includes(query);
         if (nameHit) {
-          results.push({ path: rel, kind: entry.kind, size: entry.size, match: "name" });
+          results.push({ path: rel, kind: entry.kind, size: entry.size, match: "name", ...changed });
           if (results.length >= 200) { truncated = true; break; }
         } else if (entry.size <= MAX_FILE_SCAN && bytesScanned + entry.size <= budget) {
           toRead.push({ rel, entry });
@@ -487,7 +506,7 @@ export default defineWorker<FilesActions>({
             if (at >= 0) {
               const [start, end] = originalMatchSpan(read.content, folded.length, at, query.length);
               const snippet = read.content.slice(Math.max(0, start - 50), Math.min(read.content.length, end + 90)).replace(/\s+/g, " ");
-              results.push({ path: read.item.rel, kind: read.item.entry.kind, size: read.item.entry.size, snippet, match: "text" });
+              results.push({ path: read.item.rel, kind: read.item.entry.kind, size: read.item.entry.size, snippet, match: "text", ...(timed && typeof read.item.entry.mtime === "number" ? { mtime: read.item.entry.mtime } : {}) });
               if (results.length >= 200) { truncated = true; break; }
             }
           }
@@ -495,6 +514,7 @@ export default defineWorker<FilesActions>({
       }
     }
     if (todo.length || filesScanned >= MAX_SEARCH_FILES || bytesScanned >= budget) truncated = true;
+    if (timed) results.sort((a, b) => (b.mtime ?? 0) - (a.mtime ?? 0));
     return { results, bytesScanned, truncated };
   },
 
@@ -635,6 +655,8 @@ export default defineWorker<FilesActions>({
       try { await kv.remove(ctx, TRASH_PREFIX + id); await ctx.cap("host.fs", "remove", { path: hostPath(slot) }); } catch { /* an empty slot is harmless */ }
       throw error;
     }
+    // Its mark (flags/) goes to Trash and comes back with it.
+    await followMark(ctx, from, `${slot}/${name}`);
     try {
       const recent = await kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY);
       const kept = recent?.filter((r) => r.path !== from && !r.path.startsWith(`${from}/`));
@@ -666,6 +688,7 @@ export default defineWorker<FilesActions>({
       if (!parent.exists) await ctx.cap("host.fs", "mkdir", { path: hostPath(folder), recursive: true });
     }
     const path = await renameToFreeName(ctx, `${slot}/${name}`, folder, leafOf(from), held.kind ?? item.kind);
+    await followMark(ctx, `${slot}/${name}`, path);
     try { await ctx.cap("host.fs", "remove", { path: hostPath(slot) }); } catch { /* an empty slot is harmless */ }
     await kv.remove(ctx, TRASH_PREFIX + item.id);
     return { path, from, keptBoth: path !== from };
@@ -683,6 +706,7 @@ export default defineWorker<FilesActions>({
       catch { left.add(slot.name); }
     }
     for (const key of await kv.keys(ctx, TRASH_PREFIX)) if (!left.has(key.slice(TRASH_PREFIX.length))) await kv.remove(ctx, key);
+    await dropTrashed(ctx, left);
     if (left.size) throw new Error(`Files could not delete ${left.size} ${left.size === 1 ? "item" : "items"} from Trash. The rest of Trash was emptied.`);
     return { removed };
   },
@@ -774,6 +798,30 @@ export default defineWorker<FilesActions>({
       const path = requireOutsideTrash(joinPath(PICTURES_FOLDER, free));
       try {
         // "create" never replaces, and the host decodes the whole picture before it makes the file.
+        await ctx.cap("host.fs", "create", { path: hostPath(path), content: data, encoding: "base64" });
+        return { path, name: free, bytes: bytesOf(data) };
+      } catch (error) {
+        const failure = error as { code?: unknown; message?: unknown } | null;
+        if (failure?.code === "invalid_input" && /base64/i.test(String(failure.message))) throw damaged();
+        // Something took the name first: nothing was written under it, so try the next one.
+        if (attempt >= 4 || !(await stat(ctx, path)).exists) throw error;
+      }
+    }
+  },
+
+  async "files.pdf.keep.v1"(input, ctx) {
+    if (typeof input?.name !== "string") throw coded("invalid_input", "Give the PDF a name.");
+    const beside = requireOutsideTrash(input.beside), data: unknown = input.data;
+    if (!/\.pdf$/i.test(beside) || !(await stat(ctx, beside)).exists) throw coded("not_found", "The PDF this copy goes beside is not there any more.");
+    if (typeof data !== "string" || !data) throw coded("invalid_input", "There is no PDF to keep.");
+    if (bytesOf(data) > MAX_PDF_BYTES) throw coded("invalid_input", `This PDF is larger than ${formatBytes(MAX_PDF_BYTES)}, the most Files can keep.`);
+    const damaged = () => coded("invalid_input", "This PDF arrived damaged, so it was not kept.");
+    const head = data.length % 4 ? null : firstBytes(data, 8);
+    if (!isPdfHead(head)) throw damaged();
+    const folder = beside.includes("/") ? beside.slice(0, beside.lastIndexOf("/")) : "", name = pdfName(input.name);
+    for (let attempt = 0; ; attempt++) {
+      const free = nextFreeName(name, (await listWire(ctx, folder)).map((e) => e.name)), path = requireOutsideTrash(joinPath(folder, free));
+      try {
         await ctx.cap("host.fs", "create", { path: hostPath(path), content: data, encoding: "base64" });
         return { path, name: free, bytes: bytesOf(data) };
       } catch (error) {

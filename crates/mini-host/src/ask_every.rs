@@ -9,7 +9,7 @@
 //!   and a `plan`, everything that decides what will run. Nothing the agent wrote is on the card.
 //! * **What the yes covers.** One run of exactly that plan. The approval is bound to the input and the plan, so a call whose
 //!   plan has changed asks again; the run is given the plan to hold itself to, and its `net.fetch` reaches those servers only,
-//!   redirects included (`env::host_env_to`).
+//!   redirects included (`env::host_env_with`).
 
 use crate::card::{self, safe_text};
 use crate::desktop_gate::clean;

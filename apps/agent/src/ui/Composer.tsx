@@ -10,7 +10,7 @@ import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { expandSlashTemplate, isStarterSkill, skillByPlainName, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
+import { expandSlashTemplate, isStarterSkill, skillByPlainName, slashSuggestions, starterSkillFits, usable, type SlashSuggestion } from "../core/skills";
 import type { BotProposal } from "../core/bot-offer";
 import type { TeamBotOffer } from "../core/team-bot-offer";
 import { withSkill } from "../core/paletteSkills";
@@ -20,15 +20,16 @@ import { dayLabel } from "../core/stream/days";
 import { pastMessages, recallStep, type Recalled } from "./pastMessages";
 import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, mentionAt, savedWords, type AtMention, type MentionKind } from "../core/templates";
 import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf, foldsWork, type ChatMode } from "../core/chat-mode";
-import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate, type RunOwnerView } from "../core/types";
+import { INTERACTION_MODES, type BudgetQuestion, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate, type RunOwnerView } from "../core/types";
 import { slashPrompts, type TeamPrompt } from "../core/team/prompts";
 import { readSettings } from "../core/settings";
 import { modelKey } from "../platform/common";
 import { notesAction, suggestNotes, useNoteMentions, type NotePick } from "./noteMentions";
 import { HeldMessage, connectModel, useHeldMessage } from "./NoModel";
-import { TodoList, attIcon, kTokens, openModelSettings, openView, toast, toastError } from "./common";
+import { TodoList, attIcon, checklistOverBox, kTokens, openModelSettings, openView, toast, toastError } from "./common";
 import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, PAGE_SUMMARY_PROMPT, SLASH_FILTERS, VIDEO_SUMMARY_PROMPT, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, suggestPages, type FileMatch, type OpenTab, type PagePick, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
+import { MemoryPop } from "./ChatMemory";
 import { besideRows, type BesideRow } from "./besideChips";
 import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi, UiState } from "./controller";
 import type { SkillAsk } from "./uiState";
@@ -133,6 +134,9 @@ export const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
 /** The permission a message box starts with; the button names a permission only when it is another one. */
 const DEFAULT_PERMISSION: Mode = "ask";
 
+/** The Mode menu's row for carrying the request out, among the single choices: "Work" there is the preset above it. */
+const ACT_ROW = "Do it";
+
 const RESEARCH_SUB = "Read more sources, cite them, allow more steps";
 
 /** What a new conversation's message box asks in Act mode (the empty-thread hero): the question a first-time person answers. */
@@ -152,7 +156,7 @@ export function modeWords(imode: InteractionMode, mode: Mode): { label: string; 
 
 /**
  * The one Mode menu. Chat, Work and Vibe come first (core/chat-mode.ts): each sets what the next message does and how much
- * it asks, together. "More ways to work" opens in place to the two settings on their own (Act, Plan or Review; Ask first,
+ * it asks, together. "More ways to work" opens in place to the two settings on their own (Do it, Plan or Review; Ask first,
  * Make changes in Mini or Look only) and is open from the start when what is set is none of the three. Outside the hero,
  * Research and Double-check follow. The button names the preset, or the mode and any permission that is not the usual one.
  */
@@ -199,10 +203,10 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
           )}
           {moreOpen && <>
           <div class="menu-head" ref={moreHead}>What it does</div>
-          {INTERACTION_MODES.map((m) => row(imode === m, () => c.setInteractionMode(m), IMODE_INFO[m].label, IMODE_INFO[m].sub, IMODE_INFO[m].icon))}
+          {INTERACTION_MODES.map((m) => row(imode === m, () => c.setInteractionMode(m), m === "act" ? ACT_ROW : IMODE_INFO[m].label, IMODE_INFO[m].sub, IMODE_INFO[m].icon))}
           <div class="menu-head">How much it asks</div>
           {(["ask", "full", "read"] as Mode[]).map((m) => row(s.mode === m, () => c.setMode(m), MODE_INFO[m].label, MODE_INFO[m].sub))}
-          <div class="s muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-15) var(--sp-2)" }}>Mini's agent mode setting and your rules decide what is enforced.</div>
+          <div class="s muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-15) var(--sp-2)" }}>Mini's own agent mode setting and your rules come first. Vibe goes on without asking only when that setting is Full.</div>
           </>}
           {!hero && <>
             <div class="menu-head">Options</div>
@@ -374,6 +378,14 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
   const usual = effortFor(readSettings(c.mini?.settings).thinking);
   const fullName = cur ? modelFullName(cur) : picked;
   const options = modelOptions(s.models, s.modelProviders);
+  // With no model there is nothing to pick and no effort to set: the button is the way to connect one.
+  if (s.modelsLoaded && !s.models.length && !s.modelsError && !picked) return (
+    <span class="pick-model">
+      <button type="button" class="pick" onClick={() => connectModel(c)}>
+        <span class="pick-model-ic" aria-hidden="true"><Icon name="plus" size={12} /></span><span class="pick-label">Connect a model</span>
+      </button>
+    </span>
+  );
   return (
     <span class="pick-model" style={{ position: "relative" }}>
       <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${label === "Model" ? "none chosen" : label}, effort ${info.label}`} title={cur || unavailable ? `${fullName}${unavailable ? " · unavailable" : ""} · effort ${info.label}` : undefined} onClick={() => setOpen(!open)}>
@@ -406,30 +418,46 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
   );
 }
 
-/** How full the model's context is. Click to summarize older messages now. */
-export function ContextMeter({ c, s }: { c: Controller; s: UiState }) {
+/** How full the chat's memory is. A press shows what fills it and what to do about it (ChatMemory.tsx). */
+export function ContextMeter({ c, s, inPlace }: { c: Controller; s: UiState; inPlace?: boolean }) {
+  const [open, setOpen] = useState(false);
   const m = c.contextMeter();
   if (!m) return null;
   const pct = Math.min(100, Math.round(m.ratio * 100));
-  const label = `Conversation memory ${m.estimated ? "about " : ""}${pct}% full (${kTokens(m.used)} of ${kTokens(m.window)} tokens)`;
+  const label = `Conversation memory ${m.estimated ? "about " : ""}${pct}% full`;
   return (
-    <button type="button" class={`meter${m.near ? " near" : ""}`} title={`${label}. ${m.near ? "Older messages are summarized automatically when you send." : "Click to summarize older messages now."}`} aria-label={`${label}. Summarize older messages`} disabled={s.session.running || s.compacting} onClick={() => void c.compact()}>
-      {s.compacting ? <Spinner size={10} /> : <span class="meter-bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>}
-      <span>{pct}%</span>
-    </button>
+    <span style={{ position: "relative" }}>
+      <button type="button" class={`meter${m.near ? " near" : ""}`} title={`${label}. See what fills it.`} aria-label={`${label}. See what fills it`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {s.compacting ? <Spinner size={10} /> : <span class="meter-bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>}
+        <span>{pct}%</span>
+      </button>
+      {open && <Pop label="Conversation memory" onClose={() => setOpen(false)} width={300}><MemoryPop c={c} s={s} inPlace={inPlace} onClose={() => setOpen(false)} /></Pop>}
+    </span>
   );
 }
 
-/** A run reached its token budget: continue for another budget's worth, or stop. */
+/** What the card says: a run at its token budget, or at the money it may spend. */
+function budgetWords(q: BudgetQuestion, step: number): { label: string; lead: string; more: string } {
+  if (!q.money) return { label: "Token budget reached", lead: `This run has used ${kTokens(q.used)} tokens`, more: `Its budget is ${kTokens(q.limit)}. Continue for another ${kTokens(Math.max(1, step))}, or stop here and keep what it found.` };
+  const spent = q.used < 0.005 ? "almost nothing" : `${q.money.about ? "about " : ""}$${q.used.toFixed(2)}`, limit = `$${q.limit.toFixed(2)}`;
+  return {
+    label: "Spending limit reached",
+    lead: `This run has cost ${spent}`,
+    more: `${q.used < q.limit ? `The next step could go over your ${limit} limit.` : `Your limit is ${limit}.`} Continue up to $${q.money.raised.toFixed(2)}, or stop here and keep what it found.`,
+  };
+}
+
+/** A run reached what it may use: continue for another budget's worth, or stop. */
 export function BudgetCard({ c, s }: { c: Controller; s: UiState }) {
   const q = s.budgetAsk;
   if (!q || !s.session.running || s.session.waiting || s.session.runId !== q.runId) return null;
+  const w = budgetWords(q, c.budgetStep());
   return (
-    <div class="req" role="alertdialog" aria-label="Token budget reached">
+    <div class="req" role="alertdialog" aria-label={w.label}>
       <Icon name="warn" size={16} color="var(--agent-ink)" />
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div class="q">This run has used {kTokens(q.used)} tokens</div>
-        <div class="sub">Its budget is {kTokens(q.limit)}. Continue for another {kTokens(Math.max(1, c.budgetStep()))}, or stop here and keep what it found.</div>
+        <div class="q">{w.lead}</div>
+        <div class="sub">{w.more}</div>
         <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
           <Button size="sm" kind="primary" onClick={() => c.answerBudget("continue", q)}>Continue</Button>
           <Button size="sm" onClick={() => c.answerBudget("stop", q)}>Stop</Button>
@@ -687,12 +715,22 @@ function SkillPreview({ c, o, draft, onCancel }: { c: Controller; o: SkillOfferU
 /** The room the lists that open upward from the box may use: as much as there is above the box, between a floor and `max`. */
 const LIST_MARGIN = 14;
 const LIST_FLOOR = 120;
+/** Where the room above `el` begins: the lowest top of the parts around it that cut off what goes past them (a new chat's box
+ *  is in the scrolling pane under the header), or the top of the window. */
+function clipTop(el: HTMLElement): number {
+  let top = 0;
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    if (/auto|scroll|hidden|clip/.test(getComputedStyle(p).overflowY)) top = Math.max(top, p.getBoundingClientRect().top);
+  }
+  return top;
+}
 function useRoomAbove(ref: { current: HTMLElement | null }, max: number): number {
   const [room, setRoom] = useState(max);
   const measure = () => {
-    const top = ref.current?.parentElement?.getBoundingClientRect().top;
-    if (top === undefined || !Number.isFinite(top)) return;
-    setRoom(Math.max(LIST_FLOOR, Math.min(max, Math.floor(top - LIST_MARGIN))));
+    const box = ref.current?.parentElement;
+    const room = box ? box.getBoundingClientRect().top - clipTop(box) : Number.NaN;
+    if (!Number.isFinite(room)) return;
+    setRoom(Math.max(LIST_FLOOR, Math.min(max, Math.floor(room - LIST_MARGIN))));
   };
   // Measured after every render (the box grows as the person types, which moves its top), and again when the window resizes.
   // Setting the same number is a no-op, so this does not loop.
@@ -2011,11 +2049,13 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       <Button size="sm" kind="ghost" disabled={busy} onClick={() => void resolveKept(r, "discard")}>Delete</Button>
     </>;
   };
+  const todo = c.todoItems();
+  const checklist = checklistOverBox(todo, c.todoRun?.());
   const notes = (
     <>
       {/* Labs: Live board (off by default): which board the task is drawn on, where it stands, and its controls. */}
       <BoardStrip c={c} s={s} />
-      <TodoList items={c.todoItems()} folded={foldsWork(mode.preset)} />
+      {checklist && <TodoList items={todo} folded={checklist.folded || foldsWork(mode.preset)} />}
       {s.ensemble && !shades && (
         <div class="ensemble-badge" role="status">
           <Icon name="users" size={12} />
@@ -2106,14 +2146,15 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const add = (slug: string, text: string, title: string | undefined, skill: boolean, run: () => void) => {
       if (heroChips.length < HERO_CHIPS && !heroChips.some((x) => x.slug === slug)) heroChips.push({ slug, text, title, skill, run });
     };
-    // A skill Mini ships is named in plain words ("Draft reply"); the person's own keep the `/name` they gave them.
-    const addSkill = (sk: SkillInfo) => add(sk.name, isStarterSkill(sk) ? plainSkillName(sk.name) : `/${sk.name}`, sk.description || undefined, true, () => offer(`/${sk.name} `));
+    // A skill Mini ships is named in plain words ("Draft reply") with no mark, like the starters; the person's own keep the
+    // `/name` they gave them, and the mark.
+    const addSkill = (sk: SkillInfo) => add(sk.name, isStarterSkill(sk) ? plainSkillName(sk.name) : `/${sk.name}`, sk.description || undefined, !isStarterSkill(sk), () => offer(`/${sk.name} `));
     const skills = usable(s.skills ?? []);
     // The skills Mini ships wait behind the plain starters, so a growing set never pushes the starters off the screen.
-    // They stay one "/" away, and fill any chip the starters leave free.
+    // They stay one "/" away, and fill any chip the starters leave free, when this Mini has the apps they read.
     for (const sk of skills) if (!isStarterSkill(sk)) addSkill(sk);
     for (const st of hero.starters) add(st.slug, starterLabel(st), st.prompt.trim(), false, () => (st.tab ? sendPage(st.tab, st.read) : st.prompt.endsWith(" ") ? offer(st.prompt) : sendText(st.prompt)));
-    for (const sk of skills) if (isStarterSkill(sk)) addSkill(sk);
+    for (const sk of skills) if (isStarterSkill(sk) && starterSkillFits(sk, s.actions ?? [])) addSkill(sk);
   }
   return (
     <div ref={wrap} class={`composer-wrap${hero ? " hero" : ""}`} data-mini-region="composer" data-mini-region-label="Message box">
@@ -2289,7 +2330,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             </>}
             <span style={{ flex: 1 }} />
             {!hero && <TextCount text={text} />}
-            <ContextMeter c={c} s={s} />
+            <ContextMeter c={c} s={s} inPlace={compact} />
             {dictationTarget && <DictateButton d={dict} onStart={() => dict.begin(text)} onEscape={() => ta.current?.focus()} />}
             {mode.preset === "vibe" && !s.conv?.bot && <TalkButton c={c} who={s.conv?.items.length ? { id: s.conv.id, title: s.conv.title, kind: "chat" } : undefined} />}
             {!compact && !hero && canReview && (

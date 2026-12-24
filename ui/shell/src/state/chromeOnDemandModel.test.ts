@@ -21,8 +21,8 @@ describe("the pace", () => {
     expect(isSettleAfter("8")).toBe(false);
   });
   it("says what a choice does in a sentence that names the pane", () => {
-    expect(choiceWords("Notes", 8)).toBe("Notes: the band steps aside after 8 s of typing or reading. The window's buttons stay.");
-    expect(choiceWords("Notes", 0)).toBe("Notes: the band stays.");
+    expect(choiceWords("Notes", 8)).toBe("Notes: the top bar hides after 8 s of typing or reading. The window's buttons stay.");
+    expect(choiceWords("Notes", 0)).toBe("Notes: the top bar stays.");
   });
 });
 

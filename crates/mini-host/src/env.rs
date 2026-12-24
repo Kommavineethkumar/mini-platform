@@ -15,15 +15,17 @@ pub struct HostEnvImpl {
     state: S,
     /// The only servers `net.fetch` may reach for this call, redirects included (`ask_every.rs`). `None`: what the grant allows.
     only_to: Option<Arc<Vec<String>>>,
+    /// The person-wide store this execution may read for a run of the Agent (personscope.rs `lend`); nearly always none.
+    lend: Option<crate::personscope::Lend>,
 }
 
 pub fn host_env(state: &S) -> Arc<dyn HostEnv> {
-    Arc::new(HostEnvImpl { state: state.clone(), only_to: None })
+    host_env_with(state, None, None)
 }
 
-/// The host's side for one run the person allowed for these servers and no others.
-pub(crate) fn host_env_to(state: &S, servers: Arc<Vec<String>>) -> Arc<dyn HostEnv> {
-    Arc::new(HostEnvImpl { state: state.clone(), only_to: Some(servers) })
+/// The host's side for one run: what it is lent, and the servers the person allowed it.
+pub(crate) fn host_env_with(state: &S, lend: Option<crate::personscope::Lend>, only_to: Option<Arc<Vec<String>>>) -> Arc<dyn HostEnv> {
+    Arc::new(HostEnvImpl { state: state.clone(), only_to, lend })
 }
 
 impl HostEnvImpl {
@@ -72,6 +74,10 @@ impl HostEnv for HostEnvImpl {
     fn personal_workspace_unbound(&self, context: &Context) -> bool {
         mini_contract::is_personal_workspace_id(&context.workspace)
             && matches!(self.state.store.workspace_get(&context.workspace), Ok(Some(ws)) if ws.folder.is_none())
+    }
+
+    fn downloads_dir(&self) -> Option<PathBuf> {
+        known_downloads_dir()
     }
 
     fn emit(&self, event: Event) {
@@ -264,6 +270,9 @@ impl HostEnv for HostEnvImpl {
             }
             args["onlyTo"] = serde_json::json!(servers.as_slice());
         }
+        if self.lend.as_ref().is_some_and(|l| l.covers(&actor, &app_id, &capability, &op)) {
+            return Box::pin(async move { caps::call_lent(&state, actor, app_id, context, &capability, &op, args).await });
+        }
         Box::pin(async move { caps::call(&state, actor, app_id, Some(context), &capability, &op, args).await })
     }
 
@@ -295,6 +304,19 @@ impl HostEnv for HostEnvImpl {
             dispatch::wait_request(&state, &r.id, wait_ms).await
         })
     }
+}
+
+/// The person's Downloads folder: where the engines save, and the one folder `web.pdf/keep` takes a PDF from.
+pub(crate) fn known_downloads_dir() -> Option<PathBuf> {
+    let os = crate::os::Os::current();
+    if os.is_linux() {
+        // The desktop's own folder: its name may be in the person's language, or somewhere else.
+        return crate::linux_desktop::downloads_dir();
+    }
+    std::env::var_os("XDG_DOWNLOAD_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os(if os.is_windows() { "USERPROFILE" } else { "HOME" }).map(|h| PathBuf::from(h).join("Downloads")))
 }
 
 /// Like [`list_actions`], plus the "connect" action of every MCP server that is set up but not started. Only the

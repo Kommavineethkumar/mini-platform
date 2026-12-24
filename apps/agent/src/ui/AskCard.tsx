@@ -147,7 +147,6 @@ export function requestSource(c: Pick<Controller, "state"> | undefined, source?:
   return conv?.bot ? conv.title.trim() || "This bot" : "Agent";
 }
 
-/** The line under a request card: where else it is waiting, and where it is answered. */
 /**
  * Why a change inside Mini still asks in a chat set to make changes (Vibe): the host uses the stricter of the chat's mode and
  * Mini's own agent mode, which starts as Ask, and rules can ask too. The run's own drop to Ask first (a page tried to
@@ -156,7 +155,10 @@ export function requestSource(c: Pick<Controller, "state"> | undefined, source?:
 export const heldByMini = (run: Pick<Run, "mode" | "guard"> | undefined, risk: RiskClass | undefined): boolean =>
   run?.mode === "full" && !run.guard?.downgradedFrom && risk === "write_local";
 
-export const REQUEST_NOTE = "This is also in Requests. You allow or deny it in the review.";
+/** The line under a request card: where else it is waiting. */
+export const REQUEST_NOTE = "This is also in Requests.";
+/** The card's one primary button. This pane never decides: the button says that the answer is given in the review it opens. */
+const REVIEW_LABEL = "Review to allow or deny";
 
 /**
  * Whether a What cell only says the card's title again ("What: Create a note" under "Create a note"): such a row is left
@@ -297,7 +299,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
         undo={card ? card.undo.text : undo.text} undoState={card ? card.undo.state : undo.state}
         expires={expires || undefined} expiresAt={step.requestExpiresAt ? new Date(step.requestExpiresAt).toISOString() : undefined}
         attrs={{ "data-card": card ? "host" : "step" }}
-        decisions={[]} onDecide={() => undefined} onReview={() => reviewRequest(c, step.request)} reviewLabel="Review"
+        decisions={[]} onDecide={() => undefined} onReview={() => reviewRequest(c, step.request)} reviewLabel={REVIEW_LABEL}
         note={<>
           {card?.agentId && (
             <span class="req-agent-id" data-outside={card.agentId.outside ? "" : undefined} title={card.agentId.agent}>
@@ -434,7 +436,7 @@ function QuestionPart({ q, n, total, picks, texts, busy, readOnly, onPick, onTex
                   {on && (multi ? <Icon name="check" size={9} stroke={2} /> : <span style={{ width: 5, height: 5, borderRadius: "var(--r-round)", background: "currentColor" }} />)}
                 </span>
                 <span style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
-                  <span>{numbersMasked(ch.label)}{ch.recommended && <span class="ask-rec" style={{ marginLeft: "var(--sp-15)", fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", color: "var(--ok-ink)" }}>(Recommended)</span>}</span>
+                  <span>{numbersMasked(ch.label)}{ch.recommended && <span class="ask-rec" style={{ marginLeft: "var(--sp-15)", fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", color: "var(--ok-ink)" }}>Recommended</span>}</span>
                   {ch.description && <span class="muted" style={{ fontSize: "var(--fs-meta)", whiteSpace: "normal" }}>{numbersMasked(ch.description)}</span>}
                 </span>
               </button>

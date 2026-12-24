@@ -383,3 +383,15 @@ it("clears one’s own entry once the plan is long over, and nobody else’s", a
   expect(entries().map((e) => e.id)).toEqual(["p1:a"]);
   expect(team.state.writes).toEqual([{ op: "del", id: "p1:me1" }]);
 });
+
+it("hands the worker the times they are in, so that the island can say when one begins", async () => {
+  await plan("ben", "Ben", { words: "Writing hour" });
+  await mount();
+  const kept = () => (host.store(WS).get("focus.together.times") as { times: unknown[] } | undefined)?.times;
+  // In none of them: nothing is told, and nothing kept.
+  expect(kept()).toBeUndefined();
+  await press(inside("I’m in"));
+  expect(kept()).toEqual([{ start: THREE, end: THREE + 45 * MIN, words: "Writing hour", others: 1, place: KEY }]);
+  await press(inside("I’m in") ?? inside("You’re in"));
+  expect(kept()).toEqual([]);
+});

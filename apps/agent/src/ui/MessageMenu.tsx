@@ -22,7 +22,8 @@ import { lazyModule } from "./lazy";
 import { MAKE_ROUTINE_LABEL } from "./routineFromChat";
 import { SAVE_TO_NOTES_LABEL, openSaveToNotes, selectionIn, withSources } from "./notesFromChat";
 import { SEND_TO } from "@mini/sdk/sendTo";
-import { replySelection, sendAnswer } from "./sendTo";
+import { answerRequest, questionOf, readAnswer, replySelection, sendAnswer } from "./sendTo";
+import { WORDS_EVENT, type WordsAsk } from "./selectionWords";
 import type { WhereAsk } from "./WhereFrom";
 import { READABLE, WHERE_EVENT, pickedIn, type Picked } from "./whereFromAsk";
 import { hasReads } from "./whereFromReads";
@@ -175,6 +176,18 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
     row.addEventListener(WHERE_EVENT, show);
     return () => row.removeEventListener(WHERE_EVENT, show);
   }, [readable]);
+  // "Send to…" on the shell's card beside the selection sends what "Send to…" in this menu would (selectionWords.ts).
+  const wordsAsked = useRef<(ask: WordsAsk) => void>();
+  wordsAsked.current = notes && text.trim() ? (ask) => {
+    const part = replySelection(button.current?.closest("[data-item]")), conv = c.state.conv?.id === notes.id ? c.state.conv : undefined;
+    if (part) ask.request = answerRequest(notes, itemId, text, part, questionOf(conv, itemId), sources);
+  } : undefined;
+  useEffect(() => {
+    const row = button.current?.closest<HTMLElement>("[data-item]");
+    const tell = (e: Event) => wordsAsked.current?.((e as CustomEvent<WordsAsk>).detail);
+    row?.addEventListener(WORDS_EVENT, tell);
+    return () => row?.removeEventListener(WORDS_EVENT, tell);
+  }, []);
   // A right-click on the message opens the same menu where the pointer is; on selected words, a link or a picture it does not.
   const pointed = useRef<(e: MouseEvent) => void>();
   pointed.current = (e) => {
@@ -353,6 +366,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 <button type="button" role="menuitem" class="mrow" onClick={toApp}>
                   <span class="l"><Icon name="send" size={13} />{SEND_TO}</span>
                   {open.part || sources.length ? <span class="s">{open.part ? `Only the part you selected${sources.length ? ", with its sources" : ""}` : `With the ${plural(sources.length, "source")} it read`}</span> : null}
+                </button>
+              )}
+              {notes && what === "answer" && text.trim() && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => { const part = open.part; close(); readAnswer(c, notes, itemId, text, part); }}>
+                  <span class="l"><Icon name="speaker" size={13} />Read aloud</span>
+                  {open.part ? <span class="s">Only the part you selected</span> : null}
                 </button>
               )}
               {readable && open.words && (

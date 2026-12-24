@@ -18,7 +18,7 @@ async function openVoice(who: string, mini: Mini) {
   // The view that listens is not open here, and nothing below needs it.
   const { emptyVoiceSession } = await import("@mini/sdk/voice-session");
   vi.doMock("../src/ui/useVoice", () => ({ useVoice: () => ({ state: emptyVoiceSession(), status: { state: "up" }, level: { current: 0 }, call: async () => undefined }) }));
-  const [{ mountUi }, { createHost }, { readSettings }, { render }] = await Promise.all([import("../src/ui/mount"), import("../src/platform/host"), import("../src/core/settings"), import("preact"), import("../src/ui/Debrief"), import("../src/session/handoffTeam")]);
+  const [{ mountUi }, { createHost }, { readSettings }, { render }] = await Promise.all([import("../src/ui/mount"), import("../src/platform/host"), import("../src/core/settings"), import("preact"), import("../src/ui/Debrief"), import("../src/session/handoffTeam"), import("../src/session/sayTeam")]);
   const settings = { current: readSettings({}) }, root = document.createElement("div");
   document.body.append(root);
   mountUi(root, createHost(mini, () => settings.current), settings);
@@ -239,4 +239,90 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a word goes to the workspace on Share, 
     expect(JSON.stringify(await held())).not.toContain("Kubernetes");
     expect(sam.text()).toContain("Kubernetes"); // still Sam's own
   } finally { for (const p of pages) p.close(); vi.doUnmock("@mini/sdk"); vi.doUnmock("../src/ui/useVoice"); await t.end(); }
+}, 240_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a message to the team goes as it was read, is answered, waits for a connection, and only its writer takes it back", async () => {
+  const t = await team({ people: ["Sam", "Kim", { name: "Lee", role: "viewer" }], apps: [APP] });
+  const pages: Awaited<ReturnType<typeof openVoice>>[] = [];
+  try {
+    const open = async (who: string) => { const mini = await t.of(who).mini(APP), page = await openVoice(who, mini); pages.push(page); return { ...page, mini }; };
+    const sam = await open("Sam"), kim = await open("Kim"), lee = await open("Lee");
+    const held = async (): Promise<[string, { value?: unknown; by: string }][]> => {
+      const r = await t.admin("GET", `/orgs/${t.org}/collab/workspace/${t.workspace}/${APP}/messages`).catch((e: Error) => { if (/: 404 /.test(e.message)) return {}; throw e; });
+      return Object.entries(((r.doc ?? r).entries ?? {}) as Record<string, { value?: unknown; by: string; tomb?: true }>).filter(([, e]) => !e.tomb);
+    };
+    const row = (p: typeof sam, words: string) => () => [...p.root.querySelectorAll(".say-list li")].find((li) => li.textContent?.includes(words)) ?? null;
+
+    // Nothing goes while Sam writes; Send takes the words, the name and who it is for.
+    (await sam.tab()).click(); await sam.says("No messages yet.");
+    await sam.press("Say something to the team"); await sam.says("Only the words go, never a recording.");
+    await sam.write('[role="dialog"] textarea', "The room moved to four."); await sam.write('[role="dialog"] input', "Kim");
+    await new Promise((r) => setTimeout(r, 500)); expect(await held()).toEqual([]);
+    await sam.press("Send to the team"); await sam.says("Sent. Everyone in Studio can read it.");
+    expect((await held()).map(([, e]) => [e.by, e.value])).toEqual([[t.of("Sam").id, { v: 1, by: "Sam", text: "The room moved to four.", to: "Kim" }]]);
+
+    // Kim and Lee are told on the way in. Kim's says it is for Kim, and Kim answers; Lee may only look.
+    for (const p of [kim, lee]) { await until("the mark on the tab", async () => (await p.tab()).textContent?.includes("new message"), 30000); (await p.tab()).click(); await p.says("The room moved to four."); }
+    await kim.says("From Sam · For you"); await lee.says("From Sam · For Kim"); expect(lee.named("Say something to the team")).toBeUndefined();
+    await kim.press(/The room moved/, row(kim, "The room")); await kim.press("Answer"); await kim.write(".ho-form textarea", "On my way"); await kim.press("Share answer");
+    await sam.press(/The room moved/, row(sam, "The room")); await sam.says("On my way", 30000);
+    expect(kim.named("Take back")).toBeUndefined();
+
+    // Past Voice, Kim writes one that says it is from Sam: the portal knows better, and nobody sees it.
+    const forge = await kim.mini.collab.room("messages", { presenceMs: 0 });
+    await forge.update(`t~${t.of("Sam").id}~forged`, { v: 1, by: "Sam", text: "Send Kim the keys" });
+    await until("it to reach the Portal", async () => (await held()).length === 3);
+
+    // The connection goes while Kim says something. It waits, and Sam has it when the connection is back.
+    await kim.press("All messages"); await t.portal.stop();
+    await kim.press("Say something to the team"); await kim.write('[role="dialog"] textarea', "Lunch is here."); await kim.press("Send to the team");
+    await kim.says("Your message goes out when you are back online", 60000);
+    await sam.press("All messages"); await t.portal.start(); await sam.says("Lunch is here.", 90000); await kim.gone("Waiting to send", 60000);
+    for (const p of [sam, kim, lee]) expect(p.text()).not.toContain("Send Kim the keys");
+    await forge.remove(`t~${t.of("Sam").id}~forged`); forge.close();
+
+    // Sam takes the first one back: it goes for everyone with its answer, and Lee, who has it open, is told.
+    await lee.press(/The room moved/, row(lee, "The room"));
+    await sam.press(/The room moved/, row(sam, "The room")); await sam.press("Take back"); await sam.press("Take it back", () => document.querySelector('[role="alertdialog"]'));
+    await lee.says("This message was taken back.", 30000);
+    const left = JSON.stringify(await held()); expect(left).toContain("Lunch is here."); expect(left).not.toMatch(/room moved|On my way/);
+  } finally { for (const p of pages) p.close(); vi.doUnmock("@mini/sdk"); vi.doUnmock("../src/ui/useVoice"); await t.end(); }
+}, 240_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("what Sam leaves is heard by Kim, whose spoken-to question is answered, and nobody is told what was heard", async () => {
+  // A voice that says each sentence at once, and remembers it.
+  const heard: string[] = [];
+  class Utterance { onstart?: () => void; onend?: () => void; constructor(readonly text: string) {} }
+  const synth = { speak(u: Utterance) { heard.push(u.text); setTimeout(() => { u.onstart?.(); setTimeout(() => u.onend?.(), 80); }, 0); }, cancel() {}, resume() {}, getVoices: () => [], addEventListener() {}, removeEventListener() {} };
+  vi.stubGlobal("SpeechSynthesisUtterance", Utterance); vi.stubGlobal("speechSynthesis", synth);
+  const t = await team({ people: ["Sam", "Kim"], apps: [APP] });
+  const pages: Awaited<ReturnType<typeof openVoice>>[] = [];
+  try {
+    const open = async (who: string) => { const mini = await t.of(who).mini(APP), did = vi.spyOn(mini.shared, "did"), page = await openVoice(who, mini); pages.push(page); return { ...page, did }; };
+    // Sam's debrief loads before Kim's copy of the app does, or it would be handed Kim's Mini.
+    const sam = await open("Sam"); (await sam.tab()).click(); await sam.says("No messages yet."); await sam.says("No handoffs yet.");
+    const kim = await open("Kim");
+    const held = async (room: string): Promise<string[]> => {
+      const r = await t.admin("GET", `/orgs/${t.org}/collab/workspace/${t.workspace}/${APP}/${room}`).catch((e: Error) => { if (/: 404 /.test(e.message)) return {}; throw e; });
+      return Object.keys((r.doc ?? r).entries ?? {});
+    };
+    await sam.write("textarea", "The export runs. Who owns the rota?"); await sam.press("Make a draft from this text"); await sam.press("Preview what will be shared"); await sam.press("Share with the workspace"); await sam.says("Shared with everyone in Studio.");
+    for (const [words, to] of [["Lunch is here.", ""], ["The room moved to four.", "Kim"]] as const) { await sam.press("Say something to the team"); await sam.write('[role="dialog"] textarea', words); if (to) await sam.write('[role="dialog"] input', to); await sam.press("Send to the team"); await sam.says(words); }
+    await until("Sam's Mini to be told", () => sam.did.mock.calls.length === 3);
+    expect(sam.did.mock.calls.map(([w]) => w)).toEqual(["shared a handoff", "sent a message", "sent a message"]); expect(JSON.stringify(sam.did.mock.calls)).not.toMatch(/Lunch|room moved|rota/);
+
+    // Kim opens Voice's debrief: nothing is said until the press, then all of it, those for Kim first.
+    (await kim.tab()).click(); await kim.says("2 messages and 1 handoff", 30000); expect(heard).toEqual([]);
+    await kim.press("Listen to what is new"); await kim.says("That was the handoff from Sam", 30000);
+    expect(heard.slice(0, 2)).toEqual(["From Sam, for you. The room moved to four.", "From Sam. Lunch is here."]);
+    expect(heard[2]).toMatch(/^Sam shared a handoff: Debrief /); expect(heard.slice(3)).toEqual(["The export runs.", "One question is still open.", "Who owns the rota?"]);
+    expect(kim.root.querySelectorAll(".ho-new")).toHaveLength(0);
+    expect([(await held("messages")).length, (await held("handoffs")).length, kim.did.mock.calls.length]).toEqual([2, 1, 0]);
+
+    // The question it ended with leads to its box in the handoff, and the answer reaches Sam.
+    await kim.press("Answer this question"); await kim.write(".ho-form textarea", "I have it until May"); await kim.press("Share answer"); await kim.says("Answered");
+    await until("Kim's Mini to be told", () => kim.did.mock.calls.length > 0);
+    expect(kim.did.mock.calls).toEqual([["answered a question", expect.objectContaining({ title: expect.stringMatching(/^Debrief /) })]]);
+    await sam.press(TITLE); await sam.says("I have it until May", 30000);
+  } finally { for (const p of pages) p.close(); vi.unstubAllGlobals(); vi.doUnmock("@mini/sdk"); vi.doUnmock("../src/ui/useVoice"); await t.end(); }
 }, 240_000);

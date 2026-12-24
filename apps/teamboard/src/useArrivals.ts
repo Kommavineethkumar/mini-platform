@@ -6,11 +6,11 @@ import { mini } from "@mini/sdk";
 import { originOf, readArrival } from "./arrive";
 import type { Arrival, Origin } from "./arrive";
 import { dayString } from "./core";
+import { ORIGINS } from "./origins";
 import type { KvStore } from "./personal";
 
 const FINISHED = "teamboard.arrived";
 const FINISHED_MAX = 20;
-const ORIGINS = "teamboard.from";
 const ORIGINS_MAX = 200;
 
 export interface Waiting { id: number; arrival: Arrival }
@@ -64,7 +64,7 @@ export function useArrivals(): Arrivals {
 }
 
 /** A personal board remembers, on this device and never on the task, where a task came from, so its sheet can lead back. */
-export interface TaskOrigins { of: (taskId: string) => Origin | undefined; keep: (taskId: string, from: Origin) => void; forget: (taskId: string) => void }
+export interface TaskOrigins { /** Changes when what is known does. */ known: unknown; of: (taskId: string) => Origin | undefined; keep: (taskId: string, from: Origin) => void; forget: (taskId: string) => void }
 /** `store`: the board's own on this device, or null on a team's board, which keeps nothing of the kind. */
 export function useTaskOrigins(store: KvStore | null): TaskOrigins {
   const [known, setKnown] = useState<ReadonlyMap<string, Origin>>(new Map());
@@ -82,6 +82,7 @@ export function useTaskOrigins(store: KvStore | null): TaskOrigins {
     line.current = line.current.then(() => store.get(ORIGINS)).then((raw) => store.set(ORIGINS, edit([...readOrigins(raw)]).slice(-ORIGINS_MAX))).catch(() => { /* the task is made; only the way back is not kept */ });
   };
   return {
+    known,
     of: (id) => (store ? known.get(id) : undefined),
     keep: (id, from) => { if (from.app) change((list) => [...list.filter(([x]) => x !== id), [id, from]]); },
     forget: (id) => { if (known.has(id)) change((list) => list.filter(([x]) => x !== id)); },
