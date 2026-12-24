@@ -20,7 +20,8 @@ export function ActionSheet({ ctl, req, compact }: { ctl: RemoteCtl; req: SheetR
     if (!r.ok) { setErrors(r.errors); return; }
     if (confirm && !confirming) { setConfirming(true); return; }
     close();
-    await ctl.run(req.appId, req.actionId, { ...(req.preset ?? {}), ...r.input }, req.key);
+    const ran = await ctl.run(req.appId, req.actionId, { ...(req.preset ?? {}), ...r.input }, req.key);
+    if (ran.ok && ran.status !== "pending") req.onDone?.();
   }
 
   return (

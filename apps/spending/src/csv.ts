@@ -3,7 +3,7 @@
 // out. The files other money apps and banks write in forms of their own are read by tools.ts, ofx.ts and qif.ts; what any of them
 // means is decided here, and matching it with what is already kept is importPlan.ts. Pure.
 import { NOTE_MAX, type Book, categoryName, type Entry, signed } from "./book";
-import { isCurrency } from "./currencies";
+import { isCurrency } from "@mini/types/currencies";
 import { makeDay, monthFromWord } from "./days";
 import { oneLine, WHAT_MAX } from "./entryText";
 import { type Cash, decimalsToShow, readDigits } from "./money";

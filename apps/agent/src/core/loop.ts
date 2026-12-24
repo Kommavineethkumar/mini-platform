@@ -81,6 +81,7 @@ import { UNKNOWN_STORES_ROOM, isStoreAction, readStoresRooms, recordStoreWrite, 
 import { botMemCustomsNote, botMemStop, botMemWords, botMemoryFor, type BotMemWall } from "./customs-botmem";
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableRules, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { holdForStops, keepSkillPlan, planWithStop, skillPlan, skillWithStop, untouched } from "./skillSteps";
+import { privateWords, type Place } from "./private-facts";
 import { botSkillsBlock, executingPrompt, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline, toolGuides } from "./prompt";
 import { askedSet, askRules } from "./askSet";
 import { compareAsk, compareRules, settleComparison, textsFromHistory, textsOf, withRules } from "./compare";
@@ -326,6 +327,8 @@ export class InitialAdmissionError extends Error {
 
 const RESEARCH_MIN_STEPS = 50;
 const MAX_WAIT_ROUNDS = 1000;
+/** Runs of the chat whose results are read again for what is private in them (./private-facts.ts). */
+const FACTS_FROM_RUNS = 6;
 /** At most this many waits are kept on one step (a request asked again and again stays bounded). */
 const MAX_STEP_WAITS = 8;
 const MAX_THINKING_CHARS = 20_000;
@@ -1108,6 +1111,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // One guard per run, sharing the mode, the injection flag and the approved sites with the task it belongs to (H7, H6b).
   const guard = parent ? parent.guard.fork(readOnly ? "read" : undefined) : new RunGuard(readOnly ? "read" : opts.mode, input.resume?.firstSite ?? opts.firstSite);
   for (const site of input.resume?.sites ?? []) guard.approve(site);
+  /** Where a call of this run lands, for who would see what it writes. Another workspace than the one in front may be a team's. */
+  const placeNow = (): Place => {
+    const at = chatScope(conv, opts)?.workspace, here = !at || at === opts.context?.workspace;
+    const name = conv!.projectId ? conv!.project : here ? opts.context?.projectName ?? opts.context?.workspaceName : undefined;
+    return { team: here ? !!opts.context?.org : true, ...(name ? { name: name.slice(0, 60) } : {}), ...(guard.current ? { site: guard.current } : {}) };
+  };
   if (input.resume?.resume?.guardState) {
     const saved = input.resume.resume.guardState;
     guard.current = saved.current;
@@ -1134,6 +1143,19 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     // A page's value the person pasted into this message, or an earlier one of the chat, from a copy out of the Agent that
     // carried the private clipboard flavour is marked again too (round seventy-seven, ./stain-clipboard.ts).
     carry.markPrompt([input.resume?.prompt ?? input.text ?? "", ...personTexts(conv.history)]);
+  }
+  // Private facts (./private-facts.ts): what the last turns of the chat read is still in front of the model, and what the person
+  // typed says what they asked for. Mail, a task somebody gave and a trigger's words are not the person's.
+  if (!parent) {
+    const ids = conv.items.flatMap((i) => (i.kind === "run" && i.runId !== runId ? [i.runId] : [])).slice(-FACTS_FROM_RUNS);
+    const earlier = await store.getRuns(ids).catch(() => new Map<string, Run>());
+    for (const r of [...ids.map((id) => earlier.get(id)), input.resume]) for (const st of r?.steps ?? []) {
+      if (st.status === "ok" && st.action && st.output !== undefined) guard.facts.record({ id: st.action, appName: "", sideEffect: st.risk === "read" ? "none" : "local" }, st.input, st.output, placeNow());
+    }
+    if (!workRun && !opts.triggerSource) {
+      for (const i of conv.items) if (i.kind === "user") guard.facts.hear(i.text);
+      guard.facts.hear(input.resume?.prompt ?? input.text);
+    }
   }
   // What the run's writes replaced, for its checkpoint; a sub-agent's go to the run that started it.
   const recorder: SnapshotRecorder = (parent ? SNAPSHOT_SINKS.get(parent.guard) : undefined) ?? new SnapshotRecorder(p.store, runId, () => syncCheckpoint());
@@ -2365,12 +2387,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       await refused("hop_limit");
       return finish(`Not sent: this thread reached its hop limit (${thread.hops} hops), so no bot answers it any more. Stop answering it and tell your owner.`, true);
     }
-    if ((policy.kind === "ask" || (policy.kind === "reply" && policy.ask)) && !approvedVirtual.has(tu.id)) {
+    const told = guard.facts.check({ id: "agent.mail.send.v1", appName: "Agent", sideEffect: "external" }, { to: thread?.to ?? parsed.to, subject: parsed.subject, body: parsed.body }, "send_publish", placeNow());
+    if (told?.refused) return finish(`Not sent: your owner already said no. ${privateWords(told)}`, true);
+    if ((told || policy.kind === "ask" || (policy.kind === "reply" && policy.ask)) && !approvedVirtual.has(tu.id)) {
       if (!p.ask) return finish("Not sent: this mail needs your owner's approval, and Mini cannot ask them here.", true);
-      const question = virtualApprovalPrompt(MAIL_SEND_TOOL, parsed);
+      const question = `${told ? `${privateWords(told)}\n` : ""}${virtualApprovalPrompt(MAIL_SEND_TOOL, parsed)}`;
       const long = tooLongToAsk(question);
       if (long) return finish(long, true);
       const approval = await askPerson({ prompt: question, choices: [{ id: "allow", label: "Send" }, { id: "deny", label: "Don't send" }], allowText: false }, question);
+      if (told && approval.res?.status === "answered") guard.facts.answered(told, approval.res.choiceId === "allow");
       if (approval.res?.status !== "answered" || approval.res.choiceId !== "allow") return finish("Not sent: your owner did not approve this mail. Do not send it another way.", true);
     }
     if (dryRun || ephemeral) return finish(`Dry run: nothing was sent. It would have gone ${thread ? `to the thread of ${thread.replyTo}` : `to ${parsed.to.join(", ")}`}.`, false, "Dry run: not sent");
@@ -4084,7 +4109,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const attended = !!action.asks && !!conv && !simulated && !dryRun && !ephemeral && askedByPerson(run, conv, opts, { sub: isSub, driven: goalDriven });
     // Orders were found in what this chat read: a permission given for good was not given for somebody else's words.
     const mustAsk = gated.call.mustAsk ?? (guard.wary && action.sideEffect !== "none" ? true : undefined);
-    const extraWith = (key: string | undefined) => hostStain || key || mustAsk || attended || table ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}), ...(mustAsk ? { mustAsk } : {}), ...(attended ? { attended: true } : {}), ...(table ? { askedByPerson: true as const } : {}) } : undefined;
+    // Something private the task read, on its way to where others see it: the host asks, whatever was allowed before, and its card says what.
+    const told = simulated || reattach ? undefined : guard.facts.check(action, input, risk, placeNow());
+    if (told?.refused) return { type: "tool_result", toolUseId: tu.id, content: `Not run: the person already said no. ${privateWords(told)} Do it without that, or tell the person what you could not do.`, isError: true };
+    const extraWith = (key: string | undefined) => hostStain || key || mustAsk || told || attended || table ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}), ...(mustAsk ? { mustAsk } : {}), ...(told ? { private: told } : {}), ...(attended ? { attended: true } : {}), ...(table ? { askedByPerson: true as const } : {}) } : undefined;
     let invokeExtra = extraWith(idempotencyKey);
     ruleNotice(gated.call.cause);
     const callStop = group?.stop ?? signal;
@@ -4258,6 +4286,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
 
     step.endedAt = now();
+    if (told && (res.status === "ok" || (res.status === "denied" && errorCode(res.error) === "request_denied"))) guard.facts.answered(told, res.status === "ok");
     if (res.status === "ok") {
       if (isConnectAction(action) && !(res.output as { isError?: unknown } | null)?.isError) toolsStale = true;
       if (!isSub && action.id === "agent.skill.read.v1" && !matchesRunSkillRead(input, withoutEnvelope(res.output), skills)) {
@@ -4443,6 +4472,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           step.customs = ns;
         } else customsBorder(ns, store ? `${storesWords(ns)} from ${ns.roomName ?? "another room"}` : term ? `${ns.count === 1 ? "a terminal session" : `${ns.count} terminal sessions`} from ${ns.roomName ?? "another room"}` : pane ? `${panesWords(ns)} you put in ${ns.roomName ?? "another room"}` : file ? `${ns.count === 1 ? "a workspace file" : `${ns.count} workspace files`} from ${ns.roomName ?? "another room"}` : `${ns.count === 1 ? "a note" : `${ns.count} notes`} in Notes from ${ns.roomName ?? "another room"}`);
       }
+      if (!simulated && !web.web) guard.facts.record(action, input, cleanOutput.output, placeNow());
       // Labs (Stain): a value copied from a page into Mini earlier, read back from Mini now, is marked again; and a write into
       // Mini that carries marked values is remembered, so they come back marked in a later run.
       if (carry && !simulated) {
@@ -4551,7 +4581,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         type: "tool_result",
         toolUseId: tu.id,
         // A person's "no" is about this ask. It binds the model until they say otherwise, so a later message that asks for it again is a new ask.
-        content: code === "request_denied"
+        content: code === "request_denied" && told
+          ? `Denied (request_denied): ${step.error} ${privateWords(told)} If the rest is still what the person asked for, do it once without that and without hinting at it; otherwise tell them what you could not do.`
+          : code === "request_denied"
           ? `Denied (request_denied): ${step.error} Do not retry ${action.id} on your own; continue without it or tell the person what you could not do. If the person later asks for it again, call it again and they will be asked again.`
           : `Denied (${code ?? "denied"}): ${step.error} Do not retry ${action.id}; continue without it or tell the person what you could not do.`,
         isError: true,
@@ -5241,6 +5273,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           : { kind: "text", label: "Picture from the board", text: picture ? UNSEEN_PICTURE : UNOPENED_PICTURE }];
       }
       run.segments.push({ type: "steer", text: st.text, ...(st.id ? { id: st.id } : {}) });
+      if (!workRun) guard.facts.hear(st.text);
       for (const a of st.attachments ?? []) if (a.kind === "skill" && a.skill) noteSkill(run, a.skill, "invoked");
       if (!run.heldBySkill) holdFor(skillWithStop(st.attachments));
       textSeg = undefined;

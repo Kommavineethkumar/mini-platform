@@ -51,10 +51,10 @@ describe("the note editor's More menu", () => {
     await mount();
     await open();
     expect(more().getAttribute("aria-expanded")).toBe("true");
-    expect(rows().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Add from your sources…", "Copy with formatting", "Make a copy", "Send to…", "Add to a task…", "More…", "Delete note"]);
+    expect(rows().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Add from your sources…", "Copy with formatting", "Make a copy", "Make a page for someone…", "Send to…", "Add to a task…", "More…", "Delete note"]);
     const menu = must(document.querySelector('[role="menu"][aria-label="More"]'));
     const kids = [...menu.querySelectorAll('[role="menuitem"], [role="separator"]')].map((e) => e.getAttribute("role"));
-    expect(kids.map((r) => (r === "separator" ? "-" : "o")).join("")).toBe("oooooo-o");
+    expect(kids.map((r) => (r === "separator" ? "-" : "o")).join("")).toBe("ooooooo-o");
     // Simple first: a menu stays within about ten rows.
     expect(rows().length).toBeLessThanOrEqual(10);
     // Nothing went away: the rest opens in place.

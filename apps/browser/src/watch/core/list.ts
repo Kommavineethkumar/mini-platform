@@ -73,7 +73,7 @@ export function lineOf(w: ShownWatch, now: number): Line {
   // Checks that were missed are said before news the person has had time to see.
   if (w.note && !(news && now - news.at < DAY)) return { tone: "note", text: `${w.checkedSays}. ${w.note}` };
   if (endsSoon(w, now)) return { tone: "calm", text: `Stops ${dayWords(w.until, now)}` };
-  if (news) return { tone: "news", text: `${goesOn(w.rule) ? "Changed" : "Happened"} ${since(news.at, now)}${cost}`, ...quote };
+  if (news) return { tone: "news", text: `${goesOn(w.rule) ? "Changed" : w.rule.kind === "answer" ? "Answered" : "Happened"} ${since(news.at, now)}${cost}`, ...quote };
   if (!w.lastAt) return { tone: "calm", text: "First check soon" };
   return { tone: "calm", text: `${w.met ? "It’s so now, waiting for the next time" : w.shop?.stock && !buyable(w.shop.stock) && w.shop.stock !== "unknown" ? "Can’t be bought now" : w.shop?.seen ? `${priceWords(w.shop.seen)} now` : "Nothing yet"} · ${w.checkedSays.toLowerCase()}` };
 }

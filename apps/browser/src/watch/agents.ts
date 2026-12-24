@@ -59,7 +59,7 @@ const agentActions = {
     asked(ctx, input);
     const i = input ?? {};
     // A watch that runs something, or goes by a part or a number somebody pointed at is not on the card. A size can stand in `ask`.
-    notForAgents(i, ["call", "ref", "check", "shop", "part"]);
+    notForAgents(i, ["call", "ref", "check", "shop", "part", "answer"]);
     agentUrl(i.url);
     const title = agentTitle(i.title), { w, days } = wanted(i);
     sameNote(i.note, noteOf(w, days));
@@ -87,9 +87,12 @@ const agentActions = {
   async "browser.watch.edit.v1"(input: AgentInput | undefined, ctx: AgentCtx) {
     asked(ctx, input);
     const i = input ?? {};
-    notForAgents(i, ["url", "title", "allowModel", "private", "tabId", "shop", "part"]);
+    notForAgents(i, ["url", "title", "allowModel", "private", "tabId", "shop", "part", "answer"]);
     if (![i.ask, i.every, i.at, i.once, i.days, i.tell].some((v) => v !== undefined)) throw invalid("Say what to change: ask, every, at, once, days or tell. For another page, set up a new watch.");
-    const { watch, name } = pickWatch(await known(ctx), i), { w, days } = wanted(i, watch);
+    const { watch, name } = pickWatch(await known(ctx), i);
+    // It brings an answer and waits for nothing: the sentence the person would say yes to is not the agent's to write.
+    if (watch.rule.kind === "answer") throw fail("forbidden", "The person set this up on the Answers page. Only they change it there.");
+    const { w, days } = wanted(i, watch);
     sameNote(i.note, noteOf(w, days));
     // Only how the person hears of it: the watcher keeps where it stands, so nothing else is sent.
     const same = [i.ask, i.every, i.at, i.once, i.days].every((v) => v === undefined);

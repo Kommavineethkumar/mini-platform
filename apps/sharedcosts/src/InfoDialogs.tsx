@@ -5,6 +5,7 @@ import type { EntryOut, ExplainOut } from "./answers";
 import { dayName, dayTitle } from "./days";
 import { andWords, ME, NAME_MAX, oneLine } from "./group";
 import { costs, type Desk, type GroupFull, messageOf, minorOf, paidAs, personCalled } from "./shared";
+import { columnDecimals } from "./viewMoney";
 import { called, capital, paymentWords, questionWords, stateWords } from "./words";
 
 /** Lines drawn at first: the newest. The earlier ones stand as one line until they are asked for. */
@@ -14,8 +15,9 @@ export function ExplainDialog({ desk, group: g, person, onClose }: { desk: Desk;
   const [out, setOut] = useState<ExplainOut | null>(null), [error, setError] = useState<string | null>(null), [all, setAll] = useState(false);
   useEffect(() => { costs.call("sharedcosts.explain.v1", { group: g.id, person }).then(setOut, (e) => setError(messageOf(e))); }, [g, person]);
   const p = personCalled(g, person), minor = (n: number): number => minorOf(n, g.currency), say = (n: number): string => desk.say(n, g.currency);
-  const change = (n: number): string => (n > 0 ? `+${say(n)}` : n < 0 ? `−${say(-n)}` : say(0));
   const entries = new Map(g.entries.map((e) => [e.id, e])), lines = out?.lines ?? [], early = all ? [] : lines.slice(0, Math.max(0, lines.length - LINES));
+  const decimals = columnDecimals([...lines.map((l) => minor(l.change)), out ? minor(out.balance) : 0], g.currency), column = (n: number): string => desk.say(n, g.currency, decimals);
+  const change = (n: number): string => (n > 0 ? `+${column(n)}` : n < 0 ? `−${column(-n)}` : column(0));
   return (
     <Dialog title={p?.me ? "How your balance adds up" : `How ${person}'s balance adds up`} width={460} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
       <ErrorNote error={error} />
@@ -47,7 +49,7 @@ export function SummaryDialog({ desk, group: g, myName, onClose }: { desk: Desk;
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let on = true;
-    costs.call("sharedcosts.summary.v1", { group: g.id, costs: withCosts, ...(g.shared ? {} : { myName: oneLine(name) || ME }) }).then((r) => { if (on) setText(r.text); }, (e) => { if (on) setError(messageOf(e)); });
+    costs.call("sharedcosts.summary.v1", { group: g.id, costs: withCosts, ...(g.shared ? {} : { myName: oneLine(name) || ME }) }).then((r) => { if (on) { setText(r.text); setError(null); } }, (e) => { if (on) setError(messageOf(e)); });
     return () => { on = false; };
   }, [g, withCosts, name]);
   async function copy(): Promise<void> {
@@ -62,7 +64,7 @@ export function SummaryDialog({ desk, group: g, myName, onClose }: { desk: Desk;
     if (!g.shared && oneLine(name) !== (myName ?? "")) await costs.call("sharedcosts.myname.set.v1", { name }).then(desk.refresh, desk.fail);
   }
   return (
-    <Dialog title="Copy summary" sub="Plain text to paste into a chat. Mini sends nothing." width={440} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" icon="copy" onClick={() => void copy()}>Copy</Button></>}>
+    <Dialog title="Copy summary" sub="Plain text to paste into a chat. Mini sends nothing." width={440} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" icon="copy" disabled={!text} onClick={() => void copy()}>Copy</Button></>}>
       <div class="fields" ref={box}>
         <ErrorNote error={error} />
         {!g.shared && <Field label="Your name in the text" value={name} placeholder={ME} hint={name.trim() ? undefined : "Left empty, the text says “Me”."} onInput={(v) => setName(v.slice(0, NAME_MAX))} />}

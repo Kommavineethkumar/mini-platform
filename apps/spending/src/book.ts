@@ -1,6 +1,6 @@
 // What the app keeps, read back safely: an entry, a month of entries, and the book's own settings (currency, limits,
 // categories). Stored values may be old, damaged or edited by hand, so everything passes through here on its way in. Pure.
-import { currencyOf, isCurrency } from "./currencies";
+import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { isDay, monthOf } from "./days";
 import { type Cash, decimalsOf } from "./money";
 

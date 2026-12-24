@@ -15,8 +15,6 @@ import { LOOK_AGAIN_LABEL, lookAgainTitle } from "./lookAgain";
 export const LOOK_AGAIN_ITEM = "lookAgain";
 /** The `toolbar.item` id the band's change chip sends: open (or close) the diff panel, as the Browser's own chip does. */
 export const LOOK_AGAIN_CHANGES_ITEM = "lookAgainChanges";
-/** The `toolbar.item` id of the extension-shaped hole (Labs): the band's piece on a store listing; a press opens its panel. */
-export const EXT_HOLE_ITEM = "exthole";
 /** The `toolbar.item` id of the saved-login offer (flow BRW-31): shown while a sign-in field has focus; a press lists the Vault's logins. */
 export const LOGIN_OFFER_ITEM = "vaultLogin";
 /** The `toolbar.item` id of the offer to save a login (core/loginSave.ts): shown after a sign-in form is sent; a press opens the question. */
@@ -54,6 +52,9 @@ export const COLLECT_ITEM = "menu:addToCollection";
 export const COLLECTIONS_ITEM = "menu:collections";
 export const COLLECT_LABEL = "Add to collection…";
 export const TABLES_LABEL = "Get a table from this page…";
+/** Get one thing from this page (pageAnswer/ask.ts): the same row in the band's menu and the Browser's own. */
+export const ANSWER_ITEM = "menu:pageAnswer";
+export const ANSWER_LABEL = "Get one thing from this page…";
 /** Add dates from this page (pageDates.ts), to look at in Schedule: the same row in both menus. */
 export const DATES_ITEM = "menu:dates";
 export const DATES_LABEL = "Add dates from this page…";
@@ -188,6 +189,8 @@ export interface ToolbarInput {
   collect?: boolean;
   /** The tab's page can be read for its tables (pageTables.ts `canTakeTables`): the menu offers Get a table from this page. */
   tables?: boolean;
+  /** The page is the person's own and on the web (pageAnswer/ask.ts `canAsk`): the menu offers Get one thing from this page. */
+  pageAnswer?: boolean;
   /** The tab's page can be read for its dates and Schedule is here (pageDates.ts `canTakeDates`): the menu offers Add dates from this page. */
   dates?: boolean;
   /** The page may go on a collection (collectCard.ts `canAddCard`): never a private tab's or an agent's. */
@@ -229,9 +232,6 @@ export interface ToolbarInput {
   /** Look again (Labs) found changes the person has not looked at (src/lookAgain.ts `noteFor`): the chip's sentence, how many, and
    *  whether its panel is open. The band draws the chip by the address pill while it carries the bar. */
   changes?: { label: string; count: number; open: boolean };
-  /** The extension-shaped hole (Labs) is on and this tab shows a store listing (src/extHole.ts `holeLink`): the piece's sentence, and
-   *  the name of what fills it once "Use this" was pressed. The band shows it as a page item; a press opens the Browser's panel. */
-  extHole?: { label: string; filled?: string };
   /** Flow BRW-31: a sign-in field has focus on this page (src/loginOffer.ts): the band shows "Use saved login" for the site. */
   loginOffer?: { host: string };
   /** A sign-in form was sent on this tab (src/loginSave.ts): the band shows "Save login" or "Update saved login" for the site. */
@@ -293,6 +293,7 @@ const MENU_MARK_PAGE: ToolbarMenuEntry = { id: "menu:markPage", label: "Take a p
 const MENU_MAKE_GUIDE: ToolbarMenuEntry = { id: "menu:makeGuide", label: "Make a how-to guide…", icon: "list" };
 const MENU_COLLECT: ToolbarMenuEntry = { id: "menu:collect", label: "Save what’s on this page…", icon: "folder" };
 const MENU_TABLES: ToolbarMenuEntry = { id: TABLES_ITEM, label: TABLES_LABEL, icon: "grid" };
+const MENU_PAGE_ANSWER: ToolbarMenuEntry = { id: ANSWER_ITEM, label: ANSWER_LABEL, icon: "eye" };
 const MENU_DATES: ToolbarMenuEntry = { id: DATES_ITEM, label: DATES_LABEL, icon: "cal" };
 const MENU_ADD_CARD: ToolbarMenuEntry = { id: COLLECT_ITEM, label: COLLECT_LABEL, icon: "layers" };
 const MENU_COLLECTIONS: ToolbarMenuEntry = { id: COLLECTIONS_ITEM, label: "Collections", icon: "layers" };
@@ -409,11 +410,6 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   if (i.pageLinks) {
     list.push({ id: PAGE_LINKS_ITEM, name: "Links to this page", title: i.pageLinks.sentence.slice(0, 120), icon: "link", default: "band", text: i.pageLinks.label });
   }
-  if (i.extHole) {
-    const ext: ToolbarItem = { id: EXT_HOLE_ITEM, name: "Extension hole", title: i.extHole.label.slice(0, 120), icon: "puzzle", default: "band", text: (i.extHole.filled ?? "Extension").slice(0, 16) };
-    if (!i.extHole.filled) ext.hollow = true;
-    list.push(ext);
-  }
   return list;
 }
 
@@ -441,7 +437,7 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
     ],
     save: [
       ...when(i.web, MENU_NOTE_PAGE), ...when(i.web && i.addCard, MENU_ADD_CARD), ...when(own && i.markPage, MENU_MARK_PAGE), ...when(own && i.collect, MENU_COLLECT),
-      ...when(i.web && i.tables, MENU_TABLES), ...when(i.web && i.files, MENU_FILES), ...when(i.web && i.dates, MENU_DATES), ...when(own && i.makeGuide, MENU_MAKE_GUIDE),
+      ...when(own && i.pageAnswer, MENU_PAGE_ANSWER), ...when(i.web && i.tables, MENU_TABLES), ...when(i.web && i.files, MENU_FILES), ...when(i.web && i.dates, MENU_DATES), ...when(own && i.makeGuide, MENU_MAKE_GUIDE),
     ],
     read: [
       ...when(i.web && !i.isPrivate, MENU_READ_ALOUD), ...when(i.web && i.translate, MENU_TRANSLATE),

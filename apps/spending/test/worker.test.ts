@@ -4,6 +4,7 @@ import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, launcherSearchOf, type LauncherItem } from "@mini/types/launcher";
 import { redactWidgetOutput } from "@mini/types/redaction";
 import manifest from "../manifest.json";
+import { newlyAside } from "../src/aside";
 import { addDays, dayOf } from "../src/days";
 import type { Actions } from "../src/worker";
 import worker from "../src/worker";
@@ -125,6 +126,19 @@ describe("a month", () => {
     await add("3 tea");
     expect(await whats()).toEqual(["tea"]);
   });
+});
+
+it("puts aside what it cannot read before writing over it", async () => {
+  const book = { v: 2, money: "INR", sections: ["Food", "Boat"] }, month = { v: 2, days: { "2026-12-01": "40 rope" } };
+  restore();
+  start(new Date(2026, 11, 20, 10), { "month:2026-12": structuredClone(month), book: structuredClone(book) });
+  await add("3 tea");
+  await add("4 tea");
+  expect([...host.kv].filter(([k]) => k.startsWith("aside:")).map(([k, v]) => [k.replace(/:\d+$/, ""), v]).sort()).toEqual([["aside:book", book], ["aside:month:2026-12", month]]);
+  expect((await run("spending.setup.v1", {})).months).toEqual(["2026-12"]);
+  // The person hears of it once.
+  const cap = <T>(c: string, op: string, args: unknown): Promise<T> => host.ctx.cap<T>(c, op, args);
+  expect([await newlyAside(cap), await newlyAside(cap)]).toEqual([true, false]);
 });
 
 describe("changing and deleting", () => {

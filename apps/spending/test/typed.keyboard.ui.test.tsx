@@ -11,6 +11,7 @@ import type { EntryOut } from "../src/answers";
 import { LimitsDialog } from "../src/BookDialogs";
 import { EntryForm } from "../src/EntryForm";
 import { ImportDialog } from "../src/ImportDialog";
+import { SoFarDialog } from "../src/SoFarDialog";
 import type { Desk } from "../src/shared";
 
 let root: HTMLElement;
@@ -56,6 +57,7 @@ const entry = { id: "e", date: "2026-12-20", amount: 80, currency: "INR", what: 
 /** `sets`: how many boxes and choices there are to change, so that a form that was not drawn whole does not pass. */
 const FORMS: [name: string, sets: number, form: Form][] = [
   ["Edit entry", 5, (onClose) => <EntryForm desk={desk} entry={entry} onClose={onClose} />],
+  ["The month so far", 2, (onClose) => <SoFarDialog desk={desk} onClose={onClose} />],
   ["Monthly limit", 3, (onClose) => <LimitsDialog desk={desk} onClose={onClose} />],
 ];
 

@@ -82,7 +82,7 @@ export function savedTime(p: SavedPage): string {
   const all = readingMinutes(p.words);
   return savedGroup(p) === "left" ? `${plural(Math.max(1, Math.round(all * (1 - (p.progress ?? 0)))), "minute")} left` : plural(all, "minute");
 }
-export const savedWhere = (p: SavedPage): string => (p.pending ? "Keeping its pictures…" : `${p.plays ? (p.plays.kind === "watch" ? "Description on" : "Notes on") : "On"} this device, ${bytesText(p.bytes)}`);
+export const savedWhere = (p: SavedPage): string => (p.pending ? "Keeping its pictures…" : `${p.plays ? (p.plays.kind === "watch" ? "Description on" : "Notes on") : p.cited ? "Kept for a note, on" : "On"} this device, ${bytesText(p.bytes)}`);
 /** What turns a post back into a new one, and the other way: a video is not read. */
 export const markWords = (p: Pick<Post, "readAt" | "plays">): string => (p.plays ? (p.readAt ? "Mark as not seen" : "Mark as seen") : p.readAt ? "Mark as unread" : "Mark as read");
 

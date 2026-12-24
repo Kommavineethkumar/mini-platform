@@ -4,8 +4,10 @@
 // checked is what the model was sent back, so it proves the apps' real answers are read right. No network beyond loopback.
 //   pnpm build && cargo build -p mini --no-default-features && node apps/agent/test/e2e/search-apps.e2e.mjs
 import { createServer } from "node:http";
-import { rmSync } from "node:fs";
-import { bootHost } from "./host-tools-lib.mjs";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { bootHost, root } from "./host-tools-lib.mjs";
 
 const log = (...a) => console.log("[search-apps]", ...a);
 const day = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
@@ -30,6 +32,17 @@ const PUT = [
   ["capital.backlog.add.v1", { title: "Write the grant letter", category: "Learning", energy: "High", minutes: 60 }],
   ["platform.reminder.set.v1", { text: "Water the ferns", at: `${day(2)}T09:00Z` }],
 ];
+/** Real documents, put into the workspace's folder: a PDF form, a long PDF, a Word file, a locked PDF and one that is damaged. */
+const documents = (dir) => {
+  mkdirSync(join(dir, "Papers"), { recursive: true });
+  for (const [from, to] of [["form-tenancy.pdf", "scan 0412.pdf"], ["long-fixture.pdf", "book.pdf"], ["form-lease-aes256.pdf", "locked.pdf"]]) copyFileSync(join(root, "apps/reader/test/fixtures", from), join(dir, "Papers", to));
+  writeFileSync(join(dir, "Papers/broken.pdf"), "%PDF-1.5\nnothing more");
+  execFileSync("python3", ["-c", `import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED)
+z.writestr("[Content_Types].xml", "<Types/>")
+z.writestr("word/document.xml", '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>The marmalade competition is judged in Penrith, and entries close on 3 February.</w:t></w:r></w:p></w:body></w:document>')
+z.close()`, join(dir, "Papers/letter 7.docx")]);
+};
 /** What a person asks, and what has to be among the first three. */
 const ASK = [
   ["Where is the quote for the roof?", "[Files] roof-quote-harlan.txt"], ["what did Harlan say about gutters", "[Notes] Roof"], ["which roofer do I have to call", "[Board] Call the roofer back"],
@@ -37,6 +50,7 @@ const ASK = [
   ["what did I pay for lamp oil", "[Spending] lamp oil"], ["which tram were we taking to Graca", "[Trips] Tram 28 to Graca"], ["where is my drill", "[Belongings] Cordless drill"],
   ["who is moving in June", "[Keep in touch] Omar Haddad"], ["the soup with lentils", "[Cookbook] Lentil soup"], ["the card about goldfinches", "[Flashcards] Which bird is a goldfinch?"],
   ["filters in the kitchen", "[Chores] Clean the filters"], ["the grant letter", "[Capital] Write the grant letter"], ["ferns", "[Reminders] Water the ferns"], ["cabin wifi password", "[Notes] Cabin wifi"],
+  ["what is the lettings firm on Quay Street", "[Documents in Files] scan 0412.pdf"], ["when do entries for the marmalade competition close", "[Documents in Files] letter 7.docx"],
 ];
 
 /** Searches for the person's own words, then ends. Keeps what each request held. */
@@ -78,6 +92,8 @@ try {
     const r = await invoke(action, input);
     if (!r.ok || r.body?.status !== "ok") log("could not put", action, r.status, JSON.stringify(r.body).slice(0, 200));
   }
+  const put = readdirSync(h.profile, { recursive: true }).find((f) => f.endsWith(join("Home", "roof-quote-harlan.txt")));
+  documents(join(h.profile, put, "../.."));
   const times = [];
   for (const [question, want] of ASK) {
     const from = seen.length, began = Date.now();
@@ -91,6 +107,8 @@ try {
   if (process.env.SHOW) log(`\n${words}`);
   check(!/Did not answer/.test(words), `every app answered${/Did not answer:.*/.exec(words)?.[0] ? `: ${/Did not answer:.*/.exec(words)[0]}` : ""}`);
   check(/Not looked through:.*People.*Vault/s.test(words), "says what it does not reach");
+  const missed = /documents in Files: [^\n]*?\)(?=;)/.exec(words)?.[0] ?? "";
+  check(/locked\.pdf \(/.test(missed) && /broken\.pdf \(/.test(missed), `names the documents that were not read: ${missed}`);
   check(seen[0]?.tools.some((t) => /^files__read/.test(t)), "brings the tool that reads the first result");
   const pending = await h.call("GET", "/requests?status=pending");
   const waiting = Array.isArray(pending.body) ? pending.body : pending.body?.requests ?? [];
