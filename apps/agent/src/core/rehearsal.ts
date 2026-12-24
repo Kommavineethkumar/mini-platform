@@ -43,11 +43,12 @@ const guarded = new WeakSet<AgentPlatform>();
 
 /** The platform a dry run uses: the same one, whose model calls never start an outside agent. */
 export function rehearsalPlatform(p: AgentPlatform): AgentPlatform {
-  if (!p.listModels || guarded.has(p)) return p;
+  const read = p.listModels?.bind(p);
+  if (!read || guarded.has(p)) return p;
   const platform = Object.create(p) as AgentPlatform;
   let list: Promise<ModelInfo[]> | undefined;
   // One read for the whole run; a failed one is asked again by the next call.
-  const listModels = () => (list ??= p.listModels!().catch((e: unknown) => { list = undefined; throw e; }));
+  const listModels = () => (list ??= read().catch((e: unknown) => { list = undefined; throw e; }));
   const complete: AgentPlatform["complete"] = async function* (req, signal) {
     await refuseOutsideAgent({ listModels }, req.provider, req.model);
     yield* p.complete(req, signal);

@@ -7,9 +7,10 @@ import { AgentStore } from "../src/core/store";
 import type { Conversation, ModelInfo } from "../src/core/types";
 import { FakePlatform, done, opts, text, tool } from "./fake";
 
+const CLAUDE_CODE: ModelInfo = { id: "opus", name: "Claude Code", provider: "agent", providerKind: "local_agent" };
 const MODELS: ModelInfo[] = [
   { id: "small", name: "Small", provider: "api", providerKind: "openai", default: true },
-  { id: "opus", name: "Claude Code", provider: "agent", providerKind: "local_agent" },
+  CLAUDE_CODE,
   { id: "shared", provider: "api", providerKind: "openai" },
   { id: "shared", name: "Codex", provider: "agent", providerKind: "local_agent" },
 ];
@@ -31,7 +32,7 @@ describe("which choice is an outside agent", () => {
     expect(outsideAgent(MODELS, "agent", "opus")?.name).toBe("Claude Code");
     expect(outsideAgent(MODELS, "api", "small")).toBeUndefined();
     expect(outsideAgent(MODELS, undefined, undefined)).toBeUndefined();
-    expect(outsideAgent([{ ...MODELS[1]!, default: true }], undefined, undefined)?.id).toBe("opus");
+    expect(outsideAgent([{ ...CLAUDE_CODE, default: true }], undefined, undefined)?.id).toBe("opus");
     expect(outsideAgentOf(MODELS, "agent::opus")?.id).toBe("opus");
     expect(outsideAgentOf(MODELS, undefined)).toBeUndefined();
   });
