@@ -224,7 +224,7 @@ export function sharedWords(marks: readonly TeamMark[]): string {
 }
 
 /** The words to look for in the text: a long passage was cut when it was shared, and ends in a mark that is not in it. */
-export const wordsOf = (quote: string): string => (quote.length >= LIMITS.quote - 1 && quote.endsWith("…") ? quote.slice(0, -1).trimEnd() : quote);
+export const wordsOf = (quote: string): string => (quote.length >= LIMITS.quote - 2 && quote.endsWith("…") ? quote.slice(0, -1).trimEnd() : quote);
 
 /** Something of a teammate's that this person has not looked at: a highlight, or a reply on a card they have here. */
 export interface Fresh { id: string; name: string }

@@ -52,13 +52,15 @@ const ROTS: readonly Rotation[] = [0, 90, 180, 270];
 const ID = /^x[a-z0-9]{10}$/;
 const unit = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1;
 const rec = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+/** Half of a letter outside the first plane (an emoji, a mathematical letter), left by a PDF or by a cut. It would reach teammates as a broken character. */
+const HALF = /\p{Surrogate}/gu;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
-export const oneLine = (s: string): string => s.replace(/[\u0000-\u001f\u007f\u2028\u2029\s]+/g, " ").trim();
+export const oneLine = (s: string): string => s.replace(HALF, "").replace(/[\u0000-\u001f\u007f\u2028\u2029\s]+/g, " ").trim();
 /** The person's note keeps its line breaks, at most one blank line in a row. */
 export const noteText = (s: string): string =>
   // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
-  s.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f\u2028\u2029]/g, " ").split("\n").map((l) => l.replace(/[ \t]+/g, " ").trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
-export const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+  s.replace(HALF, "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f\u2028\u2029]/g, " ").split("\n").map((l) => l.replace(/[ \t]+/g, " ").trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+export const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).replace(HALF, "").trimEnd()}…` : s);
 
 /** A new excerpt id. */
 export function excerptId(random: () => number = Math.random): string {
