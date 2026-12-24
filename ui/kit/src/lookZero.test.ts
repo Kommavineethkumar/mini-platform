@@ -163,6 +163,13 @@ const ADDED_RULES: readonly string[] = [
   ".mini-banner.mini-offer .mini-banner-actions{max-width: none;}",
   // Projects (Labs): the colour of the project the person is in, beside the words over its things (projectHere.ts).
   ".mini-project-dot{flex: none;display: inline-block;width: 8px;height: 8px;border-radius: var(--r-pill);}",
+  // Projects (Labs): the project whose tabs the Editor or Terminal shows, and its colour as a tile (projectChip.tsx).
+  '.mini-project-tile{flex: none;display: inline-block;box-sizing: border-box;width: 11px;height: 11px;border-radius: var(--r-xs);}',
+  '.mini-project-tile[data-none]{border: 1.5px solid currentColor;opacity: .55;}',
+  '.mini-project-chip{flex: none;display: inline-flex;align-items: center;gap: var(--sp-15);max-width: 180px;min-height: 24px;padding: 0 var(--sp-15);border: 0;border-radius: var(--r-sm);background: none;color: var(--muted);font: inherit;font-size: var(--fs-sm);cursor: default;}',
+  '.mini-project-chip:hover, .mini-project-chip[aria-expanded="true"]{background: var(--hover);color: var(--ink);}',
+  '.mini-project-chip[data-here]{color: var(--ink);font-weight: 600;}',
+  '.mini-project-chip-n{min-width: 0;overflow: hidden;text-overflow: ellipsis;white-space: nowrap;}',
   // Live cards for websites (Labs): a hover card wide enough for a part of a page, and that part's box (hovercard.css, pageCopy.css).
   ".mini-hovercard[data-wide]{width: 320px;}",
   ".mini-pagecopy{flex: none;overflow: hidden;contain: strict;pointer-events: none;user-select: none;border-radius: var(--r-xs);}",
@@ -509,6 +516,13 @@ const ADDED_RULES: readonly string[] = [
   '@media (pointer: coarse){:root:not([data-pointer="fine"]){--field-mono-fs: var(--field-fs);}}',
   ':root[data-pointer="coarse"] .mi:not(.mini-opt, .mi-stack) > .t{display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;white-space: normal;line-height: var(--lh-tight);overflow-wrap: anywhere;}',
   ".mini-dialog, .mini-sheet{overflow: clip;}",
+  // An empty date or time field says "Day" or "Time" where WebKit shows today's date and the time now, as if it were filled in (controls.css).
+  '@supports (-webkit-nbsp-mode: space){.mini-datetime[data-empty]:is(:valid, [required]):not(:focus)::-webkit-datetime-edit{position: absolute;opacity: 0;}}',
+  '@supports (-webkit-nbsp-mode: space){.mini-datetime[data-empty]:is(:valid, [required]):not(:focus)::before{content: "Day";color: var(--muted);}}',
+  '@supports (-webkit-nbsp-mode: space){.mini-datetime[type="time"][data-empty]:is(:valid, [required]):not(:focus)::before{content: "Time";}}',
+  '@supports (-webkit-nbsp-mode: space){.mini-datetime[type="datetime-local"][data-empty]:is(:valid, [required]):not(:focus)::before{content: "Day and time";}}',
+  // The second text of a notice stays inside it in an app (tokens.css).
+  ".mini-toast .td{box-sizing: border-box;}",
   // Under a finger a checkbox is level with its label's first line, a menu row has no key hint and a stepped number keeps its room; a dialog with no body leaves none (tokens.css, controls.css).
   ".mini-num[data-steppers]{min-width: calc(var(--hit-sm) * 2 + var(--sp-10));}",
   ':root[data-pointer="coarse"] .mi > .mi-k[aria-hidden="true"]{display: none;}',

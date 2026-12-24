@@ -4,7 +4,7 @@ import { mini } from "@mini/sdk";
 import { asksFirstStep, Button, EmptyPanel, ErrorNote, Field, IconButton, LinkButton, MenuItem, Popover, Skeleton, type StackToast, ToastStack } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf, type RowOut, sheetIn } from "./answers";
-import { copyText } from "./copyText";
+import { copyText } from "@mini/kit/src/copyText";
 import { ClientsDialog, DetailsDialog, type Payable, PaymentDialog, SentDialog, YearDialog } from "./dialogs";
 import { Editor } from "./Editor";
 import { InvoiceList } from "./InvoiceList";
@@ -13,7 +13,7 @@ import { paperHtml, paperName, paperPage } from "./paper";
 import { clearPrint, pagesFor, printPaper } from "./print";
 import { api, type Desk, messageOf, saveFile, w } from "./shared";
 import { STEP, useInvoices } from "./useInvoices";
-import { invoiceText, overdueSum, waitingText } from "./words";
+import { invoiceText, reminderText, overdueSum, waitingText } from "./words";
 import type { Changed, Did } from "./worker";
 
 const TITLE = "Invoices";
@@ -103,6 +103,10 @@ export function App() {
     handed(o);
     desk.say("Copied as text");
   }
+  async function remind(o: InvoiceOut): Promise<void> {
+    if (await copyText(reminderText(sheetIn(o), w))) desk.say("Copied a reminder, ready to paste");
+    else desk.fail(new Error("The text could not be copied from this window."));
+  }
   const again = (o: InvoiceOut, corrected: boolean): Promise<void> => attempt(() => api.call("invoices.copy.v1", { id: o.id, corrected }), (d) => { if ("invoice" in d) toForm(d.invoice); });
 
   const openMenu = (e: MouseEvent): void => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 220, y: r.bottom + 4 }); };
@@ -116,7 +120,7 @@ export function App() {
       {!list || !setup ? <div class="column">{error ? <EmptyPanel kind="error" title="Your invoices could not be read" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></>}</div>
         : place.at === "form" ? <Editor key={place.of?.id ?? "new"} setup={setup} of={place.of} onDetails={() => setDialog({ kind: "details" })} onClose={() => (place.of ? toOne(place.of.id) : toList())}
             onSaved={(r) => { desk.did(r); toOne(r.invoice.id); void reload(); }} />
-        : place.at === "one" ? <InvoicePage id={place.id} version={shown.version} onGone={() => toList()} onBack={() => toList(place.id)} onPrint={(o, logo) => void print(o, logo)} onCopyText={(o) => void copy(o)} onSent={(o, sent) => void markSent(o, sent)}
+        : place.at === "one" ? <InvoicePage id={place.id} version={shown.version} onGone={() => toList()} onBack={() => toList(place.id)} onPrint={(o, logo) => void print(o, logo)} onCopyText={(o) => void copy(o)} onRemind={(o) => void remind(o)} onSent={(o, sent) => void markSent(o, sent)}
             onPaid={(of) => setDialog({ kind: "pay", of })} onUnpay={(o, payment) => void attempt(() => api.call("invoices.payment.remove.v1", { id: o.id, payment }))} onEdit={(of) => (of.sentOn ? setDialog({ kind: "sent", of }) : toForm(of))}
             onAgain={(o, corrected) => void again(o, corrected)} onCancel={(o) => void attempt(() => api.call("invoices.cancel.v1", { id: o.id }))} onDelete={(o) => void attempt(() => api.call("invoices.delete.v1", { id: o.id }), () => toList())} onDetails={() => setDialog({ kind: "details" })} />
         : (

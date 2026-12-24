@@ -1038,7 +1038,7 @@ describe("Palette · preview", () => {
       expect(barPreview("pane.swapNext", ctx())!.boxes[1]).toMatchObject({ left: 100, tone: "to" });
     });
     it("docking shows the lower part of the panes area; up only from the dock", () => {
-      const d = barPreview("pane.dock", ctx())!.boxes[1]!;
+      const d = barPreview("pane.dock", ctx())!.boxes[1];
       expect(d.top).toBe(Math.round(50 + 800 * (1 - DOCK_SHARE)));
       expect(barPreview("pane.move.up", ctx())).toBeNull();
       expect(barPreview("pane.move.up", ctx({ slot: "dock" }))).not.toBeNull();

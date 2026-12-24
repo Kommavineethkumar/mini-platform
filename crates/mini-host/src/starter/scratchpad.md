@@ -1,12 +1,12 @@
 # Scratchpad
 
-Write anything here. To tick a line, put an x between its brackets, like this: [x]
+Write anything here. In Files, press Edit first. To tick a line there, press its box. Anywhere else, put an x between its brackets, like this: [x]
 
 ## Start with these
 
 - [ ] Write down three things you want done this week, below
 - [ ] Add the first one to Board and give it a date
-- [ ] Open a page you want to read later in Browser and bookmark it
+- [ ] Press ⌘K on a Mac, or Ctrl+K elsewhere, type `bring something in` and add a file you are working on
 - [ ] Save one login you use often in Vault
 
 ## This week

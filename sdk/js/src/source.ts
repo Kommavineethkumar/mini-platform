@@ -10,7 +10,9 @@
 // keeps only the fields below, cuts them to size, and drops from an address what can carry a session or a password.
 // A private tab has no source: the app that reads the tab refuses before it builds one (docs/design/cross-app-flow.md).
 
-export const SOURCE_LIMITS = { url: 2048, path: 1024, id: 200, title: 200, quote: 600, page: 100_000, line: 10_000_000 } as const;
+import * as MINI from "@mini/types/appIds";
+
+export const SOURCE_LIMITS = { url: 2048, path: 1024, id: 200, title: 200, quote: 600, page: 100_000, line: 10_000_000, /** How far on the last line may be. */ lines: 2_000 } as const;
 
 /**
  * The workspace and project a thing is in: ids as Mini's context has them, never a name. A thing opened from somewhere else opens
@@ -28,8 +30,10 @@ export interface ChatSource extends SourceWords { kind: "chat"; id: string }
 export interface TaskSource extends SourceWords { kind: "task"; id: string }
 /** An event, and the local day it starts on (`YYYY-MM-DD`): Schedule opens a repeating one at that day. */
 export interface EventSource extends SourceWords { kind: "event"; id: string; day: string }
-/** A file as Files names it (its path in the workspace): a picture, a table, plain text; at a line counted from 1 when one is meant. A PDF is a `document`. */
-export interface FileSource extends SourceWords { kind: "file"; path: string; line?: number }
+/** A file as Files names it (its path in the workspace): a picture, a table, plain text; at a line counted from 1 when one is meant, or the lines `line` up to and with `to`. A PDF is a `document`. */
+export interface FileSource extends SourceWords { kind: "file"; path: string; line?: number; to?: number }
+/** Lines of a file. The code itself is no `quote`; `title` is the part's name ("priceOf"). */
+export type CodeSource = FileSource & { line: number };
 /** A place on a board: `go` is the shapes to show, as a Canvas link names them, `id` a copy board of this device. */
 export interface BoardSource extends SourceWords { kind: "board"; id?: string; go?: string }
 /** A live session in Creative. */
@@ -133,8 +137,8 @@ export function parseSource(raw: unknown): SourceRef | null {
     return path ? { kind: "document", path, ...(page ? { page } : {}), ...words } : null;
   }
   if (r.kind === "file") {
-    const path = pathIn(r.path), line = count(r.line, SOURCE_LIMITS.line);
-    return path ? { kind: "file", path, ...(line ? { line } : {}), ...words } : null;
+    const path = pathIn(r.path), line = count(r.line, SOURCE_LIMITS.line), last = line ? count(r.to, line + SOURCE_LIMITS.lines) : undefined;
+    return path ? { kind: "file", path, ...(line ? { line } : {}), ...(line && last && last >= line ? { to: last } : {}), ...words } : null;
   }
   if (r.kind === "event") {
     const key = id(r.id);
@@ -157,16 +161,16 @@ export function parseSource(raw: unknown): SourceRef | null {
 function shownIn(s: SourceRef): { app: string; params: Record<string, unknown> } {
   const quote = s.quote ? { quote: s.quote } : {};
   switch (s.kind) {
-    case "page": return { app: "dev.mini.browser", params: { url: s.url, ...quote } };
-    case "document": return { app: "dev.mini.reader", params: { path: s.path, ...(s.page ? { page: s.page } : {}), ...quote } };
-    case "note": return { app: "dev.mini.notes", params: { noteId: s.id } };
-    case "chat": return { app: "dev.mini.agent", params: { conversationId: s.id } };
-    case "task": return { app: "dev.mini.teamboard", params: { task: s.id } };
-    case "event": return { app: "dev.mini.schedule", params: { eventId: s.id, day: s.day } };
-    case "file": return s.line ? { app: "dev.mini.editor", params: { path: s.path, line: s.line } } : { app: "dev.mini.files", params: { path: s.path } };
-    case "board": return { app: "dev.mini.canvas", params: { ...(s.id ? { board: s.id } : {}), ...(s.go ? { go: s.go } : {}) } };
-    case "session": return { app: "dev.mini.creative", params: { session: s.id, ...(s.title ? { title: s.title } : {}) } };
-    case "app": return { app: "dev.mini.builder", params: { project: s.id } };
+    case "page": return { app: MINI.browser, params: { url: s.url, ...quote } };
+    case "document": return { app: MINI.reader, params: { path: s.path, ...(s.page ? { page: s.page } : {}), ...quote } };
+    case "note": return { app: MINI.notes, params: { noteId: s.id } };
+    case "chat": return { app: MINI.agent, params: { conversationId: s.id } };
+    case "task": return { app: MINI.teamboard, params: { task: s.id } };
+    case "event": return { app: MINI.schedule, params: { eventId: s.id, day: s.day } };
+    case "file": return s.line ? { app: MINI.editor, params: { path: s.path, line: s.line, ...(s.to ? { to: s.to } : {}) } } : { app: MINI.files, params: { path: s.path } };
+    case "board": return { app: MINI.canvas, params: { ...(s.id ? { board: s.id } : {}), ...(s.go ? { go: s.go } : {}) } };
+    case "session": return { app: MINI.creative, params: { session: s.id, ...(s.title ? { title: s.title } : {}) } };
+    case "app": return { app: MINI.builder, params: { project: s.id } };
   }
 }
 
@@ -179,16 +183,16 @@ export function sourceOfView(app: unknown, params: unknown, words: { title?: unk
   if (!params || typeof params !== "object") return null;
   const p = params as Record<string, unknown>, of = (r: Record<string, unknown>) => parseSource({ ...r, title: words.title, place: words.place });
   switch (app) {
-    case "dev.mini.browser": return of({ kind: "page", url: p.url, quote: p.quote });
-    case "dev.mini.reader": return of({ kind: "document", path: p.path, page: p.page, quote: p.quote });
-    case "dev.mini.notes": return of({ kind: "note", id: p.noteId });
-    case "dev.mini.agent": return of({ kind: "chat", id: p.conversationId });
-    case "dev.mini.teamboard": return of({ kind: "task", id: p.task ?? p.taskId });
-    case "dev.mini.schedule": return of({ kind: "event", id: p.eventId, day: p.day });
-    case "dev.mini.editor": case "dev.mini.files": return of({ kind: "file", path: p.path, line: p.line });
-    case "dev.mini.canvas": return p.board === undefined && p.go === undefined ? null : of({ kind: "board", id: p.board, go: p.go });
-    case "dev.mini.creative": return of({ kind: "session", id: p.session });
-    case "dev.mini.builder": return of({ kind: "app", id: p.project });
+    case MINI.browser: return of({ kind: "page", url: p.url, quote: p.quote });
+    case MINI.reader: return of({ kind: "document", path: p.path, page: p.page, quote: p.quote });
+    case MINI.notes: return of({ kind: "note", id: p.noteId });
+    case MINI.agent: return of({ kind: "chat", id: p.conversationId });
+    case MINI.teamboard: return of({ kind: "task", id: p.task ?? p.taskId });
+    case MINI.schedule: return of({ kind: "event", id: p.eventId, day: p.day });
+    case MINI.editor: case MINI.files: return of({ kind: "file", path: p.path, line: p.line, to: p.to });
+    case MINI.canvas: return p.board === undefined && p.go === undefined ? null : of({ kind: "board", id: p.board, go: p.go });
+    case MINI.creative: return of({ kind: "session", id: p.session });
+    case MINI.builder: return of({ kind: "app", id: p.project });
     default: return null;
   }
 }
@@ -208,6 +212,12 @@ export function sourceView(s: SourceRef, here?: { workspace?: string; project?: 
 const hostOf = (url: string): string => url.replace(/^https?:\/\/(www\.)?/i, "").split(/[/?#]/)[0] ?? "";
 const fileOf = (path: string): string => path.split(/[\\/]/).pop() || path;
 
+/** Whether a source is lines of a file. */
+export const isCodeSource = (s: SourceRef | null | undefined): s is CodeSource => s?.kind === "file" && s.line !== undefined;
+const linesOf = ({ line, to = line }: Pick<CodeSource, "line" | "to">): string => (to > line ? `lines ${line}–${to}` : `line ${line}`);
+/** Where the lines are, for a sentence: "src/prices.ts, lines 12–18". */
+export const codePlace = (s: Pick<CodeSource, "path" | "line" | "to">): string => `${s.path}, ${linesOf(s)}`;
+
 /** A source in a few words: its title and, for a page, its site; for a PDF, the page. Never an id. */
 export function sourceLabel(s: SourceRef): string {
   switch (s.kind) {
@@ -215,7 +225,7 @@ export function sourceLabel(s: SourceRef): string {
     case "document": return `${s.title || fileOf(s.path)}${s.page ? `, p. ${s.page}` : ""}`;
     case "note": return s.title || "A note";
     case "chat": return s.title || "A chat";
-    case "file": return `${s.title || fileOf(s.path)}${s.line ? `, line ${s.line}` : ""}`;
+    case "file": return `${s.title || fileOf(s.path)}${s.line ? `, ${linesOf(s as CodeSource)}` : ""}`;
     case "task": return s.title || "A task";
     case "event": return s.title || "An event";
     case "board": return s.title || "A board";
@@ -231,7 +241,7 @@ export function sourceOpenLabel(s: SourceRef): string {
     case "document": return s.page ? `Open in Reader · p. ${s.page}` : "Open in Reader";
     case "note": return "Open the note";
     case "chat": return "Open the chat";
-    case "file": return s.line ? `Open in Editor · line ${s.line}` : "Open in Files";
+    case "file": return s.line ? `Open in Editor · ${linesOf(s as CodeSource)}` : "Open in Files";
     case "task": return "Open the task";
     case "event": return "Open the event";
     case "board": return "Open the board";

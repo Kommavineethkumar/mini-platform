@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Note, buildAgentActionPrompt, extractActionItems, clampLimit, newId, previewOf, requireId, searchNotes, snippetFor, sortNotes, tagsOf, titleOf } from "../src/core";
+import { type Note, buildAgentActionPrompt, extractActionItems, clampLimit, newId, previewOf, requireId, searchNotes, snippetFor, sortNotes, tagsOf, titleOf } from "../src/core";
 
 const n = (id: string, text: string, over: Partial<Note> = {}): Note => ({ id, text, pinned: false, createdAt: 1, updatedAt: 1, ...over });
 
@@ -72,7 +72,7 @@ describe("search", () => {
   it("is case-insensitive, has titles and snippets, honours limit", () => {
     const [hit] = searchNotes(notes, "DAIRY");
     expect(hit).toMatchObject({ id: "n_2", title: "Milk run plan" });
-    expect(hit!.snippet).toContain("dairy");
+    expect(hit.snippet).toContain("dairy");
     expect(searchNotes(notes, "milk", 1)).toHaveLength(1);
   });
   it("counts non-overlapping matches and caps their contribution to rank", () => {
@@ -146,4 +146,10 @@ describe("action items", () => {
     expect(prompt).toContain("Organisation: Acme\nWorkspace: Engineering\nProject: Launch");
     expect(buildAgentActionPrompt("Note", ["Review"], { workspace: "Local" })).not.toContain("Project:");
   });
+});
+
+it("a row of the list shows the code of a block, not the marks around it", () => {
+  expect(previewOf("isFree\n\n> ```ts\n> const a = 1;\n> ```\n>\n> after")).toBe("const a = 1; after");
+  expect(previewOf("Setup\n\n~~~\nmake\n~~~")).toBe("make");
+  expect(previewOf("Setup\n\nuse ```x``` here")).toBe("use x here");
 });

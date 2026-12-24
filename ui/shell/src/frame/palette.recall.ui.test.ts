@@ -66,13 +66,13 @@ describe("Palette · core recall", () => {
   const SPLIT: ShellLayout = { mode: 2, items: [{ id: "a", appId: "dev.mini.browser", viewId: "main", slot: "pane" }, { id: "b", appId: "dev.mini.notes", viewId: "main", slot: "pane" }] };
   const NAMES: Record<string, string> = { "dev.mini.browser": "Browser", "dev.mini.notes": "Notes", "dev.mini.term": "Terminal" };
   const seed = (more = false) => {
-    const e = captureRecall(SPLIT, { maxCols: 3, now: yesterday, where: { workspace: "" }, name: (i) => NAMES[i.appId]!, id: "rc1" })!;
+    const e = captureRecall(SPLIT, { maxCols: 3, now: yesterday, where: { workspace: "" }, name: (i) => NAMES[i.appId], id: "rc1" })!;
     let r: RecallRecord = noteRecall(emptyRecall, e, yesterday);
     if (more) {
       // Earlier today, in the room "Write": the Terminal beside Notes.
       const t = Date.now() - 60_000;
       const l: ShellLayout = { mode: 2, items: [{ id: "c", appId: "dev.mini.term", viewId: "main", slot: "pane" }, { id: "d", appId: "dev.mini.notes", viewId: "main", slot: "pane" }] };
-      r = noteRecall(r, captureRecall(l, { maxCols: 3, now: t, where: { workspace: "", room: "Write" }, name: (i) => NAMES[i.appId]!, id: "rc2" })!, t);
+      r = noteRecall(r, captureRecall(l, { maxCols: 3, now: t, where: { workspace: "", room: "Write" }, name: (i) => NAMES[i.appId], id: "rc2" })!, t);
     }
     localStorage.setItem(RECALL_KEY, JSON.stringify(r));
   };
@@ -167,7 +167,7 @@ describe("Palette · core recall", () => {
       await key(list(), "Escape");
       await act(async () => { option("Layouts I had…")!.click(); });
       expect(results()).toEqual(["Browser, Notes", "Terminal, Notes"]);
-      expect(env.root.querySelectorAll(".rcl-opt")[1]!.textContent).toContain("You said Not it before.");
+      expect(env.root.querySelectorAll(".rcl-opt")[1].textContent).toContain("You said Not it before.");
       // The mouse can say it too.
       await act(async () => { env.root.querySelector<HTMLButtonElement>('.rcl-opt [aria-label^="Not it: Browser"]')!.click(); });
       expect(results()).toEqual(["Terminal, Notes"]);
@@ -199,9 +199,9 @@ describe("Palette · core recall", () => {
       expect(panes().map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([["Left: Terminal", "false"], ["Right: Notes", "true"]]);
       expect(document.activeElement).toBe(panes()[0]);
       expect(restoreBtn().textContent).toBe("Restore these (1)");
-      await act(async () => { panes()[0]!.click(); });
+      await act(async () => { panes()[0].click(); });
       expect(restoreBtn().textContent).toBe("Restore all");
-      await act(async () => { panes()[0]!.click(); panes()[1]!.click(); });
+      await act(async () => { panes()[0].click(); panes()[1].click(); });
       expect(restoreBtn().disabled).toBe(true);
       // Escape closes the map first, not the form.
       await key(document.activeElement!, "Escape");

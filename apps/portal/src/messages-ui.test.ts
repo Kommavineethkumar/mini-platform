@@ -6,6 +6,7 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { installFocusKeeper } from "./focusKeeper";
 import { forgetUnsent } from "./unsent";
 import type { Address, ChatMessage, Conversation, MailItem, Message } from "@mini/types";
 import type { Session } from "./session";
@@ -762,7 +763,7 @@ describe("a thread", () => {
         log.scrollTop = 410;
         await act(() => { log.dispatchEvent(new Event("scroll")); });
       }
-      await act(() => { frames[0]!(0); });
+      await act(() => { frames[0](0); });
       expect(log.scrollTop, newerScroll ? "Do not overwrite a newer message scroll" : "Preserve the original prepend anchor").toBe(newerScroll ? 410 : 500);
     } finally {
       raf.mockRestore();
@@ -890,6 +891,30 @@ describe("a thread", () => {
     expect(world.calls.filter(([k]) => k === "send" || k === "mail.send" || k === "create" || k === "markRead")).toEqual([]);
   });
 
+  it("lets a guest read what they are in, and offers them nothing to write, start or answer with", async () => {
+    await mount(session({ conversation: "c1" }, "guest"));
+    expect(items().join(" ")).toContain("@Amy can you look? cc @Cal");
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(root.querySelector(".msg-readonly")?.textContent).toBe("You can read this conversation, but not write in it.");
+    expect(root.querySelector(".msg-body button")).toBeNull();
+    for (const name of [/^New$/, /^Reply to/, /^Start a conversation/, /^New conversation/]) expect(button(name)).toBeUndefined();
+    // What they read still counts as read.
+    expect(world.calls.some((c) => c[0] === "markRead" && c[1] === "c1")).toBe(true);
+  });
+  it("does not open a new message for a guest from a link to somebody", async () => {
+    await mount(session({ to: "Bea Lund" }, "guest"));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(root.textContent).toContain("Choose one from the list to read it.");
+  });
+  it("lets a viewer of the workspace read its channel and still write to a person", async () => {
+    const s = session({ conversation: "c1" });
+    for (const w of s.org.workspaces) w.role = "viewer";
+    await mount(s);
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(button(/^New$/)).toBeDefined();
+    await open(/^Direct message/);
+    expect(root.querySelector("textarea")).not.toBeNull();
+  });
   it("shows mail only the reader's bot is in as read-only, and leaves the bot's read mark alone", async () => {
     world.convs.push({ id: "c5", org: "org1", kind: "mail", title: "Invoice", scope: { kind: "org", id: "org1" }, members: ["bot:amy/helper", "user:bea"], createdBy: "bea", createdAt: 1, head: 2, lastAt: 500,
       mine: [{ address: "bot:amy/helper", readSeq: 0, unread: 2 }], unread: 2, last: { id: "c5-m2", seq: 2, from: "user:bea", at: 500, preview: "Second", subject: "Invoice" } });
@@ -1137,6 +1162,67 @@ describe("new conversations", () => {
     expect(world.calls).toContainEqual(["create", { kind: "dm", members: ["user:cal"] }]);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(root.querySelector(".msg-thread h2")?.textContent).toBe("Cal");
+  });
+
+  it("is written from the keyboard alone: a name, Enter to go there, and the message", async () => {
+    await mount();
+    button(/^New$/).focus();
+    await newOne();
+    const to = dialog().querySelector("#msg-new-dm") as HTMLInputElement;
+    expect(document.activeElement).toBe(to);
+    await key(to, "Enter"); // nobody chosen yet
+    expect(world.calls.filter(([op]) => op === "create")).toEqual([]);
+    await type(to, "ca");
+    await key(to, "Enter");
+    await key(to, "Enter");
+    await settle();
+    expect(world.calls).toContainEqual(["create", { kind: "dm", members: ["user:cal"] }]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    // Not on New, which a typed space would press again.
+    await vi.waitFor(() => expect(document.activeElement).toBe(root.querySelector('textarea[aria-label="Message"]')));
+  });
+
+  it("keeps the keyboard in the new conversation while it is read, not in the page search", async () => {
+    const stop = installFocusKeeper(document.body);
+    const outside = document.createElement("input");
+    document.body.prepend(outside);
+    try {
+      await mount();
+      button(/^New$/).focus();
+      await newOne();
+      const to = dialog().querySelector("#msg-new-dm") as HTMLInputElement;
+      await type(to, "ca");
+      await key(to, "Enter");
+      const went: Element[] = [];
+      const note = (e: FocusEvent) => { went.push(e.target as Element); };
+      document.addEventListener("focusin", note);
+      await key(to, "Enter");
+      await settle();
+      await vi.waitFor(() => expect(document.activeElement).toBe(root.querySelector('textarea[aria-label="Message"]')));
+      document.removeEventListener("focusin", note);
+      const inside = root.querySelector(".msg-thread");
+      expect(went.length).toBeGreaterThan(1);
+      expect(went.every((el) => inside?.contains(el))).toBe(true);
+      expect(inside?.hasAttribute("tabindex")).toBe(false); // the conversation as a whole takes no focus ring
+    } finally { stop(); outside.remove(); }
+  });
+
+  it("asks before Escape drops a channel's title, and not for a name alone", async () => {
+    await mount();
+    await newOne();
+    const to = dialog().querySelector("#msg-new-dm") as HTMLInputElement;
+    await type(to, "ca");
+    await key(to, "Enter");
+    await key(to, "Escape");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await newOne();
+    await kind("Channel");
+    const title = dialog().querySelector('input[placeholder="design-reviews"]') as HTMLInputElement;
+    await type(title, "launch");
+    await key(title, "Escape");
+    expect(document.body.textContent).toContain("Leave without saving?");
+    await act(async () => button(/^Keep editing$/).click());
+    expect(title.value).toBe("launch");
   });
 
   it("does not open a DM for a superseded recipient before repaint", async () => {
@@ -1587,6 +1673,22 @@ describe("members and links", () => {
     expect(world.calls).toContainEqual(["create", expect.objectContaining({ title: "Posters", members: ["user:bea"] })]);
   });
 
+  it("starts a channel only where the person may write, and says so when that is nowhere", async () => {
+    const places = () => [...document.querySelectorAll<HTMLSelectElement>("[role='dialog'] select")].flatMap((x) => [...x.options].map((o) => o.textContent));
+    const s = session({ channel: "p1", at: "1" });
+    s.org.workspaces[0].role = "viewer";
+    s.org.workspaces.push({ id: "acct/ws2", name: "Field", role: "member", projects: [] } as unknown as Session["org"]["workspaces"][number]);
+    await mount(s);
+    expect(places()).toContain("Field");
+    expect(places()).not.toContain("Studio");
+    await act(() => render(null, root));
+    const only = session({ channel: "p1", at: "1" });
+    for (const w of only.org.workspaces) { w.role = "viewer"; for (const p of w.projects ?? []) p.role = "viewer"; }
+    await mount(only);
+    expect(places()).toEqual([]);
+    expect(document.querySelector("[role='dialog']")?.textContent).toContain("You can only look in the workspaces and projects you are in, so you cannot start a channel there.");
+  });
+
   it("holds the button until they are in the field, and leaves them out when another place is picked meanwhile", async () => {
     let answer!: (people: Awaited<ReturnType<typeof import("./portal").scopeMembers>>) => void;
     world.onPlace = () => new Promise((done) => { answer = done; });
@@ -1870,7 +1972,7 @@ it.skipIf(!liveChannel)("creates the exact project channel once on a real dispos
   const [author, peer, control] = await Promise.all([read(f.author.token), read(f.peer.token), read(f.control.token)]);
   expect(writes).toEqual([expect.objectContaining({ kind: "channel", scope: { kind: "project", id: f.project } })]);
   expect(author.conversations).toHaveLength(1);
-  expect(peer.conversations.map(c => [c.id, c.title, c.scope])).toEqual([[author.conversations[0]!.id, "Exact fixture channel", { kind: "project", id: f.project, workspaceId: f.workspace }]]);
+  expect(peer.conversations.map(c => [c.id, c.title, c.scope])).toEqual([[author.conversations[0].id, "Exact fixture channel", { kind: "project", id: f.project, workspaceId: f.workspace }]]);
   expect(control.conversations).toHaveLength(0);
 });
 
@@ -1910,8 +2012,12 @@ it("shows Mail recipient suggestions again on a focused edit after Escape", asyn
   expect(list()).not.toBeNull();
   await key(to, "Escape");
   expect(dialog.isConnected).toBe(true);
+  // The words of a mail are not dropped without asking.
   await key(to, "Escape");
-  expect(dialog.isConnected).toBe(false);
+  expect(dialog.isConnected).toBe(true);
+  expect(document.body.textContent).toContain("Leave without saving?");
+  await act(() => button(/^Discard$/).click());
+  await vi.waitFor(() => expect(dialog.isConnected).toBe(false));
   expect(world.calls.some(([k]) => k === "send" || k === "mail.send" || k === "create")).toBe(false);
 });
 

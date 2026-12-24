@@ -307,6 +307,8 @@ export const KV = {
   bookmarkImports: "browser.bookmarkImports",
   /** Read later (core/readLater.ts): pages put aside to read. Never from private tabs, and no agent action reads it. */
   readLater: "browser.readLater",
+  /** A few pages of Read later made ready at a time the person set (core/laterReady.ts). */
+  laterReady: "browser.laterReady",
   /** Read later: whether saving a page closes its tab, and the order of the page. */
   readLaterPrefs: "browser.readLaterPrefs",
   /** Collections (core/collections.ts): one row for each collection, one for each card's small picture, and the one used last. Never from private or agents' tabs, and no agent action reads them. */
@@ -331,6 +333,8 @@ export const KV = {
   owners: "browser.owners",
   /** The last local day the automatic tidy ran, per workspace: `{ day: "YYYY-MM-DD", by: view instance }` (autoTidy.ts). */
   autoTidy: "browser.autoTidy",
+  /** The tellings of an engine's last day (engines/age.ts) the person closed: `<engine>@<version>:<soon|last>`, newest last. */
+  engineAgeClosed: "browser.engineAgeClosed",
   /** Recent downloads (never from private tabs). */
   downloads: "browser.downloads",
   /** Labs, Downloads land: the ids of downloads taken off the shelf (ids only, never names or paths; never private rows). */

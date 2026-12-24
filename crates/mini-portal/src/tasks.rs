@@ -3289,7 +3289,7 @@ pub fn update_task(tx: &mut Tx<'_>, user: &User, id: &str, mut p: TaskPatch) -> 
         }
     }
     if let Some(a) = t.assignee.as_ref().filter(|a| before.as_ref() != Some(*a)) {
-        assigned(tx, user, None, &t, a)?;
+        assigned(tx, user, via.as_deref(), &t, a)?;
     }
     // Nobody is asked to do what somebody else has now, or what is done.
     let done = changes_column && cfg.done_column() == Some(t.column_id.as_str());
@@ -3596,6 +3596,8 @@ const TAKEN: &str = "I have this.";
 const LOOKED: [&str; 2] = ["Sent back.", "Looks good."];
 /// How the request itself starts (`readyBody`).
 const ASKED_TO_LOOK: &str = "Ready for review.";
+/// What a rule of the team wrote for whoever set it off (`RULE_VIA` in `sdk/types/teamRules.ts`): not that person's answer to anybody.
+pub(crate) const BY_RULE: &str = "Team rule";
 
 pub fn add_comment(tx: &mut Tx<'_>, user: &User, id: &str, input: CommentIn) -> MiniResult<Value> {
     add_comment_to(tx, user, id, input, None)
@@ -3634,13 +3636,14 @@ fn add_comment_to(tx: &mut Tx<'_>, user: &User, id: &str, input: CommentIn, answ
         from,
     };
     tx.insert_task_comment(&c)?;
-    if c.from.is_none() {
+    let in_person = c.from.is_none() && c.via.as_deref() != Some(BY_RULE);
+    if in_person {
         tx.notifications_answered(&t.id, &user.id)?;
     }
-    if c.from.is_none() && c.body.starts_with(TAKEN) {
+    if in_person && c.body.starts_with(TAKEN) {
         tx.notifications_taken(&t.id, &user.id)?;
     }
-    if c.from.is_none() && LOOKED.iter().any(|w| c.body.starts_with(w)) {
+    if in_person && LOOKED.iter().any(|w| c.body.starts_with(w)) {
         // An answer to an earlier request says nothing of what was asked since.
         tx.notifications_reviewed(&t.id, &user.id, answered.filter(|a| a.body.starts_with(ASKED_TO_LOOK)).map(|a| a.created_at))?;
     }
@@ -4029,11 +4032,11 @@ fn column_name(board: &Board, id: &str) -> String {
 
 /// Tells whoever answers for `a` that the task is theirs now: an `org_notifications` row (none when they assigned it
 /// themselves, their own bots included) and a `task.assign` audit row that the event hub announces as `task.assigned`
-/// to the task's scope. The assignee is always in that audience: they, or the bot's owner, can at least read the board.
+/// to the task's scope. Both say `via`, the agent or the team's rule that did it for them. The assignee is always in that audience: they, or the bot's owner, can at least read the board.
 fn assigned(tx: &mut Tx<'_>, user: &User, via: Option<&str>, t: &TaskRow, a: &Address) -> MiniResult<()> {
     let owner = a.owner();
     if owner != user.id {
-        tx.notification_put(&t.org_id, NotificationAbout::TaskAssigned { task: &t.id, assignee: a }, &owner, &user.id, &t.title)?;
+        tx.notification_put(&t.org_id, NotificationAbout::TaskAssigned { task: &t.id, assignee: a, via }, &owner, &user.id, &t.title)?;
     }
     let detail = json!({
         "title": t.title, "assignee": a, "assigneeLabel": event_label(tx, t)?, "owner": owner,

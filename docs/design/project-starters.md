@@ -201,13 +201,15 @@ last row of "Here now" › More, name eleven everyday jobs in three groups, each
 `state/canDoStore.ts`).
 
 * **A job, not a feature.** "Find out who to ask", and never the name of a dialog. One short line under it says what is there.
-* **Only what works now.** Somebody who may only look is not offered "Say you are going away", and with something shared in front the first
-  row is about that: "Talk about “Launch plan”". The list goes away when another place comes to the front.
+* **Only what works now.** Somebody who may only look is not offered "Say you are going away", and reads "See what everyone was asked" where
+  a teammate who may write reads "Ask everyone a question". With something shared in front the first row is about that: "Talk about “Launch plan”". The list goes away when another place comes to the front.
 * **Never pushed.** It does not open by itself, has no badge and does not count what was tried. Somebody alone is not offered it. The
   welcome mentions it once, only when it has nothing better to offer.
 * **"Try new things for teams…"** opens Settings › Labs at the Team set. It turns nothing on.
 * **Nine is the most.** A new feature takes the place of a line, is named in the line under the job it belongs to, or waits in the command
   bar. Decisions and open questions are in the list of discussions, and the recap of the week opens from the goals.
+* **After an update** the "What's new" note names up to four of these jobs under "New for your team", when they came after the version the
+  person had (`state/newForTeam.ts`). Each opens in one press, and the note leads to the whole list. Nobody working alone sees that part.
 
 ## First steps
 
@@ -412,8 +414,8 @@ A short recap of a week that a person shares with everyone in the place (`frame/
 
 * **The lines come from the work,** in four parts: how far each goal is and which one was reached; what was finished; what was decided; and what is still open, by its day when that is past or within a week, the rest as a number. All of it is
   already shared here. A board keeps no list of when a task was finished, so one counts in the week it last changed, and can be unticked.
-* **What was decided comes from three places:** what was marked as decided in the comments, with the item it is about; what a meeting decided, with
-  the meeting (Schedule's room `schedule-talk`); and the Board's decisions, which are then not counted as tasks. A task labelled "Decision" is one
+* **What was decided comes from four places:** what was marked as decided in the comments, with the item it is about; what a meeting decided, with
+  the meeting (Schedule's room `schedule-talk`); what a poll came to, in the week it closed, unless two answers were level; and the Board's decisions, which are then not counted as tasks. A task labelled "Decision" is one
   once it says when it was decided, came from a workshop, or is in the last column. Until then it is a question, and stays an open task.
 * **Nothing is sent by itself.** Every line can be taken out, and there is a field for a person's own words. Nobody sees any of it before "Share recap".
 * **It is about the work, not about people.** No line says who did a thing, and nothing is counted for a person.

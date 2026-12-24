@@ -40,6 +40,10 @@ describe("toolbarState", () => {
     expect(toolbarState({ ...base, title: "  " }).title).toBeUndefined();
     expect(toolbarState({ ...base, title: "github.com" }).title).toBeUndefined();
     expect(toolbarState({ ...base, url: "mini://newtab", web: false }).title).toBeUndefined();
+    // The tab still carries the title of the page that was there before.
+    expect(toolbarState({ ...base, url: "mini://answers", web: false })).toMatchObject({ text: "Answers" });
+    expect(toolbarState({ ...base, url: "mini://answers", web: false }).title).toBeUndefined();
+    expect(toolbarState({ ...base, url: "mini://compare/1", web: false, title: "Compare 3 pages" }).title).toBe("Compare 3 pages");
     expect(toolbarState(base).color).toBeUndefined();
   });
   it("hands over a bounded page colour only for a loaded web page", () => {
@@ -111,6 +115,12 @@ it("offers a page's dates only where they can be read and Schedule is here", () 
   expect(toolbarMenu({ ...base, dates: true }).find((m) => m.id === "menu:dates")).toEqual({ id: "menu:dates", label: "Add dates from this page…", icon: "cal" });
   expect(toolbarMenu(base).some((m) => m.id === "menu:dates")).toBe(false);
   expect(toolbarMenu({ ...base, dates: true, web: false }).some((m) => m.id === "menu:dates")).toBe(false);
+});
+
+it("offers a booking for Trips only where the page can be read and Trips is here", () => {
+  expect(toolbarMenu({ ...base, booking: true }).find((m) => m.id === "menu:booking")).toEqual({ id: "menu:booking", label: "Add a booking to Trips…", icon: "map" });
+  expect(toolbarMenu(base).some((m) => m.id === "menu:booking")).toBe(false);
+  expect(toolbarMenu({ ...base, booking: true, web: false }).some((m) => m.id === "menu:booking")).toBe(false);
 });
 
 describe("toolbarMenu, Lasso a region (BRW-22)", () => {
@@ -333,8 +343,20 @@ describe("toolbarMenu", () => {
   it("lists the sets of pages that open by themselves with their next time, and the way to add one", () => {
     const m = toolbarMenu({ ...base, sets: [{ id: "g1", name: "Morning", next: "Tomorrow 9:00 AM" }] });
     const at = m.findIndex((e) => e.id === "pageSet:g1");
-    expect(m.slice(at - 1, at + 2)).toMatchObject([{ kind: "title", label: "Opens by itself (1)" }, { label: "Morning", sub: "Tomorrow 9:00 AM" }, { id: "pageSet:new", label: "Open pages at a set time…" }]);
+    expect(m.slice(at - 1, at + 2)).toMatchObject([{ kind: "title", label: "Comes back by itself (1)" }, { label: "Morning", sub: "Tomorrow 9:00 AM" }, { id: "pageSet:new", label: "Open pages at a set time…" }]);
     expect(toolbarMenu({ ...base, canSnooze: false }).some((e) => e.id === "pageSet:new")).toBe(false);
+  });
+  it("puts what comes back by itself under one name that counts it, so a waiting page's title never stands among the commands", () => {
+    const m = toolbarMenu({ ...base, snoozed: [{ id: "t9", title: "Three quiet walks", until: "Today 11:05 AM" }] });
+    const at = m.findIndex((e) => e.id === "unsnooze:t9");
+    expect(m.slice(at - 1, at + 2).map((e) => e.label)).toEqual(["Comes back by itself (1)", "Three quiet walks", "Open pages at a set time…"]);
+    expect(m.filter((e) => e.id === "pageSet:new")).toHaveLength(1);
+    expect(groupOf(base, "pageSet:new")).toBe(MENU_GROUPS.snooze.label);
+  });
+  it("keeps the lists of what was saved and watched together, on every page", () => {
+    const lists = (i: ToolbarInput) => { const m = toolbarMenu(i), at = m.findIndex((e) => e.id === "g:kept"); return m.slice(at + 1, m.findIndex((e, k) => k > at && e.kind)).map((e) => e.label); };
+    expect(lists(base)).toEqual(["Read later", "Collections"]);
+    expect(lists({ ...base, web: false, answers: true, watchesPages: true, watchedPages: true })).toEqual(["Read later", "Collections", "Answers", "Page updates", "Watched pages"]);
   });
   it("Reopen is disabled with nothing closed; snoozed tabs list with their wake time; private tabs offer a close-all", () => {
     expect(toolbarMenu({ ...base, closedCount: 0 }).find((m) => m.id === "menu:reopen")?.disabled).toBe(true);
@@ -356,7 +378,7 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, agentStorage: undefined })).not.toContain("menu:agentStorage");
   });
   it("stays inside what the shell accepts, with every optional entry on", () => {
-    const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", pageCalls: true, lassoRegion: true, markPage: true, makeGuide: true, collect: true, liveCard: true, watchPart: true, tables: true, dates: true, teamPage: true, pick: "Pick this page", comparePages: true, detailsRow: "Fill in your details…", print: "Print…", translate: true, darkPage: true, followSite: true, siteSearch: "Add this site’s search…", canCloseDuplicates: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
+    const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", pageCalls: true, lassoRegion: true, markPage: true, makeGuide: true, collect: true, liveCard: true, watchPart: true, tables: true, dates: true, booking: true, teamPage: true, pick: "Pick this page", comparePages: true, detailsRow: "Fill in your details…", print: "Print…", translate: true, darkPage: true, followSite: true, siteSearch: "Add this site’s search…", canCloseDuplicates: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
     expect(full.length).toBeLessThanOrEqual(TOOLBAR_LIMITS.menu);
     // The shell cuts from the end: the row that closes the private tabs is still there, and in no group.
     expect(full.slice(-2).map((x) => x.id)).toEqual(["s6", "menu:closePrivate"]);
@@ -456,7 +478,11 @@ it.each(["tab-one", null] as const)("preserves the optional address scope %s thr
 describe("toolbarMenu, its groups", () => {
   it("says which rows are about the page and which need words selected on it", () => {
     for (const id of ["menu:openSystem", "page:askPage"]) expect(groupOf(base, id)).toBeDefined();
-    expect(toolbarMenu(base).filter((e) => groupOf(base, e.id) === MENU_GROUPS.selected.label && !e.kind).map((e) => e.id)).toEqual(["page:askSelection", "page:noteSelection", "page:sendSelection", "page:editor", "page:speak"]);
+    expect(toolbarMenu(base).filter((e) => groupOf(base, e.id) === MENU_GROUPS.selected.label && !e.kind).map((e) => e.id)).toEqual(["page:askSelection", "page:noteSelection", "page:sendSelection", "menu:copySource", "menu:copyPassage", "page:editor", "page:speak"]);
+  });
+  it("points selected words out to the team only where there is a team", () => {
+    expect(groupOf({ ...base, teamPage: true }, "menu:teamPassage")).toBe(MENU_GROUPS.selected.label);
+    for (const none of [base, { ...base, teamPage: true, standalone: true }]) expect(toolbarMenu(none).some((e) => e.id === "menu:teamPassage")).toBe(false);
   });
   it("has no group about a page where there is no web page", () => {
     const labels = toolbarMenu({ ...base, web: false, agentStorage: false }).filter((e) => e.fold).map((e) => e.label);

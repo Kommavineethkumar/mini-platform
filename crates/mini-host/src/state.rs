@@ -998,6 +998,21 @@ impl HostState {
         Ok(val)
     }
 
+    /// Update a single app's cached raw `core:app-settings` entry in place when its write advanced
+    /// `kv_app_settings_revision` by 1, preserving all other apps' cached entries across Lab/setting toggles.
+    pub fn update_cached_app_settings(&self, app_id: &str, val: Arc<Value>, before_rev: u64, after_rev: u64) {
+        if let Ok(mut g) = self.caches.app_settings.write() {
+            if g.0 == before_rev && after_rev == before_rev.wrapping_add(1) && g.1.len() <= 256 {
+                g.0 = after_rev;
+                g.1.insert(app_id.to_string(), val);
+            } else {
+                g.0 = after_rev;
+                g.1.clear();
+                g.1.insert(app_id.to_string(), val);
+            }
+        }
+    }
+
     /// Cached live grants for `app_id × capability`, invalidated on grant mutations or earliest expiry.
     pub fn cached_grants_for(&self, app_id: &str, capability: &str) -> MiniResult<Arc<Vec<Grant>>> {
         let rev = self.store.grants_revision();
@@ -1088,42 +1103,6 @@ impl HostState {
             self.store.kv_delete(TEAM_FOLDERS, &workspace)?;
         }
         Ok(())
-    }
-
-    pub fn seed_starter_workspace(&self, ws_id: &str) -> MiniResult<LocalWorkspace> {
-        let missing = || MiniError::new(mini_contract::ErrorCode::NotFound, "That workspace does not exist.");
-        let ws = self.store.workspace_get(ws_id)?.ok_or_else(missing)?;
-        if ws.folder.as_deref().is_some_and(|folder| std::path::Path::new(folder).is_dir()) {
-            return Ok(ws);
-        }
-        let workspaces = self.profile.join("workspaces");
-        let dir = workspaces.join("personal");
-        let io_error = |e: std::io::Error| MiniError::new(mini_contract::ErrorCode::Internal, format!("Could not seed workspace: {e}"));
-        for path in [&workspaces, &dir] {
-            if !path.exists() {
-                std::fs::create_dir_all(path).map_err(io_error)?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).map_err(io_error)?;
-                }
-            }
-        }
-        let dir = dir.canonicalize().unwrap_or(dir);
-        for (name, content) in [
-            ("Welcome to Mini.md", include_str!("starter/welcome.md")),
-            ("Scratchpad.md", include_str!("starter/scratchpad.md")),
-        ] {
-            use std::io::Write;
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join(name)) {
-                Ok(mut file) => file.write_all(content.as_bytes()).map_err(io_error)?,
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {},
-                Err(e) => return Err(io_error(e)),
-            }
-        }
-        let folder = dir.to_string_lossy().into_owned();
-        self.store.workspace_update(ws_id, None, Some(Some(folder.as_str())))?;
-        self.store.workspace_get(ws_id)?.ok_or_else(missing)
     }
 
     pub fn agent_mode(&self) -> String {

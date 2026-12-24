@@ -22,6 +22,7 @@ import { takeStatusDigest } from "./mystatus";
 import { takeCheckinDigest } from "./checkinpad";
 import { takeMatesDigest } from "./mates";
 import { takeChangesDigest } from "./changes";
+import { takeUpdatesDigest } from "./pageupdates";
 import { takeShelfDigest } from "./teamshelf";
 import { takeTeamDigest } from "./teamcard";
 
@@ -53,7 +54,7 @@ export function clip(text: string, n: number): string {
 export function prettyAction(id: string): string {
   const parts = id.replace(/\.v\d+$/i, "").split(/[._-]+/).filter(Boolean);
   const s = parts.join(" ");
-  return s ? s[0]!.toUpperCase() + s.slice(1) : id;
+  return s ? s[0].toUpperCase() + s.slice(1) : id;
 }
 
 export function plural(n: number, one: string, many = `${one}s`): string {
@@ -200,9 +201,10 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
   const checkin = takeCheckinDigest(mates.rest);
   const changes = takeChangesDigest(checkin.rest);
   const shelf = takeShelfDigest(changes.rest);
-  const held = takeToPhone(shelf.rest);
+  const pages = takeUpdatesDigest(shelf.rest);
+  const held = takeToPhone(pages.rest);
   const day = takeTodayDigest(held.rest);
-  const status = { rest: day.rest, today: day.digest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest, mystatus: mystatus.digest, mates: mates.digest, checkin: checkin.digest, changes: changes.digest, shelf: shelf.digest };
+  const status = { rest: day.rest, today: day.digest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest, mystatus: mystatus.digest, mates: mates.digest, checkin: checkin.digest, changes: changes.digest, shelf: shelf.digest, pageupdates: pages.digest };
   const relayRaw = isObj(s.relayShell) ? s.relayShell : null;
   const relayShell = relayRaw && typeof relayRaw.relaySession === "string" && relayRaw.relaySession
     ? {
@@ -241,7 +243,7 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
     tophone: status.tophone,
     today: status.today,
     phonepad: status.phonepad,
-    team: status.team, mystatus: status.mystatus, mates: status.mates, checkin: status.checkin, changes: status.changes, shelf: status.shelf,
+    team: status.team, mystatus: status.mystatus, mates: status.mates, checkin: status.checkin, changes: status.changes, shelf: status.shelf, pageupdates: status.pageupdates,
   };
 }
 
@@ -598,7 +600,7 @@ export function coerceForm(fields: FormField[], values: FormValues): CoerceResul
     const path=f.path??[f.key];
     let target=nested;
     for(const key of path.slice(0,-1)) {if(!isObj(target[key]))target[key]={};target=target[key] as Record<string,unknown>;}
-    target[path[path.length-1]!]=input[f.key];
+    target[path[path.length-1]]=input[f.key];
   }
   return {ok:true,input:nested};
 }

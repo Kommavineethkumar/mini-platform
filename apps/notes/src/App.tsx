@@ -41,7 +41,7 @@ import { useSurface } from "./labs/useSurface";
 import { useBaton, useBatonState } from "./labs/useBaton";
 import { BriefSlot, useBrief, useBriefPanel } from "./ui/Brief";
 import { collabApi } from "./ui/collabApi";
-import { useNoteHistory } from "./ui/NoteHistory";
+import { useNoteHistory, UNDO_RESTORE } from "./ui/NoteHistory";
 import { ROOM_OPTS } from "./ui/collabApi";
 import { useCopyActions, usePeersByNote, useRoomSync, type CollabRefs } from "./ui/useCollabSession";
 import { useTrashActions } from "./ui/useTrashActions";
@@ -125,7 +125,7 @@ function wordCount(t: string): number {
   let inWord = false;
   for (let i = 0; i < t.length; i++) {
     const c = t.charCodeAt(i);
-    const ws = c === 32 || (c >= 9 && c <= 13) || (c >= 160 && UNICODE_WS.test(t[i]!));
+    const ws = c === 32 || (c >= 9 && c <= 13) || (c >= 160 && UNICODE_WS.test(t[i]));
     if (ws) inWord = false;
     else if (!inWord) { inWord = true; count++; }
   }
@@ -300,7 +300,7 @@ export function App() {
   /** The organisation a note here can be published to (orgPage.ts): a team workspace's own. A personal workspace has none. */
   const publishOrg = team || personalCopy ? ctx?.org : undefined;
   const [publishing, setPublishing] = useState<PublishTarget | null>(null);
-  const readOnly = team && !personalCopy && (room ? rs.readOnly : !scope!.capabilities.canWrite);
+  const readOnly = team && !personalCopy && (room ? rs.readOnly : !scope.capabilities.canWrite);
   const readOnlyRef = useRef(readOnly); readOnlyRef.current = readOnly;
 
   const openingRead = useRef<NoteReading>();
@@ -376,6 +376,7 @@ export function App() {
   const order = <T extends Note>(list: T[]): T[] => arrangeNotes(list, roomRef.current?.view().arrangement.pinned, sortBy());
   /** The version an edit of `id` is made on: the room refuses it if a newer one has landed meanwhile. */
   const ifSeqFor = (id: string): number | undefined => { const e = roomRef.current?.get(id); return !e ? undefined : e.pending ? sync.baseFor(id)?.seq : e.seq; };
+  const undoRestore = useRef(async () => {});
   const keepsPast = useRef<ReturnType<typeof useNotePast>>();
   const use = (r: NotesRoom | null) => { roomRef.current = r; sync.attach(r); store.current = r ? keepsPast.current?.keeping(roomStore(r, ifSeqFor), r) ?? roomStore(r, ifSeqFor) : api; setRoom(r); };
   const unsynced = (id: string) => pending.current !== null || saving.current || !!roomRef.current?.get(id)?.pending;
@@ -746,6 +747,7 @@ export function App() {
     const offParams = mini.on("command", ({ name, args }) => {
       if (name === "view.params") { applyParams(args); void onceOnly(args, false); }
       else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO && !putAnswerRef.current.undo() && !cardsRef.current.undo() && !pageDropRef.current.undo() && !listAgainRef.current.undo() && !keepsPast.current?.undo(roomRef.current)) void acts.current.undoDelete();
+      else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO_RESTORE) void undoRestore.current();
     });
     // Notes' rows in Mini's sidebar: clicking one opens it here (ui/useSideRows.ts); its menu pins, unpins or renames it.
     // Kin (kinOpen.ts): `kin` is a closed note on a pulled thread, which may have no row now. It opens only from a personal
@@ -1384,6 +1386,7 @@ export function App() {
     shared: notePast.past && notePast.versions && room ? { past: notePast.past, versions: notePast.versions, place: scopeName(room.scope), fixed: readOnly || !!conflict, write: onInput } : undefined,
     sel, selId, current, draft, save, heldNamed: baton.heldNamed, flush, upsert, batonSaved, setDraft, setSave, setSaveErr, setError });
   const { revisions } = history;
+  undoRestore.current = history.undoRestore;
 
   const keyActs = useRef({ startNew, flush, setMode });
   useEffect(() => {
@@ -1709,7 +1712,7 @@ export function App() {
           onPublish={publishOrg ? () => { if (current && publishOrg) setPublishing({ id: current.id, title: (draftTitle || "Untitled").slice(0, 200), text: withoutFilePlaces(draft), org: publishOrg, workspace: mini.context?.workspace }); } : undefined}
           onAddToTask={canAddWork({ at: ctx, saved: !!current && sel.kind === "note", teamNote: team && !personalCopy && !!room }) ? () => void addToTask() : undefined}
           onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: withoutFilePlaces(draft) }); setBriefOwner(briefIdentity); }}
-          surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff} changeTicked={(...change) => { cards.forget(); listAgain.change(...change); }} tickTodo={todos.tick} onConnections={connections.show}
+          surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff} changeWithUndo={(...change) => { cards.forget(); return listAgain.change(...change); }} tickTodo={todos.tick} onConnections={connections.show}
           taskTitleCopy={<TaskTitleCopy source={taskTitleSource()} readSource={taskTitleSource} />}
           dayStrip={<>{today.strip ?? teamToday.strip}{bringBack.strip}</>} onBringBack={bringBack.start} going={goThrough.way}
           sharedChanges={since.line && !conflict ? <SinceRead key={since.line.id} line={since.line} draft={draft} onClose={closeSince} /> : shownChanges && <SharedNoteChanges key={navigation.current} pair={shownChanges} readPair={readChanges} />}

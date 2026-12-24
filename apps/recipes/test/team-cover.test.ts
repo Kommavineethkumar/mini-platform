@@ -100,15 +100,15 @@ describe("in one room", () => {
     await sam.askCover(ITEM, times, inDays(3));
     await tick();
     expect(Object.keys(net.entries.get(coverId(ITEM, "usr_sam"))?.value as object).sort()).toEqual(["by", "day", "id", "kind", "schedule", "tz", "until", "v"]);
-    await expect(sam.skipsOwn(sam.covers()[0]!)).rejects.toThrow("Nobody covers for you");
-    await kim.coverFor(kim.covers()[0]!);
+    await expect(sam.skipsOwn(sam.covers()[0])).rejects.toThrow("Nobody covers for you");
+    await kim.coverFor(kim.covers()[0]);
     await tick();
     expect(lee.covers()[0]).toMatchObject({ by: "Sam", skips: false, who: { by: "Kim", mine: false } });
-    await sam.skipsOwn(sam.covers()[0]!);
+    await sam.skipsOwn(sam.covers()[0]);
     await tick();
     expect(lee.covers()[0]).toMatchObject({ skips: true, who: { by: "Kim" } });
     // Back early: the ask goes, and with it the yes.
-    await sam.stopCover(sam.covers()[0]!);
+    await sam.stopCover(sam.covers()[0]);
     await tick();
     expect(kim.covers()).toEqual([]);
   });
@@ -121,30 +121,30 @@ describe("in one room", () => {
     await kim.offerCover(ITEM, "usr_sam");
     await sam.askCover(ITEM, times, inDays(3));
     await tick();
-    await kim.coverFor(kim.covers()[0]!);
+    await kim.coverFor(kim.covers()[0]);
     await tick();
-    await sam.skipsOwn(sam.covers()[0]!);
-    await kim.stopCovering(kim.covers()[0]!);
-    await sam.stopCover(sam.covers()[0]!);
+    await sam.skipsOwn(sam.covers()[0]);
+    await kim.stopCovering(kim.covers()[0]);
+    await sam.stopCover(sam.covers()[0]);
     expect(said).toEqual(["shared it", "offered to cover for a teammate", "asked for cover", "covers for a teammate"].map((w) => `${w}: Weekly summary`));
   });
   it("of two who say yes at once one covers, and the other is told and turns nothing on", async () => {
     const { sam, kim, lee } = await three();
     await sam.askCover(ITEM, times, inDays(3));
     await tick();
-    const got = await Promise.allSettled([kim.coverFor(kim.covers()[0]!), lee.coverFor(lee.covers()[0]!)]);
+    const got = await Promise.allSettled([kim.coverFor(kim.covers()[0]), lee.coverFor(lee.covers()[0])]);
     await tick();
     expect(got.map((g) => g.status).sort()).toEqual(["fulfilled", "rejected"]);
     const who = sam.covers()[0]?.who?.by;
     expect(got.map((g) => g.status === "fulfilled")).toEqual([who === "Kim", who === "Lee"]);
     const late = who === "Kim" ? lee : kim;
     const first = who === "Kim" ? kim : lee;
-    await expect(first.coverFor(first.covers()[0]!)).rejects.toThrow("You cover for Sam already."); // in another window
-    await expect(late.coverFor(late.covers()[0]!)).rejects.toThrow(`${who} said yes first, so nothing was turned on here.`);
+    await expect(first.coverFor(first.covers()[0])).rejects.toThrow("You cover for Sam already."); // in another window
+    await expect(late.coverFor(late.covers()[0])).rejects.toThrow(`${who} said yes first, so nothing was turned on here.`);
     // Once the first one stops, the other can.
-    await first.stopCovering(sam.covers()[0]!);
+    await first.stopCovering(sam.covers()[0]);
     await tick();
-    await late.coverFor(late.covers()[0]!);
+    await late.coverFor(late.covers()[0]);
     await tick();
     expect(sam.covers()[0]?.who?.by).toBe(who === "Kim" ? "Lee" : "Kim");
   });
@@ -152,13 +152,13 @@ describe("in one room", () => {
     const { sam, kim, live } = await three();
     await sam.askCover(ITEM, times, inDays(3));
     await tick();
-    const read = kim.covers()[0]!;
+    const read = kim.covers()[0];
     await sam.askCover(ITEM, times, inDays(5));
     await tick();
     await expect(kim.coverFor(read)).rejects.toThrow("Sam does not ask for cover any more");
     await sam.stop(ITEM);
     await tick();
-    await expect(kim.coverFor(kim.covers()[0]!)).rejects.toThrow("not shared any more");
+    await expect(kim.coverFor(kim.covers()[0])).rejects.toThrow("not shared any more");
     expect(live().some((id) => id.startsWith("covers~"))).toBe(false);
   });
   it("without a connection nothing is asked, promised or taken back, and nothing waits to go later", async () => {
@@ -167,7 +167,7 @@ describe("in one room", () => {
     await tick();
     const before = live();
     net.offline("usr_kim", true); net.offline("usr_sam", true);
-    for (const go of [kim.coverFor(kim.covers()[0]!), kim.offerCover(ITEM, "usr_sam"), sam.askCover(ITEM, times, inDays(4)), sam.stopCover(sam.covers()[0]!)]) await expect(go).rejects.toThrow("You are not connected");
+    for (const go of [kim.coverFor(kim.covers()[0]), kim.offerCover(ITEM, "usr_sam"), sam.askCover(ITEM, times, inDays(4)), sam.stopCover(sam.covers()[0])]) await expect(go).rejects.toThrow("You are not connected");
     net.offline("usr_kim", false); net.offline("usr_sam", false);
     await tick();
     expect(live()).toEqual(before);
@@ -178,12 +178,12 @@ describe("in one room", () => {
     await sam.askCover(ITEM, times, inDays(3));
     await tick();
     net.refuse = true;
-    await expect(kim.coverFor(kim.covers()[0]!)).rejects.toThrow("could not be changed");
+    await expect(kim.coverFor(kim.covers()[0])).rejects.toThrow("could not be changed");
     net.refuse = false;
     expect(kim.covers()[0]).not.toHaveProperty("who");
     const viewer = await as(net, "usr_vi", "Vi", "viewer");
     expect(viewer.covers()).toHaveLength(1);
-    await expect(viewer.coverFor(viewer.covers()[0]!)).rejects.toThrow("not change it");
+    await expect(viewer.coverFor(viewer.covers()[0])).rejects.toThrow("not change it");
   });
 });
 
@@ -226,19 +226,19 @@ describe("a cover that stops or fails", () => {
     const { net, sam, kim, lee } = await three();
     await sam.askCover(ITEM, times, inDays(3));
     await tick();
-    await kim.coverFor(kim.covers()[0]!);
+    await kim.coverFor(kim.covers()[0]);
     await tick();
-    await sam.skipsOwn(sam.covers()[0]!);
+    await sam.skipsOwn(sam.covers()[0]);
     await tick();
-    await expect(lee.tellCover(lee.covers()[0]!, { on: false, at: 1 })).rejects.toThrow("You do not cover for Sam any more.");
-    await kim.tellCover(kim.covers()[0]!, { on: true, trouble: "fails" });
+    await expect(lee.tellCover(lee.covers()[0], { on: false, at: 1 })).rejects.toThrow("You do not cover for Sam any more.");
+    await kim.tellCover(kim.covers()[0], { on: true, trouble: "fails" });
     await tick();
     expect(sam.covers()[0]).toMatchObject({ who: { by: "Kim" }, word: { trouble: "fails" }, skips: true });
-    await kim.tellCover(kim.covers()[0]!, { on: false, at: Date.now() });
+    await kim.tellCover(kim.covers()[0], { on: false, at: Date.now() });
     await tick();
     expect(sam.covers()[0]).toMatchObject({ stopped: { by: "Kim", mine: false }, skips: true });
     expect(JSON.stringify(net.log)).not.toMatch(/private|rt_|secret label/);
-    await lee.coverFor(lee.covers()[0]!);
+    await lee.coverFor(lee.covers()[0]);
     await tick();
     expect(sam.covers()[0]).toMatchObject({ who: { by: "Lee" } });
     expect(sam.covers()[0]).not.toHaveProperty("stopped");

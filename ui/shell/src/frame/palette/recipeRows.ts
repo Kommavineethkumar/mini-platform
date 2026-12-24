@@ -1,12 +1,13 @@
 // A recipe by typing it, with its details, and commands for routines: Recipes answers with them as its own things
 // (`launcher.search`, picker/appThings.ts; apps/recipes/src/typedRows.ts). What Return does with them must be about the words as
 // they are typed now, and nobody should meet the same recipe twice, so this puts them in the list. Pure.
+import * as MINI from "@mini/types/appIds";
 import type { CrossHit } from "../../state/crossSearch";
 import { titleMatch, type PaletteItem } from "../../state/rank";
 import { thingGroupKey, thingOf } from "../picker/appThings";
 import type { PaletteGroup } from "./bar";
 
-const RECIPES_APP = "dev.mini.recipes";
+const RECIPES_APP = MINI.recipes;
 export const SAID_GROUP_KEY = `${thingGroupKey(RECIPES_APP)}:said`;
 /** As the app writes it (`keyOf` there): the words a row was made for are its one keyword. */
 const keyOf = (query: string): string => query.trim().replace(/\s+/g, " ").slice(0, 120).trim();

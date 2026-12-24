@@ -35,7 +35,7 @@ describe("Board widgets", () => {
     expect(checkWidgetData(w)).toBeNull();
     expect(w.items!.map((i) => i.id)).toEqual(["t2", "t5", "t1"]);
     expect(w.items![0]).toMatchObject({ tint: "danger", subtitle: "Overdue 2 days · Priya Raman", open: { app: "dev.mini.teamboard", view: "main", params: { task: "t2" } } });
-    expect(w.items![1]!.tint).toBe("warn");
+    expect(w.items![1].tint).toBe("warn");
     expect(w).toMatchObject({ value: 3, subtitle: "due, 1 overdue", glance: { text: "3 due, 1 overdue", icon: "flag" } });
     expect(w.footer).toBeUndefined();
     expect(dueSoonWidget(board([task("t4", "todo", "2026-12-30")]), { days: 3 }, NOW)).toMatchObject({ kind: "empty" });
@@ -45,9 +45,9 @@ describe("Board widgets", () => {
   });
 
   it("My open tasks: not done, due first", () => {
-    const w = myOpenWidget(board([task("a", "todo", null, ME, 1), task("b", "doing", "2026-11-20"), task("c", "done", "2026-11-01")]), undefined, NOW);
+    const w = myOpenWidget(board([task("a", "todo", null, ME, 1), task("b", "doing", "2026-11-20"), task("c", "done", "2026-11-01"), task("d", "todo", "2027-11-20")]), undefined, NOW);
     expect(checkWidgetData(w)).toBeNull();
-    expect(w.items!.map((i) => [i.id, i.subtitle])).toEqual([["b", "Due 20 Nov · Doing"], ["a", undefined]]);
+    expect(w.items!.map((i) => [i.id, i.subtitle])).toEqual([["b", "Due 20 Nov · Doing"], ["d", "Due 20 Nov 2027"], ["a", undefined]]);
     expect(myOpenWidget(board([]), undefined, NOW)).toMatchObject({ kind: "empty" });
     expect(checkWidgetData(myOpenWidget(board([]), undefined, NOW))).toBeNull();
   });

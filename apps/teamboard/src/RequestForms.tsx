@@ -4,21 +4,25 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Badge, Banner, Button, Checkbox, Chip, DateField, Dialog, Disclosure, Empty, ErrorNote, Field, Icon, IconButton, ListRow, MenuItem, MenuSep, Popover, Select, TextArea, ago, useFieldId } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import type { FieldDef, FieldValues, Person, Task } from "./core";
+import { itemLink } from "@mini/types/itemLink";
+import type { BoardData, Ctx, FieldDef, FieldValues, Person, Task } from "./core";
 import { FieldControl } from "./fields";
 import {
   ABOUT_MAX, ASK_KINDS, CHOICE_MAX, LABEL_MAX, LONG_MAX, MAX_ASKS, MAX_CHOICES, NAME_MAX, STARTS, TAG_MAX, TITLE_MAX, YES,
-  answerProblems, blankForm, draftOf, draftProblems, formWords, newAsk, requestTask, seenBy, tooLong, untouched,
+  FORM_MOVED_ON, FORM_NOT_SENT, addedAsk, answerProblems, blankForm, draftOf, draftProblems, formWords, requestTask, seenBy, tooLong, untouched,
   type Answers, type AskDraft, type AskKind, type FormAsk, type FormDraft, type Named, type RequestForm,
 } from "./forms";
+import { OtherTeams } from "./OtherTeams";
+import { factsOf, fitsStill, lookAgain, openThere, sendToOther, whereWords, type OtherBoard } from "./otherForms";
 import { shortDay } from "./plan";
-import type { NewTask } from "./portal";
+import { onlyHere } from "./offlineBoard";
+import { APP_ID, type NewTask } from "./portal";
 import type { FormPlace, FormStore } from "./useForms";
 import type { TakeBack } from "./useSavedViews";
-import { useTakeBack } from "./useTakeBack";
 import "./requestForms.css";
 
 export interface RequestFormsProps {
+  ctx: Ctx;
   store: FormStore;
   /** The board's project or workspace, by name. */
   place: string;
@@ -30,27 +34,64 @@ export interface RequestFormsProps {
   /** This person may add tasks here. */
   canWrite: boolean;
   tasks: readonly Task[];
-  /** The form to open first, when a link or a command named one. */
-  start?: string | null;
+  /** The form to open first, when a link named one. Another object is another press, also for the same form. */
+  start?: { start: string | null };
   /** Makes the task. Throws, with the reason in words, when it was not made. */
   onSend: (task: NewTask, form: RequestForm) => Promise<Task>;
+  /** The id a task that was made without a connection has, once it is sent. */
+  sentAs?: (task: string) => string | undefined;
   onOpen: (task: string) => void;
   onClose: () => void;
 }
-type At = { is: "list" } | { is: "fill"; id: string } | { is: "edit"; id: string | null } | { is: "sent"; task: Task; form: RequestForm };
+/** A form of another board, with that board as it was when the form was opened. `follows`: the request that was sent is followed. */
+interface There { at: OtherBoard; data: BoardData; me: string; follows?: boolean }
+type At = { is: "list" } | { is: "fill"; id: string } | { is: "edit"; id: string | null } | { is: "sent"; task: Task; form: RequestForm; there?: There } | { is: "others" } | { is: "ask"; form: RequestForm; there: There; /** That team removed it meanwhile. */ gone?: boolean };
 
+/** A link that opens the form for a teammate who can open this board. It holds ids and no name. */
+const copyLink = (form: RequestForm, ctx: Ctx) => {
+  const text = itemLink({ app: APP_ID, key: form.id, workspace: ctx.workspace, ...(ctx.project ? { project: ctx.project } : {}) }), no = () => mini.ui.toastError("Could not copy the link.");
+  if (!text || !navigator.clipboard?.writeText) { no(); return; }
+  navigator.clipboard.writeText(text).then(() => mini.ui.toast(`Link to “${form.name}” copied. It opens for people who can open this board.`), no);
+};
 const askAccess = (item: string) => mini.collab?.who?.({ item, ask: true });
 
 export function RequestForms(p: RequestFormsProps) {
-  const [at, setAt] = useState<At>(() => (p.start ? { is: "fill", id: p.start } : { is: "list" }));
-  useEffect(() => { if (p.start) setAt({ is: "fill", id: p.start }); }, [p.start]);
-  const list = () => setAt({ is: "list" });
+  const [at, setAt] = useState<At>(() => (p.start?.start ? { is: "fill", id: p.start.start } : { is: "list" })), first = useRef(p.start);
+  // A link pressed while this is open. One that is being filled in or written stays, with what was typed.
+  useEffect(() => {
+    const id = p.start?.start;
+    if (!id || p.start === first.current) return;
+    first.current = p.start;
+    if (at.is === "list" || at.is === "others" || at.is === "sent") setAt({ is: "fill", id });
+    else if (at.is !== "fill" || at.id !== id) mini.ui.toast("Close this form first, then open the link again.");
+  }, [p.start]);
+  const list = () => setAt({ is: "list" }), others = () => setAt({ is: "others" });
+  /** The same screens for another board: its people, columns and fields, and its task when the request is sent. */
+  const over = ({ at: b, data, me }: There): RequestFormsProps => ({ ...p, ...factsOf(data), place: whereWords(b.target, p.ctx), meId: me, canWrite: true, onOpen: (task) => { p.onClose(); openThere(b.target, task, (o) => mini.ui.openView(o)); } });
   const place: FormPlace = useMemo(() => ({ columns: p.addTo, people: p.people }), [p.addTo, p.people]);
+  // A screen somebody writes in stays while the room behind it opens again, as it does when their role or the project's name changes.
+  const held = useRef<At | null>(null), stays = held.current === at;
   const form = at.is === "fill" || at.is === "edit" ? p.store.list.find((f) => f.id === at.id) : undefined;
-  if (at.is === "fill" && (form || p.store.known)) return <FillForm key={at.id} p={p} form={form} onBack={list} onSent={(task, sent) => setAt({ is: "sent", task, form: sent })} />;
-  if (at.is === "edit" && p.store.mayWrite) return <EditForm key={at.id ?? "new"} p={p} place={place} form={form} onBack={list} />;
-  if (at.is === "sent") return <Sent p={p} task={p.tasks.find((t) => t.id === at.task.id) ?? at.task} form={at.form} onAgain={list} />;
-  return <FormList p={p} place={place} onFill={(id) => setAt({ is: "fill", id })} onEdit={(id) => setAt({ is: "edit", id })} />;
+  if (at.is === "fill" && (form || p.store.known || stays)) { held.current = at; return <FillForm key={at.id} p={p} form={form} onBack={list} onSent={(task, sent) => setAt({ is: "sent", task, form: sent })} />; }
+  if (at.is === "edit" && (p.store.mayWrite || stays)) { held.current = at; return <EditForm key={at.id ?? "new"} p={p} place={place} form={form} onBack={list} />; }
+  if (at.is === "sent") return at.there ? <Sent p={over(at.there)} task={at.task} form={at.form} there={at.there} onAgain={others} /> : <Sent p={p} task={p.tasks.find((t) => t.id === (p.sentAs?.(at.task.id) ?? at.task.id)) ?? at.task} form={at.form} onAgain={list} />;
+  if (at.is === "others") return <OtherTeams ctx={p.ctx} onBack={list} onClose={p.onClose} onPick={(b, picked, data, me) => setAt({ is: "ask", form: picked, there: { at: b, data, me } })} onOpen={(r) => { p.onClose(); openThere(r.target, r.task.id, (o) => mini.ui.openView(o)); }} />;
+  if (at.is === "ask") {
+    const { there, form: theirs } = at, now = { ...there };
+    return <FillForm key={theirs.id} elsewhere form={at.gone ? undefined : theirs} onBack={others} onSent={(task, sent) => setAt({ is: "sent", task, form: sent, there: now })}
+      p={{ ...over(there), onSend: async (task, form) => {
+        // That board is not followed here, so it is looked at again before anything is added to it.
+        const seen = await lookAgain(there.at.target, form.id), open = !!seen.form && !seen.form.shut;
+        if (!open || seen.form?.at !== form.at || !fitsStill(task, seen.data)) {
+          setAt({ is: "ask", form: seen.form ?? form, there: { ...there, data: seen.data }, gone: !seen.form });
+          throw new Error(open ? FORM_MOVED_ON : FORM_NOT_SENT);
+        }
+        const made = await sendToOther(there.at.target, seen.data, task, form, there.me);
+        now.follows = made.follows;
+        return made.task;
+      } }} />;
+  }
+  return <FormList p={p} place={place} onOthers={others} onFill={(id) => setAt({ is: "fill", id })} onEdit={(id) => setAt({ is: "edit", id })} />;
 }
 
 const isDone = (t: Task, doneColumn: string | undefined): boolean => !!doneColumn && t.column === doneColumn;
@@ -63,15 +104,15 @@ function useMyRequests(p: RequestFormsProps): { task: Task; form: string; at: nu
   }, [p.tasks, p.store.requests, p.meId, p.doneColumn]);
 }
 
-function FormList({ p, place, onFill, onEdit }: { p: RequestFormsProps; place: FormPlace; onFill: (id: string) => void; onEdit: (id: string | null) => void }) {
-  const { store } = p, { list, mayWrite } = store, mine = useMyRequests(p), takeBack = useTakeBack();
+function FormList({ p, place, onOthers, onFill, onEdit }: { p: RequestFormsProps; place: FormPlace; onOthers: () => void; onFill: (id: string) => void; onEdit: (id: string | null) => void }) {
+  const { store } = p, { list, mayWrite } = store, mine = useMyRequests(p);
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null), picked = menu && list.find((f) => f.id === menu.id);
   const open = useMemo(() => {
     const n = new Map<string, number>();
     for (const t of p.tasks) { const r = store.requests.get(t.id); if (r && !isDone(t, p.doneColumn)) n.set(r.form.id, (n.get(r.form.id) ?? 0) + 1); }
     return n;
   }, [p.tasks, store.requests, p.doneColumn]);
-  const change = async (what: Promise<TakeBack | null>, words: string) => { const back = await what; if (back) takeBack(words, back); };
+  const change = async (what: Promise<TakeBack | null>, words: string) => { const back = await what; if (back) store.told(words, back); };
   const then = (what: () => void) => () => { setMenu(null); what(); };
   const team = p.place || "this team";
   return (
@@ -100,10 +141,12 @@ function FormList({ p, place, onFill, onEdit }: { p: RequestFormsProps; place: F
             <li key={task.id}><ListRow icon={done ? "check" : "kanban"} title={task.title} sub={`${form} · ${ago(at)}`} trail={<Badge kind={done ? "ok" : "neutral"}>{p.columns.find((c) => c.id === task.column)?.name ?? "On the board"}</Badge>} onClick={() => p.onOpen(task.id)} /></li>
           ))}</ul>
         </section>}
+        <ul class="rf-list rf-others"><li><ListRow icon="users" title="Ask another team" sub="Forms of the other boards you can add tasks to, and what you asked them for" trail={<Icon name="right" size={14} />} onClick={onOthers} /></li></ul>
       </div>
       {menu && picked && (
         <Popover x={menu.x} y={menu.y} width={220} label={`${picked.name}: more`} onClose={() => setMenu(null)}>
           <MenuItem icon="edit" onClick={then(() => onEdit(picked.id))}>Change this form</MenuItem>
+          <MenuItem icon="link" onClick={then(() => copyLink(picked, p.ctx))}>Copy link</MenuItem>
           <MenuItem icon={picked.shut ? "check" : "pause"} onClick={then(() => void change(store.shut(picked, !picked.shut), picked.shut ? `“${picked.name}” takes requests again` : `“${picked.name}” takes no requests for now`))}>{picked.shut ? "Take requests again" : "Stop taking requests"}</MenuItem>
           <MenuSep />
           <MenuItem icon="trash" danger onClick={then(() => void change(store.remove(picked), `Removed “${picked.name}”. Its tasks stay on the board.`))}>Remove for everyone</MenuItem>
@@ -139,7 +182,7 @@ const toFirstWrong = (box: HTMLElement | null) => requestAnimationFrame(() => {
   (el?.matches(".rf-pick") ? el.querySelector<HTMLElement>("input") : el)?.focus();
 });
 
-function FillForm({ p, form: now, onBack, onSent }: { p: RequestFormsProps; form: RequestForm | undefined; onBack: () => void; onSent: (task: Task, form: RequestForm) => void }) {
+function FillForm({ p, form: now, elsewhere, onBack, onSent }: { p: RequestFormsProps; /** It is on another board than the one behind it. */ elsewhere?: boolean; form: RequestForm | undefined; onBack: () => void; onSent: (task: Task, form: RequestForm) => void }) {
   // One that a teammate takes away stays on screen, so that nothing typed is lost.
   const last = useRef(now), first = useRef(now?.at);
   if (now) last.current = now;
@@ -157,7 +200,9 @@ function FillForm({ p, form: now, onBack, onSent }: { p: RequestFormsProps; form
   );
   const { task, column, give } = requestTask(form, answers, { columns: p.addTo, people: p.people });
   const wrong = answerProblems(form, answers, p.today), missing = p.required.filter((d) => { const v = fields[d.id]; return v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length); });
-  const long = tooLong(task.notes ?? ""), closed = !now || !!now.shut, may = p.canWrite && !closed;
+  const long = tooLong(task.notes ?? ""), open = now && !now.shut ? now : undefined, may = p.canWrite && !!open;
+  // While the forms are read again nothing is known of this one: it cannot be sent, and nobody is told that it is gone.
+  const closed = !open && (elsewhere || p.store.known);
   const send = async () => {
     if (sending.current || !may) return;
     setTried(true); setError("");
@@ -171,13 +216,13 @@ function FillForm({ p, form: now, onBack, onSent }: { p: RequestFormsProps; form
   };
   const goes = [column && `It goes to ${column.name}`, give && `${give.id === p.meId ? "you" : give.name} ${give.id === p.meId ? "get" : "gets"} it`].filter(Boolean).join(" and ");
   return (
-    <Dialog title={form.name} sub={form.about} width={520} onClose={p.onClose} typed={busy ? undefined : [answers, fields]}
-      footer={<><Button disabled={busy} onClick={onBack}>Back</Button><span class="grow" />{p.canWrite && <Button kind="primary" busy={busy} disabled={closed} onClick={() => void send()}>Send request</Button>}</>}>
+    <Dialog title={form.name} sub={elsewhere ? [`For ${p.place}`, form.about].filter(Boolean).join(". ") : form.about} width={520} onClose={p.onClose} typed={busy ? undefined : [answers, fields]}
+      footer={<><Button disabled={busy} onClick={onBack}>Back</Button><span class="grow" />{p.canWrite && <Button kind="primary" busy={busy} disabled={!open} onClick={() => void send()}>Send request</Button>}</>}>
       <div ref={box} class="rf">
         {!p.canWrite && <NoSending place={p.place} />}
         {p.canWrite && closed && <Banner tone="warn" icon="pause">{now ? "This form takes no requests for now." : "Somebody removed this form while it was open. What you wrote is still here to copy."}</Banner>}
-        {may && now.at !== first.current && <Banner role="note">This form was changed while it was open. Check your answers before you send them.</Banner>}
-        <p class="rf-seen"><Icon name="users" size={14} /><span>{goes && `${goes}. `}{seenBy(p.place)}{mini.collab && <> <button type="button" class="rf-link" onClick={() => mini.collab?.who?.({ item: form.name })}>See who that is</button></>}</span></p>
+        {may && open.at !== first.current && <Banner role="note">This form was changed while it was open. Check your answers before you send them.</Banner>}
+        <p class="rf-seen"><Icon name="users" size={14} /><span>{goes && `${goes}. `}{seenBy(p.place)}{mini.collab && !elsewhere && <> <button type="button" class="rf-link" onClick={() => mini.collab?.who?.({ item: form.name })}>See who that is</button></>}</span></p>
         {form.asks.map((a) => <div key={a.id} data-wrong={tried && wrong[a.id] ? "" : undefined}><AskControl ask={a} value={answers[a.id] ?? ""} error={tried ? wrong[a.id] : undefined} today={p.today} disabled={busy || !p.canWrite} onInput={(v) => setAnswers((x) => ({ ...x, [a.id]: v }))} /></div>)}
         {p.canWrite && p.required.map((d) => { const id = `rf-${d.id}`, bad = tried && missing.includes(d); return (
           <div class="quick-f" key={d.id} data-wrong={bad ? "" : undefined}>
@@ -193,16 +238,18 @@ function FillForm({ p, form: now, onBack, onSent }: { p: RequestFormsProps; form
   );
 }
 
-function Sent({ p, task, form, onAgain }: { p: RequestFormsProps; task: Task; form: RequestForm; onAgain: () => void }) {
+function Sent({ p, task, form, there, onAgain }: { p: RequestFormsProps; task: Task; form: RequestForm; there?: There; onAgain: () => void }) {
   const column = p.columns.find((c) => c.id === task.column)?.name, who = p.people.find((x) => `user:${x.id}` === task.assignee || x.id === task.assignee);
   const facts = [column && `In ${column}`, who && `Given to ${who.id === p.meId ? "you" : who.name}`, task.due && `Due ${shortDay(task.due)}`].filter(Boolean).join(" · ");
+  const waits = onlyHere(task.id);
   return (
-    <Dialog title="Your request is on the board" sub={form.name} width={440} onClose={p.onClose} first=".df .btn.primary"
+    <Dialog title={waits ? "Your request waits here" : there ? `Your request is on the ${p.place} board` : "Your request is on the board"} sub={form.name} width={440} onClose={p.onClose} first=".df .btn.primary"
       footer={<><Button onClick={onAgain}>Ask for something else</Button><span class="grow" /><Button onClick={() => p.onOpen(task.id)}>Open the task</Button><Button kind="primary" onClick={p.onClose}>Done</Button></>}>
       <div class="rf rf-sent">
-        <p class="rf-sent-t"><Icon name="check" size={16} /><strong>{task.title}</strong></p>
+        <p class={`rf-sent-t${waits ? " waits" : ""}`}><Icon name={waits ? "cloudoff" : "check"} size={16} /><strong>{task.title}</strong></p>
         {facts && <p class="muted">{facts}</p>}
-        <p>You follow this task now. Mini tells you when it moves, changes hands, gets a comment or is finished, and it stays under Your requests here.</p>
+        <p>{waits ? "You are offline. It goes to the board as soon as you are online again, and you follow it from then on." : there && !there.follows ? "You do not follow this task yet. Open it and press Follow to be told when it moves or is finished."
+          : `You follow this task now. Mini tells you when it moves, changes hands, gets a comment or is finished, and it stays under ${there ? "Ask another team, in Request forms" : "Your requests here"}.`}</p>
       </div>
     </Dialog>
   );
@@ -212,12 +259,12 @@ const NOBODY = "";
 function EditForm({ p, place, form, onBack }: { p: RequestFormsProps; place: FormPlace; form: RequestForm | undefined; onBack: () => void }) {
   // The form as it was opened: what a teammate saves meanwhile is not written over.
   const [was] = useState(form), [d, setD] = useState<FormDraft>(() => (form ? draftOf(form) : blankForm()));
-  const [tried, setTried] = useState(false), [busy, setBusy] = useState(false);
+  const [tried, setTried] = useState(false), [busy, setBusy] = useState(false), [more, setMore] = useState(false);
   const box = useRef<HTMLDivElement>(null), fresh = useRef<string | null>(null);
   const wrong = draftProblems(d, p.store.list, was?.id), set = (patch: Partial<FormDraft>) => setD((x) => ({ ...x, ...patch }));
   const edit = (id: string, patch: Partial<AskDraft>) => setD((x) => ({ ...x, asks: x.asks.map((a) => (a.id === id ? { ...a, ...patch } : a)) }));
   const move = (id: string, by: -1 | 1) => setD((x) => { const i = x.asks.findIndex((a) => a.id === id), to = i + by, asks = [...x.asks], [a] = asks.splice(i, 1); if (i < 1 || to < 1 || to > asks.length || !a) return x; asks.splice(to, 0, a); return { ...x, asks }; });
-  const add = () => { const a = newAsk(d.asks); fresh.current = a.id; set({ asks: [...d.asks, a] }); };
+  const add = () => { const a = addedAsk(); fresh.current = a.id; set({ asks: [...d.asks, a] }); };
   const drop = (id: string) => { const i = d.asks.findIndex((a) => a.id === id); fresh.current = d.asks[i + 1]?.id ?? d.asks[i - 1]?.id ?? null; set({ asks: d.asks.filter((a) => a.id !== id) }); };
   // The keyboard starts in the name, past the ready-made forms above it.
   useEffect(() => { box.current?.querySelector("input")?.focus(); }, []);
@@ -230,7 +277,7 @@ function EditForm({ p, place, form, onBack }: { p: RequestFormsProps; place: For
   const save = async () => {
     if (busy) return;
     setTried(true);
-    if (Object.keys(wrong).length) { toFirstWrong(box.current); return; }
+    if (Object.keys(wrong).length) { if (wrong.label) setMore(true); toFirstWrong(box.current); return; }
     setBusy(true);
     const done = await (was ? p.store.change(was, d, place) : p.store.add(d, place));
     setBusy(false);
@@ -257,11 +304,11 @@ function EditForm({ p, place, form, onBack }: { p: RequestFormsProps; place: For
           </li>
         ))}</ol>
         {d.asks.length < MAX_ASKS ? <div><Button size="sm" icon="plus" onClick={add}>Add a question</Button></div> : <p class="muted rf-note">A form has up to {MAX_ASKS} questions.</p>}
-        <Disclosure title="Where requests go" sub={[`${p.addTo.find((c) => c.id === d.column)?.name ?? p.addTo[0]?.name ?? "The board"}`, d.give ? `given to ${p.people.find((x) => x.id === d.give)?.name ?? goneGive?.name ?? "someone"}` : "given to nobody yet", d.label.trim() && `labelled ${d.label.trim()}`].filter(Boolean).join(", ")}>
+        <Disclosure title="Where requests go" open={more} onToggle={setMore} sub={[`${p.addTo.find((c) => c.id === d.column)?.name ?? p.addTo[0]?.name ?? "The board"}`, d.give ? `given to ${p.people.find((x) => x.id === d.give)?.name ?? goneGive?.name ?? "someone"}` : "given to nobody yet", d.label.trim() && `labelled ${d.label.trim()}`].filter(Boolean).join(", ")}>
           <div class="rf rf-more">
             <Select label="Add them to" value={goneColumn || !d.column ? p.addTo[0]?.id ?? "" : d.column} options={columns} onChange={(v) => set({ column: v })} />
             <Select label="Give them to" value={d.give} options={people} hint={d.give ? "They get Board’s usual notice for each one." : "Nobody is told about a new request until you choose someone."} onChange={(v) => set({ give: v })} />
-            <Field label="Label (optional)" value={d.label} placeholder="Request" onInput={(v) => set({ label: v.slice(0, TAG_MAX) })} />
+            <Field label="Label (optional)" value={d.label} placeholder="Request" error={tried ? wrong.label : undefined} onInput={(v) => set({ label: v.slice(0, TAG_MAX) })} />
           </div>
         </Disclosure>
       </div>
@@ -289,5 +336,6 @@ function EditAsk({ ask, at, count, error, due, onEdit, onMove, onDrop }: {
     <Field label={`Question ${n}`} value={ask.label} placeholder={choices ? "How soon is it needed?" : ask.kind === "due" ? "When do you need it?" : "What is it for?"} error={error && (label || !choices) ? error : undefined} onInput={(v) => onEdit({ label: v.slice(0, LABEL_MAX) })} />
     <div class="rf-ask-row">{row}</div>
     {choices && <TextArea label="Choices, one on each line" value={ask.choices} rows={3} maxLength={MAX_CHOICES * (CHOICE_MAX + 1)} hint={`Up to ${MAX_CHOICES}.`} error={error && !label ? error : undefined} onInput={(v) => onEdit({ choices: v })} />}
+    {choices && <Checkbox size="sm" checked={ask.tag} label="Show the answer on the card, as a label" onChange={(tag) => onEdit({ tag })} />}
   </>;
 }

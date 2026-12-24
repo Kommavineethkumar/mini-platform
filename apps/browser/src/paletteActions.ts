@@ -1,5 +1,5 @@
 // Command bar actions for the Browser's tab menus: Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site, Let agents only read this page, Copy page
-// link as Markdown, Back to the pinned page, New tab in this group, Reopen closed tabs, Switch to your last tab, Bookmark all tabs, Bookmark this group, Read page later, Read this group later, Watch this page, Watched pages, Pause or resume playing tabs, Translate page, Compare pages, Back to where this group came from, Open pages at a set time, Notes on this video. They are
+// link as Markdown, Point out selected words to the team, Back to the pinned page, New tab in this group, Reopen closed tabs, Switch to your last tab, Bookmark all tabs, Bookmark this group, Read page later, Read this group later, Watch this page, Watched pages, Pause or resume playing tabs, Translate page, Compare pages, Back to where this group came from, Open pages at a set time, Have a few pages ready, Notes on this video. They are
 // manifest actions answered by the Browser view (ui/Main.tsx) and run what the menu rows run, so the Undo and Bring back toasts, the
 // planner's refusals for private and agent tabs, and the double-press guards are the same. Nothing here reads or names a page.
 import { MiniApiError, type UiHandlerCtx } from "@mini/sdk";
@@ -18,6 +18,7 @@ import { quietToast } from "./live";
 import { recentTabs } from "./core/recentTabs";
 import { PRIVATE_REFUSED, canReadLater, saveTabForLater } from "./readLater";
 import { askPageSet } from "./pageSetAsk";
+import { laterReadyAsk } from "./laterReady";
 import { readPageAloud } from "./readAloud";
 import { activeTab, settings, tabs } from "./state";
 import { isAway } from "./core/place";
@@ -25,22 +26,37 @@ import { activate, newTab, switchableTabs } from "./tabActions";
 import { isWebUrl } from "./core/url";
 import { canWatch, openWatched, watchTab } from "./watchPages";
 import { readingOfTab, takeNotesBeside } from "./readingNote";
+import { REFUSED, TEAM_CLOSED, teamPagesStatus, teamPlace } from "./teamPages";
+import { teamOffer } from "./core/teamPages";
+import { askTeamPassage } from "./teamPassages";
 import { translateOn, translateTab } from "./translateLab";
 import { mayNote, openVideoNotes, videoHere, videoNotesOn } from "./videoNotesGate";
 
 export const PALETTE_ACTION_IDS = [
   "browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.agentsRead.v1", "browser.page.copyMarkdownLink.v1",
   "browser.tabs.reopenAll.v1", "browser.tabs.recent.v1", "browser.tabs.bookmarkAll.v1", "browser.tabs.bookmarkGroup.v1", "browser.tabs.backToPin.v1",
-  "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.tabs.groupBack.v1", "browser.tabs.pageSet.v1", "browser.page.readAloud.v1", "browser.page.use.v1", "browser.page.takeNotes.v1",
+  "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.tabs.groupBack.v1", "browser.tabs.pageSet.v1", "browser.page.readAloud.v1", "browser.page.use.v1", "browser.page.takeNotes.v1", "browser.page.pointOut.v1",
   "browser.page.watch.v1", "browser.watched.open.v1",
   "browser.video.notes.v1",
+  "browser.readLater.ask.v1",
 ] as const;
 type PaletteActionId = (typeof PALETTE_ACTION_IDS)[number];
 
 const refuse = (text: string) => new MiniApiError("conflict", text);
 
-/** One command bar action. Failures are plain sentences the shell shows as they are. */
-export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx): Promise<{ ok: boolean } | { muted: boolean } | { readOnly: boolean }> {
+type Done = { ok: boolean } | { muted: boolean } | { readOnly: boolean };
+
+/**
+ * One command bar action. Failures are plain sentences the shell shows as they are. When it worked there is nothing for the shell to
+ * add: each of these opens what it names, moves to it, or says in its own message how it went ("Reopened 3 tabs."). The empty
+ * `message` tells the shell so; without it the command bar said "Point out selected words to the team: done." over a dialog
+ * where nothing had been sent yet.
+ */
+export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx): Promise<Done & { message: "" }> {
+  return { ...(await run(id, ctx)), message: "" };
+}
+
+async function run(id: PaletteActionId, ctx?: UiHandlerCtx): Promise<Done> {
   // Only the person at the command bar. Stricter than `openAction` on purpose: these close tabs and change site rules, so an
   // assistant, another app, an outside caller or the system is refused, and so is any call that belongs to a task.
   // A call with no context at all is the person (a direct call from the view itself).
@@ -144,6 +160,18 @@ export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx):
       if (!tab || !readingOfTab(tab)) throw refuse("Open a web page first.");
       takeNotesBeside(tab.id);
       return { ok: true };
+    case "browser.page.pointOut.v1": {
+      if (!tab) throw refuse("Open a web page first.");
+      if (tab.agent) throw refuse("This tab is the assistant's. Open the page in a tab of your own to point something out on it.");
+      const offer = teamOffer(tab);
+      if (typeof offer === "string") throw refuse(REFUSED[offer]);
+      if (teamPagesStatus.peek() === "none") throw refuse("Switch to a workspace or project you share with others first.");
+      if (teamPlace.peek().readOnly) throw refuse("You can only look here, so you can't share anything with the team.");
+      if (teamPagesStatus.peek() !== "ready") throw refuse(TEAM_CLOSED);
+      // Says for itself when no words are selected.
+      await askTeamPassage(tab.id);
+      return { ok: true };
+    }
     case "browser.tabs.compare.v1":
       if (!compareOn.peek()) throw refuse("Turn on Compare pages in Settings > Labs first.");
       if (!canCompare()) throw refuse("Open at least two web pages first. Private tabs and the agent's tabs are never compared.");
@@ -152,6 +180,9 @@ export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx):
     case "browser.tabs.groupBack.v1":
       if (!openLinksOn.peek()) throw refuse("Turn on Open links together in Settings > Labs first.");
       await goBackFrom(tab?.id);
+      return { ok: true };
+    case "browser.readLater.ask.v1":
+      laterReadyAsk.value = true;
       return { ok: true };
     case "browser.tabs.pageSet.v1":
       askPageSet();

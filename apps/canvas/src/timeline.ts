@@ -4,12 +4,17 @@
 //
 // Everything here is pure and counts in calendar days, never in moments: a day is a number of days since 1970, so no clock change and
 // no time zone can move a thing to another date. Only `todayKey` asks a clock.
+import { homeWeek } from "@mini/types/region";
 import { dayNumber } from "@mini/sdk/dates";
 import { isBox, isConnector, isOpaque, isPlaceholderBox, attached, type BoxShape, type Connector, type Doc, type DocOp, type End, type ParentId, type Shape, type ShapeId, type Tree } from "./model";
 
 export type TimelineUnit = "day" | "week" | "month";
-/** The days a frame covers: `count` columns of a day, a week or a month each, the first one starting on `from`. */
-export interface Timeline { v: 1; from: string; by: TimelineUnit; count: number }
+/**
+ * The days a frame covers: `count` columns of a day, a week or a month each, the first one starting on `from`. `w` is how wide the frame
+ * was when its columns were laid out. A build from before timelines makes the frame wider and leaves what stands on it where it is, and
+ * by the frame's own width every one of those would then be on another day. One written without `w` goes by the frame's width.
+ */
+export interface Timeline { v: 1; from: string; by: TimelineUnit; count: number; w?: number }
 export const COUNT_MAX = 60;
 
 /** The band along the top that the dates stand in, in canvas units. What stands in it is not on a day. */
@@ -21,15 +26,20 @@ export const MARGIN = 8;
 const LANE = 184, LANES = 3, LANE_GAP = 24;
 
 const UNITS: ReadonlySet<unknown> = new Set<TimelineUnit>(["day", "week", "month"]);
-/** The days a frame covers, read strictly: exactly `{ v, from, by, count }`. Anything else is read as none, and the frame stands as a plain one. */
+const KEYS: ReadonlySet<string> = new Set(["by,count,from,v", "by,count,from,v,w"]);
+/** The days a frame covers, read strictly: exactly `{ v, from, by, count }`, and `w` where it is known. Anything else is read as none, and the frame stands as a plain one. */
 export function timelineOf(s: Shape | undefined): Timeline | undefined {
   if (s?.kind !== "frame" || (s as BoxShape).timeline === undefined) return undefined;
   const f = s as BoxShape, t = f.timeline as Timeline | null;
-  if (!t || typeof t !== "object" || Array.isArray(t) || Object.keys(t).sort().join() !== "by,count,from,v") return undefined;
+  if (!t || typeof t !== "object" || Array.isArray(t) || !KEYS.has(Object.keys(t).sort().join())) return undefined;
+  if (t.w !== undefined && !(Number.isFinite(t.w) && t.w > 0)) return undefined;
   if (t.v !== 1 || !UNITS.has(t.by) || !Number.isInteger(t.count) || t.count < 1 || t.count > COUNT_MAX || !(f.w > 0)) return undefined;
   if (dayNumber(t.from) === null || (t.by === "month" && !t.from.endsWith("-01"))) return undefined;
   return t;
 }
+
+/** How wide all the columns are together: the frame's width, unless a build that knows no timelines changed that since. */
+export const ruledWidth = (f: Pick<BoxShape, "w">, t: Timeline): number => t.w ?? f.w;
 
 // ------------------------------------------------------------------ days
 
@@ -44,12 +54,7 @@ const plusMonths = (day: string, n: number): string => { const d = new Date(num(
 export const todayKey = (at = new Date()): string => `${String(at.getFullYear()).padStart(4, "0")}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
 
 /** Sunday where the calendars of this device start on it, Monday everywhere else: as Schedule has it (its locale.ts). */
-export function weekStart(): 0 | 1 {
-  try {
-    const l = new Intl.Locale(navigator.language) as Intl.Locale & { weekInfo?: { firstDay?: number }; getWeekInfo?: () => { firstDay?: number } };
-    return (l.getWeekInfo?.() ?? l.weekInfo)?.firstDay === 7 ? 0 : 1;
-  } catch { return 1; }
-}
+export const weekStart = (): 0 | 1 => (homeWeek().first === 7 ? 0 : 1);
 /** `day` moved back to the start of its week or month. */
 export function startOf(by: TimelineUnit, day: string, week: 0 | 1 = 1): string {
   if (by === "month") return `${day.slice(0, 8)}01`;
@@ -113,7 +118,8 @@ export function spanOf(f: BoxShape, t: Timeline, s: Placeable): Span | null {
   const middle = s.y + s.h / 2;
   if (middle < rulerOf(f) || middle > f.h) return null;
   // A turned thing has no sides that stand on days: it is on the one its middle is over.
-  return s.rot ? columnsAt(t, f.w, s.x + s.w / 2, 0) : columnsAt(t, f.w, s.x, s.w);
+  const wide = ruledWidth(f, t);
+  return s.rot ? columnsAt(t, wide, s.x + s.w / 2, 0) : columnsAt(t, wide, s.x, s.w);
 }
 /** The ruler of a very low frame gives way, so that there is always room under it. */
 export const rulerOf = (f: Pick<BoxShape, "h">): number => Math.min(RULER, f.h / 3);
@@ -134,11 +140,11 @@ export function daysOf(doc: Doc, tree: Tree, id: ShapeId): Days | null {
 const marginOf = (col: number): number => Math.min(MARGIN, Math.round(col / 10));
 /** The left side and the width that fill these columns, in whole units. */
 function filling(f: Pick<BoxShape, "w">, t: Timeline, s: Span): { x: number; w: number } {
-  const col = f.w / t.count, m = marginOf(col), x = Math.round(s.a * col + m);
+  const col = ruledWidth(f, t) / t.count, m = marginOf(col), x = Math.round(s.a * col + m);
   return { x, w: Math.max(1, Math.round((s.b + 1) * col - m) - x) };
 }
 /** One that fills its column but for its margins is `w` wide: a shape up to that size keeps its own. */
-const roomIn = (f: Pick<BoxShape, "w">, t: Timeline): number => { const col = f.w / t.count; return col - 2 * marginOf(col); };
+const roomIn = (f: Pick<BoxShape, "w">, t: Timeline): number => { const col = ruledWidth(f, t) / t.count; return col - 2 * marginOf(col); };
 
 /**
  * One column's place for something `w` wide: from the column's left side while there is room for it, else on the column's middle. One so
@@ -149,7 +155,7 @@ function oneColumn(f: Pick<BoxShape, "w">, t: Timeline, i: number, w: number): {
   const full = filling(f, t, { a: i, b: i });
   // A hair of rounding is no reason to stand off the line that every other thing stands on.
   if (w <= roomIn(f, t) + 1) return { x: full.x, w };
-  for (const x of [Math.round(full.x + (full.w - w) / 2), full.x, full.x + full.w - w]) { const at = columnsAt(t, f.w, x, w); if (at?.a === i && at.b === i) return { x, w }; }
+  for (const x of [Math.round(full.x + (full.w - w) / 2), full.x, full.x + full.w - w]) { const at = columnsAt(t, ruledWidth(f, t), x, w); if (at?.a === i && at.b === i) return { x, w }; }
   return full;
 }
 
@@ -164,10 +170,10 @@ export function settle(f: BoxShape, t: Timeline, s: Placeable, fit = false): { x
   if (!span) return null;
   const full = filling(f, t, span);
   if (s.kind === "frame") {
-    const at = fit ? null : columnsAt(t, f.w, full.x, s.w);
+    const at = fit ? null : columnsAt(t, ruledWidth(f, t), full.x, s.w);
     return { x: at?.a === span.a && at.b === span.b ? full.x : s.x, w: s.w };
   }
-  if (s.rot) return { x: Math.round(((span.a + 0.5) * f.w) / t.count - s.w / 2), w: s.w };
+  if (s.rot) return { x: Math.round(((span.a + 0.5) * ruledWidth(f, t)) / t.count - s.w / 2), w: s.w };
   return span.b > span.a || (fit && s.w > full.w) ? full : oneColumn(f, t, span.a, s.w);
 }
 
@@ -214,6 +220,9 @@ function movedAcross(s: Shape, k: number): Partial<Shape> | null {
   return { x: Math.round(b.rot ? (b.x + b.w / 2) * k - b.w / 2 : b.x * k) };
 }
 
+/** A timeline whose columns are laid out over `w`. */
+export const ruledTo = (t: Timeline, w: number): Timeline => ({ ...t, w });
+
 /**
  * What the things on a timeline become when it is made `to` wide: each stays on its days. One within a column keeps its size as long as
  * the column has room for it, one over several still fills them, and a label keeps its part of the way across.
@@ -221,13 +230,13 @@ function movedAcross(s: Shape, k: number): Partial<Shape> | null {
 export function stretched(doc: Doc, tree: Tree, id: ShapeId, to: number): Map<ShapeId, Partial<Shape>> {
   const out = new Map<ShapeId, Partial<Shape>>(), f = doc.get(id) as BoxShape, t = timelineOf(f), next = { w: to };
   if (!t || !(to > 0) || to === f.w) return out;
-  const k = to / f.w, room = Math.floor(roomIn(next, t));
+  const k = to / ruledWidth(f, t), then = ruledTo(t, to), room = Math.floor(roomIn(next, then));
   for (const c of tree.children.get(id) ?? []) {
     const s = doc.get(c);
     if (!s) continue;
     const span = canHaveDate(s) && !s.rot ? spanOf(f, t, s) : null;
     if (!span) { const p = movedAcross(s, k); if (p) out.set(c, p); continue; }
-    const b = s as BoxShape, was = filling(f, t, span), full = filling(next, t, span);
+    const b = s as BoxShape, was = filling(f, t, span), full = filling(next, then, span);
     if (span.b > span.a) {
       // How far each side stands off its columns goes along with them; off a settled side that is nothing.
       const x = Math.round(full.x + (b.x - was.x) * k);
@@ -235,24 +244,26 @@ export function stretched(doc: Doc, tree: Tree, id: ShapeId, to: number): Map<Sh
       continue;
     }
     const w = Math.max(1, Math.min(b.w, Math.max(room, Math.round(b.w * k)))), free = Math.max(0, full.w - w);
-    const put = w > full.w + 1 ? oneColumn(next, t, span.a, w) : { x: Math.round(full.x + Math.min(free, Math.max(0, (b.x - was.x) * k))), w };
+    const put = w > full.w + 1 ? oneColumn(next, then, span.a, w) : { x: Math.round(full.x + Math.min(free, Math.max(0, (b.x - was.x) * k))), w };
     out.set(c, { x: put.x, ...(put.w !== b.w ? { w: put.w } : {}) });
   }
   return out;
 }
 /**
  * `ops` with what stands on a timeline taken along wherever one of them changes its width, whatever changed it: a handle, a key or a
- * number typed in Inspect. A change that gives the frame its days brings its things along itself.
+ * number typed in Inspect. The frame keeps the width its columns now have. A change that gives the frame its days brings its things along
+ * itself.
  */
 export function stretchOps(doc: Doc, tree: Tree, ops: readonly DocOp[]): DocOp[] {
   let out: DocOp[] | null = null;
   for (const op of ops) {
     if (op.op !== "update") continue;
-    const w = (op.patch as Patch).w;
-    if (w === undefined || "timeline" in op.patch || !timelineOf(doc.get(op.id))) continue;
+    const w = (op.patch as Patch).w, f = doc.get(op.id), t = timelineOf(f);
+    if (w === undefined || !(w > 0) || "timeline" in op.patch || !t || w === (f as BoxShape).w) continue;
+    out ??= [...ops];
+    out[ops.indexOf(op)] = { ...op, patch: { ...op.patch, timeline: ruledTo(t, w) } as Partial<Shape> };
     for (const [id, patch] of stretched(doc, tree, op.id, w)) {
       if (ops.some((o) => o.id === id)) continue;
-      out ??= [...ops];
       out.push({ op: "update", id, patch });
     }
   }
@@ -277,7 +288,7 @@ function toColumn(on: { frame: BoxShape; t: Timeline }, id: ShapeId, s: BoxShape
   // One in the ruler or under the frame comes down or up into it: only there does it have a date.
   const y = at ? s.y : Math.round(Math.min(Math.max(s.y, ruler + LANE_GAP), Math.max(ruler, f.h - s.h)));
   // As far as its columns went, so that what it holds stays whole.
-  const by = at && s.kind === "frame" && at.b - at.a === to.b - to.a ? { x: Math.round(s.x + ((to.a - at.a) * f.w) / t.count), w: s.w } : null;
+  const by = at && s.kind === "frame" && at.b - at.a === to.b - to.a ? { x: Math.round(s.x + ((to.a - at.a) * ruledWidth(f, t)) / t.count), w: s.w } : null;
   const put = by ?? (s.rot ? { x: Math.round(full.x + (full.w - s.w) / 2), w: s.w } : to.b > to.a ? full : oneColumn(f, t, to.a, s.w));
   const patch: Patch = { ...(put.x !== s.x ? { x: put.x } : {}), ...(put.w !== s.w ? { w: put.w } : {}), ...(y !== s.y ? { y } : {}) };
   return Object.keys(patch).length ? [{ op: "update", id, patch }] : [];
@@ -299,8 +310,8 @@ export const sizeFor = (t: Timeline): { w: number; h: number } => ({ w: t.count 
  * Give a timeline other days: every thing on it stays on the days it has, so what moves is where it stands. `left` is how many of them
  * the new days do not cover, and then nothing is changed.
  */
-export function daysOps(doc: Doc, tree: Tree, id: ShapeId, next: Timeline): { ops: DocOp[]; left: number } {
-  const f = doc.get(id) as BoxShape, t = timelineOf(f), ops: DocOp[] = [{ op: "update", id, patch: { timeline: next } }];
+export function daysOps(doc: Doc, tree: Tree, id: ShapeId, days: Timeline): { ops: DocOp[]; left: number } {
+  const f = doc.get(id) as BoxShape, t = timelineOf(f), next = t ? ruledTo(days, ruledWidth(f, t)) : days, ops: DocOp[] = [{ op: "update", id, patch: { timeline: next } }];
   let left = 0;
   if (!t) return { ops: [], left };
   for (const c of tree.children.get(id) ?? []) {
@@ -319,10 +330,10 @@ const NARROW = 48;
  * left side), and what it holds goes across with it, so that it keeps its order and lands on the days it stands at. It is moved down
  * where the ruler needs its place.
  */
-export function makeOps(doc: Doc, tree: Tree, id: ShapeId, t: Timeline, free = Infinity): DocOp[] {
+export function makeOps(doc: Doc, tree: Tree, id: ShapeId, days: Timeline, free = Infinity): DocOp[] {
   const f = doc.get(id);
   if (!isBox(f) || f.kind !== "frame") return [];
-  const w = Math.round(Math.max(f.w, t.count * NARROW, Math.min(t.count * COLUMN, free))), k = w / f.w, kids = tree.children.get(id) ?? [];
+  const w = Math.round(Math.max(f.w, days.count * NARROW, Math.min(days.count * COLUMN, free))), t = ruledTo(days, w), k = w / f.w, kids = tree.children.get(id) ?? [];
   const boxes = kids.map((c) => doc.get(c)).filter(canHaveDate), top = Math.min(...boxes.map((s) => s.y)), down = boxes.length ? Math.max(0, Math.ceil(RULER + LANE_GAP / 2 - top)) : 0;
   const h = Math.max(f.h + down, RULER + LANE_GAP + LANE), frame: BoxShape = { ...f, w, h, timeline: t };
   const ops: DocOp[] = [{ op: "update", id, patch: { timeline: t, ...(w !== f.w ? { w } : {}), ...(h !== f.h ? { h } : {}) } }];

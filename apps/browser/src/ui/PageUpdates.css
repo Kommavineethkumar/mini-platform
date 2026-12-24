@@ -5,8 +5,16 @@
 .hist-row.pu-row { height: auto; min-height: 60px; padding-block: var(--sp-15); }
 .hist-row.pu-row .lnk { display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: var(--sp-05); }
 .hist-row.pu-row .lnk .ho { max-width: 100%; }
+.hist-row.pu-row .ti { font-weight: var(--fw-semibold); }
 .pu-now, .pu-was { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pu-was { color: var(--muted); font-size: var(--fs-sm); }
+/* Several new posts stand under the row, on its text's edge. */
+.hist-row.pu-row:has(> .pu-posts) { flex-wrap: wrap; }
+.hist-row.pu-row:has(> .pu-posts) > .lnk { flex: 1 1 0; min-width: 0; }
+.pu-posts { flex: 1 0 100%; margin: 0; padding: 0; padding-inline-start: 21px; /* style-ok: the edge of the row's text, beside its icon */ list-style: none; font-size: var(--fs-sm); }
+.pu-posts > .muted { padding: var(--sp-05) var(--sp-15); }
+.pu-posts button { display: block; max-width: 100%; min-height: 24px; padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pu-posts button:hover { background: var(--hover); }
 .pu-times { margin-top: var(--sp-3); }
 .pu-ctl { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
 @container page-updates (max-width: 480px) {

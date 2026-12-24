@@ -28,9 +28,9 @@ describe("the diagnostics report", () => {
 
   it("hides anything odd that reaches it, even a hostile process or service name", () => {
     const s = snapshot();
-    s.groups[1]!.procs[0]!.name = "https://example.com/private?token=1";
-    s.groups[1]!.procs[1]!.name = "/Users/vinny/secret-plans.docx";
-    s.groups[3]!.procs[0]!.name = "C:\\Users\\vinny\\notes.txt";
+    s.groups[1].procs[0].name = "https://example.com/private?token=1";
+    s.groups[1].procs[1].name = "/Users/vinny/secret-plans.docx";
+    s.groups[3].procs[0].name = "C:\\Users\\vinny\\notes.txt";
     s.groups.push({ id: "service:dev.x/y", kind: "service", label: "me@example.com", appId: "dev.x", processes: 1, cpu: 0, rssBytes: 1, procs: [{ pid: 9, name: "ok-name", role: "main\nroot", cpu: 0, rssBytes: 1 }] });
     s.notes = ["see https://example.com"];
     s.host.osVersion = "/etc/passwd";

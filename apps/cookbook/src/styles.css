@@ -39,6 +39,8 @@ body { background: var(--ground); color: var(--ink); }
 .top > .ib, .week-nav > .ib { height: var(--hit); }
 .head > h1, .head-text { flex: 1 1 7em; min-width: 0; }
 .head-text p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); font-size: var(--fs-sm); }
+/* As high as the link that comes with the first tick. */
+.head-text p.ticks-line { min-height: var(--hit-sm); }
 .top h1 { flex: 1 1 140px; min-width: 0; }
 .top > .ib:first-child, .week-nav > .ib:first-child { margin-inline-start: calc(-1 * var(--sp-15)); }
 .top-acts { display: flex; align-items: center; gap: var(--sp-2); margin-inline-start: auto; }

@@ -12,7 +12,6 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Icon, reducedMotion } from "@mini/kit";
 import { CARRY_MARK } from "@mini/types/projectPick";
-import { sidebarCreateLabel } from "@mini/types";
 import { api } from "../../api/client";
 import { categoryIcon } from "../../state/launcher";
 import { askingOf } from "../../state/askPulse";
@@ -24,6 +23,7 @@ import {
 } from "../../state/projectsStore";
 import { activeLabel, appById, focused, sidebarSheet } from "../../state/store";
 import { appName, entries, folded, toggleFold } from "../../state/sidebar";
+import { withSessions } from "../../state/projectSessions";
 import { domainOf, keyOf, prettySite, type SbEntry } from "../../state/sidebarModel";
 import { BROWSER_APP } from "../premendedPortal";
 import { canCloseRow } from "./closeUndo";
@@ -36,6 +36,7 @@ import { closeRows } from "./pickedActs";
 import { openItem, openPages, pagesOf, showApp } from "./projectPages";
 import { EnvironmentLine } from "./ProjectEnvironment";
 import { ComingUp, type KeptHeld, useKeptRows } from "./ProjectEvents";
+import { newLabel } from "../../state/teamWrites";
 import { LooseRow } from "./ProjectsLoose";
 import { askAboutProject, canAskAboutProject } from "./projectAsk";
 import { MakeNew, makeHere, makesFor } from "./ProjectMake";
@@ -224,7 +225,7 @@ export function ProjectsShelf({ compact }: { compact?: boolean }) {
       <SectionHead id={id} title="Projects" count={isOpen ? undefined : list.length} defaultOpen={!compact}>
         <button type="button" class="sb-x pj-new" aria-label="New project" title="New project" onClick={make} {...drop}><Icon name="plus" size={12} /></button>
       </SectionHead>
-      {isOpen && shown.map((p) => <ShelfRow key={p.id} p={p} onMenu={setMenu} />)}
+      {isOpen && shown.map((p) => <ShelfRow key={p.id} p={withSessions(p)} onMenu={setMenu} />)}
       {isOpen && dragging && (
         <div class="sb-item pj-first" {...drop}>
           <span class="sb-r"><span class="pj-plus" aria-hidden="true"><Icon name="plus" size={12} /></span><span class="t">New project with this</span></span>
@@ -378,7 +379,7 @@ function AppShelf({ p, appId, held, onMenu }: { p: Project; appId: string; held:
   const id = `pj:${p.id}:${appId}`;
   const isOpen = useOpen(id);
   const app = appById.value.get(appId);
-  const create = app ? sidebarCreateLabel(app.manifest) : null;
+  const create = app ? newLabel(app) : null;
   const live = held.flatMap((h) => (h.live ? [{ key: itemKey(h.item), entry: h.live }] : [])), kept = useKeptRows(p, appId, held.filter((h) => !h.live), isOpen);
   const early = kept.slice(0, KEPT_SHOWN), rest = kept.slice(KEPT_SHOWN);
   const more = `${id}:more`;

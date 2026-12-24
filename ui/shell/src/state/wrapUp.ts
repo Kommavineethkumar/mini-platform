@@ -4,12 +4,12 @@
 import { capabilitiesFor, effectiveRole, type CollabScope, type ContextsTree } from "@mini/types";
 import { bare } from "./inboxLogic";
 import { parseBoard } from "./newHere";
+import { oneLine as line } from "@mini/types/oneLine";
 
 export const WORDS_MAX = 2000;
 /** Mini says that a project looks finished only when there was something to finish. */
 const READY_TASKS = 3;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const line = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, max).join("").trim() : "");
 const text = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/\r\n?/g, "\n").replace(/[^\P{C}\n]/gu, "").replace(/\n{3,}/g, "\n\n").trim()].slice(0, max).join("").trim() : "");
 const whole = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
 export const cleanWords = (v: string): string => text(v, WORDS_MAX);

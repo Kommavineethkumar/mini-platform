@@ -52,7 +52,7 @@ export async function until<T>(what: string, read: () => T | Promise<T>, ms = 15
 }
 /** One person's way to the Portal, which can be cut and mended: `cut` is what a lost network looks like from their computer. */
 async function wayTo(portal: string) {
-  const target = Number(new URL(portal).port), port = await freePort(), open = new Set<Socket>();
+  const target = Number(new URL(portal).port), open = new Set<Socket>();
   const keep = (s: Socket) => { open.add(s); s.on("error", () => s.destroy()); s.once("close", () => open.delete(s)); };
   const server = createServer(near => {
     const far = connect(target, "127.0.0.1");
@@ -60,7 +60,8 @@ async function wayTo(portal: string) {
     near.pipe(far); far.pipe(near);
     near.once("close", () => far.destroy()); far.once("close", () => near.destroy());
   });
-  const mend = () => new Promise<void>((ok, no) => { if (server.listening) return ok(); server.once("error", no); server.listen(port, "127.0.0.1", () => { server.off("error", no); ok(); }); });
+  let port = 0;
+  const mend = () => new Promise<void>((ok, no) => { if (server.listening) return ok(); server.once("error", no); server.listen(port, "127.0.0.1", () => { server.off("error", no); ({ port } = server.address() as { port: number }); ok(); }); });
   const cut = () => new Promise<void>(ok => { if (!server.listening) return ok(); server.close(() => ok()); for (const s of open) s.destroy(); });
   await mend();
   return { url: `http://127.0.0.1:${port}`, cut, mend };
@@ -154,10 +155,9 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
         }, 30000);
         url = `http://127.0.0.1:${run.port}`; shell = run.shellToken;
       } else {
-        const port = await freePort();
-        url = `http://127.0.0.1:${port}`;
-        const host = mini(["serve", "--dev", "--port", String(port), "--profile", profile], home);
-        await until(`${name}'s Mini`, () => /Mini host running/.test(host.text), 30000);
+        const host = mini(["serve", "--dev", "--port", String(await freePort()), "--profile", profile], home);
+        // Taken in the meantime by somebody else's Mini, it picks the next free one: the one it says is the person's own.
+        url = await until(`${name}'s Mini`, () => /Mini host running at (http:\/\/[\d.]+:\d+)/.exec(host.text)?.[1], 30000);
         shell = (await json("GET", `${url}/api/v1/dev/shell-token`, null)).token;
       }
       const call = (method: string, path: string, body?: unknown) => json(method, `${url}/api/v1${path}`, shell, body);
@@ -200,6 +200,7 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
         };
       };
       let views = 0;
+      const tell = new WeakMap<Mini, (m: Record<string, unknown>) => void>();
       return {
         name, id, url, account, context, call, home,
         /** Their network goes away, and comes back. Their own Mini runs on. */
@@ -232,8 +233,11 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
             },
           } as never);
           await m.ready();
+          tell.set(m, say);
           return m;
         },
+        /** Tells an open view its scope as it is now, as the shell does when a role or a name in it changed. */
+        rescope: async (m: Mini) => { tell.get(m)?.({ type: "collab.scope", scope: await scope() }); },
       };
     };
     const all = await Promise.all(people.map(join1));

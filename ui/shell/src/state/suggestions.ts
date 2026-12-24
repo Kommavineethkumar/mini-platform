@@ -18,6 +18,7 @@ import {
   appCandidate, appToBuild, buildSentence, cardOf, emptyState, expire, markAdded, neverForApp, neverThis, neverUsage, notNow, offer, parseState, relevanceCandidates, shelf, STATE_KEY, usageCandidates, USAGE_KEY,
   DROP_TEXT, type AppInfo, type Candidate, type Gate, type Outcome, type SuggestionState,
 } from "./suggestionsModel";
+import { startedGoals } from "./startGoals";
 import { placeWidget, sidebarWidgets, topbarWidgets, DASHBOARD_APP } from "./widgets";
 import { galleryWidgets } from "./widgetsModel";
 import { visibleInterval } from "./visibleInterval";
@@ -115,12 +116,18 @@ export async function refreshSuggestions(): Promise<void> {
     const placed = placedKeys();
     const data = new Map<string, unknown>();
     if (shelvesOpen.peek() > 0 || dashboardWatching.peek()) {
+      const reads: { key: string; appId: string; widget: string }[] = [];
       for (const a of infos.values()) {
         if (!a.enabled) continue;
         for (const r of a.relevance) {
           if (!(r.relevance as { when?: unknown } | undefined)?.when) continue;
-          try { const st = await api.widgetRead(a.id, r.widget); if (st.data) data.set(`${a.id}/${r.widget}`, st.data); } catch { /* the app is off or the widget failed: no suggestion */ }
+          reads.push({ key: `${a.id}/${r.widget}`, appId: a.id, widget: r.widget });
         }
+      }
+      if (reads.length) {
+        await Promise.all(reads.map(async ({ key, appId, widget }) => {
+          try { const st = await api.widgetRead(appId, widget); if (st.data) data.set(key, st.data); } catch { /* the app is off or the widget failed: no suggestion */ }
+        }));
       }
     }
     const cands: Candidate[] = [
@@ -203,7 +210,7 @@ export async function act(id: string, op: SuggestionOp): Promise<void> {
 
 /** The cards the Dashboard may draw; sent to its frame as the bridge message `suggestions`. */
 export function postToDashboard(): void {
-  broadcast({ type: "suggestions", cards: cards.value }, (c) => c.appId === DASHBOARD_APP);
+  broadcast({ type: "suggestions", cards: cards.value, goals: startedGoals.value[activeWorkspaceId.value] ?? [] }, (c) => c.appId === DASHBOARD_APP);
 }
 
 // ---------------------------------------------------------------- wiring
@@ -225,7 +232,7 @@ export function wireSuggestions(): void {
     untracked(() => { void refreshSuggestions(); });
   });
   // The Dashboard's frame hears every change; one that loads later asks (`suggestions.watch`).
-  effect(() => { void cards.value; postToDashboard(); });
+  effect(() => { postToDashboard(); });
   // A shelf on screen looks again when it opens (below) and every ten minutes; the clock also expires cards. Both stop while
   // the window is hidden and run at once on show if a period went by, so expiry and the Do Not Disturb check catch up then.
   visibleInterval(() => {

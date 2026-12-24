@@ -28,7 +28,7 @@ export function isoDay(d: Date = new Date()): string {
 }
 export function addDays(day: string, n: number): string {
   const [y, m, d] = day.split("-").map(Number);
-  return isoDay(new Date(y!, m! - 1, d! + n));
+  return isoDay(new Date(y, m - 1, d + n));
 }
 
 export const isMine = (t: OrgTask, meId: string) => {
@@ -187,7 +187,7 @@ export function rollupProjects({ workspaces, tasks, meId, today, orgAdmin = fals
     // Owner decision 3: a manager's direct health wins, then the latest check-in, then the tasks.
     const given = p?.health ?? (isHealth(p?.status) ? p?.status : undefined);
     if (isHealth(given)) { r.health = given; r.healthFrom = "portal"; }
-    else if (isHealth(r.latestUpdate?.health)) { r.health = r.latestUpdate!.health as ProjectHealth; r.healthFrom = "checkin"; }
+    else if (isHealth(r.latestUpdate?.health)) { r.health = r.latestUpdate.health as ProjectHealth; r.healthFrom = "checkin"; }
     else r.health = deriveHealth(r, today);
   }
   return [...rows.values()];
@@ -211,8 +211,8 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export function isDay(s: string | null | undefined): s is string {
   if (!s || !DAY.test(s)) return false;
   const [y, m, d] = s.split("-").map(Number);
-  const t = new Date(Date.UTC(y!, m! - 1, d!));
-  return t.getUTCFullYear() === y && t.getUTCMonth() === m! - 1 && t.getUTCDate() === d;
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
 }
 
 export const UPDATE_MAX_TITLE = 200;

@@ -1431,6 +1431,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       const app = await commit(base.app, { html: got.html, ask: retextAsk(r), say: RETEXT_SAY, status: "done", mine: true });
       if ((currentDraft.current ?? draft) !== base) return;
       setProblem(undefined);
+      // The part that was pressed to type over is selected too: its chip says what stands there now.
+      setPins((now) => now.map((p) => (p.path === r.path ? { ...p, text: retextPointed({ ...r, before: r.after }).text, ...(p.words ? { words: r.after } : {}) } : p)));
       update(withApp(base, app));
     } catch (e) {
       setProblem(e instanceof Error ? e.message : String(e));
@@ -1720,7 +1722,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const copyTeamApp = async (from: TeamApp, page: TeamPage, carry?: { records?: string }) => {
     if (runCtl.current) throw new Error("Builder is still making a change to your own app. Make the copy when that is done.");
     const [{ teamCopy }, kept] = await Promise.all([import("../core/teamCopy"), host.store.projects()]);
-    const taken = kept.map((a) => a.name.trim().toLowerCase()).includes(from.name.toLowerCase());
+    // What is carried on with keeps its name, since the team finds it in the place of the one before.
+    const taken = !carry && kept.map((a) => a.name.trim().toLowerCase()).includes(from.name.toLowerCase());
     const fresh = await host.store.create(taken ? duplicateName(from.name, kept.map((a) => a.name)) : from.name);
     if (!fresh.projectId) throw new Error("Builder couldn't make the copy. Try again in a moment.");
     // An app that is handed over goes to one person: nothing stays behind here for someone who was not the first.
@@ -1865,6 +1868,19 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const suggesting = others?.open && team?.canWrite() ? others : null;
   const changes = team?.canWrite() && working && !atStart && draft.app ? changesFor(team.asks(), draft.id) : [];
   const ideaIn = changes.find((a) => wasAsked(draft.app, a.text) && !ideasLater.includes(`in ${a.id}`)), idea = ideaIn ?? changes.find((a) => !wasAsked(draft.app, a.text) && !ideasLater.includes(a.id));
+  // What is new from the team about the open app, and at most one thing to do about it. It goes away once it is read or done.
+  const teamLine = teamUi.news && !teamOpen ? (
+    <Banner tone="info" role="status" title={teamUi.news}
+      action={<Button size="sm" onClick={() => openMore("team")}>Read</Button>} />
+  ) : origin && originNewer && !teamOpen && teamUi.unopened(origin) ? (
+    <Banner tone="info" role="status" title={`${origin.by} shows version ${origin.number} of ${origin.name}, which you copied.`}
+      action={<Button size="sm" onClick={() => setTeamKey(origin.key)}>See it</Button>}>{origin.changed}</Banner>
+  ) : idea && !teamOpen && !running ? (
+    <Banner key={idea.id} tone="info" role="status" title={ideaIn ? `The change that ${idea.by} suggested is in the app.` : `${idea.by} suggests a change to this app.`} onDismiss={() => setIdeasLater((l) => [...l, ideaIn ? `in ${idea.id}` : idea.id])} dismissLabel="Not now"
+      action={ideaIn ? <Button size="sm" onClick={() => { void changedAsked(idea).catch((e: unknown) => setSendNote(e instanceof Error ? e.message : "That didn't work. Try again in a moment.")); }}>Tell them</Button> : <Button size="sm" onClick={() => { void changeAsked(idea); }}>Change this</Button>}>
+      {idea.text}{!ideaIn && askLine(idea) ? ` (${askLine(idea)}.)` : ""}
+    </Banner>
+  ) : null;
   // Two people don't make the same app without knowing it: what a teammate shows or asked for that is like the words being typed.
   const teamSame = team ? { apps: withoutHanded(team.list(), team).filter((a) => !a.mine), asks: team.asks().filter((a) => !a.mine && !a.about) } : undefined;
   const teamSameMod = useLazy(loadTeamSame, atStart && Boolean(teamSame && teamSame.apps.length + teamSame.asks.length));
@@ -2396,6 +2412,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [openView, setOpenView] = useState<{ key: number; name: string } | undefined>(undefined);
   const [mapOn, setMapOn] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
+  /** What Share does, for the Publish panel to offer too. */
+  const shareGo = useRef<(() => void) | null>(null);
   useEffect(() => { setViews(NO_VIEWS); setOpenView(undefined); setMapOn(false); }, [draft.projectId, atStart]);
   useEffect(() => { if (views.names.length < 2) setMapOn(false); }, [views.names.length]);
   const manyScreens = noCode && working && !atStart && Boolean(draft.app) && views.names.length > 1;
@@ -2498,7 +2516,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           } }) } : {})}
           {...(team && (teamShelfMod || teamAsksMod || teamRulesMod) ? { team: <>{teamShelfMod && <teamShelfMod.TeamShelf team={team.name} canWrite={team.canWrite()} waits={(key) => { const h = team.hand(key); return Boolean(h && !h.next); }} apps={withoutHanded(team.list(), team).filter((a) => !a.of || !team.list().some((b) => b.key === a.of?.app))} said={(key) => ({ versions: team.suggested(key).filter((x) => !x.used).length, all: team.comments(key).length, fresh: teamUi.fresh(key), since: teamUi.since(key), good: team.answers(key).filter((x) => x.good && x.version === team.list().find((y) => y.key === key)?.version).length })} onOpen={openShown} />}
             {teamAsksMod && <teamAsksMod.TeamAsks team={team.name} asks={team} canWrite={team.canWrite()} onMake={makeAsked} onOpen={openShown} keeps={(app) => Object.values(appIds).includes(app)} onChange={(a) => { void changeAsked(a); }} onChanged={changedAsked}
-              about={suggesting ? { app: suggesting.app, name: suggesting.name } : null} onAboutEnd={() => setOthers(null)} {...(teamSameMod ? { same: (text: string, done: () => void) => sameLine(text, { done }) } : {})} />}
+              about={suggesting ? { app: suggesting.app, name: suggesting.name } : null} onAboutEnd={() => { setOthers(null); setAppsNotice((n) => n === NOT_HERE ? undefined : n); }} {...(teamSameMod ? { same: (text: string, done: () => void) => sameLine(text, { done }) } : {})} />}
             {rulesHere && teamRulesMod && <teamRulesMod.TeamRulesNote team={team.name} rules={team} canWrite={team.canWrite()} onOpen={() => setRulesOpen(true)} />}</> } : {})}
           {...(storageNote ? { trouble: storageNote } : {})} prefs={startPrefs} onPrefs={changeStartPrefs} onTemplate={openTemplates} />
         {/* Arrive where you were sent (Labs, Trail; ui/trailArrive.ts): the prompt settles into Start's box, saying where it came from. */}
@@ -2549,10 +2567,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
           scope={{ ...(madeFrom && openOrigin(madeFrom) ? { from: KIND_WORD[madeFrom.kind] } : {}), visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), carry: canCarry && Boolean(draft.projectId), app: Boolean(draft.app) && !draft.visual, ...(team && draft.app && draft.projectId ? { team: teamUi.card ? "shown" as const : "show" as const, ...(origin ? { suggestTo: origin.by } : {}) } : {}), empty: !draft.app && !draft.visual }}
           onOpen={openMore} onSend={(to) => { void sendApp(to); }} {...(host.addToTask && draft.projectId ? { onToTask: () => { void appOnTask(); } } : {})}
-          {...(host.share ? { share: <ShareButton draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }} share={host.share} onFix={send} onAsk={askInBox} /> } : {})}
+          {...(host.share ? { share: <ShareButton draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }} share={host.share} onFix={send} onAsk={askInBox} go={shareGo} /> } : {})}
           publish={<PublishMenu draft={draft} {...(teamWord ? { team: teamWord } : {})} {...(noCode && draft.app ? { pictures: pictures0, at: views.at, onShow: setPublishOpen } : {})} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }}
             install={host.install && ((name, base64, how) => host.install?.(name, base64, { ...how, ...(draft.projectId ? { row: rowOf(draft.projectId) } : {}) }))} installed={host.installed} {...(host.settle ? { settle: host.settle } : {})} onFix={send} onAsk={askInBox} onPutBack={putBackVersion}
-            onOut={(version, to) => { void keepOut(draft.id, version, to); if (to === "mini") void keptRows.bring(currentDraft.current ?? draft); }} onName={() => { void naming.open(); }}
+            onOut={(version, to) => { void keepOut(draft.id, version, to); if (to === "mini") void keptRows.bring(currentDraft.current ?? draft); }} onName={() => { void naming.open(); }} {...(host.share ? { onShare: () => shareGo.current?.() } : {})}
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
         {/* Build together (Labs, work.together 1.1): who made this app, when a Creative session finished it here. */}
         {togetherLab && madeBy && madeBy.project === draft.projectId && <MadeTogether names={madeBy.names} />}
@@ -2568,8 +2586,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           ask={askSession.canAsk ? { busy: askSession.busy, onAsk: askSession.send, places: askSession.places, chosen: askSession.chosen, onToggle: askSession.toggle } : null}
           questions={askSession.questions} asked={askSession.said} notesFrom={notesFrom?.project === draft.projectId ? notesFrom : null} />}
         {whereIs.sheet}
-        {/* One banner at a time. An ask that came to nothing is said in the chat, where its words are. */}
-        {storageNote ? storageNote : access === "none" ? (
+        {/* One banner at a time. An ask that came to nothing is said in the chat, where its words are. News from the team comes before what
+            stays as it is: a Mini without a model says so all day, and would never tell that somebody suggests a version. */}
+        {storageNote ? storageNote : (access === "none" || access === "denied") && draft.app && teamLine ? teamLine : access === "none" ? (
           <Banner tone="info" role="status" title={draft.app ? "Changing this app in words needs a model." : "Builder needs a model to write apps."}
             action={connectModel && <Button size="sm" onClick={connectModel}>Connect a model</Button>} />
         ) : access === "denied" ? (
@@ -2583,18 +2602,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ) : changeNote && changeNote === draft.projectId ? (
           <Banner tone="info" role="status" title="An agent wrote this change for you. Read it in the box, then send it."
             action={<Button size="sm" onClick={() => setChangeNote(null)}>Dismiss</Button>} />
-        ) : teamUi.news && !teamOpen ? (
-          <Banner tone="info" role="status" title={teamUi.news}
-            action={<Button size="sm" onClick={() => openMore("team")}>Read</Button>} />
-        ) : origin && originNewer && !teamOpen && teamUi.unopened(origin) ? (
-          <Banner tone="info" role="status" title={`${origin.by} shows version ${origin.number} of ${origin.name}, which you copied.`}
-            action={<Button size="sm" onClick={() => setTeamKey(origin.key)}>See it</Button>}>{origin.changed}</Banner>
-        ) : idea && !teamOpen && !running ? (
-          <Banner key={idea.id} tone="info" role="status" title={ideaIn ? `The change that ${idea.by} suggested is in the app.` : `${idea.by} suggests a change to this app.`} onDismiss={() => setIdeasLater((l) => [...l, ideaIn ? `in ${idea.id}` : idea.id])} dismissLabel="Not now"
-            action={ideaIn ? <Button size="sm" onClick={() => { void changedAsked(idea).catch((e: unknown) => setSendNote(e instanceof Error ? e.message : "That didn't work. Try again in a moment.")); }}>Tell them</Button> : <Button size="sm" onClick={() => { void changeAsked(idea); }}>Change this</Button>}>
-            {idea.text}{!ideaIn && askLine(idea) ? ` (${askLine(idea)}.)` : ""}
-          </Banner>
-        ) : null}
+        ) : teamLine}
         {narrow && (
           <div class="bd-work-side">
             <Segmented<WorkSide> label="Show" value={side} onChange={setSide}

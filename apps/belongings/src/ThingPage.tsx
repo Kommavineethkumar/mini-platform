@@ -2,7 +2,8 @@
 // room (App.tsx), else in a sheet over it.
 import { Button, IconButton, Popover, MenuItem, MenuSep, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { belongings, copyText } from "./api";
+import { copyText } from "@mini/kit/src/copyText";
+import { belongings } from "./api";
 import { aheadText, dateText, daysBetween, fullDate } from "./days";
 import { toKept } from "./money";
 import { PhotoDialog, PhotoRow, PictureAdder } from "./Pictures";

@@ -5,9 +5,11 @@ import type { CollabScope } from "@mini/sdk";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { readChatWithRuns } from "../../core/recall";
 import { fetchCopy, OFFLINE, ShareProblem } from "../../core/team/copy";
+import { type Check, checkCheck, type Checks, CHECKS_ROOM, checksOf, NO_CHECKS } from "../../core/team/checks";
 import { type Device, type DeviceKv, deviceFor, type Mine } from "../../core/team/device";
 import { markOf } from "../../core/team/fresh";
-import { clearParts, clearTips, type Desk, dropTip, dropTop, endShares, finishPart, follow, givePart, hush, keepTop, type ListRoom, markUsed, type Parcel, shareChat, stopSharing, suggest, sweep, sweepDoing, sweepNext, sweepParts, sweepTips, sweepTop, takePart, tell, unfollow, updateChat } from "../../core/team/jobs";
+import { checkAnswer, clearChecks, clearParts, clearTips, type Desk, dropTip, dropTop, endShares, finishPart, follow, givePart, hush, keepTop, type ListRoom, markUsed, type Parcel, shareChat, stopSharing, suggest, sweep, sweepChecks, sweepDoing, sweepNext, sweepParts, sweepTips, sweepTop, takePart, tell, uncheckAnswer, unfollow, updateChat } from "../../core/team/jobs";
+import { checksNow } from "../../core/team/look";
 import { checkNext, NEXT_ROOM, startedFrom, trailOf } from "../../core/team/next";
 import { checkDoing, type DoingState, doingOf, NOW_ROOM } from "../../core/team/now";
 import { checkPart, type Part, partId, PARTS_ROOM, partsOf } from "../../core/team/parts";
@@ -17,6 +19,7 @@ import { checkTip, NO_TIPS, type Tip, type Tips, TIPS_ROOM, tipsOf } from "../..
 import { checkTop, type Top, TOP_ROOM, topOf } from "../../core/team/top";
 import type { Controller } from "../controller";
 import { opener, teamName, useRoom } from "./rooms";
+import { tellLater, useClearTold } from "./told";
 
 export type TeamState = "loading" | "failed" | "removed" | "offline" | "live";
 /** The person's own chat behind a share, compared with what they shared. */
@@ -65,6 +68,15 @@ export interface TeamHost {
   give: (part: Part) => Promise<void>;
   /** Tells the owner too, as a suggestion for their message box. */
   finish: (part: Part, text: string, note: string) => Promise<void>;
+  /** What teammates said about a chat's answers, while the page is open. */
+  checks: (chat: SharedChat) => Checks;
+  /** The same, asked for once where the page isn't open. Empty when it can't be had. */
+  checked: (chat: SharedChat, signal: AbortSignal) => Promise<Checks>;
+  /** Answers can be checked now. */
+  checksLive: boolean;
+  /** Say that an answer is right, or what is wrong with it. That reaches the owner as a suggestion too. */
+  check: (chat: SharedChat, answer: string, wrong?: string) => Promise<void>;
+  uncheck: (check: Check) => Promise<void>;
   /** Chats the team keeps at the top, by id, the last one put there first. */
   top: ReadonlyMap<string, Top>;
   /** What is at the top can be changed now. */
@@ -77,7 +89,7 @@ export interface TeamHost {
 
 const BROKEN = "This copy can't be read by this version of Mini. Update Mini, then try again.";
 
-export function useTeamChats(c: Controller, scope: CollabScope | undefined, showing: boolean, tipping = showing, following = showing): TeamHost | undefined {
+export function useTeamChats(c: Controller, scope: CollabScope | undefined, showing: boolean, tipping = showing, following = showing, parting = showing): TeamHost | undefined {
   const mini = c.mini, workspace = mini.context?.workspace, scopeKey = scope?.key;
   const { room, failed, retry } = useRoom(mini, scope ? CHATS_ROOM : null, scopeKey, checkChat);
   const live = useCollabRoom(room);
@@ -99,9 +111,12 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
   const nextRoom = useRoom(mini, scope && following ? NEXT_ROOM : null, scopeKey, checkNext).room;
   const nextLive = useCollabRoom(nextRoom);
   const trail = useMemo(() => trailOf(nextLive.entries, rows), [nextLive.entries, rows]);
-  const partRoom = useRoom(mini, scope && showing ? PARTS_ROOM : null, scopeKey, checkPart).room;
+  const partRoom = useRoom(mini, scope && parting ? PARTS_ROOM : null, scopeKey, checkPart).room;
   const partLive = useCollabRoom(partRoom);
   const parts = useMemo(() => partsOf(partLive.entries, rows), [partLive.entries, rows]);
+  const checkRoom = useRoom(mini, scope && showing ? CHECKS_ROOM : null, scopeKey, checkCheck).room;
+  const checkLive = useCollabRoom(checkRoom);
+  const checks = useMemo(() => checksOf(checkLive.entries, rows), [checkLive.entries, rows]);
   const topRoom = useRoom(mini, scope && showing ? TOP_ROOM : null, scopeKey, checkTop).room;
   const topLive = useCollabRoom(topRoom);
   const top = useMemo(() => topOf(topLive.entries, rows), [topLive.entries, rows]);
@@ -143,6 +158,10 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     void sweepTips(desk(visit.current.signal), tipDesk()).catch(() => {});
   }, [tipRoom, device, tipsReady]);
 
+  // What this person's own chats still have waiting stays in their inbox.
+  const owned = rows.filter((r) => r.by.id === me?.id);
+  useClearTold(c, scope, "chats", owned.map((r) => r.by.name), owned.filter((r) => tips.get(r.id)?.waiting.length).map((r) => r.id), tipsReady);
+
   const nowReady = !!nowRoom && nowLive.status === "live" && state === "live" && !readOnly;
   useEffect(() => {
     if (!nowReady || !device) return;
@@ -163,6 +182,15 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     if (!partsReady || !device) return;
     void sweepParts(desk(visit.current.signal), partDesk()).catch(() => {});
   }, [partRoom, device, partsReady]);
+
+  const checksReady = !!checkRoom && checkLive.status === "live" && state === "live" && !readOnly, checkDesk = () => {
+    if (!checkRoom) throw new ShareProblem(OFFLINE);
+    return checkRoom as unknown as ListRoom;
+  };
+  useEffect(() => {
+    if (!checksReady || !device) return;
+    void sweepChecks(desk(visit.current.signal), checkDesk()).catch(() => {});
+  }, [checkRoom, device, checksReady]);
 
   const topReady = !!topRoom && topLive.status === "live" && state === "live" && !readOnly;
   useEffect(() => {
@@ -236,12 +264,27 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     },
     tips: (chat) => tips.get(chat.id) ?? NO_TIPS,
     tipsLive: tipsReady,
-    suggest: async (chat, text) => { await suggest(desk(visit.current.signal), tipDesk(), chat.id, text); },
+    suggest: async (chat, text) => {
+      await suggest(desk(visit.current.signal), tipDesk(), chat.id, text);
+      tellLater(c, scope, chat.by, "suggested", chat.id);
+    },
     part: (chat, text) => parts.get(partId(chat.id, text)),
     partsLive: partsReady,
     take: async (chat, text) => takePart(desk(visit.current.signal), partDesk(), chat.id, text),
     give: async (part) => givePart(desk(visit.current.signal), partDesk(), part),
-    finish: async (part, text, note) => finishPart(desk(visit.current.signal), partDesk(), tipDesk(), part, text, note),
+    finish: async (part, text, note) => {
+      await finishPart(desk(visit.current.signal), partDesk(), tipDesk(), part, text, note);
+      const chat = rows.find((r) => partId(r.id, text) === part.id);
+      if (chat) tellLater(c, scope, chat.by, "finished", chat.id);
+    },
+    checks: (chat) => checks.get(chat.id) ?? NO_CHECKS,
+    checked: async (chat, signal) => checkRoom && checkLive.status === "live" ? checks.get(chat.id) ?? NO_CHECKS : checksNow(open, scopeKey, chat, signal),
+    checksLive: checksReady && tipsReady,
+    check: async (chat, answer, wrong) => {
+      const tip = await checkAnswer(desk(visit.current.signal), checkDesk(), tipDesk(), chat.id, answer, wrong);
+      if (tip) tellLater(c, scope, chat.by, "wrong", chat.id);
+    },
+    uncheck: async (check) => uncheckAnswer(desk(visit.current.signal), checkDesk(), tipDesk(), check),
     top,
     topLive: topReady,
     keep: async (chat, on) => {
@@ -256,6 +299,7 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
       if (nowReady) await hush(nowRoom as unknown as ListRoom, [chat.id]).catch(() => {});
       if (topReady) await hush(topRoom as unknown as ListRoom, [chat.id]).catch(() => {});
       if (partsReady) await clearParts(partDesk(), chat.id);
+      if (checksReady) await clearChecks(checkDesk(), chat.id);
       if (nextReady) await unfollow(nextRoom as unknown as ListRoom, [chat.id]).catch(() => {});
     },
     prepare: async (chatId) => {

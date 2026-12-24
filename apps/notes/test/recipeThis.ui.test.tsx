@@ -84,4 +84,9 @@ describe("a long More menu", () => {
     await press(host.querySelector('[aria-label="More"]'));
     expect(names()).toContain("More…");
   });
+  it("of a new note with nothing in it yet offers no row that needs words", async () => {
+    await act(async () => { render(<EditorMore {...props} current={undefined} draft="" onFollowUp={undefined} onRunRecipe={undefined} />, host); });
+    await press(host.querySelector('[aria-label="More"]'));
+    expect(names()).toEqual(["Find in this note", "Export all notes", "Import notes…", "Open Team board"]);
+  });
 });

@@ -43,8 +43,10 @@ import { cleanAsk } from "./core/teamWatches";
 import { firstLook, teamLooker } from "./teamWatchLook";
 import { runTeamWatches } from "./teamWatchRun";
 import { tellRoutines } from "@mini/sdk/routineEvents";
+import { laterReadyActions } from "./laterReadyRun";
 import { answerActions } from "./pageAnswer/worker";
 import { watchActionsForAll } from "./watch/agents";
+import { phoneUpdates } from "./watch/phone";
 import { watchChoices } from "./watch/recipes";
 
 interface Ctx {
@@ -294,7 +296,10 @@ export default {
   ...watchActionsForAll,
   /** "Get one thing from a page": src/pageAnswer/, documented in docs/design/page-answers.md. */
   ...answerActions,
+  /** A few pages of Read later, ready at a time the person set: src/laterReadyRun.ts, documented in docs/design/reading-ready.md. */
+  ...laterReadyActions,
   ...watchChoices,
+  ...phoneUpdates,
   "browser.checks.list.v1": (_input: unknown, ctx: Ctx) => listPageChecks(ctx),
   /**
    * Each open tab the person may share (never a private one). A tab in a project profile also carries `profile`: the project's
@@ -341,7 +346,7 @@ export default {
    * Private tabs are not in storage the worker reads; pinned and snoozed tabs are left where they are.
    */
   async "browser.tabs.group.v1"(input: { groups?: { name?: string; tabIds?: string[]; color?: string }[]; ungroup?: string[]; edit?: unknown; dissolve?: unknown } | undefined, ctx: Ctx) {
-    const wanted = Array.isArray(input?.groups) ? input!.groups! : [];
+    const wanted = Array.isArray(input?.groups) ? input.groups : [];
     if (wanted.length > 20) throw new InvalidInput("Give at most 20 groups at a time.");
     for (const g of wanted) {
       const name = typeof g?.name === "string" ? g.name.trim() : "";
@@ -375,7 +380,7 @@ export default {
         if (!grpId) {
           const color = typeof g.color === "string" && /^#[0-9a-f]{6}$/i.test(g.color) ? g.color : GROUP_COLORS[state.groups.length % GROUP_COLORS.length];
           state = tabsReducer(state, { type: "createGroup", id: id("g"), name, color });
-          grpId = state.groups[state.groups.length - 1]!.id;
+          grpId = state.groups[state.groups.length - 1].id;
           groupByLower.set(name.toLowerCase(), grpId);
         }
         for (const tid of usable) {

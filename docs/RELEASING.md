@@ -16,11 +16,11 @@ Everything is one binary, `mini`, plus an icon and a launcher around it. The UI,
 ## Versioning
 
 * **Semantic versioning**, `MAJOR.MINOR.PATCH`, with pre-releases as `0.2.0-rc.1`. Before 1.0 a minor bump may change behaviour; say so in the notes.
-* Choose a prerelease host version above the highest `minHost` required by the apps in [the catalog](../packages/catalog.json). The current floor is `0.1.0`. Under SemVer, `0.1.0-beta.1` sorts below that floor, so this release uses `0.1.1-beta.1`.
+* Choose a prerelease host version above the highest `minHost` required by the apps (`grep -h '"minHost"' apps/*/manifest.json | sort -u`). The current floor is `0.1.0`. Under SemVer, `0.1.0-beta.1` sorts below that floor, so this release uses `0.1.1-beta.1`.
 * **One source of truth:** `[workspace.package] version` in the root `Cargo.toml`. The `mini` crate takes it, `mini --version` prints `mini <version>` (`env!("CARGO_PKG_VERSION")` in `crates/mini/src/main.rs`), and everything else is derived from it: the macOS `Info.plist` (`CFBundleShortVersionString`), the Windows version resource and installer (`crates/mini/build.rs`, `mini.nsi`), the `.deb`, the file names. The packaging scripts read it with `cargo pkgid -p mini` and stop if the built binary says something different.
 * **The tag is `v<version>`.** `release.yml` fails when the tag and the Cargo version disagree.
 * The macOS build number (`CFBundleVersion`) is the workflow run number (`MINI_BUILD_NUMBER`).
-* App versions (`manifest.json`) and the contract version are separate numbers with their own rules (APPS.md, CONTRACT.md). A Mini release does not renumber the apps.
+* App versions (`manifest.json` raised by `apps/<app>/changes/`, see [MERGING](dev/MERGING.md); `node tools/app-version.mjs` lists them) and the contract version are separate numbers with their own rules (APPS.md, CONTRACT.md). A Mini release does not renumber the apps.
 * Check the exact app-package checksum in the trusted distribution channel before starting a pilot. If pilots could already install different bytes under the same app version, use a newer eligible app version. Library only offers strictly newer versions; a clean install or a forced package update does not prove an existing install can get the fix. From the previous install, check the Library offer, choose the normal update, and verify the installed checksum before running the pilot feature. For a first-party app, use its first-party distribution source; a Portal mirror does not deliver the update.
 
 ## Choose where the draft goes
@@ -41,7 +41,7 @@ Keep the downloads repository’s default branch suitable for public distributio
 
 ## Release checklist
 
-1. Select a commit whose build workflow passed. Set the workspace version and refresh Cargo.lock. Use `v<version>` for the tag.
+1. Select a commit whose build workflow passed and whose pinned Chromium is recent (`pnpm check:chromium`; people have until the day it names to install the next release). Set the workspace version and refresh Cargo.lock. Use `v<version>` for the tag.
 2. Rehearse with **Actions → release → Run workflow** on the branch. The run builds each platform, assembles the checksums and release notes, and retains them together in the private candidate artifact. The separate `windows-store-package` artifact holds either a private rehearsal MSIX or a candidate built with the reserved Partner Center identity. See [Windows Store packaging](../packaging/windows/STORE.md).
 3. Test a normal browser download and first launch on a fresh account. On macOS, open the universal DMG, drag the app into Applications and launch from Finder. Record the first-open prompt for the actual signing mode. If the OS blocks installation or launch, stop and record the release tag, OS version and warning. On a managed machine, ask IT for an approved deployment. On Windows, install as a standard user, launch from Start and exercise WebView2. On Ubuntu 24.04 x64, install the local Debian package through apt and launch from the applications menu.
 4. Create a note in the previous build, install the candidate over it, and reopen that note. On Mac, also check microphone access after the upgrade. Uninstall on each system and check the documented data-retention behavior.

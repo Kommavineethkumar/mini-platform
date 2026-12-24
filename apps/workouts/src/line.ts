@@ -1,7 +1,7 @@
 // The line for something already done: "ran 5 km in 28 min yesterday", "bench press 60 kg 3x8", "squat 100x5, 100x5, 90x8",
 // "pull-ups 10, 8, 8", several exercises after another. What it understood is shown before it is saved, so a likely reading
 // is made; where two are as likely, the person is told what to type. Pure.
-import { takeDay } from "./days";
+import { noSuchDay, takeDay } from "./days";
 import { type Exercise, meantBy, NAME_MAX, oneLine } from "./exercises";
 import { type AnyDistance, checkSet, isWhole, type Kind, metresOf, misfit, type SetVals, type Units } from "./sets";
 
@@ -13,8 +13,9 @@ export const SETS_MAX = 60;
 export interface LineItem { exercise: Exercise; isNew: boolean; sets: SetVals[] }
 export type Line = { ok: true; date: string; items: LineItem[]; note: string } | { ok: false; help: string };
 
-export const EXAMPLE = "ran 5 km in 28 min";
-const HOW_MUCH = `Add how much, like bench press 60 kg 3x8 or ${EXAMPLE}.`;
+/** An example in the person's own units: what it names is what they are shown back. */
+export const exampleIn = (u: Units): string => (u.distance === "mi" ? "ran 3 miles in 28 min" : "ran 5 km in 28 min");
+const howMuch = (u: Units): string => `Add how much, like bench press ${u.weight === "lb" ? "135 lb" : "60 kg"} 3x8 or ${exampleIn(u)}.`;
 
 class Unclear extends Error {}
 
@@ -29,22 +30,33 @@ const UNITS: readonly [RegExp, Unit][] = [
   [/^(?:kgs?|kilos?|kilograms?)$/, "kg"], [/^(?:lbs?|pounds?|#)$/, "lb"], [/^(?:kms?|k|kilomet(?:er|re)s?)$/, "km"], [/^(?:mi|miles?)$/, "mi"], [/^met(?:er|re)s?$/, "m"], [/^m$/, "m?"],
   [/^(?:h|hrs?|hours?)$/, "h"], [/^(?:mins?|minutes?|['’′])$/, "min"], [/^(?:s|secs?|seconds?)$/, "s"],
 ];
-const TOKEN = /(\d+):(\d\d)(?::(\d\d))?|(\d+(?:\.\d+)?|\.\d+)\s*(?:([a-z]+|['’′#])(?![\p{L}]))?|([x×*])(?=\s*\d)|(@)|([\p{L}\p{N}\-'’&()+/.]+)/giu;
-const FILLER = new Set("did do i a an the my some of for with and at in on by each per was is it about around ca total then x".split(" "));
+/** A clock time takes the unit after it: "28:30 min", "1:30 h". */
+const TOKEN = /(\d+):(\d\d)(?::(\d\d))?(?:\s*(h(?:(?:ou)?rs?)?|m(?:in(?:ute)?s?)?)(?![\p{L}\d]))?|(\d+(?:\.\d+)?|\.\d+)\s*(?:([a-z]+|['’′#])(?![\p{L}]))?|([x×*])(?=\s*\d)|(@)|([\p{L}\p{N}\-'’&()+/.]+)/giu;
+const FILLER = new Set("did do went i a an the my some of for with and at in on by each per was is it about around ca total then x".split(" "));
+
+/** Times people write in words, as minutes. The longer ones first: "an hour and a half" holds "an hour". */
+const SPOKEN: readonly [RegExp, string][] = [
+  [/\b(?:(?:an|one|1) )?hour and a half\b|\b(?:one|1) and a half hours?\b/gi, "1 h 30 min"], [/\bhalf (?:an )?hour\b/gi, "30 min"],
+  [/\bthree quarters of an hour\b/gi, "45 min"], [/\b(?:(?:a|one) )?quarter of an hour\b/gi, "15 min"], [/\b(?:an|one) hour\b/gi, "1 h"],
+];
 
 function tokens(text: string): Token[] {
   const out: Token[] = [];
   for (const m of text.matchAll(TOKEN)) {
-    if (m[1] !== undefined) { out.push({ is: "number", unit: "clock", n: m[3] === undefined ? Number(m[1]) * 60 + Number(m[2]) : Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) }); continue; }
-    if (m[4] !== undefined) {
-      const word = m[5]?.toLowerCase(), unit = word && UNITS.find(([re]) => re.test(word))?.[1];
-      out.push({ is: "number", n: Number(m[4]), ...(unit ? { unit } : {}) });
-      if (word && !unit) out.push(...named(m[5] ?? ""));
+    if (m[1] !== undefined) {
+      const hours = m[3] !== undefined || m[4]?.toLowerCase().startsWith("h");
+      out.push({ is: "number", unit: "clock", n: hours ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3] ?? 0) : Number(m[1]) * 60 + Number(m[2]) });
       continue;
     }
-    if (m[6]) out.push({ is: "x" });
-    else if (m[7]) out.push({ is: "at" });
-    else out.push(...named(m[8] ?? ""));
+    if (m[5] !== undefined) {
+      const word = m[6]?.toLowerCase(), unit = word && UNITS.find(([re]) => re.test(word))?.[1];
+      out.push({ is: "number", n: Number(m[5]), ...(unit ? { unit } : {}) });
+      if (word && !unit) out.push(...named(m[6] ?? ""));
+      continue;
+    }
+    if (m[7]) out.push({ is: "x" });
+    else if (m[8]) out.push({ is: "at" });
+    else out.push(...named(m[9] ?? ""));
   }
   return joinTimes(out);
 }
@@ -174,7 +186,7 @@ function isMinutes(n: number, afterDistance: boolean, kind: Kind | null): boolea
 /** A colon between two numbers is minutes and seconds, unless nobody goes that far that fast: "ran 15 km in 1:30". */
 const FASTEST = 25;
 function readClock(s: SetVals, text: string): SetVals {
-  return s.distance !== undefined && s.seconds !== undefined && s.seconds < 24 * 60 && metresOf(s) / s.seconds > FASTEST && /\d:\d\d(?!:?\d)/.test(text) ? { ...s, seconds: s.seconds * 60 } : s;
+  return s.distance !== undefined && s.seconds !== undefined && s.seconds < 24 * 60 && metresOf(s) / s.seconds > FASTEST && /\d:\d\d(?!:?\d|\s*m(?:in|\b))/i.test(text) ? { ...s, seconds: s.seconds * 60 } : s;
 }
 
 // ------------------------------------------------------------------ the parts of the line, and their names
@@ -220,7 +232,7 @@ function readItem(names: readonly string[], parts: readonly Part[], own: readonl
   const going: Going = { sets: [], waiting: false, weightFirst: false };
   for (const p of parts) setsIn(p.list, going, units, guess?.kind ?? null);
   if (going.waiting) throw new Unclear(`Say how many reps, like ${going.weight?.weight} ${going.weight?.weightUnit} 3x8.`);
-  if (!going.sets.length) throw new Unclear(HOW_MUCH);
+  if (!going.sets.length) throw new Unclear(howMuch(units));
   const text = parts.map((p) => p.text).join(", "), sets = going.sets.map((s) => readClock(s, text));
   if (sets.length > SETS_MAX) throw new Unclear(`Up to ${SETS_MAX} sets of an exercise fit in one line.`);
   const fits = (k: Kind): boolean => sets.every((s) => misfit(k, s) === null && isWhole(k, s));
@@ -239,12 +251,13 @@ export function readLine(raw: string, own: readonly Exercise[], units: Units, to
   const text = raw.slice(0, LINE_MAX).replace(/[^\S\n]+/g, " ").replace(/[\p{Cc}]+/gu, "\n").trim();
   const day = takeDay(text, today);
   if ((day && day.date > today) || /\btomorrow\b/i.test(text)) return { ok: false, help: "That day is still to come. This line is for what you have done." };
+  if (!day && noSuchDay(text)) return { ok: false, help: "There is no such day. Write one like 3 December." };
   // A weight is kept to two decimals, so three digits after a comma are thousands: "1,000 lb".
-  const line = (day?.rest ?? text).replace(/(?<![\d.,])([12]),(\d{3})(?=\s*(?:kgs?|kilos?|lbs?)\b)/gi, "$1$2")
+  const line = SPOKEN.reduce((t, [re, min]) => t.replace(re, min), day?.rest ?? text).replace(/(?<![\d.,])([12]),(\d{3})(?=\s*(?:kgs?|kilos?|lbs?)\b)/gi, "$1$2")
     .replace(/(\d),(\d{1,3})(?=\s*(?:kgs?|kilos?|lbs?|kms?|k|mi|miles?|h|hours?|min)\b)/gi, "$1.$2").replace(/(\d),(5|25|75)(?=\s*[x×*]\s*\d)/g, "$1.$2").replace(/((?:@|\bat )\s*\d+),(5|25|75)\b/gi, "$1.$2")
     .replace(/(\d)\/(?=\d)/g, "$1, ");
-  if (!/\d/.test(line)) return { ok: false, help: text ? HOW_MUCH : `Type what you did, like ${EXAMPLE}.` };
-  if (/\d\s*(?:\/|per )\s*(?:km|mi|k\b)/i.test(line)) return { ok: false, help: `Write the whole time and not the pace, like ${EXAMPLE}.` };
+  if (!/\d/.test(line)) return { ok: false, help: text ? howMuch(units) : `Type what you did, like ${exampleIn(units)}.` };
+  if (/\d\s*(?:\/|per )\s*(?:km|mi|k\b)/i.test(line)) return { ok: false, help: `Write the whole time and not the pace, like ${exampleIn(units)}.` };
   const groups: { names: string[]; parts: Part[] }[] = [];
   let before: string[] = [];
   for (const p of partsOf(line)) {
@@ -253,7 +266,7 @@ export function readLine(raw: string, own: readonly Exercise[], units: Units, to
     before = [];
     if (names.length || !last) groups.push({ names, parts: [p] }); else last.parts.push(p);
   }
-  if (groups.some((g) => !g.names.length)) return { ok: false, help: `Say what it was, like ${EXAMPLE}.` };
+  if (groups.some((g) => !g.names.length)) return { ok: false, help: `Say what it was, like ${exampleIn(units)}.` };
   try {
     const items: LineItem[] = [], notes = [...before];
     for (const g of groups) { const { item, rest } = readItem(g.names, g.parts, own, units); items.push(item); if (rest) notes.push(rest); }

@@ -84,7 +84,7 @@ describe("a receipt's card", () => {
     const adds = sent.filter((s) => s.action === "spending.add.v1");
     expect(adds).toMatchObject([{ input: { what: "Bookcase", amount: 250.5, date: "2026-12-12", category: "Home", currency: "EUR" } }]);
     // No task: the host takes it for the person's press, not for the agent's work.
-    expect(adds[0]!.opts?.task).toBeUndefined();
+    expect(adds[0].opts?.task).toBeUndefined();
     expect(sent.some((s) => s.action.startsWith("belongings"))).toBe(false);
     expect(root.textContent).toMatch(/Saved 1 entry\./);
     await press("Undo");
@@ -108,6 +108,15 @@ describe("a receipt's card", () => {
     expect(root.textContent).toMatch(/You saved this receipt on/);
     expect(root.textContent).toMatch(/Already in Spending: Tea, .*2026/);
     expect(button("Save").disabled).toBe(true);
+  });
+
+  it("says the day it was saved by the person's own clock", async () => {
+    const zone = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      await draw(review({ savedBefore: Date.parse("2026-12-25T02:00:00Z"), rows: [{ id: "cost", app: "spending", on: false, fields: { what: "Tea", amount: 4, date: "2026-12-12" }, there: "Tea, 2026-12-12" }] }));
+      expect(root.textContent).toMatch(/You saved this receipt on [^.]*24[^.]*\./);
+    } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
   });
 
   it("shows why a row was not saved and keeps the others", async () => {

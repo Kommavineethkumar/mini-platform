@@ -19,7 +19,7 @@ function decls(selector: string): Map<string, string> {
   const out = new Map<string, string>();
   for (let at = css.indexOf(`${selector} {`); at >= 0; at = css.indexOf(`${selector} {`, at + 1)) {
     const body = css.slice(css.indexOf("{", at) + 1, css.indexOf("}", at));
-    for (const m of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out.set(m[1]!, m[2]!.trim());
+    for (const m of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out.set(m[1], m[2].trim());
   }
   if (!out.size) throw new Error(`tokens.css has no rule "${selector}"`);
   return out;
@@ -75,7 +75,7 @@ describe("Liquid Glass ink on glass over the worst wallpaper", () => {
     it(`keeps the ink hierarchy in the ${theme} theme: ink, then ink2, then muted, then faint`, () => {
       const ground = glass(theme, "chrome", false);
       const ratios = ["--ink", "--ink2", "--muted", "--faint"].map((n) => contrastRatio(token(theme, n), ground));
-      for (let i = 1; i < ratios.length; i++) expect(ratios[i]!).toBeLessThan(ratios[i - 1]!);
+      for (let i = 1; i < ratios.length; i++) expect(ratios[i]).toBeLessThan(ratios[i - 1]);
     });
   }
   it("never lets a light Liquid value leak into dark theme", () => {
@@ -112,7 +112,7 @@ describe("Liquid Glass ink on fogged glass", () => {
           const ground = blendOver([floor[0], floor[1], floor[2]], floor[3], under);
           // The one merged colour that is sent paints the same picture.
           const merged = blendOver([r, g, b], a, back);
-          for (let i = 0; i < 3; i++) expect(merged[i]!).toBeCloseTo(ground[i]!, 2);
+          for (let i = 0; i < 3; i++) expect(merged[i]).toBeCloseTo(ground[i], 2);
           const grounds: Rgb[] = [ground, ...LAYERS.chrome.map((s) => on(theme, ground, s))];
           for (const bg of grounds) for (const ink of INKS) expect(contrastRatio(token(theme, ink), bg), `${ink} at hostile ${h}, clarity ${clarity}`).toBeGreaterThanOrEqual(4.5);
         }

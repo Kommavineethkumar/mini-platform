@@ -1,24 +1,25 @@
 // Making something from inside a project (labs.projects; docs/design/projects.md, "Adding"): what the plus beside an app does there, and the
 // row of what can be made, shown in the panel that adds things and in a project with nothing in it. What is made goes in the project.
+import * as MINI from "@mini/types/appIds";
 import { useState } from "preact/hooks";
 import { AppIcon } from "@mini/kit";
-import { sidebarCreateLabel } from "@mini/types";
 import { api, type ShellApp } from "../../api/client";
 import { BUILDER_APP, builderInstalled, startInBuilder } from "../../state/builderHook";
 import { AGENT_APP } from "../../state/labs";
 import { categoryIcon, launcherApps } from "../../state/launcher";
 import { appsOf, projectColor, type Project } from "../../state/projects";
 import { expectMade, onlyYou, ownProject } from "../../state/projectsStore";
+import { newLabel } from "../../state/teamWrites";
 import { MORE_LABEL } from "../menuFold";
 import { sidebarCreate } from "./commands";
 import { canAskAboutProject, startChat } from "./projectAsk";
 import { canStartTerminal, startTerminal } from "./projectSetup";
 
-const BROWSER = "dev.mini.browser", TERMINAL = "dev.mini.terminal";
+const BROWSER = MINI.browser, TERMINAL = MINI.terminal;
 /** The Browser and the Agent have no words for a plus of their own (their manifest's `create`): the palette makes these, and so does this. */
 const BY_PALETTE: Readonly<Record<string, { label: string; make: "tab" | "chat" }>> = { [BROWSER]: { label: "New tab", make: "tab" }, [AGENT_APP]: { label: "New chat", make: "chat" } };
 /** The order after the apps the project has already. */
-const USUAL = ["dev.mini.notes", BUILDER_APP, AGENT_APP, "dev.mini.canvas", BROWSER, TERMINAL];
+const USUAL = [MINI.notes, BUILDER_APP, AGENT_APP, MINI.canvas, BROWSER, TERMINAL];
 const SHOWN = 6;
 const SHOWN_EMPTY = 4;
 
@@ -46,7 +47,7 @@ export function makesFor(p: Project): Make[] {
   const inside = appsOf(p);
   const place = (id: string) => { const a = inside.indexOf(id), b = USUAL.indexOf(id); return a >= 0 ? a : inside.length + (b >= 0 ? b : USUAL.length); };
   return launcherApps.value.flatMap((app) => {
-    const label = app.enabled ? sidebarCreateLabel(app.manifest) ?? BY_PALETTE[app.id]?.label : undefined;
+    const label = app.enabled ? newLabel(app) ?? BY_PALETTE[app.id]?.label : undefined;
     return label ? [{ app, label }] : [];
   }).sort((a, b) => place(a.app.id) - place(b.app.id));
 }
