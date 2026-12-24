@@ -28,6 +28,14 @@ describe("the picker's list", () => {
     for (let i = 0; i < 20; i++) list = remember(list, script(`s${i}`), i);
     expect(list).toHaveLength(12);
   });
+  it("keeps a place for only the last three single tests", () => {
+    const one = (n: string): Runnable => ({ ...script(n), kind: "test" });
+    let list = remember([], script("build"), 0);
+    for (const n of ["a", "b", "c", "d"]) list = remember(list, one(n), 1, "pty_1");
+    expect(list.map((r) => r.name)).toEqual(["d", "c", "b", "build"]);
+    expect(remember(list, script("lint"), 2).map((r) => r.name)).toEqual(["lint", "d", "c", "b", "build"]);
+    expect(pickList([offered("build")], readRemembered(list)).map((r) => r.name)).toEqual(["d", "c", "b", "build"]);
+  });
   it("reads back only what it wrote", () => {
     const good = { ...script("test"), at: 1, session: "pty_1" };
     expect(readRemembered([good, null, 3, { ...good, command: "a\nb" }, { ...good, kind: "x" }, { ...good, at: "1" }])).toEqual([good]);

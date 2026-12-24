@@ -15,6 +15,7 @@ import { topicWords } from "../state/whoToAsk";
 import { openWhoSees } from "../state/whoCanSeeStore";
 import { askAbout, asks, openAsk } from "../state/whoToAskStore";
 import { canKeepSet, canStart, openShape, openStarters, openStory, placeName, placeWord, undoStarter, undoable } from "../state/starters";
+import { canKick, openKick } from "../state/kickOffStore";
 import { canWrap, openWrap } from "../state/wrapUpStore";
 import { shareable } from "./discussionCommands";
 
@@ -29,10 +30,10 @@ function seeFront(): void {
 }
 
 /** Always a command, so a person can give it a key of their own in Settings. */
-export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getReady: () => { paletteOpen.value = false; openComing(); }, wrapUp: () => { paletteOpen.value = false; openWrap(); }, handWork: () => { paletteOpen.value = false; openHand(); }, goAway: () => { paletteOpen.value = false; openAway(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); }, whoToAsk: () => { paletteOpen.value = false; openAsk(); }, whoCanSee: () => { paletteOpen.value = false; seeFront(); }, teamWords: () => { paletteOpen.value = false; openWords(); }, meetTeam: () => { paletteOpen.value = false; openTeam(); }, introduceMe: () => { paletteOpen.value = false; openTeam({ write: true }); } };
+export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getReady: () => { paletteOpen.value = false; openComing(); }, kickOff: () => { paletteOpen.value = false; openKick(); }, wrapUp: () => { paletteOpen.value = false; openWrap(); }, handWork: () => { paletteOpen.value = false; openHand(); }, goAway: () => { paletteOpen.value = false; openAway(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); }, whoToAsk: () => { paletteOpen.value = false; openAsk(); }, whoCanSee: () => { paletteOpen.value = false; seeFront(); }, teamWords: () => { paletteOpen.value = false; openWords(); }, meetTeam: () => { paletteOpen.value = false; openTeam(); }, introduceMe: () => { paletteOpen.value = false; openTeam({ write: true }); } };
 export const STARTER_PALETTE_COMMANDS: Row[] = [{
   name: "startWithSet", title: "Start with a set…", sub: "The first items for this workspace or project",
-  keywords: ["start", "set", "starter", "template", "project", "launch", "weekly", "kickoff", "begin", "first", "new"], icon: "plus", available: () => canStart.value,
+  keywords: ["start", "set", "starter", "template", "project", "launch", "weekly", "begin", "first", "new"], icon: "plus", available: () => canStart.value,
 }, {
   name: "saveAsSet", title: "Save this as a set…", sub: "Keep the shape of this workspace or project for the next one",
   keywords: ["save", "set", "template", "reuse", "copy", "project", "shape", "next", "again", "duplicate"], icon: "bookmark", available: () => canKeepSet.value,
@@ -66,6 +67,9 @@ export const STARTER_PALETTE_COMMANDS: Row[] = [{
 }, {
   name: "goAway", title: "Going away…", sub: "Say until when, who covers for you, and what they should know",
   keywords: ["away", "holiday", "vacation", "leave", "out", "cover", "covers", "absence", "off", "back", "status", "time off"], icon: "cal", available: () => canGoAway.value && !alone.value,
+}, {
+  name: "kickOff", title: "Kick off this project…", sub: "Say what it is for and by when, and find a first time for everyone to meet",
+  keywords: ["kick", "off", "kickoff", "start", "begin", "project", "launch", "goal", "purpose", "description", "due", "date", "meeting", "first", "new"], icon: "flag", available: () => canKick.value,
 }, {
   name: "wrapUp", title: "Wrap up this project…", sub: "Say how it went, move what is still open, and mark it completed",
   keywords: ["finish", "finished", "complete", "completed", "close", "end", "done", "wrap", "project", "archive", "retro", "reopen", "open again"], icon: "flag", available: () => canWrap.value,

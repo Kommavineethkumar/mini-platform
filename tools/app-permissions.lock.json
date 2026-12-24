@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.62.0",
+    "version": "1.64.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -60,7 +60,7 @@
     }
   },
   "dev.mini.belongings": {
-    "version": "0.16.0",
+    "version": "0.17.0",
     "permissions": {
       "notify": {},
       "schedule": {},
@@ -90,7 +90,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.54.0",
+    "version": "1.56.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -170,7 +170,7 @@
     }
   },
   "dev.mini.chores": {
-    "version": "0.19.0",
+    "version": "0.20.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -184,7 +184,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.18.0",
+    "version": "0.19.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -233,7 +233,7 @@
     }
   },
   "dev.mini.editor": {
-    "version": "1.18.0",
+    "version": "1.18.1",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -246,6 +246,16 @@
         "mode": "rw",
         "roots": [
           "${workspace}"
+        ]
+      },
+      "host.service": {
+        "commands": [
+          "typescript-language-server",
+          "vtsls",
+          "rust-analyzer",
+          "pyright-langserver",
+          "basedpyright-langserver",
+          "gopls"
         ]
       },
       "shell.sidebar": {
@@ -297,7 +307,7 @@
     }
   },
   "dev.mini.focus": {
-    "version": "0.24.0",
+    "version": "0.25.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -307,7 +317,7 @@
     }
   },
   "dev.mini.habits": {
-    "version": "0.12.0",
+    "version": "0.13.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -325,7 +335,7 @@
     "permissions": {}
   },
   "dev.mini.keepintouch": {
-    "version": "0.6.0",
+    "version": "0.7.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -354,7 +364,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.54.0",
+    "version": "1.55.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -416,7 +426,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.33.0",
+    "version": "1.34.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -465,7 +475,7 @@
     }
   },
   "dev.mini.portal": {
-    "version": "0.23.0",
+    "version": "0.24.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -557,7 +567,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.60.0",
+    "version": "0.62.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -567,7 +577,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.16.0",
+    "version": "0.16.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -594,7 +604,7 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.7.0",
+    "version": "0.8.0",
     "permissions": {
       "actions.invoke": {
         "actions": [

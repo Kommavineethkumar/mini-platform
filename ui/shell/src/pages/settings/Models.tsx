@@ -5,6 +5,7 @@ import { HostError, api, type AcpRegistration, type DetectedAgent, type Detected
 import { contexts, modelsTick, vaultTick } from "../../state";
 import { appById } from "../../state/store";
 import { visibleInterval } from "../../state/visibleInterval";
+import { watchSignIn } from "../../state/signInWatch";
 import { labPremended } from "../../state/labSignals";
 import { connectError, modelKeyError, planFix, routingError } from "../common/fixPlanners";
 import { keepFix, scopeOf } from "../common/fixKeep";
@@ -284,11 +285,14 @@ export function DetectedAgents({ openApp, navigate, toast, onChanged }: Pick<Pag
     const id = a.registration?.id ?? (await action.run(() => api.registerAcp({ name: a.name, command: a.command, args: a.args, profile: a.profile })))?.id;
     if (!id) return;
     const result = await action.run(() => openSignIn(id));
+    // As one that was signed in when it was found: the agent may use it as soon as it answers, and the person can turn it off.
+    if (!a.registration && result && result !== "terminal") await api.setAcpTurns(id, true).catch(() => undefined);
     setNoTerminal(result === "terminal");
     if (!result) return;
     if (result === "terminal") { await after(true); return; }
     openApp(TERMINAL_APP, undefined, { sessionId: result.sessionId });
-    toast(result.instruction ?? "After signing in, press Rescan.");
+    toast(result.instruction ?? `Sign in to ${a.name} in the Terminal. Mini connects it when you are done.`);
+    watchSignIn({ id, sessionId: result.sessionId, name: a.name, used: a.registration?.allowTurns ?? true });
     await after(true);
   };
   const view = detected.data;
@@ -427,7 +431,8 @@ export function AcpRegistrations({ registrations, openApp, navigate, toast, pres
       if (!result || result === "terminal") return;
       setSigningIn(row.id);
       openApp(TERMINAL_APP, undefined, { sessionId: result.sessionId });
-      toast(result.instruction ?? "After signing in, press Refresh here.");
+      toast(result.instruction ?? `Sign in to ${row.name} in the Terminal. Mini sees when you are done.`);
+      watchSignIn({ id: row.id, sessionId: result.sessionId, name: row.name, used: row.allowTurns });
     } },
     enable: { text: "Enable in Agent", icon: "check", run: (row) => { action.setError(undefined); setEnabling(row); } },
     disable: { text: "Disable in Agent", icon: "pause", run: (row) => setTurns(row, false) },

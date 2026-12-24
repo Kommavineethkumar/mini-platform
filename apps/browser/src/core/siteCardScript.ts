@@ -4,7 +4,7 @@
 //
 // What someone types is never read: a form field or an editor is skipped, also inside a part that holds one, and only its being
 // there says a password box is on the page.
-import { PATH_FN } from "../elementView";
+import { PATH_FN } from "./elementPath";
 import { MARK_ATTRS, MAX_ROWS, type CardPart } from "./siteCards";
 
 /** Shared by the scripts here and core/siteCopyScript.ts: finding text the page draws, without anything typed. */
