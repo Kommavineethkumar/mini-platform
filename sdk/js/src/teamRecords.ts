@@ -145,6 +145,20 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   const remember = async (s: CollabScope) => {
     try { await host.kv.set(memoryKey(s), known, workspace()); } catch { /* the workspace moved on, or storage is full: only offline opens lose by it */ }
   };
+  /**
+   * `team/v1/<key>` names the shared copy on this device while it is what this person uses. The app's actions run with no
+   * page open (apps/builder/src/core/app/records.ts), and this is how they know which records are meant.
+   */
+  let marked: string | undefined;
+  const mark = async () => {
+    const want = using === "team" ? team?.key : undefined, k = `team/v1/${key}`;
+    try {
+      if (marked === undefined) { const m = await host.kv.get<{ scope?: string }>(k, workspace()); marked = m?.scope ?? ""; }
+      if (marked === (want ?? "")) return;
+      await (want ? host.kv.set(k, { scope: want }, workspace()) : host.kv.delete(k, workspace()));
+      marked = want ?? "";
+    } catch { marked = undefined; /* the workspace moved on: read again there */ }
+  };
   const teamHost: CollabHost = {
     ...host,
     scope: () => team ?? host.scope(),
@@ -303,6 +317,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
         if (was !== using) { call(stateSubs); for (const subs of tableSubs.values()) call(subs); }
         try { await openRooms(); }
         catch (e) { using = "mine"; closeRooms(); notice = plain(e).message; }
+        await mark();
         call(stateSubs);
         for (const subs of tableSubs.values()) call(subs);
         return;
@@ -313,6 +328,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       closeRooms();
       if (team && known.cached && (removed || (known.seen && !sharing?.on))) await forget(team);
     }
+    await mark();
     call(stateSubs);
     if (was !== using) for (const subs of tableSubs.values()) call(subs);
   }
@@ -322,7 +338,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   async function enter() {
     closeRooms();
     reads++;
-    using = "mine"; known = {}; offline = false; removed = false; notice = undefined;
+    using = "mine"; known = {}; offline = false; removed = false; notice = undefined; marked = undefined;
     const s = host.scope();
     if (s.kind === "personal" || !s.account || !s.self?.id) { team = null; return; }
     team = workspaceScope(s, s.role, s.capabilities.canWrite);

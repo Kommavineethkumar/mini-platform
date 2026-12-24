@@ -22,6 +22,7 @@ import {
   kvRecordStore, RECORD_LIMITS, recordActions, recordBootSource, recordManifestActions, recordNotes, recordTools, recordWorkerConfig,
   type RecordWorkerConfig, TABLE_USE, type TableSpec, tablesOf,
 } from "./records";
+import { teamKeyFor } from "./team";
 
 /** The kv prefix the storage shim keeps localStorage under (runtime.ts `KV_PREFIX`; a test pins that they agree). */
 export const LS_PREFIX = "ls:";
@@ -509,7 +510,7 @@ interface WorkerCtx {
 }
 
 /** The package's `worker.js` for the conventions `app` uses, or null when it uses none. One file, no imports. */
-export function appWorkerSource(d: Pick<Draft, "id" | "name">, app: Pick<AppDraft, "html">): string | null {
+export function appWorkerSource(d: Pick<Draft, "id" | "name" | "teamKey">, app: Pick<AppDraft, "html">): string | null {
   const uses = surfacesOf(app.html);
   if (!usesAnySurface(uses)) return null;
   const ids = surfaceActionIds(d.id);
@@ -529,7 +530,7 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name">, app: Pick<AppDraf
           staleMs: SURFACE_LIMITS.reminderStaleMs,
         }
       : null,
-    ...(uses.tables ? { tables: recordWorkerConfig(namespaceOf(d.id), uses.tables) } : {}),
+    ...(uses.tables ? { tables: recordWorkerConfig(namespaceOf(d.id), uses.tables, d.name.trim() || "App", teamKeyFor(d, uses)) } : {}),
   };
   const records = uses.tables ? `,(${recordActions.toString()}),(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}),(${kvRecordStore.toString()})` : "";
   // The config is data inside a script: `<` is escaped only so the text reads the same wherever it is shown.

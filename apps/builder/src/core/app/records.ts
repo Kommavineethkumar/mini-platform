@@ -392,7 +392,7 @@ type CapHost = {
 } | null;
 
 /** Records in the app's own storage, one key each. Serialised into the page. */
-export function kvRecordStore(host: CapHost, prefix: string, trouble: (message: string) => void): RecordStore {
+export function kvRecordStore(host: CapHost, prefix: string, trouble: (message: string) => void): RecordStore & { rows(start: string): Promise<[string, unknown][]> } {
   const puts = new Map<string, unknown>();
   const drops = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -429,22 +429,23 @@ export function kvRecordStore(host: CapHost, prefix: string, trouble: (message: 
       if (failed < 6) later(1000 * 2 ** failed);
     }
   };
+  /** Everything under a key prefix, with its key. */
+  const rows = async (start: string): Promise<[string, unknown][]> => {
+    const res = (await call("getPrefix", { prefix: start, limit: 2000 })) as { entries?: Array<{ key: string; value: unknown }> } | null;
+    const out = (res?.entries ?? []).filter((r) => typeof r?.key === "string" && r.key.startsWith(start)).map((r): [string, unknown] => [r.key, r.value]);
+    if (out.length < 2000) return out;
+    const seen = new Set(out.map(([k]) => k));
+    const all = ((await call("list", { prefix: start })) as { keys?: string[] } | null)?.keys ?? [];
+    const rest = all.filter((k) => !seen.has(k));
+    for (let i = 0; i < rest.length; i += 500) {
+      const more = (await call("getMany", { keys: rest.slice(i, i + 500) })) as { values?: Record<string, unknown> } | null;
+      out.push(...Object.entries(more?.values ?? {}));
+    }
+    return out;
+  };
   return {
-    load: async (table) => {
-      const start = `${prefix}${table}:`;
-      const res = (await call("getPrefix", { prefix: start, limit: 2000 })) as { entries?: Array<{ key: string; value: unknown }> } | null;
-      const rows = (res?.entries ?? []).filter((r) => typeof r?.key === "string" && r.key.startsWith(start));
-      if (rows.length < 2000) return rows.map((r) => r.value);
-      const seen = new Set(rows.map((r) => r.key));
-      const all = ((await call("list", { prefix: start })) as { keys?: string[] } | null)?.keys ?? [];
-      const rest = all.filter((k) => !seen.has(k));
-      const out = rows.map((r) => r.value);
-      for (let i = 0; i < rest.length; i += 500) {
-        const more = (await call("getMany", { keys: rest.slice(i, i + 500) })) as { values?: Record<string, unknown> } | null;
-        out.push(...Object.values(more?.values ?? {}));
-      }
-      return out;
-    },
+    load: async (table) => (await rows(`${prefix}${table}:`)).map(([, v]) => v),
+    rows,
     put: (table, record) => {
       const key = `${prefix}${table}:${record.id}`;
       drops.delete(key);
@@ -819,7 +820,7 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
         title: `List ${t.many} in ${app}`,
         description: `The ${t.many} kept in ${app}, with ${t.fields.map((f) => words(f.name)).join(", ")}. Narrow them with the filters; "total" says how many match.`,
         input: listInput(tables, t),
-        output: { type: "object", properties: { items: { type: "array", items: record }, total: { type: "integer" } } },
+        output: { type: "object", properties: { items: { type: "array", items: record }, total: { type: "integer" }, note: { type: "string", description: "Said when the records are shared with the workspace: how fresh they are" } } },
         sideEffect: "none",
         handler: "worker",
       },
@@ -873,9 +874,13 @@ export interface RecordWorkerConfig {
   page: number;
   pageMax: number;
   preview: number;
+  /** The app's name, for what a refusal says. */
+  app: string;
+  /** The key its records are shared under (team.ts), for an app that has one. */
+  team?: string;
 }
 
-export function recordWorkerConfig(ns: string, tables: readonly TableSpec[]): RecordWorkerConfig {
+export function recordWorkerConfig(ns: string, tables: readonly TableSpec[], app: string, team?: string): RecordWorkerConfig {
   return {
     tables: [...tables],
     ids: Object.fromEntries(tables.map((t) => [t.name, recordActionIds(ns, t.name)])),
@@ -884,6 +889,8 @@ export function recordWorkerConfig(ns: string, tables: readonly TableSpec[]): Re
     page: RECORD_LIMITS.page,
     pageMax: RECORD_LIMITS.pageMax,
     preview: RECORD_LIMITS.preview,
+    app,
+    ...(team ? { team } : {}),
   };
 }
 
@@ -895,16 +902,37 @@ type Handler = (input: unknown, ctx: WorkerCtx) => Promise<unknown>;
 /** The worker's side of the tables: list, add, update and remove over the same keys the page uses. Serialised into worker.js. */
 export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore): Record<string, Handler> {
   const table: Record<string, Handler> = {};
-  /** Every table's records, read once per call and only when needed. */
-  const reader = (ctx: WorkerCtx) => {
-    const store = makeStore(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.prefix, () => undefined);
+  /**
+   * Where the shared copy is on this device, while shared records are what this person uses (sdk/js/src/teamRecords.ts
+   * keeps the mark). A worker has no way to the workspace itself: it can read that copy, and changes nothing in it.
+   */
+  const sharedAt = async (ctx: WorkerCtx): Promise<string | null> => {
+    if (!cfg.team) return null;
+    const res = (await ctx.cap("storage.kv", "get", { key: `team/v1/${cfg.team}` })) as { value?: { scope?: unknown } | null } | null;
+    const scope = res?.value?.scope;
+    return typeof scope === "string" && scope ? `collab/v1/t/${scope}/${cfg.team}.t-` : null;
+  };
+  const mayChange = async (ctx: WorkerCtx, many: string) => {
+    if (await sharedAt(ctx)) throw new Error(`These ${many} are shared with the workspace. Open ${cfg.app} to change them.`);
+  };
+  /** Every table's records, read once per call and only when needed. `at`: the shared copy, in place of the app's own. */
+  const reader = (ctx: WorkerCtx, at: string | null = null) => {
+    const kv = makeStore(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.prefix, () => undefined);
+    const load = async (name: string): Promise<unknown[]> => {
+      if (!at) return kv.load(name);
+      const start = `${at}${name}/e/`;
+      return (await kv.rows(start)).flatMap(([k, e]) => {
+        const kept = e as { value?: unknown; tomb?: true; at?: number } | null;
+        return kept && !kept.tomb && kept.value && typeof kept.value === "object" ? [{ ...kept.value, id: k.slice(start.length), updatedAt: kept.at ?? 0 }] : [];
+      });
+    };
     const seen = new Map<string, AppRecord[]>();
     return async (name: string): Promise<AppRecord[]> => {
       const had = seen.get(name);
       if (had) return had;
       const t = cfg.tables.find((o) => o.name === name);
       const out: AppRecord[] = [];
-      for (const saved of t ? await store.load(name) : []) {
+      for (const saved of t ? await load(name) : []) {
         const r = t ? tools.read(t, saved) : null;
         if (r) out.push(r);
       }
@@ -939,11 +967,13 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
 
     table[ids.list] = async (input, ctx) => {
       const q = given(input);
-      const rows = reader(ctx);
+      const at = await sharedAt(ctx);
+      const rows = reader(ctx, at);
+      const fresh = at ? { note: `These ${t.many} are shared with the workspace. This is how they were the last time ${cfg.app} was open on this computer.` } : {};
       const linked = await links(rows);
       const own = await rows(t.name);
       const rowsOf = (name: string) => linked.get(name) ?? [];
-      if (q.id !== undefined && q.id !== "") return { items: [show(tools.pick(t, own, q.id), linked, true)], total: 1 };
+      if (q.id !== undefined && q.id !== "") return { items: [show(tools.pick(t, own, q.id), linked, true)], total: 1, ...fresh };
       const find = tools.text(q.find ?? "", 200, false).toLowerCase().split(" ").filter(Boolean);
       const tests: Array<(r: AppRecord) => boolean> = [];
       for (const f of t.fields) {
@@ -989,7 +1019,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       const count = (v: unknown, or: number, max: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.min(Math.floor(v), max) : or);
       const skip = count(q.skip, 0, cfg.rows);
       const limit = Math.max(1, count(q.limit, cfg.page, cfg.pageMax));
-      return { items: out.slice(skip, skip + limit).map((r) => show(r, linked, false)), total: out.length };
+      return { items: out.slice(skip, skip + limit).map((r) => show(r, linked, false)), total: out.length, ...fresh };
     };
 
     /** An input field this table does not have is said, not dropped: the caller may think it was kept. */
@@ -1001,6 +1031,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
     table[ids.add] = async (input, ctx) => {
       const q = given(input);
       known(q, []);
+      await mayChange(ctx, t.many);
       const linked = await links(reader(ctx));
       const fields = tools.make(cfg.tables, t, q, null, (name) => linked.get(name) ?? []);
       const res = (await ctx.cap("storage.kv", "list", { prefix: key("") })) as { keys?: unknown } | null;
@@ -1015,6 +1046,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       const q = given(input);
       known(q, ["id"]);
       if (Object.keys(q).filter((k) => k !== "id" && q[k] !== undefined).length === 0) throw new Error(`Say what to change on the ${t.one}.`);
+      await mayChange(ctx, t.many);
       const rows = reader(ctx);
       const linked = await links(rows);
       const from = tools.pick(t, await rows(t.name), q.id);
@@ -1025,6 +1057,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
     };
 
     table[ids.remove] = async (input, ctx) => {
+      await mayChange(ctx, t.many);
       const rows = reader(ctx);
       const linked = await links(rows);
       const r = tools.pick(t, await rows(t.name), given(input).id);

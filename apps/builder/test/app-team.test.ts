@@ -97,7 +97,10 @@ function office(d: Draft) {
       press: (label: string) => {
         const b = [...win.document.querySelectorAll("[data-mini-team-bar] button")].find((x) => x.textContent === label);
         if (!b) throw new Error(`no "${label}" in "${self.bar()}"`);
-        (b as unknown as HTMLElement).click();
+        // As a person presses it: the line does not listen to a click a script makes.
+        const e = new win.MouseEvent("click", { bubbles: true, cancelable: true });
+        Object.defineProperty(e, "isTrusted", { value: true });
+        b.dispatchEvent(e);
       },
     };
     people.push(self);

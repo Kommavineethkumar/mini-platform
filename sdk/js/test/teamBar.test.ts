@@ -27,10 +27,21 @@ const bar = () => document.querySelector<HTMLElement>("[data-mini-team-bar]");
 const press = async (label: string) => {
   const b = [...(bar()?.querySelectorAll("button") ?? [])].find((x) => x.textContent === label);
   if (!b) throw new Error(`no "${label}" in: ${bar()?.textContent}`);
-  b.click(); await tick();
+  b.dispatchEvent(byHand()); await tick();
 };
+/** A click as a person makes it. In a browser no script can make one: `isTrusted` cannot be set there. */
+const byHand = () => { const e = new MouseEvent("click", { bubbles: true, cancelable: true }); Object.defineProperty(e, "isTrusted", { value: true }); return e; };
 let off: (() => void) | undefined;
 afterEach(() => { off?.(); off = undefined; document.body.innerHTML = ""; document.head.innerHTML = ""; });
+
+it("only a person can press it: the app's own script cannot share the records", async () => {
+  const { team } = fakeTeam({ shared: true, undecided: true });
+  off = mountTeamBar(team, document); await tick();
+  bar()?.querySelector("button")?.click(); await tick();
+  expect(team.join).not.toHaveBeenCalled();
+  await press("Open the shared records");
+  expect(team.join).toHaveBeenCalledOnce();
+});
 
 describe("what the line says", () => {
   it("is not there when there is nobody to share with, or nothing this person may do", () => {
@@ -39,7 +50,7 @@ describe("what the line says", () => {
   });
   it("says who can see the records before anything is shared, and what sharing does before it happens", () => {
     expect(says({})).toEqual({ text: "Only you can see these records", more: undefined, buttons: ["Share"] });
-    expect(says({}, "share", 12)).toEqual({ text: "Share this app's records with Design?", more: "Everyone in the workspace who opens this app can see and change them. Guests and viewers can only look.", buttons: ["Share with my 12 records", "Share without them", "Cancel"] });
+    expect(says({}, "share", 12)).toEqual({ text: "Share this app's records with Design?", more: "Everyone in the workspace can see and change them. Guests and viewers can only look.", buttons: ["Share with my 12 records", "Share without them", "Cancel"] });
     expect(says({ kept: true }, "share")?.more).toContain("Records shared before come back too.");
   });
   it("asks a teammate, and says their own records stay theirs", () => {

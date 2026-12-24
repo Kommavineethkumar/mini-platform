@@ -28,7 +28,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
       ],
     };
     if (panel === "manage") return {
-      icon: "team", text: `Everyone in ${s.workspace} who opens this app can see these records.`,
+      icon: "team", text: `Everyone in ${s.workspace} can see these records.`,
       more: `${s.sharedBy ? `${s.sharedBy} shared them. ` : ""}Guests and viewers can look but not change them.`,
       choices: [
         { label: "Use only my own records", run: () => team.leave() },
@@ -46,7 +46,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
   };
   if (panel === "share" && s.canShare) return {
     icon: "team", text: `Share this app's records with ${s.workspace}?`,
-    more: `Everyone in the workspace who opens this app can see and change them. Guests and viewers can only look.${s.kept ? " Records shared before come back too." : ""}`,
+    more: `Everyone in the workspace can see and change them. Guests and viewers can only look.${s.kept ? " Records shared before come back too." : ""}`,
     choices: [
       ...(mine ? [{ label: `Share with my ${n(mine, "record")}`, primary: true as const, run: () => team.share({ copy: true }) }, { label: "Share without them", run: () => team.share({ copy: false }) }]
         : [{ label: `Share with ${s.workspace}`, primary: true as const, run: () => team.share({ copy: false }) }]),
@@ -146,7 +146,8 @@ export function mountTeamBar(team: TeamRecords, doc: Document): () => void {
         b.disabled = busy;
         if (c.primary) b.setAttribute("data-primary", "");
         if (c.danger) b.setAttribute("data-danger", "");
-        b.addEventListener("click", () => { void run(c); });
+        // The app's own code is in this page too: only a press a person made may change who sees the records.
+        b.addEventListener("click", (e) => { if (e.isTrusted) void run(c); });
         box.append(b);
       }
       row.append(box);
