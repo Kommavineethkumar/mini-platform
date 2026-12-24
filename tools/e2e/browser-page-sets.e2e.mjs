@@ -86,10 +86,11 @@ try {
   await page.getByRole("menuitem", { name: "Close group" }).click();
   await until("the group closed", async () => (await state()).tabs.length === 1, 5_000);
   await page.getByTestId("band-more").first().click();
+  await page.getByRole("menuitem", { name: "More…" }).click();
   await sleep(300);
   await page.screenshot({ path: join(SHOTS, "page-sets-3-more.png") });
   await page.getByRole("menuitem", { name: /^Morning/ }).click();
-  const at = minute(20);
+  const at = minute(75);
   await dialog.getByLabel("Time", { exact: true }).fill(hm(at));
   await dialog.getByLabel("Repeat").selectOption({ label: "Every day" });
   await dialog.getByLabel("Starts").fill(day(at));

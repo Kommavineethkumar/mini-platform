@@ -8,7 +8,8 @@ loaded and waiting as one tab group when they sit down.
 - **Open at a set time…** in a tab group's menu. One dialog: the time (weekdays at 9:00 to start with) and the group's pages, each with a
   tick. **Set time** keeps it, and a notice says when it opens next.
 - The group can be closed. At the time it is there again, loaded, with one notice: "Morning is ready: 5 pages", and **Show them**. The page
-  in front stays in front, and nothing makes a sound.
+  in front stays in front, and nothing makes a sound. For a person who was away, the new tab page has it under New for you until one of
+  the pages is opened.
 - **Opens by itself** in the Browser's More menu lists every set with its next time. A press opens the same dialog, now with **Skip this
   time** (a holiday, a day off), **Open now** and **Stop opening these**.
 - **Open pages at a set time** in the command bar, and in More, does the same for the group in front, or for tabs outside any group.
@@ -42,7 +43,7 @@ minutes before the time the set's tabs are made and snoozed until it; at the tim
 reading and no use here: a dashboard must be signed in, and must still be there. So the Browser makes each tab's ordinary page early
 (`loadUnseen` in `pages.ts`), and keeps to these limits:
 
-- one page at a time, 30 seconds each;
+- one page at a time, 30 seconds each, as for every page loaded in the background (`core/backgroundLimits.ts`);
 - only places the page budget has free (`freePageSlots`), so no page the person has open is put to sleep for it, and fewer when the
   computer is short of memory or busy;
 - silent, and no visit in History, until the person opens the tab (`unseen.ts`).

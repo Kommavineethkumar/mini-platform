@@ -69,7 +69,7 @@ function Ask({ id }: { id?: string }) {
     <Dialog title={title} sub="Mini loads the pages just before, and opens them together as a tab group." width={440} onClose={close}
       footer={<>
         {set && <Button kind="ghost" disabled={busy} onClick={() => void run(() => stopPageSet(set))}>Stop opening these</Button>}
-        <span class="grow" />
+        <span style={{ flex: 1 }} />
         <Button disabled={busy} onClick={close}>Cancel</Button>
         <Button kind="primary" disabled={busy || !chosen.length || was.full} onClick={save}>{set ? "Save changes" : "Set time"}</Button>
       </>}>
