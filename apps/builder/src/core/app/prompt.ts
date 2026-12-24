@@ -72,8 +72,8 @@ export const SMALL_MEMORY_NOTE = "This model has a small memory, so keep apps si
 //     BUILD_PROMPT_TOKEN_BUDGET (32,000) and the largest reply is MAX_TOKENS (28,000), so prompt and reply together
 //     stay near 60,000 tokens, inside the window; an app of several views (up to about 60 KB) still gets its plan and its
 //     review with a change. engine.ts also clamps each reply to the window it is told about.
-//   - Finished apps came out at 22-41 KB in 7,900-13,200 reply tokens, so a new app (written with an empty source) gets
-//     MIN_TOKENS = 22,000 (multi-view apps were cut off at 16,000). SIZE_TARGET_TEXT (20-35 KB) is the usual size: a
+//   - Finished apps came out at 22-41 KB in 7,900-13,200 reply tokens, and an app of five views at 62 KB in about 19,000,
+//     so a new app (written with an empty source) gets the whole MAX_TOKENS, and a change at least MIN_TOKENS. SIZE_TARGET_TEXT (20-35 KB) is the usual size: a
 //     target, not a limit, and no longer named in the prompts. `maxTokens` counts 1.3 tokens per 3 bytes plus
 //     REPLY_HEADROOM_TOKENS for the @@SAY line and the header, so a whole-file reply for a 40 KB source is about
 //     20,700 tokens and one for a 56 KB source about 27,600, inside MAX_TOKENS.
@@ -125,7 +125,7 @@ ${RECORDS_BUILD_TEXT}
 
 THE PAGE
 - One primary button per view. Every list has an empty state. Everything a person presses is at least 28px high.
-- With two or more views, put a .view-tabs right under the header: one button role="tab" with aria-selected per view, and each view a <section data-view="..."> with the others hidden. Keep the open view with save("view", name). Links between views ("3 open deals") are buttons that open the other view on that record.
+- With two or more views, put a .view-tabs right under the header: one button role="tab" with aria-selected per view, and each view a <section data-tab="..."> with the others hidden. Keep the open view with save("view", name). Links between views ("3 open deals") are buttons that open the other view on that record.
 - A record is added and edited in the same form: a <dialog class="dialog"> with a .form-grid, a <form> whose submit handler calls preventDefault(), Save and Cancel, and a .form-error. After removing, a .toast offers Undo.
 - Base classes ready to use: ${APP_KIT_CLASS_TEXT}.
 - Use the PAGE structure in the request and the supplied controls. Put secondary actions in More. Keep keyboard access.
@@ -473,8 +473,9 @@ export function withSource<P extends RepairProblem>(problems: readonly P[], html
   });
 }
 
-/** The reply budget: about 1.3 tokens per 3 bytes of source plus headroom, kept within MIN_TOKENS–MAX_TOKENS. */
+/** The reply budget: all of it for a new app, which may be a complete one; for a change about 1.3 tokens per 3 bytes of source plus headroom, kept within MIN_TOKENS–MAX_TOKENS. */
 export function maxTokens(source: string): number {
+  if (!source) return MAX_TOKENS;
   const estimate = Math.round((bytes(source) / 3) * 1.3) + REPLY_HEADROOM_TOKENS;
   return Math.min(MAX_TOKENS, Math.max(MIN_TOKENS, estimate));
 }
