@@ -48,7 +48,7 @@ html[data-in-shell="true"] .page-h p { margin-top: 0; }
 .sm .sm-disc > .card { background: transparent; box-shadow: none; border-radius: 0; }
 .sm .sm-disc > .card + .card { border-top: 1px solid var(--hair); }
 /* Quiet results: Copy under the header, the cache actions in the Disk card. A failure reads in the warn ink. */
-.sm .sm-said { font-size: var(--fs-sm); }
+.sm .sm-said, .sm .sm-since { font-size: var(--fs-sm); }
 .sm .sm-said[data-fail] { color: var(--warn-ink); }
 
 /* The four tiles sit in one row of four, or two rows of two below 730px: never three and one left alone. */

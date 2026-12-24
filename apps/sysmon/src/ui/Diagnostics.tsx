@@ -21,6 +21,7 @@ import { BusyBanner, useBusyNote } from "./BusyBanner";
 import { Legend, LineChart } from "./LineChart";
 import { PageMore, type MoreRow } from "./PageMore";
 import { PondSection, type PondView } from "./Pond";
+import { Since } from "./Since";
 import { Spark } from "./Spark";
 import { TakenNote } from "./Taken";
 import { useLive } from "./useLive";
@@ -342,6 +343,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
 
       <section class="card" aria-label="Memory right now">
         <header class="card-h"><div><h2>Memory right now</h2><p class="muted">Parts can add up to more than the total, because some memory is shared.</p></div></header>
+        {!taken && <Since snap={snap} hist={hist} nameOf={nameOf} />}
         <Bars rows={memRows} label="Memory by part of Mini" openPage={actions.openPage} />
       </section>
 
