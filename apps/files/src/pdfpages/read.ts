@@ -44,6 +44,20 @@ async function readAll(path: string, size: number, go: () => boolean, far: (shar
 /** What pdf.js draws from: it asks for the bytes it needs, which are here already. */
 const asSource = (pieces: Pieces) => ({ length: pieces.length, initial: pieces.read(0, 65_536), reads: 0, read: async (from: number, to: number) => pieces.read(from, to) });
 
+/**
+ * One opening or closing at a time, across sheets too. pdf.js refuses to open a document on its worker while another one is
+ * still being closed there, which would look like a damaged file.
+ */
+let gate: Promise<unknown> = Promise.resolve();
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const mine = gate.then(work);
+  gate = mine.catch(() => {});
+  return mine;
+}
+const show = (pieces: Pieces) => inTurn(() => openPdf(asSource(pieces)));
+/** A close that never ends does not hold up what comes after it. */
+const putAway = (doc: PdfDocument) => inTurn(() => Promise.race([doc.destroy().catch(() => {}), new Promise<void>((ok) => { setTimeout(ok, 3000); })]));
+
 /** Opens a PDF, or a picture as a PDF of one page. `held` is what the others take already. */
 export async function openFile(path: string, held: number, go: () => boolean, far: (share: number) => void): Promise<Opened> {
   const { blocked, reason } = pathSafety(path), name = path.slice(path.lastIndexOf("/") + 1);
@@ -62,8 +76,8 @@ export async function openFile(path: string, held: number, go: () => boolean, fa
   // Drawn from what would be saved, so a page that comes out wrong is seen here and not after sending it.
   const { pieces } = arrange(file.pages.map((_, page) => ({ file, page, turn: 0 as const })), name);
   let shown: PdfDocument;
-  try { shown = await openPdf(asSource(pieces)); } catch { throw new PdfProblem("damaged", "Its pages could not be read. The file may be damaged."); }
-  const close = () => void shown.destroy().catch(() => {});
+  try { shown = await show(pieces); } catch { throw new PdfProblem("damaged", "Its pages could not be read. The file may be damaged."); }
+  const close = () => void putAway(shown);
   if (!go()) { close(); throw new Stopped(); }
   if (shown.numPages !== file.pages.length) { close(); throw new PdfProblem("damaged", "Its pages could not be read. The file may be damaged."); }
   return { file, bytes: bytes.length, facts: factsOf(file), shown, close };
@@ -103,9 +117,9 @@ export async function lookCloser({ shown }: Opened, at: number): Promise<Drawn> 
 /** The new file is opened once before it is kept: a PDF that can't be read is never left behind. */
 async function sound(pieces: Pieces, pages: number): Promise<void> {
   let doc: PdfDocument | undefined;
-  try { doc = await openPdf(asSource(pieces)); await doc.getPage(pages); if (doc.numPages !== pages) throw new Error("count"); }
+  try { doc = await show(pieces); await doc.getPage(pages); if (doc.numPages !== pages) throw new Error("count"); }
   catch { throw new Error("The new PDF did not come out right, so nothing was saved."); }
-  finally { void doc?.destroy().catch(() => {}); }
+  finally { if (doc) void putAway(doc); }
 }
 
 /** Writes one PDF under a name nothing has. It has no name of its own until it is whole. */

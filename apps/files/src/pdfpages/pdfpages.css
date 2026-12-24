@@ -1,5 +1,8 @@
 /* Arrange PDF pages (Labs, labsPdfPages). The cards are the ones of papers/; here is what is told apart, picked and offered. */
-.pdfp-bar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-width: 0; min-height: var(--hit); margin: 0; padding: 0; border: 0; }
+/* It stays in sight while the pages scroll: what can be done with the picked ones is in it. */
+.pdfp-bar { position: sticky; top: calc(var(--sp-4) * -1); z-index: 3; /* style-ok: over the cards of this list, the one in the hand too */ display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-width: 0; min-height: var(--hit); margin: calc(var(--sp-15) * -1) 0; padding: var(--sp-15) 0; border: 0; background: var(--sheet); }
+/* The sheet fades what goes out of sight at the top; there it is this bar, which stays. */
+.mini-sheet .db[data-more-top]:has(> .pdfp-bar) { -webkit-mask-image: none; mask-image: none; }
 .pdfp-bar > strong { margin-inline-end: var(--sp-1); font-weight: var(--fw-semibold); }
 .pdfp-grow { flex: 1; }
 .pdfp-files { display: flex; flex: 1; flex-wrap: wrap; gap: var(--sp-05); min-width: 0; margin: 0 0 0 calc(var(--sp-15) * -1); padding: 0; list-style: none; }
@@ -63,6 +66,9 @@
   .pdfp-hint > span { flex-basis: calc(100% - 40px); }
   .pdfp-hint > .btn { margin-inline-start: auto; }
   .pdfp-bar:has(.pdfp-files) { flex-wrap: nowrap; align-items: flex-start; }
+  /* How many and the way out on the first line, what to do with them on the second. */
+  fieldset.pdfp-bar > .btn { order: 1; }
+  fieldset.pdfp-bar > .pdfp-grow { flex-basis: calc(100% - 140px); }
   .pdfp-look { align-items: start; }
 }
 @media (forced-colors: active) { .papers-card[data-on] > .papers-page { outline-color: Highlight; } .pdfp-mark, .pdfp-file > i { forced-color-adjust: none; } }
