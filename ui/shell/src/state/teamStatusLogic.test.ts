@@ -79,7 +79,7 @@ describe("ends", () => {
 
 describe("the words", () => {
   const words = (text: string, end: object) => statusWords({ text, ...end }, now);
-  const hour = (ms: number) => new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(ms);
+  const hour = (ms: number) => new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(ms);
   const long = (ms: number, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(undefined, o).format(ms);
   it("say until when: the hour today, then the day", () => {
     expect(words("In a meeting", inAnHour(now))).toBe(`In a meeting, until ${hour(now + HOUR)}`);

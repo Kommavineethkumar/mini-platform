@@ -11,6 +11,7 @@ import { SnapshotBody } from "./Shared";
 import { viewOfSnapshot } from "../collab";
 import { handoffStatus, type RunHandoff, type RunHandoffAction } from "../runHandoffs";
 import { Rows } from "../moves";
+import { useWaiting } from "../waiting";
 
 export function RunHandoffs({ account, org }: { account: string; org: string }) {
   const s = useSession();
@@ -18,6 +19,9 @@ export function RunHandoffs({ account, org }: { account: string; org: string }) 
   const scope = JSON.stringify([account, s.portalOrigin ?? s.portalHost, org, s.me.user.id]);
   return <ScopedRunHandoffs key={scope} account={account} org={org} />;
 }
+
+/** Links to one offer (a row in Needs you) that were followed: coming back to this tab does not open the offer again. */
+const followed = new WeakSet<object>();
 
 type ResponseDraft = { choice: string; step: string };
 
@@ -110,6 +114,24 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   const view = hidingAfterFailure.current ? { ...res, data: undefined, loadedAt: undefined } : res;
   const latestList = useRef(view.data);
   latestList.current = view.data;
+  const waiting = useWaiting(), link = s.nav?.params, wanted = link?.handoff;
+  const [linkGone, setLinkGone] = useState(false);
+  const linked = useRef(false);
+  useLayoutEffect(() => {
+    if (!wanted || !view.data || res.loading || followed.has(link)) return;
+    followed.add(link);
+    const side = (["received", "sent"] as const).find(d => view.data?.[d].some(row => row.id === wanted));
+    setLinkGone(!side);
+    if (side) { setDirection(side); reviewOffer(wanted); linked.current = true; }
+  }, [wanted, view.data, res.loading]);
+  // The row that was pressed is gone with its page: the keyboard and the eye go to the offer.
+  useLayoutEffect(() => {
+    const title = reviewTitle.current, doc = title?.ownerDocument;
+    if (!linked.current || !title || !doc) return;
+    linked.current = false;
+    title.scrollIntoView?.({ block: "nearest" });
+    if (doc.activeElement === doc.body || !doc.activeElement) title.focus({ preventScroll: true });
+  });
   const listed = view.data?.[direction] ?? [];
   const rows = listed.map(confirmed);
   const current = rows.find((row) => row.id === open?.id);
@@ -141,6 +163,7 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
           items={[{ value: "received", label: "Received" }, { value: "sent", label: "Sent" }]} />
         <Button kind="ghost" disabled={res.loading} onClick={() => void refresh()}>Refresh handoffs</Button>
       </div>
+      {linkGone && <p role="status">This offer is no longer here. The sender may have taken it back.</p>}
       {res.loading && view.data && !rows.length && <p role="status">Checking {direction} handoffs…</p>}
       <Async res={view} isEmpty={() => !res.loading && !rows.length} empty={<EmptyState icon="agent" title="No run handoffs" sub={direction === "received" ? "Offers sent to you appear here." : "Offers you send to a teammate appear here."} />}>
         {() => !res.error && rows.length ? (
@@ -173,6 +196,7 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
           const previous = receipts.current.get(receipt.id);
           if (previous && previous.version >= receipt.version) return;
           receipts.current.set(receipt.id, receipt);
+          waiting.lookAtOffers(true);
           const data = latestList.current;
           if (data) {
             const next = { received: data.received.map(confirmed), sent: data.sent.map(confirmed) };
