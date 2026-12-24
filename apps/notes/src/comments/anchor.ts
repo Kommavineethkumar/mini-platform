@@ -63,8 +63,11 @@ function agreesAfter(text: string, at: number, after: string): number {
   return n === after.length && at + n === text.length ? n + SURE : n;
 }
 
-/** The words as they were written, on the place that was meant. */
-function same(text: string, a: Anchor): Place | null {
+/** How much of what stood around the words of `a` stands around `from`–`to`: before it, and after it. */
+export const around = (text: string, from: number, to: number, a: Anchor): { before: number; after: number } => ({ before: agreesBefore(text, from, a.before), after: agreesAfter(text, to, a.after) });
+
+/** The words as they were written, on the place that was meant. `twice`: another place has as much for it, so it is a guess. */
+function same(text: string, a: Anchor): (Place & { twice: boolean }) | null {
   const { quote } = a, found = every(text, quote).map((from) => {
     const to = from + quote.length;
     // "art" on its own does not become the one in "party", unless its neighbours say so.
@@ -76,7 +79,7 @@ function same(text: string, a: Anchor): Place | null {
   const [best, next] = found;
   if (!best) return null;
   const clear = (best.near >= SURE && (a.alone || !best.cut)) || (!best.cut && (next ? best.near >= SURE / 2 && best.near > next.near : a.alone && (quote.length >= SHORT || best.near >= SURE / 4)));
-  return clear ? { from: best.from, to: best.to, changed: false } : null;
+  return clear ? { from: best.from, to: best.to, changed: false, twice: !!next && next.near >= best.near } : null;
 }
 
 const wordsOf = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [];
@@ -125,7 +128,19 @@ function edited(text: string, a: Anchor): Place | null {
 }
 
 /** Where the words of `a` are in `text` now; null when they are gone, or cannot be told from others like them. */
-export const locate = (text: string, a: Anchor): Place | null => same(text, a) ?? edited(text, a);
+export function locate(text: string, a: Anchor): Place | null {
+  const found = same(text, a);
+  return found ? { from: found.from, to: found.to, changed: false } : edited(text, a);
+}
+
+/** Why the words cannot be changed as they stand: they read otherwise now, are gone, or could be one of several alike. */
+export type Unsure = "changed" | "gone" | "twice";
+/** Where the words of `a` are, to change them. Stricter than `locate`: word for word, and in no second place just as well. */
+export function exactly(text: string, a: Anchor): Place | Unsure {
+  const found = same(text, a);
+  if (found) return found.twice ? "twice" : { from: found.from, to: found.to, changed: false };
+  return edited(text, a) ? "changed" : text.includes(a.quote) ? "twice" : "gone";
+}
 
 // ---------------------------------------------------------------- the note as it is read
 

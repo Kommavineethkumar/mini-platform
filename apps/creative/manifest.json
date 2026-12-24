@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.creative",
   "name": "Creative",
-  "version": "0.27.0",
+  "version": "0.28.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"

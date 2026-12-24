@@ -28931,14 +28931,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.27.0",
-    "sha256": "ccb3aa2f29c1bc302c520b23743121520082f78e4280f7601e6371a146d4816c",
-    "size": 807809,
+    "version": "0.28.0",
+    "sha256": "79ca90de8e7f741dbbef218e376b0e18a7eeee4c1fe9dc648e30f775999e0448",
+    "size": 809401,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.27.0",
+      "version": "0.28.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -44916,14 +44916,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.41.1",
+    "version": "1.42.0",
     "sha256": "d8fc4523ebc2e8952c4df48fd9823f886f219a42adc7b0c9a102bef0387bfd39",
     "size": 775156,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.41.1",
+      "version": "1.42.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -48018,7 +48018,7 @@
           "key": "labsNoteComments",
           "type": "boolean",
           "title": "Labs: Comments on the text",
-          "description": "In a team's shared note, choose some words and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they can reply, name each other with @, and resolve. A teammate you name is told in their inbox, and pressing it leads to the comment. A comment stays with its words while the text around them changes, and is kept with the words it was about when they are removed. Your own notes have none. Off by default; also in Settings › Labs.",
+          "description": "In a team's shared note, choose some words and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they can reply, name each other with @, and resolve. You can also suggest a change: write other words for the ones you chose, and a teammate accepts them into the note or declines, and you hear which. A teammate you name is told in their inbox, and pressing it leads to the comment. A comment stays with its words while the text around them changes, and is kept with the words it was about when they are removed. Your own notes have none. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -57437,14 +57437,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.38.0",
-    "sha256": "618d06e7cfffaf455286b6253dbe76421fbd6436e67c33f1832dfed3e8bdbd87",
-    "size": 448812,
+    "version": "0.39.0",
+    "sha256": "c5a4c22500f9de113ffc915956b4d567d717061d2c06db1579133460123b7d9d",
+    "size": 449786,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.38.0",
+      "version": "0.39.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -59024,6 +59024,13 @@
           "type": "boolean",
           "title": "Labs: Have things ready for a meeting",
           "description": "Adds “Have ready” to an event: a short list of the notes, files, web pages, PDFs and Builder apps you want for it. Find them by name from the event, or paste a link, and one press opens them all: the pages as one group of tabs in Browser, the rest side by side. For a repeating event a thing comes to one date or every time, and what you had last time is one press away. Something you send to Schedule from another app can go to an event you already have as well. With event reminders on, the card at the top of Mini has a button that opens them, and it says only how many there are. The list is yours alone, also on a team's event: it stays on this device and adds nothing to the event. A note or file that was written in since last time says so. Other apps are only asked while you search, and Notes and Files about what is on the list while it is on screen. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsDateDone",
+          "type": "boolean",
+          "title": "Labs: Tick off from Schedule",
+          "description": "Works with “Dates from your apps”. Press a chore, a bill you pay yourself or a day to say hello in Schedule and mark it done there, with Undo: it is recorded in Chores, Bills or Keep in touch, as if you had pressed it in that app. An event you set aside for one of them has the same button. Schedule runs only what that app offers for its own things, and only when you press. Off by default; also in Settings › Labs.",
           "default": false
         },
         {

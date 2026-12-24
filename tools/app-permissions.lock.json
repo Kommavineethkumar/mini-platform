@@ -125,7 +125,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.18.0",
+    "version": "0.18.1",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -158,7 +158,7 @@
     }
   },
   "dev.mini.chores": {
-    "version": "0.12.0",
+    "version": "0.13.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -186,7 +186,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.27.0",
+    "version": "0.28.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -266,7 +266,7 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.14.0",
+    "version": "0.14.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -305,7 +305,7 @@
     "permissions": {}
   },
   "dev.mini.keepintouch": {
-    "version": "0.5.0",
+    "version": "0.6.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -334,7 +334,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.41.0",
+    "version": "1.42.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -508,7 +508,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.38.0",
+    "version": "0.39.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -562,7 +562,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.20.0",
+    "version": "1.20.1",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
