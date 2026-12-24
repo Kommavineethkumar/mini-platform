@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { KEPT_BLOCKS, shownRows, spentOf, weekBefore, weekOf, weekSaid, weekStart, weekText, type Spent } from "../src/timeByTask";
+import { KEPT_BLOCKS, shownRows, spentOf, weekBefore, weekOf, weekSaid, weekStart, weekText, type Spent } from "../src/spentTime";
 
 // Wednesday 3 June 2026, 12:00. That week began on Monday 1 June.
 const NOW = new Date(2026, 5, 3, 12).getTime(), day = (d: number, h = 9) => new Date(2026, 5, d, h).getTime();

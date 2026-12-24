@@ -3,7 +3,7 @@
 import { mini } from "@mini/sdk";
 import { Icon, LinkButton } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { changedAt, READ_MAX, taskNow, TASKS_ACTION, untouched, UPDATE_ACTION, type Place, type TaskNow } from "./finishTask";
+import { changedAt, READ_MAX, taskNow, TASKS_ACTION, untouched, UPDATE_ACTION, type Place, type TaskNow } from "./taskStanding";
 import { actionIds, placeOf, samePlace, type TaskLink } from "./focusTasks";
 import { openTask } from "./FocusTasksView";
 import { answerTo, ASK_MS } from "./hostHelp";

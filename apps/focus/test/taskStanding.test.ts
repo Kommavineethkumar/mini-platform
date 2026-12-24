@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { changedAt, taskNow, untouched } from "../src/finishTask";
+import { changedAt, taskNow, untouched } from "../src/taskStanding";
 
 const columns = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }];
 const answer = (columnId: string, board: object = {}, more: object = {}) => ({ board: { columns, ...board }, tasks: [{ id: "tsk_1", title: "T", columnId, updatedAt: 5, ...more }] });

@@ -4,12 +4,12 @@ import { mini } from "@mini/sdk";
 import { Disclosure, LinkButton, Segmented } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { copyText } from "./hostHelp";
-import { DAYS_BACK, KEPT_BLOCKS, keptSaid, rowSaid, shownRows, spentOf, weekOf, weekSaid, weekStart, weekText, type Spent } from "./timeByTask";
+import { DAYS_BACK, KEPT_BLOCKS, keptSaid, rowSaid, shownRows, spentOf, weekOf, weekSaid, weekStart, weekText, type Spent } from "./spentTime";
 
 const dateOf = (ms: number): string => new Date(ms).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 
 function Line(props: { title: string; said: string; share: number; quiet?: boolean }) {
-  return <li>
+  return <li class="spent-row">
     <span class="spent-t" title={props.title}>{props.title}</span>
     <span class="spent-m">{props.said}</span>
     <span class="spent-bar" data-quiet={props.quiet ? "" : undefined} aria-hidden="true"><i style={{ width: `${Math.round(props.share * 1000) / 10}%` }} /></span>

@@ -22,7 +22,7 @@ const starts = () => host.callsTo("focus.session.start.v1").map((c) => c.input);
 const move = (id: string, column: string) => { const t = tasks.find((x) => x.id === id); if (!t) throw new Error("This task is not on the board."); t.columnId = column; t.updatedAt++; return t; };
 const provide = () => {
   host.state.actions.set(BLOCKS, () => ({ blocks, now: Date.now() }));
-  host.state.actions.set(TODAY, () => ({ day: DAY, tasks: picked.map((id) => { const t = tasks.find((x) => x.id === id)!; return { id, title: t.title, minutes: 30, column: "", columnId: t.columnId, due: null, done: t.columnId === "done" }; }) }));
+  host.state.actions.set(TODAY, () => ({ day: DAY, tasks: picked.flatMap((id) => tasks.filter((x) => x.id === id)).map((t) => { const { id } = t; return { id, title: t.title, minutes: 30, column: "", columnId: t.columnId, due: null, done: t.columnId === "done" }; }) }));
   host.state.actions.set(LIST, () => ({ board: { columns, ...board }, tasks: structuredClone(tasks) }));
   host.state.actions.set(UPDATE, () => { throw new Error("Asked without the way that can wait."); });
   host.onInvoke(({ input }) => { const i = input as { id: string; column: string }; return { status: "ok", output: { task: structuredClone(move(i.id, i.column)) } }; });
@@ -142,7 +142,7 @@ describe("finish the task from Focus", () => {
 
   it("leaves the task alone when it has changed since", async () => {
     provide(); await mount(); await finishBlock(); await press("Done with this task");
-    tasks[0]!.updatedAt = 99;
+    move("tsk_1", "done");
     await press("Undo");
     expect(tasks[0]?.columnId).toBe("done");
     expect(root.querySelector("[role=alert]")?.textContent).toBe("The task has changed since, so it stays where it is.");

@@ -1,6 +1,6 @@
 // Start from your tasks (Labs, Focus's own `labsFocusTasks` setting, off by default). Before a block starts, the person's own
 // open tasks on the Team board are offered as intentions, and a finished block that came from one knows its task (what can be
-// done with it then is finishTask.ts). Pure: FocusTasksView.tsx draws and asks.
+// done with it then is taskStanding.ts). Pure: FocusTasksView.tsx draws and asks.
 
 import { taskIdOf } from "./planned";
 

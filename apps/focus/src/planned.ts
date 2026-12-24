@@ -26,6 +26,8 @@ export interface PlannedItem {
   start?: number;
   end?: number;
 }
+/** A time block: one with its times. */
+export type TimeBlock = PlannedItem & { start: number; end: number };
 export interface Plan { lead?: PlannedItem; later: PlannedItem[] }
 
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
@@ -44,18 +46,18 @@ export function dayOf(t: number): string {
 }
 
 /** The time blocks in what `schedule.blocks.list.v1` answers, soonest first. */
-export function blocksOf(answer: unknown): PlannedItem[] {
+export function blocksOf(answer: unknown): TimeBlock[] {
   const list = rec(answer)?.blocks;
   if (!Array.isArray(list)) return [];
   const seen = new Set<string>();
-  return list.slice(0, READ_MAX).flatMap((x): PlannedItem[] => {
+  return list.slice(0, READ_MAX).flatMap((x): TimeBlock[] => {
     const o = rec(x), name = title(o?.title), id = text(o?.id), start = o?.start, end = o?.end, taskId = taskIdOf(o?.taskId);
     if (!id || !name || typeof start !== "number" || typeof end !== "number" || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) return [];
     const key = `block:${id}:${start}`;
     if (seen.has(key)) return [];
     seen.add(key);
     return [{ key, title: name, start, end, ...(taskId ? { taskId } : {}) }];
-  }).sort((a, b) => a.start! - b.start! || a.end! - b.end!);
+  }).sort((a, b) => a.start - b.start || a.end - b.end);
 }
 
 /** The tasks picked for `day` in what `teamboard.today.list.v1` answers, in the person's own order, and which are done. */
@@ -75,17 +77,17 @@ export function picksOf(answer: unknown, day: string): { open: PlannedItem[]; do
 /** The block that has just been finished, so the plan does not offer it straight back. */
 export interface Finished { title: string; taskId?: string; completedAt: number }
 
-const over = (b: PlannedItem, f: Finished): boolean =>
-  (b.taskId || f.taskId ? b.taskId === f.taskId : sameName(b.title) === sameName(f.title)) && f.completedAt >= b.start! - BLOCK_MIN * MINUTE;
+const over = (b: TimeBlock, f: Finished): boolean =>
+  (b.taskId || f.taskId ? b.taskId === f.taskId : sameName(b.title) === sameName(f.title)) && f.completedAt >= b.start - BLOCK_MIN * MINUTE;
 
 /**
  * What the plan says now: the time block that is on, else the next one today, else the first open task picked for today; and
  * up to three after it. Each task is in it once, at its earliest place. A task that is done, and the block just finished, are left out.
  */
-export function planOf(blocks: readonly PlannedItem[], picks: { open: readonly PlannedItem[]; done: ReadonlySet<string> }, now: number, finished?: Finished): Plan {
+export function planOf(blocks: readonly TimeBlock[], picks: { open: readonly PlannedItem[]; done: ReadonlySet<string> }, now: number, finished?: Finished): Plan {
   const today = dayOf(now), gone = (t: PlannedItem) => !!t.taskId && picks.done.has(t.taskId);
   const items = [
-    ...blocks.filter((b) => b.end! - now >= LEFT_MIN * MINUTE && (b.start! <= now || dayOf(b.start!) === today) && !gone(b) && !(finished && over(b, finished))),
+    ...blocks.filter((b) => b.end - now >= LEFT_MIN * MINUTE && (b.start <= now || dayOf(b.start) === today) && !gone(b) && !(finished && over(b, finished))),
     ...picks.open.filter((t) => !(finished?.taskId && finished.taskId === t.taskId)),
   ];
   const ids = new Set<string>(), names = new Set<string>(), plain = new Set<string>();

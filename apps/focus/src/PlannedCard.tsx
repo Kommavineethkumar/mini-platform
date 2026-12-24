@@ -103,10 +103,9 @@ export function PlannedCard(props: { lab: Planned; usual: number; disabled: bool
     follow.current = false;
     box.current?.querySelector<HTMLElement>("button")?.focus();
   }, [shown?.lead.key, aside?.key]);
-  if (!shown && !aside) return null;
-  if (!shown) return <div class="next-step planned" ref={box}>
-    <p class="lab-line"><span role="status">Put aside for today.</span> <LinkButton size="inline" label={`Undo, and show ${aside!.title} again`} onClick={() => { follow.current = true; lab.undo(aside!); }}>Undo</LinkButton></p>
-  </div>;
+  if (!shown) return aside ? <div class="next-step planned" ref={box}>
+    <p class="lab-line"><span role="status">Put aside for today.</span> <LinkButton size="inline" label={`Undo, and show ${aside.title} again`} onClick={() => { follow.current = true; lab.undo(aside); }}>Undo</LinkButton></p>
+  </div> : null;
   const start = (t: PlannedItem) => props.onStart({ title: t.title, minutes: lengthOf(t, Date.now(), usual), ...(t.taskId && place ? { task: { taskId: t.taskId, place } } : {}) });
   const { lead, later } = shown, minutes = lengthOf(lead, now, usual);
   return <div class="next-step planned" ref={box}>
@@ -117,10 +116,10 @@ export function PlannedCard(props: { lab: Planned; usual: number; disabled: bool
         <LinkButton tone="muted" disabled={disabled} label={`Not now: ${lead.title}`} onClick={() => { follow.current = true; lab.notNow(lead); }}>Not now</LinkButton>
       </div>
       {later.length > 0 && <Disclosure title={<>Later today <span class="planned-count">{later.length}</span></>} class="planned-later">
-        <ul>
+        <ul class="planned-list">
           {later.map((t) => {
             const when = laterWords(t, now, timeOf), long = lengthOf(t, now, usual);
-            return <li key={t.key}>
+            return <li key={t.key} class="planned-row">
               <span class="planned-b"><span class="planned-t" title={t.title}>{t.title}</span>{when && <span class="planned-m">{when}</span>}</span>
               <LinkButton disabled={disabled} label={`Start ${t.title}, ${long} minutes`} onClick={() => start(t)}>Start {long} min</LinkButton>
             </li>;
