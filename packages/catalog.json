@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.37.0",
-    "sha256": "ed1d08d922a0f8b5439f09d098ae5b15e9ee1f33dbd2e6819d100abcd3b9db8f",
-    "size": 1907801,
+    "sha256": "b8b79936e2b2cd7031ba57bb012fa9811dd635a72037d66b0fa48f457019e7ff",
+    "size": 1962547,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -5776,8 +5776,8 @@
   {
     "packageId": "dev.mini.articles",
     "version": "0.2.0",
-    "sha256": "c080ea9ac14ed899bc3fc2370aa26cc7ea97f85ab2ecdb38cadc07f53202c026",
-    "size": 307508,
+    "sha256": "2a3da7d5393b6cf31ac8e0ddfa8d950746aabefd693d53aadb8eed80232f90e7",
+    "size": 309061,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
@@ -7604,8 +7604,8 @@
   {
     "packageId": "dev.mini.belongings",
     "version": "0.6.0",
-    "sha256": "715de8b22f4575833d63069d7ff49d20eb987b99c5dcc2a4c0325927343841cd",
-    "size": 244149,
+    "sha256": "948c2e980152be8a707996fac8c5132e756a28f218597eda78ec80edb8dd2aa7",
+    "size": 250751,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
@@ -10447,8 +10447,8 @@
   {
     "packageId": "dev.mini.bills",
     "version": "0.5.0",
-    "sha256": "2e8298192d548decb06df1a5122602cc980db552674790d8e4cde742d303b743",
-    "size": 250279,
+    "sha256": "b61d420f7eaed4c72246a94839d0cfd0fd9e554df1f4d9a89fc86d55ffd896d9",
+    "size": 256544,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
@@ -13697,8 +13697,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.33.0",
-    "sha256": "2b3d45586dcfa1e4a15782fbe7a136ccb4ba26e11d97e4191f96079baffd16da",
-    "size": 1085571,
+    "sha256": "0fbde07e93ea5f07510b8a58648ed74f80123e639cb6a4ec0bfa621a4588ebba",
+    "size": 1091937,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -18227,8 +18227,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.8.0",
-    "sha256": "95698f2b8f7c45b4dd54160b458a100304e45f9b9d0c4fa9f2e167f08e158f82",
-    "size": 981353,
+    "sha256": "007fb54e4ac1cd232f307b7f1bdab63c06cb81d121b1057ced12e1c24b254c4b",
+    "size": 987925,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -19136,8 +19136,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.13.0",
-    "sha256": "c6fbee4674924354d39d13c39d567dbac622f5d30e8c56cd66657e644cd03e29",
-    "size": 733142,
+    "sha256": "45878aab26114b4fdf05ca410ece1cf86aa709772a40a5f56286de0d6bb99129",
+    "size": 739819,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -19147,7 +19147,7 @@
         "id": "mini",
         "name": "Mini"
       },
-      "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a local workspace it stays on this device.",
+      "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a personal workspace it stays on this device.",
       "icon": "icon.svg",
       "category": "productivity",
       "kind": "app",
@@ -19165,6 +19165,18 @@
           ],
           "default": "full-page",
           "outsideLinks": true
+        }
+      ],
+      "intents": [
+        {
+          "intent": "share.text",
+          "title": "Put on a board",
+          "view": "main"
+        },
+        {
+          "intent": "share.url",
+          "title": "Put on a board",
+          "view": "main"
         }
       ],
       "capabilities": [
@@ -20808,8 +20820,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.7.0",
-    "sha256": "166a9e9468de90e4ce46cce825151b3d19e008206151da2a34363abf562604eb",
-    "size": 228825,
+    "sha256": "9fb37f172584a90d79fab816ce15ede71ccb92df24974b6a565cde7cf8bdd461",
+    "size": 230354,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -21835,8 +21847,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.14.0",
-    "sha256": "1726bb63e3f8c157e6c6b52f4f45103277d66f7fe5d0a53686599ac68e155f1f",
-    "size": 276249,
+    "sha256": "4a411150febcc208c0d4050bdf5f15c83646d842cbcc0c087ef689dacd4e2508",
+    "size": 277276,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -22335,8 +22347,8 @@
   {
     "packageId": "dev.mini.chores",
     "version": "0.4.0",
-    "sha256": "2edcbd980e3c068ec44d61d1e95a6f19fdc6458e6c6e2894f7a03a9be8f40614",
-    "size": 222330,
+    "sha256": "0014f84abbe7ef0a8a0b81f4399046ef8b04894d53cdea68d0932fe288dfb69b",
+    "size": 226572,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
@@ -24367,14 +24379,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.5.0",
-    "sha256": "4b8ba88f47753db2f79b75e25fa8d247e9a067cd5135a94752798a9999c232b0",
-    "size": 270142,
+    "version": "0.6.0",
+    "sha256": "760df37de6f7f65ea32bd59c5a770c9ebf315a45dececed7e57d3cd822a479e4",
+    "size": 273186,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27092,8 +27104,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.15.0",
-    "sha256": "f447d89010e85f4c44d85f8337e914fad0c4b6fa257f036b07adc660fc93a41d",
-    "size": 416231,
+    "sha256": "a5fee2ef3d8823bcdc203226910e3cdfd334d74a97f333dce0cc46abe919d00b",
+    "size": 416236,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -27103,7 +27115,7 @@
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Live sessions for your workspace or project: a shared board of cards to sort and vote on for a brainstorm, a build session, a review or a meeting, with a host, a countdown, raised hands, reactions and a card put on screen for everyone. In a local workspace it stays on this device.",
+      "description": "Live sessions for your workspace or project: a shared board of cards to sort and vote on for a brainstorm, a build session, a review or a meeting, with a host, a countdown, raised hands, reactions and a card put on screen for everyone. In a personal workspace it stays on this device.",
       "icon": "icon.svg",
       "category": "productivity",
       "kind": "app",
@@ -27370,8 +27382,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.18.0",
-    "sha256": "c21a4ce7377c47ad7ad5dd981de13cc6eccc8028c24a5b9966d88bc2f43e9a4e",
-    "size": 391857,
+    "sha256": "d9e32083725fbdce30c0d918204ce30f52149015b85b3a606971ed4076c26c8c",
+    "size": 392866,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -27853,8 +27865,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.13.0",
-    "sha256": "2b5789d18918a07db962241ce3c21ddcb0af1d15b7a28d190f6fb9b84aab1738",
-    "size": 1045769,
+    "sha256": "e3187827a0c1b4ebf023f3623b988f3a65619a459b32a1b42120c52fe3f60d98",
+    "size": 1067017,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -28880,8 +28892,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.3.0",
-    "sha256": "18700240e14e3e023faf80f9e12d3a1bdcf8285ec5154d0b5a0ef77789eb0793",
-    "size": 169657,
+    "sha256": "163790921cf0b1adc197b188d74a43c8a52f898877b5f7adb0ffa6ff4c7b9e4f",
+    "size": 170649,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -28972,14 +28984,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.12.0",
-    "sha256": "ddec74374f7d3df0689eb7ef18c1fe5a85c06c76f43de3ae78271178b55aa560",
-    "size": 516138,
+    "version": "1.13.0",
+    "sha256": "5d7d1df978c45544c61b85c6dbefa21091bada11feb7bf2baa19ccbe6824efa2",
+    "size": 529899,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.12.0",
+      "version": "1.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30105,6 +30117,411 @@
           "handler": "worker"
         },
         {
+          "id": "files.folder.checkpoint.create.v1",
+          "title": "Keep a folder as it is now",
+          "description": "Copies a folder, with its pictures and subfolders, into a hidden place in the workspace, so it can be compared and put back later. Only reads the folder. At most 2,000 items and 100 MB; links, files that hold passwords or keys, .git and node_modules are left out and counted. When nothing changed since the last time, it says so and keeps no second copy. A workspace holds 10 kept versions; none is deleted without being asked.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "The folder, inside the workspace. Empty for the workspace folder."
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 80,
+                "description": "What to call it, such as “Before the clean-up”"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kept": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "number"
+                  },
+                  "files": {
+                    "type": "number"
+                  },
+                  "bytes": {
+                    "type": "number"
+                  },
+                  "leftCount": {
+                    "type": "number",
+                    "description": "Items that are not in it: links, files that hold passwords or keys, .git and node_modules"
+                  }
+                }
+              },
+              "already": {
+                "type": "boolean"
+              },
+              "text": {
+                "type": "string",
+                "description": "A short summary in plain words."
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Keeps a copy of the folder {path} as it is now"
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 300000
+        },
+        {
+          "id": "files.folder.checkpoint.list.v1",
+          "title": "List kept folders",
+          "description": "Lists the kept versions of folders in this workspace, newest first. With a path, only those of that folder.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kept": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "at": {
+                      "type": "number"
+                    },
+                    "files": {
+                      "type": "number"
+                    },
+                    "bytes": {
+                      "type": "number"
+                    },
+                    "leftCount": {
+                      "type": "number",
+                      "description": "Items that are not in it: links, files that hold passwords or keys, .git and node_modules"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "files.folder.checkpoint.compare.v1",
+          "title": "Compare a folder with its kept version",
+          "description": "Says which files of a folder changed, are gone or are new since it was kept. Changes nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kept": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "number"
+                  },
+                  "files": {
+                    "type": "number"
+                  },
+                  "bytes": {
+                    "type": "number"
+                  },
+                  "leftCount": {
+                    "type": "number",
+                    "description": "Items that are not in it: links, files that hold passwords or keys, .git and node_modules"
+                  }
+                }
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "change": {
+                      "type": "string",
+                      "enum": [
+                        "changed",
+                        "gone",
+                        "new"
+                      ]
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "size": {
+                      "type": "number"
+                    },
+                    "files": {
+                      "type": "number"
+                    },
+                    "state": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "same": {
+                "type": "number"
+              },
+              "text": {
+                "type": "string",
+                "description": "A short summary in plain words."
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "worker",
+          "timeoutMs": 300000
+        },
+        {
+          "id": "files.folder.checkpoint.restore.v1",
+          "title": "Put back files from a kept folder",
+          "description": "Puts back the named items of files.folder.checkpoint.compare.v1: a changed file as it was kept, a gone one where it was. A new item named here goes to Trash. Never overwrites: the file that is there goes to Trash first. An item that is different from what the comparison said is left alone and named. files.folder.checkpoint.undo.v1 takes it all back for 30 days.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "items": {
+                "type": "array",
+                "maxItems": 10000,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "description": "From the kept folder"
+                    },
+                    "change": {
+                      "type": "string",
+                      "enum": [
+                        "changed",
+                        "gone",
+                        "new"
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "As files.folder.checkpoint.compare.v1 answered it"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "change"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "id",
+              "items"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "back": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "trashed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "left": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "leftCount": {
+                "type": "number"
+              },
+              "text": {
+                "type": "string",
+                "description": "A short summary in plain words."
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Files' own actions and its input, with what it does in a line.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Puts back the named files of the kept folder {id}; the files that are there now go to Trash first"
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 300000
+        },
+        {
+          "id": "files.folder.checkpoint.undo.v1",
+          "title": "Undo putting back files from a kept folder",
+          "description": "Takes back one files.folder.checkpoint.restore.v1: each file that is still as it was put back goes to Trash, and what it replaced comes out of Trash again. Says what stayed. Files keeps the newest 10 for 30 days.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "back": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "gone": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "left": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "leftCount": {
+                "type": "number"
+              },
+              "text": {
+                "type": "string",
+                "description": "A short summary in plain words."
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 300000
+        },
+        {
+          "id": "files.folder.checkpoint.delete.v1",
+          "title": "Delete a kept version of a folder",
+          "description": "Deletes the copies of one kept version for good. The folder itself does not change. This cannot be undone.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "deleted": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              }
+            }
+          },
+          "sideEffect": "destructive",
+          "handler": "worker"
+        },
+        {
           "id": "files.widget.recent.v1",
           "title": "Recent files widget",
           "input": {
@@ -30720,20 +31137,27 @@
           "title": "Labs: Find a file you half remember",
           "description": "Adds “Find a file…” to the More menu in Files. Choose what you still know: the kind of file, when it changed, how big it was, part of its name or a word inside it. It looks through every folder here and shows what fits, newest first. Keep a search to run it again. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsFolderCheckpoint",
+          "type": "boolean",
+          "title": "Labs: Keep a folder as it is now",
+          "description": "Adds “Keep or put back this folder…” to the More menu in Files. It keeps a copy of the whole folder, pictures and subfolders too. Later it shows which files changed, are gone or are new, and puts back the ones you tick. What they replace goes to Trash, and one Undo takes it all back. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ]
     }
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.6.0",
-    "sha256": "4b53c971fc14a02fb9027fef7d6c01cc74d0eee20499055134bd2241fbcefe72",
-    "size": 231741,
+    "version": "0.7.0",
+    "sha256": "066c1f3ce1c7f59a9938847b9994bf61b8c1e580d79e2493cee6ca7b22ffdef1",
+    "size": 235243,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30860,6 +31284,24 @@
                         "edits": {
                           "type": "integer",
                           "minimum": 0
+                        },
+                        "news": {
+                          "type": "object",
+                          "description": "Set when others added or changed cards since the person last looked at the deck in Flashcards.",
+                          "properties": {
+                            "added": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "changed": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "added",
+                            "changed"
+                          ]
                         }
                       },
                       "required": [
@@ -31708,6 +32150,24 @@
                       "edits": {
                         "type": "integer",
                         "minimum": 0
+                      },
+                      "news": {
+                        "type": "object",
+                        "description": "Set when others added or changed cards since the person last looked at the deck in Flashcards.",
+                        "properties": {
+                          "added": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "changed": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "added",
+                          "changed"
+                        ]
                       }
                     },
                     "required": [
@@ -31803,6 +32263,14 @@
                         "id",
                         "as"
                       ]
+                    },
+                    "news": {
+                      "type": "string",
+                      "enum": [
+                        "added",
+                        "changed"
+                      ],
+                      "description": "Set when somebody else added or changed it since the person last looked."
                     }
                   },
                   "required": [
@@ -32126,6 +32594,9 @@
                     },
                     "back": {
                       "type": "string"
+                    },
+                    "mine": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -32212,6 +32683,57 @@
               "set",
               "del",
               "here"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "flashcards.team.looked.v1",
+          "title": "Mark new cards of a shared flashcard deck as seen",
+          "description": "The person has seen what others added or changed in a shared deck. It works only for the person, in Flashcards.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "deck": {
+                "type": "string",
+                "description": "The id of the person's own deck."
+              },
+              "cards": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 600,
+                "description": "The ids of those cards in the shared deck."
+              }
+            },
+            "required": [
+              "deck",
+              "cards"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "deck": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              }
+            },
+            "required": [
+              "deck"
             ]
           },
           "sideEffect": "local",
@@ -32745,6 +33267,24 @@
                       "edits": {
                         "type": "integer",
                         "minimum": 0
+                      },
+                      "news": {
+                        "type": "object",
+                        "description": "Set when others added or changed cards since the person last looked at the deck in Flashcards.",
+                        "properties": {
+                          "added": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "changed": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "added",
+                          "changed"
+                        ]
                       }
                     },
                     "required": [
@@ -33042,8 +33582,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.15.0",
-    "sha256": "9fa35047ded3fbbf3c1364856ffeecac8451987e458d2f70719af8dd572f9f08",
-    "size": 252050,
+    "sha256": "b5c51583389ca70de026668b08ed5f7428dc3a908a1ae7c05b20250fc5ad941a",
+    "size": 257220,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -33826,8 +34366,8 @@
   {
     "packageId": "dev.mini.habits",
     "version": "0.4.0",
-    "sha256": "fcceeb0760a90cbc095f5f531075b77498cc96e12c1ed245cf68d244af0b13f5",
-    "size": 220410,
+    "sha256": "7a8c24e0951e98568050ec3cd0f992923511a88a24591f7e312caee232793467",
+    "size": 223444,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
@@ -36684,8 +37224,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.2.0",
-    "sha256": "c2be43218b1729db65eae7811fa4c0147d9ca4e3196cd9e312ad2ad2eddd826b",
-    "size": 185727,
+    "sha256": "19d6736b6e9642612d54d8fc06041861f1a8d46e0c1769ec4d615c910a22c5db",
+    "size": 187605,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -36776,8 +37316,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.2.1",
-    "sha256": "1b665a3ad5af3f9c46449d428e19525476068c01ed31572f40e2067f95b48f83",
-    "size": 227990,
+    "sha256": "363c0fd6beaca75daf130fcfdd1a21b465d3af054a950d72ca6533093ddc719d",
+    "size": 230087,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -39821,8 +40361,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.14.0",
-    "sha256": "3b2a836ec158df94afcb1539eb9b7e9353b1079aeef78b19a5afa8bac03889a5",
-    "size": 324546,
+    "sha256": "1eadb077908f9d439f87808ff20fd18e62fa4c6889c35efdff6b7305812ef067",
+    "size": 325546,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -40456,14 +40996,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.29.0",
-    "sha256": "b48ab2d0356445afcfcea76f3da400ac4cae679aa6a6cfbd793775c183e06b42",
-    "size": 623797,
+    "version": "1.30.0",
+    "sha256": "c5519add50c99024f2274f90d81082642507745de7d18dc3dedd4fc3560b82f3",
+    "size": 628595,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.29.0",
+      "version": "1.30.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -42866,6 +43406,13 @@
           "default": false
         },
         {
+          "key": "labsTeamToday",
+          "type": "boolean",
+          "title": "Labs: A team note for today",
+          "description": "Adds Today to the notes of a team or project: everyone who presses it lands in the same note, titled with the date. Write my line puts your name at the end, ready to type after, and arrows walk between the days. It also says how many to-dos the last daily note left open. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "sort",
           "type": "enum",
           "title": "Sort notes by",
@@ -42929,6 +43476,13 @@
           "type": "boolean",
           "title": "Labs: Tables that are easy to fill in",
           "description": "With the caret in a table, a small bar beside it adds a row or a column, lines up the columns, or deletes what you are in. Tab and Shift+Tab move between the cells, and Tab in the last one adds a row. Undo takes back each step. Escape puts the bar away and gives Tab its usual meaning back. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPrint",
+          "type": "boolean",
+          "title": "Labs: Print a note",
+          "description": "Adds “Print or save as PDF” to an open note's More menu, and Ctrl or Cmd+P. The note is laid out for paper: black on white in dark mode too, its first line as the heading, checkboxes you can tick by hand, tables that repeat their heading on each page, and page numbers where the print window can draw them. Your computer's own print window opens, where a PDF is one of the choices. Where it can't open, the note is saved as a web page to print from a browser. Nothing leaves this device. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -43013,8 +43567,8 @@
   {
     "packageId": "dev.mini.people",
     "version": "0.3.0",
-    "sha256": "1cf7e678fb66a063c4609a7a1347402932ab9a353f46c1fda6d9d6709bc6b94f",
-    "size": 278895,
+    "sha256": "543bcf92101e526028df89d3d40963662d28a761c81ab8b1b10c8173cecd8e66",
+    "size": 280445,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
@@ -43566,8 +44120,8 @@
   {
     "packageId": "dev.mini.platform",
     "version": "1.9.0",
-    "sha256": "0890c91b6201ca7f3bbf9ed19b3cf6d2979616bd5306af88c4485b12da15380b",
-    "size": 36669,
+    "sha256": "fe500e57da32c59b5f058fb8b51617eda721100ab4e2411a935656dce2b4a8ff",
+    "size": 38143,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.platform",
@@ -46017,8 +46571,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.11.0",
-    "sha256": "345885443183ea0b05a7d4112d4b66a1f5b8f972f17c79c118dbc701299b1ff0",
-    "size": 765136,
+    "sha256": "dd7fb9dfd7c6cccfe23c98330f2cc6ea35ef802cf17ee3789cc00c285697bd78",
+    "size": 766520,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -46586,8 +47140,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.8.0",
-    "sha256": "4f6989e29ea5f694474e6204fd17532a813e9f0eb5c75eb5b90286131300fc66",
-    "size": 938846,
+    "sha256": "39cedab3ef3295d334a00f80045ed84c4cfa82bf2b5032b155c14185dee7a3e6",
+    "size": 939839,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -47475,8 +48029,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.14.0",
-    "sha256": "eaf3ffee587e2796e97af811274d7050cce4e25a4f387b3524c764ef794460a0",
-    "size": 393542,
+    "sha256": "a705b65be538c3dce35de4bdbded9056635d3f8739f762a2476808596bb489dd",
+    "size": 394499,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -49496,8 +50050,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.6.0",
-    "sha256": "0724b520d55980a1320a699fe2df89e6260f5265fbe76187cc65e79a322794e5",
-    "size": 343439,
+    "sha256": "2f889cf299281cf91e233976a255b21b88b3f7936178b5d89d977bead38f5f78",
+    "size": 347144,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -49827,8 +50381,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.19.0",
-    "sha256": "08f6ec8124bb56b86196b26faae0ab23adeedb9049d99bfce9c7e23389394871",
-    "size": 351628,
+    "sha256": "9f42133941c860c1a4cdb564f3ce6b2d1a8dcdd0a0de27b63dfb232aaf61a438",
+    "size": 352735,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -49838,7 +50392,7 @@
         "id": "mini",
         "name": "Mini"
       },
-      "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, who is coming, what to talk about and what came of it, repeating events, live sessions in Mini, and what comes next. Events marked Only me stay on this device, and in a local workspace everything does. Offer a few times and see which suit before you settle on one. You can choose to let others see when you are busy, never what it is.",
+      "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, who is coming, what to talk about and what came of it, repeating events, live sessions in Mini, and what comes next. Events marked Only me stay on this device, and in a personal workspace everything does. Offer a few times and see which suit before you settle on one. You can choose to let others see when you are busy, never what it is.",
       "icon": "icon.svg",
       "category": "productivity",
       "kind": "app",
@@ -51219,14 +51773,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.3.1",
-    "sha256": "f0f416c32e9cba0cb33516745db29001f9c7115e8ded6aed1056b05ca79c58af",
-    "size": 260900,
+    "version": "0.4.0",
+    "sha256": "a1d5fbf95099f3f8ba36fd6dc52e00025773d7be15b6c4b10536cf581752b2ca",
+    "size": 264029,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.3.1",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -51435,6 +51989,10 @@
                       "type": "string",
                       "description": "The person's shares are written into the Spending app, for costs from this day on"
                     },
+                    "trip": {
+                      "type": "string",
+                      "description": "The id of the trip in the Trips app that these costs are for"
+                    },
                     "shared": {
                       "type": "object",
                       "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -51612,6 +52170,10 @@
               "intoSpending": {
                 "type": "string",
                 "description": "The person's shares are written into the Spending app, for costs from this day on"
+              },
+              "trip": {
+                "type": "string",
+                "description": "The id of the trip in the Trips app that these costs are for"
               },
               "shared": {
                 "type": "object",
@@ -51972,6 +52534,10 @@
               "intoSpending": {
                 "type": "string",
                 "description": "The person's shares are written into the Spending app, for costs from this day on"
+              },
+              "trip": {
+                "type": "string",
+                "description": "The id of the trip in the Trips app that these costs are for"
               },
               "shared": {
                 "type": "object",
@@ -52464,6 +53030,10 @@
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
                   },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -52832,6 +53402,10 @@
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
                   },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -53122,6 +53696,10 @@
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
                   },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -53411,6 +53989,10 @@
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
                   },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -53676,6 +54258,10 @@
                   "intoSpending": {
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
                   },
                   "shared": {
                     "type": "object",
@@ -53943,6 +54529,10 @@
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
                   },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -54048,6 +54638,11 @@
               "currency": {
                 "type": "string",
                 "description": "ISO 4217 code, like INR. Without it, the one used last."
+              },
+              "trip": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "The id of a trip in the Trips app, when the group is for its costs."
               }
             },
             "required": [
@@ -54106,6 +54701,10 @@
                   "intoSpending": {
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
                   },
                   "shared": {
                     "type": "object",
@@ -54212,6 +54811,11 @@
               "intoSpending": {
                 "type": "boolean",
                 "description": "True: write the person's own share of each cost into the Spending app, for costs from today on. False stops it."
+              },
+              "trip": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "The id of the trip in the Trips app that these costs are for. Empty takes the link away."
               }
             },
             "required": [
@@ -54269,6 +54873,10 @@
                   "intoSpending": {
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
                   },
                   "shared": {
                     "type": "object",
@@ -54419,6 +55027,10 @@
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
                   },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -54567,6 +55179,10 @@
                   "intoSpending": {
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
                   },
                   "shared": {
                     "type": "object",
@@ -54727,6 +55343,10 @@
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
                   },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -54880,6 +55500,10 @@
                   "intoSpending": {
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
                   },
                   "shared": {
                     "type": "object",
@@ -55183,8 +55807,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.2.1",
-    "sha256": "b9e145a4753fc56c1a89ca44e977f72c7f64c74369a2cf07572955829f72aa85",
-    "size": 236820,
+    "sha256": "abf83822a8a0e36692ea50a92cbde1ab9a03fd36548246ef0fd00dd2f947aff4",
+    "size": 238460,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -56852,8 +57476,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.4.0",
-    "sha256": "2e738053e3bfd07cd43e72708215943afbfafdc1704b5c08ea17297238742574",
-    "size": 248025,
+    "sha256": "8eedc5e5c9de13514a9b808814c7e8311d0ef0fede208c50bbbab309d02c0546",
+    "size": 249039,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -57320,8 +57944,8 @@
   {
     "packageId": "dev.mini.tables",
     "version": "0.3.0",
-    "sha256": "7182239746dec4fa9e61704f29b8cded9385c42adbd36dc73ee41d3c09b149f4",
-    "size": 307523,
+    "sha256": "5525e0b70d84565fcc75c7d8595061e1063a46f08d7583a53590b8510e35a677",
+    "size": 308450,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
@@ -57563,19 +58187,19 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.14.0",
-    "sha256": "dd4fc3e6b7398e017c964b14643ee07819cb80f00ffa20708b7d12a15963ff14",
-    "size": 530060,
+    "version": "1.15.0",
+    "sha256": "41abda2d479e260266f32ae13656ba35507797f681f153fa2453eb5068113094",
+    "size": 542405,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.14.0",
+      "version": "1.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Your organisation's shared task board. Tasks belong to a workspace or project and are assigned to people or to agents, who can add, update and comment on them too. In a local workspace it is your personal board, kept on this device.",
+      "description": "Your organisation's shared task board. Tasks belong to a workspace or project and are assigned to people or to agents, who can add, update and comment on them too. In a personal workspace it is your personal board, kept on this device.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
@@ -58353,7 +58977,7 @@
         {
           "id": "teamboard.task.delete.v1",
           "title": "Delete a personal board task",
-          "description": "Deletes a task from your personal board (the one Board keeps on this device in a local workspace), with its comments. Tasks on an organisation's shared board are deleted from the Board view instead.",
+          "description": "Deletes a task from your personal board (the one Board keeps on this device in a personal workspace), with its comments. Tasks on an organisation's shared board are deleted from the Board view instead.",
           "input": {
             "type": "object",
             "properties": {
@@ -59027,6 +59651,13 @@
           "default": false
         },
         {
+          "key": "labsWeekBoard",
+          "type": "boolean",
+          "title": "Labs: The week on the board",
+          "description": "Adds Week to the board's views, beside Board, Table and Timeline: your tasks by the day they are due, Monday to Friday, with Saturday and Sunday when they hold something or when you ask for them. Tasks past their date stand first, under Slipped, and tasks with no date or a later one wait in a drawer at the end. Drag a card to a day to give it that date, press Alt with the left or right arrow to move it by a day, or press the calendar on the card and pick a day. Every move has an undo, goes through the board's own save, and leaves a change a teammate just made as it is. Each day says how many tasks it has, how long they take when Plan today knows it, and which day is clearly fuller than the others. With Schedule installed it also says how much of the working day, 8 AM to 6 PM, your events take; it reads only their times. Spread over this week shows a day for each task that slipped, the soonest and lightest days first and never a day that is over: change any of them, then move them all with one press and one undo. On a team's board it spreads only your tasks and those nobody has. The search and the filters work as on the board. The comma and full stop keys go a week back and on. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsInboxBrief",
           "type": "boolean",
           "title": "Labs: Conversations as briefs",
@@ -59166,8 +59797,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.21.0",
-    "sha256": "b643b78ab2baa7d49a4cea342fecdd6fa7d03538b3ca0edbb246dd32544bedf5",
-    "size": 566109,
+    "sha256": "200e91410be2eb64a693c0fc8813f483ac9ceccd2b9fa0397007b0bb0f296242",
+    "size": 578936,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -60757,8 +61388,8 @@
   {
     "packageId": "dev.mini.testing",
     "version": "1.0.0",
-    "sha256": "a78b114d263fe23d362adb89202dabc648a9ecdd7479bc44aa9a1bf070ab945d",
-    "size": 257915,
+    "sha256": "2839e8c4fd6442abec4f741d470762abdd94f7d478cac9efc78343c08b9bb589",
+    "size": 259447,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.testing",
@@ -61266,14 +61897,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.4.0",
-    "sha256": "825d210d4693105d7a12ffd5a04b1ff4fc048d6cb9170a42402b5114d1d9160c",
-    "size": 261396,
+    "version": "0.5.0",
+    "sha256": "c8b626cc0982634cfc33fc111755a0532d34ec6e6cb39ec05a0095fb3dab06bd",
+    "size": 264877,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -64508,10 +65139,16 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Add something from a trip to your Schedule when you ask for it",
+          "reason": "Add something from a trip to your Schedule when you ask for it, and show what the trip costs from Shared costs",
           "actions": [
-            "schedule.event.create.v1"
+            "schedule.event.create.v1",
+            "sharedcosts.groups.list.v1",
+            "sharedcosts.costs.list.v1"
           ]
+        },
+        {
+          "id": "shell.views",
+          "reason": "Open Shared costs when you add what a trip costs"
         }
       ],
       "provides": [
@@ -64556,8 +65193,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.8.0",
-    "sha256": "aa118b006ffee95ceba544684d349a18d77751f864f7dd0fd388bd01ce8d3a62",
-    "size": 211791,
+    "sha256": "01f40c2e9fc04775337f499ea54b818627e4ba5d47c9547e25ca9ec7e38b201c",
+    "size": 212798,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -64723,8 +65360,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.9.0",
-    "sha256": "f9e1d2752bec7a88436cff8b35d51355d1e942c7c13da10829a38608555f8f68",
-    "size": 284465,
+    "sha256": "abe16dd243844d990deef73697682210bf3906e4eb91dc7610dce275ca216faf",
+    "size": 285417,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
