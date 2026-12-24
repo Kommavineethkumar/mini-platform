@@ -13263,10 +13263,6 @@
           "reason": "List your sessions in Mini's sidebar, so you can go from one to another"
         },
         {
-          "id": "notify",
-          "reason": "Show the sessions on now at the top of Mini while Creative is out of sight, with Join, when Live sessions at the top of Mini is on in Labs"
-        },
-        {
           "id": "actions.invoke",
           "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Read only.",
           "actions": [
@@ -13279,7 +13275,7 @@
         },
         {
           "id": "notify",
-          "reason": "Tell you when a session you rang the bell on goes live, with a toast that opens it"
+          "reason": "Tell you when a session you rang the bell on goes live, with a toast that opens it, and show the sessions on now at the top of Mini while Creative is out of sight, with Join, when Live sessions at the top of Mini is on in Labs"
         }
       ],
       "settings": [
