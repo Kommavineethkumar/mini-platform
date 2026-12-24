@@ -148,8 +148,8 @@ it("keeps the way back to the card a task is made from, in the same step, and te
   expect(link).toEqual([linkOf(task.id, CARD, 0)?.key, expect.objectContaining({ value: { t: "work", v: 1, task: task.id, at: expect.any(Number), ...CARD } })]);
   expect((await ask(about(CARD), p.ctxFor())).tasks.map((t) => t.id)).toEqual([task.id]);
   // The session itself is on no task, and neither is another card.
-  expect(await ask(about(RETRO), p.ctxFor())).toEqual({ tasks: [], total: 0 });
-  expect(await ask(about({ ...CARD, back: { ...CARD.back, card: "c2" } as Work["back"] }), p.ctxFor())).toEqual({ tasks: [], total: 0 });
+  expect(await ask(about(RETRO), p.ctxFor())).toEqual({ tasks: [], total: 0, done: 0 });
+  expect(await ask(about({ ...CARD, back: { ...CARD.back, card: "c2" } as Work["back"] }), p.ctxFor())).toEqual({ tasks: [], total: 0, done: 0 });
   // Without an item, nothing is said of a link.
   expect(await makeFrom(p, {})).toEqual({ task: expect.objectContaining({ title: "Book the room" }) });
 });

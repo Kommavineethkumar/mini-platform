@@ -233,7 +233,7 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
   const showPicture = useLabSwitch("labsPictures");
   const pictureBox = capture.picture && <CapturedPicture picture={capture.picture} show={showPicture} />;
   const textBox = preview.text && asText
-    ? <><div class="notes capture-preview capture-text"><Markdown note text={preview.text} readOnly /></div>{preview.cut && <span class="muted capture-count">{count(preview.length)}</span>}</>
+    ? <><div class="notes capture-preview capture-text"><Markdown text={preview.text} readOnly /></div>{preview.cut && <span class="muted capture-count">{count(preview.length)}</span>}</>
     : preview.text
     ? <blockquote class="capture-preview">{preview.text}{preview.cut && <span class="muted capture-count">{count(preview.length)}</span>}</blockquote>
     : <div class="capture-preview capture-bookmark"><span>{capture.title || hostOf(capture.url)}</span><span class="muted capture-url">{capture.url ?? (capture.doc ? docWhere(capture.doc) : "")}</span></div>;
