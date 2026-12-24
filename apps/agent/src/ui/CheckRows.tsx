@@ -22,11 +22,18 @@ export const checkUsd = (n: number) => (n <= 0 ? "$0" : n < 0.01 ? "under $0.01"
 /** What a check is expected to cost, inside a sentence: "for about $0.04 at estimated prices", "for under $0.01". */
 export const checkCost = (c: { usd: number; estimated: boolean }) => `for ${c.usd > 0 && c.usd < 0.01 ? "" : "about "}${checkUsd(c.usd)}${c.estimated ? " at estimated prices" : ""}`;
 
+/** What these runs cost. A call that failed before the provider said what it used is counted at the most it could have cost (`pricing.ts`). */
+export function sidesUsd(sides: readonly CheckSide[]): string {
+  const atMost = sides.some((x) => x.usd > 0 && x.tokens.inputTokens + x.tokens.outputTokens === 0);
+  const usd = sides.reduce((n, x) => n + x.usd, 0);
+  return `${atMost && usd >= 0.01 ? "up to " : ""}${checkUsd(usd)}`;
+}
+
 export function sideFacts(x: CheckSide): string {
   return [
     `${x.steps} ${x.steps === 1 ? "step" : "steps"}`,
     `${kTokens(x.tokens.inputTokens + x.tokens.outputTokens)} tokens`,
-    checkUsd(x.usd),
+    sidesUsd([x]),
     preciseDur(x.durationMs),
     x.simulated ? `${x.simulated} ${x.simulated === 1 ? "change" : "changes"} not made` : "",
     x.problems.length ? `${x.problems.length} ${x.problems.length === 1 ? "problem" : "problems"}` : "",

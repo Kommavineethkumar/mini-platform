@@ -4,7 +4,7 @@ import { Button, Dialog, ErrorNote, Icon, Spinner, textPx } from "@mini/kit";
 import { useEffect, useRef } from "preact/hooks";
 import type { CheckSide, CheckVerdict } from "../../core/check-side";
 import { stampText } from "../bot";
-import { CHECK_CAVEAT, CHECK_TERMS, CheckRow, checkCost, checkUsd } from "../CheckRows";
+import { CHECK_CAVEAT, CHECK_TERMS, CheckRow, checkCost, sidesUsd } from "../CheckRows";
 import { kTokens } from "../common";
 import type { ChangeCheck, ChangeCheckEdit, ChangeCheckPlan, ChangeCheckRow } from "./changeCheck";
 
@@ -22,7 +22,7 @@ export function totals(rows: readonly ChangeCheckRow[]): string[] {
   const both = rows.filter((r): r is ChangeCheckRow & { now: CheckSide; next: CheckSide; verdict: CheckVerdict } => !!r.now && !!r.next && !!r.verdict);
   if (!both.length) return [];
   const count = (v: CheckVerdict) => both.filter((r) => r.verdict === v).length;
-  const line = (name: string, sides: CheckSide[]) => `${name}: ${kTokens(sides.reduce((n, x) => n + x.tokens.inputTokens + x.tokens.outputTokens, 0))} tokens, ${checkUsd(sides.reduce((n, x) => n + x.usd, 0))}`;
+  const line = (name: string, sides: CheckSide[]) => `${name}: ${kTokens(sides.reduce((n, x) => n + x.tokens.inputTokens + x.tokens.outputTokens, 0))} tokens, ${sidesUsd(sides)}`;
   return [`${count("same")} the same, ${count("better")} better, ${count("worse")} worse`, line("Before", both.map((r) => r.now)), line("After", both.map((r) => r.next))];
 }
 
