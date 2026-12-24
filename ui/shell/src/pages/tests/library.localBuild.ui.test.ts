@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // BLD-10: a build the Builder sends goes through Mini's own install review, for you alone. The review says "Local build · just
-// you" and the end says "Installed locally · Not signed", installed on this computer only, with Share in Builder to give it to others.
+// you" and the end says it is on this computer only and not signed, with Share in Builder to give it to others.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -34,8 +34,7 @@ it("installs for you alone, with the local-build review and the not-signed note"
   expect(text()).toContain("Local build · just you");
   await press("Install");
   expect(confirm).toHaveBeenCalledTimes(1);
-  expect(document.querySelector("[data-testid=install-local]")?.textContent).toContain("Installed locally");
-  expect(text()).toContain("Not signed");
+  expect(document.querySelector("[data-testid=install-local]")?.textContent).toContain("Installed on this computer only");
   expect(text()).toContain("Installed on this computer only. Not signed, not shared.");
   expect(text()).toContain("press Share in Builder");
   expect(done).not.toHaveBeenCalled();

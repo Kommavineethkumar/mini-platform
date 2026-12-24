@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { startDevHost } from "./server.mjs";
-import { reaches, readScene, workbenchFiles } from "./workbench.mjs";
+import { inputProblem, reaches, readScene, workbenchFiles } from "./workbench.mjs";
 
 const MANIFEST = {
   schema: "mini.app/v1", id: "dev.acme.standup", name: "Standup", version: "1.0.0", entry: { worker: "worker.js" },
@@ -121,4 +122,46 @@ test("the page builds, and is served with its styles", async (t) => {
   assert.match(await (await fetch(host.url)).text(), /workbench\/page\.js/);
   const files = await workbenchFiles();
   assert.ok(files["page.js"].length > 10_000 && files["page.css"].includes(".bench"));
+});
+
+test("an action's input is held to its schema, in the host's order and words", async (t) => {
+  const def = { id: "standup.save.v1", input: { type: "object", properties: { text: { type: "string" }, n: { type: "integer" }, tags: { type: "array" }, any: {} }, required: ["text"] } };
+  assert.equal(inputProblem(def, undefined, false), "standup.save.v1 needs text.");
+  assert.equal(inputProblem(def, "hello", false), "standup.save.v1 expects an object as input.");
+  assert.equal(inputProblem(def, { text: 1 }, false), "text must be a string.");
+  assert.equal(inputProblem(def, { text: "a", n: 1.5 }, false), "n must be a integer.");
+  assert.equal(inputProblem(def, { text: null, n: null, any: 1, extra: true }, true), null, "null passes, and so does a field nobody listed");
+  assert.equal(inputProblem(def, { text: "a", path: "/etc" }, false), null, "a person is not limited");
+  assert.equal(inputProblem(def, { text: "a", path: "/etc" }, true), "standup.save.v1 does not take path.");
+  assert.equal(inputProblem({ id: "x.y.v1" }, "anything", false), null);
+
+  const today = { ...MANIFEST.actions[0], input: { type: "object", properties: { action: { type: "string" } } } };
+  const { call } = await setup(t, { answers: { "schedule.events.list.v1": 1 } }, { ...MANIFEST, actions: [today, MANIFEST.actions[1]] });
+  const bad = await call("standup.today.v1", { action: 5 });
+  assert.deepEqual([bad.status, code(bad), bad.json.error.message], [400, "invalid_input", "action must be a string."]);
+});
+
+test("a widget is read from its source: storage, an address, another app's action, or its own", async (t) => {
+  const site = createServer((q, r) => { r.writeHead(q.url === "/ok" ? 200 : 500); r.end('{"kind":"metric","value":3}'); });
+  await new Promise((ok) => site.listen(0, "127.0.0.1", ok));
+  t.after(() => site.close());
+  const at = `http://127.0.0.1:${site.address().port}`;
+  const widgets = [
+    { id: "kept", source: { kv: "card" } }, { id: "web", source: { url: `${at}/ok` } }, { id: "down", source: { url: `${at}/no` } },
+    { id: "other", source: { action: "schedule.widget.next.v1", app: "dev.mini.schedule", input: { limit: 2 } } },
+    { id: "own", action: "standup.today.v1" }, { id: "changes", source: { action: "standup.save.v1" } }, { id: "narrow", action: "standup.today.v1", needs: ["storage.kv"] },
+  ];
+  const capabilities = [{ id: "storage.kv" }, { id: "net.fetch", hosts: [`127.0.0.1:${site.address().port}`] }, { id: "actions.invoke" }];
+  const { host, api } = await setup(t, { answers: { "schedule.widget.next.v1": { kind: "list", items: [] }, "schedule.events.list.v1": 1 } }, { ...MANIFEST, widgets, capabilities });
+  const read = (id, token) => api("GET", `/dev/apps/dev.acme.standup/widgets/${id}`, undefined, token);
+  assert.match((await read("kept")).json.error.message, /Nothing has been stored for this widget yet/);
+  await api("PUT", "/dev/apps/dev.acme.standup", { kv: { card: { kind: "metric", value: 7 } } });
+  assert.deepEqual((await read("kept")).json, { data: { kind: "metric", value: 7 } });
+  assert.deepEqual((await read("web")).json, { data: { kind: "metric", value: 3 } });
+  assert.match((await read("down")).json.error.message, /answered 500/);
+  assert.deepEqual((await read("other")).json, { data: { kind: "list", items: [] } });
+  assert.deepEqual((await read("own")).json, { data: { word: "one", out: 1 } });
+  assert.match((await read("changes")).json.error.message, /not a read-only action, so it cannot feed a widget/);
+  assert.match((await read("narrow")).json.error.message, /This widget did not ask for actions\.invoke/);
+  assert.equal((await read("own", host.apps.get("dev.acme.standup").token)).status, 403);
 });

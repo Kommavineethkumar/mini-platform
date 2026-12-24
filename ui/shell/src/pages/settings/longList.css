@@ -2,6 +2,8 @@
 .set-long { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0; }
 .set-long-f { flex: 1 1 200px; min-width: 0; max-width: 420px; }
 .set-long-n { font-size: var(--fs-sm); }
+/* Nothing narrowed, so no count is said: its place takes no gap, or the search stopped short of the card's edge. */
+.set-long-n:empty { margin-inline-start: calc(-1 * var(--sp-2)); }
 .set-long-bulk { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-inline-start: auto; }
 .set-long-more { padding: var(--sp-1) 0 var(--sp-3); border-top: 1px solid var(--hair-0); }
 /* Its words start on the rows' own edge, and the fill under the pointer reaches a little past them. */
@@ -12,6 +14,7 @@
 /* Try it, at the end of the line under a quicklink: seen while the row is worked on or pointed at (always under a finger), and never
    making the line taller, so nothing moves under the pointer. */
 .ql-hint { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.ql-hint > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .ql-try { flex: none; margin-block: calc((1lh - var(--hit-sm)) / 2); opacity: 0; }
 :is(.ql-row:focus-within, .ql-row:hover) .ql-try, :root[data-pointer="coarse"] .ql-try { opacity: 1; }
 .ql-ed > .set-long-more { padding: 0; border-top: 0; }
@@ -20,3 +23,16 @@
 /* Quicklinks: Add, a file in or out, and what was done; then the few to start with. */
 .ql-add, .ql-start { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .ql-start { margin: 0; padding: 0; border: 0; min-width: 0; font-size: var(--fs-sm); }
+
+/* A quicklink on a phone: its name and its bin on one line, then the address on a whole one, where more than "https://w" of it reads.
+   What to type goes under both, with Try it below it instead of taking half the line while it is not even in sight. */
+@container (max-width: 480px) {
+  .ql-ed > .set-long-rows { gap: var(--sp-3); }
+  .ql-ed .ql-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .ql-ed .ql-u { grid-column: 1 / -1; grid-row: 2; }
+  .ql-ed .ql-row > .hint { grid-row: 3; }
+  .ql-ed .ql-hint { flex-wrap: wrap; justify-content: flex-start; }
+  .ql-ed .ql-hint > :first-child { flex: 1 1 100%; }
+  .ql-ed .ql-row:not(:focus-within, :hover) .ql-try { position: absolute; }
+  :root[data-pointer="coarse"] .ql-ed .ql-row .ql-try { position: static; }
+}
