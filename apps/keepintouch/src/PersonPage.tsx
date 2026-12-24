@@ -24,15 +24,22 @@ function AddLine({ label, placeholder, button, onAdd }: { label: string; placeho
     try { await onAdd(text); setText(""); setError(""); } catch (e) { setError(explain(e)); }
     box.current?.querySelector("input")?.focus();
   }
-  return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: Escape here is about what is typed, not the whole page
-    <div ref={box} class="kt-add" onKeyDown={(e) => {
-      if (e.key !== "Escape" || e.isComposing || !text.trim() || !(e.target instanceof HTMLInputElement)) return;
-      // Escape would put the person away, and the words with them: it steps out of the line first.
+  const written = !!text.trim();
+  // Escape would put the person away, and the words with them: it steps out of the line first. The sheet a narrow pane shows them in
+  // hears its keys on the document, before the line does, so this listens one step earlier.
+  useEffect(() => {
+    if (!written) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing || e.keyCode === 229 || !(e.target instanceof HTMLInputElement) || !box.current?.contains(e.target)) return;
       e.preventDefault();
       e.stopPropagation();
-      box.current?.querySelector("button")?.focus();
-    }}>
+      box.current.querySelector("button")?.focus();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [written]);
+  return (
+    <div ref={box} class="kt-add">
       <Field ariaLabel={label} placeholder={placeholder} value={text} onInput={(v) => { setText(v); setError(""); }} onEnter={() => void add()} error={error || undefined} />
       {text.trim() && <Button label={button} onClick={() => void add()}>Add</Button>}
     </div>

@@ -110,6 +110,24 @@ it("steps out of a half written note with Escape, and only then puts the person 
   expect(document.querySelector("aside")).toBeNull();
 });
 
+it.each([["Something worth remembering", "Add this note"], ["A gift idea", "Add this gift idea"]])("steps out of “%s” the same way in the sheet of a narrow pane, where an empty line lets Escape close it", async (label, button) => {
+  await add("Ana");
+  await mount();
+  await press("Ana");
+  const sheet = () => document.querySelector('.mini-sheet[role="dialog"]');
+  if (label === "A gift idea") await press("Add a gift idea");
+  const line = await type(label, "Moves in March");
+  await settle();
+  await key(line, "Escape");
+  expect(sheet()).not.toBeNull();
+  expect(line.value).toBe("Moves in March");
+  expect(nameOf(document.activeElement ?? root)).toBe(button);
+  await type(label, "");
+  await settle();
+  await key(line, "Escape");
+  expect(sheet()).toBeNull();
+});
+
 it("goes to Close when the last deleted person is brought back", async () => {
   const id = await add("Ana");
   await add("Ben");
