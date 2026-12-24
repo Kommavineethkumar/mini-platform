@@ -43,7 +43,8 @@ describe("a row's More menu", () => {
 
   it("opens by a right click on the row, which no card behind it hears, and by the context-menu key", () => {
     const heard = vi.fn();
-    act(() => render(<div onContextMenu={heard}><WidgetBody data={data} act={{ run: () => true }} /></div>, root));
+    root.addEventListener("contextmenu", heard);
+    act(() => render(<WidgetBody data={data} act={{ run: () => true }} />, root));
     const at = (n: number, o: MouseEventInit) => { const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, ...o }); act(() => { root.querySelectorAll(".wv-title")[n]?.dispatchEvent(e); }); return e; };
     expect(at(0, { clientX: 40, clientY: 50 }).defaultPrevented).toBe(true);
     expect(rows()).toHaveLength(2);
@@ -54,6 +55,7 @@ describe("a row's More menu", () => {
     expect(heard).not.toHaveBeenCalled();
     expect(at(1, { clientX: 1, clientY: 1 }).defaultPrevented).toBe(false);
     expect(heard).toHaveBeenCalledOnce();
+    root.removeEventListener("contextmenu", heard);
   });
 
   it("stands over the card it was opened from, which stays open when the menu closes", () => {
