@@ -169,6 +169,17 @@ it("makes one from the More menu, and Rename… in the sidebar asks for its name
   expect(titles()).toEqual(["My space", "Ideas"]);
 });
 
+it("offers Comments on the shared board only: a board of this device has none, and would wait for them for ever", async () => {
+  const comments = () => [...document.querySelectorAll("button")].some((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").startsWith("Comments"));
+  expect(comments()).toBe(true);
+  await click(await row("New board"));
+  await settle();
+  expect(comments()).toBe(false);
+  await command("activate", { id: SCOPE.key });
+  await settle();
+  expect(comments()).toBe(true);
+});
+
 it("deletes a board with Undo, and goes to the shared one when it was open", async () => {
   await command("create", { id: "" });
   await settle();

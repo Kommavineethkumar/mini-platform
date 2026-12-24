@@ -5,7 +5,7 @@ import { mineId } from "@mini/sdk/linked";
 import { asksFirstStep, Button, EmptyPanel, ErrorNote, Field, IconButton, LinkButton, MenuItem, Popover, Skeleton, type StackToast, ToastStack } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf, type RowOut, sheetIn } from "./answers";
-import { copyText } from "./copyText";
+import { copyText } from "@mini/kit/src/copyText";
 import { ClientsDialog, DetailsDialog, type Payable, PaymentDialog, SentDialog, YearDialog } from "./dialogs";
 import { Editor } from "./Editor";
 import { InvoiceList } from "./InvoiceList";

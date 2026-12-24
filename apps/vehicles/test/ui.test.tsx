@@ -68,15 +68,15 @@ describe("with a car", () => {
     await mount();
     await press("Add fill-up");
     await type("Odometer", "23,010"); await type("Litres", "30"); await enter(await type("Cost", "3,120"));
-    expect(rows()).toEqual(["30 l · ₹3,12024 Dec · 23,010 km"]);
+    expect(rows()).toEqual(["30 L · ₹3,12024 Dec · 23,010 km"]);
     expect(text()).toContain("How far it goes shows after two full tanks");
     await press("Add fill-up");
     expect(text()).toContain("Last time it showed 23,010 km");
     await type("Odometer", "23460"); await type("Litres", "25"); await type("Cost", "2,612.50");
     expect(text()).toContain("₹104.50 for each litre");
     await press("Add fill-up", top());
-    expect(rows()[0]).toBe("30 l · ₹3,12024 Dec · 23,010 km".replace("30 l · ₹3,120", "25 l · ₹2,612.50").replace("23,010 km", "23,460 km18 km/l"));
-    expect(root.querySelector("dl")?.textContent?.replace(/\u00a0/g, " ")).toBe("How far it goes18 km/lFuel cost₹5.81 per kmOdometer23,460 km");
+    expect(rows()[0]).toBe("30 L · ₹3,12024 Dec · 23,010 km".replace("30 L · ₹3,120", "25 L · ₹2,612.50").replace("23,010 km", "23,460 km18 km/L"));
+    expect(root.querySelector("dl")?.textContent?.replace(/\u00a0/g, " ")).toBe("How far it goes18 km/LFuel cost₹5.81 per kmOdometer23,460 km");
   });
   it("keeps the form open with what is wrong, and what was typed", async () => {
     await mount();
@@ -90,12 +90,12 @@ describe("with a car", () => {
   it("changes, deletes and undoes", async () => {
     await run("vehicles.fill.v1", { odometer: 1000, amount: 30, cost: 3000 });
     await mount();
-    await press("30 l");
+    await press("30 L");
     await type("Cost", ""); await press("Save changes", top());
-    expect(rows()[0]).toMatch(/^30 l24 Dec/);
+    expect(rows()[0]).toMatch(/^30 L24 Dec/);
     await press("Undo");
-    expect(rows()[0]).toMatch(/^30 l · ₹3,000/);
-    await press("30 l"); await press("Delete", top());
+    expect(rows()[0]).toMatch(/^30 L · ₹3,000/);
+    await press("30 L"); await press("Delete", top());
     expect(rows()).toEqual([]);
     expect(document.activeElement).not.toBe(document.body);
     await press("Undo");

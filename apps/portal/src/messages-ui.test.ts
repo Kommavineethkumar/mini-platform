@@ -12,14 +12,14 @@ import type { Address, ChatMessage, Conversation, MailItem, Message } from "@min
 import type { Session } from "./session";
 const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 
-type Listener = (e: any) => void;
+type Listener = (e: unknown) => void;
 const world = vi.hoisted(() => ({
   convs: [] as any[],
   messages: {} as Record<string, any[]>,
-  pending: {} as Record<string, any[]>,
+  pending: {} as Record<string, unknown[]>,
   calls: [] as unknown[][],
   handles: [] as { id: string; emit: (m: unknown) => void; closed: boolean }[],
-  listeners: new Map<string, Set<(e: any) => void>>(),
+  listeners: new Map<string, Set<(e: unknown) => void>>(),
   outside: false,
   similarNames: false,
   equalNames: false,
@@ -104,7 +104,7 @@ vi.mock("./host", async (orig) => {
           return stored;
         },
         subscribe(type: string, cb: Listener) { if (type === "message") handle.subs.add(cb); return () => handle.subs.delete(cb); },
-        async markRead(o: any) { call("markRead", id, o); await world.readMark?.(); },
+        async markRead(o: unknown) { call("markRead", id, o); await world.readMark?.(); },
         async members(o: any) {
           call("members", id, o);
           const c = convOf(id);
@@ -1671,6 +1671,22 @@ describe("members and links", () => {
     await act(async () => button(/^Create channel$/).click());
     await settle();
     expect(world.calls).toContainEqual(["create", expect.objectContaining({ title: "Posters", members: ["user:bea"] })]);
+  });
+
+  it("starts a channel only where the person may write, and says so when that is nowhere", async () => {
+    const places = () => [...document.querySelectorAll<HTMLSelectElement>("[role='dialog'] select")].flatMap((x) => [...x.options].map((o) => o.textContent));
+    const s = session({ channel: "p1", at: "1" });
+    s.org.workspaces[0].role = "viewer";
+    s.org.workspaces.push({ id: "acct/ws2", name: "Field", role: "member", projects: [] } as unknown as Session["org"]["workspaces"][number]);
+    await mount(s);
+    expect(places()).toContain("Field");
+    expect(places()).not.toContain("Studio");
+    await act(() => render(null, root));
+    const only = session({ channel: "p1", at: "1" });
+    for (const w of only.org.workspaces) { w.role = "viewer"; for (const p of w.projects ?? []) p.role = "viewer"; }
+    await mount(only);
+    expect(places()).toEqual([]);
+    expect(document.querySelector("[role='dialog']")?.textContent).toContain("You can only look in the workspaces and projects you are in, so you cannot start a channel there.");
   });
 
   it("holds the button until they are in the field, and leaves them out when another place is picked meanwhile", async () => {

@@ -121,13 +121,13 @@ describe("teamboard.task.create.v1", () => {
   it("never reaches the portal outside an organisation workspace (the personal board is used instead)", async () => {
     const p = fakePortal();
     // this fake has no storage.kv, so the personal board cannot be read; personal-board.test.ts covers it with storage
-    await expect(create({ title: "x" }, p.ctxFor({ kind: "user" }, { workspace: "local:ws_1" } as any))).rejects.toThrow(/storage\.kv/);
+    await expect(create({ title: "x" }, p.ctxFor({ kind: "user" }, { workspace: "local:ws_1" } as unknown))).rejects.toThrow(/storage\.kv/);
     expect(p.calls).toHaveLength(0);
   });
 
   it("a personal board it cannot read says so, and does not send you to an organisation", async () => {
     const p = fakePortal();
-    const w = await worker["teamboard.widget.due.v1"]({}, p.ctxFor({ kind: "user" }, { workspace: "local:ws_1" } as any));
+    const w = await worker["teamboard.widget.due.v1"]({}, p.ctxFor({ kind: "user" }, { workspace: "local:ws_1" } as unknown));
     expect(w).toMatchObject({ kind: "empty", empty: { text: "Your board can't be read right now." } });
   });
 });
@@ -161,7 +161,7 @@ describe("naming a project", () => {
 
   it("has no projects on a personal board", async () => {
     const p = fakePortal();
-    const personal = p.ctxFor({ kind: "user" }, { workspace: "local:ws_1" } as any);
+    const personal = p.ctxFor({ kind: "user" }, { workspace: "local:ws_1" } as unknown);
     expect(await worker["teamboard.projects.list.v1"]({}, personal)).toEqual({ projects: [] });
     await expect(create({ title: "x", project: "prj_2" }, personal)).rejects.toThrow(/no projects/);
   });
@@ -276,7 +276,7 @@ describe("teamboard.task.update.v1", () => {
   it("rejects bad input before calling the portal", async () => {
     const p = fakePortal();
     const ctx = p.ctxFor();
-    await expect(update({ id: "nope" } as any, ctx)).rejects.toThrow(/task id/);
+    await expect(update({ id: "nope" } as never, ctx)).rejects.toThrow(/task id/);
     const { task } = await create({ title: "x" }, ctx);
     await expect(update({ id: task.id }, ctx)).rejects.toThrow(/Nothing to change/);
     await expect(update({ id: task.id, column: "Nope" }, ctx)).rejects.toThrow(/no column/);
@@ -300,11 +300,11 @@ describe("teamboard.task.comment.v1", () => {
 
 describe("capClient", () => {
   it("strips the leading slash and turns non-2xx answers into coded errors", async () => {
-    const seen: any[] = [];
-    const c = capClient({ context: { account: "acct_9", workspace: "acct_9/ws" } as any, cap: (async (cap: string, op: string, args: any) => { seen.push([cap, op, args]); return { status: 409, body: { error: { code: "conflict", message: "Move the tasks first." } } }; }) as any });
+    const seen: unknown[] = [];
+    const c = capClient({ context: { account: "acct_9", workspace: "acct_9/ws" } as never, cap: (async (cap: string, op: string, args: unknown) => { seen.push([cap, op, args]); return { status: 409, body: { error: { code: "conflict", message: "Move the tasks first." } } }; }) as never });
     await expect(c.request("PUT", "/workspaces/w/board", { columns: [] })).rejects.toMatchObject({ code: "conflict", message: "Move the tasks first." });
     expect(seen[0]).toEqual(["portal.api", "request", { account: "acct_9", method: "PUT", path: "workspaces/w/board", body: { columns: [] } }]);
-    const bare = capClient({ context: { workspace: "x" } as any, cap: (async () => ({ status: 502, body: "bad gateway" })) as any });
+    const bare = capClient({ context: { workspace: "x" } as never, cap: (async () => ({ status: 502, body: "bad gateway" })) as never });
     await expect(bare.request("GET", "me")).rejects.toMatchObject({ code: "upstream_error" });
   });
 });

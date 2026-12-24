@@ -72,3 +72,10 @@ it("without the app it is a text field that says where else to go, but one hande
   await show("event", "e1", { e1: "Design review" });
   expect(root.querySelector(".mini-listbox")?.textContent).toBe("Design review");
 });
+it("writes a day to choose with a capital, and says optional once", async () => {
+  const recipe = { inputs: [{ name: "day", label: "Activity from", type: "choice", options: ["yesterday", "today"], required: true }, { name: "focus", label: "Focus", type: "text", placeholder: "Optional" }] } as unknown as Recipe;
+  await act(() => render(<InputsForm recipe={recipe} values={{ day: "yesterday" }} onChange={change} />, root));
+  expect(root.querySelector("select")?.selectedOptions[0]?.textContent ?? root.textContent).toContain("Yesterday");
+  expect(root.textContent).toContain("Focus (optional)");
+  expect(root.querySelector("input")?.placeholder).toBe("");
+});

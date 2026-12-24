@@ -51,6 +51,30 @@ describe("what is kept but cannot be read", () => {
     expect(await refusal("invoices.setup.v1", {})).toContain("could not be read");
     expect(host.kv.get(key)).toEqual(value);
   });
+  it("takes along one invoice, client or detail it cannot read, and never gives its number again", async () => {
+    await create("Tern Films");
+    const row = { id: "i_odd", number: "2026-002", currency: { code: "EUR" }, total: 5000 }, client = { id: "c_odd", company: "Alder" }, tax = { label: "VAT", rate: 2500 };
+    const put = (key: string, field: string, odd: unknown) => { const v = host.kv.get(key) as Record<string, unknown[] | undefined>; host.kv.set(key, { ...v, [field]: [...(v[field] ?? []), odd] }); };
+    put("year:2026", "rows", row); put("clients", "list", client); put("book", "taxes", tax);
+    host.kv.set("book", { ...(host.kv.get("book") as object), next: "2026-002", iban: "in the safe" });
+    expect((await create("Lindgren", { taxes: [] })).number).toBe("2026-003");
+    expect((host.kv.get("year:2026") as { rows: unknown[] }).rows).toContainEqual(row);
+    expect((host.kv.get("clients") as { list: unknown[] }).list).toContainEqual(client);
+    expect(host.kv.get("book")).toMatchObject({ iban: "in the safe" });
+    for (const { id } of (await run("invoices.list.v1", {})).invoices) await run("invoices.delete.v1", { id });
+    expect((host.kv.get("year:2026") as { rows: unknown[] }).rows).toEqual([row]);
+  });
+  it("leaves an invoice whose lines or payments it cannot read as it is, and takes one odd payment along", async () => {
+    const { id } = await sent("Tern Films", { lines: [{ what: "Film", price: 1000 }] }), key = `inv:${id}`, whole = host.kv.get(key) as object;
+    host.kv.set(key, { ...whole, lines: { 1: "Film" } });
+    expect(await refusal("invoices.paid.v1", { id })).toBe("Invoice 2026-001 could not be read. Nothing was changed, and what was kept is still there. An update of Invoices, or a backup, may bring it back.");
+    host.kv.set(key, { ...whole, payments: "[{\"id\"" });
+    expect(await refusal("invoices.paid.v1", { id, amount: 10 })).toContain("Invoice 2026-001 could not be read.");
+    const odd = { id: "p_odd", on: "2026-12-01", minor: 5000 };
+    host.kv.set(key, { ...whole, payments: [odd], project: "Harbour" });
+    await run("invoices.paid.v1", { id, amount: 10 });
+    expect(host.kv.get(key)).toMatchObject({ project: "Harbour", payments: [{ amount: 1000 }, odd] });
+  });
 });
 
 describe("writing an invoice", () => {

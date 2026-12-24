@@ -1492,7 +1492,7 @@ export type RecipesActions = {
   "recipes.run.undo.delete.v1": { input: Pick<RunUndoInput, "runId" | "recipeId" | "routineId">; output: RunUndoOutput & { message?: string } };
   "recipes.run.answer.v1": { input: RunAnswerInput; output: RunOutput };
   /** The names of the events some routine that is on waits for: an app asks before it tells Recipes anything. */
-  "recipes.events.wanted.v1": { input: Record<string, never>; output: { events: string[] } };
+  "recipes.events.wanted.v1": { input: Record<string, never>; output: { events: string[]; /** For the Browser: the watched pages whose words a routine uses, "*" for any the person set up. */ pageWords?: string[] } };
   /** Register a stored routine with the host again. Without an id: read Schedule again for the routines that wait for an event on it. */
   "recipes.routine.arm.v1": { input: { id?: string }; output: { armed: boolean } };
   "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number; calendarRefresh?: boolean; alone?: boolean; /** Set by the host: the files that arrived in the folder it watches (whenFire.ts `fileFacts`). */ event?: Record<string, unknown> }; output: RunRecord };

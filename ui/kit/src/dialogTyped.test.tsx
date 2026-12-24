@@ -69,4 +69,23 @@ describe("a dialog that is told what its form holds", () => {
     press("Cancel");
     expect(dialogs()).toBe(0);
   });
+
+  it("does not ask in a form it changed to from a list, until something in it changed", () => {
+    const shut = vi.fn();
+    const draw = (typed?: boolean | null) => act(() => { render(<Dialog title="Rules" typed={typed} onClose={shut}><input /></Dialog>, root); });
+    for (const list of [undefined, null, false]) {
+      draw(list);
+      draw(false);
+      input().focus();
+      escape();
+      expect(dialogs()).toBe(1);
+      expect(shut).toHaveBeenCalledTimes(1);
+      draw(true);
+      escape();
+      expect(dialogs()).toBe(2);
+      expect(shut).toHaveBeenCalledTimes(1);
+      act(() => { render(null, root); });
+      shut.mockClear();
+    }
+  });
 });

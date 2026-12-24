@@ -1,6 +1,6 @@
 import type { ComponentType } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Empty, Icon, MenuItem, Popover, SubNav, Tabs, Tile, useSettle } from "@mini/kit";
+import { Banner, Button, Empty, Icon, MenuItem, Popover, SubNav, Tabs, Tile, useSettle } from "@mini/kit";
 import type { Context } from "@mini/sdk";
 import "./portal.css";
 import "./stage.css";
@@ -248,7 +248,11 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
             <AdminFold open={adminOpen} onToggle={toggleAdmin} admin={inGroup("admin")} operator={inGroup("operator")} current={item?.id}
               badge={itemBadge} total={adminCount} onOpen={openItem} />
           ) : undefined}
-          footer={s.liveOn ? (
+          footer={s.offline ? (
+            <div class="muted portal-navfoot" title={s.portalHost ? `${s.portalHost} does not answer` : undefined}>
+              <span class="portal-navfoot-live"><Icon name="cloudoff" size={12} />Offline</span>
+            </div>
+          ) : s.liveOn ? (
             <div class="muted portal-navfoot" title={s.portalHost ? `Connected to ${s.portalHost}` : undefined}>
               <span title="Changes from your team appear as they happen" class="portal-navfoot-live"><span key={s.liveAt} class="portal-live-dot" aria-hidden="true" />Up to date</span>
               <LiveUpdated at={s.liveAt} />
@@ -263,6 +267,7 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
         </div>
       )}
       <div class="portal-pane" hidden={narrow && picking}>
+        {s.offline && <OfflineLine section={section} />}
         {/* A nav item with more than one section: its sections are the page's tabs. */}
         {tabs && item && (
           <div class="portal-navtabs">
@@ -274,6 +279,17 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
           <SectionView key={section} id={section} />
         </main>
       </div>
+    </div>
+  );
+}
+
+/** Over the page while the portal gives no answer: what is on show, and what becomes of what is written. */
+function OfflineLine({ section }: { section: SectionId }) {
+  return (
+    <div class="portal-offline">
+      <Banner icon="cloudoff" title="You are offline" role="status">{section === "messages"
+        ? "You can read the conversations kept on this computer. What you write is sent when the connection is back."
+        : "Some of this page may be missing or older. It is read again when the connection is back."}</Banner>
     </div>
   );
 }

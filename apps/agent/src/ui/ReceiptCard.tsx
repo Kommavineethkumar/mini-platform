@@ -2,6 +2,7 @@
 // goes and what it holds; a value the agent was not sure of stands open under its row with the reason; the rest opens with
 // "Change". One press saves the ticked rows (core/receipt-save.ts), and one takes them back.
 import { BusyButton, Button, Checkbox, DateField, Field, Icon, LinkButton, Select } from "@mini/kit";
+import { localDay } from "@mini/sdk/days";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mineKey } from "@mini/sdk/linked";
 import { RECEIPT_APPS, type FieldValue, type ReceiptApp, type ReceiptReview, type ReceiptRow, type SavedEntry } from "../core/receipt";
@@ -163,7 +164,7 @@ export function ReceiptCard({ review, c }: { review: ReceiptReview; c: Controlle
       <div class="receipt-body">
         <div>
           <h3 class="q">{title}</h3>
-          <div class="sub">{saved.length ? `Saved ${entriesWord(saved.length)}.` : known !== undefined ? `You saved this receipt on ${dayWords(new Date(known).toISOString().slice(0, 10))}. Tick what you want to add again.` : "Check it, then save. Nothing is saved yet."}</div>
+          <div class="sub">{saved.length ? `Saved ${entriesWord(saved.length)}.` : known !== undefined ? `You saved this receipt on ${dayWords(localDay(known))}. Tick what you want to add again.` : "Check it, then save. Nothing is saved yet."}</div>
         </div>
         {review.dateDoubt && dated.some((r) => !saved.length || state.on[r.id]) && <div class="receipt-fields receipt-day"><DateField label="Day on the receipt" value={day ?? ""} onInput={setDay} disabled={!!busy} hint={<span class="receipt-doubt"><Icon name="warn" size={12} />{review.dateDoubt}</span>} /></div>}
         {review.rows.length > 0 && <ul class="receipt-rows">

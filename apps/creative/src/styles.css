@@ -527,6 +527,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Dragging a card (mouse or pen): it can be picked up from anywhere but its buttons. The card left behind dims; lanes
    that can take it show the drop wash, and the one under the pointer gets a dashed edge and the words "Drop here". */
 .creative-app .card[draggable="true"] { cursor: grab; }
+/* Pressed, and maybe about to be dragged (pressWords.ts): no words are picked out on the way. */
+.creative-app .card[data-pressed] { -webkit-user-select: none; user-select: none; }
 /* The card picked up is drawn lifted for the picture under the pointer (a little larger, the hover shadow, slightly see-
    through); the place it left keeps its size as a faint dashed outline, so neither lane jumps. Called off, it settles
    back in. The lane under the pointer draws a line where the card will go, gliding (transform only) if that moves. */

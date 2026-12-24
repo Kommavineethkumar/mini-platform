@@ -93,7 +93,7 @@ export type Actions = FileActions & {
   "trips.dates.list.v1": { input: DatesInput; output: DatesList };
   "trips.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "trips.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
-  "trips.pages.list.v1": { input: { trip: string }; output: { /** Whether this Mini can watch a page. */ can: boolean; pages: PageOut[] } };
+  "trips.pages.list.v1": { input: { /** Left out: only whether pages can be watched. */ trip?: string }; output: { /** Whether this Mini can watch a page. */ can: boolean; pages: PageOut[] } };
   "trips.page.set.v1": { input: { trip: string; item: string; url: string; /** For a flight, train or bus: a notice may come at any hour in the last 4 hours before it leaves. */ anyHour?: boolean }; output: { page?: PageOut; undo: Undo } };
   "trips.page.seen.v1": { input: { trip: string; item: string }; output: { seen: boolean } };
   "trips.pages.keep.v1": { input: { event?: unknown }; output: { pages: number } };
@@ -536,7 +536,9 @@ export default defineWorker<Actions>({
   // The pages of bookings are the person's own, on this computer: pageStore.ts.
   async "trips.pages.list.v1"(input, ctx) {
     onlyPerson(ctx);
-    const { id } = await named(ctx, input?.trip), watcher = await watcherOf(ctx);
+    const watcher = await watcherOf(ctx);
+    if (input?.trip === undefined) return { can: !!watcher, pages: [] };
+    const { id } = await named(ctx, input.trip);
     return { can: !!watcher, pages: await pagesFor(ctx, watcher, (await readOne(ctx, id)).bookings) };
   },
   async "trips.page.set.v1"(input, ctx) {

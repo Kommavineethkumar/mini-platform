@@ -9,7 +9,8 @@ import { asksFirstStep, Button, Dialog, EmptyPanel, ErrorNote, openedFrom, Segme
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { PlanOut, WorkoutOut } from "./answers";
-import { call, copyText, type CurrentOut, type Desk, type ExerciseOut, isGone, messageOf, saveFile, type SetupOut, type StartFrom, type TakeBack } from "./api";
+import { copyText } from "@mini/kit/src/copyText";
+import { call, type CurrentOut, type Desk, type ExerciseOut, isGone, messageOf, saveFile, type SetupOut, type StartFrom, type TakeBack } from "./api";
 import { ASIDE_TEXT, newlyAside } from "./aside";
 import { dayOf } from "./days";
 import { EntryLine } from "./EntryLine";

@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { showWords } from "./showWords";
 import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabRole, type CollabScope, type WireOp, type WirePresence } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({
@@ -1013,6 +1014,7 @@ async function openProjectNoteAsReader(role: CollabRole = "viewer", project = "p
     await vi.waitFor(() => expect(polite()).toContain("Offline."));
   }
   await click(host.querySelector(".item"));
+  if (role === "viewer") await showWords(host);
   expect(textarea().value).toBe(beforeReading);
   return { asha, c };
 }
@@ -1203,6 +1205,7 @@ describe("To-dos in one place (labs)", () => {
     const box = must(todo("Book the room")?.querySelector<HTMLInputElement>("input"));
     expect(box.disabled).toBe(true);
     await click(todo("Book the room")?.querySelector(".todo-open"));
+    await showWords(host);
     expect(textarea().value).toBe("Plan\n- [ ] Book the room");
     expect(asha.get("n_a")?.value.text).toBe("Plan\n- [ ] Book the room");
   });
@@ -1220,6 +1223,10 @@ describe("Notes for a view-only role", () => {
       expect(must(byLabel("New note")).disabled).toBe(true);
 
       await click(host.querySelector(".item"));
+      // It opens laid out, for reading; its own words are one press away, and the next note opens the way they picked.
+      expect(host.querySelector(".editor textarea")).toBeNull();
+      expect(host.querySelector(".panes")?.textContent).toContain("Beta");
+      await showWords(host);
       expect(textarea().getAttribute("aria-readonly")).toBe("true");
       expect(textarea().readOnly).toBe(true);
       await click(more());
@@ -1256,7 +1263,7 @@ describe("Notes for a view-only role", () => {
     await asha.update("n_a", note("n_a", "Plan"));
     const c = await mount(teamScope("viewer"));
     await click(host.querySelector(".item"));
-    expect(textarea().getAttribute("aria-readonly")).toBe("true");
+    expect(host.querySelector(".editor textarea")).toBeNull();
 
     await act(async () => { c.setScope(teamScope("member")); });
     await tick();
@@ -1817,7 +1824,7 @@ describe("Add to a task… from a team note", () => {
     await click(byText("Back to team"));
     await click(byLabel("New note"));
     await click(more());
-    expect(moreRow("Copy with formatting")).toBeTruthy();
+    expect(moreRow("Export all notes")).toBeTruthy();
     expect(moreRow(ADD)).toBeUndefined();
   });
 

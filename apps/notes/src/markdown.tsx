@@ -11,6 +11,8 @@ import type { FoldView } from "./parts/folds";
 import { linkedFile } from "./files/model";
 import type { NotePicture } from "./pictures/model";
 import { citesOf } from "./sources/parse";
+import { codeBlocks, type CodeBlock } from "./code/block";
+import { CodeCard, type CodeCards } from "./code/CodeCard";
 import { QuoteOpen, SourceLine, sourceMarks, type OpenSource, type SourceMarks } from "./sources/QuoteSource";
 import { showStain, stainParts, stainPressWords, stainWords, type StainMark } from "./stainMarks";
 
@@ -49,6 +51,8 @@ export interface MarkdownProps {
   onApp?: (place: Place) => void;
   /** A link to a file of this workspace was pressed (files/, Labs). Without it such a link is its words alone, as it always was. */
   onFile?: (path: string) => void;
+  /** Code kept from the Editor (code/) is drawn as a card, beside its file. Without it, as the quote it is. Keep it the same object between renders. */
+  code?: CodeCards;
   /** Folding the parts of a note (Labs): what is under a folded heading is left out. Keep it the same object between renders. */
   folds?: FoldView;
   /** Draws a table of the note in place of `plain`, the way it is drawn without this (tablecard/). Tables inside a quote stay plain. */
@@ -86,7 +90,7 @@ export interface PictureDraw {
 
 type Line = { text: string; n: number };
 /** `inLink`: the text sits inside a link, whose press opens the link (a mark there is not pressed on its own). */
-type Ctx = Omit<MarkdownProps, "text"> & { inLink?: boolean; sources?: SourceMarks; foot?: Footnotes | null };
+type Ctx = Omit<MarkdownProps, "text"> & { inLink?: boolean; sources?: SourceMarks; foot?: Footnotes | null; /** The code kept in the note, by the line it starts on. */ pieces?: ReadonlyMap<number, CodeBlock> };
 
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
@@ -299,7 +303,8 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
 
     if (QUOTE.test(text)) {
       const inner: Line[] = [];
-      const at = lines[i]?.n;
+      const at = lines[i]?.n, piece = c.code && at !== undefined ? c.pieces?.get(at) : undefined;
+      if (piece && c.code) { out.push(<CodeCard block={piece} cards={c.code} />); while ((lines[i]?.n ?? Infinity) <= piece.to) i++; continue; }
       while (i < lines.length && QUOTE.test(lines[i].text)) { inner.push({ text: lines[i].text.match(QUOTE)![1], n: lines[i].n }); i++; }
       // Tasks inside a quote are shown, but the line they came from starts with `>`, so they are not tickable here.
       const own = c.onSource && at !== undefined ? c.sources?.quotes.get(at) : undefined;
@@ -405,6 +410,7 @@ export class Markdown extends Component<MarkdownProps> {
       next.onSource !== p.onSource ||
       next.onApp !== p.onApp ||
       next.onFile !== p.onFile ||
+      next.code !== p.code ||
       next.stain !== p.stain ||
       next.table !== p.table ||
       next.pictures !== p.pictures ||
@@ -416,8 +422,9 @@ export class Markdown extends Component<MarkdownProps> {
   }
   render({ text, ...c }: MarkdownProps) {
     const lines = text.split("\n").map((t, n) => ({ text: t.endsWith("\r") ? t.slice(0, -1) : t, n }));
+    const pieces = c.code && new Map(codeBlocks(text).map((b) => [b.from, b]));
     const foot = text.includes("[^") ? footnotesOf(lines.map((l) => l.text)) : null;
-    const ctx: Ctx = { ...c, ...(c.onSource ? { sources: sourceMarks(citesOf(text)) } : {}), foot };
+    const ctx: Ctx = { ...c, pieces, ...(c.onSource ? { sources: sourceMarks(citesOf(text)) } : {}), foot };
     const out = blocks(foot ? lines.filter((l) => !foot.lines.has(l.n)) : lines, ctx);
     if (foot) out.push(<FootNotes foot={foot} c={ctx} />);
     return <div class="md">{out.length ? out : <p class="md-faint">Nothing to preview yet.</p>}</div>;

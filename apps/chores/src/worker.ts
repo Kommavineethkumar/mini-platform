@@ -53,7 +53,8 @@ const GONE = "gone:";
 const GONE_DAYS = 30;
 const GONE_MAX = 50;
 const BATCH_MAX = 50;
-interface Gone { on: string; chore: Chore }
+/** `kept`: the chore as it is stored. */
+interface Gone { on: string; chore: Chore; kept: unknown }
 
 const today = () => localDay(Date.now());
 const notThere = () => problem("That chore is not there any more.", "not_found");
@@ -63,10 +64,23 @@ async function prefix(ctx: WorkerCtx, at: string): Promise<{ key: string; value:
   return (await ctx.cap<{ entries: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix: at, limit: 2000 })).entries;
 }
 const readAll = async (ctx: WorkerCtx): Promise<Chore[]> => (await prefix(ctx, KEY)).flatMap((e) => readChore(e.value) ?? []);
+/** A changed chore as it is written over `kept`. What the change left alone stays as it stands there, whether or not it can be read,
+ *  and so does a day or a note that cannot be. When none of the days can be, they are left as they are, and the person is told. */
+function toStore(kept: unknown, before: Chore, after: Chore): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...after }, was = before as unknown as Record<string, unknown>;
+  for (const [k, v] of Object.entries(kept as Record<string, unknown>)) {
+    if (v === undefined || v === null) continue;
+    if (JSON.stringify(was[k]) === JSON.stringify(out[k])) out[k] = v;
+    else if (k === "log" && Array.isArray(v)) out.log = [...v.filter((d) => !before.log.includes(d)), ...after.log];
+    else if (k === "logNotes" && typeof v === "object" && !Array.isArray(v)) out.logNotes = { ...Object.fromEntries(Object.entries(v).filter(([, n]) => typeof n !== "string")), ...after.logNotes };
+    else if (k === "log" || k === "logNotes") throw problem(`When you did “${before.name}” could not be read. Nothing was changed, and what was kept is still there. An update of Chores, or a backup, may bring it back.`, "conflict");
+  }
+  return out;
+}
 async function readGone(ctx: WorkerCtx): Promise<Gone[]> {
   return (await prefix(ctx, GONE)).flatMap((e) => {
     const v = e.value as Partial<Gone> | null, chore = readChore(v?.chore);
-    return chore && isDay(v?.on) ? [{ on: v.on, chore }] : [];
+    return chore && isDay(v?.on) ? [{ on: v.on, chore, kept: v?.chore }] : [];
   });
 }
 
@@ -90,7 +104,7 @@ async function change(ctx: WorkerCtx, id: string, make: (c: Chore) => Chore): Pr
     if (!before) throw notThere();
     const after = make(before);
     if (after === before) return { before, after };
-    const r = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchange", { key, expected: { present: true, value }, replacement: { present: true, value: after } });
+    const r = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchange", { key, expected: { present: true, value }, replacement: { present: true, value: toStore(value, before, after) } });
     if (r.swapped) return { before, after };
   }
   throw problem("This chore is being changed somewhere else. Try again in a moment.", "conflict");
@@ -234,11 +248,11 @@ export default defineWorker<Actions>({
   },
 
   async "chores.delete.v1"(input, ctx) {
-    const day = today(), [all, gone] = await Promise.all([readAll(ctx), readGone(ctx)]);
-    const chores = pick(all, input ?? {});
+    const day = today(), [kept, gone] = await Promise.all([prefix(ctx, KEY), readGone(ctx)]);
+    const chores = pick(kept.flatMap((e) => readChore(e.value) ?? []), input ?? {}), stored = new Map(kept.map((e) => [e.key, e.value]));
     const old = gone.filter((g) => daysBetween(g.on, day) <= GONE_DAYS).sort((a, b) => (a.on < b.on ? 1 : -1)).slice(0, Math.max(0, GONE_MAX - chores.length));
     const drop = gone.filter((g) => !old.includes(g)).map((g) => GONE + g.chore.id);
-    await batch(ctx, Object.fromEntries(chores.map((chore) => [GONE + chore.id, { on: day, chore } satisfies Gone])), [...chores.map((c) => KEY + c.id), ...drop]);
+    await batch(ctx, Object.fromEntries(chores.map((chore) => [GONE + chore.id, { on: day, chore: stored.get(KEY + chore.id) ?? chore }])), [...chores.map((c) => KEY + c.id), ...drop]);
     return { deleted: named(chores), undo: { action: "chores.restore.v1", input: { ids: chores.map((c) => c.id) }, title: `Bring back ${nameList(chores)}` } };
   },
 
@@ -246,7 +260,7 @@ export default defineWorker<Actions>({
     const [all, gone] = await Promise.all([readAll(ctx), readGone(ctx)]);
     const chores = pick(gone.map((g) => g.chore), input ?? {});
     full(all.length, chores.length);
-    await batch(ctx, Object.fromEntries(chores.map((c) => [KEY + c.id, c])), chores.map((c) => GONE + c.id));
+    await batch(ctx, Object.fromEntries(gone.filter((g) => chores.includes(g.chore)).map((g) => [KEY + g.chore.id, g.kept])), chores.map((c) => GONE + c.id));
     return { restored: named(chores), undo: undoAdd(chores) };
   },
 

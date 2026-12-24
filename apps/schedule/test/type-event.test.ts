@@ -90,6 +90,24 @@ describe("days", () => {
     expect(read("x 31 Feb").title).toBe("x 31 Feb");
     expect(read("x 29 Feb 2023").title).toBe("x 29 Feb 2023");
   });
+  it("finds the next 30th, also from February, and months ahead", () => {
+    expect(form("x on the 30th 10am")).toBe("x | 2024-03-30 10:00-11:00");
+    expect(form("x on the 5th at 3pm")).toBe("x | 2024-03-05 15:00-16:00");
+    expect(read("Rent every month on the 30th 9am")).toMatchObject({ title: "Rent", repeat: "monthly", start: 540 });
+    expect(form("Rent every month on the 30th 9am")).toContain("2024-03-30");
+    expect(form("x in 2 months 10am")).toBe("x | 2024-04-07 10:00-11:00");
+  });
+  it("counts “in 1h30” from now, and not as a length", () => {
+    for (const s of ["in 1h30", "in 1.5 hours", "in 1 hour 30 min", "in an hour and a half"]) expect(form(`Call ${s}`), s).toBe("Call | 2024-02-07 10:35-11:35");
+  });
+  it("says so when a day beside a time could not be read", () => {
+    for (const s of ["31 Feb", "Feb 30", "25/12", "25/12/26", "25.12.2026", "yesterday", "last Friday"]) {
+      const t = read(`x ${s} 3pm`);
+      expect(t, s).toMatchObject({ title: `x ${s}`, dayNamed: false, notes: [`“${s}” was not read as a day, so check the day.`] });
+    }
+    expect(read("Score 3/4 up").notes).toEqual([]);
+    expect(read("x 3pm").notes).toEqual([]);
+  });
   it("of two weekdays takes the one beside the time, and leaves possessives", () => {
     expect(form("Friday demo prep Tue 3pm")).toBe("Friday demo prep | 2024-02-13 15:00-16:00");
     expect(read("Sunday's plan").title).toBe("Sunday's plan");
@@ -203,4 +221,60 @@ it("says what it understood in short pieces, and in full what the form will open
 it("is off unless its setting is plainly on", () => {
   expect(labsOf({ labsTypeEvent: true }).typeEvent).toBe(true);
   expect(labsOf({ labsTypeEvent: "true" }).typeEvent).toBe(false);
+});
+
+describe("what someone new types", () => {
+  // Thursday 24 December 2026, 9:46 in the evening.
+  const LATE = new Date(2026, 11, 24, 21, 46).getTime();
+  it.each([
+    ["dentist tomorrow", "dentist | 2026-12-25 09:00-10:00"], ["haircut next tuesday", "haircut | 2026-12-29 09:00-10:00"], ["mum's birthday 14 march", "mum's birthday | 2027-03-14 09:00-10:00"],
+    ["breakfast on saturday", "breakfast | 2026-12-26 08:00-09:00"], ["Lunch tomorrow", "Lunch | 2026-12-25 12:00-13:00"], ["dinner with Sam friday", "dinner with Sam | 2026-12-25 19:00-20:00"],
+  ])("“%s” does not start at the clock of the moment", (line, opened) => expect(form(line, LATE)).toBe(opened));
+  it("says a time only when the line has one", () => {
+    expect(read("lunch tomorrow", LATE)).toMatchObject({ start: null, opens: 720 });
+    expect(chipsOf(read("lunch tomorrow", LATE), LATE, true)).toHaveLength(1);
+    expect(read("lunch tomorrow 1pm", LATE).opens).toBeUndefined();
+  });
+  it("starts today at the next half hour, and a meal at its own time while that is ahead", () => {
+    expect(form("dentist today")).toBe("dentist | 2024-02-07 09:30-10:30");
+    expect(form("lunch today")).toBe("lunch | 2024-02-07 12:00-13:00");
+    expect(form("lunch today", LATE)).toBe("lunch | 2026-12-24 22:00-23:00");
+    expect(form("walk today", new Date(2026, 11, 24, 23, 40).getTime())).toBe("walk | 2026-12-24 23:00-00:00");
+  });
+  it("puts “tonight” later this evening once its usual hour is past", () => {
+    expect(form("drinks tonight")).toBe("drinks | 2024-02-07 18:00-19:00");
+    expect(form("drinks tonight", LATE)).toBe("drinks | 2026-12-24 22:00-23:00");
+    expect(read("drinks tonight", LATE).notes).toEqual([]);
+    expect(read("walk this morning", LATE).notes).toEqual(["That time has already passed today."]);
+  });
+  it.each([
+    ["half past 3", "15:30"], ["at half past three", "15:30"], ["at quarter to 5", "16:45"], ["at a quarter to 1", "12:45"], ["quarter past 9 am", "09:15"], ["ten past 4", "16:10"], ["at twenty to six", "17:40"],
+    ["at 3 o'clock", "15:00"], ["ten oclock", "10:00"], ["at three", "15:00"], ["at three thirty pm", "15:30"], ["at eleven forty five", "11:45"], ["eight pm", "20:00"], ["quarter to 12 pm", "11:45"],
+  ])("reads “%s” as %s", (time, start) => {
+    const t = read(`dentist tomorrow ${time}`);
+    expect(t.title).toBe("dentist");
+    expect(typedDraft(newDraft(NOW), t).start).toBe(start);
+  });
+  it.each(["Table for five to six people", "Meet at one of the cafes", "Visit at three schools", "Half past caring"])("leaves the words of “%s” alone", (line) => {
+    expect(read(`${line} tomorrow`)).toMatchObject({ title: line, start: null });
+  });
+  // A line in another language has a day that is not read either, so its time is left alone too.
+  it.each(["Réunion mardi 15h", "Réunion mardi 15h30"])("takes nothing from “%s”", (line) => expect(understood(read(line))).toBe(false));
+  it("leaves a second time as it was typed", () => {
+    expect(read("call at 5 about the half past 3 train")).toMatchObject({ title: "call about the half past 3 train", start: 1020 });
+  });
+  it.each([
+    ["pay rent on the 1st", "2027-01-01", "none"], ["pay rent every month on the 1st", "2027-01-01", "monthly"], ["pay rent 1st of every month", "2027-01-01", "monthly"], ["pay rent on the 1st of the month", "2027-01-01", "none"],
+    ["pay rent on the 31st at 8am", "2026-12-31", "none"], ["pay rent on the 24th", "2026-12-24", "none"], ["pay rent on the 24th 8pm", "2027-01-24", "none"],
+  ])("reads the day of “%s”", (line, date, repeat) => {
+    const t = read(line, LATE);
+    expect(t).toMatchObject({ title: "pay rent", repeat });
+    expect(typedDraft(newDraft(LATE), t).date).toBe(date);
+  });
+  it("skips a month that has no such day", () => expect(form("pay rent on the 31st", new Date(2027, 1, 3, 9).getTime())).toBe("pay rent | 2027-03-31 09:00-10:00"));
+  it("ends a repeat on a day of the month", () => expect(read("gym every monday until the 20th 7am", LATE)).toMatchObject({ title: "gym", until: "2027-01-20", start: 420 }));
+  it.each(["Move to the 3rd floor", "Chapter on the 3rd draft", "Due on the 40th", "Off from the 3rd to the 5th"])("“%s” names no day", (line) => {
+    expect(read(line, LATE)).toMatchObject({ title: line, day: null });
+  });
+  it("takes “the” with the day after tomorrow", () => expect(form("team lunch the day after tomorrow at 1", LATE)).toBe("team lunch | 2026-12-26 13:00-14:00"));
 });

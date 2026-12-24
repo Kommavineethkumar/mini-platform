@@ -5,7 +5,7 @@
 // How a line is read. Each part that is understood is cut out of the text, and what is left is the title. Where words can mean
 // more than one time, the next future one is taken, a clock hour without AM or PM is read between 7 AM and 6:59 PM (a leading
 // zero or 13 and up is a 24-hour time), and the line says in full what it would open.
-import { minuteOfInput, timeInput, type Draft } from "./form";
+import { DAY_OPENS, LAST_START, minuteOfInput, nextHalfHour, timeInput, type Draft } from "./form";
 import { DAY_MINUTES, LIMITS, MINUTE, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, clock, dayFromKey, dayKey, isWeekend, minuteOfDay, rangeLabel, startOfDay, startOfWeek, type Repeat, type WeekStart } from "./model";
 
 export interface Typed {
@@ -16,6 +16,8 @@ export interface Typed {
   dayNamed: boolean;
   /** Minutes after midnight. */
   start: number | null;
+  /** Where the form starts when the line names a day and no time, in minutes after midnight: the clock of the moment says nothing about that day. */
+  opens?: number | undefined;
   /** Minutes from the start to the end, when the line says how long it is or when it ends. */
   length: number | null;
   /** The length came from an end time ("3-4pm") rather than from a length ("45 min"). */
@@ -42,6 +44,8 @@ export interface Reading {
 
 /** How the note starts that says a line names several days. */
 export const ONE_DAY = "The form takes one day";
+/** How the note ends that says a day beside a time is none, or can be read two ways: the time is then shown on today, or tomorrow. */
+export const NO_DAY = "was not read as a day, so check the day.";
 /** Whether anything but a title was understood. */
 export const understood = (t: Typed): boolean => t.day !== null || t.length !== null || t.people.length > 0 || t.repeat !== "none";
 
@@ -70,9 +74,50 @@ const monthOf = (word: string): number => MONTH_INDEX.indexOf(word.slice(0, 3).t
 const NOT_NAMES = new RegExp(`^(?:${WEEKDAY}|${MONTH}|today|tomorrow|tonight|at|on|for|every|next|this)$`, "i");
 
 const PART_AT: Record<string, number> = { morning: 9 * 60, afternoon: 14 * 60, evening: 18 * 60, night: 20 * 60 };
+/** When a part of the day is over. */
+const PART_ENDS: Record<string, number> = { morning: 12 * 60, afternoon: 18 * 60, evening: DAY_MINUTES, night: DAY_MINUTES };
+/** Meals have an hour of their own: "Lunch tomorrow" is not at 9. */
+const MEALS: [RegExp, number][] = [[/\bbreakfast\b/i, 8 * 60], [/\bbrunch\b/i, 11 * 60], [/\blunch\b/i, 12 * 60], [/\b(?:dinner|supper)\b/i, 19 * 60]];
+
+const HOURS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+const HOUR_WORD = HOURS.join("|");
+const hourOf = (word: string): number => HOURS.indexOf(word.toLowerCase()) + 1 || Number(word);
+const MINUTES: Record<string, number> = { five: 5, ten: 10, quarter: 15, fifteen: 15, twenty: 20, half: 30, thirty: 30, "forty-five": 45 };
+const AM_PM = "[ap]\\.?m\\b";
+/** What may come after an hour written as a word, so that "at one of the desks" and "at three schools" stay as they are. */
+const HOUR_ENDS = `(?=\\s*(?:$|[,.;!?]|${AM_PM}|(?:on|for|with|in|to|until|till|today|tomorrow|tmrw|tonight|this|next|every|${WEEKDAY}|${MONTH})\\b))`;
+const NAMED_HOUR = `(${HOUR_WORD}|\\d{1,2})(?![\\w:]|[.,]\\d)`;
+const figures = (hour: number, minute: number): string | null => (hour > 23 || minute > 59 ? null : `${hour}:${String(minute).padStart(2, "0")}`);
+const pastHour = ([n = "", h = ""]: string[]): string | null => figures(hourOf(h), MINUTES[n.toLowerCase()] ?? 0);
+const toHour = ([n = "", h = ""]: string[]): string | null => { const hour = hourOf(h); return hour < 1 ? null : figures(hour === 1 ? 12 : hour - 1, 60 - (MINUTES[n.toLowerCase()] ?? 0)); };
+/** Times in words, and what each is in figures. */
+const SPOKEN: [RegExp, (g: string[]) => string | null][] = [
+  [new RegExp(`\\b(?:a\\s+)?(half|quarter|twenty|ten|five)\\s+past\\s+${NAMED_HOUR}`, "i"), pastHour],
+  // The half of the day belongs to the 12, not to the time before it: "quarter to 12 pm" is 11:45 in the morning.
+  [new RegExp(`\\b(?:a\\s+)?(quarter)\\s+to\\s+(12|twelve)\\s*([ap])\\.?m\\b`, "i"), ([, , half]) => `11:45 ${half?.toLowerCase() === "p" ? "am" : "pm"}`],
+  [new RegExp(`\\b(?:a\\s+)?(quarter)\\s+to\\s+${NAMED_HOUR}`, "i"), toHour],
+  // "For five to six people" is a number of people: only after "at" is it sure to be a time.
+  [new RegExp(`(?<=\\bat\\s+)(twenty|ten|five)\\s+to\\s+${NAMED_HOUR}`, "i"), toHour],
+  [new RegExp(`${BEFORE}\\b(${HOUR_WORD}|\\d{1,2})\\s*o['’]?\\s?clock\\b`, "i"), ([h = ""]) => figures(hourOf(h), 0)],
+  [new RegExp(`(?<=\\bat\\s+)(${HOUR_WORD})(?:[\\s-]+(fifteen|thirty|forty[\\s-]five))?${HOUR_ENDS}`, "i"), ([h = "", m = ""]) => figures(hourOf(h), MINUTES[m.toLowerCase().replace(/\s/, "-")] ?? 0)],
+  [new RegExp(`\\b(${HOUR_WORD})(?=\\s*${AM_PM})`, "i"), ([h = ""]) => figures(hourOf(h), 0)],
+];
+
+/**
+ * The first time said in words, put in figures for the steps that read times: "half past 3" as 3:30, "quarter to five" as 4:45,
+ * "3 o'clock" and "at three" as 3:00. `was` is what was typed, for a line whose time turns out to be another one.
+ */
+function inFigures(text: string): { text: string; put: string; was: string } | null {
+  for (const [pattern, read] of SPOKEN) {
+    const m = pattern.exec(text), put = m && read(m.slice(1));
+    if (m && put) return { text: text.slice(0, m.index) + put + text.slice(m.index + m[0].length), put, was: m[0] };
+  }
+  return null;
+}
 
 type DayRef =
   | { on: "day"; at: number }
+  | { on: "monthday"; date: number }
   | { on: "weekday"; weekday: number; next: boolean; nextWeek: boolean }
   | { on: "date"; month: number; date: number; year: number | null; weekday: number | null };
 
@@ -137,6 +182,20 @@ function dateFrom(ref: Extract<DayRef, { on: "date" }>, from: number): number | 
   for (let y = first; y <= first + 8; y++) { const d = real(y); if (d !== null && d >= from) return d; }
   return null;
 }
+
+/** The next day that is the `date`-th of its month. */
+function nextDate(date: number, from: number): number | null {
+  const f = new Date(from);
+  for (let i = 0; i < 12; i++) {
+    const d = new Date(f.getFullYear(), f.getMonth() + i, date);
+    if (d.getDate() === date && d.getTime() >= from) return d.getTime();
+  }
+  return null;
+}
+/** The same day `n` months on, or the last day of a month that has no such day. */
+const addMonths = (day: number, n: number): number => { const d = new Date(day), last = new Date(d.getFullYear(), d.getMonth() + n + 1, 0); return new Date(last.getFullYear(), last.getMonth(), Math.min(d.getDate(), last.getDate())).getTime(); };
+/** A date in the line that is none, is over or can be read two ways. */
+const UNREAD = new RegExp(`${BEFORE}(?:\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?(?![\\w/:]|\\s+(?:of|cups?|full|done)\\b)|\\d{1,2}\\.\\d{1,2}\\.(?:\\d{4}|\\d{2})?(?![\\w.])|20\\d\\d-\\d\\d-\\d\\d|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:${MONTH})${WORD_END}(?:\\s+20\\d\\d)?)|\\b(?:${MONTH})\\s+\\d{1,2}(?:st|nd|rd|th)?(?![\\w:.]|\\s*[-–]\\s*\\d)|\\b(?:yesterday|last\\s+(?:${WEEKDAY}))${WORD_END}`, "i");
 
 const weekdayFrom = (weekday: number, from: number): number => addDays(from, (weekday - new Date(from).getDay() + 7) % 7);
 
@@ -227,7 +286,8 @@ export function readLine(line: string, { now, weekStart, names, dayFirst }: Read
   let until: DayRef | null = null;
 
   const taken = takePeople(line.replace(PRIVATE, " "), names, notes);
-  let text = taken.text;
+  const spoken = inFigures(taken.text);
+  let text = spoken?.text ?? taken.text;
   /** Cuts out the first match `use` accepts; `use` answers what goes in its place, or null to look further. */
   const cut = (pattern: string, use: (g: (string | undefined)[], m: RegExpExecArray) => string | null): boolean => {
     const re = new RegExp(pattern, "gi");
@@ -273,17 +333,23 @@ export function readLine(line: string, { now, weekStart, names, dayFirst }: Read
   // person, unless only one way round is a day; "24/7" and "1/2 day" are no dates.
   const pointed = `${BEFORE}(\\d{1,2})\\.(\\d{1,2})\\.(20\\d\\d\\b)?(?![\\d.])`;
   const slashed = `${BEFORE}(?!24/7\\b)(\\d{1,2})/(\\d{1,2})(?:/(20\\d\\d))?(?![\\w/])${UNITS}`;
-  const inFigures = (d: string | undefined, m: string | undefined, year: string | undefined): DayRef | null => dated(undefined, d, MONTH_INDEX[Number(m) - 1], year);
+  const dateOf = (d: string | undefined, m: string | undefined, year: string | undefined): DayRef | null => dated(undefined, d, MONTH_INDEX[Number(m) - 1], year);
+  // "On the 1st", "the 1st of every month": a day with no month. "The 3rd floor" is no day, so what follows has to end it.
+  const nth = "(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)", ofMonth = `\\s+of(?:\\s+the\\s+month\\b|\\s*${CUT})`;
+  const dayEnds = `(?=\\s*(?:$|[,.;!?${CUT}]|(?:at|for|from|with|in)\\b|@|\\d{1,2}(?:[:.]\\d\\d|\\s*[ap]\\.?m\\b)))`;
   /** Reads a day after `before`, or gives up: dates first, then words for a day, then weekdays. */
   const cutDay = (before: string, put: string, set: (r: DayRef) => void): boolean => {
     const day = (r: DayRef | null): string | null => { if (!r) return null; set(r); return put; };
+    const ofAnyMonth = (n: string | undefined): DayRef | null => (nextDate(Number(n), today) === null ? null : { on: "monthday", date: Number(n) });
     const word = (offset: number, said: string | undefined): string => { if (said) part = said.toLowerCase(); set({ on: "day", at: addDays(today, offset) }); return put; };
     return cut(`${before}${iso}`, (g) => { const at = dayFromKey(g.slice(0, 3).join("-")); return at === null ? null : day({ on: "day", at }); })
       || cut(`${before}${ofDay}`, ([w, d, mo, y]) => day(dated(w, d, mo, y)))
       || cut(`${before}${monthFirst}`, ([w, mo, d, y]) => day(dated(w, d, mo, y)))
-      || (dayFirst !== undefined && (cut(`${before}${pointed}`, ([d, m, y]) => day(inFigures(d, m, y)))
-        || cut(`${before}${slashed}`, ([a, b, y]) => day(dayFirst ? inFigures(a, b, y) ?? inFigures(b, a, y) : inFigures(b, a, y) ?? inFigures(a, b, y)))))
-      || cut(`${before}\\bday\\s+after\\s+tomorrow${WORD_END}${PART}`, ([p]) => word(2, p))
+      || (dayFirst !== undefined && (cut(`${before}${pointed}`, ([d, m, y]) => day(dateOf(d, m, y)))
+        || cut(`${before}${slashed}`, ([a, b, y]) => day(dayFirst ? dateOf(a, b, y) ?? dateOf(b, a, y) : dateOf(b, a, y) ?? dateOf(a, b, y)))))
+      || cut(`${before === ON ? "(?:\\b(?:on|starting|beginning|from)\\s+)+" : before}${nth}(?:${ofMonth})?${dayEnds}`, ([n]) => day(ofAnyMonth(n)))
+      || cut(`${before}${nth}${ofMonth}`, ([n]) => day(ofAnyMonth(n)))
+      || cut(`${before}(?:\\bthe\\s+)?\\bday\\s+after\\s+tomorrow${WORD_END}${PART}`, ([p]) => word(2, p))
       || cut(`${before}\\b(?:tomorrow|tmrw)${WORD_END}${PART}`, ([p]) => word(1, p))
       || cut(`${before}\\btonight${WORD_END}`, () => word(0, "evening"))
       || cut(`${before}\\bthis\\s+(morning|afternoon|evening)${WORD_END}`, ([p]) => word(0, p))
@@ -295,6 +361,7 @@ export function readLine(line: string, { now, weekStart, names, dayFirst }: Read
     let best = -1, score = -1;
     for (const m of text.matchAll(new RegExp(named, "gi"))) {
       const after = text.slice(m.index + m[0].length);
+      if (/\blast\s*$/i.test(text.slice(0, m.index))) continue;
       const s = (/^\s*(?:on|starting|beginning|from|next|this|coming)\s/i.test(m[0]) ? 1 : 0) + (/^\s*(?:$|at\b|@|,?\s*\d)/i.test(after) ? 1 : 0);
       if (s >= score) { best = m.index; score = s; }
     }
@@ -315,16 +382,17 @@ export function readLine(line: string, { now, weekStart, names, dayFirst }: Read
   let soon: number | null = null;
   const setDay = (r: DayRef) => { ref = r; };
   if (!cutDay(ON, DAY, setDay) && !cutWeekday(ON, DAY, setDay)) {
-    cut(`\\bin\\s+(\\d{1,3}|an?|two|three|half\\s+an)\\s*(${HOUR}|${MIN}|days?|weeks?)\\b(?!\\s+(?:to|of)\\b)`, ([n = "", unit = ""]) => {
+    // "In 1h30", "in 1 hour 30 min" and "in an hour and a half" are one length.
+    cut(`\\bin\\s+(?:(\\d{1,2})h(\\d{2})|(\\d{1,3}(?:\\.\\d{1,2})?|an?|two|three|half\\s+an)\\s*(?:(${HOUR})(?:\\s*(?:and\\s+)?(\\d{1,2})\\s*(?:${MIN})|(\\s+and\\s+a\\s+half))?|(${MIN}|days?|weeks?|months?)))\\b(?!\\s+(?:to|of)\\b)`, ([clockHours, clockMinutes, n = clockHours ?? "", hours, more = clockMinutes, plusHalf, unit = ""]) => {
       const half = /^half/i.test(n), u = unit.toLowerCase();
       const many = half ? 0.5 : count(n);
-      if (u.startsWith("d") || u.startsWith("w")) {
-        if (half) return null;
-        ref = { on: "day", at: addDays(today, many * (u.startsWith("w") ? 7 : 1)) };
+      if (/^(?:d|w|mo)/.test(u)) {
+        if (!Number.isInteger(many)) return null;
+        ref = { on: "day", at: u.startsWith("mo") ? addMonths(today, many) : addDays(today, many * (u.startsWith("w") ? 7 : 1)) };
         return DAY;
       }
-      const minutes = many * (u.startsWith("h") ? 60 : 1);
-      if (minutes < 1 || minutes >= DAY_MINUTES) return null;
+      const minutes = many * (hours ?? clockHours ? 60 : 1) + Number(more ?? 0) + (plusHalf ? 30 : 0);
+      if (!Number.isInteger(minutes) || minutes < 1 || minutes >= DAY_MINUTES) return null;
       soon = Math.ceil(now / MINUTE) * MINUTE + minutes * MINUTE;
       return DAY;
     });
@@ -351,12 +419,13 @@ export function readLine(line: string, { now, weekStart, names, dayFirst }: Read
       length = minutes;
       return CUT;
     };
-    // "15h" is how other languages write a time of day, so it is not read as fifteen hours.
+    // "15h" is how other languages write a time of day, so neither it nor "15h30" is read as fifteen hours.
     const lead = "(?:\\bfor\\s+(?:about\\s+)?)?";
-    void (cut(`${lead}${BEFORE}(\\d{1,2})h(\\d{2})\\b`, ([h, m]) => lasting(Number(h) * 60 + Number(m)))
+    const NOT_A_CLOCK = "(?!(?:1[3-9]|2\\d)h(?:\\d\\d)?\\b)";
+    void (cut(`${lead}${BEFORE}${NOT_A_CLOCK}(\\d{1,2})h(\\d{2})\\b`, ([h, m]) => lasting(Number(h) * 60 + Number(m)))
       || cut(`${lead}\\b(?:an|one|1)\\s+hour\\s+and\\s+a\\s+half\\b`, () => lasting(90))
       || cut(`${lead}\\bhalf(?:\\s+an|-an)?[\\s-]+hour\\b`, () => lasting(30))
-      || cut(`${lead}${BEFORE}(?!(?:1[3-9]|2\\d)h\\b)(\\d{1,2}(?:\\.\\d{1,2})?|one|two|three|four|an)\\s*-?\\s*(?:${HOUR})\\b(?:\\s*(?:and\\s+)?(\\d{1,2})\\s*-?\\s*(?:${MIN}|m)\\b)?`, ([h = "", m]) => lasting(Math.round(count(h) * 60) + Number(m ?? 0)))
+      || cut(`${lead}${BEFORE}${NOT_A_CLOCK}(\\d{1,2}(?:\\.\\d{1,2})?|one|two|three|four|an)\\s*-?\\s*(?:${HOUR})\\b(?:\\s*(?:and\\s+)?(\\d{1,2})\\s*-?\\s*(?:${MIN}|m)\\b)?`, ([h = "", m]) => lasting(Math.round(count(h) * 60) + Number(m ?? 0)))
       || cut(`${lead}${BEFORE}(\\d{1,3})\\s*-?\\s*(?:${MIN})\\b`, ([m]) => lasting(Number(m)))
       || cut(`${lead}${BEFORE}(\\d{1,2})m\\b`, ([m]) => lasting(Number(m))));
   }
@@ -370,7 +439,14 @@ export function readLine(line: string, { now, weekStart, names, dayFirst }: Read
       return dayBefore ? DAY : CUT;
     });
   }
-  if (start === null && part !== null) start = PART_AT[part] ?? null;
+  // The time was another one, so the words stay as they were typed.
+  if (spoken) text = text.replace(spoken.put, () => keep(spoken.was));
+  if (start === null && part !== null) {
+    start = PART_AT[part] ?? null;
+    // "Drinks tonight" at 9:46 PM is later this evening, not at 6.
+    const named = ref as DayRef | null, soonest = nextHalfHour(now);
+    if (start !== null && named?.on === "day" && named.at === today && atMinute(today, start) <= now && soonest < (PART_ENDS[part] ?? 0)) start = soonest;
+  }
 
   // "Daily standup" keeps its word and "Standup daily" does not: either way it repeats.
   if (repeat === "none") {
@@ -399,20 +475,29 @@ export function readLine(line: string, { now, weekStart, names, dayFirst }: Read
   else if (chosen.on === "date") {
     day = dateFrom(chosen, today);
     if (day !== null && chosen.weekday !== null && new Date(day).getDay() !== chosen.weekday) notes.push(`The weekday and the date do not match, so the date was used: ${daySaid(day, now)}.`);
+  } else if (chosen.on === "monthday") {
+    day = nextDate(chosen.date, today);
+    if (day !== null && passed(day)) day = nextDate(chosen.date, addDays(today, 1));
   } else if (chosen.nextWeek) day = weekdayFrom(chosen.weekday, addDays(startOfWeek(now, weekStart), 7));
   else {
     day = weekdayFrom(chosen.weekday, chosen.next ? addDays(today, 1) : today);
     if (passed(day)) day = addDays(day, 7);
     if (chosen.next && startOfWeek(day, weekStart) === startOfWeek(now, weekStart)) notes.push(`“Next ${longDay.format(day)}” is read as the first one coming. For the one after, type its date.`);
   }
+  const unread = chosen === null && start !== null ? UNREAD.exec(text)?.[0] : undefined;
+  if (unread) notes.push(`“${unread}” ${NO_DAY}`);
   if (day !== null && day < today) notes.push("That day has already passed.");
   else if (day !== null && passed(day)) notes.push("That time has already passed today.");
   if (day !== null) day = nightOf(day);
   const first = day ?? today, last = until as DayRef | null;
-  const ending = last === null ? null : last.on === "day" ? last.at : last.on === "date" ? dateFrom(last, first) : weekdayFrom(last.weekday, first);
+  const ending = last === null ? null : last.on === "day" ? last.at : last.on === "date" ? dateFrom(last, first) : last.on === "monthday" ? nextDate(last.date, first) : weekdayFrom(last.weekday, first);
 
+  const title = titleOf(text, kept);
+  // Today the form starts at the next half hour, and a meal at its own time while that is ahead.
+  const soonest = Math.min(LAST_START, nextHalfHour(now)), meal = MEALS.find(([word]) => word.test(title))?.[1];
+  const opens = start !== null || chosen === null || day === null || day < today ? undefined : day > today ? meal ?? DAY_OPENS : Math.max(soonest, meal ?? 0);
   return {
-    title: titleOf(text, kept), day, dayNamed: chosen !== null, start, length, ends, people: taken.people, repeat, every,
+    title, day, dayNamed: chosen !== null, start, ...(opens === undefined ? {} : { opens }), length, ends, people: taken.people, repeat, every,
     until: ending !== null && (repeat as Repeat) !== "none" ? dayKey(ending) : "", notes,
   };
 }
@@ -432,7 +517,7 @@ function titleOf(text: string, kept: string[]): string {
 /** The form's draft with what was typed put into it: anything the line does not say stays as the form would start. */
 export function typedDraft(base: Draft, t: Typed): Draft {
   let day = t.day ?? dayFromKey(base.date);
-  const from = t.start ?? minuteOfInput(base.start), to = minuteOfInput(base.end);
+  const from = t.start ?? t.opens ?? minuteOfInput(base.start), to = minuteOfInput(base.end);
   if (day === null || from === null || to === null) return { ...base, title: t.title };
   if (t.day === null && t.repeat === "weekdays") while (isWeekend(day)) day = addDays(day, 1);
   const usual = minutesUntil(minuteOfInput(base.start) ?? 0, to) || 60;

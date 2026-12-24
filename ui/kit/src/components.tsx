@@ -466,7 +466,7 @@ const LISTBOX_MIN_WIDTH = 220;
  * typing a name move between rows, Enter or Space chooses, Escape leaves the value as it was.
  * Use `Select` when the rows are plain text: a native select is better on a phone.
  */
-export function Listbox<T extends string>(props: { label?: string; ariaLabel?: string; value: T; options: ListboxOption<T>[]; onChange: (v: T) => void; hint?: ComponentChildren; width?: number | string; disabled?: boolean; invalid?: boolean; placeholder?: string }) {
+export function Listbox<T extends string>(props: { label?: string; ariaLabel?: string; value: T; options: ListboxOption<T>[]; onChange: (v: T) => void; hint?: ComponentChildren; width?: number | string; /** The least width of the open list, when its second lines say more than the field is wide. */ menuWidth?: number; disabled?: boolean; invalid?: boolean; placeholder?: string }) {
   const id = useFieldId();
   const ref = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number; width: number } | null>(null);
@@ -474,7 +474,7 @@ export function Listbox<T extends string>(props: { label?: string; ariaLabel?: s
   const shown = chosen?.label ?? props.placeholder ?? "";
   const open = () => {
     const r = ref.current?.getBoundingClientRect();
-    if (r && !props.disabled) setAt({ x: r.left, y: r.bottom + 4, width: Math.max(r.width, LISTBOX_MIN_WIDTH) });
+    if (r && !props.disabled) setAt({ x: r.left, y: r.bottom + 4, width: Math.max(r.width, props.menuWidth ?? 0, LISTBOX_MIN_WIDTH) });
   };
   const choose = (v: T) => { setAt(null); if (v !== props.value) props.onChange(v); };
   return (
@@ -931,12 +931,16 @@ function overlayName(label: string | undefined, title: ComponentChildren, titleI
  * A layer the keyboard was moved into, or is trapped in, also keeps it when the control it is on goes with its own press ("Show 5
  * more", "Try again"): it goes on to the nearest one left. `keep: false` for a layer that looks after that itself.
  */
-/** The open scopes that answer Escape, oldest first. Each listens on the document, so without this one Escape would close them all. */
-const escapeScopes: { el: HTMLElement | null }[] = [];
+/**
+ * The open scopes, oldest first: the one on top answers Escape. Each listens on the document, so without this one Escape would
+ * close them all. `answers` is asked at the key, not as the scope opens: one drawn first while its work was still running has no
+ * way out yet, gets one later, and must not leave Escape to the layer under it meanwhile.
+ */
+const escapeScopes: { el: HTMLElement | null; answers: () => boolean }[] = [];
 // A pre-mounted sidebar can become inert without unmounting its document listener.
 function topEscapeScope() {
   for (const scope of [...escapeScopes].reverse()) {
-    if (scope.el && !scope.el.closest("[inert]")) return scope;
+    if (scope.el && !scope.el.closest("[inert]") && scope.answers()) return scope;
   }
 }
 /** The open scopes that trap Tab, oldest first. Without this one each would pull the focus back inside itself in turn. */
@@ -961,6 +965,9 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
   // Escape is answered by what the overlay was last drawn with: its first `onClose` knows nothing of what was typed since.
   const latest = useRef(o);
   latest.current = o;
+  // Once it had a way out Escape is its own, also while it has none.
+  const wayOut = useRef(false);
+  wayOut.current ||= !!o.onEscape;
   // Focus moves in and, at the end, back to where it was, after paint (a passive effect), as it always has.
   useEffect(() => {
     const el = ref.current;
@@ -1000,14 +1007,14 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
   // dropped an Escape pressed as soon as the overlay showed: nobody answered it and the overlay stayed open.
   useLayoutEffect(() => {
     const el = ref.current;
-    const me = { el };
-    if (o.onEscape) escapeScopes.push(me);
+    const me = { el, answers: () => wayOut.current || (!!latest.current.trap && "onEscape" in latest.current) };
+    escapeScopes.push(me);
     if (o.trap) trapScopes.push(me);
     const typeahead = o.menu ? createTypeahead() : null;
     const onKey = (e: KeyboardEvent) => {
       if (!el) return;
-      if (e.key === "Escape" && o.onEscape) {
-        if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === "Escape") {
+        if (!wayOut.current || e.isComposing || e.keyCode === 229) return;
         // Only the layer on top, the one opened last, closes: the one under it stays for the next Escape.
         if (topEscapeScope() !== me || latest.current.canEscape?.() === false) return;
         e.stopPropagation(); e.preventDefault(); latest.current.onEscape?.(); return;
@@ -1165,7 +1172,8 @@ function useScrollStop(ref: RefObject<HTMLElement>, label: string) {
  * so `leave` looks at how things are when it is called.
  */
 function useLeave(typed: unknown, onClose?: () => void): { leave?: () => void; question: ComponentChildren } {
-  const now = typed === undefined ? "" : JSON.stringify(typed);
+  // `false` is "nothing changed", the same as saying nothing: one dialog can show a list first (no form, nothing said) and then a form.
+  const now = typed === undefined || typed === null || typed === false ? "" : JSON.stringify(typed);
   const [opened] = useState(now), [asking, setAsking] = useState(false), live = useRef({ now, onClose });
   live.current = { now, onClose };
   if (!onClose) return { question: null };

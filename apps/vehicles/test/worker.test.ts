@@ -76,7 +76,7 @@ describe("fill-ups", () => {
   it("needs three numbers, and works out the rest", async () => {
     await run("vehicles.fill.v1", { odometer: 1000, amount: 30, cost: 3000, day: "yesterday" });
     const c = await run("vehicles.fill.v1", { odometer: 1450, amount: 25, cost: 2600 });
-    expect(c.text).toBe("Swift: 25 l, ₹2,600, at 1,450 km");
+    expect(c.text).toBe("Swift: 25 L, ₹2,600, at 1,450 km");
     expect(await book()).toMatchObject({ economy: 18, costPerDistance: 5.78, odometer: 1450, fills: [{ day: "2026-12-24", economy: 18, full: true }, { day: "2026-12-23" }] });
   });
   it("changes one, keeps what is left out, takes away what is named, and can be undone", async () => {
