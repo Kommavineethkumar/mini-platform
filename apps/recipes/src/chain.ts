@@ -7,7 +7,7 @@
 // set, or something that happened to them) is followed: a recipe's own step, an agent or another app that runs one starts nothing.
 import { type Recipe, type RecipeInput, type Routine, type RunRecord, allowed, isHeartbeat, runFailed } from "./core";
 import { type AfterRef, waitsFor } from "./chainWords";
-import { type KnownEvent, knownEvent } from "./events";
+import { FINISHED, type KnownEvent, isOutside, knownEvent } from "./events";
 import { madeOf, rootOf } from "./runHints";
 
 export { type AfterRef, afterWords, waitsFor } from "./chainWords";
@@ -146,9 +146,17 @@ export function runAsCommand(r: Pick<Recipe, "inputs" | "steps">, names: readonl
  * Why an answer can't come from another recipe's run, or null: what that one found may be a web page's words or a file's name.
  * The person can still write that answer themselves.
  */
-export function intoCommand(r: Pick<Recipe, "inputs" | "steps">, fill: Readonly<Record<string, string>>): string | null {
+export function intoCommand(r: Pick<Recipe, "inputs" | "steps">, fill: Readonly<Record<string, string>>, from = "another recipe"): string | null {
   const i = runAsCommand(r, Object.keys(fill).filter((name) => fill[name] !== undefined));
-  return i ? `“${i.label}” goes into a command, so it can’t come from another recipe. Write it here instead.` : null;
+  return i ? `“${i.label}” goes into a command, so it can’t come from ${from}. Write it here instead.` : null;
+}
+
+/** The same for whatever starts it: another recipe, or something somebody outside Mini wrote (events.ts `outside`), also straight from the event. */
+export function commandProblem(event: string | undefined, r: Pick<Recipe, "inputs" | "steps">, fill: Readonly<Record<string, string>>): string | null {
+  if (event === FINISHED) return intoCommand(r, fill);
+  if (!isOutside(event)) return null;
+  const straight = r.steps.some((s) => COMMAND.test(s.action) && /\{\{\s*event\b/.test(JSON.stringify([s.input ?? {}, s.each ?? ""])));
+  return straight ? "This recipe puts what a web page says into a command, so a page can’t start it. Take that out of the command, or pick something else to wait for." : intoCommand(r, fill, "a web page");
 }
 
 export const RESULT_MAX = 4000;

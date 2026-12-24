@@ -4,7 +4,7 @@ import { mini } from "@mini/sdk";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { followersOf, goneWords, renamedWords } from "../chain";
 import { type BotRef, type Recipe, type Routine, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, lastRan, midLine, setAllowedAction } from "../core";
-import { FINISHED, fillFor } from "../events";
+import { FINISHED, PAGE_EVENT, fillFor } from "../events";
 import type { RoutineStart } from "../offer";
 import { QUESTION } from "../question";
 import type { Start } from "../ready/starts";
@@ -44,7 +44,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
   const composingName = useRef(false);
   const setLabel = (text: string) => { currentLabel.current = text; paintLabel(text); };
   const f = useRoutineForm({ recipe, routine, presetInputs, start, ready, recipes, routines, installed });
-  const { sched, form, tz, canWait, wait, own, event, onEvent, when, trigger, after, cooldown, catchUp, respectFocus, notify, setting, fill, values, givesOfNow, error, setError, formError, preview } = f;
+  const { sched, form, tz, canWait, wait, own, event, onEvent, when, trigger, after, watch, cooldown, catchUp, respectFocus, notify, setting, fill, values, givesOfNow, error, setError, formError, preview } = f;
   const [bot, setBot] = useState<{ id: string; title: string }>({ id: routine?.botTrigger?.botId ?? "", title: routine?.botTrigger?.botTitle ?? "" });
   const [botEvent, setBotEvent] = useState(routine?.botTrigger?.event ?? ROUTINE_EVENT);
   const [botSend, setBotSend] = useState<string[]>(() => Object.keys(routine?.botTrigger?.payload ?? {}).filter((k) => routine?.botTrigger?.payload?.[k] === `{{${k}}}`));
@@ -60,7 +60,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
   const [ran, setRan] = useState<RoutineRow["history"][number] | null>(null);
   // Changed: differs from what opened or was saved last. Inputs typed in the recipe and brought here count as typed; what a link filled in does not.
   const { kind, every, unit, at, days, cron } = sched;
-  const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, sched.cal.words, catchUp, trigger, cooldown, f.perDay, notify, respectFocus, bot, botEvent, botSend, allow, inputs, when, fill, trigger === FINISHED ? after : null, ...(canWait ? wait.all : [])]);
+  const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, sched.cal.words, catchUp, trigger, cooldown, f.perDay, notify, respectFocus, bot, botEvent, botSend, allow, inputs, when, fill, trigger === FINISHED ? after : null, trigger === PAGE_EVENT ? watch?.id : null, ...(canWait ? wait.all : [])]);
   const words = wordsWith(values);
   const [asSaved, setAsSaved] = useState(() => wordsWith(initialValues(recipe, routine?.inputs ?? (start ? presetInputs : undefined))));
   useHeld(busy !== null || words !== asSaved, onHeld);
@@ -153,9 +153,10 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
   const waits = onEvent && recipe.inputs.some((i) => i.required && fillFor(event, recipe.inputs, fill, givesOfNow())[i.name] !== undefined && !values[i.name]?.trim());
 
   // After another recipe there is nothing to look at beforehand: what it hands on is only there once it ran.
-  const canTry = canWait && onEvent && event !== FINISHED && (own ? typeof wait.when !== "string" : !!trigger.trim());
+  // A page change can be tried without the lab: it runs with nobody there, on words from outside.
+  const canTry = (canWait || event === PAGE_EVENT) && onEvent && event !== FINISHED && (own ? typeof wait.when !== "string" : !!trigger.trim());
   const tryIt = () => trying.start({
-    recipe, routine: { ...(own && typeof wait.when !== "string" ? { when: wait.when } : { triggerOnEvent: trigger.trim() }), inputs: f.currentValues.current, eventInputs: fillFor(event, recipe.inputs, fill) },
+    recipe, routine: { ...(own && typeof wait.when !== "string" ? { when: wait.when } : { triggerOnEvent: trigger.trim(), ...(trigger === PAGE_EVENT && watch ? { watch } : {}) }), inputs: f.currentValues.current, eventInputs: fillFor(event, recipe.inputs, fill) },
     allow: keptAllow(), id: saved?.id, tz, ...(bot.id ? { after: `After it, ${bot.title ? `“${bot.title}”` : "a bot"} would be started.` } : {}),
   });
   // Tried first: what would have started it takes the form's place, and gives it back as it was. Close goes back too, not away with what was typed.

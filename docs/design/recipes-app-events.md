@@ -36,12 +36,13 @@ while a run is going is left out.
 
 ## How often, and how much
 
-* **Most times in a day** (`Routine.perDay`): 20 unless the person says otherwise, 500 at most, in a routine's More options. What
-  comes after that is left out until midnight, and the history says so.
+* **Most times in a day** (`Routine.perDay`): 20 in 24 hours unless the person says otherwise, 500 at most, in a routine's More
+  options. What comes after that is left out, and the history says so.
 * The pause between two runs (`cooldownSec`), five failures in a row and "Pause all routines" hold as for any routine. What comes
   during that pause is not made up for.
 * How much one run may do is the Agent's own: its most steps and its spending limit.
-* After another recipe there is no limit of its own: the first one has it.
+* After another recipe there is no limit of its own: the first one has it. A page the person watches has one for each page
+  ([recipes-page-change.md](recipes-page-change.md)).
 
 ## Nobody is there
 

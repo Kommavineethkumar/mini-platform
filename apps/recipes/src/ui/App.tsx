@@ -5,8 +5,8 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Mode, type Recipe, type RunRecord, KEY, appInfo, isHeartbeat, deviceTzOffset, deviceZone, formatWhen, lastRan, midLine, runFailure } from "../core";
 import { followersOf, goneWords } from "../chain";
-import { FINISHED, eventPast, fillFor, needsEvent } from "../events";
-import { eventOf } from "../when";
+import { FINISHED, eventPast, fillFor, needsEvent, suggestedFill } from "../events";
+import { eventOf, waitWords } from "../when";
 import { type ActionInfo, type DeletedRoutine, NOTES_APP, type RoutineRow, api, explain, openLibrary } from "./api";
 import { Detail } from "./Detail";
 import { type DeletedItem, UNDO } from "../recentlyDeleted";
@@ -87,7 +87,7 @@ type Panel =
   /** What someone asks the team. */
   | { kind: "ask"; key: string; /** Opened to answer it. */ answer?: boolean }
   /** "New routine": which recipe should run by itself. */
-  | { kind: "choose"; /** "Then do…": the recipe it will run after. */ after?: string }
+  | { kind: "choose"; /** "Then do…": the recipe it will run after. */ after?: string; /** What starts it, chosen where the person came from. */ start?: RoutineStart }
   /** `key` names the draft (drafts.ts): the recipe's id, or one of its own for a new recipe. */
   | { kind: "edit"; id?: string; key: string; draft?: RecipeForm; idea?: IdeaNote; /** What the Agent did, as steps. */ did?: RunNote; /** "Make it my own": the recipe it starts as. */ copyOf?: string; /** Made to run on this: it is filled in once the recipe is saved. */ thing?: ForThing; /** The same for several. */ picked?: Picked; /** `draft` is only a start, not kept until it is changed. */ starter?: boolean }
   /** A run that stopped to ask, waiting for the person. */
@@ -491,8 +491,8 @@ export function App() {
           onRoutine={(inputs) => setPanel({ kind: "routine", recipeId: panel.id, inputs })} />
       )}
       {panel.kind === "choose" && (
-        <ChooseRecipe after={panel.after ? find(panel.after) : undefined} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} onClose={close}
-          onPick={(r) => { const first = panel.after ? find(panel.after) : undefined; setPanel({ kind: "routine", recipeId: r.id, ...(first ? { start: { event: FINISHED, after: { recipeId: first.id, title: first.title } } } : {}) }); }} onMessage={() => setPanel({ kind: "heartbeat" })} onMake={newRecipe} />
+        <ChooseRecipe after={panel.after ? find(panel.after) : undefined} when={panel.start && waitWords({ triggerOnEvent: panel.start.event, watch: panel.start.watch })} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} onClose={close}
+          onPick={(r) => { const first = panel.after ? find(panel.after) : undefined; setPanel({ kind: "routine", recipeId: r.id, ...(first ? { start: { event: FINISHED, after: { recipeId: first.id, title: first.title } } } : panel.start ? { start: { ...panel.start, eventInputs: suggestedFill(panel.start.event ?? "", r.inputs, {}) } } : {}) }); }} onMessage={() => setPanel({ kind: "heartbeat" })} onMake={newRecipe} />
       )}
       {panel.kind === "pick" && (
         <PickRecipe thing={panel.thing} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} onClose={close}
@@ -560,12 +560,15 @@ export function App() {
 
 /** The question of a run that waits, or null when these params are about something else. */
 const answerFor = (p: Params): Extract<Panel, { kind: "answer" }> | null => (p.answer === true && typeof p.runId === "string" ? { kind: "answer", runId: p.runId, ...(p.routineId ? { routineId: p.routineId } : {}) } : null);
-/** The picker for what another app handed over, or null when nothing (or nothing known) was. */
+/** What to choose a recipe for: what another app handed over, or a page that is watched. Null when nothing known was named. */
 function pickFor(p: Params): Panel | null {
   const picked = readForThings(p.forThings);
   if (picked) return { kind: "several", picked };
   const thing = readForThing(p.forThing);
-  return thing && { kind: "pick", thing };
+  if (thing) return { kind: "pick", thing };
+  // From a page the person watches in the Browser: what starts it is known, and the recipe is chosen here.
+  const start = p.recipeId ? undefined : readRoutineStart(p.routine);
+  return start?.watch ? { kind: "choose", start } : null;
 }
 /** A recipe's sheet with the thing in the input that takes it. */
 const onThing = (r: Recipe, thing: ForThing): Panel => ({ kind: "detail", id: r.id, inputs: inputsWith(r, thing), names: { [thing.value]: thing.title } });

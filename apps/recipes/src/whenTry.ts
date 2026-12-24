@@ -3,7 +3,8 @@
 // schedule/arrivals.rs) and the worker (whenFire.ts). Pure: what Files and Schedule answered goes in, words come out.
 // ui/WhenTry.tsx asks and draws; seeing one through is the Preview's own engine (practice.ts), given that start's event.
 import { type Recipe, eventChoice } from "./core";
-import { DOWNLOAD_EVENT, eventWhen, knownEvent } from "./events";
+import { DOWNLOAD_EVENT, PAGE_EVENT, eventWhen, knownEvent } from "./events";
+import { type WatchedPage, type PageChange, pageFits } from "./pageChange";
 import { type EventFacts, type EventFile, FLOOD_MS, FLOOD_STARTS, type When, eventOf, fits, folderWords, shown } from "./when";
 import { type Answering, type Happened, MAX_FILES, appFacts, contextOf, fileContext, fileFacts, meetingContext, meetingSlots, meetingsIn, oneFile, usesOneFile } from "./whenFire";
 
@@ -53,6 +54,8 @@ export interface TryLook {
   days?: TryDay[];
   /** There is nothing to look back at, so the one start is made up. */
   madeUp?: true;
+  /** The starts are pages the person watches, not times it started. */
+  pages?: true;
 }
 
 const DAY_ONLY = (ms: number, add = 0): number => { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + add).getTime(); };
@@ -193,6 +196,23 @@ export function madeUp(r: Answering, recipe: Pick<Recipe, "steps" | "prompt">, n
     title: "Try it with an example", madeUp: true,
     how: `Recipes keeps no list of ${download ? "past downloads" : `the times ${eventWhen(event)}`}, so there is nothing to look back at. This example is made up.${looked}`,
   };
+}
+
+const changeOf = (p: WatchedPage): PageChange => ({ watchId: p.id, title: p.title, url: p.url, setBy: p.setBy });
+/**
+ * A change of a page the person watches: one of their own pages, as if it changed now, so that the recipe is seen with a real
+ * address before anything depends on it. Null without a page to try it on; then it is made up, as for any other event.
+ */
+export function lookAtPages(r: Answering, pages: readonly WatchedPage[] | null, now: number): TryLook | null {
+  const fit = (pages ?? []).filter((p) => pageFits(r, changeOf(p)));
+  if (!fit.length) return null;
+  const last = (p: WatchedPage): number => (p.changedAt !== undefined && p.changedAt <= now ? p.changedAt : 0);
+  const starts = [...fit].sort((a, b) => last(b) - last(a)).map((p): TryStart => {
+    const payload = changeOf(p), at = last(p) || now;
+    const facts = appFacts(PAGE_EVENT, payload, at);
+    return { key: p.id, at, name: shown(p.title, "A page"), more: 0, runs: 1, event: { facts, context: { event: PAGE_EVENT, payload, from: "app:dev.mini.browser" } } };
+  });
+  return { starts, title: "Try it with a page you watch", pages: true, how: "The recipe is shown the page as it is now. This only reads, and changes nothing." };
 }
 
 /** The line above one start seen through: which file of several this is. */

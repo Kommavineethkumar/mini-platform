@@ -2,17 +2,17 @@
 // day, and, for things that each need a run of their own, the ones that wait while a run is going or waits for the person.
 // Pure; the worker reads and writes.
 import type { SentEvent } from "./eventStart";
-import { FINISHED, knownEvent } from "./events";
+import { FINISHED, PAGE_EVENT, knownEvent } from "./events";
 
 const DAY_MS = 24 * 60 * 60_000;
 /** The most starts in a day unless the person says otherwise. */
 export const PER_DAY = 20;
 export const PER_DAY_MAX = 500;
 
-/** How often this routine may start in 24 hours. One that runs after another recipe goes by that one's times, unless it was given a limit. */
+/** How often this routine may start in 24 hours. One that runs after another recipe goes by that one's times, and each page the person watches has its own (pageChange.ts), unless it was given a limit. */
 export function perDayOf(r: { perDay?: number; triggerOnEvent?: string }): number | undefined {
   if (typeof r.perDay === "number" && Number.isFinite(r.perDay)) return Math.min(PER_DAY_MAX, Math.max(1, Math.round(r.perDay)));
-  return r.triggerOnEvent && r.triggerOnEvent !== FINISHED ? PER_DAY : undefined;
+  return r.triggerOnEvent && r.triggerOnEvent !== FINISHED && r.triggerOnEvent !== PAGE_EVENT ? PER_DAY : undefined;
 }
 
 /** `event-day:<routineId>`: when it started in the last 24 hours. The list with one more start, or null when that is one too many. */

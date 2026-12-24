@@ -177,7 +177,7 @@ describe("within bounds", () => {
     expect(t.sched.has(LOOK)).toBe(true); // it goes on with them, should nothing else
     await t.settle();
     expect(t.wrote()).toEqual(["One", "Two", "Three"]);
-    expect(t.store.has(`event-next:${r.id}`)).toBe(false);
+    expect(t.store.has(`event-turn:${r.id}`)).toBe(false);
     await t.look();
     expect(t.sched.has(LOOK)).toBe(false);
     const full = Array.from({ length: MAX_NEXT }, () => ({ event: "e", payload: {}, from: "", by: "you" as const, at: 1 }));
@@ -213,7 +213,7 @@ describe("while all routines are paused", () => {
     await t.on("a", "bills.bill.added");
     await t.send("bills.bill.added", { title: "Rent" });
     const id = t.due[0] as string;
-    t.store.set(`event-next:${id}`, [{ event: "bills.bill.added", payload: { title: "Gas" }, from: "app:dev.mini.bills", by: "app:dev.mini.bills", at: Date.now() }]);
+    t.store.set(`event-turn:${id}`, [{ event: "bills.bill.added", payload: { title: "Gas" }, from: "app:dev.mini.bills", by: "app:dev.mini.bills", at: Date.now() }]);
     await worker["recipes.routines.pause.v1"]({}, t.ctx);
     await t.look();
     expect(t.wrote()).toEqual([]);

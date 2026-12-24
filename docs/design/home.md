@@ -10,11 +10,15 @@ questions in the order a person asks them: what do I want to do, what needs me, 
 | Greeting | "Good morning", with the account's name, and the date | This device's clock and the signed-in account | Never. Without an account there is no name |
 | The question | Asks the Agent, as many lines as it takes (Shift+Enter for a new one), sent as the command bar sends it, in this pane | The Agent app | No Agent is installed |
 | Today across your workspaces | Only with its lab on. What is left of today in each workspace, a lane each on one line of hours, the one in front first; events of two workspaces that are on at the same time, marked and said in words; how many Board tasks are due today or late. Six workspaces, then "And 2 more workspaces" | Schedule's and Board's own lists, read in each workspace as the person | The lab is off, there is one workspace, someone else may be looking, or no other workspace has an event left today or a task due |
+| Kept on Home | Only with its lab on. What the person keeps here, from any app and any of their workspaces, in their own order: its name, then the line they wrote or its app, and the workspace when it is not the one in front. Five, then "Show 2 more". Under them, up to three widgets as cards of one height | The person's own list on this computer, and the widgets' data as the sidebar has it | The lab is off, nothing is kept, the page is a project's, or someone else may be looking |
 | Right now | Requests waiting for an answer, rows that wait on the person, what is on now or starts within 15 minutes (a live session), runs that stopped early, chats and sessions that finished and were not looked at since, then what is at work, with the step it is on. Four, then "Show more" | `pendingRequests` and the sidebar's rows | Nothing is going on |
 | With your team | What teammates did in this workspace or project since the person last looked: who has a shared item open now, discussions with new messages, unread inbox rows of this place, a changed team layout. Four, then "Show more". Last, one line for the items teammates changed that no row above names: "Priya and Sam changed 5 things since you were here", which opens "What changed" | Who is here, the discussions' index, the inbox, the team layout and the list of what changed, which Mini keeps already | A personal workspace, or no news |
+| Your projects | Only with Projects on (a Labs switch). The projects of this workspace with something for the person since they were last in each: its tile and name, a band in the colours of the apps it is in, one line ("Waiting on you: Approve the budget · 1 changed", "3 changed: Launch notes, Pricing") and when the newest was. Four, then "Show more". A press goes into the project, where the cards say which things changed | The person's projects and the sidebar's rows, with a mark for each project on this computer | No project has news, the window is in a project (one line there), or someone else may be looking |
 | Team shelf | The first three things on the shelf of this workspace or project, one line each: its name, then the line a teammate wrote, or its app and who kept it. "See the shelf" when it has more | The team shelf (`shelfRows`), which Mini keeps already | A personal workspace, an empty shelf, or nothing on it that opens here and is not on the page already |
 | Today | The day's list, only with The desk at this hour on | See `docs/design/mini-vision/SHELL-IDEAS-BUILT.md` | The lab is off, or the day is clear |
 | Pick up where you left off | Up to six tabs, chats, notes and sessions, most recent first, with what one came to when its app says so ("Creative · 3 decided, 5 actions · 2 hr ago"), then views closed lately | The sidebar's rows and `recents` | There is nothing to go back to |
+| Coming up | In a project only. The next events that were made from its notes, canvases, sessions, files and chats: the day as a leaf of a calendar, the title, when it is and which thing it is for. Three, then "Show 2 more" | Schedule's own answer about each thing, read as the person | No event that is on or still to come was made from a thing of the project, or Schedule is not here |
+| Work on these | In a project only. The open Board tasks its notes, canvases and sessions are on, and how many of all are done | Board's own answer about each thing, read as the person | No thing of the project is on a task, or Board is not here |
 | Apps | The first eight apps and Library, opened in this pane. In a project, the project's own apps first | The installed apps | Never |
 | In a project | The page is the project's while the window is in one (Projects, a Labs switch): see "Inside a project" below | The project and the sidebar's rows | The lab is off, the window is in no project or in "Not in a project", or someone else may be looking |
 
@@ -36,15 +40,30 @@ The sidebar turns into the project the person is in (`projects.md`), and so does
 2. **The question,** as it always is. Nothing about the project goes with it: what the Agent is given is the person's to say.
 3. **What to start:** "New chat" (the project is the chip the person sees), "New note" and "New tab", each only when its app is here. With a
    folder in the project's environment, "New terminal" takes the place of "New note". What is made goes in the project, also in a team's
-   project that had nothing in it.
+   project that had nothing in it. At the end of that line, only while other projects have news, is "New in Pricing and 2 other projects",
+   and a press goes to the one with the newest.
 4. **Right now,** only the rows the project holds, a run through its chat. A request always shows, because it waits on the person wherever
    they are. "2 more outside this project" says what was left out, and a press leaves the project. It is there also when nothing of the
    project's own is going on.
-5. **In this project:** a card per app, the app with the most things first and larger. The band at the top of a card is in the app's colour
+5. **Coming up:** the next events that were made from the project's things, with "Send to…" or a session's follow-up. A row is a small
+   leaf of a calendar with the weekday and the day, the event's title, then when it is and which thing it is for: "Tomorrow, 10:00 AM to
+   11:00 AM · for Spring launch plan". What is on now says "On now, until 11:00 AM". The soonest is first; three, then "Show 2 more". An
+   event only the person can see comes from Schedule without its title and is "Busy". A press opens the event in Schedule. With no such
+   event the section is not there.
+6. **Work on these:** the Board's open tasks that the project's notes, canvases and sessions are on ("Add to a task…"). A row is the task's
+   title, then its column, who has it and which thing it is for: "In review · Priya · for Launch notes and 2 more". Four, then "Show 3
+   more"; the one that is due first comes first where Mini knows the day, which it does for the person's own tasks. A thin line in the
+   head has a piece for each task, filled when it is done, with "3 of 7 done" beside it; over 24 tasks it is one bar. The person's own
+   open tasks that are in the project are on the list too, once each, and count. When all are done the section is its head alone, "All 7
+   tasks done", and when no thing is on a task it is not there. A press opens the task in Board. In a wide pane (880 px and up) it stands
+   beside Coming up when both are there, else under it.
+7. **In this project:** a card per app, the app with the most things first and larger. The band at the top of a card is in the app's colour
    and as long as that app's part of the project, as in the sidebar; the count says it in words. Things are in the sidebar's order, five
    in the large card and three in the others, and "Show 4 more" opens the rest in place. A row says "Open", or when it was last used if its
-   app says so, and a press does what the project's row in the sidebar does.
-6. **With your team and the team shelf** only in a team's project while the window is in the team's own space for it, since they describe
+   app says so, and a press does what the project's row in the sidebar does. What was news when the person came in is first in its card
+   and always in sight. Such a row says "Changed 2 h ago", or "New", in stronger ink beside a dot, and the head of the card says "7 · 2
+   changed".
+8. **With your team and the team shelf** only in a team's project while the window is in the team's own space for it, since they describe
    that place, and the cards that welcome someone there or hand work over. "Pick up where you left off", the suggestions of other labs and the day's list are not on this page.
 
 An empty project has one calm line in place of the cards. A thing whose row is private or hidden is neither shown nor counted, and while
@@ -55,12 +74,22 @@ quickly, and not at all with reduced motion. What is in Right now can also be on
 ## Rules
 
 * **Nothing is made up and nothing is fetched for it.** Every row is something Mini already lists; a section with nothing in it
-  is not drawn, so first use is the greeting, the question and the apps. There is one exception, the next rule.
+  is not drawn, so first use is the greeting, the question and the apps. There are two exceptions, the next two rules.
 * **Today across your workspaces reads, and only with its lab on** (`labs.acrossDay`). It asks Schedule for today's events and Board
   for the person's tasks, through their own read-only actions, as the person, in each workspace they have. It asks when the page
   comes up, when the window comes back to the front and on a workspace switch, and otherwise at most every five minutes while the
   page is in sight. What it read is kept in memory until Mini closes and is never written down. Each read is a line in the activity log, under the
   person's name, where Activity folds look-ups away.
+* **Coming up and Work on these ask, and only while a project's page is in sight.** They ask Schedule and the Board as the person, through
+  those apps' own read-only actions, in the workspace in front: once for each thing the app can know, 24 things at most for both together
+  and four questions at a time, the things put in last first. The Board is asked about notes, canvases and sessions; Schedule about
+  those and about chats and what is open from Files, the Reader or the Editor, by the way back such an app gives with "Send to…". The board
+  everyone in a place shares has no name of its own in that way back, so Schedule is not asked about it. They ask when the page comes up,
+  when the project's things change, and when the window comes back to the front after a minute. What was said is kept in memory for one
+  project and never written down, and each question is a line in the activity log, as above. A private or hidden thing is never asked about
+  or named. A thing with no answer in 2.5 seconds adds nothing, and nothing is said about it. The two sections come in together when all
+  have answered, or after 1.2 seconds with what is there. They never come in while the pointer or the focus is in "In this project", nor
+  does Coming up while it is in Work on these, since it would move what is being pressed; then they wait for the next answer or visit.
 * **A workspace that did not answer is never shown as free.** Each app has 2.5 seconds. After that the lane keeps what it last said
   today and says "Couldn't be read just now".
 * **A clash is between two workspaces, for five minutes or more,** and is shown with a sign, an edge and words. A private event Schedule gives
@@ -69,8 +98,33 @@ quickly, and not at all with reduced motion. What is in Right now can also be on
   is no room for one. A lane's name goes to that workspace, and its tasks open Board there.
 * **In a narrow pane the lanes are one list,** six rows and then "Show 3 more". Larger text gets the list sooner, so this section
   measures its own width instead of using a container query.
+* **Kept on Home is the person's own list** (`labs.keptOnHome`). "Keep on Home" in a sidebar row's menu or the command bar puts a
+  thing on it, and so does dropping the row on the section, which says so while it can take it; over the rest of the page a drop opens
+  the row, as always. What was kept last is on top. It may hold what a project may: never a private tab, never sign-in details in
+  an address. Names follow what is open. Its row's own menu writes a line, moves it and takes it off, with an Undo; Alt with the up and
+  down arrows moves it too. Taking something off closes nothing.
+* **What is kept opens where it is.** Here it does what its row in the sidebar does. In another workspace a note, a chat, a task, a file
+  or a page opens in a pane beside, or by going there when there is no room for one; anything else goes there and opens once it is listed.
+* **What is kept stays on this computer,** in one file a workspace of at most 24 things (`mini.homeKept.v1.<workspace>`), so nothing
+  of a team's is with the person's own. No app and no Agent reads it. When an account is signed out or gone, its files go; not
+  when the list of workspaces could not be read. A file of a newer Mini is left as it is.
+* **Up to three widgets can be kept there too.** "Keep on Home" is in the Widget Gallery and in a widget's own menu in the sidebar and the top
+  bar, for a widget that lists the sidebar or the Dashboard, since Home draws a whole card. They stand at the end of Kept on Home in the
+  order they were put there, one to three across by the room there is. A card has the app's colour along its top and is drawn as the
+  sidebar draws it: small when the widget has a small size, and with three rows when it is a list, has a box to type in or more than one
+  button. Its buttons work in place, and a press anywhere else opens what it opens in the sidebar. Its menu, or Alt with the left and
+  right arrows, moves it; "Take off Home" has an Undo. What a widget shows is chosen in the sidebar or the top bar, and comes along.
+* **Home is not a second Dashboard.** There are never more than three widgets, none is suggested, nothing says that there could be one, and Home
+  has no button to add one. They are not on a project's page.
+* **A widget on Home is asked for only while it can be seen.** Home tells the host which are on screen (`watch`, holder `home`) and takes that
+  back when the page goes or the window is hidden. Nothing asks by a clock. What the sidebar hides of a widget is hidden here, and the whole section goes while
+  someone else may be looking. A widget says that it is out of date, paused, off or without its access in the sidebar's words; one whose
+  app is not in the workspace is not drawn, and comes back with the app.
+* **The widgets kept on Home are a list for each workspace** in the core setting `home.widgets`, beside `sidebar.widgets` and `topbar.widgets`, so
+  every window has the same. It holds which widget and what it was set to show, never what it says. The list of an account that is
+  signed out or gone is dropped.
 * **One thing, one row.** A request stands for its run, a run for its chat, and what is in Right now is not in Pick up. One app
-  takes at most three places in Pick up while another has something to show. What is in Right now is not in With your team, and
+  takes at most three places in Pick up while another has something to show. What is kept on Home is not in Pick up. What is in Right now is not in With your team, and
   what is in With your team is not in Pick up. There an item is one row too: its discussion says who is
   at it now. The team shelf leaves out what those two show, and Pick up leaves out what the shelf shows.
 * **What is on now is one press away.** A row its app gave a time (`time`, `state/rowTime.ts`) is in Right now from 15 minutes
@@ -86,6 +140,24 @@ quickly, and not at all with reduced motion. What is in Right now can also be on
   read, and a look away of under five minutes is the same look. "Show more" says how many there are, so those count as seen with
   the rest. A new message, or another notification about the same task, is news again. Pressing a row clears it at once. Without
   a mark, news goes back a week. The person's own messages, bots and team layout are never news to them.
+* **A project's news is since the person was last in it.** The mark is a time for each project, set when they go in, when they leave,
+  when the window is closed or hidden inside it, and by "Mark as seen" in the row's menu. A project met for the first time starts now, so
+  there is no news on the first day. What waits on the person is said until it is answered, whatever the mark. The order is what waits,
+  what stopped early, what finished, what is at work, then what changed; the first is named and the rest is counted. "New" is a thing
+  that was put in since and has changed after that: putting it in was the person's own doing, so it is no news by itself.
+* **Going in keeps the news for the visit.** Coming in moves the mark, so what was news at that moment is kept in memory, for this window
+  only, and the cards say it. A thing stops saying it once it was in front of the person, and keeps its place in the card, so that no row
+  moves under the pointer. All of it goes when they leave the project. What changes while they are inside is not added. What finished,
+  stopped or waits is said in Right now and not on the cards as well. Nothing is marked on the first visit, after "Mark as seen", or when
+  the person came in while Mini was locked or presenting or someone was beside them. A reload is not a visit: the mark was set when the
+  window closed, and nothing is marked on the page that comes back. The project's rows in the sidebar stay as they are.
+* **What Mini knows of a change is the time its app gives the row.** It does not know who made it. So a change from when the thing was in
+  front of the person, in any window of Mini here, is taken as their own and is not news; Mini keeps the time each thing of a project was
+  last in front, with the marks. A change they made on another computer can still show. A page's time is when it was last looked at, a
+  Board task's is when it is due, and something with a set time has that one, so none of these ever counts as changed. A thing that has no row
+  in the sidebar now says nothing.
+* **A project's row may name what another list has.** It says where something is, not the thing again, so "One thing, one row" does not
+  hold for it.
 * **Their own come first.** Of the discussions with new messages, those of items the person wrote in, was handed or asked to hear about
   stand before the others, and the last line names one of them ("What is yours" in
   [collaboration-framework.md](collaboration-framework.md)).
@@ -130,9 +202,18 @@ one press away). The ideas are theirs to share; the layout, drawing and words ar
 `ui/shell/src/state/home.ts` (what is on it, pure), `frame/Home.tsx`, `frame/HomeSection.tsx`, `frame/home.css`; With your
 team is `state/homeTeam.ts` (rows and marks, pure), `state/homeTeamStore.ts` and `frame/HomeTeam.tsx`; its last line is
 `activityNews` in `state/teamActivity.ts`; the shelf's rows are
-`shelfShown` in `state/homeTeam.ts` and `frame/HomeShelf.tsx`; inside a project it is `state/homeProject.ts` (pure),
-`frame/HomeProject.tsx` and `frame/homeProject.css`; Today across your workspaces is `state/acrossDay.ts` (pure),
-`state/acrossDayStore.ts` (reading, opening) and `frame/HomeAcross.tsx`; the pane itself is
+`shelfShown` in `state/homeTeam.ts` and `frame/HomeShelf.tsx`; Your projects is `state/homeProjectsNews.ts` (pure),
+`state/homeProjectsNewsStore.ts` (the marks) and `frame/HomeProjects.tsx`; what changed in a project, for it and for the visit, is
+`state/homeVisit.ts` (pure); inside a project it is `state/homeProject.ts` (pure),
+`frame/HomeProject.tsx` and `frame/homeProject.css`; Coming up is `state/homeComing.ts` (pure) and
+`frame/HomeComing.tsx`, Work on these is `state/homeWork.ts` (pure) and `frame/HomeWork.tsx`, both are asked for in `state/homeWorkStore.ts`
+and stand together in `frame/HomeAhead.tsx`; how they and the next one ask an app is `state/askApp.ts`; Today across your workspaces is `state/acrossDay.ts` (pure),
+`state/acrossDayStore.ts` (reading, opening) and `frame/HomeAcross.tsx`; Kept on Home is `state/homeKept.ts` (pure),
+`state/homeKeptStore.ts` (saving, opening), `frame/HomeKept.tsx` and `frame/homeKeptCommands.ts`, and its drop is in `frame/sidebar/dnd.ts`; its widgets are
+`state/homeWidgets.ts` (pure), `state/homeWidgetsStore.ts` (keeping, saving) and `frame/HomeWidgets.tsx`; the pane itself is
 `EmptySlot` in `frame/Panes.tsx`. Tests: `state/home.test.ts`, `frame/home.ui.test.ts`,
 `frame/firstRunPane.ui.test.ts`, `state/homeTeam.test.ts`, `frame/homeTeam.ui.test.ts`, `frame/homeShelf.ui.test.ts`,
-`state/homeProject.test.ts`, `frame/homeProject.ui.test.ts`, `state/acrossDay.test.ts`, `frame/homeAcross.ui.test.ts`.
+`state/homeProject.test.ts`, `frame/homeProject.ui.test.ts`, `state/homeWork.test.ts`, `frame/homeWork.ui.test.ts`,
+`state/homeComing.test.ts`, `frame/homeComing.ui.test.ts`,
+`state/homeProjectsNews.test.ts`, `state/homeVisit.test.ts`, `frame/homeProjects.ui.test.ts`, `state/acrossDay.test.ts`, `frame/homeAcross.ui.test.ts`,
+`state/homeKept.test.ts`, `frame/homeKept.ui.test.ts`, `state/homeWidgets.test.ts`, `frame/homeWidgets.ui.test.ts`.

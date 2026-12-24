@@ -120,7 +120,8 @@ export interface TeamApps extends TeamAsks, TeamPicks, TeamHands, TeamRules, Tea
   sayWords(app: Pick<TeamApp, "key" | "number" | "version">, w: TeamWords, part: TeamPart): Promise<void>;
   /** Answer a comment on an app. An answer to an answer stands under the same comment. */
   reply(app: Pick<TeamApp, "key" | "number" | "version">, to: TeamComment, text: string): Promise<void>;
-  unsay(id: string): Promise<void>;
+  /** Take back what one said. Answers with the way to put it back, as the same comment, so that the answers to it stand under it again. */
+  unsay(id: string): Promise<(() => Promise<void>) | undefined>;
   /** The maker has dealt with a comment, or has not after all. */
   setDone(id: string, done: boolean, number?: number): Promise<void>;
   /** What each teammate thinks of an app, oldest first. */
@@ -363,7 +364,12 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
     say: (app, text, part) => write(app, text, part ? { part: { label: line(part.label, 80), path: part.path } } : {}),
     sayWords: (app, w, part) => write(app, wordsAsk(w), { part: { label: line(part.label, 80), path: part.path }, words: w }),
     reply: (app, to, text) => write(app, text, { to: to.to ?? to.id }),
-    async unsay(id) { if (id.startsWith("say~") && ownerOf(id) === me) await run(() => room.remove(id)); },
+    async unsay(id) {
+      const was = id.startsWith("say~") && ownerOf(id) === me ? own(room.get(id), readComment) : undefined;
+      if (!was) return undefined;
+      await run(() => room.remove(id));
+      return () => run(() => room.update(id, was));
+    },
     async setDone(id, done, number) {
       const said = own(room.get(id), readComment)?.app;
       // One's own app, or the one of one's own that carries on from it.

@@ -26,7 +26,7 @@ export function WhenSwitch({ value, onChange, hand }: { value: WhenKind | "hand"
 export function BurstLine({ event, cooldown, perDay }: { event: string; cooldown: string; perDay: string }) {
   // The day's usual limit is far off for what comes now and then, so it is said once the person picked their own, or beside a pause.
   const pause = Number(cooldown) || 0, most = perDay || pause > 0 ? perDayOf({ ...(perDay ? { perDay: Number(perDay) } : {}), triggerOnEvent: event }) : undefined;
-  const words = event ? burstWords(pause, most) : "";
+  const words = event ? burstWords(pause, event, most) : "";
   return words ? <div class="rc-sub">{words}</div> : null;
 }
 
