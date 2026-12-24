@@ -162,6 +162,8 @@ export interface TurnRequest {
   sends?: boolean;
   /** Open things in their own app (Labs, `labsOpens`; core/app/shows.ts): the same for `mini.show`. */
   shows?: boolean;
+  /** The ask is the person's own, typed here, and not one that a session sent (`Turn.mine`). */
+  mine?: boolean;
   /**
    * Asked before an app that reads from other apps' actions it did not read from before is kept, a new app included:
    * true is Allow, false is Not now, which drops the turn. Absent: it is kept (Mini's install review still asks).
@@ -533,6 +535,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
         reply: strip ? stripSteps(reply) : reply,
         ...(plan ? { plan } : {}),
         ...(naming ? { naming } : {}),
+        ...(request.mine ? { mine: true } : {}),
       });
     } catch (e) {
       return unchanged("failed", [...problems, { code: "html.size", message: (e as Error).message }]);

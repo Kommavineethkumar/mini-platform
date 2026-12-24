@@ -224,6 +224,7 @@ async function boot() {
       install: (name: string, base64: string, how?: { appId?: string; naming?: true; row?: string }) => { parent.postMessage({ type: "mini.builder.install", name, base64, ...(how ?? {}) }, "*"); },
       keepInProject,
       installed: installedApps,
+      readApp: (action, input) => mini.call(action, input),
       side: { api: mini.sidebar, me: mini.view.instance, shown: () => mini.visible },
       another: (params: Record<string, unknown>) => { mini.ui.openView({ view: "main", params, newInstance: true }); },
       share: (pkg: SharePackage) => { parent.postMessage({ type: "mini.builder.share", ...pkg }, "*"); },

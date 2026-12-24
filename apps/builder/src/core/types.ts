@@ -146,6 +146,9 @@ export interface Turn {
   naming?: { from: import("./naming").Naming; to: import("./naming").Naming };
   /** A turn that took in a version of this app from another workspace, as it was or put together with what was here (core/carry.ts). */
   took?: import("./carried").Took;
+  /** This page and every one before it was made here, on the person's own ask: no teammate's page and no session's turn is among them
+   *  (core/app/realPreview.ts). Absent when that is not known, as on turns kept before there was such a mark. */
+  mine?: true;
 }
 
 /** An html app draft: the current source, its header, and the history undo moves through. */
