@@ -31,7 +31,7 @@
 .mkp-mark { cursor: move; outline: none; }
 .mkp-badge circle { fill: var(--peer-7); }
 .mkp-badge .ring { fill: var(--raised); }
-.mkp-badge text { fill: var(--on-peer); font-family: var(--sans); font-size: 13px; /* style-ok: drawn in the sent picture at this size too */ font-weight: var(--fw-bold); text-anchor: middle; pointer-events: none; }
+.mkp-badge text { fill: var(--on-peer); font-family: var(--sans); font-weight: var(--fw-bold); text-anchor: middle; pointer-events: none; }
 .mkp-frame { fill: none; stroke: var(--guide); stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }
 .mkp-mark:focus-visible .mkp-grip { stroke: color-mix(in srgb, var(--guide) 30%, transparent); }
 .mkp-handle { cursor: grab; }
