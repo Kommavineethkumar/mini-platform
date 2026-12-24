@@ -452,6 +452,14 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }:
   }), []);
   const journal = () => inviteBatchJournal(mini.kv, { account: s.account, org, issuer, hostWorkspace });
   const batch = useRef<InviteBatch>();
+  /** Invitations made here before that nobody knows the outcome of. They hold up new ones, so only then is there something to check. */
+  const [unsure, setUnsure] = useState(false);
+  useEffect(() => {
+    if (checkOnly) return;
+    let live = true;
+    journal().read().then((b) => { if (live && b && !settledBatch(b)) setUnsure(true); }, () => { /* making invitations says so */ });
+    return () => { live = false; };
+  }, []);
   const isCurrent = () => !disposed.current && !moved.current && liveScope.current === originalScope.current
     && sameContext();
   const selectAccess = (kind: keyof InviteAccess, id: string, on: boolean) => {
@@ -539,6 +547,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }:
       }
       if (!isCurrent()) return;
       if (!prepared) {
+        setUnsure(true);
         setSendError("Mini could not confirm some earlier invitations. Choose Check earlier invitations first.");
         return;
       }
@@ -723,7 +732,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }:
       const removed = await journal().discard(record);
       if (!isCurrent()) return;
       if (!removed) throw new Error("These invitations changed. Open them again. Nothing was removed.");
-      setSaved(null); setChecks({}); setSendError(null);
+      setSaved(null); setChecks({}); setSendError(null); setUnsure(false);
       if (closeAfter) onClose();
     } catch (e) { if (isCurrent()) setSendError(plainReason(e as Error)); }
     finally { end(); }
@@ -816,8 +825,9 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }:
   const pendingCount = emails.length + parseEmails(draft, emails).emails.length;
   return (
     <Dialog title={`Invite people to ${s.org.name}`} sub="Mini makes a link for each person, and you send it to them. It sends no email itself." width={600} onClose={close}
-      footer={<><Button kind="ghost" disabled={busy} onClick={() => void viewSaved()}>Check earlier invitations</Button><span style={{ flex: 1 }} /><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" title={!emails.length && !draft.trim() ? "Add at least one email address first" : undefined} disabled={busy || (!emails.length && !draft.trim())} onClick={send}>{operation === "create" ? "Creating…" : pendingCount > 1 ? `Create ${pendingCount} invites` : "Create invite"}</Button></>}>
+      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" title={!emails.length && !draft.trim() ? "Add at least one email address first" : undefined} disabled={busy || (!emails.length && !draft.trim())} onClick={send}>{operation === "create" ? "Creating…" : pendingCount > 1 ? `Create ${pendingCount} invites` : "Create invite"}</Button></>}>
       {resuming}
+      {unsure && <Note icon="alert" tone="warn" action={<Button size="sm" disabled={busy} onClick={() => void viewSaved()}>Check earlier invitations</Button>}>Some earlier invitations are not confirmed.</Note>}
       <div>
         <label class="lbl" for="invite-emails">People</label>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", padding: "var(--sp-15)", borderRadius: "var(--r-md)", background: "var(--field)", boxShadow: bad.length ? "0 0 0 var(--bw-md) var(--danger)" : "var(--pill-shadow)" }}>
@@ -867,13 +877,6 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }:
           ))}
         </div>
       </fieldset>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-35)" }}>
-        <Select label="Invite expires" disabled={busy} value={days} options={EXPIRY} onChange={next => {
-          if (!isCurrent() || running.current) return;
-          currentDays.current = next;
-          paintDays(next);
-        }} />
-      </div>
       <div>
         <div class="lbl">Workspaces</div>
         {wsRes.loading && !wsRes.data ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Loading workspaces…</div> : wsFailure ? <div>
@@ -891,14 +894,24 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }:
           <div class="hint">They join the projects you tick as a member when they accept.</div>
         </div>
       )}
-      <div onCompositionStart={() => { if (isCurrent() && !running.current) composingMessage.current = true; }}
-        onCompositionEnd={event => {
-          if (!isCurrent() || running.current || !(event.target instanceof HTMLTextAreaElement)) return;
-          setMessage(event.target.value);
-          composingMessage.current = false;
-        }}>
-        <TextArea label="Message (optional)" disabled={busy} rows={2} value={message} onInput={setMessage} placeholder="Welcome to the team. Start with the handbook." />
-      </div>
+      <details class="adm-tech">
+        <summary>More options</summary>
+        <div class="portal-invite-more">
+          <Select label="Invite expires" disabled={busy} value={days} options={EXPIRY} onChange={next => {
+            if (!isCurrent() || running.current) return;
+            currentDays.current = next;
+            paintDays(next);
+          }} />
+          <div onCompositionStart={() => { if (isCurrent() && !running.current) composingMessage.current = true; }}
+            onCompositionEnd={event => {
+              if (!isCurrent() || running.current || !(event.target instanceof HTMLTextAreaElement)) return;
+              setMessage(event.target.value);
+              composingMessage.current = false;
+            }}>
+            <TextArea label="Message (optional)" disabled={busy} rows={2} value={message} onInput={setMessage} placeholder="Welcome to the team. Start with the handbook." />
+          </div>
+        </div>
+      </details>
       <p class="muted" style={{ margin: 0, fontSize: "var(--pt-fs-sm)" }}>{inviteGives({ people: pendingCount, org: s.org.name, role, days: Number(days),
         workspaces: wsIds.map((id) => labelsById.get(id)).filter((name): name is string => !!name), projects: chosen.length })}</p>
     </Dialog>

@@ -614,6 +614,7 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 .portal-rolehelp dt { font-weight: var(--fw-semibold); color: var(--ink); }
 .portal-rolehelp dd { margin: 0; color: var(--muted); }
 .portal-rolecards { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin-top: var(--sp-1); }
+.portal-invite-more { display: flex; flex-direction: column; gap: var(--sp-35); }
 .portal-rolecards .portal-cardbtn { display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--pt-fs-sm); }
 .portal-rolecards .portal-cardbtn b { font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 /* Narrow: only the chosen role spells out what it can do; the info button under the member filters lists them all. */
