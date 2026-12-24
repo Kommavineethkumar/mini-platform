@@ -88,3 +88,42 @@ it("notes who the person is on the shared schedule once, for the times it offers
   await vi.waitFor(() => expect(lab.kv.get("schedule.person.v1/team")).toEqual({ id: "u1", name: "Rico" }));
   expect(lab.cap.mock.calls.filter(([, op, a]) => op === "set" && a.key.startsWith("schedule.person"))).toHaveLength(1);
 });
+
+it("offers Start focus on the card while the time is on, and hands Focus the task with the minutes left; the dialog has its own way", async () => {
+  lab.actions = [{ id: "focus.task.time.v1" }];
+  lab.mine.rows = [row("p1", { title: "Launch post, second half", kind: "build", start: on(7, 9), end: on(7, 10), about }), row("p2", { title: "Later", start: on(7, 14), end: on(7, 15), about: { ...about, task: "t2" } })];
+  await start();
+  const card = () => need(root.querySelector<HTMLElement>(".next"), "Up next");
+  await vi.waitFor(() => expect(button("Start focus", card())).toBeTruthy());
+  const sent = { app: "dev.mini.focus", view: "main", params: { task: { id: "t1", title: "Write the launch post", place: { account: "fixture", workspace: "team:first" } }, minutes: 55, at: expect.any(Number) } };
+  await press("Start focus", card());
+  expect(lab.openView).toHaveBeenCalledExactlyOnceWith(sent);
+  await click(body("Launch post, second half"), "the event");
+  expect(lab.mine.update).not.toHaveBeenCalled();
+  await press("Cancel");
+  await click(body("Later"), "the later event");
+  expect(line()?.textContent).toBe("For a task on Board: Write the launch post");
+  expect(root.querySelector(".event-form .task-row")).toBeNull();
+});
+
+it("offers it for no shared event, and not without Focus", async () => {
+  lab.mine.rows = [row("p1", { title: "Launch post", start: on(7, 9), end: on(7, 10), about })];
+  await start();
+  expect(root.querySelector(".next")).toBeTruthy();
+  expect(button("Start focus")).toBeUndefined();
+  await act(async () => render(null, root));
+  lab.actions = [{ id: "focus.task.time.v1" }];
+  lab.mine.rows = [];
+  lab.shared.rows = [row("s1", { title: "Planning", host: asha, start: on(7, 9), end: on(7, 10), about })];
+  await start();
+  expect(root.querySelector(".next")).toBeTruthy();
+  expect(button("Start focus")).toBeUndefined();
+});
+
+it("stands beside Take notes on a personal schedule, where such a time may have notes too", async () => {
+  lab.actions = [{ id: "focus.task.time.v1" }, { id: "notes.meeting.find.v1" }, { id: "notes.meeting.start.v1" }];
+  Object.assign(lab.shared.scope, { kind: "personal" });
+  lab.shared.rows = [row("p1", { title: "Launch post", start: on(7, 9), end: on(7, 10), about })];
+  await start();
+  await vi.waitFor(() => expect([...root.querySelectorAll(".next .card-acts button")].map((b) => b.textContent?.trim())).toEqual(["Start focus", "Take notes"]));
+});
