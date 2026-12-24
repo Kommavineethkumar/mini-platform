@@ -2029,25 +2029,6 @@ export function App() {
   /** The places a pasted error or a selection in Terminal names (./pasted). */
   const places = usePlaces({ index, loadIndex, held: folderGone, other: quick || find !== null || parts !== null || versions !== null || git.shown, taken: runErrors.errors.length > 0 || (problems.on && problems.told.now().count > 0), open: openFile, lines: (p) => stateOf(p)?.doc.lines, clearWay: () => { setQuick(false); setFind(null); setParts(null); setAskMenu(null); setMoreMenu(null); git.close(); } });
 
-  /** Files for each branch (Labs, ./branchfiles): what was open on each git branch, offered again when the folder is back on it. */
-  const branchFiles = useBranchFiles({
-    work: lastWork, workspace: () => wsRef.current, restored, taken: folderGone || storageTaken, shown: tabs, front: active, tabs: () => tabsRef.current, cursor,
-    at: (p) => { const st = stateOf(p); return st && { doc: st.doc, head: st.selection.main.head }; }, busy: (p) => isEdited(p) || saves.current.has(p) || !!together.now.current?.shares(p), close: doClose,
-    reopen: async (files, front) => {
-      const seq = contextSeq.current, ws = wsRef.current, had = new Set(tabsRef.current.map((t) => t.path));
-      for (const f of files) if (f.line) left.keep(ws, f.path, { line: f.line, column: f.column ?? 1, hash: f.hash }, false); // loadTabRecord puts the cursor there
-      const loaded = (await Promise.all(files.filter((f) => !had.has(f.path)).map((f) => loadTabRecord(f.path, seq, true).catch((e) => { if (e instanceof EditorCoreError) throw e; return null; })))).filter((t): t is Tab => !!t);
-      if (!live(seq)) return 0;
-      const order = new Map(files.map((f, i) => [f.path, i])), list = [...tabsRef.current, ...loaded.filter((t) => !tabsRef.current.some((x) => x.path === t.path))];
-      tabsRef.current = [...list.filter((t) => !order.has(t.path)), ...list.filter((t) => order.has(t.path)).sort((a, b) => (order.get(a.path) ?? 0) - (order.get(b.path) ?? 0))];
-      setTabs(tabsRef.current);
-      for (const f of files) { const st = f.line && had.has(f.path) && !isEdited(f.path) ? stateOf(f.path) : undefined; if (st) { const at = spotNow({ line: f.line ?? 1, column: f.column ?? 1, hash: f.hash }, st.doc); if (activeRef.current === f.path) activate(f.path, at, true); else states.current.set(f.path, cursorAt(st, at)); } }
-      const to = front && tabsRef.current.some((t) => t.path === front) ? front : loaded[0]?.path, at = files.find((f) => f.path === to), doc = to ? stateOf(to)?.doc : undefined;
-      if (to) { activate(to, at?.line && doc ? spotNow({ line: at.line, column: at.column ?? 1, hash: at.hash }, doc) : undefined, true); revealInTree(to); }
-      return files.filter((f) => !tabsRef.current.some((t) => t.path === f.path)).length;
-    },
-  });
-
   /** What the window-level handlers call: always the functions of the latest render. */
   const act = useRef({ readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename });
   act.current = { readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename };
@@ -2517,6 +2498,25 @@ export function App() {
     open: (path) => openFile(path), addTab: addLiveTab, show: (path) => activate(path), closeTab: doClose,
     saveCopy: (path) => setSaveAs({ token: Symbol(), path, name: tabsRef.current.find((t) => t.path === path)?.name ?? "", closeAfter: false, copy: true }),
   }, active);
+
+  /** Files for each branch (Labs, ./branchfiles): what was open on each git branch, offered again when the folder is back on it. */
+  const branchFiles = useBranchFiles({
+    work: lastWork, workspace: () => wsRef.current, restored, taken: folderGone || storageTaken, shown: tabs, front: active, tabs: () => tabsRef.current, cursor,
+    at: (p) => { const st = stateOf(p); return st && { doc: st.doc, head: st.selection.main.head }; }, busy: (p) => isEdited(p) || saves.current.has(p) || !!together.now.current?.shares(p), close: doClose,
+    reopen: async (files, front) => {
+      const seq = contextSeq.current, ws = wsRef.current, had = new Set(tabsRef.current.map((t) => t.path));
+      for (const f of files) if (f.line) left.keep(ws, f.path, { line: f.line, column: f.column ?? 1, hash: f.hash }, false); // loadTabRecord puts the cursor there
+      const loaded = (await Promise.all(files.filter((f) => !had.has(f.path)).map((f) => loadTabRecord(f.path, seq, true).catch((e) => { if (e instanceof EditorCoreError) throw e; return null; })))).filter((t): t is Tab => !!t);
+      if (!live(seq)) return 0;
+      const order = new Map(files.map((f, i) => [f.path, i])), list = [...tabsRef.current, ...loaded.filter((t) => !tabsRef.current.some((x) => x.path === t.path))];
+      tabsRef.current = [...list.filter((t) => !order.has(t.path)), ...list.filter((t) => order.has(t.path)).sort((a, b) => (order.get(a.path) ?? 0) - (order.get(b.path) ?? 0))];
+      setTabs(tabsRef.current);
+      for (const f of files) { const st = f.line && had.has(f.path) && !isEdited(f.path) ? stateOf(f.path) : undefined; if (st) { const at = spotNow({ line: f.line ?? 1, column: f.column ?? 1, hash: f.hash }, st.doc); if (activeRef.current === f.path) activate(f.path, at, true); else states.current.set(f.path, cursorAt(st, at)); } }
+      const to = front && tabsRef.current.some((t) => t.path === front) ? front : loaded[0]?.path, at = files.find((f) => f.path === to), doc = to ? stateOf(to)?.doc : undefined;
+      if (to) { activate(to, at?.line && doc ? spotNow({ line: at.line, column: at.column ?? 1, hash: at.hash }, doc) : undefined, true); revealInTree(to); }
+      return files.filter((f) => !tabsRef.current.some((t) => t.path === f.path)).length;
+    },
+  });
   /** The last commit is a choice only where there is one. */
   const diffBase = diffAgainst === "commit" && (!git.ready || !frontFile) ? "saved" : diffAgainst;
   const picked = view.current?.state.selection.main;
