@@ -73,8 +73,8 @@ export const SMALL_MEMORY_NOTE = "This model has a small memory, so keep apps si
 // The size numbers, read together:
 //   - The local model runs with a 65,536-token context window. The build prompt is kept inside
 //     BUILD_PROMPT_TOKEN_BUDGET (32,000) and the largest reply is MAX_TOKENS (28,000), so prompt and reply together
-//     stay near 60,000 tokens, inside the window; an app of several views (up to about 60 KB) still gets its plan and its
-//     review with a change. engine.ts also clamps each reply to the window it is told about.
+//     stay near 60,000 tokens, inside the window. A turn that carries the app's file has EDIT_PROMPT_TOKEN_BUDGET (48,000), so
+//     the largest app that can be kept (96 KB) still gets its plan and its review with a change. engine.ts also clamps each reply to the window it is told about.
 //   - Finished apps came out at 22-41 KB in 7,900-13,200 reply tokens, and an app of five views at 62 KB in about 19,000,
 //     so a new app (written with an empty source) gets the whole MAX_TOKENS, and a change at least MIN_TOKENS. SIZE_TARGET_TEXT (20-35 KB) is the usual size: a
 //     target, not a limit, and no longer named in the prompts. `maxTokens` counts 1.3 tokens per 3 bytes plus
@@ -123,7 +123,7 @@ MINI CALLS (use one only when the request or the build brief calls for it; \`min
 - Reminders at a set time: keep localStorage "app:reminders" as [{"at": <ms>, "text": "..."}]; Mini notifies when each is due.
 ${TOOLS_BUILD_TEXT}
 ${SAMPLES_BUILD_TEXT}
-- Scheduled jobs, for work done by itself at set times, also while the app is closed: <script type="text/mini-job" id="daily-summary" data-title="Write the daily summary" data-daily="08:30">code</script>, one block per job, before the main script (or data-every="2h"; data-days="weekdays" or "mon"; data-daily with data-date="1" or "last" for once a month; data-every="30m" with data-between="9-18" for working hours). The code has no page: localStorage, load(), save(), mini.table and the other mini calls only (no document, no dateStyle, timeStyle, currencyDisplay, notation or Intl.RelativeTimeFormat), await is fine, and it ends with return "what it did in a few words". Let errors through, except when a failed call is itself the answer (is this site up?): then catch it and save that. A job never sees the examples, and mini.notify in it is shown once its work is saved; do not notify about the job's own failure, Mini does. A run can be late (the computer was off; only the latest missed time is made up), so take the day, week or month a report is about from mini.due, a Date (now, when the person runs it), and the time something was measured from new Date(). Save its results in a table, or under a localStorage key only the job writes; a second report for the same day or month replaces the first, while a log gains a line at each run. In the page: mini.runJob("daily-summary") resolves to { ok, text }, ok false with the reason when it did not work; mini.onJobRun(function (run) { load again and redraw }) gets { id, ok, text }. Mini draws the panel with times, last run and switch itself, and the person can move the time there, so the page's own text never names it.
+- Scheduled jobs, for work done by itself at set times, also while the app is closed: <script type="text/mini-job" id="daily-summary" data-title="Write the daily summary" data-daily="08:30">code</script>, one block per job, before the main script (or data-every="2h"; data-days="weekdays", "weekend" or "mon wed"; data-daily with data-date="1" to "28" or "last" for once a month; data-every="30m" with data-between="9-18" for working hours). The code has no page: localStorage, load(), save(), mini.table and the other mini calls only (no document, no dateStyle, timeStyle, currencyDisplay, notation or Intl.RelativeTimeFormat), await is fine, and it ends with return "what it did in a few words". Let errors through, except when a failed call is itself the answer (is this site up?): then catch it and save that. A job never sees the examples, and mini.notify in it is shown once its work is saved; do not notify about the job's own failure, Mini does. A run can be late (the computer was off; only the latest missed time is made up), so take the day, week or month a report is about from mini.due, a Date (now, when the person runs it), and the time something was measured from new Date(). Save its results in a table, or under a localStorage key only the job writes; a second report for the same day or month replaces the first, while a log gains a line at each run. In the page: mini.runJob("daily-summary") resolves to { ok, text }, ok false with the reason when it did not work; mini.onJobRun(function (run) { load again and redraw }) gets { id, ok, text }. Mini draws the panel with times, last run and switch itself, and the person can move the time there, so the page's own text never names the time or the day. When a change alters a job, keep its id: its switch and earlier runs stay, and its new time counts even if the person had moved the old one.
 - Home widget: after every change the person makes, save localStorage "app:widget" as {"value","label","caption"}, worked out from their own records and never from the examples.
 - Files: <input type="file"> with FileReader for an import; a "file" field to keep one with a record; a Blob with URL.createObjectURL and a[download] to save one.
 ${PRINT_BUILD_TEXT}
@@ -161,7 +161,7 @@ export const EDIT_INSTRUCTION = `Apply this change by editing the current file. 
 (replacement lines)
 >>>>>>> REPLACE
 
-Rules: SEARCH text must match the current file character for character and be unique in it; keep each block small (a few lines of context is enough); use several blocks; to add code, SEARCH an anchor line and repeat it in REPLACE together with the new code. Do not rewrite the whole file. Do not repeat the header. Only when the change makes the app use a Mini capability or a host it did not use before, add one line before the blocks: @@USES followed by the whole "uses" list as JSON on that line.
+Rules: SEARCH text must match the current file character for character and be unique in it; keep each block small (a few lines of context is enough); use several blocks; to add code, SEARCH an anchor line and repeat it in REPLACE together with the new code. Do not rewrite the whole file. Do not repeat the header. Only when the change makes the app use a Mini capability or a host it did not use before, add one line before the blocks: @@USES followed by the whole "uses" list as JSON on that line. Permissions are worked out from the code, so a new one needs no mention. Keep what already works as it is (a PDF the app draws itself, for one) unless the change is about it.
 
 Change: `;
 
@@ -170,6 +170,11 @@ Change: `;
  * inside this many tokens. Both models are told the number, and `fitBrief` trims the brief to hold it.
  */
 export const BUILD_PROMPT_TOKEN_BUDGET = 32000;
+/**
+ * The same for a turn that carries the app's file (a change, its review, a polish): an app that has grown over many changes may
+ * be up to 96 KB (history.ts MAX_SOURCE_BYTES), about 33,000 tokens by `estimateTokens`, and still gets its plan and its review.
+ */
+export const EDIT_PROMPT_TOKEN_BUDGET = 48000;
 /** The most tokens the planning reply may take. A brief is a page of plain text, never the app. */
 export const BRIEF_MAX_TOKENS = 8000;
 /** A brief shorter than this says nothing the request did not, so it is dropped. */
@@ -329,9 +334,9 @@ export function estimateTokens(text: string): number {
   return Math.ceil(bytes(text) / 3);
 }
 
-/** The brief, cut at a line end to what is left of the build prompt's token budget once `used` tokens are spent. Empty when nothing fits. */
-export function fitBrief(brief: string, used: number): string {
-  const room = BUILD_PROMPT_TOKEN_BUDGET - used;
+/** The brief, cut at a line end to what is left of the token budget (a build's, or `budget`) once `used` tokens are spent. Empty when nothing fits. */
+export function fitBrief(brief: string, used: number, budget: number = BUILD_PROMPT_TOKEN_BUDGET): string {
+  const room = budget - used;
   if (room <= 0) return "";
   if (estimateTokens(brief) <= room) return brief;
   let kept = "";
@@ -356,9 +361,9 @@ export function editMessages(history: PromptHistory, current: string, change: st
   // The plan rides inside the same token budget: the change's own plan is fitted first, then the app's brief takes what is
   // left. A file so large that nothing is left gets neither, and the request is what it always was.
   let used = estimateTokens(SYSTEM_PROMPT) + estimateTokens(first) + estimateTokens(file) + estimateTokens(asked);
-  const changePlan = plan.change ? fitBrief(withoutStyle(plan.change), used + estimateTokens(`\n\n${CHANGE_PLAN_INTRO}\n`)) : "";
+  const changePlan = plan.change ? fitBrief(withoutStyle(plan.change), used + estimateTokens(`\n\n${CHANGE_PLAN_INTRO}\n`), EDIT_PROMPT_TOKEN_BUDGET) : "";
   if (changePlan) used += estimateTokens(`\n\n${CHANGE_PLAN_INTRO}\n${changePlan}`);
-  const brief = plan.brief ? fitBrief(withoutStyle(plan.brief), used + estimateTokens(`\n\n${EDIT_BRIEF_INTRO}\n`)) : "";
+  const brief = plan.brief ? fitBrief(withoutStyle(plan.brief), used + estimateTokens(`\n\n${EDIT_BRIEF_INTRO}\n`), EDIT_PROMPT_TOKEN_BUDGET) : "";
   return [
     system(),
     { role: "user", content: brief ? `${first}\n\n${EDIT_BRIEF_INTRO}\n${brief}` : first },
@@ -378,7 +383,7 @@ export interface EditPlan {
 }
 
 /** How the app's plan is introduced on a later change, under the person's first request. */
-export const EDIT_BRIEF_INTRO = `BUILD BRIEF (the plan this app was built from, with the changes planned since. Keep the app true to it unless the change asked for says otherwise. This whole prompt is kept inside a ${BUILD_PROMPT_TOKEN_BUDGET}-token budget.)`;
+export const EDIT_BRIEF_INTRO = `BUILD BRIEF (the plan this app was built from, with the changes planned since. Keep the app true to it unless the change asked for says otherwise. This whole prompt is kept inside a ${EDIT_PROMPT_TOKEN_BUDGET}-token budget.)`;
 /** How a change plan is introduced, under the change itself. */
 export const CHANGE_PLAN_INTRO = "CHANGE PLAN (worked out from the change above; make all of it. Where it and the person's own words disagree, the person's words win.)";
 
@@ -430,7 +435,7 @@ export function polishMessages(html: string, problems: readonly RepairProblem[],
     .slice(0, MAX_POLISH_FINDINGS)
     .map((p) => `- ${p.message}`)
     .join("\n")}`;
-  if (estimateTokens(SYSTEM_PROMPT) + estimateTokens(user) > BUILD_PROMPT_TOKEN_BUDGET) return null;
+  if (estimateTokens(SYSTEM_PROMPT) + estimateTokens(user) > EDIT_PROMPT_TOKEN_BUDGET) return null;
   return [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: user }];
 }
 

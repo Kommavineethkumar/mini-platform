@@ -276,7 +276,7 @@ export function wordsItems(query: string, actions: readonly ActionInfo[], paneAp
     if (a.appId !== paneAppId || HAS_ROW.has(a.id) || !offered(a)) continue;
     const seed = wordsSeed(a, query);
     if (!seed) continue;
-    const item: PaletteItem = { id: wordsRowId(a), kind: "action", icon: "zap", title: `${a.title}: ${rowWords(seed)}`, sub: `Your words fill ${filledLabels(seed)} · ${a.id}`, data: a };
+    const item: PaletteItem = { id: wordsRowId(a), kind: "action", icon: "zap", title: `${a.title}: ${rowWords(seed)}`, sub: `Your words fill ${filledLabels(seed)}${a.appName ? ` · ${a.appName}` : ""}`, data: a };
     (a.sideEffect === "external" ? out : near).push(item);
   }
   return [...near, ...out].slice(0, WORDS_CAP);

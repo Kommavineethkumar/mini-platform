@@ -51,12 +51,15 @@ const TOLD_MAX = 64;
 /** Host times may be seconds or milliseconds. */
 const asMs = (t: number) => (t < 1e12 ? t * 1000 : t);
 
+/** "Agent (Coder)" for another agent app; the Agent itself is only "Agent", never "Agent (Agent)". */
+export const agentAskerName = (app: string): string => (app === "Agent" ? "Agent" : `Agent (${app})`);
+
 /** The person-facing name of whoever asked. */
 export function askerName(r: Pick<ApprovalRequest, "actor">, appName: (id: string) => string | undefined): string {
   const a = r.actor;
   switch (a.kind) {
     case "app": return appName(a.appId) ?? a.appId;
-    case "agent": return `the Agent (${appName(a.appId) ?? a.appId})`;
+    case "agent": return `the ${agentAskerName(appName(a.appId) ?? a.appId)}`;
     case "external": return a.name || "an outside agent";
     case "user": return "you";
     default: return "Mini";

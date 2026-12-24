@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { flat, shownPath, type FileProblems, type Found, type Problem } from "./problems";
 import { SidePanel } from "./SidePanel";
 
-export function ProblemsPanel(p: { found: Found; cwd: string; over: boolean; focus: boolean; onOpen(file: FileProblems, problem: Problem): void; onClose(): void }) {
+export function ProblemsPanel(p: { found: Found; cwd: string; over: boolean; focus: boolean; /** Labs, Cover secrets on screen: how a message is shown. */ cover?: ((text: string) => string) | undefined; onOpen(file: FileProblems, problem: Problem): void; onClose(): void }) {
   const all = flat(p.found);
   const [at, setAt] = useState(-1);
   const rows = useRef<HTMLDivElement>(null);
@@ -25,12 +25,12 @@ export function ProblemsPanel(p: { found: Found; cwd: string; over: boolean; foc
             <h3 class="spanel-group path" title={f.path}><bdi>{shownPath(f.path, p.cwd)}</bdi></h3>
             <ul class="spanel-rows">
               {f.problems.map((x) => {
-                const i = all.findIndex((y) => y.problem === x), bad = x.kind === "error";
+                const i = all.findIndex((y) => y.problem === x), bad = x.kind === "error", says = p.cover ? p.cover(x.message) : x.message;
                 return (
                   <li key={i}>
-                    <ListRow data-prow="" tabIndex={i === Math.max(0, at) ? 0 : -1} selected={i === at} onClick={() => open(i)} tip={x.message}
+                    <ListRow data-prow="" tabIndex={i === Math.max(0, at) ? 0 : -1} selected={i === at} onClick={() => open(i)} tip={says}
                       lead={<span data-kind={bad ? "danger" : "warn"} role="img" aria-label={bad ? "Error" : "Warning"}><Icon name={bad ? "danger" : "warn"} size={14} /></span>}
-                      title={<span class="says">{x.message}</span>} sub={`Line ${x.line}${x.col ? `, column ${x.col}` : ""}`} />
+                      title={<span class="says">{says}</span>} sub={`Line ${x.line}${x.col ? `, column ${x.col}` : ""}`} />
                   </li>
                 );
               })}
