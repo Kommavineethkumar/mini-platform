@@ -14,7 +14,7 @@ const BACK_DAYS = 14;
 const MOST = 10, NEXT_DAY_MOST = 3;
 
 const rec = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
-const line = (v: unknown, max = 140): string => {
+export const line = (v: unknown, max = 140): string => {
   const t = typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
   return t.length > max ? `${t.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…` : t;
 };
@@ -47,7 +47,7 @@ export const meetingDays = (since: number, now: number): { from: string; to: str
 // ------------------------------------------------------------------ meetings
 
 /** Local wall time as Schedule writes it, `YYYY-MM-DDTHH:mm`. */
-function wallTime(v: unknown): number | null {
+export function wallTime(v: unknown): number | null {
   const m = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(v) : null;
   if (!m) return null;
   const [y = 0, mo = 1, d = 1, h = 0, min = 0] = m.slice(1).map(Number);
@@ -58,7 +58,7 @@ const clock = (at: number): string => new Date(at).toLocaleTimeString(undefined,
 const listed = (words: string[]): string => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
 const capital = (s: string): string => s.replace(/^\p{Ll}/u, c => c.toLocaleUpperCase());
 /** What Schedule calls an event it holds back, and one that has no title. */
-const NO_TITLE = new Set(["a private event", "an event"]);
+export const NO_TITLE = new Set(["a private event", "an event"]);
 
 interface Meeting { title: string; start: number; end: number }
 

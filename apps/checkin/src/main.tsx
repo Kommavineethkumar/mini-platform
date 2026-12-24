@@ -4,6 +4,7 @@ import { mini } from "@mini/sdk";
 import { App } from "./App";
 import { explain } from "./core";
 import "./styles.css";
+import "./review.css";
 const root = document.getElementById("app")!;
 mini.ready().then(
   () => render(<App />, root),

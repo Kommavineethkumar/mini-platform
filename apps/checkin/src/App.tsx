@@ -30,6 +30,9 @@ import { BlockerList } from "./BlockerList";
 import { useOpenBlockers } from "./useOpenBlockers";
 import { RoundLine, RoundPage, RoundStart } from "./RoundPage";
 import { useRound } from "./useRound";
+import { ReviewPage } from "./ReviewPage";
+import { useReview } from "./useReview";
+import { ThreeThings } from "./ThreeThings";
 import { HoldingList } from "./HoldingList";
 import { OwnChecklist, SignoffList } from "./SignoffList";
 import { canShareSignoffs, useSignoffs } from "./useSignoffs";
@@ -456,6 +459,16 @@ export function App() {
   };
   const lastOwn = useLastOwn(labs.leftOff || labs.saidAndDone, ctx, client, feed);
   const leftOff = useLeftOff({ on: labs.leftOff, last: lastOwn, form, edit });
+  const weekly = useReview({ on: labs.weekReview, ctx, client, feed });
+  const page = useRef<HTMLDivElement>(null), behind = useRef(0), reviewed = useRef(false);
+  useLayoutEffect(() => {
+    if (weekly.open) { reviewed.current = true; return; }
+    if (!reviewed.current) return;
+    reviewed.current = false;
+    window.scrollTo?.(0, behind.current);
+    // Where the review was opened from, else what it left at the top, else the menu that opens it.
+    (page.current?.querySelector<HTMLElement>(".review-open, .three-item") ?? page.current?.querySelector<HTMLElement>('.composer [aria-label="More"]'))?.focus({ preventScroll: true });
+  }, [weekly.open]);
   const said = useSaidDone({ on: labs.saidAndDone, ctx, client, last: lastOwn, feed, form, edit });
   // Both start from the last check-in, so one shows. What happened comes first once the Board knows any of its lines; a list
   // someone has already pressed in stays.
@@ -570,6 +583,82 @@ export function App() {
       setMoved(buckets);
     });
   };
+  /** Posts what is in the form, or `review`: the check-in a weekly review made, which leaves the form as it is. */
+  const sendCheckin = (review?: { draft: ReturnType<typeof wordsOf> & { health: Health }; done(): void }) => {
+    if (posting.current || activeContext.current !== ctx || composingDraft.current.size > 0) return;
+    posting.current = true;
+    const submitted = review ? review.draft : { ...currentForm.current, health: currentHealth.current };
+    const shareSnapshot = !review && currentShare.current;
+    const revision = draftRevision.current, scope = contextRevision.current;
+    const isCurrent = () => scope === contextRevision.current;
+    void run(async () => {
+      try {
+        const identity = await getScope();
+        if (!isCurrent()) return;
+        let u: Update;
+        if (!identity) {
+          u = await post(client, ctx, submitted);
+        } else {
+          const journal = checkinJournal(mini.kv, identity);
+          const held = await journal.read();
+          if (!isCurrent()) return;
+          if (held) { setHeldCheckin({ scope: identity, entry: held }); return; }
+          const operation = crypto.randomUUID();
+          const capability = await probeReceipt(client, identity, operation);
+          if (!isCurrent()) return;
+          if (capability.state === "unsupported") {
+            try { u = await post(client, ctx, submitted); }
+            catch (e) { throw new Error(`Could not confirm the check-in. Review recent posts before trying again. ${explain(e)}`); }
+          } else {
+            if (capability.state !== "not_recorded") throw new Error("This check-in was already sent once. Check recent check-ins before trying again.");
+            const payload = { body: markdown(submitted), health: submitted.health };
+            const saved = await journal.hold(operation, payload);
+            if (!isCurrent()) return;
+            if (!saved) {
+              const winning = await journal.read();
+              if (isCurrent() && winning) setHeldCheckin({ scope: identity, entry: winning });
+              return;
+            }
+            setHeldCheckin({ scope: identity, entry: saved });
+            const activeIdentity = await getScope();
+            if (!isCurrent() || activeIdentity?.author !== identity.author) return;
+            const savedReceipt = await postReceipt(client, identity, operation, payload);
+            if (savedReceipt.state !== "recorded") throw new Error("The reviewed check-in was not confirmed.");
+            u = savedReceipt.update;
+            if (!isCurrent()) return;
+            // The private marker is cleanup, not part of Portal's confirmed post.
+            setHeldCheckin({ scope: identity, entry: saved, confirmed: true });
+            const cleared = await journal.clear(saved).catch(() => false);
+            if (cleared && isCurrent()) setHeldCheckin(null);
+          }
+        }
+        if (shareSnapshot && identity && isCurrent()) {
+          try {
+            const activeIdentity = await getScope();
+            if (!isCurrent()) return;
+            if (activeIdentity?.author !== identity.author) throw new Error("The signed-in person changed.");
+          } catch (e) {
+            // The post was already recorded. Clear only that unchanged draft, but don't
+            // show its contents or publish a snapshot when the reader cannot be verified.
+            if (isCurrent() && revision === draftRevision.current) setForm(empty);
+            throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`);
+          }
+        }
+        if (isCurrent()) {
+          showConfirmedCheckin(u, identity?.author);
+          // The next check-in starts fresh: its health is suggested again until the person picks one.
+          if (review) review.done(); else if (revision === draftRevision.current) { healthTouched.current = false; setForm(empty); }
+        }
+        if (shareSnapshot && isCurrent()) {
+          try { await snapshot(client, ctx, "note", "Project check-in", `Health: ${healthLabel(u.health)}\n\n${u.body}`); }
+          catch (e) { throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`); }
+        }
+        if (isCurrent()) setNotice(POSTED);
+      } catch (e) {
+        if (isCurrent()) throw e;
+      } finally { posting.current = false; }
+    });
+  };
   /** The open tasks a draft did not list, while the check-in still does not say them. */
   const rest = unsaid(step?.more ?? [], form);
   const addRest = () => {
@@ -579,7 +668,7 @@ export function App() {
     firstBox();
   };
   const shell = inShell();
-  const viewTitle = mode === "gates" ? (chosen ? `Release gates · ${chosen.title}` : "Release gates") : mode === "check" ? "Weekly check" : APP_NAME;
+  const viewTitle = weekly.open ? "Review your week" : mode === "gates" ? (chosen ? `Release gates · ${chosen.title}` : "Release gates") : mode === "check" ? "Weekly check" : APP_NAME;
   useEffect(() => { setTitle(viewTitle); }, [viewTitle]);
   const milestoneForm = (primary: boolean) => <div class="actions"><Field label="Local milestone" value={newMilestone} onInput={setNewMilestone}
         onCompositionStart={() => { if (activeContext.current === ctx) composeMilestone(true); }}
@@ -609,12 +698,27 @@ export function App() {
           finally { addingMilestone.current = false; }
         });
       }}>Add milestone</Button></div>;
+  const pickMode = (value: typeof mode) => { setGatesLoaded(false); setSignsLoaded(false); setError(null); setNotice(""); setMode(value); };
+  // A weekly review takes the page; the rest stays as it is behind it, and is back in the same place after.
+  const openReview = () => {
+    setMenu(null);
+    behind.current = window.scrollY;
+    if (mode !== "checkins") pickMode("checkins"); else { setError(null); setNotice(""); }
+    weekly.start();
+  };
+  const leaveReview = (said?: string) => { weekly.leave(); setError(null); if (said) setNotice(said); };
   return <main class={`mini-root page${shell ? " in-shell" : ""}`}>
-    {shell ? <h1 class="sr-only">{viewTitle}</h1> : <h1>{APP_NAME}</h1>}
-    <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Views"><Segmented label="Check-ins views" value={mode} onChange={value => { setGatesLoaded(false); setSignsLoaded(false); setError(null); setNotice(""); setMode(value); }} items={[...MODES]} /></div>
+    {shell && <h1 class="sr-only">{viewTitle}</h1>}
+    {weekly.open && <ReviewPage key={milestoneScope} review={weekly} ctx={ctx} client={client} feed={feed} feedFailed={!!feedError} last={ownIn(feed ?? [], sharedFeed ? weekly.me : "only-me")} shared={sharedFeed} way={way}
+      busy={busy} error={error} held={!!heldCheckin} post={(draft, done) => sendCheckin({ draft, done })} onLeave={leaveReview} />}
+    <div ref={page} hidden={weekly.open}>
+    {!shell && <h1>{APP_NAME}</h1>}
+    <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Views"><Segmented label="Check-ins views" value={mode} onChange={pickMode} items={[...MODES]} />
+      {weekly.offered && <Button size="sm" class="review-open" onClick={openReview}>{weekly.kept.now.step === "done" ? "Review your week" : "Continue your review"}</Button>}</div>
     {mode !== "check" && <><ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p></>}
     <div ref={view} class="mode-view">
     {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section ref={stack} class="stack">
+      {weekly.standing && <ThreeThings review={weekly.standing} board={weekly.board} onTick={weekly.tick} />}
       {sharedFeed && <RoundLine round={round} onAside={() => firstBox()} />}
       {/* One thing above the form at a time: a round that is going on comes before what the last check-in left. */}
       {!roundSays && (leftOff.view && !saidFirst ? <LeftOffCard key={leftOff.view.key} view={leftOff.view} />
@@ -632,6 +736,7 @@ export function App() {
       }} /></div>
       {menu && <Popover x={menu.x} y={menu.y} width={240} label="More ways to draft" onClose={() => setMenu(null)}>
         <MenuItem disabled={busy} onClick={() => { setMenu(null); void pullSources(); }}>Pick what to include</MenuItem>
+        {weekly.ready && <MenuItem onClick={openReview}>Review your week</MenuItem>}
         {(form.done.trim() || form.next.trim() || form.blockers.trim()) && <MenuItem onClick={() => {
         setMenu(null);
         if (activeContext.current !== ctx || composingDraft.current.size > 0) return;
@@ -693,81 +798,7 @@ export function App() {
       {(() => { const n = [form.done, form.next, form.blockers].join(" ").split(/\s+/).filter(Boolean).length; return n > 0 && <span class="muted">{n} {n === 1 ? "word" : "words"}</span>; })()}
       <Select<Health> label="Health" value={health} onChange={v => { draftRevision.current++; healthTouched.current = true; setHealth(v); }} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
       {!personal(ctx) && ctx.org && <Checkbox checked={share} onChange={setShare} label="Also share with my organisation" />}
-      <Button kind="primary" class="post-checkin" disabled={busy || !!heldCheckin} onClick={() => {
-        if (posting.current || activeContext.current !== ctx || composingDraft.current.size > 0) return;
-        posting.current = true;
-        const submitted = { ...currentForm.current, health: currentHealth.current };
-        const shareSnapshot = currentShare.current;
-        const revision = draftRevision.current, scope = contextRevision.current;
-        const isCurrent = () => scope === contextRevision.current;
-        void run(async () => {
-          try {
-            const identity = await getScope();
-            if (!isCurrent()) return;
-            let u: Update;
-            if (!identity) {
-              u = await post(client, ctx, submitted);
-            } else {
-              const journal = checkinJournal(mini.kv, identity);
-              const held = await journal.read();
-              if (!isCurrent()) return;
-              if (held) { setHeldCheckin({ scope: identity, entry: held }); return; }
-              const operation = crypto.randomUUID();
-              const capability = await probeReceipt(client, identity, operation);
-              if (!isCurrent()) return;
-              if (capability.state === "unsupported") {
-                try { u = await post(client, ctx, submitted); }
-                catch (e) { throw new Error(`Could not confirm the check-in. Review recent posts before trying again. ${explain(e)}`); }
-              } else {
-                if (capability.state !== "not_recorded") throw new Error("This check-in was already sent once. Check recent check-ins before trying again.");
-                const payload = { body: markdown(submitted), health: submitted.health };
-                const saved = await journal.hold(operation, payload);
-                if (!isCurrent()) return;
-                if (!saved) {
-                  const winning = await journal.read();
-                  if (isCurrent() && winning) setHeldCheckin({ scope: identity, entry: winning });
-                  return;
-                }
-                setHeldCheckin({ scope: identity, entry: saved });
-                const activeIdentity = await getScope();
-                if (!isCurrent() || activeIdentity?.author !== identity.author) return;
-                const savedReceipt = await postReceipt(client, identity, operation, payload);
-                if (savedReceipt.state !== "recorded") throw new Error("The reviewed check-in was not confirmed.");
-                u = savedReceipt.update;
-                if (!isCurrent()) return;
-                // The private marker is cleanup, not part of Portal's confirmed post.
-                setHeldCheckin({ scope: identity, entry: saved, confirmed: true });
-                const cleared = await journal.clear(saved).catch(() => false);
-                if (cleared && isCurrent()) setHeldCheckin(null);
-              }
-            }
-            if (shareSnapshot && identity && isCurrent()) {
-              try {
-                const activeIdentity = await getScope();
-                if (!isCurrent()) return;
-                if (activeIdentity?.author !== identity.author) throw new Error("The signed-in person changed.");
-              } catch (e) {
-                // The post was already recorded. Clear only that unchanged draft, but don't
-                // show its contents or publish a snapshot when the reader cannot be verified.
-                if (isCurrent() && revision === draftRevision.current) setForm(empty);
-                throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`);
-              }
-            }
-            if (isCurrent()) {
-              showConfirmedCheckin(u, identity?.author);
-              // The next check-in starts fresh: its health is suggested again until the person picks one.
-              if (revision === draftRevision.current) { healthTouched.current = false; setForm(empty); }
-            }
-            if (shareSnapshot && isCurrent()) {
-              try { await snapshot(client, ctx, "note", "Project check-in", `Health: ${healthLabel(u.health)}\n\n${u.body}`); }
-              catch (e) { throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`); }
-            }
-            if (isCurrent()) setNotice(POSTED);
-          } catch (e) {
-            if (isCurrent()) throw e;
-          } finally { posting.current = false; }
-        });
-      }}>Post check-in</Button><span class="muted post-hint"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> to post</span></div>
+      <Button kind="primary" class="post-checkin" disabled={busy || !!heldCheckin} onClick={() => sendCheckin()}>Post check-in</Button><span class="muted post-hint"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> to post</span></div>
       </div>
       {posted && labs.nextToTasks && <NextToTasks key={posted.id} posted={posted} ctx={ctx} client={client} fresh={feed} onShown={() => setNotice(text => (text === POSTED ? "" : text))} onClose={() => {
         setPosted(null);
@@ -879,6 +910,7 @@ export function App() {
       </>}
       {personal(ctx) && <Disclosure title="Add a local milestone" sub="Local milestones use all tasks on your personal board." open={milestoneOpen || !list.length || !!newMilestone.trim()} onToggle={setMilestoneOpen}>{milestoneForm(!list.length)}</Disclosure>}
     </section>}
+    </div>
     </div>
     <RoundPage round={round} talk={talk} feed={feed} visible={onScreen} onNotice={setNotice} />
   </main>;

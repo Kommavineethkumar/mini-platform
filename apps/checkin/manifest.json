@@ -429,6 +429,13 @@
       "title": "Labs: Up next into tasks",
       "description": "After you post a check-in, one quiet line under the form offers to put its Up next lines on the Board, when some match no open task. Choose which, with a due date if you like: each becomes a task assigned to you, made the way a blocker becomes one, and never twice for the same line, even when an answer is lost and you try again. What was made is listed, to open, and on your own board one Undo takes it back. Not shown when everything is on the Board already or Board is not installed. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsWeekReview",
+      "type": "boolean",
+      "title": "Labs: Review your week",
+      "description": "From Thursday noon to Monday evening, and always under More, a calm walk of at most five steps closes your week and opens the next: what got done, what slipped (give each task a day, or let its date go), what is in the way, the week ahead with up to three things that matter most, and a check-in made from it that you change and post yourself. A step with nothing in it is left out, every change to the Board says what happened and can be taken back, and your three things stand at the top of Check-ins until that week is over. It reads your Board, Schedule and Focus, is kept on this device, and nobody else sees it: only the check-in you post is shared. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "capabilities": [
@@ -442,7 +449,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read tasks, your meetings, Agent runs, Focus sessions, notes and their to-dos to draft check-ins, and add a blocker or an Up next line to the Board, or take it back, only when you press"
+      "reason": "Read tasks, your meetings, Agent runs, Focus sessions, notes and their to-dos to draft check-ins, and add a blocker or an Up next line to the Board, or give a task another date, or take that back, only when you press"
     },
     {
       "id": "shell.views",
