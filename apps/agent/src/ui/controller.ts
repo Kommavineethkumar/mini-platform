@@ -33,7 +33,7 @@ import { indexedSearchKeys, isMiniError, type BesideView, type InitInfo, type Mi
 import { besideChipId, besideRows, noteChip } from "./besideChips";
 import { findNotes, noteChipId } from "./noteMentions";
 import { clearSelection, readSelection, writeSelection } from "./restore";
-import { estimateTokens, shouldCompact } from "../core/compact";
+import { editKept, estimateTokens, keptLines, shouldCompact } from "../core/compact";
 import { RunSlots, remoteSteers, type RemoteCommand } from "../core/control";
 import { createGoal } from "../core/goal";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
@@ -102,6 +102,7 @@ import type { ControllerWork } from "./controllerWork";
 import { HealthActions, type NoticeRead } from "./controllerHealth";
 import { SkillAddActions } from "./controllerSkillAdd";
 import { SetupActions } from "./controllerSetups";
+import { HookActions } from "./controllerHooks";
 import type { ModelCheckActions } from "./controllerModelCheck";
 import type { DiagnoseActions } from "./controllerDiagnose";
 import type { TeamBotActions } from "./controllerTeamBots";
@@ -528,6 +529,8 @@ export class Controller {
   private readonly skillAdd: SkillAddActions;
   /** Setups (core/setups.ts): the saved choices for one kind of work, picked from the Mode menu's sheet or ⌘K. */
   readonly setups: SetupActions;
+  /** Automatic checks (core/ready-hooks.ts): the ready-made hooks, what they did, and a project's own commands. */
+  readonly hooks: HookActions;
   private disposed = false;
   private memoryRead?: symbol;
   private switching = false;
@@ -809,6 +812,11 @@ export class Controller {
       setModel: (model) => this.setModel(model),
       defaults: () => { const { mode, interactionMode } = readSettings(this.mini.settings); return { mode, interactionMode }; },
       newId: () => partId("su"),
+    });
+    this.hooks = new HookActions({
+      kv: platform.store, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
+      setting: () => this.mini.settings?.hooks, saveSetting: (hooks) => this.mini.updateSettings({ hooks }),
+      scope: () => ({ workspace: this.state.conv?.projectWorkspace ?? this.mini.context?.workspace, project: this.state.conv?.projectId ?? this.mini.context?.project }),
     });
     const skillHost = {
       platform,
@@ -8579,6 +8587,21 @@ export class Controller {
     });
   }
 
+  /**
+   * Changes what a chat keeps of its summarized messages: a line gets `text`, goes without it, or `text` alone is added.
+   * `was` is the line as the person saw it, so that a summary made since is never changed by mistake.
+   */
+  async changeKeptLine(id: string, o: { line?: number; was?: string; text?: string }): Promise<void> {
+    const text = o.text?.replace(/\s+/g, " ").trim().slice(0, 500);
+    if (o.line === undefined && !text) return;
+    await this.editConv((c) => {
+      if (o.line !== undefined && keptLines(c.history)?.[o.line] !== o.was) throw new Error("These notes have changed since. Look at them again.");
+      const own = editKept(c.history, o.line === undefined ? { add: [text!] } : text ? { change: [{ line: o.line, text }] } : { drop: [o.line] }, c.tune?.own);
+      if (!own) return false;
+      c.tune = { ...c.tune, own };
+    }, id);
+  }
+
   async unpinContext(id: string): Promise<void> {
     await this.editConv((c) => {
       if (!c.pinnedContext?.some((p) => p.id === id)) return false;
@@ -9044,13 +9067,18 @@ export class Controller {
    * Go on with a chat a teammate shared: a chip with its words on a new chat of this person's own (or the new one that is open),
    * with this person's own model, mode and permissions. Nothing is sent until they write. Untrusted, like any page.
    */
-  continueShared(chat: SharedChat, copy: SharedCopy): void {
+  async continueShared(chat: SharedChat, copy: SharedCopy, /** One of this person's own chats to put it in, in place of a new one. */ into?: string): Promise<void> {
     if (this.disposed) return;
-    if (this.openId()) this.newChat();
+    if (into === undefined) { if (this.openId()) this.newChat(); }
+    else {
+      if (this.openId() !== into) await this.open(into);
+      if (this.disposed || this.openId() !== into) return;
+    }
     const { chip, cutFrom } = carryChat(chat, copy, ATTACH_MAX_CHARS);
     if (cutFrom) this.cutAttachments.set(chip, cutFrom);
     this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chip.refId)), chip] });
   }
+
 
   /** A message a teammate suggested for this person's own chat, put in its message box after what is there. Never sent. */
   async useSuggestion(chatId: string, text: string): Promise<void> {

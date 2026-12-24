@@ -33,12 +33,12 @@ describe("models.routing", () => {
     expect(routingError({ routing: { chat: "llama3.3" }, providers, registrations: [] })).toBeUndefined();
   });
 
-  it("stages the stale routes back to the provider default, applies only them, and undoes", async () => {
+  it("stages the stale routes back to the default model, applies only them, and undoes", async () => {
     const { ctx, store } = routingCtx({ chat: "gpt-4o", agent: "claude-sonnet-4-5" });
     const err = routingError(ctx)!;
     expect(err.message).toContain("“gpt-4o”");
     const fix = planFix(err, ctx)!;
-    expect(fix.diff).toEqual(["− Chat and quick answers: gpt-4o", "+ Chat and quick answers: Provider default"]);
+    expect(fix.diff).toEqual(["− Chat and quick answers: gpt-4o", "+ Chat and quick answers: Default model"]);
     expect(fix.summary).toContain("Chat and quick answers");
     await fix.apply();
     expect(store.current).toEqual({ agent: "claude-sonnet-4-5" });
@@ -62,7 +62,7 @@ describe("models.routing", () => {
   it("the host's own words narrow the fix to the provider that is gone", () => {
     const { ctx } = routingCtx({ chat: "gpt-4o", code: "gone/model" });
     const fix = planFix({ source: "models.routing", code: "not_found", message: "no model provider named `gone`" }, ctx)!;
-    expect(fix.diff).toEqual(["− Code and review: gone/model", "+ Code and review: Provider default"]);
+    expect(fix.diff).toEqual(["− Code and review: gone/model", "+ Code and review: Default model"]);
   });
 
   it("stages nothing inside an organisation (its gateway's models are valid routes the shell cannot see)", () => {
@@ -285,13 +285,13 @@ describe("several changes: ticks, a try on a copy, and the undo horizon", () => 
     const { ctx, store } = routingCtx({ chat: "gpt-4o", code: "gone/model", agent: "claude-sonnet-4-5" });
     const fix = planFix(routingError(ctx)!, ctx)!;
     expect(fix.parts).toEqual([
-      { key: "chat", label: "Chat and quick answers", from: "gpt-4o", to: "Provider default" },
-      { key: "code", label: "Code and review", from: "gone/model", to: "Provider default" },
+      { key: "chat", label: "Chat and quick answers", from: "gpt-4o", to: "Default model" },
+      { key: "code", label: "Code and review", from: "gone/model", to: "Default model" },
     ]);
     await fix.apply(["code"]);
     expect(store.current).toEqual({ chat: "gpt-4o", agent: "claude-sonnet-4-5" });
-    expect(fix.doneFor!(["code"])).toBe("Sent Code and review back to the provider default. The others are as they were.");
-    expect(fix.doneFor!(["chat", "code"])).toBe("These tasks now use the provider default.");
+    expect(fix.doneFor!(["code"])).toBe("Sent Code and review back to the default model. The others are as they were.");
+    expect(fix.doneFor!(["chat", "code"])).toBe("These tasks now use the default model.");
     await fix.undo(["code"]);
     expect(store.current).toEqual({ chat: "gpt-4o", code: "gone/model", agent: "claude-sonnet-4-5" });
     // No keys: everything, as before.
@@ -309,7 +309,7 @@ describe("several changes: ticks, a try on a copy, and the undo horizon", () => 
     expect(store.current).toEqual({ chat: "gpt-4o", code: "gone/model" });
     expect(r).toEqual({
       pass: true,
-      parts: [{ key: "chat", pass: true, note: "Chat and quick answers would use the provider default, which a connected provider answers." }],
+      parts: [{ key: "chat", pass: true, note: "Chat and quick answers would use the default model, which a connected AI service answers." }],
       said: "Tried on a copy of your routing: the ticked change works. The change you left out stays as it is and still fails when it runs.",
     });
     // Someone set a route to another model no provider offers since: on the copy that task still fails, so the try fails.
@@ -317,7 +317,7 @@ describe("several changes: ticks, a try on a copy, and the undo horizon", () => 
     const bad = await fix.trial!(["chat", "code"]);
     expect(bad.pass).toBe(false);
     expect(bad.parts.map((p) => [p.key, p.pass])).toEqual([["chat", true], ["code", false]]);
-    expect(bad.parts[1].note).toBe("Code and review is still routed to “also/gone”, which no connected provider offers.");
+    expect(bad.parts[1].note).toBe("Code and review is still routed to “also/gone”, which no connected AI service offers.");
     expect(bad.said).toBe("Tried on a copy of your routing: 1 of 2 ticked changes still fail.");
     // Nothing ticked never passes.
     expect((await fix.trial!([])).pass).toBe(false);

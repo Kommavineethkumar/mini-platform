@@ -47,7 +47,7 @@ export function MessagesHere({ v, said, back, onOpen }: { v: SaidView; /** What 
               <ListRow size="lg" wrap lead={<Avatar name={m.mine && team ? team.me : m.by} size={28} />} onClick={() => onOpen(m.key)}
                 title={<span class="ho-title" dir="auto">{shortOf(m.text, 200)}</span>}
                 sub={<>{whose(m)} · <span class="num">{m.waiting ? WAITING : ago(m.at)}</span>{m.answers.length > 0 && <> · <span class="num">{count(m.answers.length, "answer")}</span></>}</>}
-                trail={v.isNew(m) ? <span class="ho-new" role="img" aria-label="New" /> : undefined}
+                trail={v.isNew(m) ? <span class="ho-new"><span class="sr-only">, </span>New</span> : undefined}
                 actions={!m.mine && listen.can ? <ListenButton listen={listen} id={m.key} name={nameOf(m)} quiet /> : undefined} />
             </li>
           ))}

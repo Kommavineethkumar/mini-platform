@@ -31,16 +31,16 @@ export function Accounts(props: PageProps) {
 
   return (
     <>
-      <SectionHead title="Accounts and organisations" sub="Portals this computer is connected to." />
+      <SectionHead title="Accounts and organisations" sub="The organisations this computer is signed in to." />
       <SettingGroup id="connect-portal-group">
-        <Setting id="connect-portal" title="Connect a portal" sub="Sign in or join an organisation."
-          help="A portal is where your organisation's workspaces and apps live. You get its shared workspaces and apps, and it can manage settings like agent rules."
-          control={<Button icon="plus" onClick={() => setConnect({})}>Connect a portal</Button>} />
+        <Setting id="connect-portal" title="Join an organisation" sub="Sign in with an invite or your work account."
+          help="Mini connects to your organisation's portal, the server where its workspaces and apps live."
+          control={<Button icon="plus" onClick={() => setConnect({})}>Join an organisation</Button>} />
       </SettingGroup>
-      {/* With no portal yet, the empty card only says so: the Connect a portal button right above is the one way in. */}
+      {/* With no portal yet, the empty card only says so: the Join an organisation button right above is the one way in. */}
       {!t ? <Loading rows={3} /> : t.accounts.length === 0 ? (
         <SettingGroup id="no-accounts">
-          <div style={{ padding: "var(--sp-35) 0" }}><Empty icon="org" title="Just you, on this computer" sub="Connect a portal to join an organisation. You get its shared workspaces and apps, and it can manage settings like agent rules." /></div>
+          <div style={{ padding: "var(--sp-35) 0" }}><Empty icon="org" title="Just you, on this computer" sub="In an organisation you get its shared workspaces and apps, and it can manage settings like agent rules." /></div>
         </SettingGroup>
       ) : t.accounts.map((a, i) => <AccountCard first={i === 0} acct={a} tree={t} orgRules={(rules.data ?? []).filter((r) => r.source !== "local")} onLeave={() => { act.setError(undefined); setLeaving(a); }} onOpen={(ws) => void switchContext(ws)} onToast={props.toast} />)}
 
@@ -60,14 +60,16 @@ export function Accounts(props: PageProps) {
 /** SET-42: the Acme demo org. The terminal starts it and prints its passwords; Mini only shows the command and fills in the sign-in. */
 export function DemoOrg({ connected, onConnect }: { connected: boolean; onConnect: () => void }) {
   return (
-    <SettingGroup id="demo-org-group" title="Try the demo organisation">
+    <MoreOptions name="demo-org" summary="Try a demo organisation" open={connected} groups>
+    <SettingGroup id="demo-org-group">
       <Setting id="demo-org" title="Acme demo organisation"
-        sub={connected ? "This computer is signed in to the demo portal. Switch between Personal and Acme › Engineering › Mini 1.4 with the workspace switcher in the sidebar."
-          : "Run this in a terminal. It starts a portal with the Acme demo org and prints each demo account's password once. Then sign in as its admin."}
-        help="The demo is made up: nothing in it is real, and it keeps its data in its own folder. Mini does not start it or read its passwords. Your personal workspace stays separate."
+        sub={connected ? "You are signed in to the demo. Switch workspaces in the sidebar, for example to Acme › Engineering › Mini 1.4."
+          : "Run this command in a terminal. It prints a password for each demo account once. Then sign in here."}
+        help="Nothing in the demo is real. It keeps its data in its own folder, apart from your personal workspace. Mini does not start it or read its passwords."
         control={connected ? <Pill kind="ok" dot>Connected</Pill> : <Button onClick={onConnect}>Sign in to the demo</Button>} />
       {!connected && <div data-testid="demo-org-command" class="set-code" style={{ padding: "0 0 var(--sp-25)" }}><Code copy>{DEMO_COMMAND}</Code></div>}
     </SettingGroup>
+    </MoreOptions>
   );
 }
 
@@ -393,7 +395,7 @@ export function ConnectDialog({ onClose, onDone, initial }: { onClose: () => voi
     );
   }
   return (
-    <Dialog title="Connect a portal" sub="A portal is where your organisation's workspaces and apps live." width={500} onClose={onClose}
+    <Dialog title="Join an organisation" sub="You get its shared workspaces and apps, and it can manage settings like agent rules." width={500} onClose={onClose}
       footer={<><Button onClick={onClose} disabled={c.busy}>Cancel</Button><Button kind="primary" onClick={doorApplies(c.f) ? () => void gate.ask() : c.go} disabled={c.busy}>{doorApplies(c.f) && !c.busy ? DOOR_CONTINUE : connectLabel(c.f.mode, c.busy)}</Button></>}>
       <ConnectFields c={c} onSubmit={doorApplies(c.f) ? () => void gate.ask() : undefined} />
     </Dialog>
