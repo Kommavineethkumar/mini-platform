@@ -404,8 +404,6 @@ export type LabId =
   | "taskseverywhere"
   | "plandayhours"
   | "fillhours"
-  | "pdfreviewmarks"
-  | "teammarks"
   | "phonepresent"
   | "passon"
   | "readto"
@@ -423,8 +421,6 @@ export type LabId =
   | "comparepages"
   | "newsshort"
   | "pageguide"
-  | "jsonview"
-  | "logview"
   | "siteswait"
   | "picturesready"
   | "zipfiles"
@@ -432,6 +428,7 @@ export type LabId =
   | "widgetglance"
   | "repeatweek"
   | "appdates" | "datetime" | "datedone" | "weekwent"
+  | "workhours"
   | "picknotes"
   | "tidytags"
   | "noteparts"
@@ -2545,6 +2542,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Where the week went says how many hours of the week shown were in events you host or are on, how that compares with the week before, the longest open stretch, and what took the most time.",
     where: "Schedule, Week view, More menu: Where the week went…",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsWeekWent" },
+  },
+  {
+    id: "workhours",
+    name: "My working hours",
+    sentence: "Set the hours you work, your days off and a time for lunch, once. Schedule, Board, Capital, Focus, the Dashboard and the launcher then offer you time inside them. Only you see them, and they stay on this device.",
+    where: "Schedule, More menu: My working hours…",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsWorkHours" },
   },
   {
     id: "bring",

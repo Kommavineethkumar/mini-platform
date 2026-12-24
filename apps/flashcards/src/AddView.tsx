@@ -74,6 +74,7 @@ export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, re
     setBusy(true); setError("");
     try {
       const r = await addAll(to, pairs, d.both);
+      if (r.added) team?.did(chosen?.team?.id, "added cards");
       set({ name: "" });
       onDeck(r.deck.id);
       // First the list of decks, so that a new deck is in it and its name field is gone when the focus is placed.
