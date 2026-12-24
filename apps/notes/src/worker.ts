@@ -29,7 +29,7 @@ import { mayHoldTicked, tickedSince, type TickedTodo } from "./todos/ticked";
 import { aboutAnswer, aboutAsk, mayAskAbout, meetingDays, todosAbout, type AboutFound } from "./todos/about";
 import { MEETING_KEY } from "./meeting/record";
 import { openAnswer, openAsk, openTodos, type OpenTodo } from "./todos/list";
-import { appendAsk, appendPut, foldName, foldedTitle, newRunningNote } from "./append";
+import { appendAsk, appendPut, foldName, foldedTitle, newRunningNote, notYetIn } from "./append";
 import { NOTE_GONE, ONLY_READ, addedLines, linesHint, markOf, takeOut, undoAppend } from "./appendUndo";
 import { copiedText, copyAsk } from "./copyNote";
 import { type UnchangedNote, unchangedAnswer, unchangedAsk, unchangedIn } from "./unchanged";
@@ -728,8 +728,11 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     for (let attempt = 1; ; attempt++) {
       const cur = await kv.get(ctx, id, input.expectedWorkspace);
       if (!cur) throw new Error(`No note with id ${id}`);
+      // A note in Trash still answers as before: the update below says that it is there.
+      const add = ask.once && !isTrashed(cur) ? { ...ask, text: notYetIn(cur.text, ask.text) } : ask;
+      if (!add.text.trim()) return { id, created: false, note: view(cur) };
       try {
-        const put = appendPut(cur.text, ask), lines = linesHint(cur.text, put);
+        const put = appendPut(cur.text, add), lines = linesHint(cur.text, put);
         const saved = await worker["notes.update.v1"]({ id, text: put.text, expectedUpdatedAt: cur.updatedAt, ...guard, ...(ask.replace ? { keepVersion: true } : {}) }, ctx);
         const undo = lines ? undoAppend(id, saved.note.updatedAt, saved.note.text, lines) : saved.undo;
         return { id, created: false, note: saved.note, ...(undo ? { undo } : {}) };
