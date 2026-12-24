@@ -541,7 +541,7 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
   }
 
   // The cables between the parts, in the same books as the connectors between the steps.
-  const kinds = new Map<string, string>();
+  const kinds = new Map<string, string>(), sayings = new Map<string, string>();
   const layout = picture && layCards({
     picture, mood: moodOf(doc), ...(old?.cells ? { cells: old.cells } : {}), measure: ctx.cardMeasure ?? approxCardMeasure,
     steps: doc.steps.flatMap((s, i) => (drawn.has(s.id) ? [{ key: `s:${s.id}`, card: stepFace(s, i + 1, whys.get(`s:${s.id}`)) }] : [])),
@@ -560,6 +560,13 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
     edges.push({ from: cardKey(l[0]), to: cardKey(l[1]) });
     edgeKeys.push(key);
     kinds.set(key, l[2] ?? "flow");
+    if (l[3] !== undefined) sayings.set(key, l[3]);
+  }
+  for (const { from, to } of layout?.stops ?? []) {
+    if (!nodeIds.has(from) || !nodeIds.has(to)) continue;
+    edges.push({ from, to });
+    edgeKeys.push(`${from}>${to.slice(2)}`);
+    kinds.set(edgeKeys[edgeKeys.length - 1], "stop");
   }
 
   // The connectors, in the order the graph draws them. One a person removed stays away until the Agent has answered.
@@ -617,7 +624,7 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
     }
     graphEdges.forEach((e, i) => {
       const from = nodeIds.get(e.from), to = nodeIds.get(e.to), id = lineIds[i];
-      if (from && to && id) want.set(id, { kind: "connector", parent: inFrame(), from: { shape: from, side: "auto" }, to: { shape: to, side: "auto" }, route: "elbow", fromHead: "none", toHead: "arrow", stroke: CONNECTOR_STROKE, cable: kinds.get(lineKeys[i]) ?? "step" });
+      if (from && to && id) want.set(id, { kind: "connector", parent: inFrame(), from: { shape: from, side: "auto" }, to: { shape: to, side: "auto" }, route: "elbow", fromHead: "none", toHead: "arrow", stroke: CONNECTOR_STROKE, cable: kinds.get(lineKeys[i]) ?? "step", ...(sayings.has(lineKeys[i]) ? { text: sayings.get(lineKeys[i]) } : {}) });
     });
   }
   const frameNow = board.get(frameId), frameWant = want.get(frameId);
@@ -996,24 +1003,25 @@ export function outline(entry: TaskEntry, board: Doc, name: (id: ShapeId) => str
   for (const w of Object.values(entry.steps)) push(w[0]);
   if (board.has(entry.frame[0])) for (const id of descendants(tree, entry.frame[0])) push(id);
   for (const w of Object.values(entry.extra ?? {})) push(w[0]);
-  const nextOf = new Map<ShapeId, ShapeId[]>(), led = new Set<ShapeId>();
+  const nextOf = new Map<ShapeId, ShapeId[]>(), led = new Set<ShapeId>(), words = new Map<string, string>();
   for (const s of board.values()) {
     if (!isConnector(s) || !attached(s.from) || !attached(s.to) || !seen.has(s.from.shape) || !seen.has(s.to.shape) || s.from.shape === s.to.shape) continue;
     nextOf.set(s.from.shape, [...(nextOf.get(s.from.shape) ?? []), s.to.shape]);
     led.add(s.to.shape);
+    if (s.cable && s.text?.trim()) words.set(`${s.from.shape} ${s.to.shape}`, oneLine(s.text, ""));
   }
   // A shape of the Agent's that a person has changed, and the Agent has not yet answered, says so.
   const edited = new Map<ShapeId, string>();
   for (const p of Object.values(entry.edits ?? {})) if (p.edit.shape && p.edit.kind === "change") edited.set(p.edit.shape as ShapeId, p.edit.by.name);
   const out: string[] = [], said = new Set<ShapeId>();
-  const say = (id: ShapeId, depth: number) => {
+  const say = (id: ShapeId, depth: number, via = "") => {
     const s = board.get(id);
     if (said.has(id) || !isBox(s)) return;
     said.add(id);
     const editor = edited.get(id);
     const who = mine.has(id) ? (editor ? `Agent, edited by ${editor}` : "Agent") : name(id);
-    out.push(`${"  ".repeat(Math.min(depth, 12))}- ${oneLine(s.text, "(no text)")} (${who})`);
-    for (const n of nextOf.get(id) ?? []) say(n, depth + 1);
+    out.push(`${"  ".repeat(Math.min(depth, 12))}- ${via && `(${via}) `}${oneLine(s.text, "(no text)")} (${who})`);
+    for (const n of nextOf.get(id) ?? []) say(n, depth + 1, words.get(`${id} ${n}`));
   };
   for (const id of order) if (!led.has(id)) say(id, 0);
   for (const id of order) say(id, 0); // a loop with no way in still gets said

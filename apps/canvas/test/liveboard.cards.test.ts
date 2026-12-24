@@ -4,8 +4,9 @@ import { describe, expect, it } from "vitest";
 import type { BoardDoc } from "@mini/boardkit";
 import { cardOf, editCard } from "../src/cards";
 import { ROOM_MAX } from "../src/collab";
-import { detect, editBatches, planApply, readFrames, validDoc, type LiveBoardDoc } from "../src/liveboard";
+import { detect, editBatches, outline, planApply, readFrames, validDoc, type LiveBoardDoc } from "../src/liveboard";
 import { attached, isBox, isConnector, type BoxShape, type Connector, type ShapeId } from "../src/model";
+import { Layout } from "../src/spatial";
 import { rect } from "./fixtures/boards";
 import { ANA, Board, doc, need, overlap, step, three } from "./fixtures/liveBoard";
 
@@ -222,5 +223,47 @@ describe("what does not change", () => {
     const plan = planApply(full, [], { board: new Map(), entry: undefined, others: new Map(), nextId: new Board().nextId, now: 1 });
     expect(plan.ok).toBe(true);
     if (plan.ok) expect(plan.ops.filter((o) => o.op === "create" && isBox(o.shape)).length + plan.ops.filter((o) => o.op === "create" && isConnector(o.shape)).length).toBe(plan.ops.length);
+  });
+});
+
+describe("words, groups and what a check holds up", () => {
+  const said4 = (words?: string) => picture({ picture: { ...picture().picture, links: [["db", "reader"], ["reader", "shape", "flow", ...(words === undefined ? [] : [words])], ["shape", "search"]] as Picture["picture"]["links"] } });
+  const between = (b: Board, from: string, to: string) => b.lines().find((l) => attached(l.from) && attached(l.to) && l.from.shape === cardId(b, from) && l.to.shape === (b.entry().steps[to]?.[0] ?? b.entry().extra?.[`k:${to}`]?.[0]));
+  const holding = (blocks: string, state = "todo") => picture({ checks: { items: [{ id: "count", title: "Counts match", state, blocks }] } } as Partial<Picture>);
+
+  it("puts a link's words on its connector, where an older Canvas shows them as its label", () => {
+    const b = new Board(); b.apply(whole(said4("50 rows at a time")));
+    expect(between(b, "reader", "shape")?.text).toBe("50 rows at a time");
+    expect(between(b, "db", "reader")).not.toHaveProperty("text");
+    expect(outline(b.entry(), b.doc, () => "?")).toContain("(50 rows at a time) ");
+    expect(b.apply(whole(said4("50 rows at a time"))).ops).toEqual([]);
+    b.apply(whole(said4("10 rows"))); expect(between(b, "reader", "shape")?.text).toBe("10 rows");
+    b.apply(whole(said4())); expect(between(b, "reader", "shape")?.text).toBe("10 rows");
+    b.apply(whole(said4(""))); expect(between(b, "reader", "shape")?.text).toBe("");
+  });
+  it("refuses words that are not text or too long", () => {
+    for (const bad of [4, "x".repeat(25)]) expect(validDoc(whole({ picture: { ...picture().picture, links: [["db", "reader", "flow", bad]] as never } }))).toMatch(/link/);
+  });
+  it("keeps a group's cards together, below room for its name", () => {
+    const p = picture(), of = new Set(["reader", "shape"]), b = new Board();
+    b.apply(whole({ picture: { ...p.picture, parts: p.picture.parts.map((x) => (of.has(x.id) ? { ...x, group: "New service" } : x)) } }));
+    const layout = new Layout(b.doc), frame = b.boxes().find((s) => s.kind === "frame");
+    const [ring] = layout.rings(need([...b.doc].find(([, s]) => s === frame))[0]);
+    expect(ring?.name ?? "").toBe("New service");
+    for (const s of b.boxes()) if (s.kind === "text") expect(overlap(s, { ...s, ...ring } as BoxShape), s.text).toBe(false);
+  });
+  it("says on a check which step it holds up, and joins them only where the way is clear", () => {
+    const b = new Board(); b.apply(whole(holding("b")));
+    expect(said(b, "count").holds).toBe(2);
+    expect(card(b, "count").text).toContain("Holds step 2");
+    const line = between(b, "count", "b");
+    if (line) expect(line.cable).toBe("stop");
+    expect(b.apply(whole(holding("b"))).ops).toEqual([]);
+    b.apply(whole(holding("b", "pass"))); expect(between(b, "count", "b")).toBeUndefined();
+  });
+  it("draws a check that names a step the plan does not have, without the words", () => {
+    const b = new Board(); b.apply(whole(holding("gone")));
+    expect(said(b, "count").holds).toBeUndefined();
+    expect(card(b, "count").text).not.toContain("Holds");
   });
 });

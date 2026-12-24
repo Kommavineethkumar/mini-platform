@@ -1,8 +1,8 @@
 // The cards and cables of a session board (Live board, Labs). A card is a rectangle with one more field, `card`: what an agent said, as the
 // board kit (@mini/boardkit) describes it. A cable is a connector with one more field, `cable`: what it stands for. The kit decides how both
 // look and where cables run; this file reads the fields, keeps what was worked out, and hands the kit's drawing to the canvas and the export.
-import { cardSvg, cardWords, KINDS, route, type CardFace, type Measure as CardMeasure, type Link as KitLink, type Look, type Rect as KitRect } from "@mini/boardkit";
-import { cableSvg, isCable, readSvg, type CableKind } from "@mini/boardkit/paint";
+import { cardSvg, cardWords, KINDS, labels, outlines, route, type CardFace, type Label, type Measure as CardMeasure, type Link as KitLink, type Look, type Outline, type Rect as KitRect } from "@mini/boardkit";
+import { cableSvg, isCable, outlineSvg, readSvg, type CableKind } from "@mini/boardkit/paint";
 import type { ConnectorPath } from "./connector";
 import { approxMeasure } from "./graph/measure";
 import { attached, isBox, isConnector, MAX_TEXT, type BoxShape, type Connector, type Doc, type Rect, type Shape, type ShapeId } from "./model";
@@ -11,7 +11,7 @@ import type { TextMeasure } from "./textLayout";
 import type { Pt } from "./transform";
 
 const CARD_AS: ReadonlySet<unknown> = new Set(["goal", "decision", "part", "check", "step", "thought"]);
-const TEXTS = ["kind", "state", "note", "value", "when", "source", "why", "by", "tag", "answer", "mood"] as const;
+const TEXTS = ["kind", "state", "note", "value", "when", "source", "why", "by", "tag", "answer", "mood", "group", "blocks"] as const;
 /** Longer than any card the kit lets an agent send. */
 const MAX_CARD = 4000;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -21,7 +21,7 @@ const isTexts = (v: unknown): boolean => isObj(v) && Object.values(v).every((x) 
 /** A card as it may be drawn, or undefined. A teammate's app may have written it, so every field that is drawn is checked. */
 export function readCard(v: unknown): CardFace | undefined {
   if (!isObj(v) || !CARD_AS.has(v.as) || typeof v.id !== "string" || !v.id || typeof v.title !== "string") return undefined;
-  if (!TEXTS.every((k) => v[k] === undefined || typeof v[k] === "string") || (v.n !== undefined && !Number.isFinite(v.n))) return undefined;
+  if (!TEXTS.every((k) => v[k] === undefined || typeof v[k] === "string") || (v.n !== undefined && !Number.isFinite(v.n)) || (v.holds !== undefined && !Number.isFinite(v.holds))) return undefined;
   if ((v.facts !== undefined && !isTexts(v.facts)) || (v.edited !== undefined && !isTexts(v.edited)) || (v.object !== undefined && !(isObj(v.object) && typeof v.object.is === "string"))) return undefined;
   return JSON.stringify(v).length <= MAX_CARD ? (v as unknown as CardFace) : undefined;
 }
@@ -43,8 +43,10 @@ export interface CableGroup { key: string; lines: ReadonlyMap<ShapeId, Connector
 /** Room round a cable's line for half its width, its arrow and its round ends. */
 const CABLE_ROOM = 14;
 
-function pathOf(pts: readonly (readonly [number, number])[], d: string): ConnectorPath {
-  const points = pts.map(([x, y]): Pt => ({ x, y })), xs = points.map((p) => p.x), ys = points.map((p) => p.y), x = Math.min(...xs) - CABLE_ROOM, y = Math.min(...ys) - CABLE_ROOM;
+function pathOf(pts: readonly (readonly [number, number])[], d: string, label?: Label): ConnectorPath {
+  const points = pts.map(([x, y]): Pt => ({ x, y })), xs = points.map((p) => p.x), ys = points.map((p) => p.y);
+  if (label) { xs.push(label.x, label.x + label.w); ys.push(label.y, label.y + label.h); }
+  const x = Math.min(...xs) - CABLE_ROOM, y = Math.min(...ys) - CABLE_ROOM;
   const end = (p: Pt) => ({ p, side: null, dir: null });
   let left = points.slice(1).reduce((n, p, i) => n + Math.hypot(p.x - points[i].x, p.y - points[i].y), 0) / 2, mid = points[0];
   for (let i = 1; i < points.length; i++) {
@@ -52,19 +54,33 @@ function pathOf(pts: readonly (readonly [number, number])[], d: string): Connect
     if (length >= left) { const t = length ? left / length : 0; mid = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }; break; }
     left -= length;
   }
-  return { points, from: end(points[0]), to: end(points[points.length - 1]), mid, bounds: { x, y, w: Math.max(...xs) + CABLE_ROOM - x, h: Math.max(...ys) + CABLE_ROOM - y }, d };
+  return { points, from: end(points[0]), to: end(points[points.length - 1]), mid, bounds: { x, y, w: Math.max(...xs) + CABLE_ROOM - x, h: Math.max(...ys) + CABLE_ROOM - y }, d, ...(label ? { label } : {}) };
 }
 
 /** Runs the cables `ids` between `cards`, all in one frame. `was` is the last run: with the same cards and cables it is handed back. */
 export function runCables(doc: Doc, ids: readonly ShapeId[], cards: ReadonlyMap<ShapeId, Rect>, was?: CableGroup): CableGroup {
-  const joined = ids.flatMap((id): { id: ShapeId; link: [ShapeId, ShapeId, CableKind] }[] => {
+  const joined = ids.flatMap((id): { id: ShapeId; link: [ShapeId, ShapeId, CableKind]; words?: string }[] => {
     const c = doc.get(id), kind = isConnector(c) ? cableOf(c) : undefined;
-    return isConnector(c) && kind && attached(c.from) && attached(c.to) && cards.has(c.from.shape) && cards.has(c.to.shape) ? [{ id, link: [c.from.shape, c.to.shape, kind] }] : [];
+    return isConnector(c) && kind && attached(c.from) && attached(c.to) && cards.has(c.from.shape) && cards.has(c.to.shape) ? [{ id, link: [c.from.shape, c.to.shape, kind], ...(c.text?.trim() ? { words: c.text } : {}) }] : [];
   });
   const key = JSON.stringify([joined, [...cards].map(([id, b]) => [id, b.x, b.y, b.w, b.h])]);
   if (was?.key === key) return was;
-  const lines = new Map(route(joined.map((j) => j.link as readonly string[] as KitLink), cards as ReadonlyMap<string, KitRect>).map((r): [ShapeId, ConnectorPath] => [joined[r.i].id, pathOf(r.pts, r.d)]));
+  const run = route(joined.map((j) => j.link as readonly string[] as KitLink), cards as ReadonlyMap<string, KitRect>);
+  const words = joined.some((j) => j.words) ? labels(run, (i) => joined[i].words, [...cards.values()], approxCardMeasure) : undefined;
+  const lines = new Map(run.map((r): [ShapeId, ConnectorPath] => [joined[r.i].id, pathOf(r.pts, r.d, words?.get(r.i))]));
   return { key, lines };
+}
+
+/** The named groups among the cards `ids` of one frame, each with the line that goes round it. */
+export function ringsOf(doc: Doc, ids: Iterable<ShapeId>, boxOf: (id: ShapeId) => Rect | undefined, lineOf: (id: ShapeId) => ConnectorPath | null | undefined): Outline[] {
+  const cards: { group?: string; box: Rect }[] = [], lines: [number, number][][] = [];
+  for (const id of ids) {
+    const s = doc.get(id);
+    if (isConnector(s)) { const line = cableOf(s) && lineOf(id); if (line) lines.push(pairs(line)); continue; }
+    const box = isBox(s) && s.card ? boxOf(id) : undefined;
+    if (box) cards.push({ group: cardOf(s)?.group, box });
+  }
+  return cards.some((c) => c.group) ? outlines(cards, lines, approxCardMeasure) : [];
 }
 
 // ---------------------------------------------------------------- drawing
@@ -90,14 +106,24 @@ export function drawCard(g: CanvasRenderingContext2D, card: CardFace, size: { w:
   return true;
 }
 
-const cables = new WeakMap<ConnectorPath, (g: CanvasRenderingContext2D) => void>();
+const cables = new WeakMap<ConnectorPath, { key: string; paint: (g: CanvasRenderingContext2D) => void }>();
 const pairs = (line: ConnectorPath): [number, number][] => line.points.map((p) => [p.x, p.y]);
-export function drawCable(g: CanvasRenderingContext2D, line: ConnectorPath, kind: CableKind, zoom: number): boolean {
+/** `writing`: its words are being changed on the board, so they are not drawn beneath. */
+export function drawCable(g: CanvasRenderingContext2D, line: ConnectorPath, kind: CableKind, pal: Palette, zoom: number, writing = false): boolean {
   if (typeof Path2D === "undefined" || line.d === undefined || zoom < 0.1) return false;
-  let paint = cables.get(line);
-  if (!paint) { paint = readSvg(cableSvg(line.d, pairs(line), kind)); cables.set(line, paint); }
-  paint(g);
+  const label = writing || zoom < WORDS_ZOOM ? undefined : line.label, key = label ? `${kind}|${pal.dark === true}|${pal.font}` : kind;
+  let made = cables.get(line);
+  if (made?.key !== key) { made = { key, paint: readSvg(cableSvg(line.d, pairs(line), kind, label, lookOf(pal))) }; cables.set(line, made); }
+  made.paint(g);
   return true;
+}
+const rings = new WeakMap<Outline, { key: string; paint: (g: CanvasRenderingContext2D) => void }>();
+export function drawRing(g: CanvasRenderingContext2D, ring: Outline, pal: Palette): void {
+  if (typeof Path2D === "undefined") return;
+  const key = `${pal.dark === true}|${pal.font}`;
+  let made = rings.get(ring);
+  if (made?.key !== key) { made = { key, paint: readSvg(outlineSvg(ring, lookOf(pal))) }; rings.set(ring, made); }
+  made.paint(g);
 }
 
 /** The card as markup for an exported picture. It is the kit's own text, in which everything written by someone is escaped. */
@@ -110,7 +136,8 @@ export function cardMarkup(card: CardFace, size: { w: number; h: number }, cx: {
   });
   return [...cuts, svg].join("\n");
 }
-export const cableMarkup = (line: ConnectorPath, kind: CableKind): string => cableSvg(line.d ?? "", pairs(line), kind);
+export const cableMarkup = (line: ConnectorPath, kind: CableKind, pal: Palette): string => cableSvg(line.d ?? "", pairs(line), kind, line.label, lookOf(pal));
+export const ringMarkup = (ring: Outline, pal: Palette): string => outlineSvg(ring, lookOf(pal));
 
 // ---------------------------------------------------------------- a person's change to a card
 

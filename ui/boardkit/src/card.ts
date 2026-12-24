@@ -21,6 +21,10 @@ export interface CardFace extends CardBase {
   answer?: string;
   /** On the goal: how the agent is doing. */
   mood?: Mood;
+  /** The name of the group a part belongs to. */
+  group?: string;
+  /** On a check: the number of the step that waits for it. */
+  holds?: number;
   /** The fields a person changed since the agent last wrote the card, each with what it said before. Canvas sets it, never an agent. */
   edited?: Record<string, string>;
 }
@@ -48,11 +52,12 @@ export function stateWords(card: CardFace): string {
   if (!s || !Object.hasOwn(words, s)) return "";
   return card.as === "step" && card.asks && s === "todo" ? `${words[s]}, will ask you` : words[s];
 }
+const holdsWords = (card: CardFace): string => (card.as === "check" && card.holds ? `${card.state === "pass" ? "For" : "Holds"} step ${card.holds}` : "");
 /** The card in plain lines: for a build that cannot draw cards, for a screen reader, and for an agent reading the board back. */
 export function cardWords(card: CardFace): string {
   const state = stateWords(card);
   return [card.title, state && `[${state}]`, card.when, card.value, card.note, ...Object.entries(card.facts ?? {}).map(([k, v]) => `${k}: ${v}`),
-    card.answer && `Answer: ${card.answer}`, card.source && `Source: ${card.source}`, card.why && `Changed: ${card.why}`, card.by && `From ${card.by}`].filter(Boolean).join("\n");
+    card.answer && `Answer: ${card.answer}`, card.source && `Source: ${card.source}`, card.why && `Changed: ${card.why}`, card.by && `From ${card.by}`, holdsWords(card), card.group && `Group: ${card.group}`].filter(Boolean).join("\n");
 }
 
 /** One line that must fit in `w`: in smaller letters when it is too wide, and cut when it would have to be smaller than `least`. */
@@ -132,6 +137,7 @@ function body(card: CardFace, at: Words, ink: Ink, look: Look, titleSize: number
   }
   if (card.value) at.patch(card.value, 15.5, 700, C.ink, C.sun, false);
   at.block(card.note, 16.5, 400, ink.quiet, 21.5);
+  at.block(holdsWords(card), 14.5, 600, ink.text, 19);
   const rest = left(card), rows: [string, string, string, string?][] = Object.entries(card.facts ?? {}).map(([k, v], i) => [k, v, ink.text, split ? SHARE[i % SHARE.length] : undefined]);
   if (rest) rows.push([rest[0], rest[1], rest[2] ? PILLS[theme].bad[1] : ink.text]);
   for (const [name, value, fill, dot] of rows) {

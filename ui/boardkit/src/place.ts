@@ -1,5 +1,7 @@
 // Where each card goes: a column and a row, so that work reads from left to right and few links cross. The same board always gives the
 // same places. A board has at most 14 cards and 24 links, so a small search is enough.
+import type { Measure } from "./card";
+import { NARROW, pillOf } from "./labels";
 import type { Link, Part, Rect } from "./types";
 
 export type Cell = readonly [col: number, row: number];
@@ -19,16 +21,17 @@ function offLine(p: Point, a: Point, b: Point): number {
 
 /** Aside links hang below the main line and may point anywhere. */
 const aside = (l: Link): boolean => l[2] === "side" || l[2] === "suggest";
-interface Board { ids: string[]; kind: Map<string, string>; links: Link[]; hangs: Set<string> }
+interface Board { ids: string[]; kind: Map<string, string>; links: Link[]; hangs: Set<string>; groups: string[][] }
 
 function boardOf(parts: readonly Part[], all: readonly Link[]): Board {
   const kind = new Map(parts.map((p) => [p.id, p.kind])), links = all.filter((l) => kind.has(l[0]) && kind.has(l[1]) && l[0] !== l[1]);
   const hangs = new Set(parts.map((p) => p.id).filter((id) => { const own = links.filter((l) => l[0] === id || l[1] === id); return own.length > 0 && own.every(aside); }));
-  return { ids: parts.map((p) => p.id), kind, links, hangs };
+  const groups = [...new Set(parts.flatMap((p) => p.group || []))].map((g) => parts.filter((p) => p.group === g).map((p) => p.id));
+  return { ids: parts.map((p) => p.id), kind, links, hangs, groups };
 }
 
 /** How hard a placing is to read; lower is better. The weights were settled by looking at boards. */
-function cost({ ids, kind, links, hangs }: Board, at: ReadonlyMap<string, Cell>): number {
+function cost({ ids, kind, links, hangs, groups }: Board, at: ReadonlyMap<string, Cell>): number {
   const cells = [...at.values()];
   let width = 0, height = 0;
   for (const c of cells) { if (c[0] > width) width = c[0]; if (c[1] > height) height = c[1]; }
@@ -48,6 +51,12 @@ function cost({ ids, kind, links, hangs }: Board, at: ReadonlyMap<string, Cell>)
     if (cell[1] === 0 && (k === "out" || k === "suggestion")) sum += 2;
     if (cell[1] === 0 && hangs.has(id)) sum += 2;
     sum += cell[1] * 0.12;
+  }
+  for (const group of groups) { // a group fills a block of its own, as small as can be
+    const own = group.flatMap((id): Cell[] => { const c = at.get(id); return c ? [c] : []; }), x = own.map((c) => c[0]), y = own.map((c) => c[1]);
+    const left = Math.min(...x), right = Math.max(...x), top = Math.min(...y), bottom = Math.max(...y);
+    const inside = cells.filter((c) => c[0] >= left && c[0] <= right && c[1] >= top && c[1] <= bottom).length - own.length;
+    sum += inside * 9 + (own.length ? (right - left + 1) * (bottom - top + 1) - own.length : 0) * 0.6;
   }
   return sum;
 }
@@ -168,7 +177,7 @@ export function place(parts: readonly Part[], links: readonly Link[], keep?: Cel
   const board = boardOf(parts, links), known = keep ? board.ids.filter((id) => keep.has(id)).length : 0;
   if (keep && known > 0 && known >= board.ids.length / 2) return add(board, keep);
   const first = start(board);
-  if (!board.links.length) return first;
+  if (!board.links.length && !board.groups.length) return first;
   const before = cost(board, first);
   let best = first, low = before, seed = 7;
   const random = (n: number): number => { seed = (seed * 16807) % 2147483647; return Math.floor((seed / 2147483647) * n); };
@@ -182,15 +191,21 @@ export function place(parts: readonly Part[], links: readonly Link[], keep?: Cel
     const sum = improve(board, at, board.ids);
     if (sum < low - 1e-6) { low = sum; best = at; }
   }
-  return before - low < 2 ? first : close(best); // the rule's own placing is the easiest to follow, so it stays unless another is clearly better
+  return before - low < (board.groups.length ? 1e-6 : 2) ? first : close(best); // the rule's own placing is the easiest to follow, so it stays unless another is clearly better
 }
 
 export const CARD_WIDTH = 180;
-/** The cells as boxes. A row is as tall as its tallest card, and the gaps leave room for cables. */
-export function boxes(parts: readonly Part[], cells: Cells, height: (p: Part) => number, gap: Point = [62, 58]): Map<string, Rect> {
+/** The cells as boxes. A row is as tall as its tallest card, and the gaps leave room for cables, and for the words on those of `links`. */
+export function boxes(parts: readonly Part[], cells: Cells, height: (p: Part) => number, gap: Point = [62, 58], links: readonly Link[] = [], measure?: Measure): Map<string, Rect> {
+  const left: number[] = [], wide: number[] = [];
+  for (const [from, to, , words] of links) {
+    const a = cells.get(from)?.[0], b = cells.get(to)?.[0];
+    if (words && measure && a !== undefined && b !== undefined && Math.abs(a - b) === 1) wide[Math.min(a, b)] = Math.max(wide[Math.min(a, b)] ?? 0, Math.ceil(pillOf(words, NARROW, measure).w) + 34);
+  }
+  for (let c = 0, x = 0; c <= Math.max(0, ...[...cells.values()].map((v) => v[0])); c++) { left[c] = x; x += CARD_WIDTH + Math.max(gap[0], wide[c] ?? 0); }
   const tall = new Map(parts.map((p) => [p.id, height(p)])), rows: number[] = [];
   for (const p of parts) { const c = cells.get(p.id); if (c) rows[c[1]] = Math.max(rows[c[1]] ?? 0, tall.get(p.id) as number); }
   const top: number[] = [];
   for (let r = 0, y = 0; r < rows.length; r++) { top[r] = y; y += (rows[r] ?? 0) + gap[1]; }
-  return new Map(parts.flatMap((p): [string, Rect][] => { const c = cells.get(p.id); return c ? [[p.id, { x: c[0] * (CARD_WIDTH + gap[0]), y: top[c[1]], w: CARD_WIDTH, h: tall.get(p.id) as number }]] : []; }));
+  return new Map(parts.flatMap((p): [string, Rect][] => { const c = cells.get(p.id); return c ? [[p.id, { x: left[c[0]], y: top[c[1]], w: CARD_WIDTH, h: tall.get(p.id) as number }]] : []; }));
 }
