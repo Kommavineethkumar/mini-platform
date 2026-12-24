@@ -4,7 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Field, Icon, IconButton, Spinner } from "@mini/kit";
 import { cleanLine } from "../core/teamPages";
-import { draw, lookedAt, pressed, WORDS_MOST, type Drawing, type Choice, type Place, type Together as Script } from "../core/together";
+import { draw, lookedAt, pressed, WORDS_MOST, type Drawing, type Choice, type Place, type Running } from "../core/together";
 import { errorText } from "../core/lang/errors";
 import type { TeamAccess } from "../services";
 import type { Inspect } from "./BasicViews";
@@ -15,33 +15,38 @@ import { ViewHost } from "./ViewHost";
 
 /** The least time between two drawings, and longer for a script that takes long: a teammate's flood of changes leaves the window usable. */
 const REDRAW_MS = 100;
+/** Starts the script. Each place it is opened over has a run of its own, which ends with it (core/session.ts). */
+type Script = () => Running;
+/** An error can hold as much as its script likes. */
+const why = (e: unknown): string => cleanLine(errorText(e).slice(0, 1200), 300);
 
-export function Together({ script, place, title, onInspect }: { script: Script; place: Place; title: string; onInspect: Inspect }) {
+/** `where`: names the place, so that words typed for one are not found in the field of another. */
+export function Together({ script, place, where, title, onInspect }: { script: Script; place: Place; where: string; title: string; onInspect: Inspect }) {
   const [shown, setShown] = useState<{ drawing: Drawing } | { error: string }>();
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
-  const [words, setWords] = useKeptText(script, "words");
+  const [words, setWords] = useKeptText(script, `words:${where}`);
   const root = useRef<HTMLElement>(null), typing = useRef(words);
   typing.current = words;
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined, last = 0, took = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined, run: Running | undefined, last = 0, took = 0;
     const now = () => {
       timer = undefined;
       const start = Date.now();
-      try { setShown({ drawing: draw(script, place) }); } catch (e) { setShown({ error: errorText(e) }); }
+      try { run ??= script(); setShown({ drawing: draw(run, place) }); } catch (e) { setShown({ error: why(e) }); }
       last = Date.now();
       took = last - start;
     };
     const soon = () => { timer ??= setTimeout(now, Math.max(0, last + Math.max(REDRAW_MS, took * 4) - Date.now())); };
     now();
     const off = place.onChange(soon);
-    return () => { off(); clearTimeout(timer); };
+    return () => { off(); clearTimeout(timer); run?.end(); };
   }, [script, place]);
 
   /** True once it is kept. What failed changes nothing, and the words stay in their field. */
   const act = async (press: NonNullable<Choice["press"]>, typed?: string): Promise<boolean> => {
     setProblem("");
-    try { await place.change(pressed(press, place, typed)); return true; } catch (e) { setProblem(errorText(e)); return false; }
+    try { await place.change(pressed(press, place, typed)); return true; } catch (e) { setProblem(why(e)); return false; }
   };
   const remove = async (p: Choice, i: number) => {
     if (!p.remove || !(await act(p.remove))) return;
@@ -50,7 +55,7 @@ export function Together({ script, place, title, onInspect }: { script: Script; 
   };
   if (!shown) return <Spinner />;
   if ("error" in shown) return <p role="alert" class="sf-error">This view failed: {shown.error}.</p>;
-  const { say, picks, ask, view } = shown.drawing, can = place.canWrite, typed = cleanLine(words, WORDS_MOST).trim();
+  const { say, picks, ask, view, cut } = shown.drawing, can = place.canWrite, typed = cleanLine(words, WORDS_MOST).trim();
   const add = async () => {
     if (!ask || !typed || busy) return;
     setBusy(true);
@@ -91,6 +96,7 @@ export function Together({ script, place, title, onInspect }: { script: Script; 
         </form>
       )}
       {view && <ViewHost spec={view} onInspect={(v, label) => onInspect(lookedAt(v), label)} />}
+      {cut && <p class="sf-muted">This is more than can be drawn here, so some of it is left out.</p>}
     </section>
   );
 }
@@ -107,7 +113,7 @@ export function TeamTogether({ access, viewKey, script, team, title, clears, onI
   const n = value.size;
   return (
     <>
-      <Together script={script} place={value} title={title} onInspect={onInspect} />
+      <Together script={script} place={value} where={`${access?.where()?.key} ${viewKey}`} title={title} onInspect={onInspect} />
       {clears && value.canWrite && n > 0 && <div class="sf-together"><Button onClick={() => { setProblem(""); setAsking(true); }}>Clear what the team put in…</Button></div>}
       {problem && <p role="alert" class="sf-error">{problem}</p>}
       {asking && (

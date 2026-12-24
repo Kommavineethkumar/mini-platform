@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.61.0",
+    "version": "1.62.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -46,7 +46,7 @@
     }
   },
   "dev.mini.articles": {
-    "version": "0.3.1",
+    "version": "0.4.0",
     "permissions": {
       "condense": {},
       "net.fetch": {
@@ -85,7 +85,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.49.0",
+    "version": "1.53.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -132,7 +132,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.22.0",
+    "version": "0.23.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -193,7 +193,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.32.0",
+    "version": "0.33.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -250,11 +250,12 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.21.0",
+    "version": "1.22.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
           "agent.ask.v1",
+          "canvas.copies.where.v1",
           "notes.search.v1",
           "notes.update.v1",
           "teamboard.work.tasks.v1"
@@ -301,7 +302,7 @@
     }
   },
   "dev.mini.habits": {
-    "version": "0.11.0",
+    "version": "0.12.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -332,7 +333,7 @@
     }
   },
   "dev.mini.moldable": {
-    "version": "0.22.0",
+    "version": "0.23.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -348,7 +349,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.52.0",
+    "version": "1.54.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -372,7 +373,8 @@
           "portal.page.takeDown.v1",
           "files.picture.keep.v1",
           "files.picture.read.v1",
-          "teamboard.work.tasks.v1"
+          "teamboard.work.tasks.v1",
+          "canvas.copies.where.v1"
         ]
       },
       "collab.messages": {},
@@ -409,7 +411,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.31.0",
+    "version": "1.32.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -458,7 +460,7 @@
     }
   },
   "dev.mini.portal": {
-    "version": "0.21.0",
+    "version": "0.22.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -587,8 +589,13 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.6.0",
+    "version": "0.7.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "canvas.copies.where.v1"
+        ]
+      },
       "host.fs": {
         "mode": "rw",
         "roots": [
@@ -604,7 +611,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.35.1",
+    "version": "1.36.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -619,7 +626,7 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.29.0",
+    "version": "1.30.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -667,7 +674,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.15.0",
+    "version": "0.16.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -691,7 +698,7 @@
     }
   },
   "dev.mini.voice": {
-    "version": "2.18.0",
+    "version": "2.19.0",
     "permissions": {
       "actions.invoke": {},
       "device.microphone": {},

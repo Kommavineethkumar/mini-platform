@@ -1,10 +1,10 @@
 // The events a session led to on the Schedule (plans.ts): what the room may hold, what is read of an answer, which events show, and
 // who puts one in the room, once.
 import { describe, expect, it } from "vitest";
-import { boardOf, recapText, removalOf, validItem, type Entry, type Item } from "../src/model";
+import { boardOf, removalOf, validItem, type Entry, type Item } from "../src/model";
 import { planId, type PlanItem } from "../src/planItems";
 import { keptPlans, nextLine, planTime, plansOf, planWrites, readPlans, toAsk, type Plan } from "../src/plans";
-import { recapNote } from "../src/recapNote";
+import { outlineText, recapText } from "../src/recapOrder";
 import { takenUp } from "../src/sessionInStep";
 
 const HOUR = 3_600_000, NOW = new Date(2026, 11, 24, 9).getTime(), at = (days: number, hour: number) => new Date(2026, 11, 24 + days, hour).getTime();
@@ -110,8 +110,8 @@ it("the summary and the note say once when the follow-up is, and never an Only m
   const shown: Plan[] = [{ event: "m", start: at(1, 9), end: at(1, 10), mine: true }, { event: "e", start: at(2, 9), end: at(2, 10), title: "T" }];
   const next = nextLine(shown), board = boardOf([{ id: "c1", value: card() }], "brainstorm", "me");
   expect([next, nextLine(shown.slice(0, 1)), nextLine([])]).toEqual([`Next: ${planTime(at(2, 9))}`, "", ""]);
-  expect(recapText("Offsite", "brainstorm", board, "today", undefined, undefined, next).split("\n")[2]).toBe(`Brainstorm · today · 1 card · ${next}`);
-  expect(recapNote("brainstorm", board, false, "today", "", undefined, undefined, next).split("\n")[0]).toBe(`Brainstorm · today · 1 card · ${next}`);
+  expect(recapText("Offsite", "brainstorm", board, "today", { next }).split("\n")[2]).toBe(`Brainstorm · today · 1 card · ${next}`);
+  expect(outlineText("brainstorm", board, false, "today", { next }).split("\n")[0]).toBe(`Brainstorm · today · 1 card · ${next}`);
   expect(recapText("Offsite", "brainstorm", board, "today").split("\n")[2]).toBe("Brainstorm · today · 1 card");
 });
 
