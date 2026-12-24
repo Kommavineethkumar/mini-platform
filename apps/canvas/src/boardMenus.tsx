@@ -73,21 +73,27 @@ export function ArrangeMenu({ count, loose = count, onOrder, onTidy, onLineUp = 
 /** One row of the board's More menu. `check` makes it a toggle that shows its state. */
 export interface MoreRow { label: string; icon: string; run: () => void; check?: boolean; sub?: ComponentChildren; shortcut?: string; disabled?: boolean; /** The last of its group: a line follows it. */ last?: boolean }
 
+/**
+ * "More…" shows the rest of a menu in its place, and the rows take its place for the keyboard too: focus goes to the first of them that
+ * can be pressed. `mark` stands right before them.
+ */
+export function useRestInPlace() {
+  const [all, setAll] = useState(false), mark = useRef<HTMLSpanElement>(null), pressed = useRef(false);
+  useLayoutEffect(() => {
+    if (!all || !pressed.current) return;
+    pressed.current = false;
+    let el = mark.current?.nextElementSibling ?? null;
+    while (el && !el.matches('[role="menuitem"]:not(:disabled)')) el = el.nextElementSibling;
+    (el as HTMLElement | null)?.focus();
+  }, [all]);
+  return { all, mark, show: () => { pressed.current = true; setAll(true); }, fold: () => setAll(false) };
+}
+
 /** The board's More menu: the daily rows, a line, the command menu, then "More…" for the rest, shown in place. */
 export function BoardMoreMenu({ daily, menu, rest }: { daily: readonly MoreRow[]; menu: MoreRow; rest: readonly MoreRow[] }) {
   const [at, toggle, close] = useAnchored();
-  const [showAll, setShowAll] = useState(false);
-  const mark = useRef<HTMLSpanElement>(null);
-  const pressed = useRef(false);
-  // The rows shown in place of "More…" take its place for the keyboard too: focus goes to the first of them.
-  useLayoutEffect(() => {
-    if (!showAll || !pressed.current) return;
-    pressed.current = false;
-    let el = mark.current?.nextElementSibling ?? null;
-    while (el && el.getAttribute("role") !== "menuitem") el = el.nextElementSibling;
-    (el as HTMLElement | null)?.focus();
-  }, [showAll]);
-  const done = () => { close(); setShowAll(false); };
+  const { all: showAll, mark, show, fold } = useRestInPlace();
+  const done = () => { close(); fold(); };
   // A teammate's change can retire the daily action under the keyboard. Close this exact menu instead of
   // leaving it over page focus or moving to a different action. The opener is the way into a fresh menu.
   const opener = useRef<HTMLButtonElement>(null);
@@ -121,7 +127,7 @@ export function BoardMoreMenu({ daily, menu, rest }: { daily: readonly MoreRow[]
           {daily.length > 0 && <MenuSep />}
           {row(menu)}
           <span ref={mark} hidden />
-          {rest.length > 0 && (showAll ? rest.map(row) : <MenuItem icon="more" onClick={() => { pressed.current = true; setShowAll(true); }}>More…</MenuItem>)}
+          {rest.length > 0 && (showAll ? rest.map(row) : <MenuItem icon="more" onClick={show}>More…</MenuItem>)}
         </Popover>
       )}
     </>

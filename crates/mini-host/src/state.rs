@@ -493,6 +493,8 @@ pub struct HostState {
     pub wire: WireBus,
     /// The engine whose pages send `frames`, asked for their newest when a socket lost some ([`HostState::frames_after_lag`]).
     pub frame_source: std::sync::OnceLock<std::sync::Weak<crate::engines::chromium::Chromium>>,
+    /// Finished downloads the person may keep a copy of in the workspace's folder (engines/kept_downloads.rs).
+    pub kept_downloads: crate::engines::kept_downloads::KeptDownloads,
     /// Helpers apps keep running (service.rs).
     pub services: Arc<crate::service::Services>,
     /// Ids of requests that changed status (decided or expired).
@@ -519,6 +521,8 @@ pub struct HostState {
     /// Labs "Stain": the address-like tokens agent runs read on web pages, per run, with the site (stain_origins.rs). In
     /// memory only, bounded, a day long.
     pub stain_origins: Mutex<crate::stain_origins::Index>,
+    /// The names behind the ids an agent acts on, for the words of its approval cards (item_names.rs). In memory only, bounded.
+    pub item_names: Mutex<crate::item_names::Index>,
     /// ACP agents kept for the next turn of their conversations (acp_session.rs).
     pub(crate) acp_sessions: crate::acp_session::Sessions,
     pub shell_token: String,
@@ -595,10 +599,14 @@ impl HostState {
         self.port.store(p, Ordering::Relaxed)
     }
 
-    pub fn emit(&self, event: Event) {
+    pub fn emit(&self, mut event: Event) {
         if event.kind == FRAME_EVENT {
             self.send_frame(event);
             return;
+        }
+        // Before anyone hears of it, so an app that presses at once finds its download known.
+        if event.kind == "webview.event" {
+            self.kept_downloads.note(&mut event);
         }
         if matches!(
             event.kind.as_str(),

@@ -103,6 +103,23 @@ const W_EDIT: &[&str] = &["write", "edit", "create", "update", "save", "rename",
 const W_READ: &[&str] =
     &["read", "get", "list", "search", "find", "query", "show", "view", "fetch", "lookup", "snapshot", "status", "describe", "count", "stat", "inspect"];
 
+/// Small changes to the person's own lists, by the last word of the action: write one down, tick it off, plan it. Each asks
+/// under the kind `Edit`, so a person who is writing down five expenses can say yes once for the task. Only what adds or
+/// marks: nothing that takes away, merges, connects, brings in a file, starts or stops something, or puts a setting.
+const W_SMALL: &[&str] =
+    &["add", "addmany", "tick", "done", "paid", "mark", "log", "record", "star", "tag", "plan", "lend", "returned", "complete", "reopen", "putoff", "talked"];
+/// Words that keep an action out of [`W_SMALL`] whatever it ends in: who may do or see what, and what runs by itself.
+const W_NOT_SMALL: &[&str] = &[
+    "access", "admin", "agent", "allow", "app", "bot", "device", "domain", "grant", "group", "host", "hook", "key", "member", "members", "org", "origin", "permission",
+    "permissions", "policy", "recipes", "role", "routine", "rule", "rules", "schedule", "server", "sharedcosts", "site", "stain", "team", "teamboard", "trust", "user", "users",
+];
+
+/// Is this local, low-risk action a small change to the person's own lists? By the action's id alone, as every kind is.
+pub fn is_small_change(action: &str) -> bool {
+    let words = words_of(action);
+    words.len() > 1 && words.last().is_some_and(|w| W_SMALL.contains(&w.as_str())) && !words.iter().any(|w| W_NOT_SMALL.contains(&w.as_str()))
+}
+
 /// An `ActionKind` from its wire name (`detail.cardKind`).
 pub fn parse_kind(v: &Value) -> Option<ActionKind> {
     serde_json::from_value(v.clone()).ok()
@@ -158,7 +175,12 @@ pub fn kind_of(r: &ApprovalRequest) -> ActionKind {
         _ => {}
     }
     let id = r.action.as_deref().or(r.capability.as_deref()).unwrap_or("");
-    kind_of_action(id, r.via.as_deref())
+    let kind = kind_of_action(id, r.via.as_deref());
+    // `low` is what the host gives a change that stays on this computer (`risk_for`); anything that leaves it is higher.
+    if kind == ActionKind::Other && r.kind == RequestKind::Action && r.risk == Risk::Low && r.via.as_deref() != Some("mcp") && is_small_change(id) {
+        return ActionKind::Edit;
+    }
+    kind
 }
 
 // ---------------------------------------------------------------- risk and offers (spec 5.3, 5.4)
@@ -182,10 +204,30 @@ pub fn risk_for_kind(kind: ActionKind, risk: Risk) -> Risk {
     Risk::High
 }
 
-/// The command a `run` request carries: `detail.input.command` or `detail.input.cmd`.
-fn command_of(r: &ApprovalRequest) -> Option<&str> {
+/// A command as it would be typed: the program and its arguments, each with a space or a quote in it in quotes.
+pub fn command_line(command: &str, args: &Value) -> String {
+    let quoted = |a: &str| {
+        let plain = !a.is_empty() && !a.chars().any(|c| c.is_whitespace() || matches!(c, '\'' | '"'));
+        if plain {
+            a.to_string()
+        } else {
+            format!("'{}'", a.replace('\'', "'\\''"))
+        }
+    };
+    let args = args.as_array().into_iter().flatten().filter_map(Value::as_str).map(quoted);
+    std::iter::once(command.to_string()).chain(args).collect::<Vec<_>>().join(" ")
+}
+
+/// The host marked this request: a harmless command, held in by a sandbox that was seen to hold (`dispatch::held_in_check`).
+pub fn held_in(r: &ApprovalRequest) -> bool {
+    r.detail["heldIn"] == true
+}
+
+/// The command a `run` request carries: `detail.input.command` or `detail.input.cmd`, and with its arguments when it is held in.
+fn command_of(r: &ApprovalRequest) -> Option<String> {
     let input = &r.detail["input"];
-    input["command"].as_str().or_else(|| input["cmd"].as_str()).map(str::trim).filter(|c| !c.is_empty())
+    let command = input["command"].as_str().or_else(|| input["cmd"].as_str()).map(str::trim).filter(|c| !c.is_empty())?;
+    Some(if held_in(r) { command_line(command, &input["args"]) } else { command.to_string() })
 }
 
 /// The risk the host goes by for a request of `kind`: never below what the request says, pay and credential always high,
@@ -193,7 +235,7 @@ fn command_of(r: &ApprovalRequest) -> Option<&str> {
 pub fn effective_risk(r: &ApprovalRequest, kind: ActionKind) -> Risk {
     let floor = match kind {
         ActionKind::Pay | ActionKind::Credential => Risk::High,
-        ActionKind::Run => command_risk(command_of(r)),
+        ActionKind::Run => command_risk(command_of(r).as_deref()),
         _ => Risk::Low,
     };
     risk_for_kind(kind, r.risk.max(floor))
@@ -254,8 +296,8 @@ pub struct OfferOpts {
     pub blocked: bool,
     /// The place the task yes is bound to, in words ("northwind.example", "~/Downloads/old").
     pub bound: Option<String>,
-    /// The bound place is a site host (label "Allow {host} for this task", decision `allow_task_site`). Otherwise a folder or
-    /// a recipient the host named in `detail.bind` ("Allow for this task, {place} only", `allow_task_where`).
+    /// The bound place is a site host (label "Allow {host} for this task", decision `allow_task_site`). Otherwise a folder,
+    /// a recipient or a command the host named in `detail.bind` ("Allow for this task, {place} only", `allow_task_where`).
     pub bound_is_site: bool,
     /// A harness card ("Allow for this conversation").
     pub harness: bool,

@@ -68,6 +68,9 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .adm-wait-words { flex: 1 1 200px; min-width: 0; line-height: 1.35; font-size: var(--fs-body); overflow-wrap: anywhere; }
 .adm-wait-words > b { display: block; font-weight: var(--fw-semibold); }
 .adm-wait-words > .muted { font-size: var(--pt-fs-sm); }
+/* Several of one person: their name and Approve all on top, each device under it with its own answers. */
+.adm-wait + .adm-wait { border-top: 1px solid var(--hair); }
+.adm-wait-same { display: block; font-size: var(--pt-fs-sm); color: var(--warn-ink); }
 .adm-wait-acts { display: inline-flex; gap: var(--sp-15); margin-left: auto; }
 
 /* Catalog's view picker: as wide as its words, and never inside a scroller, which would cut the field's lower edge. */

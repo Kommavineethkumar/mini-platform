@@ -329,7 +329,7 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
             void act(async () => {
               const reply = await api.suggestDecision(task.id, exact);
               if (!confirmsSuggestion(reply, task.id, meId, prior, exact)) {
-                throw new Error("Team Board could not confirm your suggestion. Your draft is still here. Check History before trying again.");
+                throw new Error("Board could not confirm your suggestion. Your draft is still here. Check History before trying again.");
               }
             }, () => { if (latest.current === exact) setDraft(null); });
           }
@@ -451,7 +451,7 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
           setPick("");
           setRecordedReview({ title, version: receipt.version, added: receipt.added });
         } else {
-          setError("Team Board could not confirm this review. Your selection is still here. Check the review history before recording it again.");
+          setError("Board could not confirm this review. Your selection is still here. Check the review history before recording it again.");
         }
       }
     } catch (e) { if (live.current) setError(explain(e)); }
