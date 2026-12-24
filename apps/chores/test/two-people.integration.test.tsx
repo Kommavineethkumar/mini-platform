@@ -176,7 +176,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a correction or an Undo never takes awa
     await ben.press("Change "); await fill("Note (optional)", "New bags"); await inDialog("Save changes"); await asha.says("New bags");
     for (const p of pages) await p.says("The lid is loose");
     // He takes his entry off and thinks better of it: the note still is for next time.
-    await ben.press("Change "); await inDialog("Remove"); await until("the bins not done", () => !asha.root.textContent?.includes("New bags")); await ben.press("Undo"); await asha.says("New bags");
+    await ben.press("Change "); await inDialog("Remove"); await until("the bins not done", () => !asha.root.textContent?.includes("New bags")); await ben.says("Entry removed"); await ben.press("Undo"); await asha.says("New bags");
     for (const p of pages) { await p.says("The lid is loose"); await p.press("Close"); }
 
     // Asha does what Ben has just added: his Undo leaves it with her.
