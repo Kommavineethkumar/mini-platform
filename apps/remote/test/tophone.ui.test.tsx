@@ -31,7 +31,7 @@ const paired = (scope = "full"): PairingStatus => ({ ...off, active: true, mode:
 
 function computer(o: { pairing?: PairingStatus; shellKnows?: boolean; answer?: () => RemoteCommandResult; slot?: string } = {}) {
   const on = new Map<string, Set<(v: unknown) => void>>();
-  const emit = async (e: string, v: unknown) => { await act(async () => { on.get(e)?.forEach((f) => f(v)); }); await tick(5); };
+  const emit = async (e: string, v: unknown) => { await act(async () => { for (const f of on.get(e) ?? []) f(v); }); await tick(5); };
   const w = {
     held: emptyToPhone() as ToPhone, pairing: o.pairing ?? off, sent: [] as ToPhoneWire[], openView: vi.fn(), emit,
     snap: (): RemoteSnapshot => ({ ...fixture({}, { statusItems: w.held.items.length || w.held.done.length ? [toPhoneItem(w.held) as never] : [] }), contextBoundActions: true }) as RemoteSnapshot,

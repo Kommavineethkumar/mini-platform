@@ -145,8 +145,8 @@ export function PairingModal({ ctl, onClose, waiting }: { ctl: RemoteCtl; onClos
           {error && <p class="field-err" role="alert">{error}</p>}
           {joined ? (
             <div class="pair-joined" role="status">
-              <Icon name="check" size={15} />
-              <span>{joined.name} is paired.{waiting ? ` “${waiting}” is on its way to it.` : " You can close this and use Mini from your phone."}</span>
+              <span class="pair-joined-ic"><Icon name="check" size={15} /></span>
+              <span class="pair-joined-text">{joined.name} is paired.{waiting ? ` “${waiting}” is on its way to it.` : " You can close this and use Mini from your phone."}</span>
               <Button size="sm" kind="primary" onClick={close}>Done</Button>
             </div>
           ) : waiting && api && !p?.devices.length ? <p class="muted pair-waiting">“{waiting}” goes to your phone as soon as it is paired.</p> : null}

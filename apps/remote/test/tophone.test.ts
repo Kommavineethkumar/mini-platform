@@ -45,11 +45,11 @@ describe("text is kept as text, and small", () => {
   });
   it("cuts at the limit and says so, never in the middle of a character, and quickly", () => {
     expect(cleanText("x".repeat(TEXT_MAX))).toMatchObject({ cut: false });
-    const long = cleanText("x".repeat(TEXT_MAX - 1) + "😀 end");
+    const long = cleanText(`${"x".repeat(TEXT_MAX - 1)}😀 end`);
     expect(long).toEqual({ text: "x".repeat(TEXT_MAX - 1), cut: true });
     const t = performance.now();
     expect(cleanText(`${" ".repeat(3_000_000)}x`).cut).toBe(true);
-    expect(cleanText(`${"a ".repeat(1_500_000)}`).text.length).toBeLessThanOrEqual(TEXT_MAX);
+    expect(cleanText("a ".repeat(1_500_000)).text.length).toBeLessThanOrEqual(TEXT_MAX);
     expect(performance.now() - t).toBeLessThan(1000);
   });
 });
@@ -145,7 +145,7 @@ describe("what crosses, checked again on arrival", () => {
   });
   it("the most that can be held stays small on the wire", () => {
     let s = emptyToPhone();
-    for (let i = 0; i < 20; i++) s = hold(s, text(newItemId(), `${i}${"x".repeat(TEXT_MAX)}`));
+    for (let i = 0; i < 20; i++) s = hold(s, text(newItemId(), "x".repeat(TEXT_MAX) + i));
     expect(JSON.stringify(toPhoneItem(s)).length).toBeLessThan(MAX_ITEMS * (TEXT_MAX + 600));
   });
 });

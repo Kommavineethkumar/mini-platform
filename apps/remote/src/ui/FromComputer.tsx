@@ -194,7 +194,7 @@ function Card({ x, from, say, haptic }: { x: PhoneItem } & FromComputerProps) {
       {x.kind === "text" && x.cut && <p class="fc-note">Only the first part was sent. The rest is on your computer.</p>}
       <div class="fc-acts">
         {x.kind === "link"
-          ? <a class="tb-btn on" href={x.url} target="_blank" rel="noopener noreferrer" onClick={() => haptic?.()}><Icon name="popout" size={14} />Open</a>
+          ? <a class="tb-btn on fc-open" href={x.url} target="_blank" rel="noopener noreferrer" onClick={() => haptic?.()}><Icon name="popout" size={14} />Open</a>
           : <button type="button" class="tb-btn on" onClick={() => void copy()}><Icon name="copy" size={14} />Copy</button>}
         {x.kind === "link" && <button type="button" class="tb-btn" onClick={() => void copy()}><Icon name="copy" size={14} />Copy</button>}
         {share && <button type="button" class="tb-btn" onClick={shareIt}>Share</button>}

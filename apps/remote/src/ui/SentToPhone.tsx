@@ -150,25 +150,25 @@ function useArrivalFocus(ref: { current: HTMLElement | null }, a: Arrival | null
 
 /** In the bar: what just arrived takes the bar's place until it is closed. */
 export function SentStrip({ s, onPair }: { s: SentToPhoneApi; onPair?: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLElement>(null);
   const a = s.arrival;
   useArrivalFocus(ref, a);
   if (!a) return null;
   const here = s.items.some((x) => x.id === a.id);
   return (
-    <div ref={ref} class="tb sub tp-strip" role="group" tabIndex={-1} aria-label="Send to my phone" onKeyDown={(e) => { if (e.key === "Escape") s.dismiss(); }}>
+    <section ref={ref} class="tb sub tp-strip" tabIndex={-1} aria-label="Send to my phone" onKeyDown={(e) => { if (e.key === "Escape") s.dismiss(); }}>
       <button type="button" class="tb-btn icon close" aria-label="Close" onClick={s.dismiss}><Icon name="x" size={14} /></button>
-      <Icon name={a.state === "refused" || a.state === "failed" ? "warn" : "send"} size={15} />
+      <span class="tp-ic"><Icon name={a.state === "refused" || a.state === "failed" ? "warn" : "send"} size={15} /></span>
       <span class="tp-words">
         <strong title={a.item?.title}>{a.item?.title ?? "Not sent"}</strong>
-        <span class="muted" role="status">{arrivalLine(s)}{a.item?.kind === "text" && a.item.cut && a.state === "sent" ? ` ${cutLine}` : ""}</span>
+        <span class="tp-sub" role="status">{arrivalLine(s)}{a.item?.kind === "text" && a.item.cut && a.state === "sent" ? ` ${cutLine}` : ""}</span>
       </span>
       <span class="tp-next">
         {a.state === "sent" && here && <PairStep reach={s.reach} onPair={onPair} size="strip" />}
         {a.state === "failed" && <button type="button" class="tb-btn tp-go on" onClick={s.retry}>Try again</button>}
         {a.state === "sent" && here && <button type="button" class="tb-btn" onClick={() => s.takeBack(a.id)}>Take it back</button>}
       </span>
-    </div>
+    </section>
   );
 }
 
@@ -177,7 +177,7 @@ export function SentToPhone({ s, onPair }: { s: SentToPhoneApi; onPair?: () => v
   const ref = useRef<HTMLElement>(null);
   const a = s.arrival;
   useArrivalFocus(ref, a);
-  const sending = a?.state === "sending" && a.item ? a : null;
+  const sending = a?.state === "sending" && a.item && !s.items.some((x) => x.id === a.id) ? a : null;
   const done = a?.state === "sent" && s.doneOn && a.item ? a : null;
   const trouble = a && (a.state === "refused" || a.state === "failed") ? a : null;
   if (!s.items.length && !sending && !done && !trouble) return null;
@@ -190,34 +190,34 @@ export function SentToPhone({ s, onPair }: { s: SentToPhoneApi; onPair?: () => v
       )}
       {s.items.length > 0 && s.reach === "none" && (
         <div class="tp-pair tp-next">
-          <span>No phone is paired yet. What you sent is kept here, and goes to your phone once you pair it.</span>
+          <span class="tp-say">No phone is paired yet. What you sent is kept here, and goes to your phone once you pair it.</span>
           <PairStep reach={s.reach} onPair={onPair} />
         </div>
       )}
       {s.items.length > 0 && s.reach === "cannot" && (
         <div class="tp-pair tp-next">
-          <span>Your phone was paired for less than full access, so it does not show what you send. Stop sharing, then pair it again with full access.</span>
+          <span class="tp-say">Your phone was paired for less than full access, so it does not show what you send. Stop sharing, then pair it again with full access.</span>
           <PairStep reach={s.reach} onPair={onPair} />
         </div>
       )}
       <ul class="tp-list">
         {sending?.item && (
-          <li key={sending.id} class="tp-row new"><Icon name={what(sending.item)} size={15} />
-            <span class="tp-words"><strong>{sending.item.title}</strong><span class="muted" role="status">Sending…</span></span></li>
+          <li key={sending.id} class="tp-row new"><span class="tp-ic"><Icon name={what(sending.item)} size={15} /></span>
+            <span class="tp-words"><strong>{sending.item.title}</strong><span class="tp-sub" role="status">Sending…</span></span></li>
         )}
         {done?.item && (
-          <li key={done.id} class="tp-row"><Icon name="check" size={15} />
-            <span class="tp-words"><strong>{done.item.title}</strong><span class="muted" role="status">Done on {s.doneOn}.</span></span></li>
+          <li key={done.id} class="tp-row"><span class="tp-ic"><Icon name="check" size={15} /></span>
+            <span class="tp-words"><strong>{done.item.title}</strong><span class="tp-sub" role="status">Done on {s.doneOn}.</span></span></li>
         )}
         {s.items.map((x) => {
           const mine = a?.id === x.id;
           return (
             <li key={x.id} class={`tp-row${mine ? " new" : ""}`}>
-              <Icon name={what(x)} size={15} />
+              <span class="tp-ic"><Icon name={what(x)} size={15} /></span>
               <span class="tp-words">
                 <strong title={x.title}>{x.title}</strong>
-                <span class="muted" role={mine ? "status" : undefined}>{s.reach === "none" || s.reach === "cannot" ? (x.seen ? `Seen on ${x.seen.phone}.` : "Kept here.") : whereItIs(x, s.reach)}{x.kind === "text" && x.cut ? ` ${cutLine}` : ""}</span>
-                <span class="tp-meta">{mine && a ? <FromLine s={s} from={a.from} name={x.from} /> : x.from ? <span class="tp-from muted">From {x.from}</span> : null}{x.kind === "link" && siteOf(x.url) !== x.title && <span class="muted">{siteOf(x.url)}</span>}</span>
+                <span class="tp-sub" role={mine ? "status" : undefined}>{s.reach === "none" || s.reach === "cannot" ? (x.seen ? `Seen on ${x.seen.phone}.` : "Kept here.") : whereItIs(x, s.reach)}{x.kind === "text" && x.cut ? ` ${cutLine}` : ""}</span>
+                <span class="tp-meta">{mine && a ? <FromLine s={s} from={a.from} name={x.from} /> : x.from ? <span class="tp-from muted">From {x.from}</span> : null}{x.kind === "link" && siteOf(x.url) !== x.title && <span class="tp-sub">{siteOf(x.url)}</span>}</span>
               </span>
               <button type="button" class="tb-btn sm" aria-label={`Take back “${x.title}”`} onClick={() => s.takeBack(x.id)}>Take it back</button>
             </li>
