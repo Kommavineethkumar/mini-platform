@@ -33,6 +33,7 @@ import type { VoteMark } from "./vote";
 import { draw, selectionBounds, type Departed, type FlowLook, type Ghost, type Palette, type Scene } from "./render";
 import type { Guide, createSnapper } from "./snap";
 import { placedBounds, type Layout, type Placed } from "./spatial";
+import { onPicture } from "./pictures";
 import { onGrow, shownHeight, sizeEditor } from "./textFit";
 import { FIND_DIM, FIND_MS, findAmount, findRings, type FindLook } from "./find";
 import { CLICK_SLOP, angleTo, drawnTo, keptBox, rectFrom, squareTo, type Handle, type Mode, type Pt, type Tip, type Viewport } from "./tools";
@@ -851,10 +852,10 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     // The theme lives in classes and attributes on <html>: read its colours again when they change.
     const mo = new MutationObserver(() => { palette.current = null; invalidate(); });
     mo.observe(document.documentElement, { attributes: true });
-    const offGrow = onGrow(invalidate);
+    const offGrow = onGrow(invalidate), offPicture = onPicture(invalidate);
     invalidate();
     return () => {
-      offGrow();
+      offGrow(); offPicture();
       ro?.disconnect();
       offScale();
       mo.disconnect();

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.creative",
   "name": "Creative",
-  "version": "0.28.0",
+  "version": "0.29.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -204,7 +204,8 @@
   ],
   "intents": [
     { "intent": "share.text", "title": "Add to a Creative session", "view": "main" },
-    { "intent": "share.url", "title": "Add to a Creative session", "view": "main" }
+    { "intent": "share.url", "title": "Add to a Creative session", "view": "main" },
+    { "intent": "share.file", "title": "Add to a Creative session", "view": "main", "types": ["image/png", "image/jpeg", "image/webp"] }
   ],
   "capabilities": [
     {

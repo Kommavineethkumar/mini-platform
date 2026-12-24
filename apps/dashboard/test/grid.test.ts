@@ -22,10 +22,11 @@ describe("pack", () => {
     expect(r.placed.map((p) => [p.col, p.row])).toEqual([[0, 0], [1, 0], [2, 0], [0, 1]]);
     expect(r.rows).toBe(2);
   });
-  it("gives a low widget (the Greeting) one row where it has the whole width, and its two rows where it does not", () => {
+  it("gives a low widget (the Greeting) one row across the grid at any width, and its own size where it is not across it", () => {
     const list = [{ id: "g", size: "xl" as const, low: true }, { id: "n", size: "l" as const }];
     expect(pack(list, 4)).toMatchObject({ rows: 3, placed: [{ w: 4, h: 1 }, { row: 1 }] });
-    expect(pack(list, 2)).toMatchObject({ rows: 4, placed: [{ w: 2, h: 2 }, { row: 2 }] });
+    expect(pack(list, 2)).toMatchObject({ rows: 3, placed: [{ w: 2, h: 1 }, { row: 1 }] });
+    expect(pack(list, 1)).toMatchObject({ rows: 3, placed: [{ w: 1, h: 1 }, { row: 1 }] });
     expect(pack([{ id: "g", size: "l", low: true }], 4).placed[0]).toMatchObject({ w: 2, h: 2 });
   });
   it("lets small widgets fill the hole next to a tall one", () => {
